@@ -42,7 +42,7 @@ _HANDLERS = [
 _ADAPTER_METHODS = [
     "refund_totals",
     "credit_note_totals",
-    "paid_revenue_totals",
+    "billed_revenue_totals",
     "open_invoices_for_customer",
     "list_invoices",
     "list_payments",

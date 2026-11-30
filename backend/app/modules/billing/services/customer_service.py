@@ -301,9 +301,8 @@ class CustomerService:
         from app.modules.billing.models import Invoice
         from app.modules.billing.services.dashboard_service import BillingDashboardService
         customer = self.get_customer(customer_id, organization_id)
-        svc = BillingDashboardService(self.db)
-        by_customer = svc.get_outstanding_by_customer(organization_id)
-        outstanding = float(next((r["outstanding"] for r in by_customer if r["customer_id"] == customer_id), 0.0))
+        from app.modules.billing.services.metrics import BillingMetrics
+        outstanding = BillingMetrics(self.db, organization_id).outstanding(customer_id=customer_id)
         return self.repo.save(customer, outstanding_balance=Decimal(str(outstanding)))
 
     def get_customer_by_code(self, organization_id: int, code: str) -> Optional[BillingCustomer]:
@@ -493,14 +492,14 @@ class CustomerService:
         from app.modules.billing.services.dashboard_service import BillingDashboardService
         customer = self.repo.get_by_id(customer_id, organization_id)
 
-        total_revenue = float(customer.total_revenue or 0)
-        # FIX (Issue 1): outstanding must be computed LIVE with the same
-        # aggregation as the dashboard aggregate (status filter + is_active +
-        # currency conversion) — never from the possibly-stale cached column.
-        # This guarantees per-customer outstanding sums to the org aggregate.
-        svc = BillingDashboardService(self.db)
-        by_customer = svc.get_outstanding_by_customer(organization_id)
-        outstanding = float(next((r["outstanding"] for r in by_customer if r["customer_id"] == customer_id), 0.0))
+        # Live canonical figures (services/metrics.py), never the cached
+        # customer.total_revenue column: billed revenue for this customer,
+        # cleared payments, and the open balance -- the per-customer values
+        # sum to the org-wide dashboard numbers.
+        from app.modules.billing.services.metrics import BillingMetrics
+        metrics = BillingMetrics(self.db, organization_id)
+        total_revenue = metrics.billed_revenue(customer_id=customer_id)
+        outstanding = metrics.outstanding(customer_id=customer_id)
 
         # All previously loaded every invoice/payment row for this customer
         # into Python, then walked a nested loop over `i.payment_allocations`
@@ -508,24 +507,9 @@ class CustomerService:
         # invoice (N+1) just to compute an average. Replaced with plain SQL
         # aggregates, matching the org-wide pattern already used in
         # get_kpi_data's avg_collection_days query.
-        total_invoices = self.db.query(func.count(Invoice.id)).filter(
-            Invoice.organization_id == organization_id,
-            Invoice.customer_id == customer_id,
-        ).scalar() or 0
-
-        paid_invoice_count = self.db.query(func.count(Invoice.id)).filter(
-            Invoice.organization_id == organization_id,
-            Invoice.customer_id == customer_id,
-            Invoice.status == "paid",
-        ).scalar() or 0
-
-        total_paid = float(self.db.query(func.coalesce(func.sum(Payment.amount), 0)).filter(
-            Payment.organization_id == organization_id,
-            Payment.customer_id == customer_id,
-            Payment.status == "cleared",
-        ).scalar() or 0)
-
-        avg_invoice = round(total_revenue / max(paid_invoice_count, 1), 2)
+        total_invoices = metrics.billed_count(customer_id=customer_id)
+        total_paid = metrics.collected_revenue(customer_id=customer_id)
+        avg_invoice = round(total_revenue / max(total_invoices, 1), 2)
 
         avg_payment_time_days = self.db.query(
             func.coalesce(func.avg(Payment.payment_date - Invoice.issue_date), 0)
@@ -679,6 +663,7 @@ class CustomerService:
         
         customers_with_outstanding = self.db.query(func.count(func.distinct(Invoice.customer_id))).filter(
             Invoice.organization_id == organization_id,
+            Invoice.is_active == True,
             Invoice.status.in_(["sent", "overdue", "partially_paid"]),
             Invoice.balance_due > 0,
         ).scalar() or 0
@@ -689,55 +674,46 @@ class CustomerService:
             *over_credit_limit_conditions(),
         ).scalar() or 0
         
-        payment_rate = _rate_case(Payment.currency)
-        total_revenue = float(self.db.query(func.coalesce(func.sum(Payment.amount * payment_rate), 0)).filter(
-            Payment.organization_id == organization_id,
-            Payment.status == "cleared",
-        ).scalar() or 0)
+        # Revenue figures use the canonical definitions (services/metrics.py)
+        # so this page agrees with the overview dashboard: total_revenue is
+        # billed revenue, collected_revenue is cleared payments. Customer
+        # status never filters them -- an inactive customer's history counts.
+        from app.modules.billing.services.metrics import BillingMetrics
+        metrics = BillingMetrics(self.db, organization_id, currency_rates)
+        rev_start = period_start.date() if period_start else None
+        rev_end = period_end.date() if period_end else None
+        total_revenue = metrics.billed_revenue()
+        collected_revenue = metrics.collected_revenue()
+        period_revenue = metrics.billed_revenue(rev_start, rev_end)
+        period_collected = metrics.collected_revenue(rev_start, rev_end)
 
-        # Period-filtered revenue
-        revenue_period_filter = [Payment.organization_id == organization_id, Payment.status == "cleared"]
-        if period_start:
-            revenue_period_filter.append(Payment.payment_date >= period_start)
-        if period_end:
-            revenue_period_filter.append(Payment.payment_date <= period_end)
-        period_revenue = float(self.db.query(func.coalesce(func.sum(Payment.amount * payment_rate), 0)).filter(
-            *revenue_period_filter
-        ).scalar() or 0)
-        
         total_customers_count = max(total, 1)
         avg_revenue_per_customer = round(total_revenue / total_customers_count, 2)
         
-        invoice_rate = _rate_case(Invoice.currency)
-        outstanding = float(self.db.query(func.coalesce(func.sum((Invoice.total_amount - Invoice.paid_amount) * invoice_rate), 0)).filter(
-            Invoice.organization_id == organization_id,
-            Invoice.status.in_(["sent", "overdue", "partially_paid"]),
-        ).scalar() or 0)
-        
+        outstanding = metrics.outstanding()
+
         paid_invoices = self.db.query(func.count(Invoice.id)).filter(
             Invoice.organization_id == organization_id,
+            Invoice.is_active == True,
             Invoice.status == "paid",
         ).scalar() or 0
-        
-        total_invoices = self.db.query(func.count(Invoice.id)).filter(
-            Invoice.organization_id == organization_id,
-        ).scalar() or 0
-        
+        total_invoices = metrics.billed_count()
         avg_invoice_value = round(total_revenue / max(total_invoices, 1), 2)
 
-        # Period-filtered invoice counts
-        invoice_period_filter = [Invoice.organization_id == organization_id]
-        if period_start:
-            invoice_period_filter.append(Invoice.created_at >= period_start)
-        if period_end:
-            invoice_period_filter.append(Invoice.created_at <= period_end)
-        period_total_invoices = self.db.query(func.count(Invoice.id)).filter(
-            *invoice_period_filter
-        ).scalar() or 0
-        period_paid_invoices = self.db.query(func.count(Invoice.id)).filter(
-            *invoice_period_filter, Invoice.status == "paid"
-        ).scalar() or 0
-        period_avg_invoice_value = round(period_revenue / max(period_paid_invoices, 1), 2)
+        # Period invoice figures use the same issue_date window as
+        # period_revenue, so period_avg_invoice_value = revenue / invoices.
+        period_total_invoices = metrics.billed_count(rev_start, rev_end)
+        period_paid_q = self.db.query(func.count(Invoice.id)).filter(
+            Invoice.organization_id == organization_id,
+            Invoice.is_active == True,
+            Invoice.status == "paid",
+        )
+        if rev_start:
+            period_paid_q = period_paid_q.filter(Invoice.issue_date >= rev_start)
+        if rev_end:
+            period_paid_q = period_paid_q.filter(Invoice.issue_date <= rev_end)
+        period_paid_invoices = period_paid_q.scalar() or 0
+        period_avg_invoice_value = round(period_revenue / max(period_total_invoices, 1), 2)
 
         # Period-filtered new customers
         new_customers_filter = [
@@ -775,26 +751,9 @@ class CustomerService:
             Refund.status == "completed",
         ).scalar() or 0)
         
-        revenue_by_customer = self.db.query(
-            Invoice.customer_id,
-            func.coalesce(func.sum(Invoice.total_amount), 0).label("revenue"),
-        ).filter(
-            Invoice.organization_id == organization_id,
-            Invoice.status == "paid",
-        ).group_by(Invoice.customer_id).order_by(
-            func.coalesce(func.sum(Invoice.total_amount), 0).desc()
-        ).limit(10).all()
-        
-        # FIX (Issue 1): outstanding_by_customer must use the SAME aggregation
-        # as the org aggregate (status filter + is_active + currency conversion)
-        # so the sum of per-customer outstanding always equals the dashboard
-        # aggregate. The previous query summed raw balance_due WITHOUT currency
-        # conversion and WITHOUT the is_active filter — so per-customer figures
-        # could never sum to the org-wide converted aggregate.
-        from app.modules.billing.services.dashboard_service import BillingDashboardService
-        obc_svc = BillingDashboardService(self.db)
-        outstanding_by_customer = obc_svc.get_outstanding_by_customer(organization_id)
-        
+        revenue_by_customer = metrics.billed_by_customer(limit=10)
+        outstanding_by_customer = metrics.outstanding_by_customer()
+
         from app.modules.billing.models import PaymentAllocation
         avg_collection_days = self.db.query(
             func.coalesce(func.avg(Payment.payment_date - Invoice.issue_date), 0)
@@ -817,7 +776,9 @@ class CustomerService:
             "customers_with_outstanding_balance": customers_with_outstanding,
             "customers_over_credit_limit": customers_over_credit_limit,
             "total_revenue": total_revenue,
+            "collected_revenue": collected_revenue,
             "period_revenue": period_revenue,
+            "period_collected_revenue": period_collected,
             "avg_revenue_per_customer": avg_revenue_per_customer,
             "avg_collection_time_days": round(float(avg_collection_days), 1),
             "outstanding_balance": outstanding,
@@ -834,9 +795,7 @@ class CustomerService:
             "period_paid_invoices": period_paid_invoices,
             "period_avg_invoice_value": period_avg_invoice_value,
             "period_new_customers": period_new_customers,
-            "revenue_by_customer": [
-                {"customer_id": r[0], "revenue": float(r[1])} for r in revenue_by_customer
-            ],
+            "revenue_by_customer": revenue_by_customer,
             "outstanding_by_customer": [
                 {"customer_id": r["customer_id"], "outstanding": float(r["outstanding"])}
                 for r in outstanding_by_customer

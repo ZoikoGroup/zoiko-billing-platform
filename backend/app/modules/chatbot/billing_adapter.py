@@ -23,6 +23,7 @@ from typing import Iterable
 from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
+from app.modules.billing.services.metrics import billed_invoice_clause, cleared_payment_clause
 from app.modules.billing.models import (
     CreditNote,
     Invoice,
@@ -103,7 +104,7 @@ class BillingAdapter:
             )
             .filter(
                 Payment.organization_id == organization_id,
-                Payment.status == "cleared",
+                cleared_payment_clause(),
             )
             .group_by(Payment.currency)
             .all()
@@ -129,8 +130,11 @@ class BillingAdapter:
         count = sum(int(r[1] or 0) for r in rows)
         return CurrencyTotals(count, group_by_currency((r[2], r[0]) for r in rows))
 
-    def paid_revenue_totals(self, organization_id: int, start: date, end: date) -> CurrencyTotals:
-        """Fully PAID invoices issued within [start, end), per currency."""
+    def billed_revenue_totals(self, organization_id: int, start: date, end: date) -> CurrencyTotals:
+        """Billed revenue for invoices issued within [start, end), per
+        currency -- the canonical revenue definition (services/metrics.py:
+        issued invoices, not draft/cancelled), the same as the dashboard's
+        Total Revenue and Monthly Revenue cards."""
         rows = (
             self._db.query(
                 Invoice.currency,
@@ -139,8 +143,7 @@ class BillingAdapter:
             )
             .filter(
                 Invoice.organization_id == organization_id,
-                Invoice.deleted_at.is_(None),
-                Invoice.status == InvoiceStatus.PAID,
+                billed_invoice_clause(),
                 Invoice.issue_date >= start,
                 Invoice.issue_date < end,
             )

@@ -1488,7 +1488,7 @@ class TestNewDashboardMetricsLive:
         result = self._ask(db, org, ctx, "paid amount this month")
 
         assert result["mode"] == "M1_INSPECT"
-        assert f"Paid revenue this month is **{money(700, 'USD')}**." in result["answer"], (
+        assert f"Revenue billed this month is **{money(700, 'USD')}**." in result["answer"], (
             result["answer"][:200]
         )
         assert "Monthly Revenue card" in result["answer"]

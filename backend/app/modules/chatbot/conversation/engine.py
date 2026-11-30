@@ -6813,12 +6813,13 @@ class ConversationEngine:
         }
 
     def _paid_period_response(self, ctx: AIContext, normalized: str | None = None) -> dict:
-        """Paid revenue for a period — the same get_kpis figure behind the
-        dashboard's Monthly Revenue card (paid invoices issued this month).
-        Week/year/quarter and calendar-month/date asks are computed the same
-        way from paid invoices issued in that window, using ONE shared period
+        """Revenue for a period -- billed revenue, the canonical definition
+        (services/metrics.py) behind the dashboard's Total Revenue and Monthly
+        Revenue cards: invoices issued in the window, not draft/cancelled.
+        Week/year/quarter and calendar-month/date asks use ONE shared period
         resolver (period_utils.resolve_period) so every temporal branch in
-        the assistant agrees on the same calendar rules."""
+        the assistant agrees on the same calendar rules. Collected cash is a
+        separate metric (metric_collections)."""
         text = (normalized or "").lower()
         base = self._base_currency(ctx.organization_id)
         period = resolve_period(text)
@@ -6827,7 +6828,7 @@ class ConversationEngine:
         # the dashboard's own monthly-revenue figure — the single source of
         # truth. Every other window (last month, this week, last year, a named
         # month, an explicit year/date, ...) is computed from paid invoices
-        # issued in that window via the same shared resolver.
+        # issued in that window (billed) via the same shared resolver.
         is_dashboard_month = period is None or (
             period.mode == "now" and period.label == "this month"
         )
@@ -6837,7 +6838,7 @@ class ConversationEngine:
 
         if use_window:
             start, end = period.start, period.end
-            paid = self._billing.paid_revenue_totals(
+            paid = self._billing.billed_revenue_totals(
                 ctx.organization_id, start.date(), end.date()
             )
             totals = paid.totals
@@ -6862,9 +6863,9 @@ class ConversationEngine:
 
         period_label = (period.label if period is not None else "this month")
         answer = (
-            f"Paid revenue this month is **{amount_fmt}**.\n\n"
+            f"Revenue billed this month is **{amount_fmt}**.\n\n"
             if is_dashboard_month
-            else f"Paid revenue for {period_label} is **{amount_fmt}**.\n\n"
+            else f"Revenue billed for {period_label} is **{amount_fmt}**.\n\n"
         )
         if _multi_ccy:
             answer += "(Shown per currency — cross-currency revenue is never aggregated.)\n\n"
@@ -6873,12 +6874,13 @@ class ConversationEngine:
                 answer
                 + "This counts invoices issued "
                 + ("in that period" if use_window else "this calendar month")
-                + " that are fully paid"
+                + " (not draft or cancelled), whether or not they are paid yet"
                 + (
                     " — consistent with your dashboard's Monthly Revenue card."
                     if is_dashboard_month
                     else "."
                 )
+                + " Cash actually received is shown under Collections."
             ),
             "mode": "M1_INSPECT",
             "risk_class": "R1",
