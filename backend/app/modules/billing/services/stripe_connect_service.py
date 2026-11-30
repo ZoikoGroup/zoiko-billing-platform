@@ -249,6 +249,52 @@ def resolve_connected_account(db: Session, organization_id: int) -> StripeConnec
     return row
 
 
+# Safe, non-secret reason codes for "online payment is not available". They
+# are returned to the public invoice page and the admin UI, and logged, so
+# nobody has to guess which of the two conditions failed.
+PAYMENT_UNAVAILABLE_PLATFORM_KEY_MISSING = "platform_key_missing"
+PAYMENT_UNAVAILABLE_NOT_CONNECTED = "not_connected"
+PAYMENT_UNAVAILABLE_ONBOARDING_INCOMPLETE = "onboarding_incomplete"
+PAYMENT_UNAVAILABLE_CHARGES_DISABLED = "charges_disabled"
+
+_ONBOARDING_STATUSES = (
+    IntegrationConnectionStatus.PENDING_ONBOARDING,
+    IntegrationConnectionStatus.ONBOARDING_INCOMPLETE,
+    IntegrationConnectionStatus.ACTION_REQUIRED,
+)
+
+
+def online_payment_readiness(db: Session, organization_id: int, log: bool = True) -> Dict[str, Any]:
+    """Whether customers of this org can pay online, and if not, why.
+
+    Returns {"available": bool, "reason": None | one of the
+    PAYMENT_UNAVAILABLE_* codes}. Checks the same two conditions every
+    payment path enforces: the platform STRIPE_SECRET_KEY is set
+    (StripeService.is_configured) and resolve_connected_account would
+    succeed. Never includes or logs a secret.
+    """
+    from app.modules.billing.services.stripe_service import StripeService
+
+    reason: Optional[str] = None
+    if not StripeService.is_configured():
+        reason = PAYMENT_UNAVAILABLE_PLATFORM_KEY_MISSING
+    else:
+        row = get_connected_account_row(db, organization_id)
+        if row is None or row.status == IntegrationConnectionStatus.DISCONNECTED:
+            reason = PAYMENT_UNAVAILABLE_NOT_CONNECTED
+        elif row.status in _ONBOARDING_STATUSES:
+            reason = PAYMENT_UNAVAILABLE_ONBOARDING_INCOMPLETE
+        elif row.status != IntegrationConnectionStatus.ACTIVE or not row.charges_enabled:
+            reason = PAYMENT_UNAVAILABLE_CHARGES_DISABLED
+
+    if reason and log:
+        logger.info(
+            "online_payment_unavailable",
+            extra={"event": "online_payment_unavailable", "organization_id": organization_id, "reason": reason},
+        )
+    return {"available": reason is None, "reason": reason}
+
+
 def resolve_connected_account_id(db: Session, organization_id: int) -> str:
     """Convenience wrapper returning just the connected_account_id to pass as
     stripe_account=... on every financial Stripe API call."""
@@ -575,14 +621,19 @@ class StripeConnectService:
         # Lets the UI disable "Connect Stripe" instead of failing on click.
         connect_configured = bool(resolve_stripe_setting("STRIPE_CONNECT_CLIENT_ID"))
         row = self._get_account(organization_id, env)
+        readiness = online_payment_readiness(self.db, organization_id, log=False)
         if row is None:
             return {
                 "connected": False,
                 "status": IntegrationConnectionStatus.PENDING_ONBOARDING.value,
                 "environment": env.value,
                 "connect_configured": connect_configured,
+                "online_payment_available": readiness["available"],
+                "online_payment_reason": readiness["reason"],
             }
         return {
+            "online_payment_available": readiness["available"],
+            "online_payment_reason": readiness["reason"],
             "connected": row.status == IntegrationConnectionStatus.ACTIVE and bool(row.charges_enabled),
             "status": row.status.value,
             "environment": row.environment.value,

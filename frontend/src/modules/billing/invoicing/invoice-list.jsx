@@ -14,6 +14,7 @@ import { toIso } from "../utils/DateRangeContext";
 import { useTerminology } from "../utils/TerminologyContext";
 import { PageHeader, Button, DataTable, SearchInput, Select } from "../../../components/billing-ui";
 import { useDropUrlParam } from "../utils/useListUrlFilters";
+import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
 
 
 const ITEMS_PER_PAGE = 15;
@@ -305,6 +306,8 @@ export default function InvoicingPage() {
             </>
           }
         />
+
+        <OnlinePaymentBanner />
 
         {recentInvoices.length > 0 && (
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">

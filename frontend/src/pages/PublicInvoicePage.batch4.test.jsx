@@ -13,11 +13,11 @@ vi.mock("../service/billingService", () => ({
 
 import PublicInvoicePage from "./PublicInvoicePage";
 
-const view = (configured, payable = true) => ({
+const view = (configured, payable = true, extra = {}) => ({
   invoice_number: "INV-46", status: "sent", currency: "USD",
   total_amount: "100.00", balance_due: "100.00", items: [],
   company: { name: "Acme Ltd", support_email: "billing@acme.example", billing_address: "London" },
-  payment: { payable, balance_due: "100.00", stripe: { configured, publishable_key: null } },
+  payment: { payable, balance_due: "100.00", gateways: extra.gateways || [], stripe: { configured, publishable_key: null, reason: extra.reason ?? null } },
 });
 
 const renderPage = () => render(
@@ -30,12 +30,23 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(() => cleanup());
 
 describe("B4-07 public invoice payment availability", () => {
-  it("card payments not configured: shows a disabled Pay button with setup guidance", async () => {
-    m.getView.mockResolvedValue(view(false));
+  it("card payments not configured: shows a disabled, grey Pay button with the real reason", async () => {
+    m.getView.mockResolvedValue(view(false, true, { reason: "onboarding_incomplete" }));
     renderPage();
-    expect(await screen.findByText(/issuer must connect and activate stripe/i)).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: /pay online.*unavailable/i })).toBeDisabled();
+    expect(await screen.findAllByText(/online payment setup isn't finished/i)).not.toHaveLength(0);
+    const btn = await screen.findByRole("button", { name: /pay online.*unavailable/i });
+    expect(btn).toBeDisabled();
+    expect(btn.className).toContain("pub-pay-btn-unavailable");
     expect(m.createCheckout).not.toHaveBeenCalled();
+  });
+
+  it("card payments unavailable: lists the merchant's offline options", async () => {
+    m.getView.mockResolvedValue(view(false, true, { reason: "not_connected", gateways: ["stripe", "bank_transfer", "upi"] }));
+    renderPage();
+    expect(await screen.findByText(/you can pay this invoice by/i)).toBeInTheDocument();
+    expect(screen.getByText("Bank transfer")).toBeInTheDocument();
+    expect(screen.getByText("UPI")).toBeInTheDocument();
+    expect(screen.queryByText("Stripe")).toBeNull();
   });
 
   it("card payments configured: Pay button is offered", async () => {

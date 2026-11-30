@@ -467,7 +467,6 @@ export const invoiceApi = {
   getRevenueTrend: (months = 12) => api.get(buildUrl(ENDPOINTS.INVOICES_REVENUE_TREND, { months })),
   getPaymentCollectionTrend: (months = 12) => api.get(buildUrl(ENDPOINTS.INVOICES_PAYMENT_COLLECTION_TREND, { months })),
   getStatusDistribution: () => api.get(ENDPOINTS.INVOICES_STATUS_DISTRIBUTION),
-  getMonthlyRevenue: (months = 12) => api.get(buildUrl(ENDPOINTS.INVOICES_MONTHLY_REVENUE, { months })),
   getRecentActivity: (limit = 10) => api.get(buildUrl(ENDPOINTS.INVOICES_RECENT_ACTIVITY, { limit })),
   getTopCustomers: (range, limit = 5) => api.get(buildUrl(ENDPOINTS.INVOICES_TOP_CUSTOMERS, { ...(range || {}), limit })),
   bulkDelete: (ids) => api.post(ENDPOINTS.INVOICES_BULK_DELETE, { ids }),
@@ -516,6 +515,7 @@ export const stripeApi = {
 
 export const stripeConnectApi = {
   getStatus: () => api.get(ENDPOINTS.STRIPE_CONNECT_STATUS),
+  getPaymentReadiness: () => api.get(ENDPOINTS.STRIPE_CONNECT_PAYMENT_READINESS),
   getOnboardingUrl: (redirectUri) =>
     api.post(ENDPOINTS.STRIPE_CONNECT_ONBOARDING_URL, { redirect_uri: redirectUri }),
   completeOAuth: (code, state) =>

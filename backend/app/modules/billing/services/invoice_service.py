@@ -1379,14 +1379,13 @@ class InvoiceService:
             if enabled:
                 gateways.append(name)
 
-        stripe_configured = False
-        if StripeService.is_configured():
-            try:
-                from app.modules.billing.services.stripe_connect_service import resolve_connected_account
-                resolve_connected_account(self.db, inv.organization_id)
-                stripe_configured = True
-            except BadRequestException:
-                stripe_configured = False
+        # Both conditions every payment path enforces (platform key + the
+        # org's active, charge-enabled Connect account), with a safe reason
+        # code when either fails -- logged server-side and sent to the page
+        # so it can say what is actually wrong.
+        from app.modules.billing.services.stripe_connect_service import online_payment_readiness
+        readiness = online_payment_readiness(self.db, inv.organization_id, log=payable)
+        stripe_configured = readiness["available"]
 
         return {
             "id": inv.id,
@@ -1452,6 +1451,7 @@ class InvoiceService:
                 "gateways": gateways,
                 "stripe": {
                     "configured": stripe_configured,
+                    "reason": readiness["reason"],
                     "publishable_key": StripeService.publishable_key() if stripe_configured else None,
                 },
             },
