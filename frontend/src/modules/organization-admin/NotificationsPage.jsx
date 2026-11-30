@@ -4,6 +4,7 @@ import { Bell, FileText, ScrollText, AlertTriangle, Loader2 } from "lucide-react
 import { invoiceApi, contractApi, collectionApi } from "../../service/billingService";
 import { getCurrencySymbol, getCurrencyInfo } from "../../utils/currency";
 import { loadGlobalCurrency, getOrgBaseCurrency, isOrgCurrencyUnavailable } from "../billing/utils/CurrencyContext";
+import InAppNotificationFeed from "../../components/notifications/InAppNotificationFeed";
 import { formatDisplayDate } from "../../utils/billing-helpers";
 
 // Same real, org-scoped billing signals as the billing_admin workspace
@@ -57,7 +58,9 @@ export default function OrgAdminNotificationsPage() {
   };
 
   const agingAlerts = useMemo(
-    () => agingBuckets.filter((b) => !/^0[-–]30/.test(b.bucket || "") && Number(b.count) > 0),
+    // Alert only on balances more than 30 days past due (canonical aging
+    // keys: current, 1_30, 31_60, 61_90, 91_plus).
+    () => agingBuckets.filter((b) => !["current", "1_30"].includes(b.key) && Number(b.count) > 0),
     [agingBuckets]
   );
 
@@ -86,6 +89,8 @@ export default function OrgAdminNotificationsPage() {
           <p className="text-xs font-medium text-slate-500">Billing alerts for your organization</p>
         </div>
       </div>
+
+      <div className="mb-5"><InAppNotificationFeed onChange={() => window.dispatchEvent(new Event("zoiko:notifications-changed"))} /></div>
 
       {!hasNotifications ? (
         <div className="rounded-3xl border border-dashed border-slate-200 bg-white p-10 text-center">

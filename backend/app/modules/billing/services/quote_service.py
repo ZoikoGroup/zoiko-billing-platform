@@ -642,7 +642,19 @@ class QuoteService:
         quote.accepted_at = datetime.utcnow()
         safe_commit_and_refresh(self.db, quote)
         self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "Quotation", quote_id)
+        self._notify_quote_bell(quote, "accepted")
         return quote
+
+    def _notify_quote_bell(self, quote: Quotation, outcome: str, reason: str = "") -> None:
+        from app.modules.notifications.in_app import QUOTE_ACCEPTED, notify_and_commit
+
+        customer = quote.customer
+        name = (customer.display_name or customer.company_name) if customer else f"customer #{quote.customer_id}"
+        total = f"{round_money(quote.total_amount or 0, quote.currency):,.2f}"
+        kind = QUOTE_ACCEPTED if outcome == "accepted" else "quote_rejected"
+        body = f"{name} {outcome} {quote.currency} {total}." + (f" Reason: {reason}" if reason else "")
+        notify_and_commit(self.db, quote.organization_id, kind, f"Quote {quote.quote_number} {outcome}", body,
+                          link=f"/billing/quotations/{quote.id}", entity_type="quotation", entity_id=quote.id)
 
     def reject_quote(self, quote_id: int, organization_id: int, reason: str, updated_by: int) -> Quotation:
         quote = self.repo.get_by_id(quote_id, organization_id)
@@ -918,6 +930,7 @@ class QuoteService:
             BillingAuditAction.APPROVE, "Quotation", quote.id,
         )
         self._notify_admins_quote_response(quote, "accepted")
+        self._notify_quote_bell(quote, "accepted")
         return quote
 
     def reject_quote_public(self, token: str, reason: str) -> Quotation:
@@ -932,6 +945,7 @@ class QuoteService:
             BillingAuditAction.REJECT, "Quotation", quote.id,
         )
         self._notify_admins_quote_response(quote, "rejected", reason)
+        self._notify_quote_bell(quote, "rejected", reason)
         return quote
 
     # ── Convert to Invoice ─────────────────────────────────────────────────

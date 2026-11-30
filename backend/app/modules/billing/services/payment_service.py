@@ -220,6 +220,9 @@ class PaymentService:
             organization_id, created_by, BillingAuditAction.PAY, "Payment", payment.id,
             new_values={**data, "email_sent_to": email_sent_to, "email_delivered": email_delivered},
         )
+        if payment.status == PaymentStatus.CLEARED:
+            from app.modules.notifications.in_app import notify_payment_received
+            notify_payment_received(self.db, payment)
         return payment
 
     def update_payment_status(self, payment_id: int, organization_id: int, status: str, updated_by: int, **data: Any) -> Payment:
@@ -263,6 +266,9 @@ class PaymentService:
             old_values={"status": old_status.value},
             new_values={"status": status},
         )
+        if status == PaymentStatus.CLEARED and old_status != PaymentStatus.CLEARED:
+            from app.modules.notifications.in_app import notify_payment_received
+            notify_payment_received(self.db, payment)
         return payment
 
     def reverse_allocations_for_refund(

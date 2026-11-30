@@ -153,6 +153,7 @@ class InvoiceService:
                                  new_values={"tax_quote_id": quote.id})
         if commit:
             safe_commit_and_refresh(self.db, inv)
+            self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
         else:
             self.db.flush()
         return inv
@@ -932,7 +933,28 @@ class InvoiceService:
         self._record_invoice_tax_snapshots(invoice_id, organization_id, updated_by)
         self.audit.log(organization_id, updated_by, BillingAuditAction.SEND, "Invoice", invoice_id)
         safe_commit_and_refresh(self.db, inv)
+        self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
         return inv
+
+    def _notify_invoice_event(self, inv: Invoice, kind: str, title: str, body: str) -> None:
+        """Bell notification for the org's admins, committed on its own
+        right after the event it describes (never blocks the event)."""
+        from app.modules.notifications import in_app
+
+        try:
+            if in_app.notify_org(self.db, inv.organization_id, kind, title, body,
+                                 link=f"/billing/invoices/{inv.id}", entity_type="invoice", entity_id=inv.id):
+                self.db.commit()
+        except Exception:  # noqa: BLE001
+            self.db.rollback()
+            logger.exception("In-app notification failed for invoice %s", inv.id)
+
+    def _issued_body(self, inv: Invoice, email: Optional[str] = None) -> str:
+        customer = inv.customer
+        name = (customer.display_name or customer.company_name) if customer else f"customer #{inv.customer_id}"
+        total = f"{round_money(inv.total_amount or 0, inv.currency):,.2f}"
+        body = f"{inv.currency} {total} billed to {name}."
+        return body + (f" Emailed to {email}." if email else "")
 
     def mark_sent(self, invoice_id: int, organization_id: int, updated_by: int) -> Invoice:
         inv = self.repo.get_by_id(invoice_id, organization_id)
@@ -1086,6 +1108,12 @@ class InvoiceService:
 
         if not email_sent:
             self.db.rollback()
+            failed_inv = self.repo.get_by_id(invoice_id, organization_id)
+            self._notify_invoice_event(
+                failed_inv, "email_failed", f"Invoice {failed_inv.invoice_number or invoice_id} email failed",
+                f"The email to {email} could not be delivered, so the invoice was not marked as sent. "
+                "Check Email delivery status in organization settings.",
+            )
             raise BadRequestException("Failed to send the invoice email. Invoice was not marked as sent.")
 
         # Both PDF generation and email delivery succeeded — only now is the
@@ -1097,6 +1125,7 @@ class InvoiceService:
             self._governed_gate().commit(inv, governed_quote, sent_by)
         self.db.commit()
         self.db.refresh(inv)
+        self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv, email))
 
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.SENT.value, sent_by, "Sent via email")
         if inv.tax_quote_id is None:
