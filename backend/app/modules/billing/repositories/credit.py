@@ -578,8 +578,11 @@ class RefundRepository(BaseRepository[Refund]):
             for reason, count, total in rows
         ]
 
-    def get_dashboard_stats(self, organization_id: int) -> Dict[str, Any]:
-        """Single grouped-aggregate query instead of 9 separate round trips
+    def get_dashboard_stats(self, organization_id: int, currency_rates: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
+        """Values are converted to the org's base currency (currency_rates),
+        like the credit note and payment dashboards.
+
+        Single grouped-aggregate query instead of 9 separate round trips
         (1 count + 2 sums + 1 outstanding-sum + 6 status-filtered counts) —
         each round trip costs real, measurable network latency in this
         environment. get_outstanding_total() itself is left unchanged (still
@@ -589,12 +592,15 @@ class RefundRepository(BaseRepository[Refund]):
             return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
 
         outstanding_condition = Refund.status.in_(["draft", "pending_approval", "approved", "processing", "pending"])
+        from app.modules.billing.services.metrics import rate_case
+
+        amount = Refund.amount * rate_case(Refund.currency, currency_rates)
 
         row = self.db.query(
             func.count(Refund.id),
-            func.coalesce(func.sum(Refund.amount), 0),
-            func.coalesce(func.sum(case((Refund.status == "completed", Refund.amount), else_=0)), 0),
-            func.coalesce(func.sum(case((outstanding_condition, Refund.amount), else_=0)), 0),
+            func.coalesce(func.sum(amount), 0),
+            func.coalesce(func.sum(case((Refund.status == "completed", amount), else_=0)), 0),
+            func.coalesce(func.sum(case((outstanding_condition, amount), else_=0)), 0),
             _count_if(Refund.status == "pending_approval"),
             _count_if(Refund.status == "approved"),
             _count_if(Refund.status == "processing"),
@@ -622,26 +628,20 @@ class RefundRepository(BaseRepository[Refund]):
             "cancelled_count": cancelled_count,
         }
 
-    def get_monthly_trend(self, organization_id: int, months: int = 12) -> List[Dict[str, Any]]:
-        rows = (
-            self.db.query(
-                func.date_trunc("month", Refund.created_at).label("month"),
-                func.count(Refund.id),
-                func.coalesce(func.sum(Refund.amount), 0),
-            )
-            .filter(Refund.organization_id == organization_id, Refund.is_active == True)
-            .group_by("month")
-            .order_by("month")
-            .all()
+    def get_monthly_trend(self, organization_id: int, months: int = 12,
+                          currency_rates: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
+        """Money actually returned per month: completed refunds by
+        completed_at, in base currency. (Was every refund -- including
+        cancelled and rejected ones -- by created_at, unconverted, with
+        months that had none missing from the chart.)"""
+        from app.modules.billing.services.metrics import monthly_totals, rate_case
+
+        return monthly_totals(
+            self.db, Refund.completed_at, Refund.amount * rate_case(Refund.currency, currency_rates),
+            [Refund.organization_id == organization_id, Refund.is_active == True,  # noqa: E712
+             Refund.status == "completed", Refund.completed_at.isnot(None)],
+            months,
         )
-        return [
-            {
-                "month": month.strftime("%Y-%m") if month else None,
-                "count": count,
-                "total_amount": float(total),
-            }
-            for month, count, total in rows[-months:]
-        ]
 
 
 class CreditNoteStatusHistoryRepository(BaseRepository[CreditNoteStatusHistory]):

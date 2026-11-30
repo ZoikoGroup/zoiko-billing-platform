@@ -148,6 +148,32 @@ def _month_iter(start: date, end: date):
         current = (current.replace(day=28) + timedelta(days=4)).replace(day=1)
 
 
+def monthly_totals(db: Session, date_col, amount_expr, filters, months: int = 12,
+                   today: Optional[date] = None) -> List[Dict[str, Any]]:
+    """[{month: "YYYY-MM", count, total_amount}] for the last `months`
+    calendar months up to today, oldest first, empty months included.
+    Grouped with EXTRACT (works on Postgres and SQLite, unlike date_trunc);
+    amount_expr should already carry the base-currency rate_case."""
+    today = today or date.today()
+    end = today.replace(day=1)
+    start = end
+    for _ in range(max(months, 1) - 1):
+        start = (start - timedelta(days=1)).replace(day=1)
+    yr = extract("year", date_col).label("yr")
+    mo = extract("month", date_col).label("mo")
+    rows = (
+        db.query(yr, mo, func.coalesce(func.sum(amount_expr), 0), func.count())
+        .filter(*filters, date_col >= start)
+        .group_by(yr, mo).all()
+    )
+    found = {(int(r[0]), int(r[1])): (float(r[2]), int(r[3])) for r in rows if r[0] is not None}
+    points = []
+    for month in _month_iter(start, today):
+        total, count = found.get((month.year, month.month), (0.0, 0))
+        points.append({"month": f"{month.year}-{month.month:02d}", "count": count, "total_amount": round(total, 2)})
+    return points
+
+
 class BillingMetrics:
     """Canonical metrics for one organization.
 

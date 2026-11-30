@@ -302,8 +302,10 @@ class WriteOffRepository(BaseRepository[WriteOff]):
             for customer_id, count, total in rows
         ]
 
-    def get_dashboard_stats(self, organization_id: int) -> Dict[str, Any]:
-        """Single grouped-aggregate query instead of 10 separate round trips
+    def get_dashboard_stats(self, organization_id: int, currency_rates: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
+        """Values are converted to the org's base currency (currency_rates).
+
+        Single grouped-aggregate query instead of 10 separate round trips
         (1 count + 3 sums + 1 outstanding-sum + 6 status-filtered counts) —
         each round trip costs real, measurable network latency in this
         environment. get_outstanding_total() itself is left unchanged (still
@@ -313,13 +315,16 @@ class WriteOffRepository(BaseRepository[WriteOff]):
             return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
 
         outstanding_condition = WriteOff.status.in_(["draft", "pending_approval", "approved"])
+        from app.modules.billing.services.metrics import rate_case
+
+        amount = WriteOff.amount * rate_case(WriteOff.currency, currency_rates)
 
         row = self.db.query(
             func.count(WriteOff.id),
-            func.coalesce(func.sum(WriteOff.amount), 0),
-            func.coalesce(func.sum(case((WriteOff.status == "executed", WriteOff.amount), else_=0)), 0),
-            func.coalesce(func.sum(case((WriteOff.status == "reversed", WriteOff.amount), else_=0)), 0),
-            func.coalesce(func.sum(case((outstanding_condition, WriteOff.amount), else_=0)), 0),
+            func.coalesce(func.sum(amount), 0),
+            func.coalesce(func.sum(case((WriteOff.status == "executed", amount), else_=0)), 0),
+            func.coalesce(func.sum(case((WriteOff.status == "reversed", amount), else_=0)), 0),
+            func.coalesce(func.sum(case((outstanding_condition, amount), else_=0)), 0),
             _count_if(WriteOff.status == "draft"),
             _count_if(WriteOff.status == "pending_approval"),
             _count_if(WriteOff.status == "approved"),
@@ -349,26 +354,19 @@ class WriteOffRepository(BaseRepository[WriteOff]):
             "cancelled_count": cancelled_count,
         }
 
-    def get_monthly_trend(self, organization_id: int, months: int = 12) -> List[Dict[str, Any]]:
-        rows = (
-            self.db.query(
-                func.date_trunc("month", WriteOff.created_at).label("month"),
-                func.count(WriteOff.id),
-                func.coalesce(func.sum(WriteOff.amount), 0),
-            )
-            .filter(WriteOff.organization_id == organization_id, WriteOff.is_active == True)
-            .group_by("month")
-            .order_by("month")
-            .all()
+    def get_monthly_trend(self, organization_id: int, months: int = 12,
+                          currency_rates: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
+        """Debt actually written off per month: executed write-offs by
+        executed_at, in base currency (reversed ones drop out). Was every
+        write-off -- drafts and cancelled too -- by created_at, unconverted."""
+        from app.modules.billing.services.metrics import monthly_totals, rate_case
+
+        return monthly_totals(
+            self.db, WriteOff.executed_at, WriteOff.amount * rate_case(WriteOff.currency, currency_rates),
+            [WriteOff.organization_id == organization_id, WriteOff.is_active == True,  # noqa: E712
+             WriteOff.status == "executed", WriteOff.executed_at.isnot(None)],
+            months,
         )
-        return [
-            {
-                "month": month.strftime("%Y-%m") if month else None,
-                "count": count,
-                "total_amount": float(total),
-            }
-            for month, count, total in rows[-months:]
-        ]
 
 
 class WriteOffStatusHistoryRepository(BaseRepository[WriteOffStatusHistory]):

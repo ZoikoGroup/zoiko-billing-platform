@@ -846,7 +846,9 @@ class RefundService:
     # ── Dashboard / Reporting ───────────────────────────────────────────────
 
     def get_dashboard_stats(self, organization_id: int) -> Dict[str, Any]:
-        return self.repo.get_dashboard_stats(organization_id)
+        from app.modules.billing.services.metrics import build_currency_rates
+
+        return self.repo.get_dashboard_stats(organization_id, currency_rates=build_currency_rates(self.db, organization_id))
 
     def get_status_distribution(self, organization_id: int) -> List[Dict[str, Any]]:
         return self.repo.get_status_distribution(organization_id)
@@ -864,4 +866,6 @@ class RefundService:
         return self.repo.get_reason_distribution(organization_id, limit)
 
     def get_monthly_trend(self, organization_id: int, months: int = 12) -> List[Dict[str, Any]]:
-        return self.repo.get_monthly_trend(organization_id, months)
+        from app.modules.billing.services.metrics import build_currency_rates
+
+        return self.repo.get_monthly_trend(organization_id, months, currency_rates=build_currency_rates(self.db, organization_id))

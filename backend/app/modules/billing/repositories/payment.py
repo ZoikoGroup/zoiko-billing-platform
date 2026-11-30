@@ -418,8 +418,16 @@ class PaymentRepository(BaseRepository[Payment]):
 
     def list_unallocated(
         self, organization_id: int, page: int = 1, per_page: int = 20,
+        currency_rates: Optional[Dict[str, float]] = None,
     ) -> Dict[str, Any]:
+        """Cleared payments with money not yet allocated to invoices. Each
+        item carries its unallocated_amount (amount - allocations), and
+        total_unallocated_amount is that remainder over ALL of them, in base
+        currency -- the dashboard used to add up the face value of the 50
+        most recent instead."""
         from sqlalchemy import select, func as sa_func
+
+        from app.modules.billing.services.metrics import rate_case
         subq = (
             select(PaymentAllocation.payment_id, sa_func.coalesce(sa_func.sum(PaymentAllocation.amount), 0).label("total_alloc"))
             .group_by(PaymentAllocation.payment_id)
@@ -436,12 +444,21 @@ class PaymentRepository(BaseRepository[Payment]):
             )
             .order_by(Payment.created_at.desc())
         )
+        remainder = Payment.amount - sa_func.coalesce(subq.c.total_alloc, 0)
         total = query.count()
-        items = query.offset((page - 1) * per_page).limit(per_page).all()
+        total_unallocated = query.with_entities(
+            sa_func.coalesce(sa_func.sum(remainder * rate_case(Payment.currency, currency_rates)), 0)
+        ).order_by(None).scalar()
+        rows = query.with_entities(Payment, remainder).offset((page - 1) * per_page).limit(per_page).all()
+        items = []
+        for payment, left in rows:
+            payment.unallocated_amount = Decimal(str(left))
+            items.append(payment)
         pages = max(1, (total + per_page - 1) // per_page)
         return {
             "items": items,
             "total": total,
+            "total_unallocated_amount": round(float(total_unallocated or 0), 2),
             "page": page,
             "per_page": per_page,
             "pages": pages,

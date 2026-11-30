@@ -331,9 +331,9 @@ export default function RefundDashboard() {
           </ChartErrorBoundary>
         </ChartCard>
 
-        <ChartCard title="Monthly Trend">
+        <ChartCard title="Completed Refunds by Month">
           <ChartErrorBoundary aria-live="polite">
-            {dashboard.monthlyTrend.length > 0 ? (
+            {dashboard.monthlyTrend.some((m) => Number(m.total_amount) > 0) ? (
               <ResponsiveContainer width="100%" height={300}>
                 <AreaChart data={dashboard.monthlyTrend}>
                   <defs>

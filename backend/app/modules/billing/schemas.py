@@ -2778,6 +2778,8 @@ class UnallocatedPaymentItem(BaseModel):
 
 class UnallocatedPaymentListResponse(PaginatedResponse):
     items: List[UnallocatedPaymentItem]
+    # Unallocated remainder of every listed payment, in base currency.
+    total_unallocated_amount: Optional[float] = None
 
 
 class DeallocationResponse(BaseModel):

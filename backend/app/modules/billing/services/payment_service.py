@@ -749,4 +749,7 @@ class PaymentService:
     def list_unallocated_payments(
         self, organization_id: int, page: int = 1, per_page: int = 20,
     ) -> Dict[str, Any]:
-        return self.repo.list_unallocated(organization_id, page=page, per_page=per_page)
+        from app.modules.billing.services.metrics import build_currency_rates
+
+        return self.repo.list_unallocated(organization_id, page=page, per_page=per_page,
+                                          currency_rates=build_currency_rates(self.db, organization_id))
