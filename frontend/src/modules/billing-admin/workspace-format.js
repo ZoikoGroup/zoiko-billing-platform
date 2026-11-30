@@ -7,7 +7,10 @@ const CURRENCY_SYMBOLS = {
 };
 
 export function resolveOrgCurrency(config) {
-  const code = config?.default_currency || config?.base_currency;
+  // Base currency first: every KPI amount is converted to the org's base
+  // currency server-side (services/metrics.py), the same order the billing
+  // CurrencyContext uses.
+  const code = config?.base_currency || config?.default_currency;
   if (typeof code !== "string" || code.length !== 3) return "";
   return code.toUpperCase();
 }

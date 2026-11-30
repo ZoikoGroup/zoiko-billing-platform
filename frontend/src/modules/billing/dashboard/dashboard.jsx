@@ -911,7 +911,7 @@ export default function ZoikoBillingModule() {
               <div className="flex items-center gap-2">
                 <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
                   healthSummary.overall_status === "healthy" ? "bg-green-100 text-green-700" :
-                  healthSummary.overall_status === "warning" ? "bg-amber-100 text-amber-700" :
+                  healthSummary.overall_status === "warning" || healthSummary.overall_status === "degraded" ? "bg-amber-100 text-amber-700" :
                   "bg-red-100 text-red-700"
                 }`}>
                   {healthSummary.overall_status === "healthy" ? <CheckCircle size={12} /> : <AlertCircle size={12} />}

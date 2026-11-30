@@ -54,7 +54,7 @@ from app.modules.super_admin.router import (
 from app.modules.super_admin.saas_reporting_service import SaasReportingService
 from app.modules.super_admin.search_service import GlobalSearchService
 from app.modules.super_admin.schemas import MASKED_VALUE_PLACEHOLDER
-from tests.conftest import make_customer, make_invoice, make_organization
+from tests.conftest import make_customer, make_invoice, make_organization, make_payment
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -135,6 +135,8 @@ def test_g01_single_currency_exposes_convenience_scalars(db_session):
                  total_amount="100.00", paid_amount="100.00")
     make_invoice(db_session, org.id, cust.id, status=InvoiceStatus.OVERDUE,
                  total_amount="50.00")
+    # Collected = cleared payments (canonical collected revenue).
+    make_payment(db_session, org.id, cust.id, amount="100.00")
 
     billings = FinancialConsistencyService(db_session).get_financial_operations_summary()["billings"]
 
@@ -160,6 +162,7 @@ def test_g01_multi_currency_is_never_summed_across_currencies(db_session):
                  total_amount="100.00", paid_amount="100.00", currency="USD")
     make_invoice(db_session, org.id, eur_cust.id, status=InvoiceStatus.OVERDUE,
                  total_amount="250.00", currency="EUR")
+    make_payment(db_session, org.id, usd_cust.id, amount="100.00", currency="USD")
 
     billings = FinancialConsistencyService(db_session).get_financial_operations_summary()["billings"]
 

@@ -79,7 +79,8 @@ export default function InvoiceDashboard() {
         invoiceApi.getPaymentCollectionTrend(12),
         invoiceApi.getStatusDistribution(),
         invoiceApi.getRecentActivity(10),
-        invoiceApi.list({ per_page: 5, status: "overdue", date_from: dateRange.date_from, date_to: dateRange.date_to }),
+        // Overdue is a snapshot: every invoice past due now, not only ones issued in the range.
+        invoiceApi.list({ per_page: 5, status: "overdue", sort_by: "due_date", sort_order: "asc" }),
         // Top Customers panel is backed by a dedicated grouped-aggregate
         // endpoint (GET /invoices/top-customers) rather than pulling up to
         // 200 full invoice rows (InvoiceResponse's ~50 fields each,
@@ -340,7 +341,7 @@ export default function InvoiceDashboard() {
         <EnterpriseStatCard title="Avg Payment Days" value={`${kpis.avgPaymentDays} days`} icon={Calendar} color={CARD_GRADIENTS[3]} />
         <EnterpriseStatCard title="Average Invoice" value={Number(kpis.avgInvoiceValue)} currency={baseCurrency} icon={Receipt} color={CARD_GRADIENTS[6]} href="/billing/invoices" />
         <EnterpriseStatCard title="Collection Rate" value={`${kpis.collectionRate}%`} icon={Activity} color={CARD_GRADIENTS[1]} href="/billing/invoicing/reports?tab=status" />
-        <EnterpriseStatCard title="Tax Collected" value={Number(kpis.totalTaxCollected)} currency={baseCurrency} icon={DollarSign} color={CARD_GRADIENTS[2]} href="/billing/tax/reports?tab=collection" />
+        <EnterpriseStatCard title="Tax Invoiced" value={Number(kpis.totalTaxCollected)} currency={baseCurrency} icon={DollarSign} color={CARD_GRADIENTS[2]} href="/billing/tax/reports?tab=collection" />
       </StatGroup>
 
       <QuickActions actions={invoiceQuickActions} />
@@ -503,7 +504,7 @@ export default function InvoiceDashboard() {
                     <p className="text-sm font-semibold text-slate-800 truncate">{inv.invoice_number || `#${inv.id}`}</p>
                     <p className="text-xs text-slate-500 mt-0.5">Due {formatDisplayDate(inv.due_date)}</p>
                   </div>
-                  <span className="text-sm font-bold text-red-600 shrink-0 whitespace-nowrap">{formatDisplayCurrency(inv.total_amount || inv.balance_due, "—", inv.currency)}</span>
+                  <span className="text-sm font-bold text-red-600 shrink-0 whitespace-nowrap">{formatDisplayCurrency(inv.balance_due ?? inv.total_amount, "—", inv.currency)}</span>
                 </button>
               ))}
             </div>

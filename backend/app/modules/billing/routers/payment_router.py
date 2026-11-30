@@ -176,9 +176,11 @@ def get_total_collected(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    svc = PaymentService(db)
-    total = svc.get_total_collected(organization_id=current_user.organization_id)
-    return {"total_collected": total}
+    # Canonical collected revenue (services/metrics.py): active cleared
+    # payments converted to the base currency -- the same number as the
+    # dashboard's Collections and the Payment Trend.
+    from app.modules.billing.services.metrics import BillingMetrics
+    return {"total_collected": BillingMetrics(db, current_user.organization_id).collected_revenue()}
 
 
 @router.get("/dashboard-stats", response_model=dict)

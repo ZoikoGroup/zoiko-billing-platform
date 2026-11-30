@@ -335,12 +335,13 @@ class BillingMetrics:
             current = start
             while current <= end:
                 label = current.strftime("%b %d")
-                yield current, {"date": label, "period": label}
+                yield current, {"key": current.isoformat(), "date": label, "period": label}
                 current += timedelta(days=1)
             return
         for month in _month_iter(start, end):
             name = MONTH_NAMES[month.month - 1]
             yield (month.year, month.month), {
+                "key": f"{month.year}-{month.month:02d}",
                 "month": name,
                 "year": month.year,
                 "period": f"{name} {month.year}",
@@ -373,6 +374,46 @@ class BillingMetrics:
              "revenue": float(rev), "line_count": int(lines), "quantity": float(qty)}
             for pid, name, code, active, rev, lines, qty in query.all()
         ]
+
+    # ── tax ──────────────────────────────────────────────────────────────
+
+    def billed_tax(self, start: Optional[date] = None, end: Optional[date] = None) -> float:
+        """Tax invoiced: SUM(Invoice.tax_amount) on billed invoices by
+        issue_date, converted -- the same invoices as billed revenue, so
+        cancelled / draft invoices never count. (Tax actually remitted is
+        not tracked; screens label this "Tax invoiced".)"""
+        value = self.db.query(func.coalesce(func.sum(Invoice.tax_amount * self._inv_rate()), 0)).filter(
+            *self._invoice_filters(billed_invoice_clause(), None, start, end)
+        ).scalar()
+        return float(value or 0)
+
+    def billed_tax_breakdown(self, start: Optional[date] = None, end: Optional[date] = None) -> Dict[str, Any]:
+        """billed_tax split by tax type (from the per-invoice Tax snapshot
+        rows), with any tax not covered by a snapshot reported as
+        "unclassified" so the parts always sum to billed_tax."""
+        from app.modules.billing.models import Tax
+
+        total = self.billed_tax(start, end)
+        rows = (
+            self.db.query(Tax.tax_type, func.coalesce(func.sum(Tax.tax_amount * self._inv_rate()), 0))
+            .join(Invoice, Invoice.id == Tax.invoice_id)
+            .filter(Tax.is_active == True, *self._invoice_filters(billed_invoice_clause(), None, start, end))  # noqa: E712
+            .group_by(Tax.tax_type)
+            .all()
+        )
+        by_type = {getattr(t, "value", t) or "unclassified": float(v) for t, v in rows}
+        remainder = round(total - sum(by_type.values()), 2)
+        if abs(remainder) >= 0.01:
+            by_type["unclassified"] = by_type.get("unclassified", 0.0) + remainder
+        taxed_invoices = int(self.db.query(func.count(Invoice.id)).filter(
+            *self._invoice_filters(billed_invoice_clause(), None, start, end), Invoice.tax_amount > 0,
+        ).scalar() or 0)
+        return {"total_tax": total, "breakdown_by_type": by_type, "taxed_invoices": taxed_invoices}
+
+    def tax_series(self, start: date, end: date, granularity: str = "month") -> List[Dict[str, Any]]:
+        grouped = self._grouped(Invoice.issue_date, Invoice.tax_amount * self._inv_rate(),
+                                self._invoice_filters(billed_invoice_clause(), None, start, end), granularity)
+        return [{**labels, "tax": grouped.get(key, (0.0, 0))[0]} for key, labels in self._buckets(start, end, granularity)]
 
     # ── profitability ────────────────────────────────────────────────────
 

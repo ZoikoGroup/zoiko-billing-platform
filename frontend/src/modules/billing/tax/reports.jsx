@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Download, RefreshCw, DollarSign, TrendingUp, PieChart as PieChartIcon, BarChart3, Globe, Receipt } from "lucide-react";
+import { Download, RefreshCw, DollarSign, TrendingUp, PieChart as PieChartIcon, BarChart3, Globe } from "lucide-react";
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import HRPage from "../../../components/HRPage";
 import { taxApi, invoiceApi } from "../../../service/billingService";
@@ -8,7 +8,8 @@ import { formatCurrency } from "../../../utils/locale";
 import { useCurrency } from "../utils/CurrencyContext";
 import { extractArray } from "../../../utils/billing-helpers";
 import { Spinner, ErrorState, EmptyState, DateRangeFilter, useDateRange, ExportMenu } from "../../../components/billing-shared";
-import { filterByDateRange, downloadExcel, downloadJSON, downloadCSV } from "../../../utils/export-helpers";
+import { downloadExcel, downloadJSON, downloadCSV } from "../../../utils/export-helpers";
+import { resolveDateRange } from "../utils/DateRangeContext";
 import { TAX_REPORT_TABS } from "./tax-helpers";
 import { DataTable } from "../../../components/billing-ui";
 
@@ -18,7 +19,6 @@ const TABS = [
   { key: "overview", label: "Overview", icon: BarChart3 },
   { key: "collection", label: "Collection", icon: DollarSign },
   { key: "jurisdiction", label: "By Jurisdiction", icon: Globe },
-  { key: "filing", label: "Filing", icon: Receipt },
 ];
 
 export default function TaxReportsPage() {
@@ -39,6 +39,10 @@ export default function TaxReportsPage() {
   const [errorTax, setErrorTax] = useState(null);
 
   const [invoices, setInvoices] = useState([]);
+  // Canonical "tax invoiced" for the selected range (GET /tax-rates/summary,
+  // services/metrics.py) -- the same figure as the Tax dashboard.
+  const [taxSummary, setTaxSummary] = useState(null);
+  const bounds = useMemo(() => (range === "all_time" ? {} : resolveDateRange(range, customStart, customEnd) || {}), [range, customStart, customEnd]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [errorInvoices, setErrorInvoices] = useState(null);
 
@@ -52,10 +56,18 @@ export default function TaxReportsPage() {
   }, []);
 
   const fetchInvoices = useCallback(async () => {
-    try { setLoadingInvoices(true); setErrorInvoices(null); const data = await invoiceApi.list({ per_page: 100 }); setInvoices(extractArray(data)); }
+    try {
+      setLoadingInvoices(true); setErrorInvoices(null);
+      const [summary, data] = await Promise.all([
+        taxApi.getSummary(bounds.date_from, bounds.date_to),
+        invoiceApi.list({ per_page: 20, date_from: bounds.date_from, date_to: bounds.date_to, sort_by: "issue_date", sort_order: "desc" }),
+      ]);
+      setTaxSummary(summary || null);
+      setInvoices(extractArray(data));
+    }
     catch (err) { setErrorInvoices(err.message || "Failed to load invoices"); }
     finally { setLoadingInvoices(false); }
-  }, []);
+  }, [bounds]);
 
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
@@ -64,13 +76,17 @@ export default function TaxReportsPage() {
   }, [fetchTaxRates, fetchInvoices]);
 
   useEffect(() => { fetchTaxRates(); }, [fetchTaxRates]);
-  useEffect(() => { if (activeTab === "overview" || activeTab === "collection") { fetchInvoices(); } }, [activeTab, fetchInvoices]);
+  useEffect(() => { fetchInvoices(); }, [fetchInvoices]);
 
-  const fTaxRates = useMemo(() => filterByDateRange(taxRates, "created_at", range, customStart, customEnd), [taxRates, range, customStart, customEnd]);
-  const fInvoices = useMemo(() => filterByDateRange(invoices, "created_at", range, customStart, customEnd), [invoices, range, customStart, customEnd]);
+  // Tax rates are configuration: never hidden by the date range.
+  const fTaxRates = taxRates;
+  // Most recent invoices in the range (server-filtered by issue date) for
+  // the detail table; totals come from taxSummary.
+  const fInvoices = invoices;
 
   const activeRates = fTaxRates.filter((r) => r.is_active === true || r.status === "active");
-  const totalTaxCollected = fInvoices.reduce((sum, inv) => sum + parseFloat(inv.tax_amount || inv.tax_total || 0), 0);
+  const totalTaxCollected = Number(taxSummary?.total_tax) || 0;
+  const taxedInvoiceCount = Number(taxSummary?.total_records) || 0;
 
   const jurisdictionData = fTaxRates.reduce((acc, r) => {
     const juris = r.jurisdiction || "Unknown";
@@ -175,9 +191,9 @@ export default function TaxReportsPage() {
                   <p className="text-xs text-slate-500 mt-1">{activeRates.length} active</p>
                 </div>
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Tax Collected</p>
+                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Tax Invoiced</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(totalTaxCollected, baseCurrency)}</p>
-                  <p className="text-xs text-slate-500 mt-1">From {fInvoices.length} invoices</p>
+                  <p className="text-xs text-slate-500 mt-1">On {taxedInvoiceCount} billed invoices</p>
                 </div>
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Jurisdictions</p>
@@ -225,22 +241,22 @@ export default function TaxReportsPage() {
 
       {activeTab === "collection" && (
         <div className="space-y-6">
-          {loadingInvoices ? <Spinner /> : errorInvoices ? <ErrorState message={errorInvoices} onRetry={fetchInvoices} /> : fInvoices.length === 0 ? (
+          {loadingInvoices ? <Spinner /> : errorInvoices ? <ErrorState message={errorInvoices} onRetry={fetchInvoices} /> : !taxSummary || totalTaxCollected === 0 ? (
             <EmptyState icon={DollarSign} title="No collection data" message="Invoice data will appear here once available." />
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Tax Collected</p>
+                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Tax Invoiced</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(totalTaxCollected, baseCurrency)}</p>
                 </div>
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Taxed Invoices</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{fInvoices.filter((i) => parseFloat(i.tax_amount || i.tax_total || 0) > 0).length}</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{taxedInvoiceCount}</p>
                 </div>
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg Tax Per Invoice</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{fInvoices.length ? formatCurrency(totalTaxCollected / fInvoices.length, baseCurrency) : "—"}</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{taxedInvoiceCount ? formatCurrency(totalTaxCollected / taxedInvoiceCount, baseCurrency) : "—"}</p>
                 </div>
               </div>
               <div className="bg-white rounded-3xl border border-slate-200 p-6">
@@ -339,86 +355,6 @@ export default function TaxReportsPage() {
         </div>
       )}
 
-      {activeTab === "filing" && (
-        <div className="space-y-6">
-          {loadingTax ? <Spinner /> : errorTax ? <ErrorState message={errorTax} onRetry={fetchTaxRates} /> : (
-            <>
-              {(() => {
-                const invoicesWithTax = fInvoices.filter((inv) => Number(inv.tax_amount || inv.tax || 0) > 0);
-                const totalTaxCollected = invoicesWithTax.reduce((s, inv) => s + Number(inv.tax_amount || inv.tax || 0), 0);
-                const now = new Date();
-                const currentMonth = now.getMonth();
-                const currentYear = now.getFullYear();
-                const nextFilingDate = new Date(currentYear, currentMonth + 1, 15);
-                const daysUntilFiling = Math.ceil((nextFilingDate - now) / 86400000);
-                const nonRecoverable = fTaxRates.filter((r) => r.is_recoverable === false);
-                const pendingReturns = invoicesWithTax.filter((inv) => {
-                  const invDate = new Date(inv.issue_date || inv.created_at || inv.date);
-                  return invDate.getMonth() < currentMonth || invDate.getFullYear() < currentYear;
-                }).length;
-                return (
-                  <>
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                      <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                        <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Next Filing Due</p>
-                        <p className="text-2xl font-bold text-slate-900 mt-1">{nextFilingDate.toLocaleDateString("en-US", { month: "short", day: "numeric" })}</p>
-                        <p className="text-xs text-slate-500 mt-1">{daysUntilFiling > 0 ? `${daysUntilFiling} days remaining` : "Overdue"}</p>
-                      </div>
-                      <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                        <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Tax Collected</p>
-                        <p className="text-2xl font-bold text-slate-900 mt-1">{formatCurrency(totalTaxCollected, baseCurrency)}</p>
-                        <p className="text-xs text-slate-500 mt-1">{invoicesWithTax.length} invoices with tax</p>
-                      </div>
-                      <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                        <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Pending Returns</p>
-                        <p className="text-2xl font-bold text-slate-900 mt-1">{pendingReturns}</p>
-                        <p className="text-xs text-slate-500 mt-1">Prior period returns</p>
-                      </div>
-                      <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                        <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Non-Recoverable Rates</p>
-                        <p className="text-2xl font-bold text-slate-900 mt-1">{nonRecoverable.length || "—"}</p>
-                        <p className="text-xs text-slate-500 mt-1">Exemption categories</p>
-                      </div>
-                    </div>
-                    <div className="bg-white rounded-3xl border border-slate-200 p-6">
-                      <div className="flex items-center justify-between mb-4">
-                        <h3 className="text-sm font-semibold text-slate-900">Tax Filing Summary by Jurisdiction</h3>
-                        <ExportMenu
-                          onExportCSV={() => {
-                            const headers = ["Jurisdiction", "Tax Rate", "Tax Collected", "Invoices", "Status"];
-                            const rows = jurisdictionChartData.map((j) => [j.name, `${j.avgRate.toFixed(2)}%`, j.totalCollected || 0, j.count, "Filed"]);
-                            downloadCSV(rows, headers, `tax-filing-${new Date().toISOString().slice(0, 10)}.csv`);
-                          }}
-                          onExportExcel={() => {
-                            const headers = ["Jurisdiction", "Tax Rate", "Tax Collected", "Invoices", "Status"];
-                            const rows = jurisdictionChartData.map((j) => [j.name, `${j.avgRate.toFixed(2)}%`, j.totalCollected || 0, j.count, "Filed"]);
-                            downloadExcel(rows, headers, `tax-filing-${new Date().toISOString().slice(0, 10)}.xlsx`, "Tax Filing");
-                          }}
-                          filename="tax-filing"
-                        />
-                      </div>
-                      <DataTable
-                        stickyHeader={false}
-                        data={jurisdictionChartData}
-                        rowKey={(j, idx) => idx}
-                        emptyTitle="No jurisdiction data available"
-                        emptyMessage=""
-                        columns={[
-                          { key: "jurisdiction", label: "Jurisdiction", render: (j, idx) => <span className="font-medium text-slate-900">{j.name}</span> },
-                          { key: "tax_rate", label: "Tax Rate", render: (j, idx) => <span className="text-slate-500">{j.avgRate?.toFixed(2)}%</span> },
-                          { key: "tax_collected", label: "Tax Collected", align: "right", render: (j, idx) => <span className="font-medium text-slate-900">{formatCurrency(j.totalCollected || 0, baseCurrency)}</span> },
-                          { key: "invoices", label: "Invoices", align: "center", render: (j, idx) => <span className="text-slate-500">{j.count}</span> },
-                          { key: "filing_status", label: "Filing Status", render: (j, idx) => <><span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">Current</span></> },
-                        ]}
-                      />
-                    </div>
-                  </>
-                );
-              })()}
-            </>
-          )}
-        </div>
-      )}
     </HRPage>
   );
 }

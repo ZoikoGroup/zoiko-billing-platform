@@ -379,7 +379,8 @@ class PaymentService:
         return self.repo.get_total_collected(organization_id, date_from, date_to, currency_rates=currency_rates)
 
     def get_dashboard_stats(self, organization_id: int) -> Dict[str, Any]:
-        return self.repo.get_dashboard_stats(organization_id)
+        from app.modules.billing.services.metrics import build_currency_rates
+        return self.repo.get_dashboard_stats(organization_id, currency_rates=build_currency_rates(self.db, organization_id))
 
     # ── Payment Allocation ─────────────────────────────────────────────────
 

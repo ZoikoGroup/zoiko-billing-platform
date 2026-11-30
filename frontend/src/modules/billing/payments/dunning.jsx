@@ -335,7 +335,7 @@ export default function DunningPage() {
         ) : (
           <>
             <DashboardStatCard title="Active Dunning Cases" value={(stats.active_count || 0).toLocaleString()} subtitle={`${stats.total_count || 0} total`} icon={Bell} color={DOMAIN_ACCENTS.collections.chip} />
-            <DashboardStatCard title="Total Overdue" value={Number(stats.total_overdue_amount || 0)} currency={baseCurrency} icon={Wallet} color="from-red-500 to-rose-500" />
+            <DashboardStatCard title="Overdue in Dunning" value={Number(stats.total_overdue_amount || 0)} currency={baseCurrency} subtitle="Sum over dunning cases (not the org-wide overdue)" icon={Wallet} color="from-red-500 to-rose-500" />
             <DashboardStatCard title="Due for Action" value={(stats.due_for_action_count || 0).toLocaleString()} subtitle="Next action scheduled" icon={AlertCircle} color="from-amber-500 to-orange-500" />
             <DashboardStatCard title="Escalated to Collections" value={(stats.escalated_count || 0).toLocaleString()} icon={ArrowUpCircle} color="from-purple-500 to-violet-500" />
           </>

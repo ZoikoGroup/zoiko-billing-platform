@@ -564,8 +564,8 @@ export default function PaymentListPage() {
         </div>
         <div className={DASHBOARD_KPI_GRID}>
           <DashboardStatCard title="Refunded" value={refundedCount} icon={RefreshCw} color="from-blue-500 to-blue-600" onClick={() => applyCardFilter("refunded")} />
-          <DashboardStatCard title="Outstanding" value={Number(pendingAmt)} currency={baseCurrency} icon={Wallet} color="from-amber-500 to-orange-500" subtitle="Pending payments" onClick={() => applyCardFilter("pending")} />
-          <DashboardStatCard title="Revenue" value={Number(completedAmt)} currency={baseCurrency} icon={DollarSign} color="from-brand to-brand-hover" href="/billing/collections-receivables" />
+          <DashboardStatCard title="Pending Payments" value={Number(pendingAmt)} currency={baseCurrency} icon={Wallet} color="from-amber-500 to-orange-500" subtitle="Recorded, not yet cleared" onClick={() => applyCardFilter("pending")} />
+          <DashboardStatCard title="Collected" value={Number(completedAmt)} currency={baseCurrency} icon={DollarSign} color="from-brand to-brand-hover" subtitle="Cleared payments, all time" href="/billing/collections-receivables" />
           <DashboardStatCard title="Avg/Day" value={avgPerDay} currency={baseCurrency} icon={TrendingUp} color="from-slate-500 to-slate-600" subtitle="Cleared, last 30 days" onClick={() => applyCardFilter("cleared", "last_30_days")} />
         </div>
 

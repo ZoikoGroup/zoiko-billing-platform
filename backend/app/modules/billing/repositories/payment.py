@@ -233,8 +233,11 @@ class PaymentRepository(BaseRepository[Payment]):
                 Payment.organization_id == organization_id,
                 Invoice.organization_id == organization_id,
                 Payment.status == "cleared",
+                Payment.is_active == True,
                 Invoice.due_date.isnot(None),
-                Payment.payment_date >= Invoice.due_date,
+                # Paid after the due date: due today is not yet overdue
+                # (same boundary as the canonical overdue rule).
+                Payment.payment_date > Invoice.due_date,
             )
             .scalar()
         )
@@ -327,7 +330,7 @@ class PaymentRepository(BaseRepository[Payment]):
                 current = current.replace(month=current.month + 1)
         return result
 
-    def get_dashboard_stats(self, organization_id: int) -> Dict[str, Any]:
+    def get_dashboard_stats(self, organization_id: int, currency_rates: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
         """Single grouped-aggregate query over the FULL org dataset, mirroring
         RefundRepository.get_dashboard_stats (repositories/credit.py). Backs
         the KPI tiles on both payment-dashboard.jsx ("Cleared Amount" /
@@ -349,8 +352,12 @@ class PaymentRepository(BaseRepository[Payment]):
         those days actually had a payment -- so a quiet day pulls the average
         down instead of being invisible.
         """
+        rate = self._rate_case(Payment.currency, currency_rates)
+
         def _sum_if(condition):
-            return func.coalesce(func.sum(case((condition, Payment.amount), else_=0)), 0)
+            # Converted to the org's base currency (amounts in different
+            # currencies used to be added together as-is).
+            return func.coalesce(func.sum(case((condition, Payment.amount * rate), else_=0)), 0)
 
         def _count_if(condition):
             return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
@@ -383,7 +390,7 @@ class PaymentRepository(BaseRepository[Payment]):
         window_days = 30
         window_start = date_cls.today() - timedelta(days=window_days - 1)
         cleared_amount_last_30_days = float(
-            self.db.query(func.coalesce(func.sum(Payment.amount), 0)).filter(
+            self.db.query(func.coalesce(func.sum(Payment.amount * rate), 0)).filter(
                 Payment.organization_id == organization_id,
                 Payment.is_active == True,
                 Payment.status == "cleared",

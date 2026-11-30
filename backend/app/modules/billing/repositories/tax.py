@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import and_, func, or_
@@ -199,32 +199,20 @@ class TaxRepository(BaseRepository[Tax]):
         for any org whose invoices (and their Tax rows) were created outside
         that rolling window, which is the common case long after onboarding.
         """
-        base_filters = [Tax.organization_id == organization_id, Tax.is_active == True]
-        if date_from:
-            base_filters.append(func.date(Tax.created_at) >= func.date(date_from))
-        if date_to:
-            base_filters.append(func.date(Tax.created_at) <= func.date(date_to))
+        # Canonical "tax invoiced" (services/metrics.py): tax on billed
+        # invoices (cancelled/draft excluded) by issue_date, converted to the
+        # base currency. Was raw Tax snapshot rows by created_at, unconverted,
+        # still counting tax on cancelled invoices.
+        from app.modules.billing.services.metrics import BillingMetrics
+        from app.modules.billing.utils.date_utils import _parse_iso_date
 
-        total_tax, total_records = self.db.query(
-            func.coalesce(func.sum(Tax.tax_amount), 0),
-            func.count(Tax.id),
-        ).filter(*base_filters).one()
-
-        breakdown_rows = (
-            self.db.query(Tax.tax_type, func.coalesce(func.sum(Tax.tax_amount), 0))
-            .filter(*base_filters)
-            .group_by(Tax.tax_type)
-            .all()
+        result = BillingMetrics(self.db, organization_id).billed_tax_breakdown(
+            _parse_iso_date(date_from), _parse_iso_date(date_to),
         )
-        breakdown_by_type = {
-            (t.value if hasattr(t, "value") else (t or "unknown")): float(amount)
-            for t, amount in breakdown_rows
-        }
-
         return {
-            "total_tax": float(total_tax),
-            "total_records": total_records,
-            "breakdown_by_type": breakdown_by_type,
+            "total_tax": result["total_tax"],
+            "total_records": result["taxed_invoices"],
+            "breakdown_by_type": result["breakdown_by_type"],
         }
 
     def get_monthly_trend(self, organization_id: int, months: int = 6) -> List[Dict[str, Any]]:
@@ -232,30 +220,15 @@ class TaxRepository(BaseRepository[Tax]):
         tax collected — same GROUP BY month pattern used by
         CollectionsCaseRepository.get_recovery_trend / InvoiceRepository.get_invoice_trend.
         Replaces calling get_summary() once per month window."""
-        rows = (
-            self.db.query(
-                func.date_trunc("month", Tax.created_at).label("month"),
-                func.coalesce(func.sum(Tax.tax_amount), 0),
-            )
-            .filter(Tax.organization_id == organization_id, Tax.is_active == True)
-            .group_by("month")
-            .order_by("month")
-            .all()
-        )
-        by_month = {month.strftime("%Y-%m"): float(total) for month, total in rows if month}
+        from datetime import date as _date
+        from app.modules.billing.services.metrics import BillingMetrics
 
-        now = datetime.now(timezone.utc)
-        result = []
-        for i in range(months - 1, -1, -1):
-            anchor_year = now.year
-            anchor_month = now.month - i
-            while anchor_month <= 0:
-                anchor_month += 12
-                anchor_year -= 1
-            key = f"{anchor_year:04d}-{anchor_month:02d}"
-            label = datetime(anchor_year, anchor_month, 1).strftime("%b %y")
-            result.append({"month": label, "tax": by_month.get(key, 0.0)})
-        return result
+        today = _date.today()
+        first = today.replace(day=1)
+        for _ in range(max(months, 1) - 1):
+            first = (first - timedelta(days=1)).replace(day=1)
+        series = BillingMetrics(self.db, organization_id).tax_series(first, today, "month")
+        return [{"month": f"{p['month']} {str(p['year'])[2:]}", "key": p["key"], "tax": p["tax"]} for p in series]
 
     def list_paginated(
         self,

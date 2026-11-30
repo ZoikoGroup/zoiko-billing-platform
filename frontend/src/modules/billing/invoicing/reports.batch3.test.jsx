@@ -8,7 +8,7 @@ import { MemoryRouter } from "react-router-dom";
 
 const m = vi.hoisted(() => ({ invList: vi.fn(), cnList: vi.fn(), stats: vi.fn() }));
 vi.mock("../../../service/billingService", () => ({
-  invoiceApi: { list: (...a) => m.invList(...a), getDashboardStats: (...a) => m.stats(...a) },
+  invoiceApi: { list: (...a) => m.invList(...a), getEnterpriseDashboard: (...a) => m.stats(...a) },
   creditNoteApi: { list: (...a) => m.cnList(...a) },
   collectionApi: { getAgingBuckets: () => Promise.resolve({ buckets: [], total_outstanding: 0 }) },
 }));
@@ -54,7 +54,7 @@ describe("M. Invoicing reports", () => {
 
   it("no coverage notice when everything is loaded", async () => {
     renderPage();
-    await screen.findByText("Total Invoices");
+    await screen.findByText("Invoices Issued");
     expect(screen.queryByText(/most recent invoices of/)).toBeNull();
   });
 });

@@ -415,7 +415,10 @@ class CollectionService:
         aging = self.get_aging_buckets(organization_id)
         real_overdue_amount = aging["overdue_total"]
         real_total_outstanding = aging["total_outstanding"]
-        real_amount_collected = self.payment_repo.get_collected_against_overdue_invoices(organization_id)
+        from app.modules.billing.services.metrics import build_currency_rates
+        real_amount_collected = self.payment_repo.get_collected_against_overdue_invoices(
+            organization_id, currency_rates=build_currency_rates(self.db, organization_id),
+        )
 
         return {
             **case_stats,
@@ -432,7 +435,10 @@ class CollectionService:
     # ── Reports ───────────────────────────────────────────────────────────────
 
     def get_overdue_by_customer(self, organization_id: int, limit: int = 20) -> List[Dict[str, Any]]:
-        return self.invoice_repo.get_overdue_by_customer(organization_id, limit=limit)
+        from app.modules.billing.services.metrics import build_currency_rates
+        return self.invoice_repo.get_overdue_by_customer(
+            organization_id, currency_rates=build_currency_rates(self.db, organization_id), limit=limit,
+        )
 
     def get_recovery_trend(self, organization_id: int, months: int = 12) -> List[Dict[str, Any]]:
         return self.repo.get_recovery_trend(organization_id, months)

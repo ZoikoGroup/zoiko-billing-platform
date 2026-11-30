@@ -189,6 +189,7 @@ class InvoiceRepository(BaseRepository[Invoice]):
         per-customer there (the shape CollectionService.get_aging_buckets/
         get_collections_queue currently use)."""
         from app.modules.billing.models import BillingCustomer
+        from app.modules.billing.services.metrics import overdue_invoice_clause
 
         rate = self._rate_case(Invoice.currency, currency_rates)
         rows = (
@@ -203,8 +204,9 @@ class InvoiceRepository(BaseRepository[Invoice]):
             .join(BillingCustomer, BillingCustomer.id == Invoice.customer_id)
             .filter(
                 Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.status.in_(["sent", "overdue", "partially_paid"]),
+                # Past due only (canonical overdue rule) -- this used to sum
+                # every open invoice, including ones not yet due.
+                overdue_invoice_clause(),
             )
             .group_by(Invoice.customer_id, BillingCustomer.company_name, BillingCustomer.display_name)
             .order_by(func.coalesce(func.sum(Invoice.balance_due * rate), 0).desc())
@@ -373,90 +375,43 @@ class InvoiceRepository(BaseRepository[Invoice]):
             "overdue_amount": overdue_amount,
         }
 
+    def _trend_window(self, months: int):
+        from app.modules.billing.services.dashboard_service import BillingDashboardService
+        start, end, _ = BillingDashboardService._series_window(months, None, None, None)
+        return start, end
+
     def get_invoice_trend(self, organization_id: int, months: int = 12, currency_rates: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
-        now = datetime.utcnow()
-        cutoff = (now - timedelta(days=30 * months)).replace(day=1)
-        rate = self._rate_case(Invoice.currency, currency_rates)
-        rows = (
-            self.db.query(
-                extract("year", Invoice.created_at).label("yr"),
-                extract("month", Invoice.created_at).label("mo"),
-                func.count(Invoice.id).label("count"),
-                func.coalesce(func.sum(Invoice.total_amount * rate), 0).label("total"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.created_at >= cutoff,
-            )
-            .group_by("yr", "mo")
-            .order_by("yr", "mo")
-            .all()
-        )
-        lookup = {(int(r.yr), int(r.mo)): {"count": r.count, "total": float(r.total)} for r in rows}
-        results = []
-        for i in range(months - 1, -1, -1):
-            dt = now - timedelta(days=30 * i)
-            month_start = dt.replace(day=1)
-            key = (month_start.year, month_start.month)
-            data = lookup.get(key, {"count": 0, "total": 0.0})
-            results.append({
-                "month": month_start.strftime("%b %Y"),
-                "count": data["count"],
-                "total": data["total"],
-            })
-        return results
+        """Invoices issued per calendar month: count and billed total
+        (canonical billed definition, by issue_date). Was every status incl.
+        drafts by created_at, with months stepped by 30 days (a month could
+        repeat and another go missing)."""
+        from app.modules.billing.services.metrics import BillingMetrics, billed_invoice_clause
+
+        m = BillingMetrics(self.db, organization_id, currency_rates)
+        start, end = self._trend_window(months)
+        grouped = m._grouped(Invoice.issue_date, Invoice.total_amount * m._inv_rate(),
+                             m._invoice_filters(billed_invoice_clause(), None, start, end), "month")
+        return [
+            {"month": labels["period"], "key": labels["key"], "count": grouped.get(key, (0.0, 0))[1],
+             "total": grouped.get(key, (0.0, 0))[0]}
+            for key, labels in m._buckets(start, end, "month")
+        ]
 
     def get_payment_collection_trend(self, organization_id: int, months: int = 12) -> List[Dict[str, Any]]:
-        now = datetime.utcnow()
-        cutoff = (now - timedelta(days=30 * months)).replace(day=1)
+        """Collection rate per month = collected (cleared payments) / billed
+        in that month, both canonical and converted. Was a count of paid
+        invoices by paid_at over a count of all invoices (drafts included)
+        by created_at."""
+        from app.modules.billing.services.metrics import BillingMetrics
 
-        total_rows = (
-            self.db.query(
-                extract("year", Invoice.created_at).label("yr"),
-                extract("month", Invoice.created_at).label("mo"),
-                func.count(Invoice.id).label("total"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.created_at >= cutoff,
-            )
-            .group_by("yr", "mo")
-            .all()
-        )
-        total_lookup = {(int(r.yr), int(r.mo)): r.total for r in total_rows}
-
-        paid_rows = (
-            self.db.query(
-                extract("year", Invoice.paid_at).label("yr"),
-                extract("month", Invoice.paid_at).label("mo"),
-                func.count(Invoice.id).label("paid"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.status == "paid",
-                Invoice.paid_at >= cutoff,
-            )
-            .group_by("yr", "mo")
-            .all()
-        )
-        paid_lookup = {(int(r.yr), int(r.mo)): r.paid for r in paid_rows}
-
+        start, end = self._trend_window(months)
         results = []
-        for i in range(months - 1, -1, -1):
-            dt = now - timedelta(days=30 * i)
-            month_start = dt.replace(day=1)
-            key = (month_start.year, month_start.month)
-            total_inv = total_lookup.get(key, 0)
-            paid_inv = paid_lookup.get(key, 0)
-            rate = (paid_inv / total_inv * 100) if total_inv > 0 else 0
+        for p in BillingMetrics(self.db, organization_id).revenue_series(start, end, "month"):
+            billed, collected = p["revenue"], p["collected"]
             results.append({
-                "month": month_start.strftime("%b %Y"),
-                "rate": round(rate, 1),
-                "total": total_inv,
-                "paid": paid_inv,
+                "month": p["period"], "key": p["key"],
+                "rate": round(min(collected / billed * 100, 100.0), 1) if billed > 0 else 0.0,
+                "total": billed, "paid": collected,
             })
         return results
 

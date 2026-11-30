@@ -18,6 +18,7 @@ import { filterByDateRange, downloadExcel, downloadJSON, downloadCSV } from "../
 import { useCurrency } from "../utils/CurrencyContext";
 import { useTerminology } from "../utils/TerminologyContext";
 import { sumInBaseCurrency, convertToBaseCurrency } from "../../../utils/currency-conversion";
+import { resolveDateRange } from "../utils/DateRangeContext";
 import { DataTable } from "../../../components/billing-ui";
 
 const TABS = [
@@ -100,11 +101,14 @@ export default function InvoiceReportsPage() {
     }
   }, []);
 
+  // Billed / collected / issued count for the selected range, canonical
+  // (GET /invoices/enterprise-dashboard -> services/metrics.py).
+  const statsRange = useMemo(() => (range === "all_time" ? {} : resolveDateRange(range, customStart, customEnd) || {}), [range, customStart, customEnd]);
   const fetchDashboardStats = useCallback(async () => {
-    try { setLoadingDS(true); const data = await invoiceApi.getDashboardStats(); setDashboardStats(data); }
-    catch (e) { /* silent */ }
+    try { setLoadingDS(true); const data = await invoiceApi.getEnterpriseDashboard(statsRange); setDashboardStats(data); }
+    catch (e) { setDashboardStats(null); }
     finally { setLoadingDS(false); }
-  }, []);
+  }, [statsRange]);
 
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
@@ -117,8 +121,10 @@ export default function InvoiceReportsPage() {
   const fInvoices = useMemo(() => filterByDateRange(invoices, "created_at", range, customStart, customEnd), [invoices, range, customStart, customEnd]);
   const fCreditNotes = useMemo(() => filterByDateRange(creditNotes, "created_at", range, customStart, customEnd), [creditNotes, range, customStart, customEnd]);
 
-  const totalAmount = sumInBaseCurrency(fInvoices, baseCurrency).total;
-  const totalPaid = sumInBaseCurrency(fInvoices.filter((inv) => inv.status === "paid"), baseCurrency).total;
+  // Headline totals: canonical billed and collected for the range (the
+  // list below is a 100-row sample for the charts/tables only).
+  const totalAmount = Number(dashboardStats?.total_amount) || 0;
+  const totalPaid = Number(dashboardStats?.collected_amount) || 0;
   // Outstanding is a current snapshot, not windowed by the date range.
   const totalOutstanding = Number(aging?.total_outstanding) || 0;
   const totalCN = sumInBaseCurrency(fCreditNotes, baseCurrency).total;
@@ -254,11 +260,11 @@ export default function InvoiceReportsPage() {
             <>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Invoices</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1">{fInvoices.length}</p>
+                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Invoices Issued</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1">{dashboardStats?.total_invoices ?? 0}</p>
                 </div>
                 <div className="min-w-0 bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Amount</p>
+                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Billed</p>
                   <KpiAmount className="text-slate-900" value={formatCurrency(totalAmount, baseCurrency)} />
                 </div>
                 <div className="min-w-0 bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">

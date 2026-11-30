@@ -139,7 +139,8 @@ def test_dashboard_stats_counts_correct_after_query_batching(db_session):
 
     assert stats.total_customers == 2
     assert stats.active_customers == 1
-    assert stats.open_invoices == 2
+    # Open = every invoice with money owed (sent, partially paid and overdue), the same set Outstanding sums.
+    assert stats.open_invoices == 3
     assert stats.overdue_invoices == 1
 
 

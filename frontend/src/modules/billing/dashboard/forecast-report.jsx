@@ -5,7 +5,7 @@ import {
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from "recharts";
-import { dashboardApi, invoiceApi, paymentApi, subscriptionApi } from "../../../service/billingService";
+import { dashboardApi, subscriptionApi } from "../../../service/billingService";
 import { extractArray } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
 import { formatCurrency } from "../../../utils/locale";
@@ -43,10 +43,10 @@ function getMonthLabel(date) {
   return date.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
 }
 
+// Anchored on the 1st: setMonth on the 29th-31st overflows into the next
+// month (on 30 Nov, "+3 months" landed in March twice and skipped February).
 function addMonths(date, n) {
-  const d = new Date(date);
-  d.setMonth(d.getMonth() + n);
-  return d;
+  return new Date(date.getFullYear(), date.getMonth() + n, 1);
 }
 
 export default function ForecastReport() {
@@ -57,8 +57,6 @@ export default function ForecastReport() {
   const [lastUpdated, setLastUpdated] = useState(null);
 
   const [revenueData, setRevenueData] = useState([]);
-  const [invoices, setInvoices] = useState([]);
-  const [payments, setPayments] = useState([]);
   const [subscriptions, setSubscriptions] = useState([]);
   const [currentMRR, setCurrentMRR] = useState(null);
 
@@ -66,19 +64,18 @@ export default function ForecastReport() {
     try {
       setLoading(true);
       setError(null);
+      // Billed + collected per month come from the canonical series
+      // (GET /dashboard/revenue, services/metrics.py) -- no 500-row invoice
+      // and payment lists re-added in the browser.
       const results = await Promise.allSettled([
         dashboardApi.getMonthlyRevenue(12),
-        invoiceApi.list({ per_page: 500 }),
-        paymentApi.list({ per_page: 500 }),
         subscriptionApi.list({ per_page: 200 }),
         subscriptionApi.getReporting(),
       ]);
       const safe = (r, transform) => r.status === "fulfilled" ? (transform ? transform(r.value) : r.value) : [];
       setRevenueData(safe(results[0], extractArray));
-      setInvoices(safe(results[1], extractArray));
-      setPayments(safe(results[2], extractArray));
-      setSubscriptions(safe(results[3], extractArray));
-      setCurrentMRR(results[4].status === "fulfilled" && results[4].value?.mrr != null ? parseFloat(results[4].value.mrr) : null);
+      setSubscriptions(safe(results[1], extractArray));
+      setCurrentMRR(results[2].status === "fulfilled" && results[2].value?.mrr != null ? parseFloat(results[2].value.mrr) : null);
       setLastUpdated(new Date());
     } catch (err) {
       setError(err?.message || "Failed to load forecast data");
@@ -90,39 +87,15 @@ export default function ForecastReport() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const monthlyMetrics = useMemo(() => {
-    const months = [];
-    const now = new Date();
-    for (let i = 11; i >= 0; i--) {
-      const d = addMonths(now, -i);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-      months.push({ key, label: getMonthLabel(d), revenue: 0, mrr: 0, collected: 0 });
-    }
-
-    if (revenueData.length > 0) {
-      revenueData.forEach((r) => {
-        const period = r.month || r.period || "";
-        const match = months.find((m) => period.startsWith(m.key));
-        if (match) match.revenue += parseFloat(r.revenue || r.amount || 0);
-      });
-    }
-
-    invoices.forEach((inv) => {
-      const d = inv.issue_date || inv.created_at || "";
-      if (!d) return;
-      const period = d.slice(0, 7);
-      const match = months.find((m) => m.key === period);
-      if (match && (inv.status === "paid" || inv.status === "sent" || inv.status === "partially_paid")) {
-        match.collected += parseFloat(inv.total || inv.amount || 0);
-      }
-    });
-
-    payments.forEach((p) => {
-      const d = p.payment_date || p.created_at || "";
-      if (!d) return;
-      const period = d.slice(0, 7);
-      const match = months.find((m) => m.key === period);
-      if (match) match.collected += parseFloat(p.amount || 0);
-    });
+    // One point per calendar month from the canonical series: key is
+    // "YYYY-MM", revenue = billed, collected = cleared payments.
+    const months = revenueData.map((r) => ({
+      key: r.key || "",
+      label: r.period || r.month || r.key || "",
+      revenue: parseFloat(r.revenue || 0),
+      collected: parseFloat(r.collected || 0),
+      mrr: 0,
+    }));
 
     // Anchor the trend on the real, authoritative MRR from
     // subscriptionApi.getReporting() (the same monthly-normalized,
@@ -146,7 +119,7 @@ export default function ForecastReport() {
     });
 
     return months;
-  }, [revenueData, invoices, payments, subscriptions, currentMRR]);
+  }, [revenueData, subscriptions, currentMRR]);
 
   const forecast = useMemo(() => {
     const revenuePoints = monthlyMetrics.map((m, i) => ({ x: i, y: m.revenue }));
@@ -168,7 +141,7 @@ export default function ForecastReport() {
     }));
 
     for (let i = 1; i <= 6; i++) {
-      const idx = 12 + i - 1;
+      const idx = monthlyMetrics.length + i - 1;
       const d = addMonths(now, i);
       const label = getMonthLabel(d);
       const rev = Math.max(0, revenueReg.slope * idx + revenueReg.intercept);

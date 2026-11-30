@@ -101,7 +101,11 @@ def cached_aggregate(
         except (TypeError, ValueError):
             logger.debug("aggregate %s not JSON-serializable; not cached", name)
             return value
-        cache_service.cache_set(key, normalised, ttl=ttl)
+        # Rebuild the key: if the factory committed a write (e.g. the lazy
+        # first-time billing-config seed), the after-commit hook bumped this
+        # org's cache generation, and storing under the pre-factory key would
+        # strand the value where no later lookup can find it.
+        cache_service.cache_set(build_key(name, organization_id, params), normalised, ttl=ttl)
     return value
 
 

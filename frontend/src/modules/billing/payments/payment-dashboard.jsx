@@ -9,7 +9,7 @@ import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis,
   CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
-import { paymentApi } from "../../../service/billingService";
+import { paymentApi, dashboardApi } from "../../../service/billingService";
 import { extractArray, formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { sumInBaseCurrency } from "../../../utils/currency-conversion";
 import { useCurrency } from "../utils/CurrencyContext";
@@ -91,8 +91,11 @@ export default function PaymentDashboardPage() {
         paymentApi.list({ per_page: AGGREGATION_WINDOW, sort_by: "payment_date", sort_order: "desc" }),
         paymentApi.listUnallocated({ per_page: 50 }),
         paymentApi.getDashboardStats(),
+        // Collected per month (cleared payments, converted) -- the canonical
+        // series behind the overview's Payment Trend.
+        dashboardApi.getPaymentTrend(),
       ]);
-      const [totalCollectedRes, listRes, unallocatedRes, statsRes] = results;
+      const [totalCollectedRes, listRes, unallocatedRes, statsRes, trendRes] = results;
       const safeVal = (r, transform) => (r.status === "fulfilled" ? (transform ? transform(r.value) : r.value) : null);
 
       const listData = safeVal(listRes);
@@ -106,6 +109,7 @@ export default function PaymentDashboardPage() {
           unallocated: extractArray(unallocatedData) || [],
           unallocatedTotal: unallocatedData?.total ?? extractArray(unallocatedData).length,
           stats: safeVal(statsRes),
+          trend: safeVal(trendRes, (v) => v?.payment_trend || []) || [],
         });
         setLastUpdated(new Date());
       }
@@ -170,10 +174,12 @@ export default function PaymentDashboardPage() {
       totalCollected: dashboard.totalCollected?.total_collected ?? clearedAmount,
       totalCount: dashboard.paymentsTotal,
       clearedCount: cleared.length,
-      pendingCount: pending.length,
-      failedCount: failed.length,
+      // Org-wide counts from dashboard-stats; the windowed list is only a
+      // fallback while that call is in flight.
+      pendingCount: stats ? Number(stats.pending_count) : pending.length,
+      failedCount: stats ? Number(stats.failed_count) : failed.length,
       clearedAmount,
-      pendingAmount,
+      pendingAmount: stats ? Number(stats.outstanding_amount) : pendingAmount,
       unallocatedAmount,
       unallocatedCount: dashboard.unallocatedTotal,
       avgPaymentValue,
@@ -197,20 +203,12 @@ export default function PaymentDashboardPage() {
     return Object.entries(counts).map(([name, value]) => ({ name, value }));
   }, [payments]);
 
-  const monthlyTrend = useMemo(() => {
-    const groups = {};
-    payments.forEach((p) => {
-      if (!p.payment_date) return;
-      const d = new Date(p.payment_date);
-      if (Number.isNaN(d.getTime())) return;
-      const key = d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
-      const sortKey = `${d.getFullYear()}${String(d.getMonth()).padStart(2, "0")}`;
-      if (!groups[key]) groups[key] = { month: key, sortKey, amount: 0, count: 0 };
-      groups[key].amount += parseFloat(p.amount || 0);
-      groups[key].count += 1;
-    });
-    return Object.values(groups).sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-  }, [payments]);
+  // Cleared payments per month, converted (was every status, unconverted,
+  // from the latest 300 rows).
+  const monthlyTrend = useMemo(
+    () => (dashboard.trend || []).map((p) => ({ month: p.period || p.month, amount: Number(p.amount) || 0, count: Number(p.count) || 0 })),
+    [dashboard.trend],
+  );
 
   const recentPayments = useMemo(() => payments.slice(0, 10), [payments]);
 
@@ -359,13 +357,13 @@ export default function PaymentDashboardPage() {
         <StatCard title="Failed" value={kpis.failedCount.toLocaleString()} icon={XCircle} color={CARD_GRADIENTS[3]} href="/billing/payments?status=failed" />
       </div>
       <p className="-mt-4 text-xs text-slate-400">
-        Pending/Failed counts and charts below are drawn from the {AGGREGATION_WINDOW} most recent payments; Cleared Amount and Avg Payment Value use the full org total.
+        Status and method charts below are drawn from the {AGGREGATION_WINDOW} most recent payments; every card and the monthly trend use the full org total.
       </p>
 
       <StatGroup title="More Metrics">
         <StatCard title="Cleared Amount" value={Number(kpis.clearedAmount)} currency={baseCurrency} icon={CheckCircle} color={CARD_GRADIENTS[1]} href="/billing/payments?status=cleared" />
         <StatCard title="Avg Payment Value" value={Number(kpis.avgPaymentValue)} currency={baseCurrency} icon={TrendingUp} color={CARD_GRADIENTS[4]} subtitle="Per cleared payment" href="/billing/payments?status=cleared" />
-        <StatCard title="Unallocated Amount" value={Number(kpis.unallocatedAmount)} currency={baseCurrency} icon={Layers} color={CARD_GRADIENTS[2]} subtitle={`${kpis.unallocatedCount} payment(s)`} href="/billing/payments" />
+        <StatCard title="Unallocated Payments" value={Number(kpis.unallocatedAmount)} currency={baseCurrency} icon={Layers} color={CARD_GRADIENTS[2]} subtitle={`Face value of the ${Math.min(kpis.unallocatedCount, 50)} most recent of ${kpis.unallocatedCount}`} href="/billing/payments" />
         <StatCard title="Unallocated Count" value={kpis.unallocatedCount.toLocaleString()} icon={AlertCircle} color={CARD_GRADIENTS[5]} href="/billing/payments" />
       </StatGroup>
 
