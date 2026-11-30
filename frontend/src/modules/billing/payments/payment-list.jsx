@@ -248,13 +248,12 @@ export default function PaymentListPage() {
   };
 
   const openWizard = () => {
-    const prefix = "PAY-";
-    const ts = Date.now().toString(36).toUpperCase();
+    // Left blank, the server assigns the number from Payments Settings.
     setWizardData({
       customer_id: "", customer_name: "", customer_email: "", customer_phone: "", customer_currency: "",
       invoice_id: "", invoice_number: "", invoice_total: 0, invoice_paid: 0, invoice_balance: 0,
       invoice_status: "", invoice_payment_terms: "",
-      payment_number: `${prefix}${ts}`, payment_date: new Date().toISOString().split("T")[0],
+      payment_number: "", payment_date: new Date().toISOString().split("T")[0],
       amount: 0, currency: "", payment_type: "bank_transfer", payment_method_id: "", payment_method_label: "",
       transaction_id: "", reference_number: "", gateway: "", gateway_charge_id: "",
       exchange_rate: 1, gateway_fee: 0, notes: "", allocations: [],
@@ -468,7 +467,7 @@ export default function PaymentListPage() {
     try {
       const payResp = await paymentApi.create({
         customer_id: Number(wizardData.customer_id),
-        payment_number: wizardData.payment_number,
+        payment_number: wizardData.payment_number?.trim() || undefined,
         transaction_id: wizardData.transaction_id || undefined,
         // wizardData.payment_type holds the customer's payment METHOD
         // (cash/check/credit_card/bank_transfer/...) — the backend's
@@ -954,8 +953,8 @@ export default function PaymentListPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="payment-number-input" className="block text-sm font-medium text-slate-700 mb-1">Payment Number *</label>
-                  <input id="payment-number-input" type="text" value={wizardData.payment_number}
+                  <label htmlFor="payment-number-input" className="block text-sm font-medium text-slate-700 mb-1">Payment Number</label>
+                  <input id="payment-number-input" type="text" value={wizardData.payment_number} placeholder="Assigned automatically if left blank"
                     onChange={(e) => setWizardData((p) => ({ ...p, payment_number: e.target.value }))}
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 </div>
@@ -1069,7 +1068,7 @@ export default function PaymentListPage() {
                   <Hash size={16} className="text-slate-500" />
                   <div>
                     <p className="text-xs text-slate-500">Payment Number</p>
-                    <p className="text-sm font-medium text-slate-800">{wizardData.payment_number}</p>
+                    <p className="text-sm font-medium text-slate-800">{wizardData.payment_number?.trim() || "Assigned on save"}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
@@ -1144,7 +1143,7 @@ export default function PaymentListPage() {
                 <div className="flex justify-between items-start mb-6">
                   <div>
                     <h2 className="text-2xl font-bold text-slate-800">PAYMENT RECEIPT</h2>
-                    <p className="text-sm text-slate-500 mt-1">#{wizardData.payment_number}</p>
+                    <p className="text-sm text-slate-500 mt-1">{wizardData.payment_number?.trim() ? `#${wizardData.payment_number.trim()}` : "Number assigned on save"}</p>
                   </div>
                   <div className="text-right">
                     <p className="text-sm text-slate-500">Date: {formatDisplayDate(wizardData.payment_date)}</p>

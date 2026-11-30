@@ -137,8 +137,12 @@ class PaymentService:
 
     # ── Payments ───────────────────────────────────────────────────────────
 
+    def _payment_settings(self, organization_id: int) -> Dict[str, Any]:
+        config = self.config_service.get_configuration(organization_id)
+        return dict(getattr(config, "payment_extra_settings", None) or {})
+
     def record_payment(
-        self, organization_id: int, customer_id: int, payment_number: str,
+        self, organization_id: int, customer_id: int, payment_number: Optional[str],
         amount: Decimal, payment_date: date, created_by: int,
         idempotency_key: Optional[str] = None, **data: Any,
     ) -> Payment:
@@ -152,6 +156,22 @@ class PaymentService:
             if existing:
                 return existing
 
+        payment_settings = self._payment_settings(organization_id)
+        payment_number = (payment_number or "").strip()
+        if not payment_number:
+            # Payments Settings numbering (prefix + format), server-assigned.
+            if payment_settings.get("auto_generate_payment_number") is False:
+                raise BadRequestException(
+                    "Enter a payment number (automatic numbering is off in Payments Settings)."
+                )
+            from app.modules.billing.services.document_sequence import next_formatted_code
+
+            payment_number = next_formatted_code(
+                self.db, organization_id, "payment",
+                payment_settings.get("default_payment_prefix") or "PAY-",
+                payment_settings.get("payment_number_format") or "{PREFIX}{NUMBER}",
+                lambda code: self.repo.exists(organization_id, payment_number=code),
+            )
         if payment_number and self.repo.exists(organization_id, payment_number=payment_number):
             raise AlreadyExistsException("Payment", "payment_number")
         # Check for duplicate transaction_id when provided in data
@@ -198,9 +218,14 @@ class PaymentService:
             raise AlreadyExistsException("Payment", "transaction_id")
         email_sent_to = None
         email_delivered = False
+        # Receipts go out only when both "Auto-send receipts" (Billing
+        # Settings) and "Enable Receipts" (Payments Settings) are on.
+        config = self.config_service.get_configuration(organization_id)
+        send_receipt = getattr(config, "auto_send_receipts", True) is not False \
+            and payment_settings.get("enable_receipts", True) is not False
         try:
             customer = self.customer_service.get_customer(customer_id, organization_id)
-            if customer and customer.email:
+            if send_receipt and customer and customer.email:
                 email_sent_to = customer.email
                 email_delivered = send_payment_receipt_email(
                     email=customer.email,
@@ -212,6 +237,7 @@ class PaymentService:
                     payment_method=data.get("payment_method_type", ""),
                     organization_id=organization_id,
                     db=self.db,
+                    subject=(payment_settings.get("receipt_email_subject") or "").strip() or None,
                 )
         except Exception as e:
             logger.warning("Failed to send payment receipt email for payment %s: %s", payment_number, e)
@@ -384,9 +410,33 @@ class PaymentService:
 
     # ── Payment Allocation ─────────────────────────────────────────────────
 
+    def _check_partial_payment_rules(self, organization_id: int, invoice, amount: Decimal,
+                                     remaining_invoice: Decimal) -> None:
+        """Payments Settings: with partial payments off, an allocation must
+        settle the invoice's whole balance; with them on, a part payment must
+        be at least "Minimum Partial Payment %" of the invoice total. An
+        allocation that clears the balance is always allowed."""
+        if amount >= remaining_invoice:
+            return
+        config = self.config_service.get_configuration(organization_id)
+        if getattr(config, "enable_partial_payments", True) is False:
+            raise BadRequestException(
+                f"Partial payments are turned off in Payments Settings; allocate the full balance {remaining_invoice}."
+            )
+        try:
+            min_pct = Decimal(str(self._payment_settings(organization_id).get("partial_payment_min_percent") or 0))
+        except Exception:
+            min_pct = Decimal("0")
+        if min_pct > 0:
+            minimum = (Decimal(str(invoice.total_amount or 0)) * min_pct / 100).quantize(Decimal("0.01"))
+            if amount < minimum:
+                raise BadRequestException(
+                    f"A partial payment must be at least {min_pct}% of the invoice total ({minimum})."
+                )
+
     def allocate_payment(
         self, payment_id: int, organization_id: int, invoice_id: int,
-        amount: Decimal, created_by: int,
+        amount: Decimal, created_by: int, enforce_partial_rules: bool = True,
     ) -> PaymentAllocation:
         """Allocate a cleared payment to an invoice.
 
@@ -468,6 +518,8 @@ class PaymentService:
             raise BadRequestException(
                 f"Allocation amount {amount} exceeds remaining invoice balance {remaining_invoice}"
             )
+        if enforce_partial_rules:
+            self._check_partial_payment_rules(organization_id, invoice, amount, remaining_invoice)
 
         allocation = PaymentAllocation(
             organization_id=organization_id,

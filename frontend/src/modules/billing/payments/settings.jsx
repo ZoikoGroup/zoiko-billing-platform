@@ -1,41 +1,12 @@
-import { useState, useEffect, useRef, Children, cloneElement, isValidElement, useId } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Save, RefreshCw, AlertCircle, CheckCircle, Hash, ToggleLeft,
   DollarSign, Percent, Clock, FileText, CreditCard, Ban, Repeat, Bell,
 } from "lucide-react";
-import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
+import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard, SettingsField } from "../../../components/billing-ui";
 import { ErrorState } from "../../../components/billing-shared";
 import { settingsApi } from "../../../service/billingService";
 import { getCurrencySelectOptions } from "../../../utils/currency";
-
-function SettingsField({ label, icon: Icon, children, description }) {
-  // Programmatically associate the visible label with the card's control:
-  // give the first native input/select/textarea child an id and point a
-  // <label htmlFor> at it. Cards wrapping a composite control fall back to
-  // a labelled group so the controls still get the card title as context.
-  const uid = useId();
-  const labelId = `${uid}-label`;
-  let controlId = null;
-  const content = Children.map(children, (child) => {
-    if (controlId || !isValidElement(child) || !["input", "select", "textarea"].includes(child.type)) return child;
-    controlId = child.props.id || `${uid}-control`;
-    return child.props.id ? child : cloneElement(child, { id: controlId });
-  });
-  return (
-    <div role={controlId ? undefined : "group"} aria-labelledby={controlId ? undefined : labelId} className="bg-white border border-slate-200 rounded-3xl p-6">
-      <div className="flex items-center gap-3 mb-4">
-        <div className="h-10 w-10 rounded-xl bg-gradient-to-r from-brand to-brand-hover text-white flex items-center justify-center">
-          <Icon size={20} />
-        </div>
-        <div>
-          <h3 className="text-base font-semibold text-slate-800"><label id={labelId} htmlFor={controlId || undefined}>{label}</label></h3>
-          {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
-        </div>
-      </div>
-      {content}
-    </div>
-  );
-}
 
 export default function PaymentSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -54,7 +25,7 @@ export default function PaymentSettingsPage() {
     auto_reconcile: true,
     reconciliation_threshold: "0.50",
     enable_partial_payments: true,
-    partial_payment_min_percent: "10",
+    partial_payment_min_percent: "0",
     payment_terms_days: "0",
     enable_dunning: true,
     dunning_max_attempts: "3",
@@ -65,7 +36,7 @@ export default function PaymentSettingsPage() {
     default_collection_priority: "normal",
     require_credit_card: true,
     payment_method_verification: true,
-    refund_policy: "within_30_days",
+    refund_policy: "anytime",
     max_refund_days: "30",
     auto_refund_on_cancel: false,
     enable_receipts: true,
@@ -104,7 +75,7 @@ export default function PaymentSettingsPage() {
         auto_reconcile: settings.auto_reconcile ?? true,
         reconciliation_threshold: settings.reconciliation_threshold || "0.50",
         enable_partial_payments: enablePartialPayments ?? true,
-        partial_payment_min_percent: settings.partial_payment_min_percent || "10",
+        partial_payment_min_percent: settings.partial_payment_min_percent || "0",
         payment_terms_days: settings.payment_terms_days || "0",
         enable_dunning: settings.enable_dunning ?? true,
         dunning_max_attempts: settings.dunning_max_attempts || "3",
@@ -115,7 +86,7 @@ export default function PaymentSettingsPage() {
         default_collection_priority: settings.default_collection_priority || "normal",
         require_credit_card: settings.require_credit_card ?? true,
         payment_method_verification: settings.payment_method_verification ?? true,
-        refund_policy: settings.refund_policy || "within_30_days",
+        refund_policy: settings.refund_policy || "anytime",
         max_refund_days: settings.max_refund_days || "30",
         auto_refund_on_cancel: settings.auto_refund_on_cancel ?? false,
         enable_receipts: settings.enable_receipts ?? true,
@@ -191,7 +162,7 @@ export default function PaymentSettingsPage() {
 
       <div className="space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <SettingsField label="Payment Numbering Prefix" icon={Hash} description="Prefix used when auto-generating payment numbers">
+          <SettingsField label="Payment Numbering Prefix" icon={Hash} description="Used when a payment is recorded without a number">
             <input type="text" value={form.default_payment_prefix} onChange={(e) => updateField("default_payment_prefix", e.target.value)}
               className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </SettingsField>
@@ -212,7 +183,7 @@ export default function PaymentSettingsPage() {
             </select>
           </SettingsField>
 
-          <SettingsField label="Default Payment Gateway" icon={CreditCard} description="Default payment gateway for processing payments">
+          <SettingsField planned label="Default Payment Gateway" icon={CreditCard} description="Default payment gateway for processing payments">
             <select value={form.default_payment_gateway} onChange={(e) => updateField("default_payment_gateway", e.target.value)}
               className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
               <option value="stripe">Stripe</option>
@@ -226,7 +197,7 @@ export default function PaymentSettingsPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <SettingsField label="Payment Currency" icon={DollarSign} description="Default currency for processing payments">
+          <SettingsField planned label="Payment Currency" icon={DollarSign} description="Default currency for processing payments">
             <select value={form.payment_currency} onChange={(e) => updateField("payment_currency", e.target.value)}
               className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
               {getCurrencySelectOptions().map((c) => (
@@ -235,14 +206,14 @@ export default function PaymentSettingsPage() {
             </select>
           </SettingsField>
 
-          <SettingsField label="Payment Terms (Days)" icon={Clock} description="Default payment terms in days from invoice date">
+          <SettingsField planned label="Payment Terms (Days)" icon={Clock} description="Today invoice due dates use the payment terms in Invoicing Settings">
             <input type="number" min="0" value={form.payment_terms_days} onChange={(e) => updateField("payment_terms_days", e.target.value)}
               className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </SettingsField>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <SettingsField label="Auto-Reconcile Payments" icon={ToggleLeft} description="Automatically reconcile payments with invoices">
+          <SettingsField planned label="Auto-Reconcile Payments" icon={ToggleLeft} description="Automatically reconcile payments with invoices">
             <select value={String(form.auto_reconcile)} onChange={(e) => updateField("auto_reconcile", e.target.value === "true")}
               className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
               <option value="true">Enabled</option>
@@ -250,14 +221,14 @@ export default function PaymentSettingsPage() {
             </select>
           </SettingsField>
 
-          <SettingsField label="Reconciliation Threshold" icon={DollarSign} description="Maximum difference (in currency) allowed for auto-reconciliation">
+          <SettingsField planned label="Reconciliation Threshold" icon={DollarSign} description="Maximum difference (in currency) allowed for auto-reconciliation">
             <input type="number" min="0" step="0.01" value={form.reconciliation_threshold} onChange={(e) => updateField("reconciliation_threshold", e.target.value)}
               className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </SettingsField>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <SettingsField label="Enable Partial Payments" icon={Percent} description="Allow customers to make partial payments on invoices">
+          <SettingsField label="Enable Partial Payments" icon={Percent} description="When disabled, a payment allocated to an invoice must settle its whole balance (online card payments are always applied)">
             <select value={String(form.enable_partial_payments)} onChange={(e) => updateField("enable_partial_payments", e.target.value === "true")}
               className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
               <option value="true">Enabled</option>
@@ -265,16 +236,17 @@ export default function PaymentSettingsPage() {
             </select>
           </SettingsField>
 
-          <SettingsField label="Partial Payment Min %" icon={Percent} description="Minimum percentage required for a partial payment">
-            <input type="number" min="1" max="99" value={form.partial_payment_min_percent} onChange={(e) => updateField("partial_payment_min_percent", e.target.value)}
+          <SettingsField label="Partial Payment Min %" icon={Percent} description="A part payment allocated to an invoice must be at least this % of its total (0 = any amount)">
+            <input type="number" min="0" max="99" value={form.partial_payment_min_percent} onChange={(e) => updateField("partial_payment_min_percent", e.target.value)}
               className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </SettingsField>
         </div>
 
         <div className="border-t border-slate-200 pt-6">
-          <h2 className="text-lg font-semibold text-slate-900 mb-4">Dunning Configuration</h2>
+          <h2 className="text-lg font-semibold text-slate-900 mb-1">Dunning Configuration</h2>
+          <p className="mb-4 text-xs text-slate-500">Today dunning runs from the rules on the Collections → Dunning page.</p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <SettingsField label="Enable Dunning" icon={Bell} description="Automatically retry failed payments and send reminders">
+            <SettingsField planned label="Enable Dunning" icon={Bell} description="Automatically retry failed payments and send reminders">
               <select value={String(form.enable_dunning)} onChange={(e) => updateField("enable_dunning", e.target.value === "true")}
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 <option value="true">Enabled</option>
@@ -282,17 +254,17 @@ export default function PaymentSettingsPage() {
               </select>
             </SettingsField>
 
-            <SettingsField label="Max Dunning Attempts" icon={Repeat} description="Maximum number of dunning attempts before escalation">
+            <SettingsField planned label="Max Dunning Attempts" icon={Repeat} description="Maximum number of dunning attempts before escalation">
               <input type="number" min="1" max="10" value={form.dunning_max_attempts} onChange={(e) => updateField("dunning_max_attempts", e.target.value)}
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </SettingsField>
 
-            <SettingsField label="Dunning Interval (Days)" icon={Clock} description="Days between dunning attempts">
+            <SettingsField planned label="Dunning Interval (Days)" icon={Clock} description="Days between dunning attempts">
               <input type="number" min="1" value={form.dunning_interval_days} onChange={(e) => updateField("dunning_interval_days", e.target.value)}
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </SettingsField>
 
-            <SettingsField label="Escalation Days" icon={Clock} description="Days after first attempt before escalating to collections">
+            <SettingsField planned label="Escalation Days" icon={Clock} description="Days after first attempt before escalating to collections">
               <input type="number" min="1" value={form.dunning_escalation_days} onChange={(e) => updateField("dunning_escalation_days", e.target.value)}
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </SettingsField>
@@ -302,7 +274,7 @@ export default function PaymentSettingsPage() {
         <div className="border-t border-slate-200 pt-6">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">Collections Configuration</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <SettingsField label="Enable Collections" icon={Bell} description="Enable collections case management">
+            <SettingsField planned label="Enable Collections" icon={Bell} description="Enable collections case management">
               <select value={String(form.enable_collections)} onChange={(e) => updateField("enable_collections", e.target.value === "true")}
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 <option value="true">Enabled</option>
@@ -310,7 +282,7 @@ export default function PaymentSettingsPage() {
               </select>
             </SettingsField>
 
-            <SettingsField label="Auto-Assign Cases" icon={ToggleLeft} description="Automatically assign new collections cases to team members">
+            <SettingsField planned label="Auto-Assign Cases" icon={ToggleLeft} description="Automatically assign new collections cases to team members">
               <select value={String(form.collections_auto_assign)} onChange={(e) => updateField("collections_auto_assign", e.target.value === "true")}
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 <option value="true">Enabled</option>
@@ -318,7 +290,7 @@ export default function PaymentSettingsPage() {
               </select>
             </SettingsField>
 
-            <SettingsField label="Default Collection Priority" icon={ToggleLeft} description="Default priority for new collections cases">
+            <SettingsField planned label="Default Collection Priority" icon={ToggleLeft} description="Default priority for new collections cases">
               <select value={form.default_collection_priority} onChange={(e) => updateField("default_collection_priority", e.target.value)}
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 <option value="low">Low</option>
@@ -333,7 +305,7 @@ export default function PaymentSettingsPage() {
         <div className="border-t border-slate-200 pt-6">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">Refund & Receipt Configuration</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <SettingsField label="Refund Policy" icon={FileText} description="Default refund policy for processing refunds">
+            <SettingsField label="Refund Policy" icon={FileText} description="Refunds against a payment are allowed only within this window after the payment date">
               <select value={form.refund_policy} onChange={(e) => updateField("refund_policy", e.target.value)}
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 <option value="no_refunds">No Refunds</option>
@@ -345,12 +317,7 @@ export default function PaymentSettingsPage() {
               </select>
             </SettingsField>
 
-            <SettingsField label="Max Refund Period (Days)" icon={Clock} description="Maximum days from payment date to process a refund">
-              <input type="number" min="0" value={form.max_refund_days} onChange={(e) => updateField("max_refund_days", e.target.value)}
-                className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
-            </SettingsField>
-
-            <SettingsField label="Auto-Refund on Cancel" icon={Ban} description="Automatically issue refund when a payment is cancelled">
+            <SettingsField planned label="Auto-Refund on Cancel" icon={Ban} description="Automatically issue refund when a payment is cancelled">
               <select value={String(form.auto_refund_on_cancel)} onChange={(e) => updateField("auto_refund_on_cancel", e.target.value === "true")}
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 <option value="true">Enabled</option>
@@ -358,7 +325,7 @@ export default function PaymentSettingsPage() {
               </select>
             </SettingsField>
 
-            <SettingsField label="Enable Receipts" icon={FileText} description="Send payment receipts to customers">
+            <SettingsField label="Enable Receipts" icon={FileText} description="Email a receipt when a payment is recorded (also needs Auto-send receipts in Billing Settings)">
               <select value={String(form.enable_receipts)} onChange={(e) => updateField("enable_receipts", e.target.value === "true")}
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 <option value="true">Enabled</option>
@@ -371,7 +338,7 @@ export default function PaymentSettingsPage() {
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </SettingsField>
 
-            <SettingsField label="Require Credit Card" icon={CreditCard} description="Require a credit card for payment processing">
+            <SettingsField planned label="Require Credit Card" icon={CreditCard} description="Require a credit card for payment processing">
               <select value={String(form.require_credit_card)} onChange={(e) => updateField("require_credit_card", e.target.value === "true")}
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 <option value="true">Required</option>
@@ -381,7 +348,7 @@ export default function PaymentSettingsPage() {
           </div>
         </div>
 
-        <SettingsField label="Payment Notes" icon={FileText} description="Default notes displayed on payment pages">
+        <SettingsField planned label="Payment Notes" icon={FileText} description="Default notes displayed on payment pages">
           <textarea value={form.payment_notes} onChange={(e) => updateField("payment_notes", e.target.value)}
             rows={3} placeholder="Standard payment notes..."
             className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />

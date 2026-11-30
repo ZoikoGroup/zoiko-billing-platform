@@ -2665,7 +2665,8 @@ class PaymentMethodResponse(BaseModel):
 
 class PaymentCreate(BaseModel):
     customer_id: int
-    payment_number: str = Field(..., min_length=1, max_length=50)
+    # Assigned from Payments Settings (prefix + format) when left blank.
+    payment_number: Optional[str] = Field(None, max_length=50)
     transaction_id: Optional[str] = None
     payment_method_id: Optional[int] = None
     payment_type: PaymentType

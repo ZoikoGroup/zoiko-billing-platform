@@ -1681,9 +1681,11 @@ def send_payment_receipt_email(
     payment_method: str = "",
     organization_id=None,
     db=None,
+    subject: str = None,
 ) -> bool:
     return send_approval_email(email, "payment_received.html", {
-        "subject": f"Payment received by {{{{company_name}}}}",
+        # Payments Settings "Receipt Email Subject" when set.
+        "subject": subject or f"Payment received by {{{{company_name}}}}",
         "customer_name": customer_name,
         "payment_number": payment_number,
         "payment_date": payment_date,

@@ -1040,6 +1040,9 @@ class StripeService:
                 invoice_id=invoice.id,
                 amount=min(Decimal(str(payment.amount)), balance),
                 created_by=SYSTEM_ACTOR,
+                # Money the gateway already collected is always applied; the
+                # partial-payment settings govern manual allocations.
+                enforce_partial_rules=False,
             )
         except Exception as e:
             if "PaymentAllocation" in str(e) and "already" in str(e).lower():

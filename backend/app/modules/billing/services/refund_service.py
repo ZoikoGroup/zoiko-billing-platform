@@ -136,6 +136,31 @@ class RefundService:
 
     # ── Create ───────────────────────────────────────────────────────────────
 
+    # Payments Settings "Refund Policy" -> how many days after the payment a
+    # refund may be issued (None = no limit).
+    REFUND_POLICY_DAYS = {
+        "no_refunds": 0, "within_7_days": 7, "within_14_days": 14,
+        "within_30_days": 30, "within_90_days": 90, "anytime": None,
+    }
+
+    def _check_refund_window(self, organization_id: int, payment) -> None:
+        from datetime import date as _date
+
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+
+        config = BillingConfigurationService(self.db).get_configuration(organization_id)
+        policy = (getattr(config, "payment_extra_settings", None) or {}).get("refund_policy") or "anytime"
+        days = self.REFUND_POLICY_DAYS.get(policy)
+        if days is None:
+            return
+        if days == 0:
+            raise BadRequestException("Refunds are turned off by the refund policy in Payments Settings.")
+        paid_on = payment.payment_date or (payment.created_at.date() if payment.created_at else None)
+        if paid_on and (_date.today() - paid_on).days > days:
+            raise BadRequestException(
+                f"Payment {payment.payment_number} is older than the {days}-day refund window in Payments Settings."
+            )
+
     def create_refund(
         self, organization_id: int, created_by: int,
         customer_id: int, refund_number: str,
@@ -191,6 +216,7 @@ class RefundService:
                 raise BadRequestException(
                     f"Only cleared payments can be refunded; payment {payment.payment_number} is '{status_label}'."
                 )
+            self._check_refund_window(organization_id, payment)
         if invoice_id:
             invoice = self.invoice_repo.get_by_id_for_update(invoice_id, organization_id)
             if invoice.customer_id != customer_id:
