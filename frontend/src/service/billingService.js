@@ -451,7 +451,7 @@ export const subscriptionApi = {
       })
     ),
   listEvents: (id) => api.get(ENDPOINTS.SUBSCRIPTION_EVENTS(id)),
-  getReporting: () => api.get(ENDPOINTS.SUBSCRIPTION_REPORTING),
+  getReporting: (params = {}) => api.get(buildUrl(ENDPOINTS.SUBSCRIPTION_REPORTING, params)),
   processBilling: (billingDate) =>
     api.post(`${ENDPOINTS.SUBSCRIPTION_PROCESS_BILLING}?billing_date=${billingDate}`),
   generateInvoice: (subId) =>

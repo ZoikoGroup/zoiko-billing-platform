@@ -290,6 +290,8 @@ def get_invoice_schedule_summary(
 
 @router.get("/reporting", response_model=dict)
 def get_subscription_reporting(
+    date_from: Optional[date] = Query(None),
+    date_to: Optional[date] = Query(None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
@@ -302,9 +304,16 @@ def get_subscription_reporting(
     aggregates but listed separately for transparency.
     """
     svc = SubscriptionService(db)
+    org_id = current_user.organization_id
+    params = {"date_from": str(date_from or ""), "date_to": str(date_to or "")}
+    # MRR / ARR (active now) plus the full-dataset status counts, plan mix,
+    # churn, renewals, MRR trend and LTV the dashboard and reports show.
     return cached_aggregate(
-        "subscription.get_subscription_reporting", current_user.organization_id, {},
-        lambda: svc.get_subscription_reporting(organization_id=current_user.organization_id),
+        "subscription.get_subscription_reporting", org_id, params,
+        lambda: {
+            **svc.get_subscription_analytics(org_id, date_from=date_from, date_to=date_to),
+            **svc.get_subscription_reporting(organization_id=org_id),
+        },
     )
 
 

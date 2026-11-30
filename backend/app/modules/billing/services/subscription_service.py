@@ -1153,6 +1153,120 @@ class SubscriptionService:
 
     # ── Reporting Aggregation ──────────────────────────────────────────────
 
+    def get_subscription_analytics(
+        self, organization_id: int, date_from: Optional[date] = None, date_to: Optional[date] = None,
+        months: int = 12,
+    ) -> Dict[str, Any]:
+        """Dashboard / Reports figures from every subscription (they were
+        computed in the browser from the latest 100-200 rows).
+
+        - status_counts / plan_distribution: subscriptions created in
+          [date_from, date_to] (all when no range), every status.
+        - churn_rate: cancelled + expired as a % of those subscriptions.
+        - monthly_churn_rate: subscriptions cancelled in the last 30 days as a
+          % of those active at the start of that window.
+        - renewals_due_30d: active / paused with the term ending in 30 days.
+        - mrr_trend: MRR at each month end for the last `months` months --
+          subscriptions that had started and not yet ended, period-normalised
+          and in base currency (current prices; one-time plans excluded).
+          The old chart summed list prices by start month.
+        - arpu / estimated_ltv: MRR per active subscription, and ARPU divided
+          by the monthly churn rate (None while nothing has churned).
+        """
+        from datetime import timedelta as _td
+
+        from app.modules.billing.services.metrics import _month_iter, build_currency_rates
+
+        subs = (
+            self.db.query(Subscription)
+            .options(selectinload(Subscription.plan))
+            .filter(Subscription.organization_id == organization_id)
+            .all()
+        )
+        base = self.config_service.get_default_currency(organization_id)
+        rates = build_currency_rates(self.db, organization_id, base)
+
+        def created_on(sub):
+            return sub.created_at.date() if sub.created_at else sub.start_date
+
+        in_range = [
+            s for s in subs
+            if (not date_from or (created_on(s) and created_on(s) >= date_from))
+            and (not date_to or (created_on(s) and created_on(s) <= date_to))
+        ]
+        counts = {status.value: 0 for status in BillingSubscriptionStatus}
+        plans: Dict[str, int] = {}
+        for s in in_range:
+            key = getattr(s.status, "value", s.status)
+            counts[key] = counts.get(key, 0) + 1
+            name = s.plan.plan_name if s.plan else "Unassigned"
+            plans[name] = plans.get(name, 0) + 1
+        total = len(in_range)
+        churned = counts.get("cancelled", 0) + counts.get("expired", 0)
+
+        today = date.today()
+        renewals = sum(
+            1 for s in subs
+            if s.status in (BillingSubscriptionStatus.ACTIVE, BillingSubscriptionStatus.PAUSED)
+            and s.current_term_end and today < s.current_term_end <= today + _td(days=30)
+        )
+
+        def ended_on(sub):
+            if sub.status == BillingSubscriptionStatus.CANCELLED:
+                return sub.cancelled_at.date() if sub.cancelled_at else sub.current_term_end
+            if sub.status == BillingSubscriptionStatus.EXPIRED:
+                return sub.current_term_end
+            return None
+
+        def monthly_value(sub) -> Decimal:
+            plan = sub.plan
+            period = plan.billing_period if plan else BillingPeriod.MONTHLY
+            if period == BillingPeriod.ONE_TIME:
+                return Decimal("0")
+            months_in = {BillingPeriod.QUARTERLY: 3, BillingPeriod.SEMI_ANNUAL: 6, BillingPeriod.ANNUAL: 12}.get(period, 1)
+            amount = Decimal(str(sub.unit_price or 0)) * Decimal(str(sub.quantity or 1)) / Decimal(months_in)
+            rate = Decimal(str(rates.get((sub.currency or base).upper(), 1.0)))
+            return amount * rate
+
+        def live_on(sub, day):
+            ended = ended_on(sub)
+            return sub.start_date is not None and sub.start_date <= day and (ended is None or ended > day)
+
+        window_start = today.replace(day=1)
+        for _ in range(max(months, 1) - 1):
+            window_start = (window_start - _td(days=1)).replace(day=1)
+        trend = []
+        for month in _month_iter(window_start, today):
+            nxt = (month.replace(day=28) + _td(days=4)).replace(day=1)
+            point_day = min(nxt - _td(days=1), today)
+            mrr = sum((monthly_value(s) for s in subs if live_on(s, point_day)), Decimal("0"))
+            trend.append({"month": f"{month.year}-{month.month:02d}", "mrr": float(round_money(mrr, base))})
+
+        start_30 = today - _td(days=30)
+        active_at_start = sum(1 for s in subs if live_on(s, start_30))
+        cancelled_30 = sum(
+            1 for s in subs
+            if s.status == BillingSubscriptionStatus.CANCELLED and s.cancelled_at
+            and start_30 < s.cancelled_at.date() <= today
+        )
+        monthly_churn = (cancelled_30 / active_at_start * 100) if active_at_start else 0.0
+        active_now = [s for s in subs if s.status == BillingSubscriptionStatus.ACTIVE]
+        mrr_now = sum((monthly_value(s) for s in active_now), Decimal("0"))
+        arpu = float(mrr_now / len(active_now)) if active_now else 0.0
+        return {
+            "reporting_currency": base,
+            "status_counts": {**counts, "total": total},
+            "plan_distribution": sorted(
+                ({"plan_name": k, "count": v} for k, v in plans.items()), key=lambda r: -r["count"],
+            ),
+            "churn_rate": round(churned / total * 100, 2) if total else 0.0,
+            "monthly_churn_rate": round(monthly_churn, 2),
+            "renewals_due_30d": renewals,
+            "mrr_trend": trend,
+            "arpu": round(arpu, 2),
+            "estimated_ltv": round(arpu / (monthly_churn / 100), 2) if monthly_churn > 0 else None,
+        }
+
     def get_subscription_reporting(self, organization_id: int) -> Dict[str, Any]:
         """
         Compute MRR, ARR and currency breakdown for the organisation's
