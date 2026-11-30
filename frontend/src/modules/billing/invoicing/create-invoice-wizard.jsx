@@ -13,6 +13,7 @@ import { CalculationEngine, calcItemNet, calcItemTotal, calcItemDiscount } from 
 import InvoicePDFPreview from "./invoice-pdf-preview";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, SubscriptionLimitReached } from "../../../components/billing-shared";
+import TaxReadinessWarning from "../tax/TaxReadinessWarning";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE } from "../../../components/billing-ui";
 
 const PAYMENT_TERMS = [
@@ -1436,6 +1437,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               <Plus size={16} /> Add Line Item
             </button>
           </div>
+          <TaxReadinessWarning currency={form.currency} lines={lineItems.filter((i) => i.description || i.product_id)} />
           {lineItems.length > 0 && (
             <div className="bg-brand-50/40 border border-brand-100 rounded-xl p-4 space-y-1.5" aria-live="polite" aria-label="Invoice running totals">
               <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal)}</span></div>

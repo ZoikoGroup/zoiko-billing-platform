@@ -142,6 +142,19 @@ class QuoteService:
         data["seller_entity_id"] = LegalEntityService(self.db).resolve_issuing_entity(
             organization_id, data.get("seller_entity_id"),
         ).id
+        # Quotation Settings defaults for what the request left blank:
+        # default terms and validity (quotation_extra_settings.default_validity_days,
+        # 30 when unset).
+        config = self.config_service.get_configuration(organization_id)
+        if not (data.get("terms") or "").strip() and getattr(config, "quote_terms_and_conditions", None):
+            data["terms"] = config.quote_terms_and_conditions
+        if not data.get("valid_until"):
+            extra = getattr(config, "quotation_extra_settings", None) or {}
+            try:
+                days = int(extra.get("default_validity_days") or 30)
+            except (TypeError, ValueError):
+                days = 30
+            data["valid_until"] = date.today() + timedelta(days=max(days, 1))
         quote = self.repo.create(
             organization_id,
             customer_id=customer_id, quote_number=quote_number,
@@ -225,7 +238,49 @@ class QuoteService:
             summary["pipeline_value"] = None
         if len(lifetime) > 1:
             summary["total_value"] = None
+        summary.update(self._quote_outcome_metrics(organization_id, summary))
         return summary
+
+    def _quote_outcome_metrics(self, organization_id: int, summary: Dict[str, Any]) -> Dict[str, Any]:
+        """Server-side quotation KPIs, in the org's base currency.
+
+        acceptance_rate  won / decided, where won = accepted + converted and
+                         decided = won + rejected + expired. Quotes still sent
+                         or in draft are undecided and do not count against it.
+        won_value        quoted total of accepted + converted quotes.
+        quoted_value     quoted total of every quote except cancelled.
+        converted_value  billed revenue (services/metrics.py definition) of
+                         invoices created from quotes -- revenue, not quoted value.
+        """
+        from sqlalchemy import func as _f
+
+        from app.modules.billing.models import Invoice
+        from app.modules.billing.services.metrics import BillingMetrics, billed_invoice_clause, rate_case
+
+        metrics = BillingMetrics(self.db, organization_id)
+        q_rate = rate_case(Quotation.currency, metrics.currency_rates)
+
+        def quoted(statuses):
+            return float(self.db.query(_f.coalesce(_f.sum(Quotation.total_amount * q_rate), 0)).filter(
+                Quotation.organization_id == organization_id, Quotation.is_active == True,  # noqa: E712
+                Quotation.status.in_(statuses),
+            ).scalar() or 0)
+
+        won = int(summary.get("accepted_count", 0)) + int(summary.get("converted_count", 0))
+        decided = won + int(summary.get("rejected_count", 0)) + int(summary.get("expired_count", 0))
+        converted_value = float(self.db.query(
+            _f.coalesce(_f.sum(Invoice.total_amount * rate_case(Invoice.currency, metrics.currency_rates)), 0)
+        ).filter(
+            Invoice.organization_id == organization_id, Invoice.quotation_id.isnot(None), billed_invoice_clause(),
+        ).scalar() or 0)
+        return {
+            "won_count": won,
+            "decided_count": decided,
+            "acceptance_rate": round(won / decided * 100, 1) if decided else 0.0,
+            "won_value": quoted(["accepted", "converted"]),
+            "quoted_value": quoted(["draft", "sent", "accepted", "rejected", "converted", "expired"]),
+            "converted_value": converted_value,
+        }
 
     PIPELINE_STATUSES = (QuoteStatus.DRAFT.value, QuoteStatus.SENT.value, QuoteStatus.ACCEPTED.value)
     UNKNOWN_CURRENCY = "Unknown"
@@ -321,6 +376,11 @@ class QuoteService:
         if not data.get("line_number"):
             existing_lines = [item.line_number for item in (quote.items or []) if item.line_number is not None]
             data["line_number"] = (max(existing_lines) + 1) if existing_lines else 1
+        # Tax is decided on the quote: a line without a rate gets the
+        # product's / org default rate (services/line_tax.py).
+        from app.modules.billing.services.line_tax import apply_default_line_tax
+        apply_default_line_tax(self.db, organization_id, data,
+                               quote.currency or self.config_service.get_default_currency(organization_id))
         return price_semantics
 
     def _compute_item_amounts(
@@ -404,8 +464,12 @@ class QuoteService:
         self.repo.get_by_id(quote_id, organization_id)
         self.item_repo.delete_by_quotation(organization_id, quote_id)
         cleaned = [filter_allowed(item, ITEM_ALLOWED_FIELDS) for item in items]
+        from app.modules.billing.services.line_tax import apply_default_line_tax
+        quote = self.repo.get_by_id(quote_id, organization_id)
         for item_data in cleaned:
             self._validate_tax_rate_ownership(organization_id, item_data.get("tax_rate_id"))
+            apply_default_line_tax(self.db, organization_id, item_data,
+                                   quote.currency or self.config_service.get_default_currency(organization_id))
         result = self.item_repo.bulk_create_for_quotation(organization_id, quote_id, cleaned)
         self.recalculate_quote(quote_id, organization_id)
         return result

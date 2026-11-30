@@ -45,6 +45,20 @@ def create_tax_rate(
 
 
 @router.get(
+    "/readiness",
+    response_model=dict,
+    summary="Can new quote/invoice lines get a tax rate by default? (drives the 'No tax rate applied' warning)",
+)
+def get_tax_readiness(
+    currency: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    from app.modules.billing.services.line_tax import tax_readiness
+    return tax_readiness(db, current_user.organization_id, currency)
+
+
+@router.get(
     "",
     response_model=TaxRateListResponse,
     summary="List tax rates",

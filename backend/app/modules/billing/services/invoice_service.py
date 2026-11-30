@@ -701,6 +701,10 @@ class InvoiceService:
         data = filter_allowed(data, ITEM_ALLOWED_FIELDS)
         self._validate_tax_rate_ownership(organization_id, data.get("tax_rate_id"))
         inv = self.repo.get_by_id(invoice_id, organization_id)
+        # A line sent without a tax rate gets the product's / org default
+        # rate (services/line_tax.py); an explicit rate, even 0, is kept.
+        from app.modules.billing.services.line_tax import apply_default_line_tax
+        apply_default_line_tax(self.db, organization_id, data, inv.currency)
         if inv.status != InvoiceStatus.DRAFT:
             raise BadRequestException("Cannot add items to a finalized invoice. Create a credit note or adjustment instead.")
         # Check for duplicate or missing line_number
@@ -773,12 +777,14 @@ class InvoiceService:
         
         # Get invoice currency for conversion
         invoice_currency = inv.currency or self.config_service.get_default_currency(organization_id)
+        from app.modules.billing.services.line_tax import apply_default_line_tax
         
         self.item_repo.delete_by_invoice(organization_id, invoice_id)
         created_items = []
         for idx, it in enumerate(items):
             item_data = filter_allowed(it, ITEM_ALLOWED_FIELDS)
             self._validate_tax_rate_ownership(organization_id, item_data.get("tax_rate_id"))
+            apply_default_line_tax(self.db, organization_id, item_data, invoice_currency)
             self._validate_product_ownership(organization_id, item_data.get("product_id"))
 
             # Handle currency conversion if product currency differs from invoice currency
