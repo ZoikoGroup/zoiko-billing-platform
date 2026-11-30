@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({ invList: vi.fn(), cnList: vi.fn(), stats: vi.fn() 
 vi.mock("../../../service/billingService", () => ({
   invoiceApi: { list: (...a) => m.invList(...a), getDashboardStats: (...a) => m.stats(...a) },
   creditNoteApi: { list: (...a) => m.cnList(...a) },
+  collectionApi: { getAgingBuckets: () => Promise.resolve({ buckets: [], total_outstanding: 0 }) },
 }));
 vi.mock("../../../components/HRPage", () => ({ default: ({ title, children, actions }) => <div><h1>{title}</h1>{actions}{children}</div> }));
 vi.mock("../utils/CurrencyContext", () => ({ useCurrency: () => ({ baseCurrency: "USD", formatCurrency: (v) => `$${v}` }) }));

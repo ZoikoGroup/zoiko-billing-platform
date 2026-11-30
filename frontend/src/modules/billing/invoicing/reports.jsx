@@ -10,7 +10,7 @@ import {
   ResponsiveContainer, LineChart, Line, AreaChart, Area,
 } from "recharts";
 import HRPage from "../../../components/HRPage";
-import { invoiceApi, creditNoteApi } from "../../../service/billingService";
+import { invoiceApi, creditNoteApi, collectionApi } from "../../../service/billingService";
 import { formatCurrency } from "../../../utils/locale";
 import { extractArray, formatDisplayDate } from "../../../utils/billing-helpers";
 import { Spinner, ErrorState, EmptyState, DateRangeFilter, useDateRange, ExportMenu } from "../../../components/billing-shared";
@@ -80,6 +80,26 @@ export default function InvoiceReportsPage() {
     finally { setLoadingCN(false); }
   }, []);
 
+  // Canonical aging + outstanding (GET /collections/aging) and the overdue
+  // list straight from the server's overdue filter, instead of re-bucketing
+  // a 100-row page of invoices in the browser.
+  const [aging, setAging] = useState(null);
+  const [overdueInvoices, setOverdueInvoices] = useState([]);
+  const [agingError, setAgingError] = useState(null);
+  const fetchAging = useCallback(async () => {
+    try {
+      setAgingError(null);
+      const [agingData, overdueData] = await Promise.all([
+        collectionApi.getAgingBuckets(),
+        invoiceApi.list({ status: "overdue", per_page: 20, sort_by: "due_date", sort_order: "asc" }),
+      ]);
+      setAging(agingData?.buckets ? agingData : null);
+      setOverdueInvoices(extractArray(overdueData));
+    } catch (e) {
+      setAgingError(e?.message || "Failed to load aging data");
+    }
+  }, []);
+
   const fetchDashboardStats = useCallback(async () => {
     try { setLoadingDS(true); const data = await invoiceApi.getDashboardStats(); setDashboardStats(data); }
     catch (e) { /* silent */ }
@@ -88,22 +108,19 @@ export default function InvoiceReportsPage() {
 
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
-    await Promise.allSettled([fetchInvoices(), fetchCreditNotes(), fetchDashboardStats()]);
+    await Promise.allSettled([fetchInvoices(), fetchCreditNotes(), fetchDashboardStats(), fetchAging()]);
     setRefreshing(false);
-  }, [fetchInvoices, fetchCreditNotes, fetchDashboardStats]);
+  }, [fetchInvoices, fetchCreditNotes, fetchDashboardStats, fetchAging]);
 
-  useEffect(() => { fetchInvoices(); fetchCreditNotes(); fetchDashboardStats(); }, [fetchInvoices, fetchCreditNotes, fetchDashboardStats]);
+  useEffect(() => { fetchInvoices(); fetchCreditNotes(); fetchDashboardStats(); fetchAging(); }, [fetchInvoices, fetchCreditNotes, fetchDashboardStats, fetchAging]);
 
   const fInvoices = useMemo(() => filterByDateRange(invoices, "created_at", range, customStart, customEnd), [invoices, range, customStart, customEnd]);
   const fCreditNotes = useMemo(() => filterByDateRange(creditNotes, "created_at", range, customStart, customEnd), [creditNotes, range, customStart, customEnd]);
 
   const totalAmount = sumInBaseCurrency(fInvoices, baseCurrency).total;
   const totalPaid = sumInBaseCurrency(fInvoices.filter((inv) => inv.status === "paid"), baseCurrency).total;
-  const totalOutstanding = sumInBaseCurrency(
-    fInvoices.filter((inv) => inv.status === "sent" || inv.status === "overdue" || inv.status === "partially_paid")
-      .map(inv => ({ ...inv, amount: inv.balance_due || inv.total_amount || inv.total })),
-    baseCurrency
-  ).total;
+  // Outstanding is a current snapshot, not windowed by the date range.
+  const totalOutstanding = Number(aging?.total_outstanding) || 0;
   const totalCN = sumInBaseCurrency(fCreditNotes, baseCurrency).total;
 
   const statusData = [
@@ -126,13 +143,10 @@ export default function InvoiceReportsPage() {
     { name: "Voided", value: fCreditNotes.filter((cn) => cn.status === "voided").length, color: "#ef4444" },
   ].filter((d) => d.value > 0);
 
-  const overdueInvoices = fInvoices.filter((i) => i.status === "overdue");
-  const agingBuckets = [
-    { name: "1–30 days", value: sumInBaseCurrency(overdueInvoices.filter((i) => { const d = (new Date() - new Date(i.due_date)) / (1000 * 60 * 60 * 24); return d >= 1 && d <= 30; }).map(i => ({ amount: i.balance_due || i.total_amount || i.total, currency: i.currency, exchange_rate: i.exchange_rate })), baseCurrency).total, color: "#f59e0b" },
-    { name: "31–60 days", value: sumInBaseCurrency(overdueInvoices.filter((i) => { const d = (new Date() - new Date(i.due_date)) / (1000 * 60 * 60 * 24); return d >= 31 && d <= 60; }).map(i => ({ amount: i.balance_due || i.total_amount || i.total, currency: i.currency, exchange_rate: i.exchange_rate })), baseCurrency).total, color: "#ef4444" },
-    { name: "61–90 days", value: sumInBaseCurrency(overdueInvoices.filter((i) => { const d = (new Date() - new Date(i.due_date)) / (1000 * 60 * 60 * 24); return d >= 61 && d <= 90; }).map(i => ({ amount: i.balance_due || i.total_amount || i.total, currency: i.currency, exchange_rate: i.exchange_rate })), baseCurrency).total, color: "#dc2626" },
-    { name: "90+ days", value: sumInBaseCurrency(overdueInvoices.filter((i) => { const d = (new Date() - new Date(i.due_date)) / (1000 * 60 * 60 * 24); return d > 90; }).map(i => ({ amount: i.balance_due || i.total_amount || i.total, currency: i.currency, exchange_rate: i.exchange_rate })), baseCurrency).total, color: "#991b1b" },
-  ];
+  const AGING_COLORS = ["#10b981", "#f59e0b", "#ef4444", "#dc2626", "#991b1b"];
+  const agingBuckets = (aging?.buckets || []).map((b, i) => ({
+    name: b.bucket, value: Number(b.amount) || 0, count: b.count, color: AGING_COLORS[i % AGING_COLORS.length],
+  }));
 
   const monthlyData = fInvoices.reduce((acc, inv) => {
     const date = new Date(inv.issue_date || inv.created_at);
@@ -427,16 +441,16 @@ export default function InvoiceReportsPage() {
 
       {activeTab === "aging" && (
         <div className="space-y-6">
-          {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={fetchInvoices} /> : overdueInvoices.length === 0 ? (
-            <EmptyState icon={Clock} title="No overdue invoices" message="No outstanding invoices to show in aging report." />
+          {agingError ? <ErrorState message={agingError} onRetry={fetchAging} /> : !aging ? <Spinner /> : totalOutstanding === 0 ? (
+            <EmptyState icon={Clock} title="Nothing outstanding" message="No outstanding invoices to show in aging report." />
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                 {agingBuckets.map((b) => (
                   <div key={b.name} className="min-w-0 bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
                     <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">{b.name}</p>
                     <KpiAmount style={{ color: b.color }} value={formatCurrency(b.value, baseCurrency)} />
-                    <p className="text-xs text-slate-500 mt-1">{overdueInvoices.filter((i) => { const d = (new Date() - new Date(i.due_date)) / (1000 * 60 * 60 * 24); return d >= agingBuckets.indexOf(b) * 30 + 1 && d <= (agingBuckets.indexOf(b) + 1) * 30; }).length} invoices</p>
+                    <p className="text-xs text-slate-500 mt-1">{b.count} invoices</p>
                   </div>
                 ))}
               </div>
@@ -462,7 +476,7 @@ export default function InvoiceReportsPage() {
                 <h3 className="text-sm font-semibold text-slate-900 mb-4">Overdue Invoices</h3>
                 <DataTable
                   stickyHeader={false}
-                  data={overdueInvoices.sort((a, b) => new Date(a.due_date) - new Date(b.due_date)).slice(0, 20)}
+                  data={overdueInvoices}
                   rowKey={(inv) => inv.id}
                   onRowClick={(inv) => navigate(`/billing/invoices/${inv.id}`)}
                   columns={[

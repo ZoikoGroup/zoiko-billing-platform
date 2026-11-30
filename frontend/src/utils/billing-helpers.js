@@ -10,22 +10,10 @@ export function extractArray(data) {
   if (Array.isArray(data.data)) return data.data;
   if (data.monthly_revenue && Array.isArray(data.monthly_revenue)) return data.monthly_revenue;
   if (data.monthly_revenue && data.monthly_revenue.monthly_revenue && Array.isArray(data.monthly_revenue.monthly_revenue)) return data.monthly_revenue.monthly_revenue;
-  if (data["0_30"] !== undefined) {
-    const labels = {
-      "0_30": "0-30 Days",
-      "31_60": "31-60 Days",
-      "61_90": "61-90 Days",
-      "91_plus": "90+ Days"
-    };
-    return ["0_30", "31_60", "61_90", "91_plus"].map(k => ({
-      name: labels[k] || k,
-      bucket: labels[k] || k,
-      amount: parseFloat(data[k]?.total || 0),
-      total_amount: parseFloat(data[k]?.total || 0),
-      total: parseFloat(data[k]?.total || 0),
-      count: data[k]?.count || 0
-    }));
-  }
+  // Canonical aging payload (backend services/metrics.py): a `buckets` list
+  // ordered Current, 1-30, 31-60, 61-90, 91+ whose amounts sum to the
+  // dashboard's outstanding total.
+  if (Array.isArray(data.buckets)) return data.buckets;
   return [];
 }
 

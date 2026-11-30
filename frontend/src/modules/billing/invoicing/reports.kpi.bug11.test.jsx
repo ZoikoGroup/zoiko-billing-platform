@@ -10,6 +10,8 @@ const m = vi.hoisted(() => ({ invList: vi.fn(), cnList: vi.fn(), stats: vi.fn() 
 vi.mock("../../../service/billingService", () => ({
   invoiceApi: { list: (...a) => m.invList(...a), getDashboardStats: (...a) => m.stats(...a) },
   creditNoteApi: { list: (...a) => m.cnList(...a) },
+  // Outstanding is the canonical snapshot from GET /collections/aging.
+  collectionApi: { getAgingBuckets: () => Promise.resolve({ buckets: [{ key: "current", bucket: "Current", amount: 123456789012.34, count: 1 }], total_outstanding: 123456789012.34 }) },
 }));
 vi.mock("../../../components/HRPage", () => ({ default: ({ title, children, actions }) => <div><h1>{title}</h1>{actions}{children}</div> }));
 vi.mock("../utils/CurrencyContext", () => ({ useCurrency: () => ({ baseCurrency: "USD", formatCurrency: (v) => `$${v}` }) }));
@@ -40,7 +42,7 @@ describe("BUG-11.9 Invoicing reports KPI overflow", () => {
     await screen.findByText("Total Amount");
     const full = formatCurrency(Number(BIG), "USD");
     expect(full).toContain("123,456,789,012.34");
-    const values = screen.getAllByTitle(full);
+    const values = await screen.findAllByTitle(full);
     expect(values.length).toBeGreaterThanOrEqual(2); // Total Amount + Outstanding
     values.forEach((el) => {
       expect(el).toHaveTextContent(full);

@@ -14,7 +14,7 @@ schemas already use) and a new validate_country_code_format (reusing
 resolve_country_code, the same resolver the bulk importer and customer
 import already use) as field_validators on both schemas.
 
-DEF-06 (P3, fixed): InvoiceRepository.get_aging_buckets() used
+DEF-06 (P3, fixed): InvoiceRepository.get_aging_buckets() (now metrics.BillingMetrics.aging) used
 `due_date <= today` while the newer list_effectively_overdue() (and the
 scheduled overdue-invoice job it mirrors) uses `due_date < today` -- a
 one-day boundary inconsistency between two independently-"overdue" read
@@ -27,6 +27,7 @@ from pydantic import ValidationError
 
 from app.modules.billing.models import Invoice, InvoiceStatus
 from app.modules.billing.repositories.invoice import InvoiceRepository
+from app.modules.billing.services.metrics import BillingMetrics
 from app.modules.billing.schemas import TaxRateCreate, TaxRateUpdate
 
 from tests.conftest import make_customer, make_invoice, make_organization
@@ -98,10 +99,10 @@ class TestAgingBucketBoundaryConsistency:
         inv.due_date = date.today()
         db_session.commit()
 
-        repo = InvoiceRepository(db_session)
-        buckets = repo.get_aging_buckets(org.id)
-        total_bucketed = sum(b["count"] for b in buckets["buckets"])
-        assert total_bucketed == 0, "an invoice due today is not yet overdue"
+        buckets = BillingMetrics(db_session, org.id).aging()
+        overdue_bucketed = sum(b["count"] for b in buckets["buckets"] if b["key"] != "current")
+        assert overdue_bucketed == 0, "an invoice due today is not yet overdue"
+        assert buckets["current"]["count"] == 1, "it is still outstanding, in the Current bucket"
 
     def test_invoice_due_today_also_excluded_from_effectively_overdue(self, db_session):
         """Same boundary as the aging-buckets check above -- the two read
@@ -124,9 +125,9 @@ class TestAgingBucketBoundaryConsistency:
         db_session.commit()
 
         repo = InvoiceRepository(db_session)
-        buckets = repo.get_aging_buckets(org.id)
-        total_bucketed = sum(b["count"] for b in buckets["buckets"])
-        assert total_bucketed == 1
+        buckets = BillingMetrics(db_session, org.id).aging()
+        assert buckets["1_30"]["count"] == 1
+        assert buckets["current"]["count"] == 0
 
         found = repo.list_effectively_overdue(org.id)
         assert any(f.id == inv.id for f in found)

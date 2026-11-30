@@ -12,7 +12,7 @@ vi.mock("../../../service/billingService", () => {
   return {
     paymentApi: { list: (...a) => m.pay(...a) }, refundApi: { list: (...a) => m.refund(...a) },
     invoiceApi: { list: empty }, creditNoteApi: { list: empty }, writeOffApi: { list: empty },
-    dunningApi: { listCases: empty }, collectionApi: { listCases: empty },
+    dunningApi: { listCases: empty }, collectionApi: { listCases: empty, getAgingBuckets: () => Promise.resolve({ buckets: [], total_outstanding: 0 }) },
   };
 });
 vi.mock("../../../components/HRPage", () => ({ default: ({ title, children }) => <div><h1>{title}</h1>{children}</div> }));
