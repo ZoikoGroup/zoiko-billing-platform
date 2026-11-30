@@ -220,11 +220,9 @@ class FinancialConsistencyService:
         # Only issued, live invoices count as "billed": drafts were never sent,
         # cancelled invoices were voided, and soft-deleted rows are gone.
         # Counting them inflated Invoiced and dragged the collection rate down.
-        billed_filters = (
-            Invoice.deleted_at.is_(None),
-            Invoice.is_active.isnot(False),
-            Invoice.status.notin_([InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED]),
-        )
+        # Canonical definition: billing/services/metrics.py.
+        from app.modules.billing.services.metrics import billed_invoice_clause, cleared_payment_clause
+        billed_filters = (Invoice.deleted_at.is_(None), billed_invoice_clause())
         invoiced_rows = (
             self.db.query(
                 Invoice.currency,
@@ -235,16 +233,16 @@ class FinancialConsistencyService:
             .group_by(Invoice.currency)
             .all()
         )
-        # Collected is money actually received (paid_amount), so partial
-        # payments count — summing total_amount of PAID invoices only ignored
-        # every partially-paid invoice. Refunded money has gone back out.
+        # Collected = cleared payments (the canonical collected_revenue), so
+        # partial payments count and this agrees with every org dashboard.
+        from app.modules.billing.models import Payment
         collected_rows = dict(
             self.db.query(
-                Invoice.currency,
-                func.coalesce(func.sum(Invoice.paid_amount), 0),
+                Payment.currency,
+                func.coalesce(func.sum(Payment.amount), 0),
             )
-            .filter(*billed_filters, Invoice.status != InvoiceStatus.REFUNDED)
-            .group_by(Invoice.currency)
+            .filter(Payment.deleted_at.is_(None), cleared_payment_clause())
+            .group_by(Payment.currency)
             .all()
         )
         # Overdue uses the shared business rule (flagged OVERDUE, or open and

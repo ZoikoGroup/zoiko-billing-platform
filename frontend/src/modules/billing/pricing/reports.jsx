@@ -8,6 +8,7 @@ import { extractArray, formatDisplayCurrency } from "../../../utils/billing-help
 import { DashboardHeader, useDateRange, DashboardEmptyPanel } from "../../../components/billing-shared";
 import { filterByDateRange, downloadExcel, downloadCSV, downloadJSON } from "../../../utils/export-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
+import { planState, planStatePieData } from "./planLifecycle";
 import { DataTable } from "../../../components/billing-ui";
 
 const COLORS = ["var(--color-accent-invoicing)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899", "#14b8a6", "#f97316"];
@@ -91,7 +92,7 @@ export default function PricingReportsPage() {
   const fPlans = useMemo(() => filterByDateRange(plans, "created_at", range, customStart, customEnd), [plans, range, customStart, customEnd]);
   const fProducts = useMemo(() => filterByDateRange(products, "created_at", range, customStart, customEnd), [products, range, customStart, customEnd]);
 
-  const activePlans = fPlans.filter((p) => p.is_active ?? p.status === "active");
+  const activePlans = fPlans.filter((p) => planState(p) === "live");
   const totalTiers = Object.values(planTiers).reduce((s, t) => s + t.length, 0);
   const avgTiersPerPlan = fPlans.length ? (totalTiers / fPlans.length).toFixed(1) : 0;
 
@@ -113,10 +114,7 @@ export default function PricingReportsPage() {
     { name: "Annual", value: fPlans.filter((p) => (p.billing_period || p.billing_frequency) === "annual").length },
   ].filter((d) => d.value > 0);
 
-  const statusPieData = [
-    { name: "Active", value: activePlans.length, fill: "#10b981" },
-    { name: "Inactive", value: fPlans.filter((p) => !(p.is_active ?? p.status === "active")).length, fill: "#6b7280" },
-  ].filter((d) => d.value > 0);
+  const statusPieData = planStatePieData(fPlans);
 
   const tierTypeCount = {};
   Object.values(planTiers).forEach((tiers) => {
@@ -222,7 +220,7 @@ export default function PricingReportsPage() {
             <ReportSection title="Pricing Summary" icon={BarChart3}>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
                 <StatBox label="Total Plans" value={fPlans.length} />
-                <StatBox label="Active Plans" value={activePlans.length} />
+                <StatBox label="Live Plans" value={activePlans.length} />
                 <StatBox label="Total Tiers" value={totalTiers} />
                 <StatBox label="Avg Tiers/Plan" value={avgTiersPerPlan} />
               </div>
@@ -278,7 +276,7 @@ export default function PricingReportsPage() {
 
       case "revenue":
         return (
-          <ReportSection title="Revenue by Plan (Active Plans Price)" icon={DollarSign}>
+          <ReportSection title="List Price by Live Plan" icon={DollarSign}>
             {revenueData.length === 0 ? (
               <DashboardEmptyPanel title="No active plans with pricing" message="Active pricing plans with a set price will appear here." icon={DollarSign} />
             ) : (

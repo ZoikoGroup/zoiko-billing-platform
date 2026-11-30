@@ -991,14 +991,16 @@ class BillingAdminService:
             if tax_rates_count == 0:
                 tax_status = "degraded"
                 tax_messages.append("No active tax rates")
+            else:
+                tax_messages.append(f"{tax_rates_count} active tax rate(s)")
+            # Deactivated or expired rates are normal history (a rate change
+            # ends the old one), not a fault: reported for information only.
+            # Counting them as "degraded" kept System Health at 9/10 for any
+            # org that had ever changed a rate.
             if inactive_tax_count > 0:
-                tax_status = "degraded"
                 tax_messages.append(f"{inactive_tax_count} inactive rate(s)")
             if expired_count > 0:
-                tax_status = "degraded"
                 tax_messages.append(f"{expired_count} expired rate(s)")
-            if not tax_messages:
-                tax_messages.append(f"{tax_rates_count} active tax rate(s)")
 
             components.append(SystemDiagnosticComponent(
                 name="tax_configuration", status=tax_status,

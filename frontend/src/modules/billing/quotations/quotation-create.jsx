@@ -10,6 +10,7 @@ import { getCurrencySelectOptions } from "../../../utils/currency";
 import { CalculationEngine } from "../utils/calculation-engine";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, useConfirmationDialog } from "../../../components/billing-shared";
+import TaxReadinessWarning from "../tax/TaxReadinessWarning";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE, useUnsavedChangesGuard } from "../../../components/billing-ui";
 
 const STEPS = [
@@ -70,6 +71,11 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
   const [step, setStep] = useState(1);
   const [form, setForm] = useState(INITIAL_FORM);
   const [items, setItems] = useState([INITIAL_ITEM]);
+  // Org default tax rate (GET /tax-rates/readiness): a product with no tax
+  // rate of its own gets it, so the customer sees the tax-inclusive total
+  // on the quote. The line's rate stays editable (0 for an exempt line).
+  const defaultTaxRef = useRef(0);
+  const productTax = (p) => parseFloat(p?.tax_percentage || 0) || defaultTaxRef.current || 0;
   const [customerSearch, setCustomerSearch] = useState("");
   const [customerResults, setCustomerResults] = useState([]);
   const [customerSearching, setCustomerSearching] = useState(false);
@@ -102,6 +108,15 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       if (orgCurrency) {
         setForm((p) => ({ ...p, currency: p.currency || orgCurrency }));
       }
+      // Quotation Settings defaults: terms and validity period.
+      const days = Number(data?.quotation_extra_settings?.default_validity_days) || 30;
+      const validUntil = new Date();
+      validUntil.setDate(validUntil.getDate() + days);
+      setForm((p) => ({
+        ...p,
+        terms: p.terms || data?.quote_terms_and_conditions || "",
+        valid_until: validUntil.toISOString().split("T")[0],
+      }));
     } catch (err) { console.error("[QuoteCreate] Failed to init form:", err); }
   };
 
@@ -193,7 +208,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     description: p.description || p.name,
     unit_price: resolved.resolved_price ?? 0,
     discount_percentage: parseFloat(p.default_discount || 0),
-    tax_percentage: parseFloat(p.tax_percentage || 0),
+    tax_percentage: productTax(p),
     is_tax_inclusive: p.tax_inclusive || false,
     pricing_plan_id: resolved.pricing_plan_id,
     base_price: resolved.base_price,
@@ -217,7 +232,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
           if (idx >= 0) return cur.map((i, i2) => i2 === idx ? {
             ...i, product_id: p.id, product_name: p.name, product_type: p.product_type || "service",
             description: p.description || p.name, unit_price: 0,
-            tax_percentage: parseFloat(p.tax_percentage || 0), is_tax_inclusive: p.tax_inclusive || false,
+            tax_percentage: productTax(p), is_tax_inclusive: p.tax_inclusive || false,
             pricing_plan_id: null, base_price: parseFloat(p.default_price || 0),
             resolved_price: null, price_source: null, pricing_currency: p.currency || null,
             pricing_model: null, tier_info: null, available_plans: active, needs_plan_selection: true,
@@ -259,7 +274,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       product_id: p.id, product_name: p.name, product_type: p.product_type || "service",
       description: p.description || p.name,
       quantity,
-      tax_percentage: parseFloat(p.tax_percentage || 0),
+      tax_percentage: productTax(p),
       is_tax_inclusive: p.tax_inclusive || false,
       billing_period: p.billing_period || p.billing_frequency || "monthly",
       included_hours: p.included_hours || "",
@@ -680,6 +695,8 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
           <Package size={16} /> Add Products / Services
         </button>
       </div>
+      <TaxReadinessWarning currency={form.currency} lines={items.filter((i) => i.description || i.product_id)}
+        onReadiness={(r) => { defaultTaxRef.current = r?.configured ? Number(r.default_rate) || 0 : 0; }} />
       <ProductSelector
         onSelect={(product) => handleProductSelect(product)}
         onSelectionChange={setSelectedProducts}

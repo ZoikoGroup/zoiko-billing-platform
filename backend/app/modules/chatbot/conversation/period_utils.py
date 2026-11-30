@@ -21,7 +21,7 @@ Returns a :class:`PeriodRange` with:
 
   start        - aware ``datetime`` at the start of the window (>= filter)
   end          - aware ``datetime``, EXCLUSIVE upper bound (< filter) — the
-                 dashboard's revenue aggregates (``paid_revenue_totals``) are
+                 dashboard's revenue aggregates (``billed_revenue_totals``) are
                  ``[start, end)``, so an exclusive end keeps boundaries
                  consistent across every caller.
   label        - human label ("this month", "last month", "March 2026", ...)

@@ -254,19 +254,6 @@ def get_status_distribution(
     )
 
 
-@router.get("/monthly-revenue", response_model=list)
-def get_monthly_revenue(
-    months: int = Query(12, ge=1, le=24),
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    svc = InvoiceService(db)
-    return cached_aggregate(
-        "invoice.get_monthly_revenue", current_user.organization_id, {"months": months},
-        lambda: svc.get_monthly_revenue_stats(organization_id=current_user.organization_id, months=months),
-    )
-
-
 @router.get("/recent-activity", response_model=list)
 def get_recent_activity(
     limit: int = Query(10, ge=1, le=50),

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Repeat, CheckCircle, PauseCircle, XCircle, DollarSign, TrendingUp, RotateCcw,
-  AlertCircle, AlertTriangle, Percent, Wallet, Layers, BarChart3, PieChart as PieChartIcon,
+  AlertCircle, AlertTriangle, Percent, Layers, BarChart3, PieChart as PieChartIcon,
   PlusCircle, ArrowUpCircle, CalendarClock, FileBarChart2,
 } from "lucide-react";
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
@@ -150,11 +150,11 @@ export default function SubscriptionDashboardPage() {
   const mrr = reporting?.mrr != null ? parseFloat(reporting.mrr) : 0;
   const arr = reporting?.arr != null ? parseFloat(reporting.arr) : 0;
 
-  const activeValue = useMemo(
-    () => active.reduce((sum, s) => sum + parseFloat(s.unit_price || s.amount || 0) * (parseInt(s.quantity, 10) || 1), 0),
-    [active]
-  );
-  const avgRevenuePerSub = active.length > 0 ? activeValue / active.length : 0;
+  // MRR per active subscription, both from the server's reporting
+  // aggregate (period-normalised, converted). The old "Revenue" card summed
+  // list prices of a 200-row sample without normalising billing periods.
+  const reportingActive = Number(reporting?.active_subscriptions) || 0;
+  const avgRevenuePerSub = reportingActive > 0 ? mrr / reportingActive : 0;
 
   const distinctPlanIds = useMemo(() => {
     const ids = new Set();
@@ -201,7 +201,7 @@ export default function SubscriptionDashboardPage() {
       mrr, arr, reporting_currency: reportingCurrency,
       renewals_due_30d: renewalsDueSoon.length,
       churn_rate: churnRate,
-      active_subscription_value: activeValue,
+      avg_mrr_per_subscription: avgRevenuePerSub,
       distinct_plans: distinctPlanCount,
       plan_distribution: planChartData,
       status_distribution: statusChartData,
@@ -211,7 +211,7 @@ export default function SubscriptionDashboardPage() {
     if (format === "csv") exportDashboardToCsv(payload, prefix);
     else exportDashboardToJson(payload, prefix);
   }, [filteredSubscriptions.length, active.length, paused.length, cancelled.length, pastDue.length, mrr, arr,
-      reportingCurrency, renewalsDueSoon.length, churnRate, activeValue, distinctPlanCount, planChartData,
+      reportingCurrency, renewalsDueSoon.length, churnRate, avgRevenuePerSub, distinctPlanCount, planChartData,
       statusChartData, dateRange]);
 
   // Business Insights — derived entirely from data already fetched above
@@ -373,8 +373,7 @@ export default function SubscriptionDashboardPage() {
       </StatGroup>
 
       <StatGroup title="More Metrics">
-        <DashboardStatCard title="Revenue" value={Number(activeValue)} currency={reportingCurrency} subtitle="Active subscription value" icon={Wallet} color={CARD_COLORS[8]} href="/billing/subscriptions/reports" />
-        <DashboardStatCard title="Avg Revenue / Sub" value={Number(avgRevenuePerSub)} currency={reportingCurrency} subtitle="Per active subscription" icon={Percent} color={CARD_COLORS[9]} href="/billing/subscriptions/reports?tab=mrr" />
+        <DashboardStatCard title="Avg MRR / Sub" value={Number(avgRevenuePerSub)} currency={reportingCurrency} subtitle="MRR per active subscription" icon={Percent} color={CARD_COLORS[9]} href="/billing/subscriptions/reports?tab=mrr" />
         <DashboardStatCard title="Plans in Use" value={distinctPlanCount} icon={Layers} color={CARD_COLORS[10]} href="/billing/subscriptions/create" />
         <DashboardStatCard title="Past Due" value={pastDue.length} icon={AlertTriangle} color={CARD_COLORS[11]} href="/billing/subscriptions" />
       </StatGroup>

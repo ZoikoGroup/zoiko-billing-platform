@@ -104,6 +104,8 @@ class TestPlane2PublicInvoiceStripe:
         assert view["invoice_number"] == inv.invoice_number
         assert view["payment"]["stripe"]["configured"] is False
         assert view["payment"]["stripe"]["publishable_key"] is None
+        # The page gets a safe reason code, not a generic "not enabled".
+        assert view["payment"]["stripe"]["reason"] == "not_connected"
 
     def test_public_draft_invoice_is_not_payable(self, db):
         org, cust, inv = _seed_plane2_data(db, org_id=11, has_connect=False)
@@ -124,6 +126,7 @@ class TestPlane2PublicInvoiceStripe:
         assert view["id"] == inv.id
         assert view["payment"]["stripe"]["configured"] is True
         assert view["payment"]["stripe"]["publishable_key"] is not None
+        assert view["payment"]["stripe"]["reason"] is None
 
     def test_public_checkout_graceful_response_when_no_connect(self, db):
         org, cust, inv = _seed_plane2_data(db, org_id=3, has_connect=False)

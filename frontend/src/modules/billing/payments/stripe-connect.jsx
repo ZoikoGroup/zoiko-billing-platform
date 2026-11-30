@@ -26,6 +26,18 @@ const TONE_CLASSES = {
   red: "bg-red-50 text-red-700 border-red-200",
 };
 
+const ONBOARDING_STATUSES = ["pending_onboarding", "onboarding_incomplete", "action_required"];
+
+// online_payment_reason from GET /stripe/connect/status -- the same reason
+// code the public invoice page receives, so admin and customer see one truth.
+const PAYMENT_REASON_TEXT = {
+  platform_key_missing: "Card payments are not enabled on this platform yet (the platform Stripe key is missing). Contact Zoiko support.",
+  not_connected: "No Stripe account is connected. Connect one below.",
+  onboarding_incomplete: "Your Stripe onboarding isn't finished. Click \"Resume onboarding\" to complete it.",
+  charges_disabled: "Stripe has disabled charges on this account. Check the requirements below or your Stripe Dashboard, then sync.",
+  default: "Check the connection status below.",
+};
+
 function StatusBadge({ status }) {
   const meta = STATUS_META[status] || { label: status || "Unknown", tone: "slate", icon: AlertCircle };
   const Icon = meta.icon;
@@ -153,6 +165,8 @@ export default function StripeConnectSettingsPage() {
   const connectUnavailable = status?.connect_configured === false;
   const isConnected = Boolean(status?.connected) || (status?.status && status.status !== "pending_onboarding" && status.status !== "disconnected");
   const requirements = Array.isArray(status?.requirements_currently_due) ? status.requirements_currently_due : [];
+  const onboardingIncomplete = ONBOARDING_STATUSES.includes(status?.status) && status?.status !== "pending_onboarding";
+  const paymentReason = status?.online_payment_reason;
 
   return (
     <HRPage title="Stripe Connect" subtitle="Connect your Stripe account to accept card payments from customers">
@@ -178,6 +192,19 @@ export default function StripeConnectSettingsPage() {
       )}
 
       <div className="space-y-6">
+        {status && (
+          status.online_payment_available ? (
+            <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-800 flex items-center gap-2" role="status">
+              <CheckCircle className="h-4 w-4 flex-shrink-0" /> Customers can pay your invoices online by card.
+            </div>
+          ) : (
+            <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-800 flex items-start gap-2" role="status">
+              <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+              <span><strong>Online payment is not available.</strong> {PAYMENT_REASON_TEXT[paymentReason] || PAYMENT_REASON_TEXT.default}</span>
+            </div>
+          )
+        )}
+
         <div className="bg-white border border-slate-200 rounded-3xl p-6">
           <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
             <div className="flex items-center gap-3">
@@ -259,7 +286,7 @@ export default function StripeConnectSettingsPage() {
                 title={connectUnavailable ? "Online payments haven't been enabled for this platform yet — contact Zoiko support." : undefined}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-brand-600 rounded-lg hover:bg-brand-700 disabled:opacity-50 transition-colors">
                 {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ExternalLink className="h-4 w-4" />}
-                {isConnected ? "Continue Connecting Stripe" : "Connect Stripe"}
+                {onboardingIncomplete ? "Resume onboarding" : isConnected ? "Continue Connecting Stripe" : "Connect Stripe"}
               </button>
             )}
 

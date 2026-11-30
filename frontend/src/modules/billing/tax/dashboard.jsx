@@ -9,7 +9,7 @@ import {
 import { taxApi } from "../../../service/billingService";
 import { extractArray, formatDisplayCurrency } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
-import { useBillingDateRange, DEFAULT_RANGE } from "../utils/DateRangeContext";
+import { useBillingDateRange } from "../utils/DateRangeContext";
 import useLatestRequest from "../utils/useLatestRequest";
 import { countCoveredJurisdictions } from "./tax-helpers";
 import {
@@ -65,23 +65,15 @@ export default function TaxDashboardPage() {
   // range's slower response can never overwrite the current range.
   const beginRequest = useLatestRequest();
 
-  // "Tax Collected" / "GST Collected" / "VAT Collected" answer "how much tax
-  // have we collected, ever" -- a lifetime inventory total, not a "this
-  // period" flow metric (mirrors the deliberately-not-date-filtered
-  // status-count precedent in InvoiceRepository.get_summary; see the
-  // matching comment on TaxRepository.get_summary in repositories/tax.py).
-  // QA reported these tiles showing NO results (not wrong ones): every load
-  // of this page applies DateRangeContext's shared rolling 30-day DEFAULT
-  // range, and most orgs' invoice-tax activity (the Tax ledger rows this
-  // summary aggregates) sits outside that window well before or after
-  // onboarding. The backend already treats omitted date_from/date_to as
-  // "no filter" (lifetime), so the fix is to simply not forward the page's
-  // default range as concrete dates -- while still forwarding them, and
-  // narrowing the total, the moment the user deliberately picks a
-  // non-default range (e.g. "Last 7 Days" or a custom range).
-  const isDefaultDateRange = dateRangeValue === DEFAULT_RANGE;
-  const summaryDateFrom = isDefaultDateRange ? undefined : dateRange.date_from;
-  const summaryDateTo = isDefaultDateRange ? undefined : dateRange.date_to;
+  // The selected range is always applied (issue_date window, the same
+  // bounds as the overview): showing lifetime totals under a "Last 30 days"
+  // header made this page disagree with every other dashboard.
+  const summaryDateFrom = dateRange.date_from;
+  const summaryDateTo = dateRange.date_to;
+
+  // Configured-rate count from the API's total (the list page is capped
+  // at 200 rows server-side).
+  const [ratesTotal, setRatesTotal] = useState(null);
 
   const fetchDashboardData = useCallback(async (isRefresh = false, includeStatic = true) => {
     const isCurrent = beginRequest();
@@ -105,7 +97,7 @@ export default function TaxDashboardPage() {
       else { setErrorSummary(summaryRes.reason?.message || "Failed to load tax summary"); }
 
       if (includeStatic) {
-        if (ratesRes.status === "fulfilled") { setTaxRates(extractArray(ratesRes.value)); setErrorRates(null); }
+        if (ratesRes.status === "fulfilled") { setTaxRates(extractArray(ratesRes.value)); setRatesTotal(Number(ratesRes.value?.total) || null); setErrorRates(null); }
         else { setErrorRates(ratesRes.reason?.message || "Failed to load tax rates"); setTaxRates([]); }
 
         if (monthlyRes.status === "fulfilled") {
@@ -174,7 +166,7 @@ export default function TaxDashboardPage() {
   const insightItems = useMemo(() => {
     const items = [];
     if (totalTax > 0) {
-      const periodLabel = isDefaultDateRange ? "all-time" : "this period";
+      const periodLabel = "this period";
       items.push({ tone: "up", icon: TrendingUp, text: `${formatDisplayCurrency(totalTax, baseCurrency)} tax collected ${periodLabel}` });
     }
     const inactiveCount = taxRates.length - activeRates.length;
@@ -186,10 +178,10 @@ export default function TaxDashboardPage() {
       items.push({ tone: "neutral", icon: Globe, text: `${jurisdictionCount} jurisdiction${jurisdictionCount === 1 ? "" : "s"} covered by configured tax rates` });
     }
     if (!items.length) {
-      items.push({ tone: "neutral", icon: CheckCircle, text: isDefaultDateRange ? "No tax activity recorded yet" : "No tax activity recorded for this period" });
+      items.push({ tone: "neutral", icon: CheckCircle, text: "No tax invoiced in this period" });
     }
     return items;
-  }, [totalTax, baseCurrency, taxRates.length, activeRates.length, coveredJurisdictions, isDefaultDateRange]);
+  }, [totalTax, baseCurrency, taxRates.length, activeRates.length, coveredJurisdictions]);
 
   const taxQuickActions = useMemo(() => [
     { label: "Tax Rates", hint: "View and manage configured rates", href: "/billing/tax", icon: Receipt },
@@ -313,26 +305,26 @@ export default function TaxDashboardPage() {
 
       <div className={DASHBOARD_KPI_GRID}>
         <DashboardStatCard
-          title="Tax Collected"
+          title="Tax Invoiced"
           value={formatDisplayCurrency(totalTax, baseCurrency)}
-          subtitle={isDefaultDateRange ? `${totalRecords} tax record(s), all-time` : `${totalRecords} tax record(s) in range`}
+          subtitle={`${totalRecords} taxed invoice(s) in range`}
           icon={DollarSign}
           color="from-brand to-brand-hover"
           sparkline={monthlyTax.map((m) => m.tax)}
           href="/billing/tax/reports?tab=collection"
         />
         <DashboardStatCard
-          title="GST Collected"
+          title="GST Invoiced"
           value={formatDisplayCurrency(gstAmount, baseCurrency)}
-          subtitle={breakdown.gst != null ? "From GST-type tax records" : (isDefaultDateRange ? "No GST records yet" : "No GST records in range")}
+          subtitle={breakdown.gst != null ? "From GST-type tax records" : "No GST in range"}
           icon={Landmark}
           color="from-amber-500 to-orange-500"
           href="/billing/tax/reports?tab=collection"
         />
         <DashboardStatCard
-          title="VAT Collected"
+          title="VAT Invoiced"
           value={formatDisplayCurrency(vatAmount, baseCurrency)}
-          subtitle={breakdown.vat != null ? "From VAT-type tax records" : (isDefaultDateRange ? "No VAT records yet" : "No VAT records in range")}
+          subtitle={breakdown.vat != null ? "From VAT-type tax records" : "No VAT in range"}
           icon={Landmark}
           color="from-blue-500 to-cyan-500"
           href="/billing/tax/reports?tab=collection"
@@ -340,7 +332,7 @@ export default function TaxDashboardPage() {
         <DashboardStatCard
           title="Tax Records"
           value={totalRecords}
-          subtitle={isDefaultDateRange ? "Applied tax entries, all-time" : "Applied tax entries in range"}
+          subtitle="Invoices carrying tax, in range"
           icon={FileText}
           color="from-emerald-500 to-green-500"
           href="/billing/tax/reports"
@@ -350,7 +342,7 @@ export default function TaxDashboardPage() {
       <StatGroup title="More Metrics">
         <DashboardStatCard
           title="Configured Tax Rates"
-          value={taxRates.length}
+          value={ratesTotal ?? taxRates.length}
           subtitle={`${activeRates.length} active`}
           icon={Receipt}
           color="from-indigo-500 to-blue-500"
@@ -377,7 +369,7 @@ export default function TaxDashboardPage() {
       <QuickActions actions={taxQuickActions} />
 
       <div className={DASHBOARD_CHART_GRID}>
-        <DashboardChartCard title="Monthly Tax Collected (6 months)">
+        <DashboardChartCard title="Monthly Tax Invoiced (6 months)">
           <DashboardChartErrorBoundary>
             {monthlyTax.every((m) => m.tax === 0) ? (
               <DashboardEmptyPanel title={errorMonthly || "No monthly tax data"} message="Monthly tax collected will appear here once tax records exist." icon={TrendingUp} />
@@ -394,7 +386,7 @@ export default function TaxDashboardPage() {
                   <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                   <YAxis tickFormatter={(v) => `${currencySymbol}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 12 }} />
                   <Tooltip formatter={(v) => formatDisplayCurrency(v, baseCurrency)} />
-                  <Area type="monotone" dataKey="tax" name="Tax Collected" stroke="#f59e0b" strokeWidth={3} fill="url(#taxTrendGrad)" dot={{ fill: "#f59e0b", strokeWidth: 2, r: 4 }} />
+                  <Area type="monotone" dataKey="tax" name="Tax Invoiced" stroke="#f59e0b" strokeWidth={3} fill="url(#taxTrendGrad)" dot={{ fill: "#f59e0b", strokeWidth: 2, r: 4 }} />
                 </AreaChart>
               </ResponsiveContainer>
             )}

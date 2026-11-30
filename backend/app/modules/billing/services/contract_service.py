@@ -155,6 +155,11 @@ class ContractService:
         contracts = query.all()
         today = date.today()
         cutoff_30d = today + timedelta(days=30)
+        # Values in the org's base currency with the cached rates every other
+        # KPI uses (services/metrics.py); contracts in different currencies
+        # used to be added together as-is.
+        from app.modules.billing.services.metrics import build_currency_rates
+        rates = build_currency_rates(self.db, organization_id)
 
         total = len(contracts)
         active_count = 0
@@ -168,7 +173,7 @@ class ContractService:
         mrr = Decimal("0")
 
         for c in contracts:
-            val = Decimal(str(c.value or 0))
+            val = Decimal(str(c.value or 0)) * Decimal(str(rates.get((c.currency or "").upper(), 1.0)))
             total_value += val
             st = (c.status or "").lower()
             if st == "active":

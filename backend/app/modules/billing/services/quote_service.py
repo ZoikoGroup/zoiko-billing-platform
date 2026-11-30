@@ -142,6 +142,19 @@ class QuoteService:
         data["seller_entity_id"] = LegalEntityService(self.db).resolve_issuing_entity(
             organization_id, data.get("seller_entity_id"),
         ).id
+        # Quotation Settings defaults for what the request left blank:
+        # default terms and validity (quotation_extra_settings.default_validity_days,
+        # 30 when unset).
+        config = self.config_service.get_configuration(organization_id)
+        if not (data.get("terms") or "").strip() and getattr(config, "quote_terms_and_conditions", None):
+            data["terms"] = config.quote_terms_and_conditions
+        if not data.get("valid_until"):
+            extra = getattr(config, "quotation_extra_settings", None) or {}
+            try:
+                days = int(extra.get("default_validity_days") or 30)
+            except (TypeError, ValueError):
+                days = 30
+            data["valid_until"] = date.today() + timedelta(days=max(days, 1))
         quote = self.repo.create(
             organization_id,
             customer_id=customer_id, quote_number=quote_number,
@@ -225,7 +238,49 @@ class QuoteService:
             summary["pipeline_value"] = None
         if len(lifetime) > 1:
             summary["total_value"] = None
+        summary.update(self._quote_outcome_metrics(organization_id, summary))
         return summary
+
+    def _quote_outcome_metrics(self, organization_id: int, summary: Dict[str, Any]) -> Dict[str, Any]:
+        """Server-side quotation KPIs, in the org's base currency.
+
+        acceptance_rate  won / decided, where won = accepted + converted and
+                         decided = won + rejected + expired. Quotes still sent
+                         or in draft are undecided and do not count against it.
+        won_value        quoted total of accepted + converted quotes.
+        quoted_value     quoted total of every quote except cancelled.
+        converted_value  billed revenue (services/metrics.py definition) of
+                         invoices created from quotes -- revenue, not quoted value.
+        """
+        from sqlalchemy import func as _f
+
+        from app.modules.billing.models import Invoice
+        from app.modules.billing.services.metrics import BillingMetrics, billed_invoice_clause, rate_case
+
+        metrics = BillingMetrics(self.db, organization_id)
+        q_rate = rate_case(Quotation.currency, metrics.currency_rates)
+
+        def quoted(statuses):
+            return float(self.db.query(_f.coalesce(_f.sum(Quotation.total_amount * q_rate), 0)).filter(
+                Quotation.organization_id == organization_id, Quotation.is_active == True,  # noqa: E712
+                Quotation.status.in_(statuses),
+            ).scalar() or 0)
+
+        won = int(summary.get("accepted_count", 0)) + int(summary.get("converted_count", 0))
+        decided = won + int(summary.get("rejected_count", 0)) + int(summary.get("expired_count", 0))
+        converted_value = float(self.db.query(
+            _f.coalesce(_f.sum(Invoice.total_amount * rate_case(Invoice.currency, metrics.currency_rates)), 0)
+        ).filter(
+            Invoice.organization_id == organization_id, Invoice.quotation_id.isnot(None), billed_invoice_clause(),
+        ).scalar() or 0)
+        return {
+            "won_count": won,
+            "decided_count": decided,
+            "acceptance_rate": round(won / decided * 100, 1) if decided else 0.0,
+            "won_value": quoted(["accepted", "converted"]),
+            "quoted_value": quoted(["draft", "sent", "accepted", "rejected", "converted", "expired"]),
+            "converted_value": converted_value,
+        }
 
     PIPELINE_STATUSES = (QuoteStatus.DRAFT.value, QuoteStatus.SENT.value, QuoteStatus.ACCEPTED.value)
     UNKNOWN_CURRENCY = "Unknown"
@@ -321,6 +376,11 @@ class QuoteService:
         if not data.get("line_number"):
             existing_lines = [item.line_number for item in (quote.items or []) if item.line_number is not None]
             data["line_number"] = (max(existing_lines) + 1) if existing_lines else 1
+        # Tax is decided on the quote: a line without a rate gets the
+        # product's / org default rate (services/line_tax.py).
+        from app.modules.billing.services.line_tax import apply_default_line_tax
+        apply_default_line_tax(self.db, organization_id, data,
+                               quote.currency or self.config_service.get_default_currency(organization_id))
         return price_semantics
 
     def _compute_item_amounts(
@@ -404,8 +464,12 @@ class QuoteService:
         self.repo.get_by_id(quote_id, organization_id)
         self.item_repo.delete_by_quotation(organization_id, quote_id)
         cleaned = [filter_allowed(item, ITEM_ALLOWED_FIELDS) for item in items]
+        from app.modules.billing.services.line_tax import apply_default_line_tax
+        quote = self.repo.get_by_id(quote_id, organization_id)
         for item_data in cleaned:
             self._validate_tax_rate_ownership(organization_id, item_data.get("tax_rate_id"))
+            apply_default_line_tax(self.db, organization_id, item_data,
+                                   quote.currency or self.config_service.get_default_currency(organization_id))
         result = self.item_repo.bulk_create_for_quotation(organization_id, quote_id, cleaned)
         self.recalculate_quote(quote_id, organization_id)
         return result
@@ -514,6 +578,23 @@ class QuoteService:
 
     # ── Status Transitions ─────────────────────────────────────────────────
 
+
+    def email_document_fields(self, quote, organization_id: int, currency: str) -> dict:
+        """Line items and totals for quote emails, formatted by the billing
+        service (document_lines) so the email template calculates nothing.
+        Shared by the send path and the expiry reminder."""
+        from app.modules.billing.services.document_lines import format_document_totals, format_line_items
+
+        totals = format_document_totals(quote, currency)
+        return {
+            "line_items": format_line_items(self.db, organization_id, quote.items or [], currency, total_attr="total_amount"),
+            "subtotal": totals["subtotal"],
+            "discount_amount": totals["discount_amount"],
+            "discount_percentage": totals["discount_percentage"],
+            "tax_amount": totals["tax_amount"],
+            "total_amount": totals["total_amount"],
+        }
+
     def send_quote(
         self, quote_id: int, organization_id: int, updated_by: int, actor_role: Optional[str] = None,
     ) -> Quotation:
@@ -556,28 +637,10 @@ class QuoteService:
         currency = quote.currency or self.config_service.get_default_currency(organization_id)
         items = quote.items or []
 
-        def _fmt_money(amount) -> str:
-            return f"{round_money(amount or 0, currency):,.2f}"
-
         def _fmt_date(d) -> str:
             return d.strftime("%d %b %Y").lstrip("0") if d else "N/A"
 
-        def _fmt_qty(q) -> str:
-            if q is None:
-                return ""
-            if q == q.to_integral_value():
-                return str(int(q))
-            return f"{q:.2f}".rstrip("0").rstrip(".")
-
-        line_items = [
-            {
-                "description": item.description,
-                "quantity": _fmt_qty(item.quantity),
-                "unit_price": _fmt_money(item.unit_price),
-                "total_amount": _fmt_money(item.total_amount),
-            }
-            for item in items
-        ]
+        doc_fields = self.email_document_fields(quote, organization_id, currency)
 
         # PDF generation must succeed before the quote can be marked SENT —
         # a failed PDF is no longer silently downgraded to "send without
@@ -605,14 +668,10 @@ class QuoteService:
                 quote_number=quote.quote_number,
                 issue_date=_fmt_date(quote.created_at.date()) if quote.created_at else _fmt_date(date.today()),
                 valid_until=_fmt_date(quote.valid_until),
-                total_amount=_fmt_money(quote.total_amount),
                 currency=currency,
                 status=status_label,
                 notes=quote.notes or "",
-                line_items=line_items,
-                subtotal=_fmt_money(quote.subtotal),
-                discount_amount=_fmt_money(quote.discount_amount) if quote.discount_amount else "",
-                tax_amount=_fmt_money(quote.tax_amount),
+                **doc_fields,
                 reference=quote.subject or "",
                 review_url=review_url,
                 organization_id=organization_id,
@@ -647,7 +706,19 @@ class QuoteService:
         quote.accepted_at = datetime.utcnow()
         safe_commit_and_refresh(self.db, quote)
         self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "Quotation", quote_id)
+        self._notify_quote_bell(quote, "accepted")
         return quote
+
+    def _notify_quote_bell(self, quote: Quotation, outcome: str, reason: str = "") -> None:
+        from app.modules.notifications.in_app import QUOTE_ACCEPTED, notify_and_commit
+
+        customer = quote.customer
+        name = (customer.display_name or customer.company_name) if customer else f"customer #{quote.customer_id}"
+        total = f"{round_money(quote.total_amount or 0, quote.currency):,.2f}"
+        kind = QUOTE_ACCEPTED if outcome == "accepted" else "quote_rejected"
+        body = f"{name} {outcome} {quote.currency} {total}." + (f" Reason: {reason}" if reason else "")
+        notify_and_commit(self.db, quote.organization_id, kind, f"Quote {quote.quote_number} {outcome}", body,
+                          link=f"/billing/quotations/{quote.id}", entity_type="quotation", entity_id=quote.id)
 
     def reject_quote(self, quote_id: int, organization_id: int, reason: str, updated_by: int) -> Quotation:
         quote = self.repo.get_by_id(quote_id, organization_id)
@@ -923,6 +994,7 @@ class QuoteService:
             BillingAuditAction.APPROVE, "Quotation", quote.id,
         )
         self._notify_admins_quote_response(quote, "accepted")
+        self._notify_quote_bell(quote, "accepted")
         return quote
 
     def reject_quote_public(self, token: str, reason: str) -> Quotation:
@@ -937,6 +1009,7 @@ class QuoteService:
             BillingAuditAction.REJECT, "Quotation", quote.id,
         )
         self._notify_admins_quote_response(quote, "rejected", reason)
+        self._notify_quote_bell(quote, "rejected", reason)
         return quote
 
     # ── Convert to Invoice ─────────────────────────────────────────────────

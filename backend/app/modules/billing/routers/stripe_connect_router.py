@@ -3,6 +3,7 @@
 Authenticated Stripe Connect endpoints:
 
 GET  /stripe/connect/status          — tenant reads their connection status
+GET  /stripe/connect/payment-readiness — can customers pay online, and if not why
 GET  /stripe/connect/onboarding-url  — get the Stripe Connect OAuth redirect URL
 POST /stripe/connect/callback         — receive the OAuth code after Stripe redirects back
 POST /stripe/connect/sync             — re-fetch account status from Stripe
@@ -19,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.core.dependencies import get_current_user, get_current_billing_admin
-from app.modules.billing.services.stripe_connect_service import StripeConnectService
+from app.modules.billing.services.stripe_connect_service import StripeConnectService, online_payment_readiness
 
 router = APIRouter(prefix="/stripe/connect", tags=["Stripe Connect"])
 
@@ -49,6 +50,18 @@ def get_connect_status(
     """Return the tenant's Stripe Connect account status (safe summary, no secrets)."""
     svc = StripeConnectService(db)
     return svc.get_status_dict(current_user.organization_id)
+
+
+@router.get("/payment-readiness")
+def get_payment_readiness(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Whether this org's customers can pay invoices online, with a safe
+    reason code when not (platform_key_missing / not_connected /
+    onboarding_incomplete / charges_disabled). Read by the invoice list and
+    Send Invoice banners, so it only needs an authenticated org user."""
+    return online_payment_readiness(db, current_user.organization_id, log=False)
 
 
 @router.post("/onboarding-url")

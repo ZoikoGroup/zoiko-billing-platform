@@ -6,6 +6,7 @@ import WorkspaceHeader from "./WorkspaceHeader";
 import { formatOrgMoney } from "./workspace-format";
 import { Bell, FileText, CreditCard, Repeat, Clock, Activity, AlertTriangle, ScrollText } from "lucide-react";
 import { formatDisplayDate } from "../../utils/billing-helpers";
+import InAppNotificationFeed from "../../components/notifications/InAppNotificationFeed";
 import { Spinner } from "../../components/billing-shared";
 
 const PREVIEW_CARDS = [
@@ -70,7 +71,9 @@ export default function WorkspaceNotificationsPage() {
   }, []);
 
   const agingAlerts = useMemo(
-    () => agingBuckets.filter((b) => !/^0[-–]30/.test(b.bucket || "") && Number(b.count) > 0),
+    // Alert only on balances more than 30 days past due (canonical aging
+    // keys: current, 1_30, 31_60, 61_90, 91_plus).
+    () => agingBuckets.filter((b) => !["current", "1_30"].includes(b.key) && Number(b.count) > 0),
     [agingBuckets]
   );
 
@@ -95,6 +98,8 @@ export default function WorkspaceNotificationsPage() {
   return (
     <div className="p-4 sm:p-6 lg:p-8" style={{ background: "#ffffff", minHeight: "calc(100vh - 4rem)" }}>
       <WorkspaceHeader title="Notifications" subtitle="Billing alerts and notifications" icon={Bell} />
+
+      <div className="mb-5"><InAppNotificationFeed onChange={() => window.dispatchEvent(new Event("zoiko:notifications-changed"))} /></div>
 
       {!hasNotifications ? (
         <div className="rounded-3xl border border-dashed border-slate-200 bg-white p-10 text-center">

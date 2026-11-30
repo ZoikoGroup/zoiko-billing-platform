@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, Children, cloneElement, isValidElement, useId } from "react";
-import { Save, RefreshCw, AlertCircle, CheckCircle, Hash, Folder, DollarSign, BarChart3, Eye, Tag, Percent, Globe, SlidersHorizontal, Archive, ScrollText, Store, X } from "lucide-react";
+import { Save, RefreshCw, AlertCircle, CheckCircle, Hash, Folder, DollarSign, BarChart3, Tag, Percent, Globe, SlidersHorizontal, ScrollText, Store, X } from "lucide-react";
 import { SettingsPageShell, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import { ErrorState } from "../../../components/billing-shared";
 import { settingsApi, productApi } from "../../../service/billingService";
@@ -10,9 +10,8 @@ import { useCurrency } from "../utils/CurrencyContext";
 const TABS = [
   { id: "general", label: "General", icon: SlidersHorizontal },
   { id: "tax_currency", label: "Tax & Currency", icon: DollarSign },
-  { id: "auto_archive", label: "Auto-Archiving", icon: Archive },
   { id: "meter_logs", label: "Meter Event Logs", icon: ScrollText },
-  { id: "portal", label: "Portal Display", icon: Store },
+  { id: "portal", label: "SKU Rules", icon: Store },
 ];
 
 function ToggleSwitch({ checked, onChange, label, description }) {
@@ -101,10 +100,6 @@ export default function ProductSettingsPage() {
     default_product_currency: baseCurrency,
     max_discount_percentage: "",
     usage_billing_unit: "unit",
-    usage_billing_rounding: "nearest",
-    auto_archive_days: "",
-    auto_archive_enabled: false,
-    product_visibility: "visible",
     require_sku: "no",
   });
 
@@ -173,7 +168,6 @@ export default function ProductSettingsPage() {
         setUsageProducts(Array.isArray(usageRes.value) ? usageRes.value : usageRes.value?.items || usageRes.value?.data || []);
       }
 
-      const autoArchiveEnabled = String(settings.auto_archive_days ?? "") !== "" && String(settings.auto_archive_days ?? "") !== "0";
       const values = {
         product_numbering_prefix: String(settings.product_numbering_prefix ?? "PROD-"),
         product_numbering_format: String(settings.product_numbering_format ?? "{PREFIX}{NUMBER}"),
@@ -182,10 +176,6 @@ export default function ProductSettingsPage() {
         default_product_currency: String(settings.default_product_currency ?? baseCurrency),
         max_discount_percentage: String(settings.max_discount_percentage ?? ""),
         usage_billing_unit: String(settings.usage_billing_unit ?? "unit"),
-        usage_billing_rounding: String(settings.usage_billing_rounding ?? "nearest"),
-        auto_archive_days: String(settings.auto_archive_days ?? ""),
-        auto_archive_enabled: autoArchiveEnabled,
-        product_visibility: String(settings.product_visibility ?? "visible"),
         require_sku: String(settings.require_sku ?? "no"),
       };
       setForm(values);
@@ -205,9 +195,7 @@ export default function ProductSettingsPage() {
       setError(null);
       setSaved(false);
       const payload = { ...form };
-      if (!payload.auto_archive_enabled) payload.auto_archive_days = "";
-      delete payload.auto_archive_enabled;
-      const numericFields = ["default_category_id", "default_tax_rate", "max_discount_percentage", "auto_archive_days"];
+      const numericFields = ["default_category_id", "default_tax_rate", "max_discount_percentage"];
       for (const key of numericFields) {
         if (payload[key] === "" || payload[key] == null) payload[key] = null;
       }
@@ -335,31 +323,6 @@ export default function ProductSettingsPage() {
           </>
         )}
 
-        {/* ── Auto-Archiving ── */}
-        {activeTab === "auto_archive" && (
-          <SettingsField label="Auto-Archiving" icon={Archive} description="Automatically archive inactive products after a period of inactivity">
-            <div className="space-y-4">
-              <ToggleSwitch
-                checked={form.auto_archive_enabled}
-                onChange={(v) => updateField("auto_archive_enabled", v)}
-                label="Enable auto-archiving"
-                description="Inactive products older than the threshold are archived automatically"
-              />
-              <Field label="Archive after (days)">
-                <input type="number" min="1" value={form.auto_archive_days} onChange={(e) => updateField("auto_archive_days", e.target.value)}
-                  placeholder="e.g. 90" disabled={!form.auto_archive_enabled}
-                  className={`${inputCls} disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed`} />
-              </Field>
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-100 text-xs text-amber-700 flex items-start gap-2">
-                <AlertCircle size={14} className="mt-0.5 shrink-0" />
-                {form.auto_archive_enabled
-                  ? `Inactive products will be archived after ${form.auto_archive_days || "—"} day(s) of inactivity.`
-                  : "Auto-archiving is currently disabled."}
-              </div>
-            </div>
-          </SettingsField>
-        )}
-
         {/* ── Meter Event Logs ── */}
         {activeTab === "meter_logs" && (
           <>
@@ -374,15 +337,6 @@ export default function ProductSettingsPage() {
                   <option value="api_call">Per API Call</option>
                   <option value="user">Per User</option>
                   <option value="license">Per License</option>
-                </select>
-              </Field>
-            </SettingsField>
-            <SettingsField label="Usage Billing Rounding" icon={BarChart3} description="How partial usage units are rounded for billing">
-              <Field label="Rounding">
-                <select value={form.usage_billing_rounding} onChange={(e) => updateField("usage_billing_rounding", e.target.value)} className={inputCls}>
-                  <option value="nearest">Nearest Unit</option>
-                  <option value="up">Round Up</option>
-                  <option value="down">Round Down</option>
                 </select>
               </Field>
             </SettingsField>
@@ -420,29 +374,14 @@ export default function ProductSettingsPage() {
 
         {/* ── Portal Display ── */}
         {activeTab === "portal" && (
-          <SettingsField label="Portal Display" icon={Store} description="How products are presented in customer-facing catalogs and listings">
+          <SettingsField label="SKU Rules" icon={Store} description="Whether new products need a SKU (product code) typed in">
             <div className="space-y-4">
-              <Field label="Default visibility">
-                <select value={form.product_visibility} onChange={(e) => updateField("product_visibility", e.target.value)} className={inputCls}>
-                  <option value="visible">Visible</option>
-                  <option value="hidden">Hidden</option>
-                </select>
-              </Field>
               <ToggleSwitch
                 checked={form.require_sku === "yes"}
                 onChange={(v) => updateField("require_sku", v ? "yes" : "no")}
                 label="Require SKU on new products"
-                description="SKU becomes mandatory when creating products"
+                description="When on, a product can't be created without a code. When off, a blank code is filled from the numbering prefix and format."
               />
-              <div className="p-4 rounded-xl bg-violet-50 border border-violet-100">
-                <div className="flex items-center gap-2 text-sm font-medium text-violet-800">
-                  <Eye size={16} /> Visibility preview
-                </div>
-                <p className="text-xs text-violet-600 mt-1.5">
-                  New products will be <strong>{form.product_visibility === "visible" ? "visible" : "hidden"}</strong> in catalogs and listings
-                  {form.require_sku === "yes" ? " and a SKU will be required" : " and SKU stays optional"}.
-                </p>
-              </div>
             </div>
           </SettingsField>
         )}

@@ -61,7 +61,6 @@ export default function InvoiceDashboard() {
     revenueTrend: [],
     collectionTrend: [],
     statusDist: [],
-    monthlyRevenue: [],
     recentActivity: [],
     overdueInvoices: [],
     topCustomers: [],
@@ -79,9 +78,9 @@ export default function InvoiceDashboard() {
         invoiceApi.getRevenueTrend(12),
         invoiceApi.getPaymentCollectionTrend(12),
         invoiceApi.getStatusDistribution(),
-        invoiceApi.getMonthlyRevenue(12),
         invoiceApi.getRecentActivity(10),
-        invoiceApi.list({ per_page: 5, status: "overdue", date_from: dateRange.date_from, date_to: dateRange.date_to }),
+        // Overdue is a snapshot: every invoice past due now, not only ones issued in the range.
+        invoiceApi.list({ per_page: 5, status: "overdue", sort_by: "due_date", sort_order: "asc" }),
         // Top Customers panel is backed by a dedicated grouped-aggregate
         // endpoint (GET /invoices/top-customers) rather than pulling up to
         // 200 full invoice rows (InvoiceResponse's ~50 fields each,
@@ -91,7 +90,7 @@ export default function InvoiceDashboard() {
         invoiceApi.getTopCustomers(dateRange, 5),
       ]);
 
-      const [statsRes, trendRes, revRes, collRes, distRes, monthlyRes, activityRes, overdueRes, topCustomersRes] = results;
+      const [statsRes, trendRes, revRes, collRes, distRes, activityRes, overdueRes, topCustomersRes] = results;
       const safeVal = (r, transform) => r.status === "fulfilled" ? (transform ? transform(r.value) : r.value) : null;
 
       if (isCurrent()) {
@@ -101,7 +100,6 @@ export default function InvoiceDashboard() {
           revenueTrend: safeVal(revRes, extractArray) || [],
           collectionTrend: safeVal(collRes, extractArray) || [],
           statusDist: safeVal(distRes, extractArray) || [],
-          monthlyRevenue: safeVal(monthlyRes, extractArray) || [],
           recentActivity: safeVal(activityRes, extractArray) || [],
           overdueInvoices: safeVal(overdueRes, (v) => v?.items || extractArray(v)) || [],
           topCustomers: safeVal(topCustomersRes, extractArray) || [],
@@ -320,7 +318,7 @@ export default function InvoiceDashboard() {
       {/* Headline financials \u2014 mirrors the Revenue / Outstanding / Paid / Overdue
           set required across every Billing dashboard. */}
       <div className={DASHBOARD_KPI_GRID}>
-        <EnterpriseStatCard title="Revenue" value={Number(kpis.totalRevenue)} currency={baseCurrency} icon={DollarSign} color={CARD_GRADIENTS[0]} href="/billing/invoicing/reports" sparkline={d.revenueTrend.map((r) => r.revenue ?? r.amount ?? 0)} />
+        <EnterpriseStatCard title="Revenue" value={Number(kpis.totalRevenue)} currency={baseCurrency} icon={DollarSign} color={CARD_GRADIENTS[0]} href="/billing/invoicing/reports" sparkline={d.revenueTrend.map((r) => r.revenue ?? 0)} />
         <EnterpriseStatCard title="Outstanding" value={Number(kpis.outstandingAmount)} currency={baseCurrency} icon={Wallet} color={CARD_GRADIENTS[4]} href="/billing/invoices" />
         <EnterpriseStatCard title="Paid" value={Number(kpis.collectedAmount)} currency={baseCurrency} icon={CheckCircle} color={CARD_GRADIENTS[1]} href="/billing/invoices?status=paid" />
         <EnterpriseStatCard title="Overdue" value={Number(kpis.overdueAmount)} currency={baseCurrency} icon={AlertCircle} color={CARD_GRADIENTS[4]} href="/billing/invoices?status=overdue" />
@@ -343,7 +341,7 @@ export default function InvoiceDashboard() {
         <EnterpriseStatCard title="Avg Payment Days" value={`${kpis.avgPaymentDays} days`} icon={Calendar} color={CARD_GRADIENTS[3]} />
         <EnterpriseStatCard title="Average Invoice" value={Number(kpis.avgInvoiceValue)} currency={baseCurrency} icon={Receipt} color={CARD_GRADIENTS[6]} href="/billing/invoices" />
         <EnterpriseStatCard title="Collection Rate" value={`${kpis.collectionRate}%`} icon={Activity} color={CARD_GRADIENTS[1]} href="/billing/invoicing/reports?tab=status" />
-        <EnterpriseStatCard title="Tax Collected" value={Number(kpis.totalTaxCollected)} currency={baseCurrency} icon={DollarSign} color={CARD_GRADIENTS[2]} href="/billing/tax/reports?tab=collection" />
+        <EnterpriseStatCard title="Tax Invoiced" value={Number(kpis.totalTaxCollected)} currency={baseCurrency} icon={DollarSign} color={CARD_GRADIENTS[2]} href="/billing/tax/reports?tab=collection" />
       </StatGroup>
 
       <QuickActions actions={invoiceQuickActions} />
@@ -385,11 +383,11 @@ export default function InvoiceDashboard() {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                  <XAxis dataKey="month" tick={{ fontSize: 12 }} />
+                  <XAxis dataKey="period" tick={{ fontSize: 12 }} />
                   <YAxis tickFormatter={(v) => `${currencySymbol}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 12 }} />
                   <Tooltip formatter={(v) => formatDisplayCurrency(v, "\u2014", baseCurrency)} />
-                  <Area type="monotone" dataKey="revenue" name="Collected" stroke="#10b981" strokeWidth={2} fill="url(#revGrad)" />
-                  <Line type="monotone" dataKey="invoiced" name="Invoiced" stroke="var(--color-accent-invoicing)" strokeWidth={2} dot={false} />
+                  <Area type="monotone" dataKey="collected" name="Collected" stroke="#10b981" strokeWidth={2} fill="url(#revGrad)" />
+                  <Line type="monotone" dataKey="revenue" name="Billed" stroke="var(--color-accent-invoicing)" strokeWidth={2} dot={false} />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
@@ -441,14 +439,14 @@ export default function InvoiceDashboard() {
 
       <ChartCard title="Monthly Revenue">
         <ChartErrorBoundary aria-live="polite">
-          {d.monthlyRevenue.length > 0 ? (
+          {d.revenueTrend.length > 0 ? (
             <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={d.monthlyRevenue} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+              <BarChart data={d.revenueTrend} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                <XAxis dataKey="period" tick={{ fontSize: 11 }} />
                 <YAxis tickFormatter={(v) => formatCompactCurrency(v, baseCurrency)} tick={{ fontSize: 11 }} />
                 <Tooltip formatter={(v) => formatDisplayCurrency(v, "\u2014", baseCurrency)} />
-                <Bar dataKey="total" name="Invoiced" fill="var(--color-accent-invoicing)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="revenue" name="Billed" fill="var(--color-accent-invoicing)" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="collected" name="Collected" fill="#10b981" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -506,7 +504,7 @@ export default function InvoiceDashboard() {
                     <p className="text-sm font-semibold text-slate-800 truncate">{inv.invoice_number || `#${inv.id}`}</p>
                     <p className="text-xs text-slate-500 mt-0.5">Due {formatDisplayDate(inv.due_date)}</p>
                   </div>
-                  <span className="text-sm font-bold text-red-600 shrink-0 whitespace-nowrap">{formatDisplayCurrency(inv.total_amount || inv.balance_due, "—", inv.currency)}</span>
+                  <span className="text-sm font-bold text-red-600 shrink-0 whitespace-nowrap">{formatDisplayCurrency(inv.balance_due ?? inv.total_amount, "—", inv.currency)}</span>
                 </button>
               ))}
             </div>

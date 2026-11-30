@@ -54,6 +54,7 @@ export default function QuotationDashboardPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(new Date());
   const [quotes, setQuotes] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [total, setTotal] = useState(0);
   const [customers, setCustomers] = useState([]);
   const {
@@ -76,7 +77,7 @@ export default function QuotationDashboardPage() {
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
       setError(null);
-      const [quotesResp, customersResp] = await Promise.all([
+      const [quotesResp, customersResp, summaryResp] = await Promise.all([
         quoteApi.list({
           per_page: PAGE_SIZE,
           sort_by: "created_at", sort_order: "desc",
@@ -84,8 +85,10 @@ export default function QuotationDashboardPage() {
           date_to: dateRange.date_to || undefined,
         }),
         includeCustomers ? customerApi.list({ per_page: 200 }).catch(() => null) : Promise.resolve(null),
+        Promise.resolve().then(() => quoteApi.summary()).catch(() => null),
       ]);
       if (!isCurrent()) return;
+      setSummary(summaryResp || null);
       const items = extractArray(quotesResp);
       setQuotes(items);
       setTotal(Number(quotesResp?.total ?? items.length));
@@ -140,8 +143,10 @@ export default function QuotationDashboardPage() {
       .reduce((s, q) => s + parseFloat(q.total_amount || q.total || 0), 0)
   ), [byStatus]);
 
+  // Same definition as the server's acceptance_rate: won / decided, where
+  // still-open (sent) quotes are undecided and expired ones count as lost.
   const wonForRate = acceptedCount + convertedCount;
-  const decidedForRate = wonForRate + rejectedCount + sentCount;
+  const decidedForRate = wonForRate + rejectedCount + countOf("expired");
   const conversionRate = decidedForRate > 0 ? (wonForRate / decidedForRate) * 100 : 0;
 
   const statusChartData = useMemo(() => (
@@ -390,8 +395,9 @@ export default function QuotationDashboardPage() {
           <StatGroup title="More Metrics">
             <DashboardStatCard title="Rejected" value={rejectedCount} subtitle={total > 0 ? `${((rejectedCount / total) * 100).toFixed(0)}% of total` : "—"} icon={XCircle} color="from-red-500 to-rose-500" href="/billing/quotations?status=rejected" />
             <DashboardStatCard title="Converted" value={convertedCount} subtitle={total > 0 ? `${((convertedCount / total) * 100).toFixed(0)}% of total` : "—"} icon={RefreshCw} color="from-brand to-brand-hover" href="/billing/quotations?status=converted" />
-            <DashboardStatCard title="Revenue" value={Number(revenue)} currency={baseCurrency} subtitle="Accepted + converted quotations" icon={DollarSign} color="from-green-500 to-emerald-600" href="/billing/quotations/reports" sparkline={monthlyTrend.map((m) => m.value)} />
-            <DashboardStatCard title="Conversion Rate" value={`${conversionRate.toFixed(1)}%`} subtitle="Accepted + converted vs. decided" icon={TrendingUp} color="from-cyan-500 to-cyan-600" href="/billing/quotations/reports" />
+            <DashboardStatCard title="Won Value" value={Number(revenue)} currency={baseCurrency} subtitle="Quoted total of accepted + converted (not revenue)" icon={DollarSign} color="from-green-500 to-emerald-600" href="/billing/quotations/reports" sparkline={monthlyTrend.map((m) => m.value)} />
+            <DashboardStatCard title="Acceptance Rate" value={`${conversionRate.toFixed(1)}%`} subtitle="Won vs. decided (rejected + expired count as lost)" icon={TrendingUp} color="from-cyan-500 to-cyan-600" href="/billing/quotations/reports" />
+            <DashboardStatCard title="Billed From Quotes" value={Number(summary?.converted_value || 0)} currency={baseCurrency} subtitle="Billed revenue of invoices converted from quotes (all time)" icon={RefreshCw} color="from-brand to-brand-hover" href="/billing/invoices" />
           </StatGroup>
 
           <QuickActions actions={quotationQuickActions} />

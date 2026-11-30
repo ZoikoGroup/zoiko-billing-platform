@@ -98,6 +98,8 @@ const formatUpdatedAgo = (date) => {
 };
 
 const CHART_COLORS = ["var(--color-brand)", "#60A5FA", "#93C5FD", "#f59e0b", "#10b981", "#ef4444", "var(--color-brand-700)", "#ec4899"];
+// Current (not yet due) through 91+ days past due, green to red.
+const AGING_COLORS = ["#10b981", "#eab308", "#f59e0b", "#f97316", "#ef4444"];
 
 function SkeletonTable({ className }) {
   return (
@@ -532,11 +534,9 @@ export default function ZoikoBillingModule() {
     </div>
   );
 
-  const revenueChartData = useMemo(() => {
-    const raw = d.revenue.length > 0 ? d.revenue : [];
-    if (d.full?.revenue_trend && d.full.revenue_trend.length > 0) return d.full.revenue_trend;
-    return raw;
-  }, [d]);
+  // Billed revenue per point (same definition as Total Revenue) plus the
+  // collected line, from the canonical series.
+  const revenueChartData = d.revenue;
 
   const invoiceStatusData = useMemo(() => {
     const summary = d.full?.invoice_summary || {};
@@ -562,11 +562,13 @@ export default function ZoikoBillingModule() {
     return Object.entries(grouped).map(([name, value]) => ({ name, value }));
   }, [d]);
 
-  const agingData = useMemo(() => {
-    const data = d.agingBuckets.length > 0 ? d.agingBuckets : [];
-    if (d.full?.aging_summary) return d.full.aging_summary;
-    return data;
-  }, [d]);
+  // Canonical aging (GET /collections/aging): Current, 1-30, 31-60, 61-90,
+  // 91+ -- the bars sum to the Outstanding card. Empty only when nothing is
+  // outstanding at all.
+  const agingData = useMemo(
+    () => (d.agingBuckets.some((b) => Number(b.amount) > 0) ? d.agingBuckets : []),
+    [d.agingBuckets],
+  );
 
   const quickActions = useMemo(() => [
     { label: "Create Invoice", hint: "Bill a customer", href: "/billing/invoices/create", icon: Receipt },
@@ -648,7 +650,7 @@ export default function ZoikoBillingModule() {
 
   const invoiceColumns = useMemo(() => [
     { key: "id", label: "Invoice", render: (r) => r.invoice_number || `#${r.id}` },
-    { key: "customer_name", label: "Customer", render: (r) => getCustomerName(r.customer_id) },
+    { key: "customer_name", label: "Customer", render: (r) => r.customer_name || getCustomerName(r.customer_id) },
     { key: "total", label: "Amount", render: (r) => formatDisplayCurrency(r.total_amount || r.total || r.amount, baseCurrency) },
     { key: "status", label: "Status", render: (r) => (
       <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
@@ -662,7 +664,7 @@ export default function ZoikoBillingModule() {
 
   const paymentColumns = useMemo(() => [
     { key: "id", label: "Transaction", render: (r) => r.payment_number || `#${r.id}` },
-    { key: "customer_name", label: "Customer", render: (r) => getCustomerName(r.customer_id) },
+    { key: "customer_name", label: "Customer", render: (r) => r.customer_name || getCustomerName(r.customer_id) },
     { key: "amount", label: "Amount", render: (r) => formatDisplayCurrency(r.amount, baseCurrency) },
     { key: "method", label: "Method", render: (r) => r.method || r.payment_method || "—" },
     { key: "status", label: "Status", render: (r) => (
@@ -746,7 +748,7 @@ export default function ZoikoBillingModule() {
   ], []);
 
   const renewalColumns = useMemo(() => [
-    { key: "customer_name", label: "Customer", render: (r) => getCustomerName(r.customer_id) },
+    { key: "customer_name", label: "Customer", render: (r) => r.customer_name || getCustomerName(r.customer_id) },
     { key: "end_date", label: "Expires", render: (r) => r.end_date ? formatDisplayDate(r.end_date) : "—" },
     { key: "value", label: "Value", render: (r) => formatDisplayCurrency(r.value || r.amount || r.total, baseCurrency) },
   ], [baseCurrency]);
@@ -909,7 +911,7 @@ export default function ZoikoBillingModule() {
               <div className="flex items-center gap-2">
                 <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
                   healthSummary.overall_status === "healthy" ? "bg-green-100 text-green-700" :
-                  healthSummary.overall_status === "warning" ? "bg-amber-100 text-amber-700" :
+                  healthSummary.overall_status === "warning" || healthSummary.overall_status === "degraded" ? "bg-amber-100 text-amber-700" :
                   "bg-red-100 text-red-700"
                 }`}>
                   {healthSummary.overall_status === "healthy" ? <CheckCircle size={12} /> : <AlertCircle size={12} />}
@@ -962,10 +964,12 @@ export default function ZoikoBillingModule() {
                           </linearGradient>
                         </defs>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                        <XAxis dataKey={revenueChartData[0]?.month ? "month" : "period"} tick={{ fontSize: 12 }} />
+                        <XAxis dataKey="period" tick={{ fontSize: 12 }} />
                         <YAxis tickFormatter={(v) => `${currencySymbol}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 12 }} />
                         <Tooltip content={<ChartTooltip format={(v) => formatDisplayCurrency(v, baseCurrency)} />} />
-                        <Area type="monotone" dataKey="revenue" stroke="var(--color-brand)" strokeWidth={3} fill="url(#revenueGrad)" dot={{ fill: "var(--color-brand)", strokeWidth: 2, r: 4 }} />
+                        <Legend verticalAlign="top" height={28} formatter={(value) => <span className="text-xs text-slate-600 font-medium">{value}</span>} />
+                        <Area type="monotone" dataKey="revenue" name="Billed" stroke="var(--color-brand)" strokeWidth={3} fill="url(#revenueGrad)" dot={{ fill: "var(--color-brand)", strokeWidth: 2, r: 4 }} />
+                        <Area type="monotone" dataKey="collected" name="Collected" stroke="#10b981" strokeWidth={2} fill="none" dot={false} />
                       </AreaChart>
                     </ResponsiveContainer>
                   ) : (
@@ -984,7 +988,7 @@ export default function ZoikoBillingModule() {
                     <ResponsiveContainer width="100%" height={300}>
                       <BarChart data={d.paymentTrend}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                        <XAxis dataKey={d.paymentTrend[0]?.month ? "month" : "period"} tick={{ fontSize: 11 }} />
+                        <XAxis dataKey="period" tick={{ fontSize: 11 }} />
                         <YAxis tickFormatter={(v) => `${currencySymbol}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 12 }} />
                         <Tooltip content={<ChartTooltip format={(v) => formatDisplayCurrency(v, baseCurrency)} />} />
                         <Bar dataKey="amount" fill="#10b981" radius={[4, 4, 0, 0]} />
@@ -1075,7 +1079,7 @@ export default function ZoikoBillingModule() {
             </WidgetErrorBoundary>
             ) : <SkeletonChart />}
 
-            {(r.agingBuckets || d.full?.aging_summary) ? (
+            {r.agingBuckets ? (
 <WidgetErrorBoundary title="Outstanding Aging">
               <ChartCard title="Outstanding Aging">
                 <ChartErrorBoundary aria-live="polite">
@@ -1088,7 +1092,7 @@ export default function ZoikoBillingModule() {
                         <Tooltip content={<ChartTooltip format={(v) => formatDisplayCurrency(v, baseCurrency)} />} />
                         <Bar dataKey="amount" radius={[4, 4, 0, 0]}>
                           {agingData.map((_, idx) => (
-                            <Cell key={idx} fill={idx === 0 ? "#10b981" : idx === 1 ? "#f59e0b" : idx === 2 ? "#ef4444" : "var(--color-brand)"} />
+                            <Cell key={idx} fill={AGING_COLORS[idx % AGING_COLORS.length]} />
                           ))}
                         </Bar>
                       </BarChart>

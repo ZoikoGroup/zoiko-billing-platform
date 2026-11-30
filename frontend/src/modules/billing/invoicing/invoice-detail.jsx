@@ -8,6 +8,7 @@ import { isEntitlementLimitError } from "../../../service/api";
 import { SubscriptionLimitReached, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
+import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
 import GovernedTaxPanel from "../tax/governed-tax-panel";
 
 function StatusBadge({ status }) {
@@ -986,6 +987,7 @@ export default function InvoiceDetailPage() {
             </span>
           </div>
         )}
+        {showSendModal && <OnlinePaymentBanner className="mb-4" />}
         <p className="text-sm text-slate-600 mb-4">
           This will email invoice <strong>{invoice.invoice_number || `#${id}`}</strong> to the {getLabel("singularLower")}'s registered email address.
         </p>

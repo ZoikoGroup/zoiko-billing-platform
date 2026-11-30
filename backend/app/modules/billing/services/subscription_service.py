@@ -1085,15 +1085,17 @@ class SubscriptionService:
             sub_currency = (sub.currency or "").upper().strip() or base_currency
             if sub_currency != base_currency:
                 unique_pairs.add((sub_currency, base_currency))
+        # Cached rates only, the same source as every other KPI
+        # (services/metrics.py build_currency_rates) -- never a live
+        # exchange-rate API call on a request path.
+        from app.modules.billing.services.metrics import build_currency_rates
+        cached_rates = build_currency_rates(self.db, organization_id, base_currency)
         rate_cache: Dict[tuple, Decimal] = {}
         for from_c, to_c in unique_pairs:
-            try:
-                rate, _source, _ts = self.exchange_rate_service.get_rate(
-                    organization_id, from_c, to_c,
-                )
-                rate_cache[(from_c, to_c)] = rate
-            except Exception:
-                logger.warning("Cannot pre-fetch rate %s→%s for reporting", from_c, to_c)
+            if from_c in cached_rates:
+                rate_cache[(from_c, to_c)] = Decimal(str(cached_rates[from_c]))
+            else:
+                logger.warning("No cached rate %s->%s for reporting", from_c, to_c)
 
         for sub in active_subs:
             price = Decimal(str(sub.unit_price or 0))
@@ -1103,6 +1105,9 @@ class SubscriptionService:
             # Normalise to monthly
             plan = sub.plan
             period = plan.billing_period if plan else BillingPeriod.MONTHLY
+            if period == BillingPeriod.ONE_TIME:
+                # A one-off charge is not recurring revenue.
+                continue
             divisor = BILLING_MONTHS.get(period, Decimal("1"))
             monthly_mrr = round_money(raw_monthly / divisor, base_currency)
 

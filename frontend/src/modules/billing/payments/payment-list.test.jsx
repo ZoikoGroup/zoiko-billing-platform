@@ -259,8 +259,8 @@ describe("KPI tiles — Refunded/Outstanding/Revenue/Avg-Day come from the dashb
     await screen.findByRole("heading", { name: "Payments" });
 
     expect(tileValueTitle("Refunded")).toBe("7");
-    expect(tileValueTitle("Outstanding")).toBe("1,250");
-    expect(tileValueTitle("Revenue")).toBe("9,000");
+    expect(tileValueTitle("Pending Payments")).toBe("1,250");
+    expect(tileValueTitle("Collected")).toBe("9,000");
     expect(tileValueTitle("Avg/Day")).toBe("42.5");
   });
 

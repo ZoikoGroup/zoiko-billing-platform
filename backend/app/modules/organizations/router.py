@@ -201,45 +201,45 @@ def get_my_organization_dashboard_stats(
     # counts into one conditional-aggregation query each cuts that to 4
     # round trips (customers, invoices, subscriptions, users) without
     # changing any of the returned values.
-    total_customers, active_customers = (
-        db.query(
-            func.count(BillingCustomer.id),
-            func.count(case((BillingCustomer.status == CustomerStatus.ACTIVE, 1))),
-        )
-        .filter(BillingCustomer.organization_id == org_id)
-        .one()
-    )
-    total_customers = total_customers or 0
-    active_customers = active_customers or 0
-
-    active_subscriptions = (
-        db.query(func.count(Subscription.id))
-        .filter(
-            Subscription.organization_id == org_id,
-            Subscription.status == BillingSubscriptionStatus.ACTIVE,
-        )
-        .scalar()
-    ) or 0
-
-    open_statuses = (InvoiceStatus.SENT, InvoiceStatus.PARTIALLY_PAID)
-    open_invoices, overdue_invoices = (
-        db.query(
-            func.count(case((Invoice.status.in_(open_statuses), 1))),
-            func.count(case((Invoice.status == InvoiceStatus.OVERDUE, 1))),
-        )
-        .filter(Invoice.organization_id == org_id)
-        .one()
-    )
-    open_invoices = open_invoices or 0
-    overdue_invoices = overdue_invoices or 0
-
-    # Keep financial totals aligned with the main billing dashboard, including
-    # conversion from invoice currencies into the organization's base currency.
+    # Every count and amount here comes from the same canonical source as
+    # the billing overview and the Billing Admin workspace
+    # (BillingDashboardService.get_kpis / services/metrics.py), so the three
+    # screens show the same numbers for the same org.
     from app.modules.billing.services.dashboard_service import BillingDashboardService
+    from app.modules.billing.services.metrics import BillingMetrics, open_invoice_clause
 
     kpis = BillingDashboardService(db).get_kpis(org_id)
+    metrics = BillingMetrics(db, org_id)
+    total_customers = (
+        db.query(func.count(BillingCustomer.id))
+        .filter(BillingCustomer.organization_id == org_id, BillingCustomer.deleted_at.is_(None))
+        .scalar()
+    ) or 0
+    active_customers = (
+        db.query(func.count(BillingCustomer.id))
+        .filter(BillingCustomer.organization_id == org_id, BillingCustomer.deleted_at.is_(None),
+                BillingCustomer.status == CustomerStatus.ACTIVE)
+        .scalar()
+    ) or 0
+    active_subscriptions = int(kpis.get("active_subscriptions", 0))
+    # "Open" = every invoice with money still owed (sent, partially paid and
+    # overdue) -- the same set the Outstanding amount sums.
+    open_invoices = (
+        db.query(func.count(Invoice.id)).filter(Invoice.organization_id == org_id, open_invoice_clause()).scalar()
+    ) or 0
+    # Same rule as the /invoices?status=overdue list this count links to
+    # (flagged OVERDUE, or open and past due).
+    from app.modules.billing.repositories.invoice import InvoiceRepository
+    overdue_invoices = (
+        db.query(func.count(Invoice.id))
+        .filter(Invoice.organization_id == org_id, Invoice.is_active == True,  # noqa: E712
+                InvoiceRepository.overdue_filter_clause())
+        .scalar()
+    ) or 0
     outstanding_amount = float(kpis.get("outstanding_amount", 0))
-    revenue_this_month = float(kpis.get("total_revenue", 0))
+    # Billed revenue issued this calendar month (was all-time revenue under
+    # a "This Month" label).
+    revenue_this_month = float(kpis.get("monthly_revenue", 0))
 
     billing_admins = (
         db.query(func.count(User.id))

@@ -457,6 +457,38 @@ def list_subscribable(
 
 
 @router.get(
+    "/catalog-summary",
+    response_model=dict,
+    summary="Product, meter and pricing-plan counts by real state (one source for the dashboard cards)",
+)
+def get_catalog_summary(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    return ProductService(db).catalog_summary(current_user.organization_id)
+
+
+@router.get(
+    "/revenue-by-product",
+    response_model=list[dict],
+    summary="Billed revenue per product (canonical revenue definition)",
+)
+def get_revenue_by_product(
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
+    limit: int = Query(10, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    from app.modules.billing.services.metrics import BillingMetrics
+    from app.modules.billing.utils.date_utils import _parse_iso_date
+
+    return BillingMetrics(db, current_user.organization_id).billed_by_product(
+        _parse_iso_date(date_from), _parse_iso_date(date_to), limit=limit,
+    )
+
+
+@router.get(
     "/usage-billable",
     response_model=list[ProductResponse],
     summary="List usage-billable products",

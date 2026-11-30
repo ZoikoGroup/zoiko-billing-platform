@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import Date, case, cast, exists, func, or_
+from sqlalchemy import case, exists, func, or_
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -29,6 +29,12 @@ from app.modules.super_admin.privacy import currency_totals, masked_count
 # Open receivable statuses — an invoice counts toward outstanding balance only
 # while it can still be collected.
 OPEN_INVOICE_STATUSES = ("sent", "overdue", "partially_paid")
+
+from app.modules.billing.services.metrics import (  # noqa: E402
+    billed_invoice_clause,
+    cleared_payment_clause,
+    open_invoice_clause,
+)
 
 AGING_BUCKETS = [
     ("current", 0, 0),
@@ -67,7 +73,7 @@ class BillingCommandCenterService:
         return (
             self.db.query(Invoice)
             .filter(
-                Invoice.status.in_(OPEN_INVOICE_STATUSES),
+                open_invoice_clause(),
                 Invoice.deleted_at.is_(None),
                 Invoice.balance_due > 0,
             )
@@ -79,10 +85,8 @@ class BillingCommandCenterService:
         today = date.today()
         # Drafts were never issued and cancelled invoices were voided — neither
         # is billed revenue (same rule as the F1 Billings card).
-        billed_filters = (
-            Invoice.deleted_at.is_(None),
-            Invoice.status.notin_([InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED]),
-        )
+        # Canonical definitions (billing/services/metrics.py), per currency.
+        billed_filters = (Invoice.deleted_at.is_(None), billed_invoice_clause())
 
         invoiced_rows = (
             self.db.query(
@@ -94,15 +98,15 @@ class BillingCommandCenterService:
             .group_by(Invoice.currency)
             .all()
         )
-        # Money actually received, so partial payments count; refunded money
-        # has gone back out.
+        # Collected = cleared payments (the canonical collected_revenue).
+        from app.modules.billing.models import Payment
         collected_rows = dict(
             self.db.query(
-                Invoice.currency,
-                func.coalesce(func.sum(Invoice.paid_amount), 0),
+                Payment.currency,
+                func.coalesce(func.sum(Payment.amount), 0),
             )
-            .filter(*billed_filters, Invoice.status != InvoiceStatus.REFUNDED)
-            .group_by(Invoice.currency)
+            .filter(Payment.deleted_at.is_(None), cleared_payment_clause())
+            .group_by(Payment.currency)
             .all()
         )
 
@@ -193,29 +197,30 @@ class BillingCommandCenterService:
         starts, kind = self._bucket_for_granularity(granularity)
         window_start = starts[0]
 
+        # Canonical definitions (billing/services/metrics.py): billed by
+        # issue_date (not draft/cancelled), collected = cleared payments by
+        # payment_date.
+        from app.modules.billing.models import Payment
         billed_rows = (
             self.db.query(Invoice.issue_date, func.coalesce(func.sum(Invoice.total_amount), 0))
             .filter(
                 Invoice.currency == currency,
                 Invoice.issue_date >= window_start,
                 Invoice.deleted_at.is_(None),
+                billed_invoice_clause(),
             )
             .group_by(Invoice.issue_date)
             .all()
         )
         paid_rows = (
-            self.db.query(
-                cast(Invoice.paid_at, Date).label("paid_day"),
-                func.coalesce(func.sum(Invoice.total_amount), 0),
-            )
+            self.db.query(Payment.payment_date, func.coalesce(func.sum(Payment.amount), 0))
             .filter(
-                Invoice.currency == currency,
-                Invoice.status == InvoiceStatus.PAID,
-                Invoice.paid_at.isnot(None),
-                Invoice.deleted_at.is_(None),
-                cast(Invoice.paid_at, Date) >= window_start,
+                Payment.currency == currency,
+                Payment.deleted_at.is_(None),
+                cleared_payment_clause(),
+                Payment.payment_date >= window_start,
             )
-            .group_by(cast(Invoice.paid_at, Date))
+            .group_by(Payment.payment_date)
             .all()
         )
 

@@ -155,12 +155,21 @@ export default function CreditsPage() {
     } finally { setActionLoading(null); }
   };
 
-  const availableCredits = credits.filter((c) => c.status === "issued" || c.status === "partially_applied" || c.status === "draft" || c.status === "approved");
-  const availableTotal = sumInBaseCurrency(availableCredits, baseCurrency).total;
-  const issuedMtd = credits.filter((c) => c.status === "issued" || c.status === "partially_applied" || c.status === "fully_applied");
+  // Available = the unapplied remainder of issued / partially applied notes
+  // (drafts and approvals are not usable credit yet). MTD = issued this
+  // calendar month by issue_date. All three cover the notes on this page.
+  const monthStart = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; })();
+  const remainder = (c) => ({ ...c, amount: c.remaining_amount ?? c.total_amount, total_amount: c.remaining_amount ?? c.total_amount });
+  const availableCredits = credits.filter((c) => c.status === "issued" || c.status === "partially_applied");
+  const availableTotal = sumInBaseCurrency(availableCredits.map(remainder), baseCurrency).total;
+  const thisMonth = (c) => String(c.issue_date || c.created_at || "").slice(0, 10) >= monthStart;
+  const issuedMtd = credits.filter((c) => ["issued", "partially_applied", "fully_applied"].includes(c.status) && thisMonth(c));
   const issuedMtdTotal = sumInBaseCurrency(issuedMtd, baseCurrency).total;
-  const appliedMtd = credits.filter((c) => c.status === "partially_applied" || c.status === "fully_applied");
-  const appliedMtdTotal = sumInBaseCurrency(appliedMtd, baseCurrency).total;
+  const appliedMtd = credits.filter((c) => (c.status === "partially_applied" || c.status === "fully_applied") && thisMonth(c));
+  const appliedMtdTotal = sumInBaseCurrency(
+    appliedMtd.map((c) => ({ ...c, amount: Number(c.total_amount || 0) - Number(c.remaining_amount || 0), total_amount: Number(c.total_amount || 0) - Number(c.remaining_amount || 0) })),
+    baseCurrency,
+  ).total;
 
   function clearFilters() {
     setSearch("");
@@ -231,7 +240,7 @@ export default function CreditsPage() {
             <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Available Credits</p>
           </div>
           <p className="text-2xl font-bold text-slate-900">{formatDisplayCurrency(availableTotal, baseCurrency)}</p>
-          <p className="text-xs text-slate-500 mt-1">{availableCredits.length} credit(s) available</p>
+          <p className="text-xs text-slate-500 mt-1">{availableCredits.length} credit(s) on this page, unapplied remainder</p>
         </div>
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
           <div className="flex items-center gap-2 mb-2">

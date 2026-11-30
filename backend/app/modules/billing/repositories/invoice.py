@@ -60,164 +60,6 @@ class InvoiceRepository(BaseRepository[Invoice]):
             return 1
         return case(*clauses, else_=1.0)
 
-    def get_amount_summary(self, organization_id: int, date_from: Optional[date] = None, date_to: Optional[date] = None, currency_rates: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
-        filters = [
-            Invoice.organization_id == organization_id,
-            Invoice.is_active == True,
-        ]
-        if date_from is not None:
-            filters.append(Invoice.issue_date >= date_from)
-        if date_to is not None:
-            filters.append(Invoice.issue_date <= date_to)
-
-        rate = self._rate_case(Invoice.currency, currency_rates)
-        rows = self.db.query(
-            Invoice.status,
-            func.coalesce(func.sum(Invoice.total_amount * rate), 0),
-            func.coalesce(func.sum(Invoice.balance_due * rate), 0),
-            func.count(Invoice.id),
-        ).filter(*filters).group_by(Invoice.status).all()
-
-        total_amount = 0.0
-        total_balance = 0.0
-        total_count = 0
-        paid = 0.0
-        overdue = 0.0
-        for status, amount, balance, count in rows:
-            total_amount += float(amount)
-            total_balance += float(balance)
-            total_count += count
-            status_val = status.value if hasattr(status, "value") else str(status)
-            if status_val == "paid":
-                paid = float(amount)
-            elif status_val == "overdue":
-                overdue = float(balance)
-
-        return {
-            "total_revenue": total_amount,
-            "paid_revenue": paid,
-            "outstanding_amount": total_balance,
-            "overdue_amount": overdue,
-            "total_invoices": total_count,
-        }
-
-    def get_monthly_revenue(self, organization_id: int, start: date, end: date, currency_rates: Optional[Dict[str, float]] = None) -> float:
-        rate = self._rate_case(Invoice.currency, currency_rates)
-        result = self.db.query(
-            func.coalesce(func.sum(Invoice.total_amount * rate), 0),
-        ).filter(
-            Invoice.organization_id == organization_id,
-            Invoice.is_active == True,
-            Invoice.status == "paid",
-            Invoice.issue_date >= start,
-            Invoice.issue_date < end,
-        ).scalar() or 0
-        return float(result)
-
-    def get_monthly_revenue_bulk(self, organization_id: int, months: int, currency_rates: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
-        cutoff = date.today().replace(day=1)
-        rate = self._rate_case(Invoice.currency, currency_rates)
-        rows = (
-            self.db.query(
-                extract("year", Invoice.issue_date).label("yr"),
-                extract("month", Invoice.issue_date).label("mo"),
-                func.coalesce(func.sum(Invoice.total_amount * rate), 0).label("revenue"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.status == "paid",
-                Invoice.issue_date >= date(cutoff.year - 1, 1, 1),
-            )
-            .group_by("yr", "mo")
-            .order_by("yr", "mo")
-            .all()
-        )
-        lookup = {(int(r.yr), int(r.mo)): float(r.revenue) for r in rows}
-        from app.modules.billing.utils.date_utils import MONTH_NAMES
-        result = []
-        today = date.today()
-        for i in range(months - 1, -1, -1):
-            m = today.month - i
-            y = today.year
-            while m <= 0:
-                m += 12
-                y -= 1
-            result.append({
-                "month": MONTH_NAMES[m - 1],
-                "year": y,
-                "revenue": lookup.get((y, m), 0.0),
-            })
-        return result
-
-    def get_daily_revenue(self, organization_id: int, start_date: date, end_date: date, currency_rates: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
-        """Return daily paid revenue between start_date and end_date (inclusive)."""
-        rate = self._rate_case(Invoice.currency, currency_rates)
-        rows = (
-            self.db.query(
-                Invoice.issue_date.label("day"),
-                func.coalesce(func.sum(Invoice.total_amount * rate), 0).label("revenue"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.status == "paid",
-                Invoice.issue_date >= start_date,
-                Invoice.issue_date <= end_date,
-            )
-            .group_by(Invoice.issue_date)
-            .order_by(Invoice.issue_date)
-            .all()
-        )
-        lookup = {r.day: float(r.revenue) for r in rows}
-        result = []
-        current = start_date
-        while current <= end_date:
-            result.append({
-                "date": current.strftime("%b %d"),
-                "period": current.strftime("%b %d"),
-                "revenue": lookup.get(current, 0.0),
-            })
-            current += timedelta(days=1)
-        return result
-
-    def get_monthly_revenue_for_period(self, organization_id: int, start_date: date, end_date: date, currency_rates: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
-        """Return monthly paid revenue between start_date and end_date."""
-        rate = self._rate_case(Invoice.currency, currency_rates)
-        rows = (
-            self.db.query(
-                extract("year", Invoice.issue_date).label("yr"),
-                extract("month", Invoice.issue_date).label("mo"),
-                func.coalesce(func.sum(Invoice.total_amount * rate), 0).label("revenue"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.status == "paid",
-                Invoice.issue_date >= start_date,
-                Invoice.issue_date <= end_date,
-            )
-            .group_by("yr", "mo")
-            .order_by("yr", "mo")
-            .all()
-        )
-        lookup = {(int(r.yr), int(r.mo)): float(r.revenue) for r in rows}
-        from app.modules.billing.utils.date_utils import MONTH_NAMES
-        result = []
-        current = start_date.replace(day=1)
-        end_month = end_date.replace(day=1)
-        while current <= end_month:
-            result.append({
-                "month": MONTH_NAMES[current.month - 1],
-                "period": f"{MONTH_NAMES[current.month - 1]} {current.year}",
-                "revenue": lookup.get((current.year, current.month), 0.0),
-            })
-            if current.month == 12:
-                current = current.replace(year=current.year + 1, month=1)
-            else:
-                current = current.replace(month=current.month + 1)
-        return result
-
     def get_invoice_summary_by_status(self, organization_id: int, currency_rates: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
         rate = self._rate_case(Invoice.currency, currency_rates)
         rows = self.db.query(
@@ -347,6 +189,7 @@ class InvoiceRepository(BaseRepository[Invoice]):
         per-customer there (the shape CollectionService.get_aging_buckets/
         get_collections_queue currently use)."""
         from app.modules.billing.models import BillingCustomer
+        from app.modules.billing.services.metrics import overdue_invoice_clause
 
         rate = self._rate_case(Invoice.currency, currency_rates)
         rows = (
@@ -361,8 +204,9 @@ class InvoiceRepository(BaseRepository[Invoice]):
             .join(BillingCustomer, BillingCustomer.id == Invoice.customer_id)
             .filter(
                 Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.status.in_(["sent", "overdue", "partially_paid"]),
+                # Past due only (canonical overdue rule) -- this used to sum
+                # every open invoice, including ones not yet due.
+                overdue_invoice_clause(),
             )
             .group_by(Invoice.customer_id, BillingCustomer.company_name, BillingCustomer.display_name)
             .order_by(func.coalesce(func.sum(Invoice.balance_due * rate), 0).desc())
@@ -380,81 +224,6 @@ class InvoiceRepository(BaseRepository[Invoice]):
             for customer_id, company_name, display_name, total, count, oldest_due in rows
         ]
 
-    def get_aging_buckets(self, organization_id: int, currency_rates: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
-        """AR aging buckets computed in the database.
-
-        A single grouped aggregate (by currency and bucket) replaces the old
-        per-invoice Python loop in CollectionService — the aggregation no
-        longer scales with the invoice count. Buckets are defined by due-date
-        thresholds relative to today, so the SQL is portable across Postgres
-        (production) and SQLite (local dev): due_date is compared against
-        literal dates, not a day-difference expression.
-
-        Return shape is byte-identical to the previous implementation: dict
-        keys "0_30".."91_plus" (each {count, total}) plus a "buckets" list
-        view for chart/report consumers.
-        """
-        today = date.today()
-        d30 = today - timedelta(days=30)
-        d60 = today - timedelta(days=60)
-        d90 = today - timedelta(days=90)
-
-        bucket_expr = case(
-            (Invoice.due_date <= d90, "91_plus"),
-            (Invoice.due_date <= d60, "61_90"),
-            (Invoice.due_date <= d30, "31_60"),
-            else_="0_30",
-        )
-        rows = (
-            self.db.query(
-                Invoice.currency,
-                bucket_expr.label("bucket"),
-                func.count(Invoice.id),
-                func.coalesce(func.sum(Invoice.balance_due), 0),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.status.in_(["sent", "overdue", "partially_paid"]),
-                Invoice.due_date.isnot(None),
-                # An invoice due today is not yet overdue -- same boundary
-                # InvoiceRepository.list_effectively_overdue and the
-                # scheduled overdue-invoice job both use (DEF-06: this used
-                # to be `<= today`, one day out of step with those two).
-                Invoice.due_date < today,
-            )
-            .group_by(Invoice.currency, "bucket")
-            .all()
-        )
-
-        buckets = {
-            "0_30": {"total": Decimal("0"), "count": 0},
-            "31_60": {"total": Decimal("0"), "count": 0},
-            "61_90": {"total": Decimal("0"), "count": 0},
-            "91_plus": {"total": Decimal("0"), "count": 0},
-        }
-        for currency, bucket, count, total in rows:
-            rate = (currency_rates or {}).get(currency, 1.0)
-            buckets[bucket]["total"] += Decimal(str(total)) * Decimal(str(rate))
-            buckets[bucket]["count"] += count
-
-        total_all = sum(float(v["total"]) for v in buckets.values())
-        bucket_labels = {"0_30": "0-30 days", "31_60": "31-60 days", "61_90": "61-90 days", "91_plus": "91+ days"}
-        result = {
-            k: {"count": v["count"], "total": float(v["total"])}
-            for k, v in buckets.items()
-        }
-        result["buckets"] = [
-            {
-                "bucket": bucket_labels[k],
-                "count": v["count"],
-                "total_amount": float(v["total"]),
-                "percentage": round((float(v["total"]) / total_all * 100), 2) if total_all else 0.0,
-            }
-            for k, v in buckets.items()
-        ]
-        return result
-
     def list_overdue_with_customer(self, organization_id: int) -> List[Invoice]:
         """Effectively-overdue invoices (see list_effectively_overdue) with
         the customer relationship eager-loaded — the collections queue reads
@@ -463,15 +232,8 @@ class InvoiceRepository(BaseRepository[Invoice]):
         return self.list_effectively_overdue(organization_id, with_customer=True)
 
     def get_outstanding_total(self, organization_id: int, currency_rates: Optional[Dict[str, float]] = None) -> float:
-        rate = self._rate_case(Invoice.currency, currency_rates)
-        result = self.db.query(
-            func.coalesce(func.sum(Invoice.balance_due * rate), 0)
-        ).filter(
-            Invoice.organization_id == organization_id,
-            Invoice.is_active == True,
-            Invoice.status.in_(["sent", "overdue", "partially_paid"]),
-        ).scalar()
-        return float(result)
+        from app.modules.billing.services.metrics import BillingMetrics
+        return BillingMetrics(self.db, organization_id, currency_rates).outstanding()
 
     def mark_sent(self, id: int, organization_id: int) -> Invoice:
         inv = self.get_by_id(id, organization_id)
@@ -492,30 +254,20 @@ class InvoiceRepository(BaseRepository[Invoice]):
         return inv
 
     def get_dashboard_stats(self, organization_id: int, period: Optional[str] = None, currency_rates: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
+        """Invoicing reports headline row, on the canonical definitions
+        (services/metrics.py): total_amount is billed revenue in the period,
+        paid_amount is collected revenue in the period, overdue_amount is the
+        current past-due balance."""
+        from app.modules.billing.services.metrics import BillingMetrics
         from app.modules.billing.utils.date_utils import get_period_dates
-        rate = self._rate_case(Invoice.currency, currency_rates)
-        filters = [
-            Invoice.organization_id == organization_id,
-            Invoice.is_active == True,
-        ]
-        if period:
-            period_start, period_end = get_period_dates(period)
-            filters.append(Invoice.issue_date >= period_start)
-            filters.append(Invoice.issue_date <= period_end)
-        # Single grouped-aggregate query instead of 4 separate round trips
-        # (1 count + 3 conditional sums) -- each round trip costs real,
-        # measurable network latency in this environment.
-        total_invoices, total_amount, paid_amount, overdue_amount = self.db.query(
-            func.count(Invoice.id),
-            func.coalesce(func.sum(Invoice.total_amount * rate), 0),
-            func.coalesce(func.sum(case((Invoice.status == "paid", Invoice.total_amount * rate), else_=0)), 0),
-            func.coalesce(func.sum(case((Invoice.status == "overdue", Invoice.balance_due * rate), else_=0)), 0),
-        ).filter(*filters).one()
+
+        metrics = BillingMetrics(self.db, organization_id, currency_rates)
+        start, end = get_period_dates(period) if period else (None, None)
         return {
-            "total_invoices": total_invoices,
-            "total_amount": float(total_amount),
-            "paid_amount": float(paid_amount),
-            "overdue_amount": float(overdue_amount),
+            "total_invoices": metrics.billed_count(start, end),
+            "total_amount": metrics.billed_revenue(start, end),
+            "paid_amount": metrics.collected_revenue(start, end),
+            "overdue_amount": metrics.overdue(),
         }
 
     def get_enterprise_dashboard_stats(
@@ -532,41 +284,31 @@ class InvoiceRepository(BaseRepository[Invoice]):
         # default 30-day range made this endpoint return HTTP 500.
         issue_from = self._parse_date_boundary(date_from, "date_from").date() if date_from else None
         issue_to = self._parse_date_boundary(date_to, "date_to").date() if date_to else None
-        base_filters = [
-            Invoice.organization_id == organization_id,
-            Invoice.is_active == True,
-            Invoice.status != "draft",
-        ]
+        # Revenue figures use the canonical definitions (services/metrics.py)
+        # so this card row agrees with the overview dashboard: billed revenue
+        # by issue_date, collected = cleared payments by payment_date,
+        # outstanding = a snapshot of open balances (not windowed).
+        from app.modules.billing.services.metrics import BillingMetrics, billed_invoice_clause
+
+        metrics = BillingMetrics(self.db, organization_id, currency_rates)
+        rate = metrics._inv_rate()
+        base_filters = [Invoice.organization_id == organization_id, billed_invoice_clause()]
         if issue_from:
             base_filters.append(Invoice.issue_date >= issue_from)
         if issue_to:
             base_filters.append(Invoice.issue_date <= issue_to)
 
-        now = datetime.utcnow()
-        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        outstanding_cond = Invoice.status.in_(["sent", "overdue", "partially_paid"])
-        paid_cond = Invoice.status == "paid"
-        this_month_cond = and_(paid_cond, Invoice.paid_at >= month_start)
-
-        # Single grouped-aggregate query instead of 7 separate round trips
-        # (1 count + 6 conditional sums) -- each round trip costs real,
-        # measurable network latency in this environment. this_month_revenue
-        # is computed here too, before month_start was previously used
-        # further down -- moved up so it's available for this same query.
-        (total_invoices, total_amount, paid_amount, outstanding_amount,
-         this_month_revenue, total_tax) = self.db.query(
+        total_invoices, total_amount, total_tax = self.db.query(
             func.count(Invoice.id),
             func.coalesce(func.sum(Invoice.total_amount * rate), 0),
-            func.coalesce(func.sum(case((paid_cond, Invoice.total_amount * rate), else_=0)), 0),
-            func.coalesce(func.sum(case((outstanding_cond, Invoice.balance_due * rate), else_=0)), 0),
-            func.coalesce(func.sum(case((this_month_cond, Invoice.total_amount * rate), else_=0)), 0),
             func.coalesce(func.sum(Invoice.tax_amount * rate), 0),
         ).filter(*base_filters).one()
         total_amount = float(total_amount)
-        paid_amount = float(paid_amount)
-        outstanding_amount = float(outstanding_amount)
-        this_month_revenue = float(this_month_revenue)
         total_tax = float(total_tax)
+        paid_amount = metrics.collected_revenue(issue_from, issue_to)
+        outstanding_amount = metrics.outstanding()
+        today = date.today()
+        this_month_revenue = metrics.billed_revenue(today.replace(day=1), today)
 
         # Deliberately NOT filtered by date_from/date_to: this is a snapshot
         # of how many invoices are CURRENTLY in each status (an inventory
@@ -633,142 +375,43 @@ class InvoiceRepository(BaseRepository[Invoice]):
             "overdue_amount": overdue_amount,
         }
 
+    def _trend_window(self, months: int):
+        from app.modules.billing.services.dashboard_service import BillingDashboardService
+        start, end, _ = BillingDashboardService._series_window(months, None, None, None)
+        return start, end
+
     def get_invoice_trend(self, organization_id: int, months: int = 12, currency_rates: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
-        now = datetime.utcnow()
-        cutoff = (now - timedelta(days=30 * months)).replace(day=1)
-        rate = self._rate_case(Invoice.currency, currency_rates)
-        rows = (
-            self.db.query(
-                extract("year", Invoice.created_at).label("yr"),
-                extract("month", Invoice.created_at).label("mo"),
-                func.count(Invoice.id).label("count"),
-                func.coalesce(func.sum(Invoice.total_amount * rate), 0).label("total"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.created_at >= cutoff,
-            )
-            .group_by("yr", "mo")
-            .order_by("yr", "mo")
-            .all()
-        )
-        lookup = {(int(r.yr), int(r.mo)): {"count": r.count, "total": float(r.total)} for r in rows}
-        results = []
-        for i in range(months - 1, -1, -1):
-            dt = now - timedelta(days=30 * i)
-            month_start = dt.replace(day=1)
-            key = (month_start.year, month_start.month)
-            data = lookup.get(key, {"count": 0, "total": 0.0})
-            results.append({
-                "month": month_start.strftime("%b %Y"),
-                "count": data["count"],
-                "total": data["total"],
-            })
-        return results
+        """Invoices issued per calendar month: count and billed total
+        (canonical billed definition, by issue_date). Was every status incl.
+        drafts by created_at, with months stepped by 30 days (a month could
+        repeat and another go missing)."""
+        from app.modules.billing.services.metrics import BillingMetrics, billed_invoice_clause
 
-    def get_revenue_trend(self, organization_id: int, months: int = 12, currency_rates: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
-        now = datetime.utcnow()
-        cutoff = (now - timedelta(days=30 * months)).replace(day=1)
-        rate = self._rate_case(Invoice.currency, currency_rates)
-
-        invoiced_rows = (
-            self.db.query(
-                extract("year", Invoice.created_at).label("yr"),
-                extract("month", Invoice.created_at).label("mo"),
-                func.coalesce(func.sum(Invoice.total_amount * rate), 0).label("invoiced"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.created_at >= cutoff,
-            )
-            .group_by("yr", "mo")
-            .order_by("yr", "mo")
-            .all()
-        )
-        invoiced_lookup = {(int(r.yr), int(r.mo)): float(r.invoiced) for r in invoiced_rows}
-
-        collected_rows = (
-            self.db.query(
-                extract("year", Invoice.paid_at).label("yr"),
-                extract("month", Invoice.paid_at).label("mo"),
-                func.coalesce(func.sum(Invoice.total_amount * rate), 0).label("revenue"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.status == "paid",
-                Invoice.paid_at >= cutoff,
-            )
-            .group_by("yr", "mo")
-            .order_by("yr", "mo")
-            .all()
-        )
-        collected_lookup = {(int(r.yr), int(r.mo)): float(r.revenue) for r in collected_rows}
-
-        results = []
-        for i in range(months - 1, -1, -1):
-            dt = now - timedelta(days=30 * i)
-            month_start = dt.replace(day=1)
-            key = (month_start.year, month_start.month)
-            results.append({
-                "month": month_start.strftime("%b %Y"),
-                "revenue": collected_lookup.get(key, 0.0),
-                "invoiced": invoiced_lookup.get(key, 0.0),
-            })
-        return results
+        m = BillingMetrics(self.db, organization_id, currency_rates)
+        start, end = self._trend_window(months)
+        grouped = m._grouped(Invoice.issue_date, Invoice.total_amount * m._inv_rate(),
+                             m._invoice_filters(billed_invoice_clause(), None, start, end), "month")
+        return [
+            {"month": labels["period"], "key": labels["key"], "count": grouped.get(key, (0.0, 0))[1],
+             "total": grouped.get(key, (0.0, 0))[0]}
+            for key, labels in m._buckets(start, end, "month")
+        ]
 
     def get_payment_collection_trend(self, organization_id: int, months: int = 12) -> List[Dict[str, Any]]:
-        now = datetime.utcnow()
-        cutoff = (now - timedelta(days=30 * months)).replace(day=1)
+        """Collection rate per month = collected (cleared payments) / billed
+        in that month, both canonical and converted. Was a count of paid
+        invoices by paid_at over a count of all invoices (drafts included)
+        by created_at."""
+        from app.modules.billing.services.metrics import BillingMetrics
 
-        total_rows = (
-            self.db.query(
-                extract("year", Invoice.created_at).label("yr"),
-                extract("month", Invoice.created_at).label("mo"),
-                func.count(Invoice.id).label("total"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.created_at >= cutoff,
-            )
-            .group_by("yr", "mo")
-            .all()
-        )
-        total_lookup = {(int(r.yr), int(r.mo)): r.total for r in total_rows}
-
-        paid_rows = (
-            self.db.query(
-                extract("year", Invoice.paid_at).label("yr"),
-                extract("month", Invoice.paid_at).label("mo"),
-                func.count(Invoice.id).label("paid"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.status == "paid",
-                Invoice.paid_at >= cutoff,
-            )
-            .group_by("yr", "mo")
-            .all()
-        )
-        paid_lookup = {(int(r.yr), int(r.mo)): r.paid for r in paid_rows}
-
+        start, end = self._trend_window(months)
         results = []
-        for i in range(months - 1, -1, -1):
-            dt = now - timedelta(days=30 * i)
-            month_start = dt.replace(day=1)
-            key = (month_start.year, month_start.month)
-            total_inv = total_lookup.get(key, 0)
-            paid_inv = paid_lookup.get(key, 0)
-            rate = (paid_inv / total_inv * 100) if total_inv > 0 else 0
+        for p in BillingMetrics(self.db, organization_id).revenue_series(start, end, "month"):
+            billed, collected = p["revenue"], p["collected"]
             results.append({
-                "month": month_start.strftime("%b %Y"),
-                "rate": round(rate, 1),
-                "total": total_inv,
-                "paid": paid_inv,
+                "month": p["period"], "key": p["key"],
+                "rate": round(min(collected / billed * 100, 100.0), 1) if billed > 0 else 0.0,
+                "total": billed, "paid": collected,
             })
         return results
 
@@ -796,61 +439,6 @@ class InvoiceRepository(BaseRepository[Invoice]):
             for status, count, amount in results
         ]
 
-    def get_monthly_revenue_stats(self, organization_id: int, months: int = 12, currency_rates: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
-        now = datetime.utcnow()
-        cutoff = (now - timedelta(days=30 * months)).replace(day=1)
-        rate = self._rate_case(Invoice.currency, currency_rates)
-
-        created_rows = (
-            self.db.query(
-                extract("year", Invoice.created_at).label("yr"),
-                extract("month", Invoice.created_at).label("mo"),
-                func.coalesce(func.sum(Invoice.total_amount * rate), 0).label("total"),
-                func.coalesce(func.sum(Invoice.tax_amount * rate), 0).label("tax"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.created_at >= cutoff,
-            )
-            .group_by("yr", "mo")
-            .order_by("yr", "mo")
-            .all()
-        )
-        created_lookup = {(int(r.yr), int(r.mo)): {"total": float(r.total), "tax": float(r.tax)} for r in created_rows}
-
-        collected_rows = (
-            self.db.query(
-                extract("year", Invoice.paid_at).label("yr"),
-                extract("month", Invoice.paid_at).label("mo"),
-                func.coalesce(func.sum(Invoice.total_amount * rate), 0).label("collected"),
-            )
-            .filter(
-                Invoice.organization_id == organization_id,
-                Invoice.is_active == True,
-                Invoice.status == "paid",
-                Invoice.paid_at >= cutoff,
-            )
-            .group_by("yr", "mo")
-            .order_by("yr", "mo")
-            .all()
-        )
-        collected_lookup = {(int(r.yr), int(r.mo)): float(r.collected) for r in collected_rows}
-
-        results = []
-        for i in range(months - 1, -1, -1):
-            dt = now - timedelta(days=30 * i)
-            month_start = dt.replace(day=1)
-            key = (month_start.year, month_start.month)
-            data = created_lookup.get(key, {"total": 0.0, "tax": 0.0})
-            results.append({
-                "month": month_start.strftime("%b %Y"),
-                "total": data["total"],
-                "collected": collected_lookup.get(key, 0.0),
-                "tax": data["tax"],
-            })
-        return results
-
     def get_recent_activity(self, organization_id: int, limit: int = 10) -> List[Dict[str, Any]]:
         history = self.db.query(InvoiceStatusHistory).filter(
             InvoiceStatusHistory.organization_id == organization_id,
@@ -868,58 +456,6 @@ class InvoiceRepository(BaseRepository[Invoice]):
                 "action": f"Status changed from {getattr(h.from_status, 'value', h.from_status) or 'new'} to {getattr(h.to_status, 'value', h.to_status)}",
             }
             for h in history
-        ]
-
-    def get_top_customers(
-        self,
-        organization_id: int,
-        date_from: Optional[str] = None,
-        date_to: Optional[str] = None,
-        currency_rates: Optional[Dict[str, float]] = None,
-        limit: int = 5,
-    ) -> List[Dict[str, Any]]:
-        """Top-N customers by billed amount for the Invoice Dashboard's "Top
-        Customers" panel -- a single grouped aggregate (same idiom as
-        get_overdue_by_customer above) instead of the dashboard pulling up to
-        200 full invoice rows (InvoiceResponse's ~50 fields each, including
-        the entire customer profile) across the wire just to group/sum them
-        in the browser."""
-        from app.modules.billing.models import BillingCustomer
-
-        rate = self._rate_case(Invoice.currency, currency_rates)
-        filters = [
-            Invoice.organization_id == organization_id,
-            Invoice.is_active == True,
-        ]
-        if date_from:
-            filters.append(Invoice.issue_date >= self._parse_date_boundary(date_from, "date_from").date())
-        if date_to:
-            filters.append(Invoice.issue_date <= self._parse_date_boundary(date_to, "date_to").date())
-
-        total_expr = func.coalesce(func.sum(Invoice.total_amount * rate), 0)
-        rows = (
-            self.db.query(
-                Invoice.customer_id,
-                BillingCustomer.company_name,
-                BillingCustomer.display_name,
-                total_expr,
-                func.count(Invoice.id),
-            )
-            .join(BillingCustomer, BillingCustomer.id == Invoice.customer_id)
-            .filter(*filters)
-            .group_by(Invoice.customer_id, BillingCustomer.company_name, BillingCustomer.display_name)
-            .order_by(total_expr.desc())
-            .limit(limit)
-            .all()
-        )
-        return [
-            {
-                "customer_id": customer_id,
-                "customer_name": display_name or company_name,
-                "total_amount": float(total),
-                "invoice_count": count,
-            }
-            for customer_id, company_name, display_name, total, count in rows
         ]
 
     def bulk_delete(self, ids: List[int], organization_id: int) -> int:

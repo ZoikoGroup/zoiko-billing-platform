@@ -28,7 +28,9 @@ function computeHealth(kpis) {
   if (!kpis) return null;
   const overdue = Number(kpis.overdue_amount) || 0;
   const outstanding = Number(kpis.outstanding_amount) || 0;
-  if (overdue > 0 || outstanding > 5000) return { label: "Attention", tone: "attention" };
+  // Attention only when money is actually past due -- a fixed 5,000
+  // threshold meant different things in every currency.
+  if (overdue > 0) return { label: "Attention", tone: "attention" };
   if (outstanding > 0) return { label: "Good", tone: "good" };
   return { label: "Healthy", tone: "good" };
 }
@@ -157,10 +159,10 @@ export default function WorkspaceDashboardPage() {
   const kpiCards = useMemo(() => [
     { key: "active_customers", label: "Customers", icon: Users, path: "/billing/customers", subtitle: "Active customers" },
     { key: "active_subscriptions", label: "Active Subscriptions", icon: Repeat, path: "/billing/subscriptions", subtitle: "Active in Billing" },
-    { key: "total_invoices", label: "Invoices", icon: FileText, path: "/billing/invoices", subtitle: "Total invoices" },
+    { key: "total_invoices", label: "Invoices", icon: FileText, path: "/billing/invoices", subtitle: "Issued, all time" },
     { key: "overdue_amount", label: "Overdue", icon: AlertTriangle, path: "/billing/collections-receivables", fmt: true, subtitle: "Needs attention" },
     { key: "outstanding_amount", label: "Outstanding", icon: Wallet, path: "/billing/invoices", fmt: true, subtitle: "Outstanding balance" },
-    { key: "total_revenue", label: "Revenue", icon: TrendingUp, path: "/billing/reports", fmt: true, subtitle: "Total revenue" },
+    { key: "total_revenue", label: "Revenue", icon: TrendingUp, path: "/billing/reports", fmt: true, subtitle: "Billed, all time" },
   ], []);
 
   const quickActions = [

@@ -277,10 +277,11 @@ class CollectionService:
     # ── Aging Buckets ─────────────────────────────────────────────────────
 
     def get_aging_buckets(self, organization_id: int, currency_rates: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
-        """AR aging buckets — computed via a single SQL aggregate in
-        InvoiceRepository.get_aging_buckets() rather than loading every
-        invoice into Python (see that method for why)."""
-        return self.invoice_repo.get_aging_buckets(organization_id, currency_rates=currency_rates)
+        """AR aging: Current / 1-30 / 31-60 / 61-90 / 91+ days past due, in
+        the org's base currency. The canonical definition (services/metrics.py),
+        so the buckets sum exactly to the dashboard's outstanding_amount."""
+        from app.modules.billing.services.metrics import BillingMetrics
+        return BillingMetrics(self.db, organization_id, currency_rates).aging()
 
     # ── Collections Queue ─────────────────────────────────────────────────
 
@@ -391,7 +392,7 @@ class CollectionService:
         level ("financial reality"), not case-inventory-level:
 
         - real_overdue_amount: sum of currently-overdue invoice balances,
-          reusing InvoiceRepository.get_aging_buckets' due-date-based
+          reusing the canonical aging's (services/metrics.py) due-date-based
           definition (the same one list_effectively_overdue uses) rather
           than Invoice.status == 'overdue', because that status flag is
           only ever flipped by a scheduled/manual job and would reintroduce
@@ -401,7 +402,7 @@ class CollectionService:
           (PaymentRepository.get_collected_against_overdue_invoices),
           regardless of whether any collections case ever existed.
         - real_total_outstanding: remaining balance across all unpaid
-          invoices org-wide (InvoiceRepository.get_outstanding_total) --
+          invoices org-wide (the canonical outstanding, = sum of aging buckets) --
           does not go to zero just because no CollectionsCase exists.
 
         None of this duplicates a case's own bookkeeping: a case's
@@ -411,12 +412,13 @@ class CollectionService:
         """
         case_stats = self.repo.get_dashboard_stats(organization_id)
 
-        aging = self.invoice_repo.get_aging_buckets(organization_id)
-        real_overdue_amount = sum(
-            aging[bucket]["total"] for bucket in ("0_30", "31_60", "61_90", "91_plus")
+        aging = self.get_aging_buckets(organization_id)
+        real_overdue_amount = aging["overdue_total"]
+        real_total_outstanding = aging["total_outstanding"]
+        from app.modules.billing.services.metrics import build_currency_rates
+        real_amount_collected = self.payment_repo.get_collected_against_overdue_invoices(
+            organization_id, currency_rates=build_currency_rates(self.db, organization_id),
         )
-        real_total_outstanding = self.invoice_repo.get_outstanding_total(organization_id)
-        real_amount_collected = self.payment_repo.get_collected_against_overdue_invoices(organization_id)
 
         return {
             **case_stats,
@@ -433,7 +435,10 @@ class CollectionService:
     # ── Reports ───────────────────────────────────────────────────────────────
 
     def get_overdue_by_customer(self, organization_id: int, limit: int = 20) -> List[Dict[str, Any]]:
-        return self.invoice_repo.get_overdue_by_customer(organization_id, limit=limit)
+        from app.modules.billing.services.metrics import build_currency_rates
+        return self.invoice_repo.get_overdue_by_customer(
+            organization_id, currency_rates=build_currency_rates(self.db, organization_id), limit=limit,
+        )
 
     def get_recovery_trend(self, organization_id: int, months: int = 12) -> List[Dict[str, Any]]:
         return self.repo.get_recovery_trend(organization_id, months)

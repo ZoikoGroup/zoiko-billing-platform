@@ -103,6 +103,25 @@ function isInvoiceSettled(data) {
   return !isNaN(bal) && bal <= 0.005;
 }
 
+// Why online payment is unavailable (payment.stripe.reason from the public
+// invoice payload). Customer-facing, so it says what is true without
+// exposing the merchant's account details.
+const UNAVAILABLE_MESSAGES = {
+  platform_key_missing: "Online card payment isn't available for this invoice.",
+  not_connected: "The sender hasn't set up online card payments yet.",
+  onboarding_incomplete: "The sender's online payment setup isn't finished yet, so card payment isn't available right now.",
+  charges_disabled: "Online card payment is temporarily unavailable for this sender.",
+  default: "Online card payment isn't available for this invoice.",
+};
+
+// Offline methods the merchant accepts (payment.gateways).
+const OFFLINE_METHOD_LABELS = {
+  bank_transfer: "Bank transfer",
+  upi: "UPI",
+  cash: "Cash",
+  offline: "Cheque or other offline payment",
+};
+
 export default function PublicInvoicePage() {
   const { id: rawId } = useParams();
   const [searchParams] = useSearchParams();
@@ -215,6 +234,8 @@ export default function PublicInvoicePage() {
   // The public view reports whether card payments are set up; don't offer a
   // Pay button that can only fail.
   const onlinePayAvailable = payment?.stripe?.configured === true;
+  const unavailableMessage = UNAVAILABLE_MESSAGES[payment?.stripe?.reason] || UNAVAILABLE_MESSAGES.default;
+  const offlineOptions = (payment?.gateways || []).filter((g) => OFFLINE_METHOD_LABELS[g]);
 
   /* ── loading ── */
   if (loading) return (
@@ -601,10 +622,22 @@ export default function PublicInvoicePage() {
                   seen or stored by us.
                 </p>
               ) : (
-                <p className="pub-stripe-hosted-note" role="note">
-                  Online payment is not enabled for this invoice yet. The invoice issuer must
-                  connect and activate Stripe before card payments can be accepted.
-                </p>
+                <div className="pub-stripe-hosted-note" role="note">
+                  <p>{unavailableMessage}</p>
+                  {offlineOptions.length > 0 && (
+                    <div className="pub-offline-options">
+                      <p className="pub-offline-title">You can pay this invoice by:</p>
+                      <ul>
+                        {offlineOptions.map((g) => <li key={g}>{OFFLINE_METHOD_LABELS[g]}</li>)}
+                      </ul>
+                      <p>
+                        Contact {company?.name || "the sender"}
+                        {company?.support_email ? <> at <a href={`mailto:${company.support_email}`}>{company.support_email}</a></> : null}
+                        {" "}for payment details, quoting invoice {invoice.invoice_number}.
+                      </p>
+                    </div>
+                  )}
+                </div>
               )}
 
               {checkoutError && (
@@ -613,7 +646,7 @@ export default function PublicInvoicePage() {
 
               <button
                 type="button"
-                className="pub-pay-btn"
+                className={`pub-pay-btn${onlinePayAvailable ? "" : " pub-pay-btn-unavailable"}`}
                 onClick={handleCheckout}
                 disabled={checkoutLoading || !onlinePayAvailable}
                 aria-describedby={!onlinePayAvailable ? "pub-payment-unavailable" : undefined}
@@ -630,7 +663,7 @@ export default function PublicInvoicePage() {
                   : "Pay online — unavailable"}
               </button>
 
-              {!onlinePayAvailable && <span id="pub-payment-unavailable" className="sr-only">Stripe is not active for this invoice.</span>}
+              {!onlinePayAvailable && <span id="pub-payment-unavailable" className="sr-only">{unavailableMessage}</span>}
 
               {onlinePayAvailable && (
                 <>
@@ -1128,6 +1161,13 @@ export default function PublicInvoicePage() {
         }
         .pub-pay-btn:hover:not(:disabled) { box-shadow: 0 8px 20px rgba(37,99,235,0.3); }
         .pub-pay-btn-spinner { border-color: rgba(255,255,255,0.35); border-top-color: #fff; }
+        .pub-pay-btn.pub-pay-btn-unavailable,
+        .pub-pay-btn.pub-pay-btn-unavailable:disabled {
+          background: #e2e8f0; color: #64748b; box-shadow: none; opacity: 1; cursor: not-allowed; transform: none;
+        }
+        .pub-offline-options { margin-top: 0.75rem; }
+        .pub-offline-options ul { margin: 0.25rem 0 0.5rem 1.25rem; list-style: disc; }
+        .pub-offline-title { font-weight: 600; color: #334155; }
         .pub-pay-terms { color: #64748b; }
         .pub-pay-link { color: #1d4ed8; }
         .pub-pay-badge { color: #475569; background: #f8fafc; border-color: #e2e8f0; }

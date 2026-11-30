@@ -40,9 +40,29 @@ describe("B6 Customer Settings", () => {
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
     await waitFor(() => expect(m.update).toHaveBeenCalledTimes(1));
     const payload = m.update.mock.calls[0][0];
-    expect(payload.customer_extra_settings).toEqual({ require_billing_address: true, require_tax_id: true });
+    expect(payload.customer_extra_settings).toEqual({ require_billing_address: true, require_tax_id: true, default_credit_days: null });
     expect(payload.require_billing_address).toBe(true);
     expect(payload.require_tax_id).toBe(true);
+  });
+
+  it("Default Credit Days saves into customer_extra_settings without dropping other keys", async () => {
+    m.get.mockResolvedValue({ base_currency: "INR", customer_extra_settings: { some_other_key: "kept", default_credit_days: 30 } });
+    render(<CustomerSettingsPage />);
+    const days = await screen.findByLabelText("Default credit days");
+    expect(days).toHaveValue(30);
+    expect(screen.getByText("INR")).toBeInTheDocument(); // inherited currency is shown
+    fireEvent.change(days, { target: { value: "45" } });
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    await waitFor(() => expect(m.update).toHaveBeenCalledTimes(1));
+    expect(m.update.mock.calls[0][0].customer_extra_settings).toMatchObject({ some_other_key: "kept", default_credit_days: 45 });
+  });
+
+  it("drops settings nothing reads (auto-suspend, customer notifications)", async () => {
+    m.get.mockResolvedValue({});
+    render(<CustomerSettingsPage />);
+    await screen.findByLabelText("Default credit days");
+    expect(screen.queryByLabelText("Auto-suspend after days")).toBeNull();
+    expect(screen.queryByLabelText("Customer notifications")).toBeNull();
   });
 
   it("configurable settings still load and save", async () => {

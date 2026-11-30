@@ -215,3 +215,32 @@ class CommunicationLog(Base):
     __table_args__ = (
         Index("ix_communication_logs_org_created", "organization_id", "created_at"),
     )
+
+
+class InAppNotification(Base):
+    """A bell notification for one user of an organization.
+
+    One row per recipient user, so read state is per user. Written by
+    modules/notifications/in_app.py when a billing event happens (invoice
+    issued, payment received, quote accepted, email delivery failed) and
+    read by the top-bar bell and the notifications pages.
+    """
+    __tablename__ = "in_app_notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(
+        Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(50), nullable=False)
+    title = Column(String(255), nullable=False)
+    body = Column(Text, nullable=True)
+    link = Column(String(500), nullable=True)
+    entity_type = Column(String(50), nullable=True)
+    entity_id = Column(Integer, nullable=True)
+    read_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_in_app_notifications_user_unread", "user_id", "read_at"),
+    )

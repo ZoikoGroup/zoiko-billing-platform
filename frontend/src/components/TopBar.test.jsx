@@ -23,6 +23,10 @@ vi.mock("../context/CommandCenterContext", () => ({
 vi.mock("../service/orgAdminService", () => ({
   getOrganizationDetails: vi.fn(() => new Promise(() => {})),
 }));
+const unread = vi.hoisted(() => ({ count: vi.fn(() => Promise.resolve({ unread_count: 0 })) }));
+vi.mock("../service/notificationsService", () => ({
+  notificationsApi: { unreadCount: (...a) => unread.count(...a) },
+}));
 
 import { useAuth } from "../context/AuthContext";
 import { useCommandCenter } from "../context/CommandCenterContext";
@@ -65,6 +69,13 @@ describe("TopBar notification icon", () => {
     useCommandCenter.mockReturnValue({ attentionCounts: { total_open: 3 } });
     renderTopBar();
     expect(screen.getByRole("link", { name: "Notifications (3 open)" })).toHaveTextContent("3");
+  });
+
+  it("shows the real unread in-app notification count for org users", async () => {
+    unread.count.mockResolvedValueOnce({ unread_count: 2 });
+    useAuth.mockReturnValue({ user: { email: "a@b.com" }, role: "org_admin", logout: vi.fn() });
+    renderTopBar();
+    expect(await screen.findByRole("link", { name: "Notifications (2 open)" })).toHaveTextContent("2");
   });
 
   it("is an honestly disabled placeholder for a role with no notifications feed", () => {

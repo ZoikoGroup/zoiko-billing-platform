@@ -5,6 +5,7 @@ import { X, CheckCircle, AlertTriangle } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { ROLES } from "../../config/roles";
 import { formatDisplayDate } from "../../utils/billing-helpers";
+import EmailDeliveryStatusCard from "../../components/notifications/EmailDeliveryStatusCard";
 
 // Palette + type match the Login page: Inter/JetBrains Mono, blue/navy primary,
 // emerald success, red danger, slate ink. See src/pages/LoginPage.jsx.
@@ -941,6 +942,11 @@ export default function OrgAdminOrganizationPage() {
               </>
             )}
           </div>
+        </div>
+
+        {/* ── EMAIL DELIVERY STATUS ── */}
+        <div className="rise" style={{ animationDelay: ".35s" }}>
+          <EmailDeliveryStatusCard />
         </div>
 
       </div>

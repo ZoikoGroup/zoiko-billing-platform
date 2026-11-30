@@ -6,6 +6,7 @@ import { useCommandCenter } from "../context/CommandCenterContext";
 import { ROLE_LABELS } from "../config/roles";
 import ZoikoMark from "./ZoikoMark";
 import { getOrganizationDetails } from "../service/orgAdminService";
+import { notificationsApi } from "../service/notificationsService";
 
 const NOTIFICATIONS_ROUTE_BY_ROLE = {
   billing_admin: "/billing/workspace/notifications",
@@ -75,14 +76,42 @@ function OrgContext({ role }) {
   );
 }
 
+const BELL_POLL_MS = 60000;
+
+// Unread in-app notifications for org_admin / billing_admin (GET
+// /api/notifications/unread-count), polled while the tab is visible. Real
+// rows only -- the badge is never a placeholder dot (ORG-01).
+function useOrgUnreadCount(role) {
+  const [count, setCount] = useState(0);
+  const enabled = role === "org_admin" || role === "billing_admin";
+  useEffect(() => {
+    if (!enabled) { setCount(0); return undefined; }
+    let alive = true;
+    const poll = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      Promise.resolve()
+        .then(() => notificationsApi.unreadCount())
+        .then((r) => { if (alive) setCount(Number(r?.unread_count) || 0); })
+        .catch(() => {});
+    };
+    poll();
+    const id = setInterval(poll, BELL_POLL_MS);
+    const onRefresh = () => poll();
+    window.addEventListener("zoiko:notifications-changed", onRefresh);
+    return () => { alive = false; clearInterval(id); window.removeEventListener("zoiko:notifications-changed", onRefresh); };
+  }, [enabled]);
+  return count;
+}
+
 export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed = false, onAssistantClick }) {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
   const { user, role, logout } = useAuth();
   const commandCenter = useCommandCenter({ required: false });
+  const orgUnread = useOrgUnreadCount(role);
   const openAttention = role === "super_admin"
     ? (commandCenter?.attentionCounts?.unread ?? commandCenter?.attentionCounts?.total_open ?? 0)
-    : 0;
+    : orgUnread;
   const navigate = useNavigate();
 
   // Close dropdown when clicking outside
@@ -168,9 +197,9 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
         {/* Notification Icon — links to each role's real (non-fabricated)
             notifications feed: the org-scoped billing feed for org_admin /
             billing_admin, and the platform feed (open attention items + audit
-            events) for super_admin. The only badge is the real open
-            attention-item count for super_admin; there is never a fake
-            "unread" dot (ORG-01). Roles without a feed get an inert placeholder. */}
+            events) for super_admin. The badge is the real unread in-app
+            notification count for org users and the open attention-item
+            count for super_admin; there is never a fake "unread" dot (ORG-01). Roles without a feed get an inert placeholder. */}
         {NOTIFICATIONS_ROUTE_BY_ROLE[role] ? (
           <Link
             to={NOTIFICATIONS_ROUTE_BY_ROLE[role]}

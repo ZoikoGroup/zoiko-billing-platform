@@ -318,6 +318,7 @@ class PricingPlanRepository(BaseRepository[PricingPlan]):
         search_fields: Optional[List[str]] = None,
         **filters: Any,
     ) -> Dict[str, Any]:
+        extra_conditions = None
         if product_id:
             filters["product_id"] = product_id
         if billing_period:
@@ -331,6 +332,12 @@ class PricingPlanRepository(BaseRepository[PricingPlan]):
             elif status == "inactive":
                 filters["is_active"] = False
                 active_only = False
+            elif status in ("live", "scheduled", "expired"):
+                from app.modules.billing.utils.plan_lifecycle import plan_lifecycle_clause
+                extra_conditions = [plan_lifecycle_clause(PricingPlan, status)]
+                active_only = False
+            elif status == "all":
+                active_only = False
         filters.pop("search_fields", None)
         return super().list_paginated(
             organization_id=organization_id,
@@ -341,6 +348,7 @@ class PricingPlanRepository(BaseRepository[PricingPlan]):
             active_only=active_only,
             search_term=search_term,
             search_fields=search_fields or ["name"],
+            extra_conditions=extra_conditions,
             **filters,
         )
 

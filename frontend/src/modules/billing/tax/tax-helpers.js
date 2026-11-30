@@ -11,7 +11,7 @@ export function countCoveredJurisdictions(rates) {
 }
 
 // Tax Reports tabs that can be deep-linked with /billing/tax/reports?tab=<key>.
-export const TAX_REPORT_TABS = ["overview", "collection", "jurisdiction", "filing"];
+export const TAX_REPORT_TABS = ["overview", "collection", "jurisdiction"];
 
 // tax_rounding_method is stored and validated, but no calculation reads it.
 // What actually happens today, whatever is selected (CalculationService):

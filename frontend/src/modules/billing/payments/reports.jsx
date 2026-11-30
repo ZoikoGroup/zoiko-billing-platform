@@ -8,7 +8,8 @@ import {
   ResponsiveContainer, AreaChart, Area, LineChart, Line,
 } from "recharts";
 import HRPage from "../../../components/HRPage";
-import { paymentApi, refundApi, invoiceApi, creditNoteApi, writeOffApi, dunningApi, collectionApi } from "../../../service/billingService";
+import { paymentApi, refundApi, invoiceApi, creditNoteApi, writeOffApi, dunningApi, collectionApi, dashboardApi } from "../../../service/billingService";
+import { resolveDateRange } from "../utils/DateRangeContext";
 import { formatCurrency } from "../../../utils/locale";
 import { useCurrency } from "../utils/CurrencyContext";
 import { sumInBaseCurrency, convertToBaseCurrency } from "../../../utils/currency-conversion";
@@ -57,6 +58,13 @@ export default function PaymentReportsPage() {
   const [writeOffs, setWriteOffs] = useState([]);
   const [dunningCases, setDunningCases] = useState([]);
   const [collectionsCases, setCollectionsCases] = useState([]);
+  // Canonical aging + outstanding snapshot (GET /collections/aging), the same
+  // numbers as the overview dashboard's Outstanding card and aging chart.
+  const [aging, setAging] = useState(null);
+  // Collected per month for the selected range: cleared payments,
+  // converted (GET /dashboard/payment-trend, services/metrics.py). Totals
+  // come from here instead of the latest 200 payments.
+  const [collectedSeries, setCollectedSeries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   // Each source used to fall back to [] on failure with no indication, so a
@@ -71,7 +79,7 @@ export default function PaymentReportsPage() {
       setError(null);
       const failed = [];
       const load = (label, promise) => promise.catch(() => { failed.push(label); return { items: [] }; });
-      const [payData, invData, refData, credData, woData, dunData, colData] = await Promise.all([
+      const [payData, invData, refData, credData, woData, dunData, colData, agingData] = await Promise.all([
         load("Payments", paymentApi.list({ per_page: 200 })),
         load("Invoices", invoiceApi.list({ per_page: 200 })),
         load("Refunds", refundApi.list({ per_page: 200 })),
@@ -79,7 +87,9 @@ export default function PaymentReportsPage() {
         load("Write-offs", writeOffApi.list({ per_page: 200 })),
         load("Dunning cases", dunningApi.listCases({ per_page: 200 })),
         load("Collections cases", collectionApi.listCases({ per_page: 200 })),
+        load("Aging", collectionApi.getAgingBuckets()),
       ]);
+      setAging(agingData?.buckets ? agingData : null);
       setFailedSources(failed);
       const shown = extractArray(payData).length;
       const total = Number(payData?.total);
@@ -114,15 +124,35 @@ export default function PaymentReportsPage() {
   const fDunningCases = useMemo(() => filterByDateRange(dunningCases, "created_at", range, customStart, customEnd), [dunningCases, range, customStart, customEnd]);
   const fCollectionsCases = useMemo(() => filterByDateRange(collectionsCases, "created_at", range, customStart, customEnd), [collectionsCases, range, customStart, customEnd]);
 
+  const bounds = useMemo(() => (range === "all_time" ? null : resolveDateRange(range, customStart, customEnd)), [range, customStart, customEnd]);
+  useEffect(() => {
+    let alive = true;
+    Promise.resolve()
+      .then(() => dashboardApi.getPaymentTrend(undefined, bounds || undefined))
+      .then((r) => { if (alive) setCollectedSeries(r?.payment_trend || []); })
+      .catch(() => { if (alive) setCollectedSeries([]); });
+    return () => { alive = false; };
+  }, [bounds]);
+
   const completed = fPayments.filter((p) => p.status === "cleared");
   const failed = fPayments.filter((p) => p.status === "failed");
   const pending = fPayments.filter((p) => p.status === "pending");
   const refundedPayments = fPayments.filter((p) => p.status === "refunded");
 
-  const totalCollected = sumInBaseCurrency(completed, baseCurrency).total;
-  const totalRefunded = sumInBaseCurrency(fRefunds, baseCurrency).total;
-  const totalOutstanding = sumInBaseCurrency(fInvoices, baseCurrency).total;
-  const totalCredits = sumInBaseCurrency(fCredits, baseCurrency).total;
+  const totalCollected = collectedSeries.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+  // Only refunds that actually went out (completed) reduce cash flow.
+  const completedRefunds = fRefunds.filter((r) => r.status === "completed");
+  const totalRefunded = sumInBaseCurrency(completedRefunds, baseCurrency).total;
+  // Outstanding is a current snapshot (open invoices' balance due), not a
+  // windowed sum, so it is not filtered by the date range.
+  const totalOutstanding = Number(aging?.total_outstanding) || 0;
+  const agingOpenCount = (aging?.buckets || []).reduce((n, b) => n + (Number(b.count) || 0), 0);
+  // Available credit = unapplied remainder of issued / partially applied notes.
+  const totalCredits = sumInBaseCurrency(
+    fCredits.filter((c) => c.status === "issued" || c.status === "partially_applied")
+      .map((c) => ({ ...c, amount: c.remaining_amount ?? c.total_amount, total_amount: c.remaining_amount ?? c.total_amount })),
+    baseCurrency,
+  ).total;
   const totalWrittenOff = sumInBaseCurrency(fWriteOffs.filter((w) => w.status === "executed"), baseCurrency).total;
   const netCashflow = totalCollected - totalRefunded;
 
@@ -148,7 +178,7 @@ export default function PaymentReportsPage() {
     if (p.status === "cleared") acc[key].value += convertToBaseCurrency(parseFloat(p.amount || 0), p.currency || baseCurrency, baseCurrency, p.exchange_rate).convertedAmount;
     return acc;
   }, {});
-  fRefunds.forEach((r) => {
+  completedRefunds.forEach((r) => {
     const date = new Date(r.refund_date || r.completed_at || r.created_at);
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
     if (!monthlyPayments[key]) monthlyPayments[key] = { month: key, count: 0, value: 0, refunds: 0, net: 0 };
@@ -157,27 +187,10 @@ export default function PaymentReportsPage() {
   Object.values(monthlyPayments).forEach((m) => { m.net = m.value - m.refunds; });
   const monthlyChartData = Object.values(monthlyPayments).sort((a, b) => a.month.localeCompare(b.month));
 
-  const agingInvoices = fInvoices.filter((inv) => inv.status === "sent" || inv.status === "overdue");
-  const agingBuckets = { current: 0, "1-30": 0, "31-60": 0, "61-90": 0, "90+": 0 };
-  const now = new Date();
-  agingInvoices.forEach((inv) => {
-    const dueDate = inv.due_date ? new Date(inv.due_date) : null;
-    const convertedAmount = convertToBaseCurrency(parseFloat(inv.total_amount || inv.amount || 0), inv.currency || baseCurrency, baseCurrency, inv.exchange_rate).convertedAmount;
-    if (!dueDate) { agingBuckets.current += convertedAmount; return; }
-    const diffDays = Math.floor((now - dueDate) / (1000 * 60 * 60 * 24));
-    if (diffDays <= 0) agingBuckets.current += convertedAmount;
-    else if (diffDays <= 30) agingBuckets["1-30"] += convertedAmount;
-    else if (diffDays <= 60) agingBuckets["31-60"] += convertedAmount;
-    else if (diffDays <= 90) agingBuckets["61-90"] += convertedAmount;
-    else agingBuckets["90+"] += convertedAmount;
-  });
-  const agingChartData = [
-    { name: "Current", value: agingBuckets.current, color: "#10b981" },
-    { name: "1-30 Days", value: agingBuckets["1-30"], color: "#eab308" },
-    { name: "31-60 Days", value: agingBuckets["31-60"], color: "#f59e0b" },
-    { name: "61-90 Days", value: agingBuckets["61-90"], color: "#f97316" },
-    { name: "90+ Days", value: agingBuckets["90+"], color: "#ef4444" },
-  ].filter((d) => d.value > 0);
+  const AGING_COLORS = ["#10b981", "#eab308", "#f59e0b", "#f97316", "#ef4444"];
+  const agingChartData = (aging?.buckets || [])
+    .map((b, i) => ({ name: b.bucket, value: Number(b.amount) || 0, count: b.count, color: AGING_COLORS[i % AGING_COLORS.length] }))
+    .filter((d) => d.value > 0);
 
   const colStatuses = ["open", "in_progress", "resolved", "closed", "escalated"];
   const colStatusData = colStatuses.map((s) => ({
@@ -185,15 +198,15 @@ export default function PaymentReportsPage() {
     value: fCollectionsCases.filter((c) => c.status === s).length,
   })).filter((d) => d.value > 0);
 
-  const dunStatuses = ["active", "resolved", "closed"];
+  const dunStatuses = ["active", "escalated", "resolved", "closed"];
   const dunStatusData = dunStatuses.map((s) => ({
     name: s.charAt(0).toUpperCase() + s.slice(1),
     value: fDunningCases.filter((c) => c.status === s).length,
   })).filter((d) => d.value > 0);
 
-  const CREDIT_STATUS_COLORS = { draft: "#6b7280", issued: "#3b82f6", applied: "#10b981", voided: "#ef4444" };
-  const creditStatusData = ["draft", "issued", "applied", "voided"].map((s) => ({
-    name: s.charAt(0).toUpperCase() + s.slice(1),
+  const CREDIT_STATUS_COLORS = { draft: "#6b7280", approved: "#8b5cf6", issued: "#3b82f6", partially_applied: "#f59e0b", fully_applied: "#10b981", voided: "#ef4444" };
+  const creditStatusData = ["draft", "approved", "issued", "partially_applied", "fully_applied", "voided"].map((s) => ({
+    name: s.replace(/_/g, " ").replace(/\w/g, (l) => l.toUpperCase()),
     value: fCredits.filter((c) => c.status === s).length,
     color: CREDIT_STATUS_COLORS[s] || "#6b7280",
   })).filter((d) => d.value > 0);
@@ -310,7 +323,7 @@ export default function PaymentReportsPage() {
             <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
               <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Outstanding</p>
               <KpiAmount className="text-amber-600" value={formatCurrency(totalOutstanding, baseCurrency)} />
-              <p className="text-xs text-slate-500 mt-1">{fInvoices.length} invoices</p>
+              <p className="text-xs text-slate-500 mt-1">{agingOpenCount} open invoices</p>
             </div>
           </div>
 
@@ -450,7 +463,7 @@ export default function PaymentReportsPage() {
               </ResponsiveContainer>
             )}
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             {agingChartData.map((a) => (
               <div key={a.name} className="bg-white rounded-3xl border border-slate-200 p-4 text-center">
                 <div className="w-3 h-3 rounded-full mx-auto mb-1.5" style={{ backgroundColor: a.color }} />
@@ -468,7 +481,7 @@ export default function PaymentReportsPage() {
             <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
               <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Outstanding</p>
               <KpiAmount className="text-amber-600" value={formatCurrency(totalOutstanding, baseCurrency)} />
-              <p className="text-xs text-slate-500 mt-1">{fInvoices.length} invoices</p>
+              <p className="text-xs text-slate-500 mt-1">{agingOpenCount} open invoices</p>
             </div>
             <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
               <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Available Credits</p>

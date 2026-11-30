@@ -1,26 +1,37 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { Users, BarChart3, PieChart as PieChartIcon } from "lucide-react";
+import { Users, Info } from "lucide-react";
 import {
-  BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from "recharts";
 import HRPage from "../../../components/HRPage";
-import { customerApi, invoiceApi } from "../../../service/billingService";
-import { extractArray } from "../../../utils/billing-helpers";
+import { customerApi } from "../../../service/billingService";
 import { useCurrency } from "../utils/CurrencyContext";
 import { formatCurrency } from "../../../utils/locale";
 import { Spinner, EmptyState, ExportMenu, DateRangeFilter, useDateRange } from "../../../components/billing-shared";
-import { downloadCSV, downloadExcel, downloadJSON, filterByDateRange } from "../../../utils/export-helpers";
+import { downloadCSV, downloadExcel, downloadJSON } from "../../../utils/export-helpers";
 import { DataTable } from "../../../components/billing-ui";
+import { resolveDateRange } from "../utils/DateRangeContext";
 
-const COLORS = ["var(--color-accent-invoicing)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899", "#14b8a6", "#f97316"];
-const DEFAULT_MARGIN = 0.3;
+// Definitions (backend metrics.BillingMetrics.profitability_by_customer):
+//   Revenue       billed revenue: issued invoices (not draft/cancelled), tax included,
+//                 the same figure as every other revenue KPI.
+//   Net revenue   revenue excluding tax.
+//   Cost          quantity x the product's cost price, for lines whose product has one.
+//   Gross profit  net revenue of those costed lines - their cost.
+//   Margin        gross profit / costed net revenue. A customer with no cost data
+//                 shows "No cost data" -- never an estimated margin.
+const HEADERS = ["Customer", "Status", "Invoices", "Revenue", "Net revenue", "Cost", "Gross profit", "Margin %", "Cost coverage %"];
+
+function marginLabel(c) {
+  return c.margin_pct == null ? "No cost data" : `${c.margin_pct.toFixed(1)}%`;
+}
 
 export default function CustomerProfitabilityReport() {
   const { baseCurrency } = useCurrency();
-  const { range, setRange, customStart, setCustomStart, customEnd, setCustomEnd, dateRange } = useDateRange("all_time");
+  const { range, setRange, customStart, setCustomStart, customEnd, setCustomEnd } = useDateRange("all_time");
+  const bounds = useMemo(() => (range === "all_time" ? {} : resolveDateRange(range, customStart, customEnd) || {}), [range, customStart, customEnd]);
 
-  const [customers, setCustomers] = useState([]);
-  const [invoices, setInvoices] = useState([]);
+  const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -28,80 +39,51 @@ export default function CustomerProfitabilityReport() {
     try {
       setLoading(true);
       setError(null);
-      const [custResult, invResult] = await Promise.allSettled([
-        customerApi.list({ per_page: 200 }),
-        invoiceApi.list({ per_page: 500 }),
-      ]);
-      if (custResult.status === "rejected") throw new Error(custResult.reason?.detail || custResult.reason?.message || "Failed to load customers");
-      setCustomers(extractArray(custResult.value));
-      setInvoices(invResult.status === "fulfilled" ? extractArray(invResult.value) : []);
+      const data = await customerApi.getProfitability(bounds);
+      setRows(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(err?.message || "Failed to load data");
+      setError(err?.detail || err?.message || "Failed to load profitability");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [bounds]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const filteredInvoices = useMemo(() => {
-    return filterByDateRange(invoices, "issue_date", range, customStart, customEnd);
-  }, [invoices, range, customStart, customEnd]);
-
-  const profitabilityData = useMemo(() => {
-    const revenueByCustomer = {};
-    filteredInvoices.forEach((inv) => {
-      const cid = inv.customer_id || inv.customerId;
-      if (!cid) return;
-      const name = inv.customer_name || inv.customerName || `Customer #${cid}`;
-      if (!revenueByCustomer[cid]) revenueByCustomer[cid] = { id: cid, name, revenue: 0, invoiceCount: 0 };
-      revenueByCustomer[cid].revenue += parseFloat(inv.total || inv.amount || 0);
-      revenueByCustomer[cid].invoiceCount += 1;
-    });
-
-    return Object.values(revenueByCustomer).map((c) => {
-      const costs = c.revenue * DEFAULT_MARGIN;
-      const profit = c.revenue - costs;
-      const margin = c.revenue > 0 ? (profit / c.revenue) * 100 : 0;
-      return { ...c, costs, profit, margin };
-    }).sort((a, b) => b.revenue - a.revenue);
-  }, [filteredInvoices]);
-
   const kpis = useMemo(() => {
-    if (profitabilityData.length === 0) {
-      return { mostProfitable: null, leastProfitable: null, avgMargin: 0, totalRevenue: 0 };
-    }
-    const sorted = [...profitabilityData].sort((a, b) => b.profit - a.profit);
-    const avgMargin = profitabilityData.reduce((s, c) => s + c.margin, 0) / profitabilityData.length;
-    const totalRevenue = profitabilityData.reduce((s, c) => s + c.revenue, 0);
-    return { mostProfitable: sorted[0], leastProfitable: sorted[sorted.length - 1], avgMargin, totalRevenue };
-  }, [profitabilityData]);
+    const costed = rows.filter((c) => c.margin_pct != null);
+    const totalRevenue = rows.reduce((s, c) => s + c.revenue, 0);
+    const costedRevenue = costed.reduce((s, c) => s + c.costed_revenue, 0);
+    const grossProfit = costed.reduce((s, c) => s + c.gross_profit, 0);
+    const byProfit = [...costed].sort((a, b) => b.gross_profit - a.gross_profit);
+    return {
+      totalRevenue,
+      grossProfit,
+      overallMargin: costedRevenue > 0 ? (grossProfit / costedRevenue) * 100 : null,
+      costedCount: costed.length,
+      uncostedCount: rows.length - costed.length,
+      mostProfitable: byProfit[0] || null,
+      leastProfitable: byProfit.length > 1 ? byProfit[byProfit.length - 1] : null,
+    };
+  }, [rows]);
 
-  const top10 = useMemo(() => profitabilityData.slice(0, 10), [profitabilityData]);
+  const chartData = useMemo(
+    () => rows.slice(0, 10).map((c) => ({ name: c.customer_name, revenue: c.revenue, gross_profit: c.gross_profit ?? 0 })),
+    [rows],
+  );
 
-  const pieData = useMemo(() => {
-    return profitabilityData.slice(0, 8).map((c) => ({ name: c.name, value: c.revenue }));
-  }, [profitabilityData]);
-
-  const handleExportCSV = useCallback(() => {
-    const headers = ["Customer", "Revenue", "Est. Costs", "Profit", "Margin %"];
-    const rows = profitabilityData.map((c) => [c.name, c.revenue.toFixed(2), c.costs.toFixed(2), c.profit.toFixed(2), c.margin.toFixed(1)]);
-    downloadCSV(rows, headers, `customer-profitability-${new Date().toISOString().slice(0, 10)}.csv`);
-  }, [profitabilityData]);
-
-  const handleExportExcel = useCallback(() => {
-    const headers = ["Customer", "Revenue", "Est. Costs", "Profit", "Margin %"];
-    const rows = profitabilityData.map((c) => [c.name, c.revenue, c.costs, c.profit, c.margin]);
-    downloadExcel(rows, headers, `customer-profitability-${new Date().toISOString().slice(0, 10)}.xlsx`, "Profitability");
-  }, [profitabilityData]);
-
-  const handleExportJSON = useCallback(() => {
-    downloadJSON(profitabilityData, `customer-profitability-${new Date().toISOString().slice(0, 10)}.json`);
-  }, [profitabilityData]);
+  const exportRows = (raw) => rows.map((c) => [
+    c.customer_name, c.customer_status || "", c.invoice_count,
+    raw ? c.revenue : c.revenue.toFixed(2), raw ? c.net_revenue : c.net_revenue.toFixed(2),
+    c.cost == null ? "" : (raw ? c.cost : c.cost.toFixed(2)),
+    c.gross_profit == null ? "" : (raw ? c.gross_profit : c.gross_profit.toFixed(2)),
+    c.margin_pct == null ? "" : c.margin_pct, c.cost_coverage_pct,
+  ]);
+  const stamp = new Date().toISOString().slice(0, 10);
 
   if (loading) {
     return (
-      <HRPage title="Customer Profitability Report" subtitle="Analyze revenue and profitability by customer">
+      <HRPage title="Customer Profitability Report" subtitle="Billed revenue, cost and margin by customer">
         <Spinner />
       </HRPage>
     );
@@ -109,14 +91,14 @@ export default function CustomerProfitabilityReport() {
 
   if (error) {
     return (
-      <HRPage title="Customer Profitability Report" subtitle="Analyze revenue and profitability by customer">
-        <EmptyState icon={BarChart3} title="Unable to load report" message={error} actionLabel="Retry" onAction={fetchData} />
+      <HRPage title="Customer Profitability Report" subtitle="Billed revenue, cost and margin by customer">
+        <EmptyState icon={Users} title="Unable to load report" message={error} actionLabel="Retry" onAction={fetchData} />
       </HRPage>
     );
   }
 
   return (
-    <HRPage title="Customer Profitability Report" subtitle="Analyze revenue and profitability by customer">
+    <HRPage title="Customer Profitability Report" subtitle="Billed revenue, cost and margin by customer">
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <DateRangeFilter
@@ -125,92 +107,89 @@ export default function CustomerProfitabilityReport() {
             onCustomStartChange={setCustomStart} onCustomEndChange={setCustomEnd}
           />
           <ExportMenu
-            onExportCSV={handleExportCSV}
-            onExportExcel={handleExportExcel}
-            onExportJSON={handleExportJSON}
+            onExportCSV={() => downloadCSV(exportRows(false), HEADERS, `customer-profitability-${stamp}.csv`)}
+            onExportExcel={() => downloadExcel(exportRows(true), HEADERS, `customer-profitability-${stamp}.xlsx`, "Profitability")}
+            onExportJSON={() => downloadJSON(rows, `customer-profitability-${stamp}.json`)}
             filename="customer-profitability"
           />
         </div>
 
-        {profitabilityData.length === 0 ? (
-          <EmptyState icon={Users} title="No profitability data" message="No customer revenue data found for the selected period." />
+        <div className="flex items-start gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600" role="note">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <p>
+            <strong>Revenue</strong> is billed revenue (issued invoices, tax included), the same figure as the dashboard.{" "}
+            <strong>Cost</strong> is quantity × each product&apos;s cost price. <strong>Margin</strong> is gross profit ÷ net revenue
+            of the lines that have a cost price. Customers whose products have no cost price show &quot;No cost data&quot;. Add cost prices
+            on the products to include them. Inactive customers&apos; history is included.
+          </p>
+        </div>
+
+        {rows.length === 0 ? (
+          <EmptyState icon={Users} title="No profitability data" message="No billed invoices in the selected period." />
         ) : (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
-                <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Most Profitable</p>
-                <p className="text-xl font-bold text-slate-900 mt-1 truncate" title={kpis.mostProfitable?.name}>{kpis.mostProfitable?.name || "—"}</p>
-                <p className="text-xs text-emerald-700 font-semibold mt-0.5">{formatCurrency(kpis.mostProfitable?.profit || 0, baseCurrency)}</p>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Revenue</p>
+                <p className="mt-1 truncate text-xl font-bold text-slate-900" title={formatCurrency(kpis.totalRevenue, baseCurrency)}>{formatCurrency(kpis.totalRevenue, baseCurrency)}</p>
+                <p className="mt-0.5 text-xs text-slate-500">{rows.length} customers</p>
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
-                <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Average Margin</p>
-                <p className="text-xl font-bold text-slate-900 mt-1">{kpis.avgMargin.toFixed(1)}%</p>
-                <p className="text-xs text-slate-500 mt-0.5">Across {profitabilityData.length} customers</p>
+              <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Gross profit</p>
+                <p className="mt-1 truncate text-xl font-bold text-slate-900">{kpis.costedCount ? formatCurrency(kpis.grossProfit, baseCurrency) : "—"}</p>
+                <p className="mt-0.5 text-xs text-slate-500">{kpis.overallMargin == null ? "No cost data yet" : `${kpis.overallMargin.toFixed(1)}% margin on costed lines`}</p>
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
-                <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Total Revenue</p>
-                <p className="text-xl font-bold text-slate-900 mt-1 truncate" title={formatCurrency(kpis.totalRevenue, baseCurrency)}>{formatCurrency(kpis.totalRevenue, baseCurrency)}</p>
-                <p className="text-xs text-slate-500 mt-0.5">{filteredInvoices.length} invoices</p>
+              <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Most profitable</p>
+                <p className="mt-1 truncate text-xl font-bold text-slate-900" title={kpis.mostProfitable?.customer_name}>{kpis.mostProfitable?.customer_name || "—"}</p>
+                <p className="mt-0.5 text-xs font-semibold text-emerald-700">{kpis.mostProfitable ? formatCurrency(kpis.mostProfitable.gross_profit, baseCurrency) : "Needs cost data"}</p>
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
-                <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Least Profitable</p>
-                <p className="text-xl font-bold text-slate-900 mt-1 truncate" title={kpis.leastProfitable?.name}>{kpis.leastProfitable?.name || "—"}</p>
-                <p className="text-xs text-red-500 font-semibold mt-0.5">{formatCurrency(kpis.leastProfitable?.profit || 0, baseCurrency)}</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
-                <h3 className="text-sm font-semibold text-slate-800 mb-4">Top 10 Customers by Revenue</h3>
-                <ResponsiveContainer width="100%" height={320}>
-                  <BarChart data={top10} layout="vertical" margin={{ left: 10 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                    <XAxis type="number" tick={{ fontSize: 11 }} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
-                    <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={100} />
-                    <Tooltip formatter={(v) => formatCurrency(v, baseCurrency)} />
-                    <Bar dataKey="revenue" fill="var(--color-accent-invoicing)" radius={[0, 4, 4, 0]} name="Revenue" />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-
-              <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
-                <h3 className="text-sm font-semibold text-slate-800 mb-4">Revenue Distribution</h3>
-                {pieData.length === 0 ? (
-                  <EmptyState icon={PieChartIcon} title="No data" />
-                ) : (
-                  <ResponsiveContainer width="100%" height={320}>
-                    <PieChart>
-                      <Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={100} paddingAngle={3} dataKey="value"
-                        label={({ name, percent }) => percent >= 0.05 ? `${name.substring(0, 12)}${name.length > 12 ? "..." : ""} ${(percent * 100).toFixed(0)}%` : ""}>
-                        {pieData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                      </Pie>
-                      <Tooltip formatter={(v) => formatCurrency(v, baseCurrency)} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                )}
+              <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">No cost data</p>
+                <p className="mt-1 text-xl font-bold text-slate-900">{kpis.uncostedCount}</p>
+                <p className="mt-0.5 text-xs text-slate-500">customers excluded from margin</p>
               </div>
             </div>
 
-            <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-sm font-semibold text-slate-800">Customer Profitability Details</h3>
-              </div>
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h3 className="mb-4 text-sm font-semibold text-slate-800">Top 10 customers: revenue and gross profit</h3>
+              <ResponsiveContainer width="100%" height={320}>
+                <BarChart data={chartData} layout="vertical" margin={{ left: 10 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <XAxis type="number" tick={{ fontSize: 11 }} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+                  <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={110} />
+                  <Tooltip formatter={(v) => formatCurrency(v, baseCurrency)} />
+                  <Legend />
+                  <Bar dataKey="revenue" fill="var(--color-accent-invoicing)" radius={[0, 4, 4, 0]} name="Revenue" />
+                  <Bar dataKey="gross_profit" fill="#10b981" radius={[0, 4, 4, 0]} name="Gross profit" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h3 className="mb-4 text-sm font-semibold text-slate-800">Customer profitability details</h3>
               <DataTable
                 stickyHeader={false}
-                data={profitabilityData}
-                rowKey={(c) => c.id}
+                data={rows}
+                rowKey={(c) => c.customer_id}
                 columns={[
-                  { key: "name", label: "Customer", render: (c) => <span className="font-medium text-slate-800">{c.name}</span> },
-                  { key: "revenue", label: "Revenue", numeric: true, render: (c) => <span className="text-slate-700">{formatCurrency(c.revenue, baseCurrency)}</span> },
-                  { key: "costs", label: "Est. Costs", numeric: true, render: (c) => <span className="text-slate-500">{formatCurrency(c.costs, baseCurrency)}</span> },
-                  { key: "profit", label: "Profit", numeric: true, render: (c) => <span className="font-medium text-slate-800">{formatCurrency(c.profit, baseCurrency)}</span> },
-                  { key: "margin", label: "Margin %", numeric: true, mobileRole: "badge", render: (c) => (
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
-                      c.margin >= 50 ? "bg-emerald-100 text-emerald-700" :
-                      c.margin >= 20 ? "bg-amber-100 text-amber-700" :
-                      "bg-red-100 text-red-700"
-                    }`}>
-                      {c.margin.toFixed(1)}%
+                  { key: "customer_name", label: "Customer", render: (c) => (
+                    <span className="font-medium text-slate-800">
+                      {c.customer_name}
+                      {c.customer_status && c.customer_status !== "active" && <span className="ml-2 text-xs text-slate-400">({c.customer_status})</span>}
+                    </span>
+                  ) },
+                  { key: "revenue", label: "Revenue", numeric: true, render: (c) => formatCurrency(c.revenue, baseCurrency) },
+                  { key: "net_revenue", label: "Net revenue", numeric: true, render: (c) => formatCurrency(c.net_revenue, baseCurrency) },
+                  { key: "cost", label: "Cost", numeric: true, render: (c) => (c.cost == null ? <span className="text-slate-400">—</span> : formatCurrency(c.cost, baseCurrency)) },
+                  { key: "gross_profit", label: "Gross profit", numeric: true, render: (c) => (c.gross_profit == null ? <span className="text-slate-400">—</span> : formatCurrency(c.gross_profit, baseCurrency)) },
+                  { key: "margin_pct", label: "Margin", numeric: true, mobileRole: "badge", render: (c) => (
+                    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
+                      c.margin_pct == null ? "bg-slate-100 text-slate-500"
+                        : c.margin_pct >= 50 ? "bg-emerald-100 text-emerald-700"
+                        : c.margin_pct >= 20 ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"
+                    }`} title={c.margin_pct == null ? "No product on these invoices has a cost price" : `${c.cost_coverage_pct}% of net revenue has cost data`}>
+                      {marginLabel(c)}
                     </span>
                   ) },
                 ]}

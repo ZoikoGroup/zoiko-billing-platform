@@ -153,6 +153,7 @@ class InvoiceService:
                                  new_values={"tax_quote_id": quote.id})
         if commit:
             safe_commit_and_refresh(self.db, inv)
+            self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
         else:
             self.db.flush()
         return inv
@@ -632,7 +633,14 @@ class InvoiceService:
         return self.repo.get_invoice_trend(organization_id, months, currency_rates=currency_rates)
 
     def get_revenue_trend(self, organization_id: int, months: int = 12, currency_rates: Optional[Dict[str, float]] = None) -> List:
-        return self.repo.get_revenue_trend(organization_id, months, currency_rates=currency_rates)
+        """Last `months` calendar months of billed (`revenue`) and collected
+        (`collected`) revenue -- the canonical series from services/metrics.py,
+        the same one behind the overview dashboard's Revenue Trend."""
+        from app.modules.billing.services.dashboard_service import BillingDashboardService
+        from app.modules.billing.services.metrics import BillingMetrics
+
+        start, end, _ = BillingDashboardService._series_window(months, None, None, None)
+        return BillingMetrics(self.db, organization_id, currency_rates).revenue_series(start, end, "month")
 
     def get_payment_collection_trend(self, organization_id: int, months: int = 12) -> List:
         return self.repo.get_payment_collection_trend(organization_id, months)
@@ -640,16 +648,20 @@ class InvoiceService:
     def get_status_distribution(self, organization_id: int) -> List:
         return self.repo.get_status_distribution(organization_id)
 
-    def get_monthly_revenue_stats(self, organization_id: int, months: int = 12, currency_rates: Optional[Dict[str, float]] = None) -> List:
-        return self.repo.get_monthly_revenue_stats(organization_id, months, currency_rates=currency_rates)
-
     def get_recent_activity(self, organization_id: int, limit: int = 10) -> List:
         return self.repo.get_recent_activity(organization_id, limit)
 
     def get_top_customers(
         self, organization_id: int, date_from: Optional[str] = None, date_to: Optional[str] = None, limit: int = 5,
     ) -> List:
-        return self.repo.get_top_customers(organization_id, date_from=date_from, date_to=date_to, limit=limit)
+        """Top customers by billed revenue in the range (canonical definition,
+        inactive customers included)."""
+        from app.modules.billing.services.metrics import BillingMetrics
+
+        start = self.repo._parse_date_boundary(date_from, "date_from").date() if date_from else None
+        end = self.repo._parse_date_boundary(date_to, "date_to").date() if date_to else None
+        rows = BillingMetrics(self.db, organization_id).billed_by_customer(start, end, limit=limit)
+        return [{**r, "total_amount": r["revenue"]} for r in rows]
 
     def bulk_delete_invoices(self, organization_id: int, ids: List[int], updated_by: int) -> int:
         count = self.repo.bulk_delete(ids, organization_id)
@@ -689,6 +701,10 @@ class InvoiceService:
         data = filter_allowed(data, ITEM_ALLOWED_FIELDS)
         self._validate_tax_rate_ownership(organization_id, data.get("tax_rate_id"))
         inv = self.repo.get_by_id(invoice_id, organization_id)
+        # A line sent without a tax rate gets the product's / org default
+        # rate (services/line_tax.py); an explicit rate, even 0, is kept.
+        from app.modules.billing.services.line_tax import apply_default_line_tax
+        apply_default_line_tax(self.db, organization_id, data, inv.currency)
         if inv.status != InvoiceStatus.DRAFT:
             raise BadRequestException("Cannot add items to a finalized invoice. Create a credit note or adjustment instead.")
         # Check for duplicate or missing line_number
@@ -761,12 +777,14 @@ class InvoiceService:
         
         # Get invoice currency for conversion
         invoice_currency = inv.currency or self.config_service.get_default_currency(organization_id)
+        from app.modules.billing.services.line_tax import apply_default_line_tax
         
         self.item_repo.delete_by_invoice(organization_id, invoice_id)
         created_items = []
         for idx, it in enumerate(items):
             item_data = filter_allowed(it, ITEM_ALLOWED_FIELDS)
             self._validate_tax_rate_ownership(organization_id, item_data.get("tax_rate_id"))
+            apply_default_line_tax(self.db, organization_id, item_data, invoice_currency)
             self._validate_product_ownership(organization_id, item_data.get("product_id"))
 
             # Handle currency conversion if product currency differs from invoice currency
@@ -921,7 +939,28 @@ class InvoiceService:
         self._record_invoice_tax_snapshots(invoice_id, organization_id, updated_by)
         self.audit.log(organization_id, updated_by, BillingAuditAction.SEND, "Invoice", invoice_id)
         safe_commit_and_refresh(self.db, inv)
+        self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
         return inv
+
+    def _notify_invoice_event(self, inv: Invoice, kind: str, title: str, body: str) -> None:
+        """Bell notification for the org's admins, committed on its own
+        right after the event it describes (never blocks the event)."""
+        from app.modules.notifications import in_app
+
+        try:
+            if in_app.notify_org(self.db, inv.organization_id, kind, title, body,
+                                 link=f"/billing/invoices/{inv.id}", entity_type="invoice", entity_id=inv.id):
+                self.db.commit()
+        except Exception:  # noqa: BLE001
+            self.db.rollback()
+            logger.exception("In-app notification failed for invoice %s", inv.id)
+
+    def _issued_body(self, inv: Invoice, email: Optional[str] = None) -> str:
+        customer = inv.customer
+        name = (customer.display_name or customer.company_name) if customer else f"customer #{inv.customer_id}"
+        total = f"{round_money(inv.total_amount or 0, inv.currency):,.2f}"
+        body = f"{inv.currency} {total} billed to {name}."
+        return body + (f" Emailed to {email}." if email else "")
 
     def mark_sent(self, invoice_id: int, organization_id: int, updated_by: int) -> Invoice:
         inv = self.repo.get_by_id(invoice_id, organization_id)
@@ -1014,30 +1053,14 @@ class InvoiceService:
 
         issue_date_str = _fmt_short_date(inv.issue_date or inv.created_at or datetime.utcnow())
         due_date_str = _fmt_short_date(inv.due_date or datetime.utcnow())
-        total_str = f"{round_money(inv.total_amount or 0, inv.currency):,.2f}"
-        balance_str = f"{round_money(inv.balance_due if inv.balance_due is not None else 0, inv.currency):,.2f}"
-        subtotal_str = f"{round_money(inv.subtotal or 0, inv.currency):,.2f}"
-        tax_str = f"{round_money(inv.tax_amount or 0, inv.currency):,.2f}"
-        paid_str = f"{round_money(inv.paid_amount or 0, inv.currency):,.2f}"
-
         items = self.item_repo.list_by_invoice(organization_id, invoice_id)
-
-        def _fmt_qty(q) -> str:
-            if q is None:
-                return ""
-            if q == q.to_integral_value():
-                return str(int(q))
-            return f"{q:.2f}".rstrip("0").rstrip(".")
-
-        line_items = [
-            {
-                "description": item.description,
-                "quantity": _fmt_qty(item.quantity),
-                "unit_price": f"{round_money(item.unit_price, inv.currency):,.2f}",
-                "total_amount": f"{round_money(item.total, inv.currency):,.2f}",
-            }
-            for item in items
-        ]
+        # Line items and totals formatted by the billing service
+        # (document_lines); the email template only displays them, in the
+        # same order as the public invoice page.
+        from app.modules.billing.services.document_lines import format_document_totals, format_line_items
+        doc_currency = inv.currency or self.config_service.get_default_currency(organization_id)
+        totals = format_document_totals(inv, doc_currency, paid_amount=inv.paid_amount or 0)
+        line_items = format_line_items(self.db, organization_id, items, doc_currency, total_attr="total")
 
         # PDF generation must succeed before the invoice can be marked SENT —
         # a failed PDF is no longer silently downgraded to "send without
@@ -1061,13 +1084,15 @@ class InvoiceService:
                 invoice_number=inv.invoice_number or f"#{inv.id}",
                 issue_date=issue_date_str,
                 due_date=due_date_str,
-                total_amount=total_str,
-                currency=inv.currency or self.config_service.get_default_currency(organization_id),
+                total_amount=totals["total_amount"],
+                currency=doc_currency,
                 status="Issued",
-                balance_due=balance_str,
-                subtotal=subtotal_str,
-                tax_amount=tax_str,
-                amount_paid=paid_str,
+                balance_due=totals["balance_due"],
+                subtotal=totals["subtotal"],
+                discount_amount=totals["discount_amount"],
+                discount_percentage=totals["discount_percentage"],
+                tax_amount=totals["tax_amount"],
+                amount_paid=totals["amount_paid"],
                 reference=inv.po_number or "",
                 notes=inv.notes or "",
                 line_items=line_items,
@@ -1089,6 +1114,12 @@ class InvoiceService:
 
         if not email_sent:
             self.db.rollback()
+            failed_inv = self.repo.get_by_id(invoice_id, organization_id)
+            self._notify_invoice_event(
+                failed_inv, "email_failed", f"Invoice {failed_inv.invoice_number or invoice_id} email failed",
+                f"The email to {email} could not be delivered, so the invoice was not marked as sent. "
+                "Check Email delivery status in organization settings.",
+            )
             raise BadRequestException("Failed to send the invoice email. Invoice was not marked as sent.")
 
         # Both PDF generation and email delivery succeeded — only now is the
@@ -1100,6 +1131,7 @@ class InvoiceService:
             self._governed_gate().commit(inv, governed_quote, sent_by)
         self.db.commit()
         self.db.refresh(inv)
+        self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv, email))
 
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.SENT.value, sent_by, "Sent via email")
         if inv.tax_quote_id is None:
@@ -1368,14 +1400,13 @@ class InvoiceService:
             if enabled:
                 gateways.append(name)
 
-        stripe_configured = False
-        if StripeService.is_configured():
-            try:
-                from app.modules.billing.services.stripe_connect_service import resolve_connected_account
-                resolve_connected_account(self.db, inv.organization_id)
-                stripe_configured = True
-            except BadRequestException:
-                stripe_configured = False
+        # Both conditions every payment path enforces (platform key + the
+        # org's active, charge-enabled Connect account), with a safe reason
+        # code when either fails -- logged server-side and sent to the page
+        # so it can say what is actually wrong.
+        from app.modules.billing.services.stripe_connect_service import online_payment_readiness
+        readiness = online_payment_readiness(self.db, inv.organization_id, log=payable)
+        stripe_configured = readiness["available"]
 
         return {
             "id": inv.id,
@@ -1441,6 +1472,7 @@ class InvoiceService:
                 "gateways": gateways,
                 "stripe": {
                     "configured": stripe_configured,
+                    "reason": readiness["reason"],
                     "publishable_key": StripeService.publishable_key() if stripe_configured else None,
                 },
             },

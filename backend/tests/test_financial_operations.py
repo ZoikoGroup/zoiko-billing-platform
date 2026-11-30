@@ -95,6 +95,10 @@ def test_f1_billings_excludes_unissued_and_counts_partial_and_past_due(db_sessio
     partial = make_invoice(db_session, org.id, cust.id, status=InvoiceStatus.PARTIALLY_PAID,
                            total_amount="200.00", paid_amount="80.00", invoice_number="INV-PP")
     partial.due_date = date.today() - timedelta(days=5)
+    # Collected is cleared payments (canonical collected_revenue), so the
+    # money received against these invoices is recorded as payments.
+    make_payment(db_session, org.id, cust.id, amount="100.00", payment_number="PAY-P")
+    make_payment(db_session, org.id, cust.id, amount="80.00", payment_number="PAY-PP")
     db_session.commit()
 
     billings = FinancialConsistencyService(db_session).get_financial_operations_summary()["billings"]

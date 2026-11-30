@@ -11,7 +11,8 @@ import { filterByDateRange } from "../../../utils/export-helpers";
 import { formatCurrency, formatCompactCurrency } from "../../../utils/locale";
 import { useCurrency } from "../utils/CurrencyContext";
 import { DataTable as SharedDataTable } from "../../../components/billing-ui";
-import { sumInBaseCurrency, convertToBaseCurrency } from "../../../utils/currency-conversion";
+import { resolveDateRange } from "../utils/DateRangeContext";
+import { convertToBaseCurrency } from "../../../utils/currency-conversion";
 
 const CHART_COLORS = ["var(--color-brand)", "#60A5FA", "#BFDBFE", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899"];
 const STAT_CARD_COLORS = [
@@ -70,56 +71,63 @@ export default function ReportsPage() {
   const [lastUpdated, setLastUpdated] = useState(null);
   const [activeReport, setActiveReport] = useState("revenue");
 
+  // Every total on this page comes from a canonical server aggregate
+  // (services/metrics.py) for the selected range -- not from 100-row lists
+  // re-added in the browser by created_at.
+  const bounds = useMemo(() => (range === "all_time" ? {} : resolveDateRange(range, customStart, customEnd) || {}), [range, customStart, customEnd]);
   const [revenueData, setRevenueData] = useState([]);
+  const [invoiceStats, setInvoiceStats] = useState(null);
   const [invoices, setInvoices] = useState([]);
+  const [paymentTrend, setPaymentTrend] = useState([]);
   const [payments, setPayments] = useState([]);
-  const [taxData, setTaxData] = useState([]);
+  const [taxSummary, setTaxSummary] = useState(null);
   const [subscriptions, setSubscriptions] = useState([]);
 
   const fetchReports = useCallback(async () => {
     try {
       setError(null);
       setRefreshing(true);
-
+      const listRange = { date_from: bounds.date_from, date_to: bounds.date_to };
+      const seriesRange = range === "all_time" ? undefined : bounds;
       const results = await Promise.allSettled([
-        dashboardApi.getMonthlyRevenue(12),
-        invoiceApi.list({ per_page: 100 }),
-        paymentApi.list({ per_page: 100 }),
-        taxApi.getSummary(),
+        dashboardApi.getMonthlyRevenue(12, undefined, seriesRange),
+        invoiceApi.getEnterpriseDashboard(listRange),
+        invoiceApi.list({ per_page: 10, sort_by: "issue_date", sort_order: "desc", ...listRange }),
+        dashboardApi.getPaymentTrend(undefined, seriesRange),
+        paymentApi.list({ per_page: 10, status: "cleared", ...listRange }),
+        taxApi.getSummary(bounds.date_from, bounds.date_to),
         subscriptionApi.list({ per_page: 100 }),
       ]);
-
-      const [revenueResult, invoiceResult, paymentResult, taxResult, subResult] = results;
-
       const safe = (result, transform) =>
         result.status === "fulfilled" ? (transform ? transform(result.value) : result.value) : null;
-
-      const errors = results.filter((r) => r.status === "rejected");
-      /* Some reports failed to load */
-
+      const [revenueResult, statsResult, invoiceResult, payTrendResult, paymentResult, taxResult, subResult] = results;
       setRevenueData(safe(revenueResult, extractArray) || []);
+      setInvoiceStats(safe(statsResult) || null);
       setInvoices(safe(invoiceResult, extractArray) || []);
+      setPaymentTrend(safe(payTrendResult, (v) => v?.payment_trend || []) || []);
       setPayments(safe(paymentResult, extractArray) || []);
-      setTaxData(safe(taxResult, extractArray) || []);
+      setTaxSummary(safe(taxResult) || null);
       setSubscriptions(safe(subResult, extractArray) || []);
       setLastUpdated(new Date());
     } catch (err) {
-      /* Reports fetch error */
       setError("Failed to load reports data.");
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [loading]);
+  }, [bounds, range]);
 
   useEffect(() => {
     fetchReports();
-  }, []);
+  }, [fetchReports]);
 
-  const fRevenue = useMemo(() => filterByDateRange(revenueData, "month", range, customStart, customEnd), [revenueData, range, customStart, customEnd]);
-  const fInvoices = useMemo(() => filterByDateRange(invoices, "created_at", range, customStart, customEnd), [invoices, range, customStart, customEnd]);
-  const fPayments = useMemo(() => filterByDateRange(payments, "payment_date", range, customStart, customEnd), [payments, range, customStart, customEnd]);
-  const fTaxData = useMemo(() => filterByDateRange(taxData, "created_at", range, customStart, customEnd), [taxData, range, customStart, customEnd]);
+  const fRevenue = revenueData;
+  const fInvoices = invoices;
+  const fPayments = payments;
+  const fTaxData = useMemo(
+    () => Object.entries(taxSummary?.breakdown_by_type || {}).map(([type, amount]) => ({ jurisdiction: type.toUpperCase(), collected: amount })),
+    [taxSummary],
+  );
   const fSubscriptions = useMemo(() => filterByDateRange(subscriptions, "created_at", range, customStart, customEnd), [subscriptions, range, customStart, customEnd]);
 
   const handleRefresh = () => {
@@ -170,20 +178,22 @@ export default function ReportsPage() {
       <div className="mb-6">
         <div className="grid gap-5 grid-cols-1 sm:grid-cols-3 mb-6">
           <DashboardStatCard title="Total Revenue" icon={DollarSign} color={STAT_CARD_COLORS[0]}
-            value={formatCurrency(sumInBaseCurrency(fRevenue.map(r => ({ amount: r.revenue, currency: r.currency, exchange_rate: r.exchange_rate })), baseCurrency).total, baseCurrency)} />
+            value={formatCurrency(fRevenue.reduce((a, r) => a + (Number(r.revenue) || 0), 0), baseCurrency)} />
           <DashboardStatCard title="Periods" icon={Calendar} color={STAT_CARD_COLORS[1]} value={fRevenue.length} />
           <DashboardStatCard title="Average Monthly" icon={TrendingUp} color={STAT_CARD_COLORS[2]}
-            value={fRevenue.length > 0 ? formatCurrency(sumInBaseCurrency(fRevenue.map(r => ({ amount: r.revenue, currency: r.currency, exchange_rate: r.exchange_rate })), baseCurrency).total / fRevenue.length, baseCurrency) : `${currencySymbol}0.00`} />
+            value={fRevenue.length > 0 ? formatCurrency(fRevenue.reduce((a, r) => a + (Number(r.revenue) || 0), 0) / fRevenue.length, baseCurrency) : `${currencySymbol}0.00`} />
         </div>
         <ChartErrorBoundary aria-live="polite">
           {fRevenue.length > 0 ? (
             <ResponsiveContainer width="100%" height={320}>
               <BarChart data={fRevenue} margin={{ top: 10, right: 20, left: 10, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis dataKey={fRevenue[0]?.month ? "month" : "period"} tick={{ fontSize: 11, fill: "#64748b" }} />
+                <XAxis dataKey="period" tick={{ fontSize: 11, fill: "#64748b" }} />
                 <YAxis tickFormatter={(v) => formatCompactCurrency(v, baseCurrency)} tick={{ fontSize: 11, fill: "#64748b" }} />
                 <Tooltip formatter={(v) => formatCurrency(v, baseCurrency)} />
-                <Bar dataKey="revenue" fill="var(--color-brand)" radius={[4, 4, 0, 0]} />
+                <Legend />
+                <Bar dataKey="revenue" name="Billed" fill="var(--color-brand)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="collected" name="Collected" fill="#10b981" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : (
@@ -198,29 +208,25 @@ export default function ReportsPage() {
   );
 
   const renderInvoiceReport = () => {
-    const byStatus = fInvoices.reduce((acc, inv) => {
-      const s = inv.status || "unassigned";
-      acc[s] = (acc[s] || 0) + 1;
-      return acc;
-    }, {});
-    const statusData = Object.entries(byStatus).map(([name, value]) => ({ name, value }));
-    const totalAmount = sumInBaseCurrency(fInvoices, baseCurrency).total;
-    const paidAmount = sumInBaseCurrency(fInvoices.filter((inv) => inv.status === "paid"), baseCurrency).total;
+    // Status counts are a current snapshot; billed / collected are for the range.
+    const statusData = Object.entries(invoiceStats?.status_counts || {}).map(([name, value]) => ({ name: name.replace(/_/g, " "), value }));
+    const totalAmount = Number(invoiceStats?.total_amount) || 0;
+    const paidAmount = Number(invoiceStats?.collected_amount) || 0;
 
     const columns = [
-      { key: "id", label: "Invoice" },
+      { key: "invoice_number", label: "Invoice", render: (r) => r.invoice_number || `#${r.id}` },
       { key: "customer_name", label: "Customer", render: (r) => r.customer_name || r.customer?.name || r.customer_display_name || (r.customer_id ? `Customer #${r.customer_id}` : "Unassigned Customer") },
-      { key: "total", label: "Amount", render: (r) => <span className="whitespace-nowrap font-medium text-slate-900">{formatCurrency(r.total || r.amount, baseCurrency)}</span> },
+      { key: "total_amount", label: "Amount", render: (r) => <span className="whitespace-nowrap font-medium text-slate-900">{formatCurrency(r.total_amount, r.currency || baseCurrency)}</span> },
       { key: "status", label: "Status", render: (r) => <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 capitalize">{r.status || "—"}</span> },
-      { key: "created_at", label: "Date", render: (r) => r.created_at ? formatDisplayDate(r.created_at) : "—" },
+      { key: "issue_date", label: "Issued", render: (r) => r.issue_date ? formatDisplayDate(r.issue_date) : "—" },
     ];
 
     return (
       <ReportSection title="Invoice Report" icon={FileText}>
         <div className={`${DASHBOARD_KPI_GRID} mb-6`}>
-          <DashboardStatCard title="Total Invoices" icon={FileText} color={STAT_CARD_COLORS[0]} value={fInvoices.length} />
-          <DashboardStatCard title="Total Amount" icon={DollarSign} color={STAT_CARD_COLORS[1]} value={formatCurrency(totalAmount, baseCurrency)} />
-          <DashboardStatCard title="Paid Amount" icon={Receipt} color={STAT_CARD_COLORS[2]} value={formatCurrency(paidAmount, baseCurrency)} />
+          <DashboardStatCard title="Invoices Issued" icon={FileText} color={STAT_CARD_COLORS[0]} value={invoiceStats?.total_invoices ?? 0} />
+          <DashboardStatCard title="Billed" icon={DollarSign} color={STAT_CARD_COLORS[1]} value={formatCurrency(totalAmount, baseCurrency)} />
+          <DashboardStatCard title="Collected" icon={Receipt} color={STAT_CARD_COLORS[2]} value={formatCurrency(paidAmount, baseCurrency)} />
           <DashboardStatCard title="Collection Rate" icon={Percent} color={STAT_CARD_COLORS[3]} value={totalAmount > 0 ? `${((paidAmount / totalAmount) * 100).toFixed(1)}%` : "0%"} />
         </div>
         <div className="grid xl:grid-cols-2 gap-6 mb-6 items-stretch">
@@ -260,7 +266,9 @@ export default function ReportsPage() {
   };
 
   const renderPaymentReport = () => {
-    const totalAmount = sumInBaseCurrency(fPayments, baseCurrency).total;
+    // Collected (cleared payments) for the range, from the canonical series.
+    const totalAmount = paymentTrend.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+    const paymentCount = paymentTrend.reduce((a, p) => a + (Number(p.count) || 0), 0);
     const byMethod = fPayments.reduce((acc, p) => {
       const m = p.method || p.payment_method || "Other";
       const { convertedAmount } = convertToBaseCurrency(p.amount || 0, p.currency || baseCurrency, baseCurrency, p.exchange_rate);
@@ -270,9 +278,9 @@ export default function ReportsPage() {
     const methodData = Object.entries(byMethod).map(([name, value]) => ({ name, value }));
 
     const columns = [
-      { key: "id", label: "Payment" },
+      { key: "payment_number", label: "Payment", render: (r) => r.payment_number || `#${r.id}` },
       { key: "customer_name", label: "Customer", render: (r) => r.customer_name || r.customer?.name || r.customer_display_name || (r.customer_id ? `Customer #${r.customer_id}` : "Unassigned Customer") },
-      { key: "amount", label: "Amount", render: (r) => <span className="whitespace-nowrap font-medium text-slate-900">{formatCurrency(r.amount, baseCurrency)}</span> },
+      { key: "amount", label: "Amount", render: (r) => <span className="whitespace-nowrap font-medium text-slate-900">{formatCurrency(r.amount, r.currency || baseCurrency)}</span> },
       { key: "method", label: "Method" },
       { key: "status", label: "Status", render: (r) => <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-700 capitalize">{r.status || "Completed"}</span> },
     ];
@@ -280,9 +288,9 @@ export default function ReportsPage() {
     return (
       <ReportSection title="Payment Report" icon={Receipt}>
         <div className="grid gap-5 grid-cols-1 sm:grid-cols-3 mb-6">
-          <DashboardStatCard title="Total Payments" icon={Receipt} color={STAT_CARD_COLORS[0]} value={fPayments.length} />
-          <DashboardStatCard title="Total Amount" icon={DollarSign} color={STAT_CARD_COLORS[1]} value={formatCurrency(totalAmount, baseCurrency)} />
-          <DashboardStatCard title="Payment Methods" icon={BarChart3} color={STAT_CARD_COLORS[2]} value={methodData.length} />
+          <DashboardStatCard title="Cleared Payments" icon={Receipt} color={STAT_CARD_COLORS[0]} value={paymentCount} />
+          <DashboardStatCard title="Collected" icon={DollarSign} color={STAT_CARD_COLORS[1]} value={formatCurrency(totalAmount, baseCurrency)} />
+          <DashboardStatCard title="Methods (latest 10)" icon={BarChart3} color={STAT_CARD_COLORS[2]} value={methodData.length} />
         </div>
         <div className="grid xl:grid-cols-2 gap-6 mb-6 items-stretch">
           <ChartErrorBoundary aria-live="polite">
@@ -312,18 +320,16 @@ export default function ReportsPage() {
 
   const renderTaxReport = () => {
     const columns = [
-      { key: "jurisdiction", label: "Jurisdiction" },
-      { key: "rate", label: "Rate", render: (r) => r.rate ? `${r.rate}%` : "—" },
-      { key: "collected", label: "Collected", render: (r) => <span className="whitespace-nowrap font-medium text-slate-900">{formatCurrency(r.collected || r.amount || 0, baseCurrency)}</span> },
+      { key: "jurisdiction", label: "Tax type" },
+      { key: "collected", label: "Tax invoiced", render: (r) => <span className="whitespace-nowrap font-medium text-slate-900">{formatCurrency(r.collected || 0, baseCurrency)}</span> },
     ];
 
     return (
       <ReportSection title="Tax Report" icon={BarChart3}>
         <div className="grid gap-5 grid-cols-1 sm:grid-cols-3 mb-6">
-          <DashboardStatCard title="Tax Rates" icon={BarChart3} color={STAT_CARD_COLORS[0]} value={fTaxData.length} />
-          <DashboardStatCard title="Total Collected" icon={DollarSign} color={STAT_CARD_COLORS[1]}
-            value={formatCurrency(sumInBaseCurrency(fTaxData.map(t => ({ amount: t.collected || t.amount, currency: t.currency, exchange_rate: t.exchange_rate })), baseCurrency).total, baseCurrency)} />
-          <DashboardStatCard title="Jurisdictions" icon={Users} color={STAT_CARD_COLORS[2]} value={new Set(fTaxData.map((t) => t.jurisdiction)).size} />
+          <DashboardStatCard title="Tax Invoiced" icon={DollarSign} color={STAT_CARD_COLORS[0]} value={formatCurrency(Number(taxSummary?.total_tax) || 0, baseCurrency)} />
+          <DashboardStatCard title="Taxed Invoices" icon={BarChart3} color={STAT_CARD_COLORS[1]} value={taxSummary?.total_records ?? 0} />
+          <DashboardStatCard title="Tax Types" icon={Users} color={STAT_CARD_COLORS[2]} value={fTaxData.length} />
         </div>
         <ChartErrorBoundary aria-live="polite">
           {fTaxData.length > 0 ? (
@@ -333,7 +339,7 @@ export default function ReportsPage() {
                 <XAxis dataKey="jurisdiction" tick={{ fontSize: 11, fill: "#64748b" }} />
                 <YAxis tickFormatter={(v) => formatCompactCurrency(v, baseCurrency)} tick={{ fontSize: 11, fill: "#64748b" }} />
                 <Tooltip formatter={(v) => formatCurrency(v, baseCurrency)} />
-                <Bar dataKey="collected" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="collected" name="Tax invoiced" fill="#f59e0b" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : (

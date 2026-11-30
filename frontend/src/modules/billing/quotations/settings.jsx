@@ -1,4 +1,4 @@
-import { useState, useEffect, Children, cloneElement, isValidElement, useId } from "react";
+import { useRef, useState, useEffect, Children, cloneElement, isValidElement, useId } from "react";
 import { Save, RefreshCw, AlertCircle, CheckCircle, Hash, DollarSign, FileText, Image } from "lucide-react";
 import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import { ErrorState, Spinner } from "../../../components/billing-shared";
@@ -56,8 +56,11 @@ export default function QuotationSettingsPage() {
       require_customer_acceptance: true,
       discount_approval_threshold: "",
       expiry_reminder_days: "",
+      default_validity_days: "",
     },
   });
+  // quotation_extra_settings is shared JSON: saves merge into what was loaded.
+  const loadedExtraRef = useRef({});
 
   const [original, setOriginal] = useState({});
   const hasChanges = Object.keys(form).some((key) => form[key] !== original[key]);
@@ -88,8 +91,10 @@ export default function QuotationSettingsPage() {
           require_customer_acceptance: settings.quotation_extra_settings?.require_customer_acceptance ?? true,
           discount_approval_threshold: settings.quotation_extra_settings?.discount_approval_threshold ?? "",
           expiry_reminder_days: settings.quotation_extra_settings?.expiry_reminder_days ?? "",
+          default_validity_days: settings.quotation_extra_settings?.default_validity_days ?? "",
         },
       };
+      loadedExtraRef.current = settings.quotation_extra_settings || {};
       setForm(values);
       setOriginal({ ...values });
       setLoadFailed(false);
@@ -115,6 +120,10 @@ export default function QuotationSettingsPage() {
         quote_terms_and_conditions: form.default_terms_and_conditions?.trim() ? form.default_terms_and_conditions : null,
         logo_url: form.quote_logo_url?.trim() ? form.quote_logo_url.trim() : null,
         quotation_extra_settings: {
+          ...loadedExtraRef.current,
+          default_validity_days: form.quotation_extra_settings.default_validity_days === ""
+            ? null
+            : Number(form.quotation_extra_settings.default_validity_days),
           require_customer_acceptance: form.quotation_extra_settings.require_customer_acceptance,
           discount_approval_threshold: form.quotation_extra_settings.discount_approval_threshold === ""
             ? null
@@ -260,6 +269,17 @@ export default function QuotationSettingsPage() {
               className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             <span className="text-sm text-slate-500">%</span>
           </div>
+        </SettingsField>
+
+        <SettingsField
+          label="Default Validity (Days)"
+          icon={AlertCircle}
+          description="New quotations are valid for this many days unless you pick a date (30 when empty)"
+        >
+          <input type="number" min="1" max="365" step="1" aria-label="Default validity days"
+            value={form.quotation_extra_settings.default_validity_days}
+            onChange={(e) => updateQuotationPreference("default_validity_days", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
         <SettingsField

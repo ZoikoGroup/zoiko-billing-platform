@@ -177,6 +177,8 @@ export const customerApi = {
   setPrimaryContact: (cid, contactId) =>
     api.put(ENDPOINTS.CUSTOMER_CONTACT_PRIMARY(cid, contactId)),
   getKPI: (period, range) => api.get(buildUrl(ENDPOINTS.CUSTOMER_KPI, { ...(period ? { period } : {}), ...(range || {}) })),
+  getRecentActivity: (limit = 8) => api.get(buildUrl(ENDPOINTS.CUSTOMER_RECENT_ACTIVITY, { limit })),
+  getProfitability: (range) => api.get(buildUrl(ENDPOINTS.CUSTOMER_PROFITABILITY, range || {})),
   adjustCreditBalance: (id, data) => api.post(ENDPOINTS.CUSTOMER_CREDIT_BALANCE(id), data),
   listDocuments: (id) => api.get(ENDPOINTS.CUSTOMER_DOCUMENTS(id)),
   addDocument: (id, data) => api.post(ENDPOINTS.CUSTOMER_DOCUMENTS(id), data),
@@ -230,6 +232,8 @@ export const productApi = {
   bulkDelete: (ids) => api.post(ENDPOINTS.PRODUCT_BULK_DELETE, { ids }),
   listSubscribable: () => api.get(ENDPOINTS.PRODUCT_SUBSCRIBABLE),
   listUsageBillable: (params) => api.get(buildUrl(ENDPOINTS.PRODUCT_USAGE_BILLABLE, params)),
+  getCatalogSummary: () => api.get(ENDPOINTS.PRODUCT_CATALOG_SUMMARY),
+  getRevenueByProduct: (params) => api.get(buildUrl(ENDPOINTS.PRODUCT_REVENUE_BY_PRODUCT, params || {})),
   // ── Phase 5B: Import / Export ────────────────────────────────────────────
   importPreview: (formData) =>
     api.post(ENDPOINTS.PRODUCT_IMPORT_PREVIEW, formData),
@@ -467,7 +471,6 @@ export const invoiceApi = {
   getRevenueTrend: (months = 12) => api.get(buildUrl(ENDPOINTS.INVOICES_REVENUE_TREND, { months })),
   getPaymentCollectionTrend: (months = 12) => api.get(buildUrl(ENDPOINTS.INVOICES_PAYMENT_COLLECTION_TREND, { months })),
   getStatusDistribution: () => api.get(ENDPOINTS.INVOICES_STATUS_DISTRIBUTION),
-  getMonthlyRevenue: (months = 12) => api.get(buildUrl(ENDPOINTS.INVOICES_MONTHLY_REVENUE, { months })),
   getRecentActivity: (limit = 10) => api.get(buildUrl(ENDPOINTS.INVOICES_RECENT_ACTIVITY, { limit })),
   getTopCustomers: (range, limit = 5) => api.get(buildUrl(ENDPOINTS.INVOICES_TOP_CUSTOMERS, { ...(range || {}), limit })),
   bulkDelete: (ids) => api.post(ENDPOINTS.INVOICES_BULK_DELETE, { ids }),
@@ -516,6 +519,7 @@ export const stripeApi = {
 
 export const stripeConnectApi = {
   getStatus: () => api.get(ENDPOINTS.STRIPE_CONNECT_STATUS),
+  getPaymentReadiness: () => api.get(ENDPOINTS.STRIPE_CONNECT_PAYMENT_READINESS),
   getOnboardingUrl: (redirectUri) =>
     api.post(ENDPOINTS.STRIPE_CONNECT_ONBOARDING_URL, { redirect_uri: redirectUri }),
   completeOAuth: (code, state) =>
@@ -550,6 +554,7 @@ export const paymentApi = {
 
 export const taxApi = {
   list: (params) => api.get(buildUrl(ENDPOINTS.TAX_RATES, params)),
+  getReadiness: (currency) => api.get(buildUrl(ENDPOINTS.TAX_READINESS, currency ? { currency } : {})),
   get: (id) => api.get(ENDPOINTS.TAX_RATE(id)),
   create: (data) => api.post(ENDPOINTS.TAX_RATES, data),
   update: (id, data) => api.put(ENDPOINTS.TAX_RATE(id), data),
