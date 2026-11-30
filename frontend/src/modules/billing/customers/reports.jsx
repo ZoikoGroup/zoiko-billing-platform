@@ -3,8 +3,8 @@ import { Download, RefreshCw, Users, DollarSign, TrendingUp, Clock, BarChart3 } 
 import { BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from "recharts"
 import HRPage from "../../../components/HRPage";
-import { customerApi, invoiceApi, collectionApi, dashboardApi } from "../../../service/billingService";
-import { computeInvoiceTotals } from "./invoiceTotals";
+import { customerApi, collectionApi, dashboardApi } from "../../../service/billingService";
+import { resolveDateRange } from "../utils/DateRangeContext";
 import { extractArray, formatDisplayDate } from "../../../utils/billing-helpers";
 import { formatCurrency } from "../../../utils/locale";
 import { useCurrency } from "../utils/CurrencyContext";
@@ -36,9 +36,13 @@ export default function CustomerReportsPage() {
   const [loadingCustomers, setLoadingCustomers] = useState(true);
   const [errorCustomers, setErrorCustomers] = useState(null);
 
-  const [invoices, setInvoices] = useState([]);
+  // Revenue / outstanding / invoice counts come from the customer KPI
+  // endpoint (canonical metrics: billed revenue, open balances, inactive
+  // customers included) -- never re-added from a page of invoices.
+  const [kpi, setKpi] = useState(null);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [errorInvoices, setErrorInvoices] = useState(null);
+  const bounds = useMemo(() => (range === "all_time" ? {} : resolveDateRange(range, customStart, customEnd) || {}), [range, customStart, customEnd]);
 
   const [agingData, setAgingData] = useState([]);
   const [loadingAging, setLoadingAging] = useState(false);
@@ -52,7 +56,7 @@ export default function CustomerReportsPage() {
     try {
       setLoadingCustomers(true);
       setErrorCustomers(null);
-      const data = await customerApi.list({ per_page: 100 });
+      const data = await customerApi.list({ per_page: 200, include_inactive: true, sort_by: "created_at", sort_order: "desc" });
       const items = extractArray(data);
       setCustomers(items);
     } catch (err) {
@@ -66,14 +70,13 @@ export default function CustomerReportsPage() {
     try {
       setLoadingInvoices(true);
       setErrorInvoices(null);
-      const data = await invoiceApi.list({ per_page: 100 });
-      setInvoices(extractArray(data));
+      setKpi(await customerApi.getKPI(undefined, bounds));
     } catch (err) {
-      setErrorInvoices(err?.detail || err?.message || "Failed to load invoices");
+      setErrorInvoices(err?.detail || err?.message || "Failed to load customer revenue");
     } finally {
       setLoadingInvoices(false);
     }
-  }, []);
+  }, [bounds]);
 
   const fetchAging = useCallback(async () => {
     try {
@@ -111,35 +114,35 @@ export default function CustomerReportsPage() {
   useEffect(() => { if (activeTab === "overview") { Promise.allSettled([fetchInvoices(), fetchRevenue()]); } }, [activeTab, fetchInvoices, fetchRevenue]);
   useEffect(() => { if (activeTab === "revenue") fetchInvoices(); }, [activeTab, fetchInvoices]);
   useEffect(() => { if (activeTab === "aging") fetchAging(); }, [activeTab, fetchAging]);
-  useEffect(() => { if (activeTab === "growth") fetchRevenue(); }, [activeTab, fetchRevenue]);
+  useEffect(() => { if (activeTab === "growth") { Promise.allSettled([fetchInvoices(), fetchRevenue()]); } }, [activeTab, fetchInvoices, fetchRevenue]);
   useEffect(() => { if (activeTab === "top") { Promise.allSettled([fetchInvoices(), fetchCustomers()]); } }, [activeTab, fetchInvoices, fetchCustomers]);
 
   const fCustomers = useMemo(() => filterByDateRange(customers, "created_at", range, customStart, customEnd), [customers, range, customStart, customEnd]);
-  const fInvoices = useMemo(() => filterByDateRange(invoices, "created_at", range, customStart, customEnd), [invoices, range, customStart, customEnd]);
-
+  const byStatus = kpi?.customers_by_status || {};
   const statusCounts = {
-    active: fCustomers.filter((c) => c.status === "active").length,
-    inactive: fCustomers.filter((c) => c.status === "inactive").length,
-    suspended: fCustomers.filter((c) => c.status === "suspended").length,
-    pending: fCustomers.filter((c) => c.status === "pending").length,
+    active: byStatus.active || 0,
+    inactive: byStatus.inactive || 0,
+    suspended: byStatus.suspended || 0,
+    closed: byStatus.closed || 0,
   };
+  const totalCustomers = kpi?.total_customers ?? fCustomers.length;
 
   const statusChartData = [
     { name: "Active", value: statusCounts.active, color: "#10b981" },
     { name: "Inactive", value: statusCounts.inactive, color: "#6b7280" },
     { name: "Suspended", value: statusCounts.suspended, color: "#f59e0b" },
-    { name: "Pending", value: statusCounts.pending, color: "#3b82f6" },
+    { name: "Closed", value: statusCounts.closed, color: "#ef4444" },
   ].filter((d) => d.value > 0);
 
-  const paidInvoices = fInvoices.filter((i) => i.status === "paid");
-  const unpaidInvoices = fInvoices.filter((i) => i.status === "sent" || i.status === "partially_paid");
-  const overdueInvoices = fInvoices.filter((i) => i.status === "overdue");
-  // Delegate the totals to the pure helper so the "₹0.00" regression
-  // (reading the wrong invoice amount field) is covered by a unit test.
-  const { totalRevenue, totalOutstanding, revenueByCustomer } = computeInvoiceTotals(fInvoices);
-  const topRevenueCustomers = Object.values(revenueByCustomer)
-    .sort((a, b) => b.revenue - a.revenue)
-    .slice(0, 10);
+  const hasRange = range !== "all_time";
+  const totalRevenue = Number(hasRange ? kpi?.period_revenue : kpi?.total_revenue) || 0;
+  const totalOutstanding = Number(kpi?.outstanding_balance) || 0;
+  const paidCount = kpi?.paid_invoices || 0;
+  const overdueCount = kpi?.overdue_invoices || 0;
+  const unpaidCount = Math.max(0, (kpi?.open_invoices || 0) - overdueCount);
+  const topRevenueCustomers = (kpi?.revenue_by_customer || []).map((r) => ({
+    id: r.customer_id, name: r.customer_name, revenue: r.revenue, count: r.invoice_count, status: r.customer_status,
+  }));
 
   const customerMap = fCustomers.reduce((acc, c) => { acc[c.id] = c.display_name || c.company_name; return acc; }, {});
   const customerGrowthData = [...fCustomers]
@@ -167,7 +170,7 @@ export default function CustomerReportsPage() {
   const handleAllExport = async (format) => {
     setExportLoading(format);
     try {
-      if (format === 'json') await downloadJSON({ customers: fCustomers, invoices: fInvoices }, 'customers-data.json');
+      if (format === 'json') await downloadJSON({ customers: fCustomers, summary: kpi }, 'customers-data.json');
       else if (format === 'csv') {
         const rows = fCustomers.map((c) => [c.id, c.display_name, c.email, c.status]);
         await downloadCSV(rows, ['id','display_name','email','status'], 'customers.csv');
@@ -221,16 +224,16 @@ export default function CustomerReportsPage() {
 
       {activeTab === "overview" && (
         <div className="space-y-6">
-          {loadingCustomers && fInvoices.length === 0 ? (
+          {loadingCustomers && !kpi ? (
             <Spinner />
           ) : errorCustomers ? (
             <ErrorState message={errorCustomers} onRetry={fetchCustomers} />
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                <StatCard title="Total Customers" value={fCustomers.length} icon={Users} color="from-brand to-brand-hover" />
-                <StatCard title="Active" value={statusCounts.active} subtitle={`${fCustomers.length ? ((statusCounts.active / fCustomers.length) * 100).toFixed(1) : 0}% of total`} icon={Users} color="from-emerald-500 to-emerald-600" />
-                <StatCard title="Total Revenue" value={formatCurrency(totalRevenue, baseCurrency)} icon={DollarSign} color="from-blue-500 to-blue-600" />
+                <StatCard title="Total Customers" value={totalCustomers} subtitle="Active, inactive and suspended" icon={Users} color="from-brand to-brand-hover" />
+                <StatCard title="Active" value={statusCounts.active} subtitle={`${totalCustomers ? ((statusCounts.active / totalCustomers) * 100).toFixed(1) : 0}% of total`} icon={Users} color="from-emerald-500 to-emerald-600" />
+                <StatCard title="Billed Revenue" value={formatCurrency(totalRevenue, baseCurrency)} subtitle={hasRange ? "Issued in the selected period" : "All issued invoices"} icon={DollarSign} color="from-blue-500 to-blue-600" />
                 <StatCard title="Outstanding" value={formatCurrency(totalOutstanding, baseCurrency)} icon={DollarSign} color="from-amber-500 to-orange-500" />
               </div>
 
@@ -271,26 +274,26 @@ export default function CustomerReportsPage() {
                 </div>
               </div>
 
-              {fInvoices.length > 0 && (
+              {kpi && (
                 <div className="bg-white rounded-3xl border border-slate-200 p-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-semibold text-slate-900">Invoice Status Summary</h3>
-                    <button onClick={() => downloadJSON({ total: totalRevenue, outstanding: totalOutstanding, paid: paidInvoices.length, unpaid: unpaidInvoices.length, overdue: overdueInvoices.length }, "customer-invoice-summary.json")}
+                    <button onClick={() => downloadJSON({ total: totalRevenue, outstanding: totalOutstanding, paid: paidCount, unpaid: unpaidCount, overdue: overdueCount }, "customer-invoice-summary.json")}
                       className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors" aria-label="Export invoice status summary">
                       <Download className="h-3.5 w-3.5" /> Export
                     </button>
                   </div>
                   <div className="grid grid-cols-3 gap-4 mb-4">
                     <div className="text-center p-3 bg-emerald-50 rounded-lg">
-                      <p className="text-2xl font-bold text-emerald-700">{paidInvoices.length}</p>
+                      <p className="text-2xl font-bold text-emerald-700">{paidCount}</p>
                       <p className="text-xs text-emerald-700 font-medium">Paid</p>
                     </div>
                     <div className="text-center p-3 bg-amber-50 rounded-lg">
-                      <p className="text-2xl font-bold text-amber-700">{unpaidInvoices.length}</p>
+                      <p className="text-2xl font-bold text-amber-700">{unpaidCount}</p>
                       <p className="text-xs text-amber-600 font-medium">Unpaid</p>
                     </div>
                     <div className="text-center p-3 bg-red-50 rounded-lg">
-                      <p className="text-2xl font-bold text-red-700">{overdueInvoices.length}</p>
+                      <p className="text-2xl font-bold text-red-700">{overdueCount}</p>
                       <p className="text-xs text-red-600 font-medium">Overdue</p>
                     </div>
                   </div>
@@ -369,8 +372,8 @@ export default function CustomerReportsPage() {
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <StatCard title="Total Customers" value={fCustomers.length} icon={Users} color="from-brand to-brand-hover" />
-                <StatCard title="Avg Revenue/Customer" value={formatCurrency(fCustomers.length ? totalRevenue / fCustomers.length : 0, baseCurrency)} icon={DollarSign} color="from-blue-500 to-blue-600" />
+                <StatCard title="New Customers" value={fCustomers.length} subtitle={hasRange ? "Added in the selected period" : "All time"} icon={Users} color="from-brand to-brand-hover" />
+                <StatCard title="Avg Revenue/Customer" value={formatCurrency(totalCustomers ? totalRevenue / totalCustomers : 0, baseCurrency)} icon={DollarSign} color="from-blue-500 to-blue-600" />
                 <StatCard title="Growth Rate" value={customerGrowthData.length > 1 ? `${((customerGrowthData[customerGrowthData.length - 1].cumulative - customerGrowthData[0].cumulative) / Math.max(customerGrowthData[0].cumulative, 1) * 100).toFixed(1)}%` : "—"} icon={TrendingUp} color="from-emerald-500 to-emerald-600" />
               </div>
 

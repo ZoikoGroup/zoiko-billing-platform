@@ -177,6 +177,8 @@ export const customerApi = {
   setPrimaryContact: (cid, contactId) =>
     api.put(ENDPOINTS.CUSTOMER_CONTACT_PRIMARY(cid, contactId)),
   getKPI: (period, range) => api.get(buildUrl(ENDPOINTS.CUSTOMER_KPI, { ...(period ? { period } : {}), ...(range || {}) })),
+  getRecentActivity: (limit = 8) => api.get(buildUrl(ENDPOINTS.CUSTOMER_RECENT_ACTIVITY, { limit })),
+  getProfitability: (range) => api.get(buildUrl(ENDPOINTS.CUSTOMER_PROFITABILITY, range || {})),
   adjustCreditBalance: (id, data) => api.post(ENDPOINTS.CUSTOMER_CREDIT_BALANCE(id), data),
   listDocuments: (id) => api.get(ENDPOINTS.CUSTOMER_DOCUMENTS(id)),
   addDocument: (id, data) => api.post(ENDPOINTS.CUSTOMER_DOCUMENTS(id), data),

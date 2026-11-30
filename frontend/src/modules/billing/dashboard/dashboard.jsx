@@ -650,7 +650,7 @@ export default function ZoikoBillingModule() {
 
   const invoiceColumns = useMemo(() => [
     { key: "id", label: "Invoice", render: (r) => r.invoice_number || `#${r.id}` },
-    { key: "customer_name", label: "Customer", render: (r) => getCustomerName(r.customer_id) },
+    { key: "customer_name", label: "Customer", render: (r) => r.customer_name || getCustomerName(r.customer_id) },
     { key: "total", label: "Amount", render: (r) => formatDisplayCurrency(r.total_amount || r.total || r.amount, baseCurrency) },
     { key: "status", label: "Status", render: (r) => (
       <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
@@ -664,7 +664,7 @@ export default function ZoikoBillingModule() {
 
   const paymentColumns = useMemo(() => [
     { key: "id", label: "Transaction", render: (r) => r.payment_number || `#${r.id}` },
-    { key: "customer_name", label: "Customer", render: (r) => getCustomerName(r.customer_id) },
+    { key: "customer_name", label: "Customer", render: (r) => r.customer_name || getCustomerName(r.customer_id) },
     { key: "amount", label: "Amount", render: (r) => formatDisplayCurrency(r.amount, baseCurrency) },
     { key: "method", label: "Method", render: (r) => r.method || r.payment_method || "—" },
     { key: "status", label: "Status", render: (r) => (
@@ -748,7 +748,7 @@ export default function ZoikoBillingModule() {
   ], []);
 
   const renewalColumns = useMemo(() => [
-    { key: "customer_name", label: "Customer", render: (r) => getCustomerName(r.customer_id) },
+    { key: "customer_name", label: "Customer", render: (r) => r.customer_name || getCustomerName(r.customer_id) },
     { key: "end_date", label: "Expires", render: (r) => r.end_date ? formatDisplayDate(r.end_date) : "—" },
     { key: "value", label: "Value", render: (r) => formatDisplayCurrency(r.value || r.amount || r.total, baseCurrency) },
   ], [baseCurrency]);

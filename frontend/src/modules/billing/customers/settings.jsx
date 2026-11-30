@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, Children, cloneElement, isValidElement, useId } from "react";
-import { Save, RefreshCw, AlertCircle, CheckCircle, Users, Hash, Bell, FileText, CreditCard } from "lucide-react";
+import { Save, RefreshCw, AlertCircle, CheckCircle, Users, Hash, FileText, CreditCard } from "lucide-react";
 import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import { settingsApi, invalidateConfigCache } from "../../../service/billingService";
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
@@ -12,8 +12,6 @@ const FRONTEND_TO_BACKEND = {
   customer_numbering_format: "customer_numbering_format",
   default_payment_terms: "default_payment_terms",
   credit_limit: "credit_limit",
-  customer_notification: "notify_customer_created",
-  auto_suspend_days: "grace_period_days",
   require_billing_address: "require_billing_address",
   require_tax_id: "require_tax_id",
 };
@@ -48,7 +46,9 @@ const BACKEND_TO_FRONTEND = Object.fromEntries(
     .map(([k, v]) => [v, k]),
 );
 
-function toPayload(form) {
+// customer_extra_settings is a shared JSON blob: a save merges into the
+// loaded value so keys this page doesn't own are never dropped.
+function toPayload(form, loadedExtra = {}) {
   const payload = {};
   for (const [frontKey, backKey] of Object.entries(FRONTEND_TO_BACKEND)) {
     if (!backKey) continue;
@@ -57,18 +57,17 @@ function toPayload(form) {
       val = val === "" || val === undefined || val === null ? null : Number(val);
       if (isNaN(val)) val = null;
     }
-    if (frontKey === "auto_suspend_days") {
-      val = val === "" || val === undefined || val === null ? null : Number(val);
-      if (isNaN(val)) val = null;
-    }
-    if (frontKey === "customer_notification" || frontKey === "require_billing_address" || frontKey === "require_tax_id") {
+    if (frontKey === "require_billing_address" || frontKey === "require_tax_id") {
       val = val === "yes";
     }
     payload[backKey] = val;
   }
+  const days = form.default_credit_days === "" ? null : Number(form.default_credit_days);
   payload.customer_extra_settings = {
+    ...loadedExtra,
     require_billing_address: form.require_billing_address === "yes",
     require_tax_id: form.require_tax_id === "yes",
+    default_credit_days: Number.isFinite(days) ? days : null,
   };
   return payload;
 }
@@ -83,8 +82,7 @@ function toForm(settings) {
     customer_numbering_format: settings.customer_numbering_format || "PREFIX-{SEQ}",
     default_payment_terms: settings.default_payment_terms || "net_30",
     credit_limit: settings.credit_limit != null ? String(settings.credit_limit) : "",
-    customer_notification: settings.notify_customer_created ? "yes" : "no",
-    auto_suspend_days: settings.grace_period_days != null ? String(settings.grace_period_days) : "",
+    default_credit_days: settings.customer_extra_settings?.default_credit_days != null ? String(settings.customer_extra_settings.default_credit_days) : "",
     require_billing_address: settings.require_billing_address ?? settings.customer_extra_settings?.require_billing_address ? "yes" : "no",
     require_tax_id: settings.require_tax_id ?? settings.customer_extra_settings?.require_tax_id ? "yes" : "no",
   };
@@ -125,8 +123,7 @@ const DEFAULTS = {
   customer_numbering_format: "PREFIX-{SEQ}",
   default_payment_terms: "net_30",
   credit_limit: "",
-  customer_notification: "yes",
-  auto_suspend_days: "",
+  default_credit_days: "",
   require_billing_address: "no",
   require_tax_id: "no",
 };
@@ -140,6 +137,8 @@ export default function CustomerSettingsPage() {
   const timerRef = useRef(null);
 
   const [form, setForm] = useState(DEFAULTS);
+  const [loadedExtra, setLoadedExtra] = useState({});
+  const [orgCurrency, setOrgCurrency] = useState("");
   const [original, setOriginal] = useState(DEFAULTS);
 
   const hasChanges = Object.keys(form).some((key) => form[key] !== original[key]);
@@ -164,6 +163,8 @@ export default function CustomerSettingsPage() {
       setSaved(false);
       const data = await settingsApi.get();
       const values = toForm(data || {});
+      setLoadedExtra(data?.customer_extra_settings || {});
+      setOrgCurrency(data?.base_currency || data?.default_currency || "");
       setForm(values);
       setOriginal(values);
       setLoadFailed(false);
@@ -180,7 +181,7 @@ export default function CustomerSettingsPage() {
       setSaving(true);
       setError(null);
       setSaved(false);
-      await settingsApi.update(toPayload(form));
+      await settingsApi.update(toPayload(form, loadedExtra));
       // The customer create form (and other config readers) must see the new
       // default type / numbering / requirements on their next read, not a
       // cached snapshot (same as Product Settings).
@@ -292,17 +293,16 @@ export default function CustomerSettingsPage() {
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
-        <SettingsField label="Auto-Suspend After (Days)" icon={Bell} description="Automatically suspend customer after N days of payment overdue (leave empty to disable)">
-          <input type="number" aria-label="Auto-suspend after days" min="1" value={form.auto_suspend_days} onChange={(e) => updateField("auto_suspend_days", e.target.value)}
+        <SettingsField label="Default Credit Days" icon={CreditCard} description="Days of credit given to new customers. Leave empty to use the payment terms' days (Net 30 = 30).">
+          <input type="number" aria-label="Default credit days" min="0" max="365" value={form.default_credit_days} onChange={(e) => updateField("default_credit_days", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
-        <SettingsField label="Customer Notifications" icon={Bell} description="Send billing notifications to customers">
-          <select aria-label="Customer notifications" value={form.customer_notification} onChange={(e) => updateField("customer_notification", e.target.value)}
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-            <option value="yes">Enabled</option>
-            <option value="no">Disabled</option>
-          </select>
+        <SettingsField label="Default Currency" icon={CreditCard} description="Inherited from your organization's base currency. New customers use it unless you choose another on the customer.">
+          <p className="text-sm text-slate-800">
+            <span className="font-mono font-semibold">{orgCurrency || "Not set"}</span>{" "}
+            <a href="/billing/settings" className="ml-2 text-xs font-medium text-brand-600 hover:text-brand-hover">Change in billing settings</a>
+          </p>
         </SettingsField>
 
         <SettingsField label="Require Billing Address" icon={FileText} description="When Required, a customer cannot be created without a billing address, and a save that would blank it is rejected">

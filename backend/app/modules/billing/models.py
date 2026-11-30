@@ -1554,7 +1554,7 @@ class Subscription(Base):
     @hybrid_property
     def customer_name(self):
         if self.customer:
-            return self.customer.company_name or self.customer.display_name
+            return self.customer.display_name or self.customer.company_name
         return None
 
     def __repr__(self):
@@ -1679,7 +1679,7 @@ class Invoice(Base):
     @hybrid_property
     def customer_name(self):
         if self.customer:
-            return self.customer.company_name or self.customer.display_name
+            return self.customer.display_name or self.customer.company_name
         return None
 
     @hybrid_property
@@ -2092,7 +2092,7 @@ class CreditNote(Base):
     @hybrid_property
     def customer_name(self):
         if self.customer:
-            return self.customer.company_name or self.customer.display_name
+            return self.customer.display_name or self.customer.company_name
         return None
 
     @hybrid_property
@@ -2265,7 +2265,7 @@ class Refund(Base):
     @hybrid_property
     def customer_name(self):
         if self.customer:
-            return self.customer.company_name or self.customer.display_name
+            return self.customer.display_name or self.customer.company_name
         return None
 
     @hybrid_property
@@ -2387,7 +2387,7 @@ class WriteOff(Base):
     @hybrid_property
     def customer_name(self):
         if self.customer:
-            return self.customer.company_name or self.customer.display_name
+            return self.customer.display_name or self.customer.company_name
         return None
 
     @hybrid_property

@@ -212,6 +212,7 @@ class CustomerService:
             data["display_name"] = data.get("company_name") or f"{data.get('first_name', '')} {data.get('last_name', '')}".strip() or "Unnamed Customer"
         if not data.get("customer_type"):
             data["customer_type"] = config.default_customer_type or CustomerType.BUSINESS
+        self._apply_customer_defaults(config, data)
         manual_code = str(data.get("customer_code") or "").strip()
         self._validate_duplicate(
             organization_id,
@@ -241,6 +242,30 @@ class CustomerService:
             raise AlreadyExistsException("Customer", "customer_code")
         logger.info(f"[BILLING] Customer created: org={organization_id} id={customer.id}")
         return customer
+
+    _TERMS_DAYS = {"due_on_receipt": 0, "net_7": 7, "net_10": 10, "net_15": 15, "net_30": 30, "net_45": 45, "net_60": 60, "net_90": 90}
+
+    def _apply_customer_defaults(self, config, data: Dict[str, Any]) -> None:
+        """Customer Settings defaults for anything the create request left
+        blank: payment terms, credit limit (a positive default only), and
+        credit days (the configured default, else the terms' day count)."""
+        def blank(key):
+            return data.get(key) in (None, "")
+
+        if blank("payment_terms"):
+            terms = getattr(config, "default_payment_terms", None)
+            data["payment_terms"] = (getattr(terms, "value", terms) or "net_30")
+        if blank("credit_limit"):
+            limit = getattr(config, "credit_limit", None)
+            if limit is not None and Decimal(str(limit)) > 0:
+                data["credit_limit"] = limit
+        if blank("credit_days"):
+            extra = getattr(config, "customer_extra_settings", None) or {}
+            days = extra.get("default_credit_days")
+            if days in (None, ""):
+                days = self._TERMS_DAYS.get(str(data.get("payment_terms")))
+            if days not in (None, ""):
+                data["credit_days"] = int(days)
 
     def update_customer(
         self, customer_id: int, organization_id: int, updated_by: int, **data: Any,
@@ -319,8 +344,15 @@ class CustomerService:
         payment_terms: Optional[str] = None,
         date_from: Optional[str] = None, date_to: Optional[str] = None,
         over_credit_limit: bool = False,
+        include_inactive: bool = False,
     ) -> Dict[str, Any]:
         filters = {}
+        # Deactivated/suspended customers have is_active=False. An explicit
+        # status filter (e.g. ?status=inactive from the dashboard's Inactive
+        # card) or include_inactive (the Customers page's "All") must look
+        # past is_active, or those customers can never be listed at all.
+        if include_inactive or status:
+            active_only = False
         if over_credit_limit:
             # Same population as the dashboard KPI, which counts every
             # non-deleted customer -- including deactivated/suspended ones.
@@ -678,7 +710,7 @@ class CustomerService:
         # so this page agrees with the overview dashboard: total_revenue is
         # billed revenue, collected_revenue is cleared payments. Customer
         # status never filters them -- an inactive customer's history counts.
-        from app.modules.billing.services.metrics import BillingMetrics
+        from app.modules.billing.services.metrics import BillingMetrics, open_invoice_clause
         metrics = BillingMetrics(self.db, organization_id, currency_rates)
         rev_start = period_start.date() if period_start else None
         rev_end = period_end.date() if period_end else None
@@ -751,8 +783,17 @@ class CustomerService:
             Refund.status == "completed",
         ).scalar() or 0)
         
-        revenue_by_customer = metrics.billed_by_customer(limit=10)
+        revenue_by_customer = metrics.billed_by_customer(rev_start, rev_end, limit=10)
+        status_rows = self.db.query(self.repo.model.status, func.count(self.repo.model.id)).filter(
+            self.repo.model.organization_id == organization_id,
+            self.repo.model.deleted_at.is_(None),
+        ).group_by(self.repo.model.status).all()
+        customers_by_status = {getattr(st, "value", st): int(n) for st, n in status_rows}
+        open_invoice_count = int(self.db.query(func.count(Invoice.id)).filter(
+            Invoice.organization_id == organization_id, open_invoice_clause(),
+        ).scalar() or 0)
         outstanding_by_customer = metrics.outstanding_by_customer()
+        names = self._customer_names(organization_id, [r["customer_id"] for r in outstanding_by_customer])
 
         from app.modules.billing.models import PaymentAllocation
         avg_collection_days = self.db.query(
@@ -796,11 +837,88 @@ class CustomerService:
             "period_avg_invoice_value": period_avg_invoice_value,
             "period_new_customers": period_new_customers,
             "revenue_by_customer": revenue_by_customer,
+            "customers_by_status": customers_by_status,
+            "open_invoices": open_invoice_count,
+            "overdue_invoices": metrics.overdue_count(),
+            "overdue_amount": metrics.overdue(),
             "outstanding_by_customer": [
-                {"customer_id": r["customer_id"], "outstanding": float(r["outstanding"])}
+                {
+                    "customer_id": r["customer_id"],
+                    "customer_name": names.get(r["customer_id"], f"Customer #{r['customer_id']}"),
+                    "outstanding": float(r["outstanding"]),
+                }
                 for r in outstanding_by_customer
             ],
         }
+
+    def _customer_names(self, organization_id: int, ids) -> Dict[int, str]:
+        ids = {i for i in ids if i}
+        if not ids:
+            return {}
+        rows = self.db.query(self.repo.model.id, self.repo.model.display_name, self.repo.model.company_name).filter(
+            self.repo.model.organization_id == organization_id, self.repo.model.id.in_(ids),
+        ).all()
+        return {cid: (display or company or f"Customer #{cid}") for cid, display, company in rows}
+
+    def get_recent_activity(self, organization_id: int, limit: int = 10) -> List[Dict[str, Any]]:
+        """Real customer-facing events across all customers, newest first:
+        invoice issued, payment received, quote accepted -- with the
+        customer's display name and the event date."""
+        from app.modules.billing.models import (
+            Invoice, InvoiceStatus, InvoiceStatusHistory, Payment, PaymentStatus, Quotation,
+        )
+
+        events: List[Dict[str, Any]] = []
+        issued = (
+            self.db.query(InvoiceStatusHistory.created_at, Invoice)
+            .join(Invoice, Invoice.id == InvoiceStatusHistory.invoice_id)
+            .filter(
+                InvoiceStatusHistory.organization_id == organization_id,
+                InvoiceStatusHistory.to_status == InvoiceStatus.SENT,
+                InvoiceStatusHistory.from_status == InvoiceStatus.DRAFT,
+            )
+            .order_by(InvoiceStatusHistory.created_at.desc()).limit(limit).all()
+        )
+        for at, inv in issued:
+            events.append({"type": "invoice_issued", "at": at, "customer_id": inv.customer_id,
+                           "reference": inv.invoice_number, "amount": float(inv.total_amount or 0),
+                           "currency": inv.currency, "link": f"/billing/invoices/{inv.id}"})
+        payments = (
+            self.db.query(Payment)
+            .filter(Payment.organization_id == organization_id, Payment.is_active == True,
+                    Payment.status == PaymentStatus.CLEARED)
+            .order_by(Payment.payment_date.desc(), Payment.id.desc()).limit(limit).all()
+        )
+        for pmt in payments:
+            events.append({"type": "payment_received", "at": pmt.cleared_at or pmt.payment_date,
+                           "customer_id": pmt.customer_id, "reference": pmt.payment_number,
+                           "amount": float(pmt.amount or 0), "currency": pmt.currency,
+                           "link": f"/billing/payments/{pmt.id}"})
+        quotes = (
+            self.db.query(Quotation)
+            .filter(Quotation.organization_id == organization_id, Quotation.accepted_at.isnot(None))
+            .order_by(Quotation.accepted_at.desc()).limit(limit).all()
+        )
+        for q in quotes:
+            events.append({"type": "quote_accepted", "at": q.accepted_at, "customer_id": q.customer_id,
+                           "reference": q.quote_number, "amount": float(q.total_amount or 0),
+                           "currency": q.currency, "link": f"/billing/quotations/{q.id}"})
+
+        def _key(e):
+            at = e["at"]
+            if at is None:
+                return datetime.min.replace(tzinfo=timezone.utc)
+            if not isinstance(at, datetime):
+                at = datetime(at.year, at.month, at.day)
+            return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+        events.sort(key=_key, reverse=True)
+        events = events[:limit]
+        names = self._customer_names(organization_id, [e["customer_id"] for e in events])
+        for e in events:
+            e["customer_name"] = names.get(e["customer_id"], f"Customer #{e['customer_id']}")
+            e["at"] = e["at"].isoformat() if e["at"] else None
+        return events
 
     # ── Credit Balance ────────────────────────────────────────────────────
 

@@ -94,18 +94,3 @@ export function filterByDateRange(items, dateField, range, customStart, customEn
   });
 }
 
-export function calculateAging(items, dateField, amountField = "amount", currencyField = "currency") {
-  const now = new Date();
-  const buckets = { current: 0, days_1_30: 0, days_31_60: 0, days_61_90: 0, over_90: 0 };
-  items.forEach((item) => {
-    const due = new Date(item[dateField]);
-    const diffDays = Math.floor((now - due) / 86400000);
-    const amt = Number(item[amountField]) || 0;
-    if (diffDays <= 0) buckets.current += amt;
-    else if (diffDays <= 30) buckets.days_1_30 += amt;
-    else if (diffDays <= 60) buckets.days_31_60 += amt;
-    else if (diffDays <= 90) buckets.days_61_90 += amt;
-    else buckets.over_90 += amt;
-  });
-  return buckets;
-}

@@ -33,6 +33,8 @@ export const ENDPOINTS = {
   CUSTOMER_CONTACT: (cid, contactId) => `${BILLING}/customers/${cid}/contacts/${contactId}`,
   CUSTOMER_CONTACT_PRIMARY: (cid, contactId) => `${BILLING}/customers/${cid}/contacts/${contactId}/primary`,
   CUSTOMER_KPI: `${BILLING}/customers/kpi`,
+  CUSTOMER_RECENT_ACTIVITY: `${BILLING}/customers/recent-activity`,
+  CUSTOMER_PROFITABILITY: `${BILLING}/customers/profitability`,
   CUSTOMER_CREDIT_BALANCE: (id) => `${BILLING}/customers/${id}/credit-balance`,
   CUSTOMER_DOCUMENTS: (id) => `${BILLING}/customers/${id}/documents`,
   CUSTOMER_DOCUMENT: (cid, docId) => `${BILLING}/customers/${cid}/documents/${docId}`,

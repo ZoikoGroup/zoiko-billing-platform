@@ -346,6 +346,83 @@ class BillingMetrics:
                 "period": f"{name} {month.year}",
             }
 
+    # ── profitability ────────────────────────────────────────────────────
+
+    def profitability_by_customer(self, start: Optional[date] = None, end: Optional[date] = None) -> List[Dict[str, Any]]:
+        """Per-customer profitability over billed invoices in the window.
+
+        revenue      billed revenue (canonical definition, tax included)
+        net_revenue  revenue excluding tax (total_amount - tax_amount)
+        cost         sum of line quantity x the product's cost_price, for
+                     lines whose product has a cost_price > 0
+        costed_revenue  net line revenue of those costed lines
+        gross_profit costed_revenue - cost
+        margin_pct   gross_profit / costed_revenue * 100, or None when the
+                     customer has no costed lines (no cost data: shown as
+                     "no cost data", never as a made-up margin)
+        cost_coverage_pct  share of net_revenue that has cost data
+        Customer status never filters this, so inactive customers' history
+        is included.
+        """
+        from app.modules.billing.models import BillingCustomer, InvoiceItem, Product
+
+        rate = self._inv_rate()
+        filters = self._invoice_filters(billed_invoice_clause(), None, start, end)
+        head = (
+            self.db.query(
+                Invoice.customer_id,
+                func.coalesce(func.sum(Invoice.total_amount * rate), 0),
+                func.coalesce(func.sum((Invoice.total_amount - func.coalesce(Invoice.tax_amount, 0)) * rate), 0),
+                func.count(Invoice.id),
+            )
+            .filter(*filters)
+            .group_by(Invoice.customer_id)
+            .all()
+        )
+        line_net = (InvoiceItem.total - func.coalesce(InvoiceItem.tax_amount, 0)) * rate
+        costed = (
+            self.db.query(
+                Invoice.customer_id,
+                func.coalesce(func.sum(InvoiceItem.quantity * Product.cost_price * rate), 0),
+                func.coalesce(func.sum(line_net), 0),
+            )
+            .join(InvoiceItem, InvoiceItem.invoice_id == Invoice.id)
+            .join(Product, Product.id == InvoiceItem.product_id)
+            .filter(*filters, Product.cost_price > 0)
+            .group_by(Invoice.customer_id)
+            .all()
+        )
+        cost_map = {cid: (float(cost), float(rev)) for cid, cost, rev in costed}
+        names = {
+            cid: (display or company or f"Customer #{cid}", getattr(status, "value", status))
+            for cid, display, company, status in self.db.query(
+                BillingCustomer.id, BillingCustomer.display_name, BillingCustomer.company_name, BillingCustomer.status,
+            ).filter(BillingCustomer.organization_id == self.organization_id,
+                     BillingCustomer.id.in_([r[0] for r in head] or [0])).all()
+        }
+        rows = []
+        for cid, revenue, net_revenue, count in head:
+            revenue, net_revenue = float(revenue), float(net_revenue)
+            cost, costed_revenue = cost_map.get(cid, (0.0, 0.0))
+            has_cost = costed_revenue > 0
+            gross_profit = costed_revenue - cost if has_cost else None
+            name, status = names.get(cid, (f"Customer #{cid}", None))
+            rows.append({
+                "customer_id": cid,
+                "customer_name": name,
+                "customer_status": status,
+                "invoice_count": int(count),
+                "revenue": revenue,
+                "net_revenue": net_revenue,
+                "cost": cost if has_cost else None,
+                "costed_revenue": costed_revenue,
+                "gross_profit": gross_profit,
+                "margin_pct": round(gross_profit / costed_revenue * 100, 2) if has_cost else None,
+                "cost_coverage_pct": round(costed_revenue / net_revenue * 100, 1) if net_revenue > 0 else 0.0,
+            })
+        rows.sort(key=lambda r: r["revenue"], reverse=True)
+        return rows
+
     # ── aging ────────────────────────────────────────────────────────────
 
     def aging(self, customer_id: Optional[int] = None) -> Dict[str, Any]:
@@ -395,3 +472,4 @@ class BillingMetrics:
         result["total_outstanding"] = float(total_outstanding)
         result["overdue_total"] = float(total_outstanding - found.get("current", (0, Decimal("0")))[1])
         return result
+

@@ -23,6 +23,12 @@ function formatRelativeTime(dateStr) {
   return formatSharedRelativeTime(dateStr);
 }
 
+const ACTIVITY_META = {
+  invoice_issued: { label: "Invoice issued", tone: "bg-blue-100 text-blue-700" },
+  payment_received: { label: "Payment received", tone: "bg-emerald-100 text-emerald-700" },
+  quote_accepted: { label: "Quote accepted", tone: "bg-violet-100 text-violet-700" },
+};
+
 export default function CustomerDashboard() {
   const navigate = useNavigate();
   const { baseCurrency } = useCurrency();
@@ -48,20 +54,24 @@ export default function CustomerDashboard() {
   // range's slower response can never overwrite the current range.
   const beginRequest = useLatestRequest();
 
+  const [recentActivity, setRecentActivity] = useState([]);
+
   const fetchData = async (isRefresh = false, includeSample = true) => {
     const isCurrent = beginRequest();
     try {
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
       setError(null);
-      const [data, customersResp] = await Promise.all([
+      const [data, customersResp, activityResp] = await Promise.all([
         customerApi.getKPI(undefined, dateRange),
         includeSample
-          ? customerApi.list({ per_page: 200, sort_by: "created_at", sort_order: "desc" }).catch(() => null)
+          ? customerApi.list({ per_page: 200, sort_by: "created_at", sort_order: "desc", include_inactive: true }).catch(() => null)
           : Promise.resolve(null),
+        Promise.resolve().then(() => customerApi.getRecentActivity(8)).catch(() => null),
       ]);
       if (!isCurrent()) return;
       setKpiData(data);
+      if (Array.isArray(activityResp)) setRecentActivity(activityResp);
       if (customersResp) {
         setCustomerSample(extractArray(customersResp));
         sampleLoadedRef.current = true;
@@ -166,26 +176,23 @@ export default function CustomerDashboard() {
   const getCustomerName = useCallback((id) => customerNameMap[id] || `Customer #${id}`, [customerNameMap]);
 
   const revenueChartData = revenueByCustomer.slice(0, 8).map((r) => ({
-    name: getCustomerName(r.customer_id),
+    name: r.customer_name || getCustomerName(r.customer_id),
     revenue: r.revenue,
   }));
 
   const outstandingChartData = outstandingByCustomer.slice(0, 8).map((r) => ({
-    name: getCustomerName(r.customer_id),
+    name: r.customer_name || getCustomerName(r.customer_id),
     outstanding: r.outstanding,
   }));
 
   const topCustomersChartData = useMemo(
-    () => revenueByCustomer.slice(0, 5).map((r) => ({ ...r, name: getCustomerName(r.customer_id) })),
+    () => revenueByCustomer.slice(0, 5).map((r) => ({ ...r, name: r.customer_name || getCustomerName(r.customer_id) })),
     [revenueByCustomer, getCustomerName]
   );
 
-  // Recent Activity: the customer module has no cross-customer activity/audit
-  // feed endpoint (customerApi.getActivity(id) is per-customer only), so the
-  // most truthful proxy available is the newest customer records themselves —
-  // customerSample is already fetched sorted by created_at desc.
-  const recentCustomers = useMemo(() => customerSample.slice(0, 5), [customerSample]);
-
+  // Recent Activity: real events across all customers (GET
+  // /customers/recent-activity) -- invoices issued, payments received,
+  // quotes accepted -- with the customer's name and the event date.
   const periodLabel = DASHBOARD_DATE_RANGE_OPTIONS.find((o) => o.value === dateRangeValue)?.label || "Custom Range";
 
   // Built entirely from KPI/customer-sample data already fetched above —
@@ -531,30 +538,26 @@ export default function CustomerDashboard() {
         <DashboardChartCard title="Recent Activity"
           action={<button onClick={() => navigate("/billing/customers")} className="text-sm font-medium text-[var(--color-accent-invoicing)] hover:text-[var(--color-accent-invoicing-hover)] flex items-center gap-1">View All <ChevronRight size={14} /></button>}>
           <DashboardChartErrorBoundary>
-            {recentCustomers.length === 0 ? (
-              <DashboardEmptyPanel title="No recent activity" message={`Newly added ${plural.toLowerCase()} will appear here`} icon={Activity} ctaText="Add Customer" onCtaClick={() => navigate("/billing/customers")} />
+            {recentActivity.length === 0 ? (
+              <DashboardEmptyPanel title="No recent activity" message="Issued invoices, payments and accepted quotes will appear here" icon={Activity} ctaText="Create Invoice" onCtaClick={() => navigate("/billing/invoices/create")} />
             ) : (
-              <div className="space-y-3">
-                {recentCustomers.map((c) => {
-                  const name = c.display_name || c.company_name || `${singular} #${c.id}`;
-                  const status = c.status ? c.status.charAt(0).toUpperCase() + c.status.slice(1) : "Active";
+              <ul className="space-y-3">
+                {recentActivity.map((e) => {
+                  const meta = ACTIVITY_META[e.type] || { label: e.type, tone: "bg-slate-100 text-slate-600" };
                   return (
-                    <div key={c.id}
-                      className="flex items-center gap-3 p-2 rounded-lg hover:bg-slate-50 cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
-                      role="button" tabIndex={0}
-                      onClick={() => navigate(`/billing/customers/${c.id}`)}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate(`/billing/customers/${c.id}`); } }}>
-                      <div className="h-8 w-8 rounded-full bg-gradient-to-br from-brand to-brand-hover text-white flex items-center justify-center text-xs font-bold shrink-0">
-                        {name.charAt(0).toUpperCase()}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-800 truncate">{name}</p>
-                        <p className="text-xs text-slate-500 truncate">{status} {singular.toLowerCase()} · joined {formatRelativeTime(c.created_at)}</p>
-                      </div>
-                    </div>
+                    <li key={`${e.type}-${e.reference}`}>
+                      <button type="button" onClick={() => navigate(e.link)}
+                        className="flex w-full items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30">
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${meta.tone}`}>{meta.label}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-slate-800">{e.customer_name}</span>
+                          <span className="block truncate text-xs text-slate-500">{e.reference} · {formatDisplayCurrency(e.amount, e.currency)} · {formatRelativeTime(e.at)}</span>
+                        </span>
+                      </button>
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             )}
           </DashboardChartErrorBoundary>
         </DashboardChartCard>

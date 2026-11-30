@@ -111,9 +111,11 @@ def list_customers(
     over_credit_limit: bool = Query(False, description="Only customers whose outstanding balance exceeds a positive credit limit (same rule as the dashboard KPI)"),
     sort_by: str = Query("company_name"),
     sort_order: str = Query("asc"),
+    include_inactive: bool = Query(False, description="Include inactive and suspended customers (the Customers page lists All by default; pickers keep active-only)"),
 ):
     svc = CustomerService(db)
     return svc.list_customers(
+        include_inactive=include_inactive,
         organization_id=current_user.organization_id,
         page=page,
         per_page=per_page,
@@ -150,6 +152,38 @@ def search_customers(
         organization_id=current_user.organization_id,
         term=term,
         limit=limit,
+    )
+
+
+@router.get(
+    "/recent-activity",
+    response_model=list[dict],
+    summary="Recent customer activity (invoices issued, payments received, quotes accepted)",
+)
+def get_recent_customer_activity(
+    limit: int = Query(10, ge=1, le=50),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    return CustomerService(db).get_recent_activity(current_user.organization_id, limit=limit)
+
+
+@router.get(
+    "/profitability",
+    response_model=list[dict],
+    summary="Customer profitability: billed revenue, cost from product cost prices, margin",
+)
+def get_customer_profitability(
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    from app.modules.billing.services.metrics import BillingMetrics
+    from app.modules.billing.utils.date_utils import _parse_iso_date
+
+    return BillingMetrics(db, current_user.organization_id).profitability_by_customer(
+        _parse_iso_date(date_from), _parse_iso_date(date_to),
     )
 
 

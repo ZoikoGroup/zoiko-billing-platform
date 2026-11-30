@@ -72,6 +72,31 @@ const ALL_COLUMNS = [
   { key: "created_at", label: "Created", default: true },
 ];
 
+/**
+ * An empty create-customer form pre-filled with the org's Customer
+ * Settings defaults (payment terms, credit limit, credit days) and base
+ * currency. cfg is null until the billing configuration has loaded; the
+ * server applies the same defaults to anything left blank.
+ */
+export function blankCustomer(cfg) {
+  const extra = cfg?.customer_extra_settings || {};
+  const terms = cfg?.default_payment_terms || "";
+  const days = extra.default_credit_days ?? (terms in PAYMENT_TERMS_CREDIT_DAYS ? PAYMENT_TERMS_CREDIT_DAYS[terms] : "");
+  return {
+    company_name: "", display_name: "", legal_name: "", email: "", phone: "", website: "",
+    customer_type: null, status: "active",
+    gst_number: "", vat_number: "", pan: "", tin: "", tax_id: "",
+    billing_address: "", shipping_address: "", billing_country: "", shipping_country: "",
+    shipping_same_as_billing: false,
+    currency: cfg ? (cfg.base_currency || cfg.default_currency || getOrgBaseCurrency()) : "",
+    payment_terms: terms,
+    credit_limit: cfg?.credit_limit != null && Number(cfg.credit_limit) > 0 ? String(cfg.credit_limit) : "",
+    credit_days: days === "" || days == null ? "" : Number(days),
+    price_list: "",
+    notes: "",
+  };
+}
+
 export default function CustomerListPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -136,15 +161,7 @@ export default function CustomerListPage() {
   const requireBillingAddress = Boolean(orgConfig?.require_billing_address ?? orgConfig?.customer_extra_settings?.require_billing_address);
   const requireTaxId = Boolean(orgConfig?.require_tax_id ?? orgConfig?.customer_extra_settings?.require_tax_id);
 
-  const [newCustomer, setNewCustomer] = useState({
-    company_name: "", display_name: "", legal_name: "", email: "", phone: "", website: "",
-    customer_type: null, status: "active",
-    gst_number: "", vat_number: "", pan: "", tin: "", tax_id: "",
-    billing_address: "", shipping_address: "", billing_country: "", shipping_country: "",
-    shipping_same_as_billing: false,
-    currency: "", payment_terms: "net_30", credit_limit: "", credit_days: 30, price_list: "",
-    notes: "",
-  });
+  const [newCustomer, setNewCustomer] = useState(() => blankCustomer(null));
 
   const fetchKPI = useCallback(() => {
     customerApi.getKPI().then(setKpiData).catch((err) => {
@@ -158,7 +175,15 @@ export default function CustomerListPage() {
     loadGlobalBillingConfig().then((cfg) => {
       setOrgConfig(cfg);
       const orgCurrency = cfg?.base_currency || cfg?.default_currency || getOrgBaseCurrency();
-      setNewCustomer((prev) => ({ ...prev, currency: prev.currency || orgCurrency }));
+      // Apply the Customer Settings defaults to a still-untouched form.
+      const defaults = blankCustomer(cfg);
+      setNewCustomer((prev) => ({
+        ...prev,
+        currency: prev.currency || orgCurrency,
+        payment_terms: prev.payment_terms || defaults.payment_terms,
+        credit_limit: prev.credit_limit === "" ? defaults.credit_limit : prev.credit_limit,
+        credit_days: prev.credit_days === "" ? defaults.credit_days : prev.credit_days,
+      }));
     }).catch((err) => {
       console.error("[CustomerList] Failed to load config:", err);
       // Don't set main error state here, config is non-fatal for listing
@@ -207,6 +232,9 @@ export default function CustomerListPage() {
         per_page: ITEMS_PER_PAGE,
         search_term: debouncedSearch || undefined,
         status: statusFilter || undefined,
+        // The Customers page lists All by default (inactive and suspended
+        // included); pickers elsewhere keep the API's active-only default.
+        include_inactive: true,
         customer_type: typeFilter || undefined,
         currency: currencyFilter || undefined,
         payment_terms: paymentTermsFilter || undefined,
@@ -393,23 +421,18 @@ export default function CustomerListPage() {
         customer_code: newCustomer.customer_code?.trim() || undefined,
         customer_type: newCustomer.customer_type || defaultCustomerType,
         display_name: newCustomer.display_name?.trim() || newCustomer.company_name.trim(),
-        credit_days: newCustomer.credit_days === "" || newCustomer.credit_days == null ? PAYMENT_TERMS_CREDIT_DAYS[newCustomer.payment_terms] ?? 30 : Math.max(0, parseInt(newCustomer.credit_days, 10) || 0),
+        credit_days: newCustomer.credit_days === "" || newCustomer.credit_days == null ? PAYMENT_TERMS_CREDIT_DAYS[newCustomer.payment_terms] : Math.max(0, parseInt(newCustomer.credit_days, 10) || 0),
         credit_limit: newCustomer.credit_limit === "" || newCustomer.credit_limit == null ? undefined : Math.max(0, parseFloat(newCustomer.credit_limit) || 0),
       };
       if (payload.credit_limit === undefined) delete payload.credit_limit;
       if (payload.customer_code === undefined) delete payload.customer_code;
+      // Blank -> the server applies the Customer Settings default terms.
+      if (!payload.payment_terms) delete payload.payment_terms;
+      if (payload.credit_days === undefined) delete payload.credit_days;
       delete payload.shipping_same_as_billing;
       await customerApi.create(payload);
       setShowCreateModal(false);
-      setNewCustomer({
-        company_name: "", display_name: "", legal_name: "", email: "", phone: "", website: "",
-        customer_type: null, status: "active",
-        gst_number: "", vat_number: "", pan: "", tin: "", tax_id: "",
-        billing_address: "", shipping_address: "", billing_country: "", shipping_country: "",
-        shipping_same_as_billing: false,
-        currency: orgConfig?.base_currency || orgConfig?.default_currency || getOrgBaseCurrency(), payment_terms: "net_30", credit_limit: "", credit_days: 30, price_list: "",
-        notes: "",
-      });
+      setNewCustomer(blankCustomer(orgConfig));
       setCurrentPage(1);
       fetchCustomers();
       fetchKPI();
@@ -464,15 +487,7 @@ export default function CustomerListPage() {
     </th>
   );
 
-  const clearForm = () => setNewCustomer({
-    company_name: "", display_name: "", legal_name: "", email: "", phone: "", website: "",
-    customer_type: null, status: "active",
-    gst_number: "", vat_number: "", pan: "", tin: "", tax_id: "",
-    billing_address: "", shipping_address: "", billing_country: "", shipping_country: "",
-    shipping_same_as_billing: false,
-    currency: orgConfig?.base_currency || orgConfig?.default_currency || getOrgBaseCurrency(), payment_terms: "net_30", credit_limit: "", credit_days: 30, price_list: "",
-    notes: "",
-  });
+  const clearForm = () => setNewCustomer(blankCustomer(orgConfig));
 
   // Billing-country change: offer to switch currency to the country's
   // currency (create also keeps a "same as billing" shipping country in sync).
@@ -641,6 +656,16 @@ export default function CustomerListPage() {
               </div>
               <button onClick={() => setShowCreateModal(true)} className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium hover:shadow-lg max-sm:min-h-11"><Plus size={18} /> {getLabel("newButton")}</button>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 mt-4" role="group" aria-label="Filter by status">
+            {[{ value: "", label: "All" }, ...STATUS_OPTIONS.filter((o) => o.value !== "closed")].map((o) => (
+              <button key={o.value || "all"} type="button" aria-pressed={statusFilter === o.value}
+                onClick={() => { chooseStatus(o.value); setCurrentPage(1); }}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${statusFilter === o.value ? "bg-brand-600 text-white border-brand-600" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}>
+                {o.label}
+              </button>
+            ))}
           </div>
 
           {showFilters && (
