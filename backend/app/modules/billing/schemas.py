@@ -1686,7 +1686,8 @@ class TaxGroupMemberResponse(BaseModel):
 
 class ContractCreate(BaseModel):
     customer_id: int
-    contract_number: str = Field(..., min_length=1, max_length=50)
+    # Optional: left blank, the server assigns one from Contract Settings.
+    contract_number: Optional[str] = Field(None, min_length=1, max_length=50)
     contract_name: str = Field(..., min_length=1, max_length=255)
     status: ContractStatus = ContractStatus.DRAFT
     start_date: date

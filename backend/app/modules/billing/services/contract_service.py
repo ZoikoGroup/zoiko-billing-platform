@@ -74,11 +74,43 @@ class ContractService:
         self.config_service = BillingConfigurationService(db)
         self.tax_service = TaxService(db)
 
+    def _apply_contract_settings(self, organization_id: int, contract_number: Optional[str],
+                                 data: Dict[str, Any]) -> str:
+        """Contract Settings for a new contract: server-assigned number
+        (prefix + format) when none is given, and the default notice period,
+        term (end date = start + term days), auto-renew, renewal term and
+        terms (into notes) for whatever the request left blank."""
+        from datetime import timedelta as _td
+
+        from app.modules.billing.services.document_sequence import next_formatted_code
+
+        config = self.config_service.get_configuration(organization_id)
+        number = (contract_number or "").strip()
+        if not number:
+            if getattr(config, "auto_generate_contract_number", True) is False:
+                raise BadRequestException("Enter a contract number (automatic numbering is off in Contract Settings).")
+            number = next_formatted_code(
+                self.db, organization_id, "contract", config.default_contract_prefix or "CTR-",
+                config.contract_number_format, lambda code: self.repo.exists(organization_id, contract_number=code),
+            )
+        if data.get("notice_period_days") in (None, "") and config.default_notice_period_days:
+            data["notice_period_days"] = config.default_notice_period_days
+        if not data.get("end_date") and data.get("start_date") and config.default_contract_term_days:
+            data["end_date"] = data["start_date"] + _td(days=int(config.default_contract_term_days))
+        if "auto_renew" not in data and config.auto_renew_default is not None:
+            data["auto_renew"] = bool(config.auto_renew_default)
+        if data.get("renewal_term_days") in (None, "") and data.get("auto_renew") and config.default_renewal_term_days:
+            data["renewal_term_days"] = config.default_renewal_term_days
+        if not (data.get("notes") or "").strip() and config.default_terms_and_conditions:
+            data["notes"] = config.default_terms_and_conditions
+        return number
+
     def create_contract(
         self, organization_id: int, created_by: int, customer_id: int,
-        contract_number: str, **data: Any,
+        contract_number: Optional[str] = None, **data: Any,
     ) -> Contract:
         self.customer_service.get_customer(customer_id, organization_id)
+        contract_number = self._apply_contract_settings(organization_id, contract_number, data)
         if self.repo.exists(organization_id, contract_number=contract_number):
             raise AlreadyExistsException("Contract", "contract_number")
         _require_end_after_start(data.get("start_date"), data.get("end_date"))
@@ -220,6 +252,14 @@ class ContractService:
         contract = self.repo.get_by_id(contract_id, organization_id)
         if contract.status != ContractStatus.DRAFT:
             raise BadRequestException("Only draft contracts can be activated")
+        # Contract Settings signatures: activating is the organization's
+        # signature; a required customer signature must be recorded first.
+        config = self.config_service.get_configuration(organization_id)
+        if getattr(config, "require_customer_signature", False) and not contract.signed_by_customer:
+            raise BadRequestException("The customer must sign this contract before it can be activated (Contract Settings).")
+        if getattr(config, "require_org_signature", False) and not contract.signed_by_org:
+            contract.signed_by_org = True
+            contract.signed_at = contract.signed_at or datetime.utcnow()
 
         # Check if subscription already exists for this contract (idempotency)
         existing_sub = self.sub_repo.get_first(organization_id, contract_id=contract_id)
