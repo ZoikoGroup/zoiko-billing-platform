@@ -1,4 +1,6 @@
 import logging
+from datetime import datetime
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
@@ -63,8 +65,45 @@ class ProductService:
         self.cat_repo = ProductCategoryRepository(db)
         self.audit = BillingAuditService(db)
 
+    def _apply_product_settings(self, organization_id: int, data: Dict[str, Any]) -> None:
+        """Product Settings applied to a new product's blank fields:
+        numbering (prefix + format, when no code/SKU is given and SKU is not
+        required), default category, default tax rate, default currency, and
+        the default unit for usage-billable products."""
+        from app.modules.billing.models import SequenceReset
+        from app.modules.billing.services.document_sequence import DocumentSequenceService
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+
+        config = BillingConfigurationService(self.db).get_configuration(organization_id)
+        if not (data.get("code") or "").strip():
+            if str(getattr(config, "require_sku", "no") or "no").lower() in ("yes", "true", "1"):
+                raise BadRequestException("A SKU / product code is required (Product Settings).")
+            prefix = config.product_numbering_prefix if config.product_numbering_prefix is not None else "PROD-"
+            fmt = config.product_numbering_format or "{PREFIX}{NUMBER}"
+            seq = DocumentSequenceService(self.db)
+            for _ in range(20):
+                n = seq._next_sequence(organization_id, "product", SequenceReset.NEVER, datetime.utcnow())
+                code = fmt.replace("{PREFIX}", prefix).replace("{NUMBER}", f"{n:05d}")
+                if not self.repo.exists(organization_id, code=code):
+                    data["code"] = code
+                    break
+            else:
+                raise BadRequestException("Could not allocate a free product code; enter one manually.")
+        if not data.get("category_id") and getattr(config, "default_category_id", None):
+            data["category_id"] = config.default_category_id
+        if data.get("tax_percentage") in (None, "") and getattr(config, "default_tax_rate", None):
+            try:
+                data["tax_percentage"] = Decimal(str(config.default_tax_rate).strip().rstrip("%"))
+            except Exception:
+                pass
+        if not data.get("currency") and getattr(config, "default_product_currency", None):
+            data["currency"] = config.default_product_currency
+        if data.get("is_usage_billable") and not data.get("unit_label") and getattr(config, "usage_billing_unit", None):
+            data["unit_label"] = config.usage_billing_unit
+
     def create_product(self, organization_id: int, created_by: int, **data: Any) -> Product:
         data = filter_allowed(data, PRODUCT_ALLOWED_FIELDS)
+        self._apply_product_settings(organization_id, data)
         code = data.get("code")
         name = data.get("name")
         # A soft-deleted product no longer counts as a live uniqueness
@@ -155,6 +194,54 @@ class ProductService:
 
     def list_subscribable(self, organization_id: int, active_only: bool = True) -> List[Product]:
         return self.repo.list_subscribable(organization_id, active_only=active_only)
+
+    def catalog_summary(self, organization_id: int) -> Dict[str, Any]:
+        """One source for the Products and Pricing dashboard cards.
+
+        products: active / inactive / archived, total = active + inactive +
+          archived; goods_active = active physical goods (there is no stock
+          tracking, so this is a count of sellable goods, not inventory).
+        meters: usage-billable products, each counted once.
+        plans: pricing plans by real lifecycle state
+          (utils/plan_lifecycle.py): live, scheduled, expired, inactive,
+          archived; total = all of them.
+        """
+        from sqlalchemy import func
+
+        from app.modules.billing.models import PricingPlan, ProductType
+        from app.modules.billing.utils.plan_lifecycle import plan_lifecycle
+
+        def bucket(is_active, deleted_at):
+            return "archived" if deleted_at else ("active" if is_active else "inactive")
+
+        products = {"active": 0, "inactive": 0, "archived": 0, "goods_active": 0}
+        meters = {"active": 0, "inactive": 0}
+        rows = (
+            self.db.query(Product.is_active, Product.deleted_at.isnot(None), Product.product_type,
+                          Product.is_usage_billable, func.count(Product.id))
+            .filter(Product.organization_id == organization_id)
+            .group_by(Product.is_active, Product.deleted_at.isnot(None), Product.product_type, Product.is_usage_billable)
+            .all()
+        )
+        for is_active, deleted, ptype, usage, n in rows:
+            state = bucket(is_active, deleted)
+            products[state] += n
+            if state == "active" and getattr(ptype, "value", ptype) == ProductType.GOOD.value:
+                products["goods_active"] += n
+            if usage and state != "archived":
+                meters[state] += n
+        products["total"] = products["active"] + products["inactive"] + products["archived"]
+        meters["total"] = meters["active"] + meters["inactive"]
+
+        plans = {"live": 0, "scheduled": 0, "expired": 0, "inactive": 0, "archived": 0}
+        deleted_col = getattr(PricingPlan, "deleted_at", None)
+        for is_active, eff_from, eff_to, *deleted in self.db.query(
+            PricingPlan.is_active, PricingPlan.effective_from, PricingPlan.effective_to,
+            *([deleted_col] if deleted_col is not None else []),
+        ).filter(PricingPlan.organization_id == organization_id).all():
+            plans[plan_lifecycle(is_active, deleted[0] if deleted else None, eff_from, eff_to)] += 1
+        plans["total"] = sum(plans.values())
+        return {"products": products, "meters": meters, "plans": plans}
 
     def list_usage_billable(self, organization_id: int, active_only: bool = True) -> List[Product]:
         return self.repo.list_usage_billable(organization_id, active_only=active_only)

@@ -4,7 +4,7 @@ import {
   BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area,
 } from "recharts";
 import HRPage from "../../../components/HRPage";
-import { productApi, invoiceApi, subscriptionApi, dashboardApi } from "../../../service/billingService";
+import { productApi, subscriptionApi, dashboardApi } from "../../../service/billingService";
 import { useCurrency } from "../utils/CurrencyContext";
 import { extractArray } from "../../../utils/billing-helpers";
 import { Spinner, ErrorState, EmptyState, DateRangeFilter, useDateRange, ExportMenu } from "../../../components/billing-shared";
@@ -36,7 +36,10 @@ export default function ProductReportsPage() {
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [errorProducts, setErrorProducts] = useState(null);
 
-  const [invoices, setInvoices] = useState([]);
+  // Canonical figures: catalog counts by real state and billed revenue per
+  // product (GET /products/catalog-summary, /products/revenue-by-product).
+  const [summary, setSummary] = useState(null);
+  const [productRevenue, setProductRevenue] = useState([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [errorInvoices, setErrorInvoices] = useState(null);
 
@@ -63,8 +66,13 @@ export default function ProductReportsPage() {
   }, []);
 
   const fetchInvoices = useCallback(async () => {
-    try { setLoadingInvoices(true); setErrorInvoices(null); const data = await invoiceApi.list({ per_page: 100 }); setInvoices(extractArray(data)); }
-    catch (err) { setErrorInvoices(err.message || "Failed to load invoices"); }
+    try {
+      setLoadingInvoices(true); setErrorInvoices(null);
+      const [sum, rev] = await Promise.all([productApi.getCatalogSummary(), productApi.getRevenueByProduct({ limit: 200 })]);
+      setSummary(sum || null);
+      setProductRevenue(Array.isArray(rev) ? rev : []);
+    }
+    catch (err) { setErrorInvoices(err?.detail || err?.message || "Failed to load product figures"); }
     finally { setLoadingInvoices(false); }
   }, []);
 
@@ -113,18 +121,19 @@ export default function ProductReportsPage() {
   useEffect(() => { if (activeTab === "usage") { fetchUsage(); } }, [activeTab, fetchUsage]);
 
   const fProducts = useMemo(() => filterByDateRange(products, "created_at", range, customStart, customEnd), [products, range, customStart, customEnd]);
-  const fInvoices = useMemo(() => filterByDateRange(invoices, "created_at", range, customStart, customEnd), [invoices, range, customStart, customEnd]);
   const fSubscriptions = useMemo(() => filterByDateRange(subscriptions, "created_at", range, customStart, customEnd), [subscriptions, range, customStart, customEnd]);
 
   const totalProductPrice = fProducts.reduce((sum, p) => sum + parseFloat(p.default_price || 0), 0);
   const averageProductPrice = fProducts.length ? totalProductPrice / fProducts.length : 0;
   const usageProductCount = fProducts.filter((p) => p.product_type === "usage").length;
 
+  const counts = summary?.products || { active: 0, inactive: 0, archived: 0, total: 0 };
   const statusData = [
-    { name: "Active", value: fProducts.filter((p) => p.status === "active").length, color: "#10b981" },
-    { name: "Inactive", value: fProducts.filter((p) => p.status === "inactive").length, color: "#6b7280" },
-    { name: "Archived", value: fProducts.filter((p) => p.status === "archived").length, color: "#94a3b8" },
+    { name: "Active", value: counts.active, color: "#10b981" },
+    { name: "Inactive", value: counts.inactive, color: "#6b7280" },
+    { name: "Archived", value: counts.archived, color: "#94a3b8" },
   ].filter((d) => d.value > 0);
+  const billedProductRevenue = productRevenue.reduce((s2, r) => s2 + (Number(r.revenue) || 0), 0);
 
   const typeData = [
     { name: "Service", value: fProducts.filter((p) => p.product_type === "service").length, color: "var(--color-accent-invoicing)" },
@@ -185,7 +194,7 @@ export default function ProductReportsPage() {
   const handleAllExport = async (format) => {
     setExportLoading(format);
     try {
-      if (format === 'json') await downloadJSON({ products: fProducts, invoices: fInvoices, subscriptions: fSubscriptions }, 'products-data.json');
+      if (format === 'json') await downloadJSON({ products: fProducts, product_revenue: productRevenue, subscriptions: fSubscriptions }, 'products-data.json');
       else if (format === 'csv') {
         const rows = fProducts.map((p) => [p.id, p.name, p.default_price, p.status]);
         await downloadCSV(rows, ['id','name','default_price','status'], 'products.csv');
@@ -273,16 +282,18 @@ export default function ProductReportsPage() {
 
       {activeTab === "performance" && (
         <div className="space-y-6">
-          {loadingProducts ? <Spinner /> : errorProducts ? <ErrorState message={errorProducts} onRetry={fetchProducts} /> : (
+          {loadingProducts || loadingInvoices ? <Spinner /> : (errorProducts || errorInvoices) ? <ErrorState message={errorProducts || errorInvoices} onRetry={() => { fetchProducts(); fetchInvoices(); }} /> : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Products</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1">{fProducts.length}</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1">{counts.total}</p>
+                  <p className="text-xs text-slate-500 mt-1">{counts.active} active + {counts.inactive} inactive + {counts.archived} archived</p>
                 </div>
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Active</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1">{fProducts.filter((p) => p.status === "active").length}</p>
+                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Billed Product Revenue</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(billedProductRevenue, baseCurrency)}</p>
+                  <p className="text-xs text-slate-500 mt-1">{productRevenue.length} products billed</p>
                 </div>
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Usage Products</p>
@@ -340,8 +351,8 @@ export default function ProductReportsPage() {
                   <p className="text-2xl font-bold text-slate-900 mt-1">{fSubscriptions.length}</p>
                 </div>
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Invoices</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1">{fInvoices.length}</p>
+                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Products Billed</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1">{productRevenue.length}</p>
                 </div>
               </div>
 

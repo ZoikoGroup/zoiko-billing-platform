@@ -54,6 +54,8 @@ export const ENDPOINTS = {
   PRODUCT_CATEGORY_CHILDREN: (id) => `${BILLING}/products/categories/${id}/children`,
   PRODUCTS: `${BILLING}/products`,
   PRODUCT_SUBSCRIBABLE: `${BILLING}/products/subscribable`,
+  PRODUCT_CATALOG_SUMMARY: `${BILLING}/products/catalog-summary`,
+  PRODUCT_REVENUE_BY_PRODUCT: `${BILLING}/products/revenue-by-product`,
   PRODUCT_USAGE_BILLABLE: `${BILLING}/products/usage-billable`,
   PRODUCT_BULK_STATUS: `${BILLING}/products/bulk-status`,
   PRODUCT_BULK_DELETE: `${BILLING}/products/bulk-delete`,
@@ -201,6 +203,7 @@ export const ENDPOINTS = {
   CUSTOMER_STATEMENT: (id) => `${BILLING}/customers/${id}/statement`,
 
   TAX_RATES: `${BILLING}/tax-rates`,
+  TAX_READINESS: `${BILLING}/tax-rates/readiness`,
   TAX_RATES_APPLICABLE: `${BILLING}/tax-rates/applicable`,
   TAX_RATES_SUMMARY: `${BILLING}/tax-rates/summary`,
   TAX_RATES_SUMMARY_TREND: `${BILLING}/tax-rates/summary/trend`,

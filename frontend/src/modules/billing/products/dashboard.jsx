@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { DollarSign, TrendingUp, Package, Box, Boxes, Layers, Award, Flame, AlertCircle, RefreshCw, PlusCircle, Gauge, PauseCircle, CheckCircle } from "lucide-react";
 import { PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from "recharts";
-import { productApi, invoiceApi, dashboardApi } from "../../../service/billingService";
+import { productApi, dashboardApi } from "../../../service/billingService";
 import {
   DashboardHeader, DashboardStatCard, DashboardStatCardSkeleton, DashboardChartCard,
   DashboardChartCardSkeleton, DashboardChartErrorBoundary, DashboardEmptyPanel,
@@ -15,13 +15,6 @@ import { extractArray, formatDisplayCurrency, formatCompactCurrency } from "../.
 import { useCurrency } from "../utils/CurrencyContext";
 import { useBillingDateRange } from "../utils/DateRangeContext";
 
-// Recent-paid-invoices sample used to derive real (not invented) per-product
-// revenue/frequency signals for the "Top Products" and "Most Used" panels —
-// there is no dedicated product-analytics endpoint, and aggregating invoice
-// items across the *entire* catalog would mean one request per invoice, so
-// this is capped to a bounded, recent sample via the existing
-// invoiceApi.list / invoiceApi.listItems endpoints.
-const TOP_PRODUCTS_INVOICE_SAMPLE_SIZE = 15;
 const CHART_COLORS = ["var(--color-accent-invoicing)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899", "#14b8a6", "#f97316"];
 
 function filterByCreatedAt(items, dateFrom, dateTo) {
@@ -54,15 +47,13 @@ export default function ProductsDashboard() {
   const [lastUpdated, setLastUpdated] = useState(new Date());
 
   const [products, setProducts] = useState([]);
-  const [productsTotal, setProductsTotal] = useState(0);
-  const [inactiveProductsTotal, setInactiveProductsTotal] = useState(0);
+  const [summary, setSummary] = useState(null);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [errorProducts, setErrorProducts] = useState(null);
 
   const [categories, setCategories] = useState([]);
   const [errorCategories, setErrorCategories] = useState(null);
 
-  const [usageProducts, setUsageProducts] = useState([]);
 
   const [revenueData, setRevenueData] = useState([]);
   const [errorRevenue, setErrorRevenue] = useState(null);
@@ -80,53 +71,36 @@ export default function ProductsDashboard() {
       setRefreshing(true);
       setErrorProducts(null); setErrorCategories(null); setErrorRevenue(null); setErrorLineItems(null);
 
-      const [productsData, inactiveProductsData, categoriesData, revenueRes, recentPaidInvoices, usageRes, usageInactiveRes] = await Promise.allSettled([
+      const [productsData, summaryRes, categoriesData, revenueRes, recentPaidInvoices] = await Promise.allSettled([
         productApi.list({ per_page: 200 }),
-        // A separate, lightweight (per_page:1) request just to read the
-        // inactive `total` count -- "Total Products"/"Active Products" used
-        // to be identical, because the main fetch above only ever returns
-        // active products (the API's own default) and nothing here ever
-        // asked for inactive ones.
-        productApi.list({ per_page: 1, is_active: false }),
+        // Product / meter / plan counts by real state, each counted once
+        // (GET /products/catalog-summary). The old client-side sum fetched
+        // the meter list twice -- once with is_active=false, which means
+        // "include inactive too" -- so 1 meter showed as 2.
+        productApi.getCatalogSummary(),
         // root_only defaults to true server-side, which hid every
         // subcategory (and its products) from the Category Distribution
         // chart entirely.
         productApi.listCategories({ per_page: 100, root_only: false }),
         dashboardApi.getMonthlyRevenue(12),
-        invoiceApi.list({ per_page: TOP_PRODUCTS_INVOICE_SAMPLE_SIZE, status: "paid" }),
-        productApi.listUsageBillable(),
-        productApi.listUsageBillable({ is_active: false }),
+        // Billed revenue per product over ALL billed invoices (canonical
+        // definition) -- was a 15-paid-invoice sample summed in the browser.
+        productApi.getRevenueByProduct({ limit: 200 }),
       ]);
 
       let productItems = [];
-      let inactiveProductsTotal = 0;
-      if (inactiveProductsData.status === "fulfilled") {
-        inactiveProductsTotal = Number(inactiveProductsData.value?.total ?? 0);
-      }
       if (productsData.status === "fulfilled") {
         productItems = extractArray(productsData.value);
         setProducts(productItems);
-        const activeTotal = Number(productsData.value?.total ?? productItems.length);
-        // Active + inactive, deliberately excluding archived/deleted
-        // products -- "catalog" here means what's still sellable-or-not,
-        // not the permanently removed history.
-        setProductsTotal(activeTotal + inactiveProductsTotal);
       } else {
         setErrorProducts(productsData.reason?.message || "Failed to load products");
       }
-      setInactiveProductsTotal(inactiveProductsTotal);
+      setSummary(summaryRes.status === "fulfilled" ? summaryRes.value : null);
 
       if (categoriesData.status === "fulfilled") {
         setCategories(extractArray(categoriesData.value));
       } else {
         setErrorCategories(categoriesData.reason?.message || "Failed to load categories");
-      }
-
-      if (usageRes.status === "fulfilled" || usageInactiveRes.status === "fulfilled") {
-        setUsageProducts([
-          ...(usageRes.status === "fulfilled" ? extractArray(usageRes.value) : []),
-          ...(usageInactiveRes.status === "fulfilled" ? extractArray(usageInactiveRes.value) : []),
-        ]);
       }
 
       if (revenueRes.status === "fulfilled" && revenueRes.value) {
@@ -141,17 +115,9 @@ export default function ProductsDashboard() {
       }
 
       if (recentPaidInvoices.status === "fulfilled") {
-        const invoices = extractArray(recentPaidInvoices.value);
-        const itemResults = await Promise.allSettled(
-          invoices.map((inv) => invoiceApi.listItems(inv.id))
-        );
-        const flattened = itemResults
-          .filter((r) => r.status === "fulfilled")
-          .flatMap((r) => extractArray(r.value))
-          .filter((item) => item?.product_id != null);
-        setProductLineItems(flattened);
+        setProductLineItems(Array.isArray(recentPaidInvoices.value) ? recentPaidInvoices.value : []);
       } else {
-        setErrorLineItems(recentPaidInvoices.reason?.message || "Failed to load recent invoice activity");
+        setErrorLineItems(recentPaidInvoices.reason?.message || "Failed to load product revenue");
       }
 
       setLastUpdated(new Date());
@@ -175,7 +141,6 @@ export default function ProductsDashboard() {
   );
 
   const activeProducts = useMemo(() => filteredProducts.filter((p) => p.status === "active"), [filteredProducts]);
-  const inventoryProducts = useMemo(() => filteredProducts.filter((p) => p.product_type === "good" && p.status === "active"), [filteredProducts]);
 
   const totalRevenue = useMemo(() => revenueData.reduce((sum, r) => sum + r.revenue, 0), [revenueData]);
 
@@ -214,10 +179,9 @@ export default function ProductsDashboard() {
     return out;
   }, [revenueData, revenueGranularity]);
 
-  const activeMetersCount = useMemo(
-    () => usageProducts.filter((p) => p.status === "active").length,
-    [usageProducts]
-  );
+  const counts = summary?.products || { active: 0, inactive: 0, archived: 0, goods_active: 0, total: 0 };
+  const meterCounts = summary?.meters || { active: 0, total: 0 };
+  const activeMetersCount = meterCounts.active;
 
   const categoryChartData = useMemo(() =>
     filteredCategories.map((cat, i) => ({
@@ -252,28 +216,18 @@ export default function ProductsDashboard() {
     return map;
   }, [products]);
 
-  // Top Products (by revenue) and Most Used (by frequency) — both derived
-  // from the same recent-paid-invoice line-item sample (see
-  // TOP_PRODUCTS_INVOICE_SAMPLE_SIZE note above).
+  // Top Products (by revenue) and Most Used (by invoice lines).
+  // productLineItems holds GET /products/revenue-by-product rows: one per
+  // product with billed revenue, invoice-line count and units.
   const { topProductsByRevenue, mostUsedProducts } = useMemo(() => {
-    const revenueMap = new Map();
-    const countMap = new Map();
-    productLineItems.forEach((item) => {
-      const pid = item.product_id;
-      const amount = parseFloat(item.total ?? item.amount ?? 0) || 0;
-      revenueMap.set(pid, (revenueMap.get(pid) || 0) + amount);
-      countMap.set(pid, (countMap.get(pid) || 0) + 1);
-    });
-    const nameFor = (pid) => productNameById.get(pid) || `Product #${pid}`;
-    const byRevenue = Array.from(revenueMap.entries())
-      .map(([pid, revenue]) => ({ id: pid, name: nameFor(pid), revenue }))
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 5);
-    const byCount = Array.from(countMap.entries())
-      .map(([pid, count]) => ({ id: pid, name: nameFor(pid), count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
-    return { topProductsByRevenue: byRevenue, mostUsedProducts: byCount };
+    const rows = productLineItems.map((r) => ({
+      id: r.product_id, name: r.product_name || productNameById.get(r.product_id) || `Product #${r.product_id}`,
+      revenue: r.revenue, count: r.line_count,
+    }));
+    return {
+      topProductsByRevenue: [...rows].sort((a, b) => b.revenue - a.revenue).slice(0, 5),
+      mostUsedProducts: [...rows].sort((a, b) => b.count - a.count).slice(0, 5),
+    };
   }, [productLineItems, productNameById]);
 
   const topPerformer = useMemo(() => topProductsByRevenue[0] || null, [topProductsByRevenue]);
@@ -282,7 +236,7 @@ export default function ProductsDashboard() {
   // main list fetch's own server-side default), so filteredProducts.length
   // - activeProducts.length was always 0 -- this never surfaced the
   // inactive-products insight/warning no matter how many actually existed.
-  const inactiveProductsCount = inactiveProductsTotal;
+  const inactiveProductsCount = counts.inactive;
 
   const topCategory = useMemo(() => {
     if (!categoryChartData.length) return null;
@@ -324,12 +278,10 @@ export default function ProductsDashboard() {
     return items;
   }, [topProductsByRevenue, topCategory, inactiveProductsCount]);
 
-  // Active products that never showed up in the recent-paid-invoice line-item
-  // sample (see TOP_PRODUCTS_INVOICE_SAMPLE_SIZE note above) — a lightweight,
-  // real signal for "not selling lately", scoped to active products only so
-  // it doesn't double-count products already flagged as inactive.
+  // Active products that have never been billed -- scoped to active
+  // products so it doesn't double-count ones already flagged inactive.
   const noRecentSalesCount = useMemo(() => {
-    const soldProductIds = new Set(productLineItems.map((item) => item.product_id));
+    const soldProductIds = new Set(productLineItems.map((r) => r.product_id));
     return activeProducts.filter((p) => !soldProductIds.has(p.id)).length;
   }, [activeProducts, productLineItems]);
 
@@ -350,7 +302,7 @@ export default function ProductsDashboard() {
         icon: AlertCircle,
         tone: "warning",
         priority: "medium",
-        title: `${noRecentSalesCount} product${noRecentSalesCount === 1 ? "" : "s"} with no recent sales`,
+        title: `${noRecentSalesCount} active product${noRecentSalesCount === 1 ? "" : "s"} never billed`,
         description: "No line-item activity in the recent invoice sample",
         href: "/billing/products",
       });
@@ -438,9 +390,9 @@ export default function ProductsDashboard() {
       <ActionCenter items={actionItems} />
 
       <div className={DASHBOARD_KPI_GRID}>
-        <div className="h-full min-w-0"><DashboardStatCard title="Total Products" value={productsTotal || filteredProducts.length} subtitle="Full product catalog" icon={Package} color="from-brand to-brand-hover" href="/billing/products" /></div>
-        <div className="h-full min-w-0"><DashboardStatCard title="Active Products" value={activeProducts.length} subtitle="Currently sellable" icon={Boxes} color="from-emerald-500 to-green-500" href="/billing/products?status=active" /></div>
-        <div className="h-full min-w-0"><DashboardStatCard title="Inventory" value={inventoryProducts.length} subtitle="Active physical goods" icon={Box} color="from-amber-500 to-orange-500" href="/billing/products?type=good" /></div>
+        <div className="h-full min-w-0"><DashboardStatCard title="Total Products" value={counts.total} subtitle={`${counts.active} active + ${counts.inactive} inactive + ${counts.archived} archived`} icon={Package} color="from-brand to-brand-hover" href="/billing/products" /></div>
+        <div className="h-full min-w-0"><DashboardStatCard title="Active Products" value={counts.active} subtitle="Currently sellable" icon={Boxes} color="from-emerald-500 to-green-500" href="/billing/products?status=active" /></div>
+        <div className="h-full min-w-0"><DashboardStatCard title="Physical Goods" value={counts.goods_active} subtitle="Active goods (no stock tracking)" icon={Box} color="from-amber-500 to-orange-500" href="/billing/products?type=good" /></div>
         <div className="h-full min-w-0"><DashboardStatCard title="Categories" value={filteredCategories.length} subtitle="Product categories" icon={Layers} color="from-blue-500 to-cyan-500" href="/billing/products/categories" /></div>
       </div>
 
@@ -464,7 +416,7 @@ export default function ProductsDashboard() {
             title="Active Meters"
             value={activeMetersCount}
             trend={activeMetersCount > 0 ? "up" : "flat"}
-            trendValue={activeMetersCount > 0 ? `${usageProducts.length} total meters` : "No meters yet"}
+            trendValue={meterCounts.total > 0 ? `${meterCounts.total} total meters` : "No meters yet"}
             subtitle="Usage-based metered products"
             icon={Gauge}
             color="from-amber-500 to-orange-500"
@@ -475,7 +427,7 @@ export default function ProductsDashboard() {
           <DashboardStatCard
             title="Top Performing Product"
             value={topPerformer ? topPerformer.name : "—"}
-            subtitle={topPerformer ? `${formatDisplayCurrency(topPerformer.revenue, baseCurrency)} in recent paid invoices` : "No recent sales yet"}
+            subtitle={topPerformer ? `${formatDisplayCurrency(topPerformer.revenue, baseCurrency)} billed` : "No sales yet"}
             icon={Award}
             color="from-indigo-500 to-blue-500"
             href="/billing/products"
@@ -547,7 +499,7 @@ export default function ProductsDashboard() {
             {productGrowthData.every((b) => b.products === 0) ? (
               <DashboardEmptyPanel title="No growth data" message="New products added to the catalog will show up here month over month." icon={TrendingUp} ctaText="Add Product" onCtaClick={() => navigate("/billing/products")} steps={[
                 { label: "Categories", icon: Layers, onClick: () => navigate("/billing/products/categories") },
-                { label: "Inventory", icon: Box, onClick: () => navigate("/billing/products") },
+                { label: "Physical goods", icon: Box, onClick: () => navigate("/billing/products?type=good") },
               ]} />
             ) : (
               <ResponsiveContainer width="100%" height={300}>
@@ -596,7 +548,7 @@ export default function ProductsDashboard() {
               <DashboardEmptyPanel title={errorLineItems || "No revenue data yet"} message="Ranks products by revenue from recent paid invoices." icon={Award} />
             ) : (
               <div className="space-y-3">
-                <p className="text-xs text-slate-500 -mt-1 mb-1">Based on the {TOP_PRODUCTS_INVOICE_SAMPLE_SIZE} most recent paid invoices</p>
+                <p className="text-xs text-slate-500 -mt-1 mb-1">Billed revenue across all issued invoices</p>
                 {topProductsByRevenue.map((p, idx) => {
                   const max = topProductsByRevenue[0].revenue || 1;
                   return (
@@ -625,7 +577,7 @@ export default function ProductsDashboard() {
               <DashboardEmptyPanel title={errorLineItems || "No usage data yet"} message="Ranks products by how often they appear on recent paid invoices." icon={Flame} />
             ) : (
               <div className="space-y-3">
-                <p className="text-xs text-slate-500 -mt-1 mb-1">Based on the {TOP_PRODUCTS_INVOICE_SAMPLE_SIZE} most recent paid invoices</p>
+                <p className="text-xs text-slate-500 -mt-1 mb-1">Billed revenue across all issued invoices</p>
                 {mostUsedProducts.map((p, idx) => {
                   const max = mostUsedProducts[0].count || 1;
                   return (

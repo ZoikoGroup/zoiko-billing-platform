@@ -346,6 +346,34 @@ class BillingMetrics:
                 "period": f"{name} {month.year}",
             }
 
+    def billed_by_product(
+        self, start: Optional[date] = None, end: Optional[date] = None, limit: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
+        """Billed revenue per product: invoice line totals (tax included)
+        on billed invoices in the window, highest first, with the number of
+        invoice lines and units. Lines without a product are not included."""
+        from app.modules.billing.models import InvoiceItem, Product
+
+        revenue = func.coalesce(func.sum(InvoiceItem.total * self._inv_rate()), 0)
+        query = (
+            self.db.query(
+                InvoiceItem.product_id, Product.name, Product.code, Product.is_active,
+                revenue, func.count(InvoiceItem.id), func.coalesce(func.sum(InvoiceItem.quantity), 0),
+            )
+            .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
+            .join(Product, Product.id == InvoiceItem.product_id)
+            .filter(*self._invoice_filters(billed_invoice_clause(), None, start, end))
+            .group_by(InvoiceItem.product_id, Product.name, Product.code, Product.is_active)
+            .order_by(revenue.desc())
+        )
+        if limit:
+            query = query.limit(limit)
+        return [
+            {"product_id": pid, "product_name": name, "code": code, "is_active": bool(active),
+             "revenue": float(rev), "line_count": int(lines), "quantity": float(qty)}
+            for pid, name, code, active, rev, lines, qty in query.all()
+        ]
+
     # ── profitability ────────────────────────────────────────────────────
 
     def profitability_by_customer(self, start: Optional[date] = None, end: Optional[date] = None) -> List[Dict[str, Any]]:

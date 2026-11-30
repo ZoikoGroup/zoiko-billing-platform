@@ -17,6 +17,7 @@ import {
 } from "../../../components/billing-shared";
 import { Button, StatGroup } from "../../../components/billing-ui";
 import { useBillingDateRange } from "../utils/DateRangeContext";
+import { planState, planStateCounts, planStatePieData } from "./planLifecycle";
 import { useCurrency } from "../utils/CurrencyContext";
 
 const COLORS = ["var(--color-accent-invoicing)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4898"];
@@ -121,7 +122,8 @@ export default function PricingDashboardPage() {
 
   const filteredPlans = filterByCreatedAt(plans, dateRange.date_from, dateRange.date_to);
 
-  const activePlans = filteredPlans.filter((p) => p.is_active);
+  const activePlans = filteredPlans.filter((p) => planState(p) === "live");
+  const planCounts = planStateCounts(filteredPlans);
   const today = todayStr();
   const expiredPlans = filteredPlans.filter((p) => p.effective_to && p.effective_to < today);
   const upcomingExpirations = filteredPlans.filter((p) => p.effective_to && p.effective_to >= today && daysFromNow(p.effective_to) <= 30 && daysFromNow(p.effective_to) >= 0);
@@ -132,10 +134,7 @@ export default function PricingDashboardPage() {
   const subRevenue = subscriptions.reduce((s, sub) => s + parseFloat(sub.amount || sub.price || 0), 0);
   const revenueCoveragePct = coverage.pct;
 
-  const statusData = [
-    { name: "Active", value: activePlans.length, color: "#10b981" },
-    { name: "Inactive", value: filteredPlans.filter((p) => !p.is_active).length, color: "#6b7280" },
-  ].filter((d) => d.value > 0);
+  const statusData = planStatePieData(filteredPlans);
 
   const freqData = [
     { name: "One-Time", value: filteredPlans.filter((p) => p.billing_period === "one_time").length, color: "var(--color-accent-invoicing)" },
@@ -332,8 +331,8 @@ export default function PricingDashboardPage() {
         <DashboardStatCard title="Pricing Coverage" value={`${revenueCoveragePct}%`} icon={BarChart3} color="from-amber-500 to-orange-500"
           subtitle={`${coverage.covered.length} of ${products.length} products have pricing`} href="/billing/products" />
         <DashboardStatCard title="Total Tiers" value={tierCount} icon={Layers} color="from-indigo-500 to-blue-600" subtitle="Across all tiered plans" href="/billing/pricing/tier-management" />
-        <DashboardStatCard title="Active Plans" value={activePlans.length} icon={Layers} color="from-emerald-500 to-emerald-600"
-          subtitle={`${filteredPlans.length ? ((activePlans.length / filteredPlans.length) * 100).toFixed(1) : 0}% of ${filteredPlans.length} total`} href="/billing/pricing" />
+        <DashboardStatCard title="Live Plans" value={activePlans.length} icon={Layers} color="from-emerald-500 to-emerald-600"
+          subtitle={`of ${filteredPlans.length}: ${planCounts.scheduled} scheduled, ${planCounts.expired} expired, ${planCounts.inactive} inactive`} href="/billing/pricing" />
         <DashboardStatCard title="Expired Plans" value={expiredPlans.length} icon={AlertTriangle} color="from-red-500 to-rose-500"
           subtitle={expiredPlans.length > 0 ? "Past effective_to date" : "No expired plans"} href="/billing/pricing" />
         <DashboardStatCard title="Upcoming Expirations" value={upcomingExpirations.length} icon={Calendar} color="from-amber-500 to-orange-500"

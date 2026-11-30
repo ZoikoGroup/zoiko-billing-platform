@@ -28,7 +28,7 @@ const BILLING_INTERVAL_OPTIONS = [
 ];
 
 function StatusBadge({ status }) {
-  return <SharedStatusBadge status={status || "unknown"} icon={status === "active" ? CheckCircle : Clock} />;
+  return <SharedStatusBadge status={status || "unknown"} icon={status === "active" || status === "live" ? CheckCircle : Clock} />;
 }
 
 const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -441,7 +441,9 @@ export default function ProductPricingPlansPage() {
                 <select aria-label="Plan status" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
                   className="appearance-none px-4 py-2 pr-8 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
                   <option value="">All Statuses</option>
-                  <option value="active">Active</option>
+                  <option value="live">Live (billable now)</option>
+                  <option value="scheduled">Scheduled (starts later)</option>
+                  <option value="expired">Expired</option>
                   <option value="inactive">Inactive</option>
                 </select>
                 <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
@@ -481,7 +483,7 @@ export default function ProductPricingPlansPage() {
             ) },
             { key: "price", label: "Price", sortable: true, mobileRole: "amount", render: (plan) => <span className="text-sm font-medium text-slate-800">{formatCurrency(plan.price || 0, getPlanCurrency(plan))}</span> },
             { key: "billing_interval", label: "Billing", render: (plan) => <span className="text-sm text-slate-600 capitalize">{plan.billing_interval?.replace("_", " ") || "—"}</span> },
-            { key: "status", label: "Status", sortable: true, render: (plan) => <StatusBadge status={plan.status} /> },
+            { key: "status", label: "Status", sortable: true, render: (plan) => <StatusBadge status={plan.lifecycle_status || plan.status} /> },
             { key: "tiers", label: "Tiers", render: (plan) => (
               plan.plan_type === "tiered" || plan.plan_type === "volume" || plan.plan_type === "graduated" ? (
                 <button onClick={() => openTierModal(plan.id)}

@@ -567,7 +567,9 @@ class ProductCategoryResponse(BaseModel):
 class ProductCreate(BaseModel):
     category_id: Optional[int] = None
     name: str = Field(..., min_length=1, max_length=255)
-    code: str = Field(..., min_length=1, max_length=50)
+    # Optional: left blank, the server assigns one from Product Settings
+    # (numbering prefix + format) unless Require SKU is on.
+    code: Optional[str] = Field(None, min_length=1, max_length=50)
     description: Optional[str] = None
     product_type: ProductType = ProductType.SERVICE
     unit_label: Optional[str] = None
@@ -817,6 +819,14 @@ class PricingPlanResponse(BaseModel):
         if self.deleted_at:
             return "archived"
         return "active" if self.is_active else "inactive"
+
+    @computed_field
+    @property
+    def lifecycle_status(self) -> str:
+        """live | scheduled | expired | inactive | archived -- the plan's real
+        state including its effective dates (utils/plan_lifecycle.py)."""
+        from app.modules.billing.utils.plan_lifecycle import plan_lifecycle
+        return plan_lifecycle(self.is_active, self.deleted_at, self.effective_from, self.effective_to)
 
 
 class PricingPlanListResponse(PaginatedResponse):

@@ -232,6 +232,8 @@ export const productApi = {
   bulkDelete: (ids) => api.post(ENDPOINTS.PRODUCT_BULK_DELETE, { ids }),
   listSubscribable: () => api.get(ENDPOINTS.PRODUCT_SUBSCRIBABLE),
   listUsageBillable: (params) => api.get(buildUrl(ENDPOINTS.PRODUCT_USAGE_BILLABLE, params)),
+  getCatalogSummary: () => api.get(ENDPOINTS.PRODUCT_CATALOG_SUMMARY),
+  getRevenueByProduct: (params) => api.get(buildUrl(ENDPOINTS.PRODUCT_REVENUE_BY_PRODUCT, params || {})),
   // ── Phase 5B: Import / Export ────────────────────────────────────────────
   importPreview: (formData) =>
     api.post(ENDPOINTS.PRODUCT_IMPORT_PREVIEW, formData),
@@ -552,6 +554,7 @@ export const paymentApi = {
 
 export const taxApi = {
   list: (params) => api.get(buildUrl(ENDPOINTS.TAX_RATES, params)),
+  getReadiness: (currency) => api.get(buildUrl(ENDPOINTS.TAX_READINESS, currency ? { currency } : {})),
   get: (id) => api.get(ENDPOINTS.TAX_RATE(id)),
   create: (data) => api.post(ENDPOINTS.TAX_RATES, data),
   update: (id, data) => api.put(ENDPOINTS.TAX_RATE(id), data),
