@@ -141,6 +141,12 @@ def _process_org_invoices(db, organization_id: int, invoices: List[Invoice]) -> 
                 "[SCHEDULER] Marked invoice %s (org %d) OVERDUE (due_date=%s)",
                 inv.invoice_number, organization_id, inv.due_date,
             )
+            try:
+                svc.apply_late_fee(inv.id, organization_id, SYSTEM_USER_ID)
+            except Exception as fee_exc:  # noqa: BLE001 - the overdue flag stands
+                db.rollback()
+                logger.error("[SCHEDULER] Late fee for invoice %s (org %d) failed: %s",
+                             inv.invoice_number, organization_id, fee_exc)
         except Exception as exc:
             result["failed"] += 1
             error_msg = f"Invoice {inv.id} (org {organization_id}): {exc}"

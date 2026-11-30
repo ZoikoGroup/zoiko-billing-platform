@@ -940,7 +940,8 @@ class InvoiceService:
         self.audit.log(organization_id, updated_by, BillingAuditAction.SEND, "Invoice", invoice_id)
         safe_commit_and_refresh(self.db, inv)
         self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
-        return inv
+        self._after_issue(inv, updated_by, emailed=False)
+        return self.repo.get_by_id(invoice_id, organization_id)
 
     def _notify_invoice_event(self, inv: Invoice, kind: str, title: str, body: str) -> None:
         """Bell notification for the org's admins, committed on its own
@@ -961,6 +962,95 @@ class InvoiceService:
         total = f"{round_money(inv.total_amount or 0, inv.currency):,.2f}"
         body = f"{inv.currency} {total} billed to {name}."
         return body + (f" Emailed to {email}." if email else "")
+
+    # ── Invoicing Settings flows run after an invoice is issued ──────────
+
+    def _after_issue(self, inv: Invoice, actor_id: Optional[int], emailed: bool) -> None:
+        """Invoicing Settings that act once an invoice is issued:
+        - enable_auto_apply_credits: apply the customer's open credit notes
+          (same currency, oldest first) to the new balance;
+        - auto_send_invoices: email an invoice that was issued without being
+          sent (Finalize); the Send action already emails it.
+        Each step is best-effort: a failure is logged and never undoes the
+        issue itself."""
+        config = self.config_service.get_configuration(inv.organization_id)
+        if getattr(config, "enable_auto_apply_credits", False):
+            try:
+                self.auto_apply_credits(inv.id, inv.organization_id, actor_id)
+            except Exception:  # noqa: BLE001
+                self.db.rollback()
+                logger.exception("Auto-apply credits failed for invoice %s", inv.id)
+        if not emailed and getattr(config, "auto_send_invoices", False):
+            try:
+                self.send_invoice_via_email(inv.id, inv.organization_id, actor_id)
+            except Exception:  # noqa: BLE001
+                self.db.rollback()
+                logger.exception("Auto-send failed for invoice %s", inv.id)
+
+    def auto_apply_credits(self, invoice_id: int, organization_id: int, actor_id: Optional[int]) -> Decimal:
+        """Apply the customer's issued / partially applied credit notes in the
+        invoice's currency, oldest first, until the balance or the credit runs
+        out. Returns the amount applied."""
+        from app.modules.billing.models import CreditNote, CreditNoteStatus
+        from app.modules.billing.services.credit_note_service import CreditNoteService
+
+        inv = self.repo.get_by_id(invoice_id, organization_id)
+        if inv.status not in (InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.PARTIALLY_PAID):
+            return Decimal("0")
+        credits = (
+            self.db.query(CreditNote)
+            .filter(
+                CreditNote.organization_id == organization_id,
+                CreditNote.customer_id == inv.customer_id,
+                CreditNote.status.in_([CreditNoteStatus.ISSUED, CreditNoteStatus.PARTIALLY_APPLIED]),
+                CreditNote.remaining_amount > 0,
+                CreditNote.deleted_at.is_(None),
+            )
+            .order_by(CreditNote.issue_date, CreditNote.id)
+            .all()
+        )
+        applied = Decimal("0")
+        cn_service = CreditNoteService(self.db)
+        for cn in credits:
+            inv = self.repo.get_by_id(invoice_id, organization_id)
+            balance = Decimal(str(inv.balance_due or 0))
+            if balance <= 0:
+                break
+            if cn.currency and inv.currency and cn.currency != inv.currency:
+                continue
+            amount = min(Decimal(str(cn.remaining_amount)), balance)
+            cn_service.apply_to_invoice(cn.id, organization_id, invoice_id, amount, actor_id)
+            applied += amount
+        return applied
+
+    def apply_late_fee(self, invoice_id: int, organization_id: int, actor_id: Optional[int]) -> Optional[Invoice]:
+        """Invoicing Settings late payment fee: when an invoice goes overdue,
+        issue ONE separate fee invoice (late_payment_fee_flat + the
+        late_payment_fee_percentage of the balance due), numbered
+        "<invoice>-LATE", due on issue. Nothing when both settings are 0, and
+        never a second fee for the same invoice. The overdue invoice itself
+        is not edited (issued invoices are immutable)."""
+        config = self.config_service.get_configuration(organization_id)
+        flat = Decimal(str(getattr(config, "late_payment_fee_flat", 0) or 0))
+        pct = Decimal(str(getattr(config, "late_payment_fee_percentage", 0) or 0))
+        if flat <= 0 and pct <= 0:
+            return None
+        inv = self.repo.get_by_id(invoice_id, organization_id)
+        number = f"{inv.invoice_number}-LATE"
+        if self.repo.get_by_number(organization_id, number):
+            return None
+        fee = round_money(flat + Decimal(str(inv.balance_due or 0)) * pct / Decimal("100"), inv.currency)
+        if fee <= 0:
+            return None
+        today = datetime.utcnow().date()
+        fee_inv = self.create_invoice(
+            organization_id=organization_id, created_by=actor_id, customer_id=inv.customer_id,
+            invoice_number=number, issue_date=today, due_date=today, currency=inv.currency,
+            notes=f"Late payment fee for invoice {inv.invoice_number}.",
+        )
+        self.add_item(fee_inv.id, organization_id, description=f"Late payment fee - {inv.invoice_number}",
+                      quantity=Decimal("1"), unit_price=fee, tax_percentage=Decimal("0"))
+        return self.finalize_invoice(fee_inv.id, organization_id, actor_id)
 
     def mark_sent(self, invoice_id: int, organization_id: int, updated_by: int) -> Invoice:
         inv = self.repo.get_by_id(invoice_id, organization_id)
@@ -1132,6 +1222,9 @@ class InvoiceService:
         self.db.commit()
         self.db.refresh(inv)
         self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv, email))
+        if old_status == InvoiceStatus.DRAFT.value:
+            self._after_issue(inv, sent_by, emailed=True)
+            inv = self.repo.get_by_id(invoice_id, organization_id)
 
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.SENT.value, sent_by, "Sent via email")
         if inv.tax_quote_id is None:

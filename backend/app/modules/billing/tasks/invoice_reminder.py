@@ -21,10 +21,46 @@ from app.services.email_service import send_invoice_reminder_email
 logger = logging.getLogger("zoiko_billing")
 
 
+def _due_for_reminder(db, today):
+    """Open invoices whose due date is exactly each org's "Payment reminder
+    days before" setting away (BillingConfiguration.payment_reminder_days_before;
+    0 turns reminders off for that org). Orgs without a configuration row use
+    the platform default INVOICE_REMINDER_LEAD_DAYS. Already-reminded
+    invoices are skipped."""
+    from app.modules.billing.models import BillingConfiguration
+
+    lead_by_org = {
+        org_id: days
+        for org_id, days in db.query(BillingConfiguration.organization_id, BillingConfiguration.payment_reminder_days_before).all()
+    }
+    max_lead = max([int(d or 0) for d in lead_by_org.values()] + [int(settings.INVOICE_REMINDER_LEAD_DAYS or 0)])
+    if max_lead <= 0:
+        return []
+    open_invoices = (
+        db.query(Invoice)
+        .filter(
+            Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PARTIALLY_PAID]),
+            Invoice.is_active == True,
+            Invoice.deleted_at == None,
+            Invoice.balance_due > 0,
+            Invoice.reminded_at.is_(None),
+            Invoice.due_date > today,
+            Invoice.due_date <= today + timedelta(days=max_lead),
+        )
+        .all()
+    )
+    due = []
+    for inv in open_invoices:
+        lead = lead_by_org.get(inv.organization_id, settings.INVOICE_REMINDER_LEAD_DAYS)
+        if lead and lead > 0 and inv.due_date == today + timedelta(days=int(lead)):
+            due.append(inv)
+    return due
+
+
 def run_invoice_reminder_job() -> Dict[str, Any]:
     """Entry point called by APScheduler for ZB-INV-011 pre-due reminders.
 
-    Queries invoices due in settings.INVOICE_REMINDER_LEAD_DAYS days.
+    Queries invoices due in each org's payment_reminder_days_before days.
     """
     start_time = time.monotonic()
     logger.info("[SCHEDULER] Invoice pre-due reminder job started")
@@ -43,21 +79,7 @@ def run_invoice_reminder_job() -> Dict[str, Any]:
 
     db = SessionLocal()
     try:
-        lead_days = settings.INVOICE_REMINDER_LEAD_DAYS
-        target_due_date = datetime.utcnow().date() + timedelta(days=lead_days)
-
-        invoices = (
-            db.query(Invoice)
-            .filter(
-                Invoice.due_date == target_due_date,
-                Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PARTIALLY_PAID]),
-                Invoice.is_active == True,
-                Invoice.deleted_at == None,
-                Invoice.balance_due > 0,
-            )
-            .all()
-        )
-
+        invoices = _due_for_reminder(db, datetime.utcnow().date())
         summary["invoices_checked"] = len(invoices)
 
         for inv in invoices:
@@ -83,7 +105,7 @@ def run_invoice_reminder_job() -> Dict[str, Any]:
                     customer_name=customer_name,
                     invoice_number=inv.invoice_number,
                     due_date=inv.due_date.isoformat() if inv.due_date else "",
-                    days_until_due=lead_days,
+                    days_until_due=(inv.due_date - datetime.utcnow().date()).days if inv.due_date else 0,
                     balance_due=f"{inv.balance_due:.2f}",
                     currency=inv.currency or "USD",
                     organization_id=inv.organization_id,

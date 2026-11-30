@@ -27,6 +27,24 @@ def _default_tax_rate(db: Session, organization_id: int, currency: Optional[str]
     from app.modules.billing.models import TaxRate
 
     on = on or date.today()
+    # Invoicing Settings "Default Tax Rate" (default_tax_rate_id) wins when it
+    # points at an active, effective rate of this org; otherwise the rate
+    # flagged is_default on the Tax Rates page.
+    from app.modules.billing.models import BillingConfiguration
+
+    chosen_id = db.query(BillingConfiguration.default_tax_rate_id).filter(
+        BillingConfiguration.organization_id == organization_id,
+    ).scalar()
+    if chosen_id:
+        chosen = db.query(TaxRate).filter(
+            TaxRate.id == chosen_id,
+            TaxRate.organization_id == organization_id,
+            TaxRate.is_active == True,  # noqa: E712
+            TaxRate.effective_from <= on,
+            or_(TaxRate.effective_to.is_(None), TaxRate.effective_to >= on),
+        ).first()
+        if chosen is not None:
+            return chosen
     q = db.query(TaxRate).filter(
         TaxRate.organization_id == organization_id,
         TaxRate.is_active == True,  # noqa: E712

@@ -66,6 +66,16 @@ function SettingsSection({ title, children }) {
 
 const CURRENCY_OPTIONS = getCurrencySelectOptions();
 
+const FISCAL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+export function normalizeFiscalStart(value) {
+  const v = String(value || "").trim().toLowerCase();
+  const byName = FISCAL_MONTHS.findIndex((m) => m.toLowerCase() === v);
+  if (byName >= 0) return `${String(byName + 1).padStart(2, "0")}-01`;
+  const m = /^(\d{2})-\d{2}$/.exec(v);
+  return m ? `${m[1]}-01` : "01-01";
+}
+
 export default function InvoiceSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -82,7 +92,7 @@ export default function InvoiceSettingsPage() {
   const [form, setForm] = useState({
     relationship_terminology: "customer",
     default_currency: "USD",
-    fiscal_year_start: "january",
+    fiscal_year_start: "01-01",
     default_payment_terms: "net_30",
     invoice_prefix: "INV-",
     quote_prefix: "QTE-",
@@ -156,7 +166,10 @@ const [original, setOriginal] = useState({});
       const values = {
         relationship_terminology: settings.relationship_terminology || "customer",
         default_currency: settings.default_currency,
-        fiscal_year_start: settings.fiscal_year_start || "january",
+        // Stored as MM-DD (the server validates that format); the picker is
+        // the month, always starting on the 1st. Month names written by older
+        // builds are read back as their month.
+        fiscal_year_start: normalizeFiscalStart(settings.fiscal_year_start),
         default_payment_terms: settings.default_payment_terms || "net_30",
         invoice_prefix: settings.invoice_prefix || "INV-",
         quote_prefix: settings.quote_prefix || "QTE-",
@@ -349,8 +362,8 @@ const [original, setOriginal] = useState({});
           <SettingsField label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year for revenue recognition">
             <select aria-label="Fiscal Year Start" value={form.fiscal_year_start} onChange={(e) => updateField("fiscal_year_start", e.target.value)}
               className={inputClass}>
-              {["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"].map((m) => (
-                <option key={m} value={m}>{m.charAt(0).toUpperCase() + m.slice(1)}</option>
+              {FISCAL_MONTHS.map((m, i) => (
+                <option key={m} value={`${String(i + 1).padStart(2, "0")}-01`}>{m}</option>
               ))}
             </select>
           </SettingsField>
@@ -359,12 +372,13 @@ const [original, setOriginal] = useState({});
             <select aria-label="Default Payment Terms" value={form.default_payment_terms} onChange={(e) => updateField("default_payment_terms", e.target.value)}
               className={inputClass}>
               <option value="due_on_receipt">Due on Receipt</option>
+              <option value="net_7">Net 7</option>
+              <option value="net_10">Net 10</option>
               <option value="net_15">Net 15</option>
               <option value="net_30">Net 30</option>
               <option value="net_45">Net 45</option>
               <option value="net_60">Net 60</option>
               <option value="net_90">Net 90</option>
-              <option value="custom">Custom</option>
             </select>
           </SettingsField>
         </SettingsSection>
