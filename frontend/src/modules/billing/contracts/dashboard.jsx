@@ -92,7 +92,7 @@ export default function ContractDashboardPage() {
         }),
         contractApi.listActive(),
         contractApi.listExpiring(30),
-        contractApi.summary(),
+        contractApi.summary({ date_from: dateRange.date_from || undefined, date_to: dateRange.date_to || undefined }),
       ]);
       const [listResult, activeResult, expiringResult, summaryResult] = results;
 
@@ -136,10 +136,13 @@ export default function ContractDashboardPage() {
 
   const contractValue = (c) => parseFloat(c.total_value ?? c.value ?? 0);
 
+  // Every figure below comes from the full-dataset /contracts/summary
+  // aggregate (same date range, base currency); the 100-row list and the
+  // active list are only a fallback if that call fails.
   const kpis = useMemo(() => {
-    const expiredCount = contracts.filter((c) => c.status === "expired").length;
-    const activeCount = activeContracts.length;
-    const renewals = activeContracts.filter((c) => c.auto_renew).length;
+    const expiredCount = summary ? Number(summary.expired_count ?? 0) : contracts.filter((c) => c.status === "expired").length;
+    const activeCount = summary ? Number(summary.active_count ?? 0) : activeContracts.length;
+    const renewals = summary?.renewals != null ? Number(summary.renewals) : activeContracts.filter((c) => c.auto_renew).length;
     // Total/Active Value, MRR and ARR come from the full-dataset /contracts/summary
     // aggregate. Fall back to a client-side estimate from the fetched samples only
     // if that endpoint failed to load, so the tiles degrade gracefully instead of
@@ -160,13 +163,17 @@ export default function ContractDashboardPage() {
     return { expiredCount, activeCount, renewals, totalValue, activeValue, mrr, arr, retentionRate };
   }, [contracts, activeContracts, summary]);
 
-  const sampleCurrency = contracts.find((c) => c.currency)?.currency
+  const sampleCurrency = summary ? baseCurrency : (contracts.find((c) => c.currency)?.currency
     || activeContracts.find((c) => c.currency)?.currency
-    || baseCurrency;
+    || baseCurrency);
 
-  const isSampled = contractsTotal > contracts.length;
+  const isSampled = !summary && contractsTotal > contracts.length;
+  const totalContracts = summary ? Number(summary.total ?? 0) : contractsTotal;
 
   const monthlyTrend = useMemo(() => {
+    if (Array.isArray(summary?.monthly_trend)) {
+      return summary.monthly_trend.some((m) => m.count > 0) ? summary.monthly_trend : [];
+    }
     const acc = {};
     contracts.forEach((c) => {
       const dateStr = c.start_date || c.created_at;
@@ -181,40 +188,40 @@ export default function ContractDashboardPage() {
       acc[key].value += contractValue(c);
     });
     return Object.values(acc).sort((a, b) => a.key.localeCompare(b.key)).slice(-12);
-  }, [contracts]);
+  }, [contracts, summary]);
 
   const statusData = useMemo(() => {
-    const counts = {};
-    contracts.forEach((c) => {
+    const counts = summary?.status_counts ? { ...summary.status_counts } : {};
+    if (!summary?.status_counts) contracts.forEach((c) => {
       const s = c.status || "unknown";
       counts[s] = (counts[s] || 0) + 1;
     });
     return Object.entries(counts)
       .map(([name, value]) => ({ name: name.charAt(0).toUpperCase() + name.slice(1), value, color: STATUS_COLORS[name] || "var(--color-accent-invoicing)" }))
       .filter((d) => d.value > 0);
-  }, [contracts]);
+  }, [contracts, summary]);
 
   const valueByStatus = useMemo(() => {
-    const groups = {};
-    contracts.forEach((c) => {
+    const groups = summary?.value_by_status ? { ...summary.value_by_status } : {};
+    if (!summary?.value_by_status) contracts.forEach((c) => {
       const s = c.status || "unknown";
       groups[s] = (groups[s] || 0) + contractValue(c);
     });
     return Object.entries(groups)
       .map(([name, value]) => ({ name: name.charAt(0).toUpperCase() + name.slice(1), value, color: STATUS_COLORS[name] || "var(--color-accent-invoicing)" }))
       .filter((d) => d.value > 0);
-  }, [contracts]);
+  }, [contracts, summary]);
 
   const billingPeriodData = useMemo(() => {
-    const counts = {};
-    contracts.forEach((c) => {
+    const counts = summary?.billing_period_counts ? { ...summary.billing_period_counts } : {};
+    if (!summary?.billing_period_counts) contracts.forEach((c) => {
       const p = c.billing_period || "unspecified";
       counts[p] = (counts[p] || 0) + 1;
     });
     return Object.entries(counts)
       .map(([name, value]) => ({ name: name.replace(/_/g, " "), value }))
       .filter((d) => d.value > 0);
-  }, [contracts]);
+  }, [contracts, summary]);
 
   const insightItems = useMemo(() => {
     const items = [];
@@ -285,7 +292,7 @@ export default function ContractDashboardPage() {
   const handleExport = useCallback((format) => {
     const prefix = `contracts-dashboard-${new Date().toISOString().split("T")[0]}`;
     const payload = {
-      kpis: { ...kpis, total_contracts: contractsTotal, upcoming_expiry_30d: expiringContracts.length },
+      kpis: { ...kpis, total_contracts: totalContracts, upcoming_expiry_30d: expiringContracts.length },
       contracts_sample: contracts,
       active_contracts: activeContracts,
       expiring_contracts: expiringContracts,
@@ -294,7 +301,7 @@ export default function ContractDashboardPage() {
     };
     if (format === "csv") exportDashboardToCsv(payload, prefix);
     else exportDashboardToJson(payload, prefix);
-  }, [kpis, contractsTotal, contracts, activeContracts, expiringContracts, dateRange]);
+  }, [kpis, totalContracts, contracts, activeContracts, expiringContracts, dateRange]);
 
   const headerProps = {
     title: "Contracts Dashboard",
@@ -347,7 +354,7 @@ export default function ContractDashboardPage() {
     );
   }
 
-  const hasAnyData = contractsTotal > 0 || activeContracts.length > 0 || expiringContracts.length > 0;
+  const hasAnyData = totalContracts > 0 || activeContracts.length > 0 || expiringContracts.length > 0;
 
   return (
     <div className="space-y-8">
@@ -378,8 +385,8 @@ export default function ContractDashboardPage() {
       ) : (
         <>
           <div className={DASHBOARD_KPI_GRID}>
-            <DashboardStatCard title="Total Contracts" value={contractsTotal.toLocaleString()} icon={FileSignature} color="from-brand to-brand-hover" href="/billing/contracts" />
-            <DashboardStatCard title="Active" value={kpis.activeCount.toLocaleString()} subtitle={contractsTotal ? `${Math.round((kpis.activeCount / contractsTotal) * 100)}% of total` : undefined} icon={CheckCircle} color="from-emerald-500 to-emerald-600" href="/billing/contracts?status=active&all_dates=1" />
+            <DashboardStatCard title="Total Contracts" value={totalContracts.toLocaleString()} icon={FileSignature} color="from-brand to-brand-hover" href="/billing/contracts" />
+            <DashboardStatCard title="Active" value={kpis.activeCount.toLocaleString()} subtitle={totalContracts ? `${Math.round((kpis.activeCount / totalContracts) * 100)}% of total` : undefined} icon={CheckCircle} color="from-emerald-500 to-emerald-600" href="/billing/contracts?status=active&all_dates=1" />
             <DashboardStatCard title="Expired" value={kpis.expiredCount.toLocaleString()} subtitle={isSampled ? "In most recent sample" : undefined} icon={XCircle} color="from-slate-500 to-slate-600" href="/billing/contracts?status=expired" />
             <DashboardStatCard title="Upcoming Expiry (30d)" value={expiringContracts.length.toLocaleString()} subtitle="Renewal window" icon={Clock} color="from-amber-500 to-orange-500" href="/billing/contracts?expiring=30&all_dates=1" />
           </div>

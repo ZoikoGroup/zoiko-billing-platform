@@ -182,7 +182,9 @@ class ContractService:
         if date_from:
             query = query.filter(Contract.created_at >= date_from)
         if date_to:
-            query = query.filter(Contract.created_at <= date_to)
+            # Inclusive of the whole last day (created_at is a timestamp).
+            end = date.fromisoformat(str(date_to)[:10]) + timedelta(days=1)
+            query = query.filter(Contract.created_at < end)
 
         contracts = query.all()
         today = date.today()
@@ -203,14 +205,40 @@ class ContractService:
         total_value = Decimal("0")
         active_value = Decimal("0")
         mrr = Decimal("0")
+        renewals = 0
+        status_counts: Dict[str, int] = {}
+        value_by_status: Dict[str, Decimal] = {}
+        period_counts: Dict[str, int] = {}
+        # New contracts per start month, last 12 months (empty months kept).
+        from app.modules.billing.services.metrics import _month_iter
+        trend_start = today.replace(day=1)
+        for _ in range(11):
+            trend_start = (trend_start - timedelta(days=1)).replace(day=1)
+        trend: Dict[str, Dict[str, Any]] = {
+            f"{m.year}-{m.month:02d}": {"key": f"{m.year}-{m.month:02d}", "month": m.strftime("%b %Y"),
+                                        "count": 0, "value": Decimal("0")}
+            for m in _month_iter(trend_start, today)
+        }
 
         for c in contracts:
             val = Decimal(str(c.value or 0)) * Decimal(str(rates.get((c.currency or "").upper(), 1.0)))
             total_value += val
-            st = (c.status or "").lower()
+            st = (getattr(c.status, "value", c.status) or "").lower()
+            status_counts[st] = status_counts.get(st, 0) + 1
+            value_by_status[st] = value_by_status.get(st, Decimal("0")) + val
+            period_key = (c.billing_period or "unspecified").lower()
+            period_counts[period_key] = period_counts.get(period_key, 0) + 1
+            started = c.start_date or (c.created_at.date() if c.created_at else None)
+            if started:
+                bucket = trend.get(f"{started.year}-{started.month:02d}")
+                if bucket is not None:
+                    bucket["count"] += 1
+                    bucket["value"] += val
             if st == "active":
                 active_count += 1
                 active_value += val
+                if c.auto_renew:
+                    renewals += 1
                 if c.end_date and today <= c.end_date <= cutoff_30d:
                     expiring_count += 1
                 period = (c.billing_period or "").lower()
@@ -246,6 +274,15 @@ class ContractService:
             "active_value": float(round_money(active_value)),
             "mrr": float(round_money(mrr)),
             "arr": float(round_money(arr)),
+            # Full-dataset breakdowns for the dashboard charts (base currency);
+            # they were drawn from the latest 100 contracts.
+            "renewals": renewals,
+            "status_counts": status_counts,
+            "value_by_status": {k: float(round_money(v)) for k, v in value_by_status.items()},
+            "billing_period_counts": period_counts,
+            "monthly_trend": [
+                {**b, "value": float(round_money(b["value"]))} for b in trend.values()
+            ],
         }
 
     def activate_contract(self, contract_id: int, organization_id: int, updated_by: int) -> Contract:
