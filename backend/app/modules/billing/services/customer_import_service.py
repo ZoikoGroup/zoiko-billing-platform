@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from cachetools import TTLCache
 from sqlalchemy.orm import Session
 
+from app.modules.billing.services.import_rows import is_comment_row
 from app.modules.billing.models import BillingAuditAction, BillingCustomer
 from app.modules.billing.schemas import CUSTOMER_PAYMENT_TERMS
 from app.modules.billing.repositories.customer import CustomerRepository
@@ -205,6 +206,8 @@ def _parse_csv(file_bytes: bytes, max_rows: Optional[int] = None) -> Tuple[List[
     headers = reader.fieldnames or []
     rows: List[Dict[str, str]] = []
     for row in reader:
+        if is_comment_row(row.values()):
+            continue  # template instruction line, not data
         if max_rows is not None and len(rows) >= max_rows:
             raise ValueError(
                 f"This file has more than {max_rows:,} data rows. "
@@ -233,6 +236,8 @@ def _parse_xlsx(file_bytes: bytes, max_rows: Optional[int] = None) -> Tuple[List
         headers = [str(h).strip() if h is not None else f"col_{i}" for i, h in enumerate(raw_headers)]
         rows: List[Dict[str, str]] = []
         for raw_row in rows_iter:
+            if is_comment_row(raw_row):
+                continue  # template instruction line, not data
             if all(v is None for v in raw_row):
                 continue  # skip blank rows
             if max_rows is not None and len(rows) >= max_rows:
