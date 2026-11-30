@@ -167,9 +167,67 @@ class SubscriptionService:
         ).encode("utf-8")
         return hashlib.sha256(encoded).hexdigest()
 
+    def _subscription_settings(self, organization_id: int) -> Dict[str, Any]:
+        config = self.config_service.get_configuration(organization_id)
+        return dict(getattr(config, "subscription_extra_settings", None) or {})
+
+    def _apply_subscription_settings(
+        self, organization_id: int, customer_id: int, plan, subscription_number: Optional[str],
+        data: Dict[str, Any],
+    ) -> str:
+        """Subscription Settings for a new subscription: server-assigned
+        number (prefix + format) when none is given, the trial (plan trial
+        days, else the default trial days, only when trials are enabled),
+        the default terms into notes, and the payment-method requirement."""
+        from app.modules.billing.services.document_sequence import next_formatted_code
+
+        settings = self._subscription_settings(organization_id)
+        number = (subscription_number or "").strip()
+        if not number:
+            if settings.get("auto_generate_subscription_number") is False:
+                raise BadRequestException(
+                    "Enter a subscription number (automatic numbering is off in Subscription Settings)."
+                )
+            number = next_formatted_code(
+                self.db, organization_id, "subscription",
+                settings.get("default_subscription_prefix") or "SUB-",
+                settings.get("subscription_number_format") or "{PREFIX}{NUMBER}",
+                lambda code: self.repo.exists(organization_id, subscription_number=code),
+            )
+
+        if settings.get("enable_trials", True) is False:
+            data["trial_end_date"] = None
+        elif not data.get("trial_end_date"):
+            try:
+                days = int(getattr(plan, "trial_days", 0) or settings.get("default_trial_days") or 0)
+            except (TypeError, ValueError):
+                days = 0
+            if days > 0:
+                start = data.get("start_date") or date.today()
+                data["trial_end_date"] = start + timedelta(days=days)
+
+        terms = (settings.get("default_terms_and_conditions") or "").strip()
+        if terms and not (data.get("notes") or "").strip():
+            data["notes"] = terms
+
+        if settings.get("require_payment_method") is True:
+            from app.modules.billing.models import PaymentMethod
+
+            has_method = self.db.query(PaymentMethod.id).filter(
+                PaymentMethod.organization_id == organization_id,
+                PaymentMethod.customer_id == customer_id,
+                PaymentMethod.is_active == True,  # noqa: E712
+            ).first()
+            if has_method is None:
+                raise BadRequestException(
+                    "This customer has no payment method on file, and Subscription Settings require one. "
+                    "Add a payment method first, or turn off \"Require Payment Method\"."
+                )
+        return number
+
     def create_subscription(
         self, organization_id: int, created_by: int, customer_id: int,
-        plan_id: int, subscription_number: str,
+        plan_id: int, subscription_number: Optional[str] = None,
         idempotency_key: Optional[str] = None,
         **data: Any,
     ) -> Subscription:
@@ -217,6 +275,9 @@ class SubscriptionService:
         plan = self.plan_repo.get_by_id(plan_id, organization_id)
         if not plan.is_active:
             raise BadRequestException("Subscription plan is not active")
+        subscription_number = self._apply_subscription_settings(
+            organization_id, customer_id, plan, subscription_number, data,
+        )
         if self.repo.exists(organization_id, subscription_number=subscription_number):
             raise AlreadyExistsException("Subscription", "subscription_number")
         contract_id = data.get("contract_id")
@@ -231,6 +292,12 @@ class SubscriptionService:
         if not data.get("current_term_end"):
             period = getattr(plan, "billing_period", BillingPeriod.MONTHLY)
             data["current_term_end"] = self._compute_next_billing_date(data["current_term_start"], period)
+        if not data.get("next_billing_at"):
+            # The recurring billing job only picks up subscriptions whose
+            # next_billing_at is due, so a subscription created without one
+            # was never invoiced. First bill: when the trial ends, else on
+            # the start date (billing is in advance).
+            data["next_billing_at"] = data.get("trial_end_date") or data["start_date"]
 
         product_id = data.get("product_id")
         if product_id is not None:
@@ -515,9 +582,25 @@ class SubscriptionService:
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Subscription", sub_id)
         return sub
 
-    def cancel_subscription(self, sub_id: int, organization_id: int, reason: Optional[str] = None, updated_by: int = None) -> Subscription:
+    def cancel_subscription(self, sub_id: int, organization_id: int, reason: Optional[str] = None, updated_by: int = None,
+                            at_period_end: Optional[bool] = None) -> Subscription:
         sub = self.repo.get_by_id(sub_id, organization_id)
         self._validate_status_transition(sub.status, BillingSubscriptionStatus.CANCELLED)
+        if at_period_end is None:
+            policy = self._subscription_settings(organization_id).get("default_cancellation_policy")
+            at_period_end = policy == "end_of_period"
+        if at_period_end and sub.status == BillingSubscriptionStatus.ACTIVE and sub.current_term_end \
+                and sub.current_term_end > date.today():
+            # Subscription Settings "End of Current Period": the customer keeps
+            # the term already paid for; the billing job cancels it when the
+            # term ends instead of invoicing the next one.
+            sub.cancel_at_period_end = True
+            sub.cancellation_reason = reason
+            safe_commit_and_refresh(self.db, sub)
+            self._log_event(organization_id, sub_id, "cancel_scheduled", None,
+                            {"cancel_at": sub.current_term_end.isoformat(), "reason": reason}, created_by=updated_by)
+            self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Subscription", sub_id)
+            return sub
         sub = self.repo.cancel(sub_id, organization_id, reason)
         self._log_event(organization_id, sub_id, "cancelled", {"status": sub.status.value if hasattr(sub, "status") else None}, {"status": "cancelled", "reason": reason}, created_by=updated_by)
         self.audit.log(organization_id, updated_by, BillingAuditAction.CANCEL, "Subscription", sub_id)
@@ -626,6 +709,30 @@ class SubscriptionService:
         )
         return sub
 
+    def _end_term_if_not_renewing(self, sub: Subscription, organization_id: int) -> Optional[dict]:
+        """At a term boundary, a subscription scheduled to cancel at period
+        end is cancelled, and -- with auto-renewal off in Subscription
+        Settings -- one that has already been billed expires, instead of
+        invoicing another term."""
+        if sub.cancel_at_period_end:
+            sub.status = BillingSubscriptionStatus.CANCELLED
+            sub.is_active = False
+            sub.cancelled_at = datetime.utcnow()
+            sub.next_billing_at = None
+            self.db.commit()
+            self._log_event(organization_id, sub.id, "cancelled", None,
+                            {"status": "cancelled", "reason": sub.cancellation_reason, "at_period_end": True})
+            return {"skipped": True, "reason": "Cancelled at the end of the term", "subscription_id": sub.id}
+        if sub.last_billed_at and self._subscription_settings(organization_id).get("enable_auto_renewal", True) is False:
+            sub.status = BillingSubscriptionStatus.EXPIRED
+            sub.is_active = False
+            sub.next_billing_at = None
+            self.db.commit()
+            self._log_event(organization_id, sub.id, "expired", None,
+                            {"status": "expired", "reason": "auto-renewal is off"})
+            return {"skipped": True, "reason": "Term ended and auto-renewal is off", "subscription_id": sub.id}
+        return None
+
     def generate_invoice(self, sub_id: int, organization_id: int, created_by: int) -> dict:
         """
         Generate an invoice for a subscription that is due for billing.
@@ -667,6 +774,10 @@ class SubscriptionService:
                 raise BadRequestException(
                     f"Cannot generate invoice: linked contract is {contract.status.value}"
                 )
+
+        ended = self._end_term_if_not_renewing(sub, organization_id)
+        if ended is not None:
+            return ended
 
         # Resolve currency from subscription (persisted) → customer → org config
         currency = sub.currency

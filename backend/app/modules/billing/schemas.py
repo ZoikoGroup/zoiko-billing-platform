@@ -2137,7 +2137,8 @@ class SubscriptionCreate(BaseModel):
     product_id: Optional[int] = None
     pricing_plan_id: Optional[int] = None
     price_source: Optional[str] = None
-    subscription_number: str = Field(..., min_length=1, max_length=50)
+    # Assigned from Subscription Settings (prefix + format) when left blank.
+    subscription_number: Optional[str] = Field(None, max_length=50)
     idempotency_key: Optional[str] = Field(
         None,
         min_length=1,
@@ -2198,6 +2199,9 @@ class SubscriptionResponse(BaseModel):
     trial_end_date: Optional[date]
     cancelled_at: Optional[datetime]
     cancellation_reason: Optional[str]
+    # True when cancelled under the "End of Current Period" policy: still
+    # active, cancelled by the billing job when current_term_end is reached.
+    cancel_at_period_end: Optional[bool] = False
     paused_at: Optional[datetime]
     resume_at: Optional[date]
     last_billed_at: Optional[datetime]
