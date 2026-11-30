@@ -514,6 +514,23 @@ class QuoteService:
 
     # ── Status Transitions ─────────────────────────────────────────────────
 
+
+    def email_document_fields(self, quote, organization_id: int, currency: str) -> dict:
+        """Line items and totals for quote emails, formatted by the billing
+        service (document_lines) so the email template calculates nothing.
+        Shared by the send path and the expiry reminder."""
+        from app.modules.billing.services.document_lines import format_document_totals, format_line_items
+
+        totals = format_document_totals(quote, currency)
+        return {
+            "line_items": format_line_items(self.db, organization_id, quote.items or [], currency, total_attr="total_amount"),
+            "subtotal": totals["subtotal"],
+            "discount_amount": totals["discount_amount"],
+            "discount_percentage": totals["discount_percentage"],
+            "tax_amount": totals["tax_amount"],
+            "total_amount": totals["total_amount"],
+        }
+
     def send_quote(
         self, quote_id: int, organization_id: int, updated_by: int, actor_role: Optional[str] = None,
     ) -> Quotation:
@@ -556,28 +573,10 @@ class QuoteService:
         currency = quote.currency or self.config_service.get_default_currency(organization_id)
         items = quote.items or []
 
-        def _fmt_money(amount) -> str:
-            return f"{round_money(amount or 0, currency):,.2f}"
-
         def _fmt_date(d) -> str:
             return d.strftime("%d %b %Y").lstrip("0") if d else "N/A"
 
-        def _fmt_qty(q) -> str:
-            if q is None:
-                return ""
-            if q == q.to_integral_value():
-                return str(int(q))
-            return f"{q:.2f}".rstrip("0").rstrip(".")
-
-        line_items = [
-            {
-                "description": item.description,
-                "quantity": _fmt_qty(item.quantity),
-                "unit_price": _fmt_money(item.unit_price),
-                "total_amount": _fmt_money(item.total_amount),
-            }
-            for item in items
-        ]
+        doc_fields = self.email_document_fields(quote, organization_id, currency)
 
         # PDF generation must succeed before the quote can be marked SENT —
         # a failed PDF is no longer silently downgraded to "send without
@@ -605,14 +604,10 @@ class QuoteService:
                 quote_number=quote.quote_number,
                 issue_date=_fmt_date(quote.created_at.date()) if quote.created_at else _fmt_date(date.today()),
                 valid_until=_fmt_date(quote.valid_until),
-                total_amount=_fmt_money(quote.total_amount),
                 currency=currency,
                 status=status_label,
                 notes=quote.notes or "",
-                line_items=line_items,
-                subtotal=_fmt_money(quote.subtotal),
-                discount_amount=_fmt_money(quote.discount_amount) if quote.discount_amount else "",
-                tax_amount=_fmt_money(quote.tax_amount),
+                **doc_fields,
                 reference=quote.subject or "",
                 review_url=review_url,
                 organization_id=organization_id,

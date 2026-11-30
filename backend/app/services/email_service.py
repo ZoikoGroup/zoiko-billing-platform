@@ -1123,84 +1123,107 @@ def notify_super_admins_org_created(db=None, organization=None, actor_email: str
 # ── Billing module emails ───────────────────────────────────────────────────
 
 
+_ITEM_CELL = 'padding:9px 6px 9px 0;border-top:1px solid #eaeef2;font-size:13px;color:#1f2328;vertical-align:top;'
+_ITEM_RIGHT = _ITEM_CELL + 'text-align:right;white-space:nowrap;'
+_ITEM_HEAD = 'padding:10px 6px 10px 0;color:#64748B;font-weight:600;font-size:12px;'
+_ITEM_COLUMNS = (("ITEM", "left"), ("QTY", "right"), ("RATE", "right"), ("DISC", "right"), ("TAX", "right"), ("AMOUNT", "right"))
+
+
 def _render_quote_items_html(line_items, currency: str = "USD") -> str:
-    """Render line-item rows as email-safe HTML. Values arrive pre-formatted
-    from the billing service — the template derives nothing."""
-    rows = []
+    """Render the line-item table (header + rows) as email-safe HTML.
+
+    Every value arrives pre-formatted from the billing service (see
+    billing/services/document_lines.py) -- this renderer calculates nothing.
+    Per line: product name, description, SKU, quantity with unit, rate,
+    discount, tax and line amount. Used by invoice and quote emails alike.
+    """
+    def esc(v):
+        return _html.escape(str(v or ""))
+
+    head = "".join(
+        f'<td style="{_ITEM_HEAD}text-align:{align};">{label}</td>' for label, align in _ITEM_COLUMNS
+    )
+    rows = [f'<tr style="border-bottom:2px solid #E2E8F0;">{head}</tr>']
     for item in line_items or []:
-        desc = _html.escape(str(item.get("description") or ""))
-        qty = _html.escape(str(item.get("quantity") or ""))
-        rate = _html.escape(str(item.get("unit_price") or ""))
-        amount = _html.escape(str(item.get("total_amount") or ""))
-        cell = (
-            'padding:9px 0;border-top:1px solid #eaeef2;'
-            'font-size:13px;color:#1f2328;vertical-align:top;'
-        )
-        right = cell + 'text-align:right;white-space:nowrap;'
+        name = esc(item.get("name"))
+        description = esc(item.get("description"))
+        sku = esc(item.get("sku"))
+        parts = []
+        if name:
+            parts.append(f'<div style="font-weight:600;">{name}</div>')
+        if description and description != name:
+            parts.append(f'<div style="color:#57606a;font-size:12px;">{description}</div>')
+        if sku:
+            parts.append(f'<div style="color:#8c959f;font-size:11px;">SKU: {sku}</div>')
+        qty = esc(item.get("quantity"))
+        unit = esc(item.get("unit"))
         rows.append(
             f'<tr>'
-            f'<td style="{cell}">{desc}</td>'
-            f'<td style="{right}">{qty}</td>'
-            f'<td style="{right}">{rate}</td>'
-            f'<td style="{right}">{amount}</td>'
+            f'<td style="{_ITEM_CELL}">{"".join(parts)}</td>'
+            f'<td style="{_ITEM_RIGHT}">{qty}{(" " + unit) if unit else ""}</td>'
+            f'<td style="{_ITEM_RIGHT}">{esc(item.get("unit_price"))}</td>'
+            f'<td style="{_ITEM_RIGHT}">{esc(item.get("discount")) or "&mdash;"}</td>'
+            f'<td style="{_ITEM_RIGHT}">{esc(item.get("tax")) or "&mdash;"}</td>'
+            f'<td style="{_ITEM_RIGHT}">{esc(item.get("total_amount"))}</td>'
             f'</tr>'
         )
     return "".join(rows)
 
 
-def _render_quote_totals_html(subtotal, discount_amount, tax_amount, total_amount, currency: str = "USD") -> str:
-    money_cell = 'text-align:right;white-space:nowrap;'
-    row = (
-        '<td style="padding:4px 0;font-size:13px;color:#57606a;">{label}</td>'
-        '<td style="padding:4px 0;font-size:13px;color:#57606a;{money_cell}">{value}</td>'
+_TOTAL_ROW = (
+    '<td style="padding:4px 0;font-size:13px;color:#57606a;">{label}</td>'
+    '<td style="padding:4px 0;font-size:13px;color:#57606a;text-align:right;white-space:nowrap;">{value}</td>'
+)
+_GRAND_LABEL = (
+    'border-top:1px solid #E2E8F0;padding:10px 0 0;font-size:15px;font-weight:700;color:#2563EB;'
+)
+
+
+def _total_row(label, value) -> str:
+    return "<tr>" + _TOTAL_ROW.format(label=_html.escape(str(label)), value=_html.escape(str(value or ""))) + "</tr>"
+
+
+def _grand_row(label, value) -> str:
+    return (
+        f'<tr><td style="{_GRAND_LABEL}">{_html.escape(str(label))}</td>'
+        f'<td style="{_GRAND_LABEL}text-align:right;white-space:nowrap;">{_html.escape(str(value or ""))}</td></tr>'
     )
-    rows = []
-    line_items = [("Subtotal", subtotal)]
+
+
+def _discount_label(discount_percentage) -> str:
+    pct = str(discount_percentage or "").strip()
+    try:
+        if pct and float(pct) != 0:
+            return f"Discount ({pct.rstrip('0').rstrip('.') if '.' in pct else pct}%)"
+    except ValueError:
+        pass
+    return "Discount"
+
+
+def _render_quote_totals_html(subtotal, discount_amount, tax_amount, total_amount, currency: str = "USD",
+                              discount_percentage: str = "") -> str:
+    rows = [_total_row("Subtotal", subtotal)]
     if discount_amount:
-        line_items.append(("Discount", discount_amount))
-    line_items.append(("Tax", tax_amount))
-    for label, value in line_items:
-        rows.append(
-            "<tr>" + row.format(label=_html.escape(str(label)), value=_html.escape(str(value or "")), money_cell=money_cell) + "</tr>"
-        )
-    rows.append(
-        f"<tr>"
-        '<td style="border-top:1px solid #E2E8F0;margin-top:4px;padding:10px 0 0;'
-        'font-size:15px;font-weight:700;color:#2563EB;">'
-        f"Total ({_html.escape(str(currency or ''))})</td>"
-        '<td style="border-top:1px solid #E2E8F0;margin-top:4px;padding:10px 0 0;'
-        'font-size:15px;font-weight:700;color:#2563EB;' + money_cell + '">'
-        f"{_html.escape(str(total_amount or ''))}</td>"
-        f"</tr>"
-    )
+        rows.append(_total_row(_discount_label(discount_percentage), f"-{discount_amount}"))
+    rows.append(_total_row("Tax", tax_amount))
+    rows.append(_grand_row(f"Total ({currency or ''})", total_amount))
     return "".join(rows)
 
 
-def _render_invoice_totals_html(subtotal, tax_amount, amount_paid, balance_due, currency: str = "USD") -> str:
-    money_cell = 'text-align:right;white-space:nowrap;'
-    row = (
-        '<td style="padding:4px 0;font-size:13px;color:#57606a;">{label}</td>'
-        '<td style="padding:4px 0;font-size:13px;color:#57606a;{money_cell}">{value}</td>'
-    )
-    rows = []
-    for label, value in (
-        ("Subtotal", subtotal),
-        ("Tax", tax_amount),
-        ("Amount paid", amount_paid),
-    ):
-        rows.append(
-            "<tr>" + row.format(label=_html.escape(str(label)), value=_html.escape(str(value or "")), money_cell=money_cell) + "</tr>"
-        )
-    rows.append(
-        f"<tr>"
-        '<td style="border-top:1px solid #E2E8F0;margin-top:4px;padding:10px 0 0;'
-        'font-size:15px;font-weight:700;color:#2563EB;">'
-        f"Balance due ({_html.escape(str(currency or ''))})</td>"
-        '<td style="border-top:1px solid #E2E8F0;margin-top:4px;padding:10px 0 0;'
-        'font-size:15px;font-weight:700;color:#2563EB;' + money_cell + '">'
-        f"{_html.escape(str(balance_due or ''))}</td>"
-        f"</tr>"
-    )
+def _render_invoice_totals_html(subtotal, tax_amount, amount_paid, balance_due, currency: str = "USD",
+                                discount_amount: str = "", discount_percentage: str = "",
+                                total_amount: str = "") -> str:
+    """Same order as the public invoice page: Subtotal -> Discount (%) ->
+    Tax -> Invoice Total -> Amount paid -> Balance due. Values are
+    pre-formatted by the billing service; nothing is calculated here."""
+    rows = [_total_row("Subtotal", subtotal)]
+    if discount_amount:
+        rows.append(_total_row(_discount_label(discount_percentage), f"-{discount_amount}"))
+    rows.append(_total_row("Tax", tax_amount))
+    if total_amount:
+        rows.append(_total_row("Invoice total", total_amount))
+    rows.append(_total_row("Amount paid", amount_paid))
+    rows.append(_grand_row(f"Balance due ({currency or ''})", balance_due))
     return "".join(rows)
 
 
@@ -1228,6 +1251,8 @@ def send_invoice_email(
     review_url: str = "",
     event_id: str = None,
     target_record_id: str = None,
+    discount_amount: str = "",
+    discount_percentage: str = "",
 ) -> bool:
     """event_id scopes the email engine's dedupe key. Without it the key falls
     back to template+recipient, which blocks every invoice email after the
@@ -1253,7 +1278,11 @@ def send_invoice_email(
         "review_url": review_url,
         "cta_url": cta_url,
         "line_items_html": _render_quote_items_html(line_items, currency),
-        "totals_html": _render_invoice_totals_html(subtotal, tax_amount, amount_paid, balance_due, currency),
+        "discount_amount": discount_amount,
+        "totals_html": _render_invoice_totals_html(
+            subtotal, tax_amount, amount_paid, balance_due, currency,
+            discount_amount=discount_amount, discount_percentage=discount_percentage, total_amount=total_amount,
+        ),
     }, db=db, organization_id=organization_id, attachments=attachments, event_name="invoice.sent",
        event_id=event_id, target_record_id=target_record_id)
 
@@ -1335,7 +1364,7 @@ def send_platform_invoice_email(
         "review_url": review_url,
         "cta_url": cta_url,
         "line_items_html": _render_quote_items_html(line_items, currency),
-        "totals_html": _render_invoice_totals_html(subtotal, tax_amount, amount_paid, balance_due, currency),
+        "totals_html": _render_invoice_totals_html(subtotal, tax_amount, amount_paid, balance_due, currency, total_amount=total_amount),
      }, db=db, organization_id=None, from_display_name_override="Zoiko Billing Accounts", from_email_override=from_email_override,
          event_name="invoice.sent", event_id=event_id or None, target_record_id=target_record_id or None)
 
@@ -1403,6 +1432,7 @@ def send_quote_email(
     pdf_bytes: bytes = None,
     pdf_filename: str = None,
     subject_prefix: str = "",
+    discount_percentage: str = "",
 ) -> bool:
     from app.config import settings as _settings
     attachments = [(pdf_filename or f"{quote_number}.pdf", pdf_bytes)] if pdf_bytes else None
@@ -1425,7 +1455,8 @@ def send_quote_email(
         "review_url": review_url,
         "cta_url": cta_url,
         "line_items_html": _render_quote_items_html(line_items, currency),
-        "totals_html": _render_quote_totals_html(subtotal, discount_amount, tax_amount, total_amount, currency),
+        "totals_html": _render_quote_totals_html(subtotal, discount_amount, tax_amount, total_amount, currency,
+                                                 discount_percentage=discount_percentage),
     }, db=db, organization_id=organization_id, attachments=attachments, event_name="quote.expiry_reminder" if subject_prefix else "quote.sent", event_id=str(quote_number), target_record_id=str(quote_number))
 
 

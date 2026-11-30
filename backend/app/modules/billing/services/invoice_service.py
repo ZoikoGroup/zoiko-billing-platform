@@ -1025,30 +1025,14 @@ class InvoiceService:
 
         issue_date_str = _fmt_short_date(inv.issue_date or inv.created_at or datetime.utcnow())
         due_date_str = _fmt_short_date(inv.due_date or datetime.utcnow())
-        total_str = f"{round_money(inv.total_amount or 0, inv.currency):,.2f}"
-        balance_str = f"{round_money(inv.balance_due if inv.balance_due is not None else 0, inv.currency):,.2f}"
-        subtotal_str = f"{round_money(inv.subtotal or 0, inv.currency):,.2f}"
-        tax_str = f"{round_money(inv.tax_amount or 0, inv.currency):,.2f}"
-        paid_str = f"{round_money(inv.paid_amount or 0, inv.currency):,.2f}"
-
         items = self.item_repo.list_by_invoice(organization_id, invoice_id)
-
-        def _fmt_qty(q) -> str:
-            if q is None:
-                return ""
-            if q == q.to_integral_value():
-                return str(int(q))
-            return f"{q:.2f}".rstrip("0").rstrip(".")
-
-        line_items = [
-            {
-                "description": item.description,
-                "quantity": _fmt_qty(item.quantity),
-                "unit_price": f"{round_money(item.unit_price, inv.currency):,.2f}",
-                "total_amount": f"{round_money(item.total, inv.currency):,.2f}",
-            }
-            for item in items
-        ]
+        # Line items and totals formatted by the billing service
+        # (document_lines); the email template only displays them, in the
+        # same order as the public invoice page.
+        from app.modules.billing.services.document_lines import format_document_totals, format_line_items
+        doc_currency = inv.currency or self.config_service.get_default_currency(organization_id)
+        totals = format_document_totals(inv, doc_currency, paid_amount=inv.paid_amount or 0)
+        line_items = format_line_items(self.db, organization_id, items, doc_currency, total_attr="total")
 
         # PDF generation must succeed before the invoice can be marked SENT —
         # a failed PDF is no longer silently downgraded to "send without
@@ -1072,13 +1056,15 @@ class InvoiceService:
                 invoice_number=inv.invoice_number or f"#{inv.id}",
                 issue_date=issue_date_str,
                 due_date=due_date_str,
-                total_amount=total_str,
-                currency=inv.currency or self.config_service.get_default_currency(organization_id),
+                total_amount=totals["total_amount"],
+                currency=doc_currency,
                 status="Issued",
-                balance_due=balance_str,
-                subtotal=subtotal_str,
-                tax_amount=tax_str,
-                amount_paid=paid_str,
+                balance_due=totals["balance_due"],
+                subtotal=totals["subtotal"],
+                discount_amount=totals["discount_amount"],
+                discount_percentage=totals["discount_percentage"],
+                tax_amount=totals["tax_amount"],
+                amount_paid=totals["amount_paid"],
                 reference=inv.po_number or "",
                 notes=inv.notes or "",
                 line_items=line_items,

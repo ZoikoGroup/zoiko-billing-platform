@@ -88,7 +88,6 @@ def _send_reminder(db, quote: Quotation, days_left: int) -> bool:
     currency = quote.currency or "USD"
     when = "today" if days_left == 0 else ("tomorrow" if days_left == 1 else f"in {days_left} days")
     fmt = lambda d: d.strftime("%d %b %Y").lstrip("0") if d else "N/A"  # noqa: E731
-    money = lambda v: f"{(v or 0):,.2f}"  # noqa: E731
     return bool(send_quote_email(
         email=email,
         customer_name=customer.display_name or customer.company_name,
@@ -96,7 +95,7 @@ def _send_reminder(db, quote: Quotation, days_left: int) -> bool:
         quote_number=quote.quote_number,
         issue_date=fmt(quote.created_at.date()) if quote.created_at else "N/A",
         valid_until=fmt(quote.valid_until),
-        total_amount=money(quote.total_amount),
+        **svc.email_document_fields(quote, quote.organization_id, currency),
         currency=currency,
         status=f"Expires {when}",
         notes=quote.notes or "",
