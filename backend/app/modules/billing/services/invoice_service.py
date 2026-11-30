@@ -632,7 +632,14 @@ class InvoiceService:
         return self.repo.get_invoice_trend(organization_id, months, currency_rates=currency_rates)
 
     def get_revenue_trend(self, organization_id: int, months: int = 12, currency_rates: Optional[Dict[str, float]] = None) -> List:
-        return self.repo.get_revenue_trend(organization_id, months, currency_rates=currency_rates)
+        """Last `months` calendar months of billed (`revenue`) and collected
+        (`collected`) revenue -- the canonical series from services/metrics.py,
+        the same one behind the overview dashboard's Revenue Trend."""
+        from app.modules.billing.services.dashboard_service import BillingDashboardService
+        from app.modules.billing.services.metrics import BillingMetrics
+
+        start, end, _ = BillingDashboardService._series_window(months, None, None, None)
+        return BillingMetrics(self.db, organization_id, currency_rates).revenue_series(start, end, "month")
 
     def get_payment_collection_trend(self, organization_id: int, months: int = 12) -> List:
         return self.repo.get_payment_collection_trend(organization_id, months)
@@ -640,16 +647,20 @@ class InvoiceService:
     def get_status_distribution(self, organization_id: int) -> List:
         return self.repo.get_status_distribution(organization_id)
 
-    def get_monthly_revenue_stats(self, organization_id: int, months: int = 12, currency_rates: Optional[Dict[str, float]] = None) -> List:
-        return self.repo.get_monthly_revenue_stats(organization_id, months, currency_rates=currency_rates)
-
     def get_recent_activity(self, organization_id: int, limit: int = 10) -> List:
         return self.repo.get_recent_activity(organization_id, limit)
 
     def get_top_customers(
         self, organization_id: int, date_from: Optional[str] = None, date_to: Optional[str] = None, limit: int = 5,
     ) -> List:
-        return self.repo.get_top_customers(organization_id, date_from=date_from, date_to=date_to, limit=limit)
+        """Top customers by billed revenue in the range (canonical definition,
+        inactive customers included)."""
+        from app.modules.billing.services.metrics import BillingMetrics
+
+        start = self.repo._parse_date_boundary(date_from, "date_from").date() if date_from else None
+        end = self.repo._parse_date_boundary(date_to, "date_to").date() if date_to else None
+        rows = BillingMetrics(self.db, organization_id).billed_by_customer(start, end, limit=limit)
+        return [{**r, "total_amount": r["revenue"]} for r in rows]
 
     def bulk_delete_invoices(self, organization_id: int, ids: List[int], updated_by: int) -> int:
         count = self.repo.bulk_delete(ids, organization_id)

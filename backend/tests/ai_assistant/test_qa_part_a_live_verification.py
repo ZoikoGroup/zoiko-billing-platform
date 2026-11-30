@@ -152,10 +152,11 @@ def test_a1_monthly_revenue_uses_dashboard_monthly_revenue_field(db, org, ctx, d
     kpis = svc.get_kpis(organization_id=org.id, currency_rates={}, use_cache=False)
     dashboard_monthly = Decimal(str(kpis["monthly_revenue"]))
 
-    # Sanity: dashboard monthly_revenue is exactly the PAID invoice issued
-    # this month (INV-1003 PAID 8000) — proves the dashboard card definition.
-    assert dashboard_monthly == Decimal("8000"), \
-        f"dashboard monthly_revenue should be 8000.00 (PAID invoice), got {dashboard_monthly}"
+    # Sanity: dashboard monthly_revenue is billed revenue issued this month
+    # (services/metrics.py): every non-draft invoice in the fixture, paid or
+    # not -- 12000+6000+5000+3500+9000+8000+4500 (rates={} -> no conversion).
+    assert dashboard_monthly == Decimal("48000"), \
+        f"dashboard monthly_revenue should be 48000.00 (billed this month), got {dashboard_monthly}"
 
     ce = ConversationEngine(db, model_gateway=None)
     intent, result = _ask(ce, _conv(db, org), ctx, "Monthly revenue")
@@ -164,8 +165,8 @@ def test_a1_monthly_revenue_uses_dashboard_monthly_revenue_field(db, org, ctx, d
     answer = result["answer"]
 
     # The chatbot answer must contain the exact same number as the card.
-    assert str(int(dashboard_monthly)) in answer, f"answer: {answer}"
-    assert "paid revenue this month" in answer.lower(), f"answer: {answer}"
+    assert str(int(dashboard_monthly)) in answer.replace(",", ""), f"answer: {answer}"
+    assert "revenue billed this month" in answer.lower(), f"answer: {answer}"
     # And it must explicitly signal it equals the dashboard's card source.
     assert "monthly revenue card" in answer.lower() or "this calendar month" in answer.lower(), \
         f"answer: {answer}"

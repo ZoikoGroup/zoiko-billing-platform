@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
@@ -13,6 +13,7 @@ from app.modules.billing.repositories.invoice import Invoice, InvoiceRepository
 from app.modules.billing.repositories.payment import Payment, PaymentRepository
 from app.modules.billing.repositories.subscription import SubscriptionRepository
 from app.modules.billing.services.exchange_rate_service import ExchangeRateService
+from app.modules.billing.services.metrics import BillingMetrics, build_currency_rates, rate_case
 from app.modules.billing.services.settings_service import BillingConfigurationService
 # MONTH_NAMES/get_period_dates/period_to_months live in utils/date_utils.py
 # (Phase 2: repositories/invoice.py and repositories/payment.py needed these
@@ -56,45 +57,8 @@ class BillingDashboardService:
         return self.config_svc.get_default_currency(organization_id)
 
     def _build_currency_rates(self, organization_id: int, base_currency: Optional[str] = None) -> Dict[str, float]:
-        """Build {currency_code: multiplier_to_base} for all currencies in use."""
-        base = base_currency or self._get_base_currency(organization_id)
-        unique_currencies = set()
-
-        inv_currencies = self.db.query(Invoice.currency).filter(
-            Invoice.organization_id == organization_id,
-            Invoice.is_active == True,
-        ).distinct().all()
-        unique_currencies.update(row[0] for row in inv_currencies if row[0])
-
-        from app.modules.billing.models import Payment
-        pmt_currencies = self.db.query(Payment.currency).filter(
-            Payment.organization_id == organization_id,
-            Payment.is_active == True,
-        ).distinct().all()
-        unique_currencies.update(row[0] for row in pmt_currencies if row[0])
-
-        config = self.exchange_svc.repo.get_currency_view(organization_id)
-
-        # NOTE: this request path NEVER performs a live exchange-rate API call.
-        # Refreshing stale rates is a scheduled background job (see
-        # core/scheduler.py → billing/tasks/exchange_rates.py), NOT something
-        # done here. A slow/unreachable live API must not add latency to a
-        # dashboard/balance request. We only read the cached (or legacy) rates
-        # and fall back to 1.0 when one is missing — the background job will
-        # populate a real rate on its next run.
-        rates: Dict[str, float] = {}
-        for curr in sorted(unique_currencies):
-            if curr == base:
-                rates[curr] = 1.0
-            else:
-                try:
-                    rate, _, _ = self.exchange_svc._get_cached_rate(config, curr, base)
-                    if rate is None:
-                        rate, _, _ = self.exchange_svc._get_legacy_rate(config, curr, base)
-                    rates[curr] = float(rate) if rate is not None else 1.0
-                except Exception:
-                    rates[curr] = 1.0
-        return rates
+        """{currency_code: multiplier_to_base}; see metrics.build_currency_rates."""
+        return build_currency_rates(self.db, organization_id, base_currency)
 
     def get_kpis(
         self,
@@ -107,21 +71,13 @@ class BillingDashboardService:
     ) -> Dict[str, Any]:
         """Single source of truth for the headline financial KPIs.
 
-        Canonical definitions (T05 data-integrity guardrail — the dashboard
-        page, the chatbot Inspect-mode answers and the DB must all agree):
-
-        - total_revenue     = SUM(total_amount) of active invoices whose status
-                              is NOT draft/cancelled ("billed revenue": issued
-                              invoices regardless of payment status). Drafts
-                              are not issued and cancelled invoices are void,
-                              so neither counts as revenue. Paid-only revenue
-                              is exposed separately as paid_amount.
-        - outstanding_amount= SUM(balance_due) of active invoices with status
-                              in (sent, overdue, partially_paid).
-        - total_invoices    = COUNT of active invoices with status != draft.
-
-        Every surface that shows these numbers MUST read them from here —
-        never re-derive them with different filters.
+        Every number comes from metrics.BillingMetrics (the one place the
+        definitions live): total_revenue is billed revenue (issued invoices,
+        not draft/cancelled, by issue_date), collections is collected revenue
+        (cleared payments, by payment_date), outstanding_amount is the open
+        invoices' balance_due and overdue_amount is the past-due part of it.
+        Every surface that shows these numbers reads them from here or from
+        BillingMetrics directly, never re-derived with different filters.
         """
         cache_key = None
         if use_cache and settings.DASHBOARD_KPI_CACHE_TTL_SECONDS > 0:
@@ -133,168 +89,54 @@ class BillingDashboardService:
             hit = cache_service.cache_get(cache_key)
             if hit is not None:
                 return hit
-        now = datetime.utcnow()
-        month_start = date(now.year, now.month, 1)
         today = date.today()
-
+        month_start = today.replace(day=1)
         period_start, period_end = get_period_dates(period, date_from, date_to)
         is_filtered = bool(period or date_from or date_to)
 
-        from app.modules.billing.models import BillingCustomer, BillingSubscriptionStatus
-        from app.modules.billing.models import Subscription as SubModel
-
-        # currency_rates is expensive (2 distinct-currency queries plus a
-        # possible live exchange-rate API call when the cache is stale) —
-        # get_full_dashboard() computes it once and passes it through here
-        # instead of paying that cost again. Standalone callers of get_kpis
-        # (the /billing/dashboard/kpis endpoint) still get it computed for
-        # them when they don't have one to share.
+        # currency_rates is expensive (distinct-currency queries plus the
+        # cached-rate lookups) -- get_full_dashboard() computes it once and
+        # passes it through here instead of paying that cost again.
         if currency_rates is None:
             currency_rates = self._build_currency_rates(organization_id)
-        if any(rate != 1.0 for rate in currency_rates.values()):
-            rate_case = case(
-                *[(Invoice.currency == curr, Decimal(str(rate))) for curr, rate in currency_rates.items() if rate != 1.0],
-                else_=Decimal("1.0"),
-            )
-        else:
-            rate_case = Decimal("1.0")
+        m = BillingMetrics(self.db, organization_id, currency_rates)
 
-        inv_rows = self.invoice_repo.db.query(
-            func.coalesce(func.sum(
-                case((Invoice.is_active == True, Invoice.total_amount * rate_case), else_=0)
-            ), 0).label("all_total"),
-            func.coalesce(func.sum(
-                case((and_(Invoice.is_active == True, Invoice.status.in_(["sent", "overdue", "partially_paid"])), Invoice.balance_due * rate_case), else_=0)
-            ), 0).label("all_outstanding"),
-            func.coalesce(func.sum(
-                case((and_(Invoice.is_active == True, Invoice.status == "overdue"), Invoice.balance_due * rate_case), else_=0)
-            ), 0).label("all_overdue"),
-            func.count(case((
-                and_(Invoice.is_active == True, Invoice.status.notin_(["draft", "cancelled"])),
-                Invoice.id
-            ), else_=None)).label("all_count"),
-            func.coalesce(func.sum(
-                case((and_(Invoice.is_active == True, Invoice.status == "paid"), Invoice.total_amount * rate_case), else_=0)
-            ), 0).label("all_paid"),
-            func.coalesce(func.sum(
-                case((
-                    and_(
-                        Invoice.is_active == True,
-                        Invoice.status.notin_(["draft", "cancelled"]),
-                    ),
-                    Invoice.total_amount * rate_case
-                ), else_=0)
-            ), 0).label("all_billed"),
-            func.coalesce(func.sum(
-                case((
-                    and_(
-                        Invoice.is_active == True,
-                        Invoice.status == "paid",
-                        Invoice.issue_date >= month_start,
-                        Invoice.issue_date <= today,
-                    ),
-                    Invoice.total_amount * rate_case
-                ), else_=0)
-            ), 0).label("month_revenue"),
-            func.coalesce(func.sum(
-                case((
-                    and_(
-                        Invoice.is_active == True,
-                        Invoice.status.notin_(["draft", "cancelled"]),
-                        Invoice.issue_date >= period_start,
-                        Invoice.issue_date <= period_end,
-                    ),
-                    Invoice.total_amount * rate_case
-                ), else_=0)
-            ), 0).label("period_total"),
-            func.coalesce(func.sum(
-                case((
-                    and_(
-                        Invoice.is_active == True,
-                        Invoice.status == "paid",
-                        Invoice.issue_date >= period_start,
-                        Invoice.issue_date <= period_end,
-                    ),
-                    Invoice.total_amount * rate_case
-                ), else_=0)
-            ), 0).label("period_paid"),
-            func.count(case((
-                and_(
-                    Invoice.is_active == True,
-                    Invoice.status.notin_(["draft", "cancelled"]),
-                    Invoice.issue_date >= period_start,
-                    Invoice.issue_date <= period_end,
-                ),
-                Invoice.id
-            ), else_=None)).label("period_count"),
-        ).filter(Invoice.organization_id == organization_id).first()
+        rev_start, rev_end = (period_start, period_end) if is_filtered else (None, None)
+        total_revenue = m.billed_revenue(rev_start, rev_end)
+        total_invoices = m.billed_count(rev_start, rev_end)
+        collected = m.collected_revenue(period_start, period_end)
 
-        summary = {
-            "total_revenue": float(inv_rows.all_billed),
-            "paid_revenue": float(inv_rows.all_paid),
-            "outstanding_amount": float(inv_rows.all_outstanding),
-            "overdue_amount": float(inv_rows.all_overdue),
-            "total_invoices": inv_rows.all_count,
-        }
+        # Sum of fully-paid invoices (a status inventory figure, not a
+        # revenue definition). Kept for the paid_amount card.
+        paid_q = self.db.query(func.coalesce(func.sum(Invoice.total_amount * rate_case(Invoice.currency, currency_rates)), 0)).filter(
+            Invoice.organization_id == organization_id,
+            Invoice.is_active == True,
+            Invoice.status == "paid",
+        )
+        if is_filtered:
+            paid_q = paid_q.filter(Invoice.issue_date >= period_start, Invoice.issue_date <= period_end)
+        paid_revenue = float(paid_q.scalar() or 0)
 
-        period_summary = {
-            "total_revenue": float(inv_rows.period_total),
-            "paid_revenue": float(inv_rows.period_paid),
-            "total_invoices": inv_rows.period_count,
-        }
-
-        # Customer + subscription counts in 2 queries (was 4)
-        active_customers = self.customer_repo.count(organization_id, active_only=True)
-        active_subs = self.sub_repo.count(organization_id, active_only=True, status="active")
-
-        # collections and pending_payments were 2 separate round trips against
-        # the SAME table (Payment) -- combined into 1 conditional-aggregation
-        # query (same pattern as organizations/router.py's batched counts).
-        # Each column's CASE keeps its own, independent filter exactly as the
-        # two original queries had them (collections: status='cleared' AND
-        # payment_date BETWEEN period_start/period_end, converted to base
-        # currency via the same _rate_case Payment queries always use;
-        # pending_payments: status='pending', no date bound, unconverted count)
-        # so this is byte-for-byte the same two numbers, just 1 query instead
-        # of 2. Equivalent to the old get_total_collected(date_from=str(
-        # period_start), date_to=str(period_end)) call: str(date) ->
-        # fromisoformat(str(date)) round-trips to the identical date, so
-        # comparing directly against the date objects here changes nothing.
-        pmt_rate = self.payment_repo._rate_case(Payment.currency, currency_rates)
-        pmt_row = self.payment_repo.db.query(
-            func.coalesce(func.sum(
-                case((
-                    and_(
-                        Payment.status == "cleared",
-                        Payment.payment_date >= period_start,
-                        Payment.payment_date <= period_end,
-                    ),
-                    Payment.amount * pmt_rate
-                ), else_=0)
-            ), 0).label("collections"),
-            func.coalesce(func.sum(
-                case((Payment.status == "pending", 1), else_=0)
-            ), 0).label("pending_payments"),
-        ).filter(Payment.organization_id == organization_id).first()
-
-        collections = float(pmt_row.collections)
-        pending_payments = int(pmt_row.pending_payments)
-
-        period_total_revenue = period_summary["total_revenue"]
-        period_paid_revenue = period_summary["paid_revenue"]
+        pending_payments = int(self.db.query(func.count(Payment.id)).filter(
+            Payment.organization_id == organization_id,
+            Payment.is_active == True,
+            Payment.status == "pending",
+        ).scalar() or 0)
 
         result = {
-            "total_revenue": period_total_revenue if is_filtered else summary["total_revenue"],
-            "paid_revenue": period_paid_revenue if is_filtered else summary["paid_revenue"],
-            "paid_amount": period_paid_revenue if is_filtered else summary["paid_revenue"],
-            "outstanding_amount": summary["outstanding_amount"],
-            "overdue_amount": summary["overdue_amount"],
-            "active_customers": active_customers,
-            "active_subscriptions": active_subs,
-            "monthly_revenue": float(inv_rows.month_revenue),
-            "collections": collections,
+            "total_revenue": total_revenue,
+            "billed_revenue": total_revenue,
+            "collected_revenue": collected,
+            "paid_revenue": paid_revenue,
+            "paid_amount": paid_revenue,
+            "outstanding_amount": m.outstanding(),
+            "overdue_amount": m.overdue(),
+            "active_customers": self.customer_repo.count(organization_id, active_only=True),
+            "active_subscriptions": self.sub_repo.count(organization_id, active_only=True, status="active"),
+            "monthly_revenue": m.billed_revenue(month_start, today),
+            "collections": collected,
             "pending_payments": pending_payments,
-            "total_invoices": period_summary["total_invoices"] if is_filtered else summary["total_invoices"],
+            "total_invoices": total_invoices,
             "period_start": str(period_start) if is_filtered else None,
             "period_end": str(period_end) if is_filtered else None,
         }
@@ -315,25 +157,11 @@ class BillingDashboardService:
         date_to: Optional[str] = None,
         currency_rates: Optional[Dict[str, float]] = None,
     ) -> Dict[str, Any]:
-        if currency_rates is None:
-            currency_rates = self._build_currency_rates(organization_id)
-        if date_from or date_to:
-            start, end = get_period_dates(period, date_from, date_to)
-            data = (
-                self.invoice_repo.get_daily_revenue(organization_id, start, end, currency_rates=currency_rates)
-                if is_daily_granularity(start, end)
-                else self.invoice_repo.get_monthly_revenue_for_period(organization_id, start, end, currency_rates=currency_rates)
-            )
-        elif period in ("today", "week", "month"):
-            start, end = get_period_dates(period)
-            data = self.invoice_repo.get_daily_revenue(organization_id, start, end, currency_rates=currency_rates)
-        elif period in ("quarter", "year"):
-            start, end = get_period_dates(period)
-            data = self.invoice_repo.get_monthly_revenue_for_period(organization_id, start, end, currency_rates=currency_rates)
-        else:
-            effective_months = period_to_months(period) if period else months
-            data = self.invoice_repo.get_monthly_revenue_bulk(organization_id, effective_months, currency_rates=currency_rates)
-        return {"monthly_revenue": data}
+        """Revenue Trend: billed revenue per point (same definition as the
+        Total Revenue card) plus a `collected` line."""
+        start, end, granularity = self._series_window(months, period, date_from, date_to)
+        m = BillingMetrics(self.db, organization_id, currency_rates)
+        return {"monthly_revenue": m.revenue_series(start, end, granularity)}
 
     def get_payment_trend(
         self,
@@ -342,59 +170,39 @@ class BillingDashboardService:
         date_from: Optional[str] = None,
         date_to: Optional[str] = None,
     ) -> Dict[str, Any]:
-        currency_rates = self._build_currency_rates(organization_id)
-        if date_from or date_to:
+        """Payment Trend: collected revenue (cleared payments) per point."""
+        start, end, granularity = self._series_window(12, period, date_from, date_to)
+        m = BillingMetrics(self.db, organization_id)
+        return {"payment_trend": m.collected_series(start, end, granularity)}
+
+    @staticmethod
+    def _series_window(months: int, period: Optional[str], date_from: Optional[str], date_to: Optional[str]):
+        """(start, end, granularity) for a trend chart. A named period or a
+        custom range uses exactly the KPI's period bounds, so the chart sums
+        to the card. With no filter the chart shows the last `months`
+        calendar months."""
+        if period or date_from or date_to:
             start, end = get_period_dates(period, date_from, date_to)
-            data = (
-                self.payment_repo.get_daily_payment_trend(organization_id, start, end, currency_rates=currency_rates)
-                if is_daily_granularity(start, end)
-                else self.payment_repo.get_monthly_payment_trend(organization_id, start, end, currency_rates=currency_rates)
-            )
-        elif period in ("today", "week", "month"):
-            start, end = get_period_dates(period)
-            data = self.payment_repo.get_daily_payment_trend(organization_id, start, end, currency_rates=currency_rates)
-        elif period in ("quarter", "year"):
-            start, end = get_period_dates(period)
-            data = self.payment_repo.get_monthly_payment_trend(organization_id, start, end, currency_rates=currency_rates)
-        else:
-            start, end = get_period_dates(None)
-            data = self.payment_repo.get_monthly_payment_trend(organization_id, start, end, currency_rates=currency_rates)
-        return {"payment_trend": data}
+            if start == date(1970, 1, 1):
+                start = date.today().replace(day=1)
+            return start, end, ("day" if is_daily_granularity(start, end) else "month")
+        today = date.today()
+        first = today.replace(day=1)
+        for _ in range(max(months, 1) - 1):
+            first = (first - timedelta(days=1)).replace(day=1)
+        return first, today, "month"
+
+    def get_aging(self, organization_id: int, currency_rates: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
+        return BillingMetrics(self.db, organization_id, currency_rates).aging()
 
     def get_invoice_summary(self, organization_id: int, currency_rates: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
         return self.invoice_repo.get_invoice_summary_by_status(organization_id, currency_rates=currency_rates)
 
     def get_outstanding_by_customer(self, organization_id: int) -> List[Dict[str, Any]]:
-        """Per-customer outstanding using the SAME aggregation as get_kpis:
-        status IN (sent, overdue, partially_paid), is_active, balance_due > 0,
-        converted to the org's base currency.
-
-        The sum of these per-customer values ALWAYS equals the org-wide
-        outstanding_amount from get_kpis, because they share the exact same
-        filters and rate_case. This is the single authoritative breakdown the
-        chatbot / customer pages must use so per-customer and aggregate figures
-        can never diverge (T05 data-integrity guardrail).
-        """
-        from app.modules.billing.models import Invoice
-        currency_rates = self._build_currency_rates(organization_id)
-        if any(rate != 1.0 for rate in currency_rates.values()):
-            rate_case = case(
-                *[(Invoice.currency == curr, Decimal(str(rate))) for curr, rate in currency_rates.items() if rate != 1.0],
-                else_=Decimal("1.0"),
-            )
-        else:
-            rate_case = Decimal("1.0")
-
-        rows = self.db.query(
-            Invoice.customer_id,
-            func.coalesce(func.sum(Invoice.balance_due * rate_case), 0).label("outstanding"),
-        ).filter(
-            Invoice.organization_id == organization_id,
-            Invoice.is_active == True,
-            Invoice.status.in_(["sent", "overdue", "partially_paid"]),
-            Invoice.balance_due > 0,
-        ).group_by(Invoice.customer_id).all()
-        return [{"customer_id": r[0], "outstanding": float(r[1])} for r in rows]
+        """Per-customer outstanding (metrics.BillingMetrics.outstanding_by_customer).
+        Shares the org-wide outstanding filters and conversion, so the
+        per-customer values always sum to outstanding_amount."""
+        return BillingMetrics(self.db, organization_id).outstanding_by_customer()
 
     def get_customer_summary(self, organization_id: int) -> Dict[str, Any]:
         base = self.customer_repo.count(organization_id, active_only=True)
