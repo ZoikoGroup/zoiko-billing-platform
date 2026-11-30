@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef, Children, cloneElement, isValidElement, useId } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Save, RefreshCw, AlertCircle, CheckCircle, Hash, DollarSign, Percent, Mail, Phone, FileText, ToggleLeft, Calendar, Globe, Image, Settings } from "lucide-react";
-import { PageHeader, Button, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
+import { PageHeader, Button, SettingsSaveBar, useUnsavedChangesGuard, SettingsField } from "../../../components/billing-ui";
 
 const inputClass =
   "block w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 placeholder:text-slate-500 transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30";
@@ -22,35 +22,6 @@ const TERMINOLOGY_OPTIONS = [
 // DEPRECATED: This component uses settingsApi which aliases to BillingConfiguration.
 // Prefer the master settings at billing/dashboard/settings.jsx for all billing config.
 // This page is retained for backward compatibility with existing invoice-specific routing.
-
-function SettingsField({ label, icon: Icon, children, description }) {
-  // Programmatically associate the visible label with the card's control:
-  // give the first native input/select/textarea child an id and point a
-  // <label htmlFor> at it. Cards wrapping a composite control fall back to
-  // a labelled group so the controls still get the card title as context.
-  const uid = useId();
-  const labelId = `${uid}-label`;
-  let controlId = null;
-  const content = Children.map(children, (child) => {
-    if (controlId || !isValidElement(child) || !["input", "select", "textarea"].includes(child.type)) return child;
-    controlId = child.props.id || `${uid}-control`;
-    return child.props.id ? child : cloneElement(child, { id: controlId });
-  });
-  return (
-    <div role={controlId ? undefined : "group"} aria-labelledby={controlId ? undefined : labelId} className="bg-white border border-slate-200 rounded-3xl p-6">
-      <div className="flex items-center gap-3 mb-4">
-        <div className="h-10 w-10 rounded-xl bg-gradient-to-r from-brand to-brand-hover text-white flex items-center justify-center">
-          <Icon size={20} />
-        </div>
-        <div>
-          <h3 className="text-base font-semibold text-slate-800"><label id={labelId} htmlFor={controlId || undefined}>{label}</label></h3>
-          {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
-        </div>
-      </div>
-      {content}
-    </div>
-  );
-}
 
 // Groups related SettingsField cards under a heading in a responsive two-
 // column grid -- the page previously stacked ~25 single-field cards in one
@@ -462,7 +433,7 @@ const [original, setOriginal] = useState({});
             </select>
           </SettingsField>
 
-          <SettingsField label="Enable Revenue Recognition" icon={ToggleLeft} description="Enable ASC 606 revenue recognition schedules">
+          <SettingsField planned label="Enable Revenue Recognition" icon={ToggleLeft} description="Today revenue schedules are always available on the Revenue page">
             <select aria-label="Enable Revenue Recognition" value={String(form.enable_revenue_recognition)} onChange={(e) => updateField("enable_revenue_recognition", e.target.value === "true")}
               className={inputClass}>
               <option value="true">Enabled</option>
@@ -485,14 +456,14 @@ const [original, setOriginal] = useState({});
             </select>
           </SettingsField>
 
-          <SettingsField label="Dunning Level Count" icon={Hash} description="Number of dunning levels before escalation">
+          <SettingsField planned label="Dunning Level Count" icon={Hash} description="Today the levels come from the Collections dunning rules">
             <input aria-label="Dunning Level Count" type="number" min="1" max="10" value={form.dunning_level_count} onChange={(e) => updateField("dunning_level_count", e.target.value)}
               className={inputClass} />
           </SettingsField>
         </SettingsSection>
 
         <SettingsSection title="Multi-Currency">
-          <SettingsField label="Enable Multi-Currency" icon={Globe} description="Allow invoices and transactions in multiple currencies">
+          <SettingsField label="Enable Multi-Currency" icon={Globe} description="Shows the manual exchange rates below, used only when no fetched rate is available (documents in other currencies are always allowed)">
             <select aria-label="Enable Multi-Currency" value={String(form.enable_multi_currency)} onChange={(e) => updateField("enable_multi_currency", e.target.value === "true")}
               className={inputClass}>
               <option value="true">Enabled</option>
