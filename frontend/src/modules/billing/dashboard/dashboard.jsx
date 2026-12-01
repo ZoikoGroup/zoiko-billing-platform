@@ -938,6 +938,11 @@ export default function ZoikoBillingModule() {
                   <span className="text-xs text-slate-500">
                     {healthSummary.components.filter((c) => c.status === "healthy").length}/{healthSummary.components.length} components healthy
                   </span>
+                  {healthSummary.components.filter((c) => c.status !== "healthy").map((c) => (
+                    <span key={c.name} data-testid="unhealthy-component" className="text-xs text-amber-700">
+                      {String(c.name).replace(/_/g, " ")}: {c.message}
+                    </span>
+                  ))}
                 </>
               )}
               <div className="ml-auto">

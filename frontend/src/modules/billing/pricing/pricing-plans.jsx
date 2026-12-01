@@ -382,11 +382,11 @@ export default function PricingPlansPage() {
         delete payload.unit_price;
       }
 
-      await pricingApi.create(payload);
+      const created = await pricingApi.create(payload);
 
       if (formTiers.length > 0 && MODEL_DYNAMIC_FIELDS[enriched.pricing_model]?.showTiers) {
-        const newPlanData = await pricingApi.list({ per_page: 1, sort_by: "created_at", sort_order: "desc" });
-        const newPlanId = extractArray(newPlanData)[0]?.id;
+        // The id of the plan just created (never "the newest plan", which can be someone else's).
+        const newPlanId = created?.id;
         if (newPlanId) {
           for (const tier of formTiers) {
             await pricingApi.addTier(newPlanId, {

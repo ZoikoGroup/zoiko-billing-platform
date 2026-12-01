@@ -121,3 +121,25 @@ def test_volume_and_graduated_worked_examples_from_the_in_form_help(db_session):
         # Volume resolves to the band's unit price (x quantity); graduated to a lump-sum total.
         line_total = res.resolved_price * 15 if res.resolved_price_type == "unit" else res.resolved_price
         assert line_total == (Decimal("1200") if model == PricingModel.VOLUME else Decimal("1400"))
+
+
+def test_activating_a_draft_price_list_makes_the_engine_apply_it(db_session):
+    from app.modules.billing.models import PriceList, PriceListItem, PriceListStatus
+    from app.modules.billing.routers.price_list_router import activate_price_list
+    from app.modules.billing.services.pricing_engine import PricingEngine
+    from types import SimpleNamespace
+
+    org = make_organization(db_session, code="PLACT")
+    prod = _product(db_session, org, "INR")
+    cust = make_customer(db_session, org.id, currency="INR")
+    pl = PriceList(organization_id=org.id, name="Std", code="STD", currency="INR", is_default=True,
+                   effective_from=TODAY - timedelta(days=1), status=PriceListStatus.DRAFT, is_active=True)
+    db_session.add(pl)
+    db_session.flush()
+    db_session.add(PriceListItem(organization_id=org.id, price_list_id=pl.id, product_id=prod.id, unit_price=Decimal("80"), currency="INR"))
+    db_session.commit()
+    engine = PricingEngine(db_session)
+    assert engine.price_line(org.id, prod.id, Decimal("1"), "INR", customer_id=cust.id).price_source == "catalog"
+    activate_price_list(pl.id, db=db_session, current_user=SimpleNamespace(organization_id=org.id, id=1))
+    priced = engine.price_line(org.id, prod.id, Decimal("1"), "INR", customer_id=cust.id)
+    assert (priced.unit_price, priced.price_source) == (Decimal("80"), "default_price_list")

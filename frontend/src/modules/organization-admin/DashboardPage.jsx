@@ -187,7 +187,7 @@ export default function OrgAdminDashboardPage() {
   const activeCustomers = stats?.active_customers ?? 0;
   const collectionRate = totalCustomers > 0
     ? Math.round((activeCustomers / totalCustomers) * 100)
-    : 100;
+    : null;                 // no customers: "—", never a perfect 100%
 
   const effectiveCurrency = stats?.currency || orgCurrency;
 
@@ -321,10 +321,10 @@ export default function OrgAdminDashboardPage() {
             <svg width="88" height="88" viewBox="0 0 88 88">
               <circle cx="44" cy="44" r="37" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="10" />
               <circle cx="44" cy="44" r="37" fill="none" stroke={PRIMARY_LIGHT} strokeWidth="10"
-                strokeDasharray={`${2 * Math.PI * 37 * collectionRate / 100} ${2 * Math.PI * 37 * (100 - collectionRate) / 100}`}
+                strokeDasharray={`${2 * Math.PI * 37 * (collectionRate ?? 0) / 100} ${2 * Math.PI * 37 * (100 - (collectionRate ?? 0)) / 100}`}
                 strokeLinecap="round" transform="rotate(-90 44 44)" />
             </svg>
-            <div className="absolute inset-0 flex items-center justify-center font-extrabold text-[19px] pointer-events-none">{collectionRate}%</div>
+            <div className="absolute inset-0 flex items-center justify-center font-extrabold text-[19px] pointer-events-none">{collectionRate == null ? "—" : `${collectionRate}%`}</div>
           </div>
           <div>
             <p className="text-[14px] font-bold">Active Customer Rate</p>

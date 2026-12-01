@@ -456,7 +456,7 @@ const [original, setOriginal] = useState({});
             </select>
           </SettingsField>
 
-          <SettingsField planned label="Dunning Level Count" icon={Hash} description="Today the levels come from the Collections dunning rules">
+          <SettingsField label="Dunning Level Count" icon={Hash} description="How many of the Collections dunning levels are used (the first N active levels)">
             <input aria-label="Dunning Level Count" type="number" min="1" max="10" value={form.dunning_level_count} onChange={(e) => updateField("dunning_level_count", e.target.value)}
               className={inputClass} />
           </SettingsField>

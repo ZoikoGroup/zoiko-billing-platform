@@ -7,7 +7,7 @@ import { settingsApi } from "../../../service/billingService";
 import { getCurrencySelectOptions } from "../../../utils/currency";
 import { useTerminology } from "../utils/TerminologyContext";
 
-function SettingsField({ label, icon: Icon, children, description }) {
+function SettingsField({ label, icon: Icon, children, description, planned = false }) {
   // Programmatically associate the visible label with the card's control:
   // give the first native input/select/textarea child an id and point a
   // <label htmlFor> at it. Cards wrapping a composite control fall back to
@@ -18,7 +18,8 @@ function SettingsField({ label, icon: Icon, children, description }) {
   const content = Children.map(children, (child) => {
     if (controlId || !isValidElement(child) || !["input", "select", "textarea"].includes(child.type)) return child;
     controlId = child.props.id || `${uid}-control`;
-    return child.props.id ? child : cloneElement(child, { id: controlId });
+    const extra = planned ? { disabled: true } : {};
+    return cloneElement(child, child.props.id ? extra : { ...extra, id: controlId });
   });
   return (
     <div role={controlId ? undefined : "group"} aria-labelledby={controlId ? undefined : labelId} className="bg-white border border-slate-200 rounded-3xl p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
@@ -27,7 +28,13 @@ function SettingsField({ label, icon: Icon, children, description }) {
           <Icon size={20} />
         </div>
         <div>
-          <h3 className="text-base font-semibold text-slate-800"><label id={labelId} htmlFor={controlId || undefined}>{label}</label></h3>
+          <h3 className="text-base font-semibold text-slate-800"><label id={labelId} htmlFor={controlId || undefined}>{label}</label>
+            {planned && (
+              <span className="ml-2 inline-block rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 align-middle text-xs font-medium text-amber-700">
+                Planned — not applied yet
+              </span>
+            )}
+          </h3>
           {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
         </div>
       </div>
@@ -294,9 +301,10 @@ export default function QuotationSettingsPage() {
         </SettingsField>
 
         <SettingsField
+          planned
           label="Default Currency"
           icon={DollarSign}
-          description="Default currency for new quotations"
+          description="New quotations use the customer's currency, else the organization's; this setting is not applied yet"
         >
           <select aria-label="Default quotation currency" value={form.default_currency} onChange={(e) => updateField("default_currency", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">

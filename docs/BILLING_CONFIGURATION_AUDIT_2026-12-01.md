@@ -176,3 +176,12 @@ Their status is recorded in `docs/KPI_AUDIT_2026-11-30.md`:
 
 - **Auto-update exchange rates:** the toggle wrote `exchange_rate_auto_update`, but the scheduled job read only `exchange_rate_auto_refresh`. The job now reads either.
 - **Payment methods:** the offline methods on the public page came from per-method toggles while `supported_payment_methods` was read by nothing. The list is now the single source.
+
+## Re-verification 2026-12-01 (reports/settings phase)
+
+- Overview Settings: Default Currency, Home Currency and Short Name are saved but never read (billing and the frontend use Base Currency); now labelled "Planned — not applied yet".
+- Quotation Settings: Default Currency is stored but never applied; now Planned (and disabled).
+- Invoicing Settings: Dunning Level Count was marked Planned but is enforced (dunning_service.py:406); the Planned label is removed.
+- Products: the default product currency is now seeded from the organization's currency (was a fixed USD); require_sku verified end to end.
+- Pricing: plans now carry their own currency; Tiered is stored as Volume.
+- Full results, including the defects found but not fixed: docs/REPORTS_SETTINGS_VERIFICATION_2026-12-01.md.

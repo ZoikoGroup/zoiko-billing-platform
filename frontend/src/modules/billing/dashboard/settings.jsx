@@ -1611,7 +1611,7 @@ export default function BillingSettingsPage() {
               <Field label="Support Email" tooltip="Support contact email">
                 <Input ariaLabel="Support Email" type="email" value={form.support_email} onChange={(e) => update("support_email", e.target.value)} />
               </Field>
-              <Field label="Short Name" tooltip="Short display name used in compact UI elements">
+              <Field planned label="Short Name" tooltip="Short display name used in compact UI elements">
                 <Input ariaLabel="Short Name" value={form.short_name} onChange={(e) => update("short_name", e.target.value)} />
               </Field>
               <Field label="Billing Phone" tooltip="Contact phone number for billing" error={fieldErrors.billing_phone}>
@@ -1734,7 +1734,7 @@ export default function BillingSettingsPage() {
 
           <Card title="Regional Settings" icon={Globe} color="brand">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              <Field label="Default Currency" tooltip="Primary currency for billing">
+              <Field planned label="Default Currency" tooltip="Billing uses the Base Currency below; this one is not applied yet">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-48 flex-1">
                     <SearchableSelect value={form.default_currency}
@@ -1751,7 +1751,7 @@ export default function BillingSettingsPage() {
                   </div>
                 </div>
               </Field>
-              <Field label="Home Currency" tooltip="Your reporting/home currency">
+              <Field planned label="Home Currency" tooltip="Reports use the Base Currency below; this one is not applied yet">
                 <SearchableSelect value={form.home_currency}
                   onChange={(v) => update("home_currency", v)}
                   options={CURRENCY_OPTIONS_WITH_INFO}

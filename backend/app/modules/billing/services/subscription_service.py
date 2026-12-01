@@ -435,11 +435,15 @@ class SubscriptionService:
         if date_from:
             query = query.filter(Subscription.created_at >= date_from)
         if date_to:
-            query = query.filter(Subscription.created_at <= date_to)
+            # Whole last day (created_at is a timestamp; "<= '2026-12-31'" dropped that day).
+            query = query.filter(Subscription.created_at < date.fromisoformat(str(date_to)[:10]) + timedelta(days=1))
 
         subs = query.all()
         today = date.today()
         cutoff_30d = today + timedelta(days=30)
+        # Same base-currency conversion as every other KPI (services/metrics.py).
+        from app.modules.billing.services.metrics import build_currency_rates
+        rates = build_currency_rates(self.db, organization_id)
 
         total = len(subs)
         active_count = 0
@@ -455,7 +459,7 @@ class SubscriptionService:
             st = (s.status.value if hasattr(s.status, "value") else str(s.status or "")).lower()
             qty = Decimal(str(s.quantity or 1))
             unit_price = Decimal(str(s.unit_price or 0))
-            sub_total = unit_price * qty
+            sub_total = unit_price * qty * Decimal(str(rates.get((s.currency or "").upper(), 1.0)))
 
             if st == "active":
                 active_count += 1
@@ -465,7 +469,9 @@ class SubscriptionService:
                     next_billing_amount += sub_total
                 plan = s.plan
                 period = (plan.billing_period.value if plan and hasattr(plan.billing_period, "value") else str(getattr(plan, "billing_period", ""))).lower() if plan else "monthly"
-                if period == "monthly":
+                if period == "one_time":
+                    pass          # a one-off charge is not recurring revenue
+                elif period == "monthly":
                     mrr += sub_total
                 elif period == "quarterly":
                     mrr += sub_total / Decimal("3")
