@@ -313,6 +313,55 @@ class CustomerService:
     def get_customer(self, customer_id: int, organization_id: int) -> BillingCustomer:
         return self.repo.get_by_id(customer_id, organization_id)
 
+    def credit_check(
+        self, customer_id: int, organization_id: int, amount: Any = 0, currency: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Would `amount` (in `currency`) take this customer over their credit
+        limit? Outstanding is the canonical figure (open invoices' balance,
+        BillingMetrics.outstanding); everything is compared in the org's base
+        currency. A credit limit of 0 / blank means NO limit.
+
+        "block" is the Customer Setting "Block invoices over credit limit"
+        (customer_extra_settings.block_invoices_over_credit_limit, default
+        off): off -> a warning the admin can proceed past; on -> issuing the
+        invoice is refused."""
+        from app.modules.billing.services.metrics import BillingMetrics, build_currency_rates
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+        from app.modules.billing.utils.currency_utils import round_money
+
+        config_service = BillingConfigurationService(self.db)
+        customer = self.get_customer(customer_id, organization_id)
+        limit = Decimal(str(customer.credit_limit or 0))
+        config = config_service.get_configuration(organization_id)
+        block = (getattr(config, "customer_extra_settings", None) or {}).get("block_invoices_over_credit_limit") is True
+        base = config_service.get_default_currency(organization_id)
+        result = {"has_limit": limit > 0, "over_limit": False, "block": block, "currency": base,
+                  "credit_limit": None, "outstanding": None, "after": None, "message": None}
+        if limit <= 0:
+            return result
+        rates = build_currency_rates(self.db, organization_id, base)
+
+        def to_base(value, cur):
+            return Decimal(str(value or 0)) * Decimal(str(rates.get((cur or base).upper(), 1.0)))
+
+        limit_base = to_base(limit, customer.currency)
+        outstanding = Decimal(str(BillingMetrics(self.db, organization_id, rates).outstanding(customer_id=customer_id)))
+        after = outstanding + to_base(amount, currency or customer.currency)
+        over = after > limit_base
+        result.update({
+            "over_limit": over,
+            "credit_limit": float(round_money(limit_base, base)),
+            "outstanding": float(round_money(outstanding, base)),
+            "after": float(round_money(after, base)),
+        })
+        if over:
+            result["message"] = (
+                f"{customer.display_name or customer.company_name} would owe {result['after']:,.2f} {base}, "
+                f"over their credit limit of {result['credit_limit']:,.2f} {base}"
+                f" (currently owes {result['outstanding']:,.2f})."
+            )
+        return result
+
     def sync_outstanding_balance(self, customer_id: int, organization_id: int) -> BillingCustomer:
         """Recompute a customer's outstanding_balance from their live unpaid
         invoices. Shared by PaymentService.allocate_payment/deallocate_payment

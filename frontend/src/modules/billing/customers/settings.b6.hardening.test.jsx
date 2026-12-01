@@ -40,7 +40,7 @@ describe("B6 Customer Settings", () => {
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
     await waitFor(() => expect(m.update).toHaveBeenCalledTimes(1));
     const payload = m.update.mock.calls[0][0];
-    expect(payload.customer_extra_settings).toEqual({ require_billing_address: true, require_tax_id: true, default_credit_days: null });
+    expect(payload.customer_extra_settings).toEqual({ require_billing_address: true, require_tax_id: true, default_credit_days: null, block_invoices_over_credit_limit: false });
     expect(payload.require_billing_address).toBe(true);
     expect(payload.require_tax_id).toBe(true);
   });

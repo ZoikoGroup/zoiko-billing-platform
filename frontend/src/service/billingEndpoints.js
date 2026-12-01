@@ -21,6 +21,7 @@ export const ENDPOINTS = {
 
   CUSTOMERS: `${BILLING}/customers`,
   CUSTOMER: (id) => `${BILLING}/customers/${id}`,
+  CUSTOMER_CREDIT_CHECK: (id) => `${BILLING}/customers/${id}/credit-check`,
   CUSTOMER_SEARCH: `${BILLING}/customers/search`,
   CUSTOMER_HARD_DELETE: (id) => `${BILLING}/customers/${id}/hard-delete`,
   CUSTOMER_RESTORE: (id) => `${BILLING}/customers/${id}/restore`,

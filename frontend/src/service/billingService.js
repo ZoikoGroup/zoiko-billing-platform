@@ -156,6 +156,7 @@ export const customerApi = {
   search: (term, limit = 20) =>
     api.get(buildUrl(ENDPOINTS.CUSTOMER_SEARCH, { term, limit })),
   get: (id) => api.get(ENDPOINTS.CUSTOMER(id)),
+  creditCheck: (id, amount, currency) => api.get(buildUrl(ENDPOINTS.CUSTOMER_CREDIT_CHECK(id), { amount, currency })),
   create: (data) => api.post(ENDPOINTS.CUSTOMERS, data),
   update: (id, data) => api.put(ENDPOINTS.CUSTOMER(id), data),
   hardDelete: (id) => api.delete(ENDPOINTS.CUSTOMER_HARD_DELETE(id)),

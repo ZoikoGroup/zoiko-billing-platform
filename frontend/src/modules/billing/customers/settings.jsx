@@ -68,6 +68,7 @@ function toPayload(form, loadedExtra = {}) {
     require_billing_address: form.require_billing_address === "yes",
     require_tax_id: form.require_tax_id === "yes",
     default_credit_days: Number.isFinite(days) ? days : null,
+    block_invoices_over_credit_limit: form.block_invoices_over_credit_limit === "yes",
   };
   return payload;
 }
@@ -85,6 +86,7 @@ function toForm(settings) {
     default_credit_days: settings.customer_extra_settings?.default_credit_days != null ? String(settings.customer_extra_settings.default_credit_days) : "",
     require_billing_address: settings.require_billing_address ?? settings.customer_extra_settings?.require_billing_address ? "yes" : "no",
     require_tax_id: settings.require_tax_id ?? settings.customer_extra_settings?.require_tax_id ? "yes" : "no",
+    block_invoices_over_credit_limit: settings.customer_extra_settings?.block_invoices_over_credit_limit ? "yes" : "no",
   };
 }
 
@@ -126,6 +128,7 @@ const DEFAULTS = {
   default_credit_days: "",
   require_billing_address: "no",
   require_tax_id: "no",
+  block_invoices_over_credit_limit: "no",
 };
 
 export default function CustomerSettingsPage() {
@@ -318,6 +321,14 @@ export default function CustomerSettingsPage() {
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="no">Optional</option>
             <option value="yes">Required</option>
+          </select>
+        </SettingsField>
+
+        <SettingsField label="Block Invoices Over Credit Limit" icon={FileText} description="Off: the invoice and quote forms warn when a customer would go over their credit limit, and you can still proceed. On: an invoice over the limit cannot be issued (drafts can still be saved). A credit limit of 0 or blank means no limit.">
+          <select aria-label="Block invoices over credit limit" value={form.block_invoices_over_credit_limit} onChange={(e) => updateField("block_invoices_over_credit_limit", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="no">Warn only</option>
+            <option value="yes">Block</option>
           </select>
         </SettingsField>
       </div>

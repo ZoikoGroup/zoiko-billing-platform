@@ -900,7 +900,20 @@ class InvoiceService:
         if not self.item_repo.list_by_invoice(organization_id, invoice_id):
             raise BadRequestException("Add at least one line item before issuing this invoice.")
 
-    def finalize_invoice(self, invoice_id: int, organization_id: int, updated_by: int) -> Invoice:
+    def _enforce_credit_limit(self, inv: Invoice) -> None:
+        """Customer Setting "Block invoices over credit limit": refuse to
+        issue an invoice that takes the customer over their credit limit.
+        With the setting off (default) the forms only warn."""
+        check = self.customer_service.credit_check(
+            inv.customer_id, inv.organization_id, inv.total_amount, inv.currency,
+        )
+        if check["over_limit"] and check["block"]:
+            raise BadRequestException(
+                check["message"] + " Invoices over the credit limit are blocked in Customer Settings."
+            )
+
+    def finalize_invoice(self, invoice_id: int, organization_id: int, updated_by: int,
+                         enforce_credit_limit: bool = True) -> Invoice:
         # ZB-SA-CMD-003 §18 — real, server-enforced circuit breaker (not a
         # UI-only switch): a Super Admin can pause new invoice finalization
         # platform-wide via BillingKillSwitchService. Converted to a plain
@@ -932,6 +945,8 @@ class InvoiceService:
                 return gate.provider_issuance().issue(inv, quote, updated_by)
             return self.complete_governed_issue(inv, quote, updated_by)
         self.recalculate_invoice(invoice_id, organization_id)
+        if enforce_credit_limit:
+            self._enforce_credit_limit(inv)
         self._stamp_issue_tax_context(inv, organization_id)
         inv.status = InvoiceStatus.SENT
         inv.sent_at = datetime.utcnow()
@@ -973,6 +988,13 @@ class InvoiceService:
           sent (Finalize); the Send action already emails it.
         Each step is best-effort: a failure is logged and never undoes the
         issue itself."""
+        # Keep the customer's cached outstanding_balance (Over Credit Limit
+        # KPI / list filter) current: it was only refreshed on payments.
+        try:
+            self.customer_service.sync_outstanding_balance(inv.customer_id, inv.organization_id)
+        except Exception:  # noqa: BLE001
+            self.db.rollback()
+            logger.exception("Outstanding balance sync failed for invoice %s", inv.id)
         config = self.config_service.get_configuration(inv.organization_id)
         if getattr(config, "enable_auto_apply_credits", False):
             try:
@@ -1089,7 +1111,8 @@ class InvoiceService:
             return None  # a concurrent run issued it
         self.add_item(fee_inv.id, organization_id, description=f"Late payment fee - {inv.invoice_number}",
                       quantity=Decimal("1"), unit_price=fee, tax_percentage=Decimal("0"))
-        return self.finalize_invoice(fee_inv.id, organization_id, actor_id)
+        # A late fee is owed regardless of the credit limit.
+        return self.finalize_invoice(fee_inv.id, organization_id, actor_id, enforce_credit_limit=False)
 
     def _is_late_fee_invoice(self, inv) -> bool:
         """A fee invoice is "<base>-LATE" where invoice <base> exists for the
@@ -1177,6 +1200,8 @@ class InvoiceService:
             )
 
         self._require_line_items(invoice_id, organization_id)
+        if inv.status == InvoiceStatus.DRAFT:
+            self._enforce_credit_limit(inv)  # emailing a draft issues it
         governed_quote = None
         if inv.status == InvoiceStatus.DRAFT and self._is_governed(inv):
             gate = self._governed_gate()

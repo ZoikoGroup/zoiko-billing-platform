@@ -11,6 +11,7 @@ import { CalculationEngine } from "../utils/calculation-engine";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, useConfirmationDialog } from "../../../components/billing-shared";
 import TaxReadinessWarning from "../tax/TaxReadinessWarning";
+import CreditLimitWarning from "../customers/CreditLimitWarning";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE, useUnsavedChangesGuard } from "../../../components/billing-ui";
 
 const STEPS = [
@@ -697,6 +698,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       </div>
       <TaxReadinessWarning currency={form.currency} lines={items.filter((i) => i.description || i.product_id)}
         onReadiness={(r) => { defaultTaxRef.current = r?.configured ? Number(r.default_rate) || 0 : 0; }} />
+      <CreditLimitWarning customerId={form.customer_id} amount={totals.total} currency={form.currency} documentLabel="quote" />
       <ProductSelector
         onSelect={(product) => handleProductSelect(product)}
         onSelectionChange={setSelectedProducts}
