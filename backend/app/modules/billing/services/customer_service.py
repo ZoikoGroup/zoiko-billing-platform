@@ -254,6 +254,14 @@ class CustomerService:
             # the pre-check and the commit (uq_billing_customers_org_code).
             raise AlreadyExistsException("Customer", "customer_code")
         logger.info(f"[BILLING] Customer created: org={organization_id} id={customer.id}")
+        from app.modules.notifications import in_app
+
+        in_app.notify_and_commit(
+            self.db, organization_id, in_app.CUSTOMER_CREATED,
+            f"New customer {customer.display_name or customer.company_name}",
+            customer.email or None, link=f"/billing/customers/{customer.id}",
+            entity_type="customer", entity_id=customer.id,
+        )
         return customer
 
     _TERMS_DAYS = {"due_on_receipt": 0, "net_7": 7, "net_10": 10, "net_15": 15, "net_30": 30, "net_45": 45, "net_60": 60, "net_90": 90}

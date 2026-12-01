@@ -221,8 +221,12 @@ class PaymentService:
         # Receipts go out only when both "Auto-send receipts" (Billing
         # Settings) and "Enable Receipts" (Payments Settings) are on.
         config = self.config_service.get_configuration(organization_id)
+        from app.modules.notifications.in_app import notification_enabled
+
+        # Also the Notifications switch "Payment Success".
         send_receipt = getattr(config, "auto_send_receipts", True) is not False \
-            and payment_settings.get("enable_receipts", True) is not False
+            and payment_settings.get("enable_receipts", True) is not False \
+            and notification_enabled(self.db, organization_id, "notify_payment_success")
         try:
             customer = self.customer_service.get_customer(customer_id, organization_id)
             if send_receipt and customer and customer.email:
@@ -295,6 +299,15 @@ class PaymentService:
         if status == PaymentStatus.CLEARED and old_status != PaymentStatus.CLEARED:
             from app.modules.notifications.in_app import notify_payment_received
             notify_payment_received(self.db, payment)
+        if status == PaymentStatus.FAILED and old_status != PaymentStatus.FAILED:
+            from app.modules.notifications import in_app
+
+            reason = getattr(payment, "failure_reason", None) or "no reason given"
+            in_app.notify_and_commit(
+                self.db, organization_id, in_app.PAYMENT_FAILED, f"Payment {payment.payment_number} failed",
+                f"{payment.currency} {float(payment.amount or 0):,.2f}: {reason}.",
+                link=f"/billing/payments/{payment.id}", entity_type="payment", entity_id=payment.id,
+            )
         return payment
 
     def reverse_allocations_for_refund(
@@ -557,6 +570,14 @@ class PaymentService:
             new_values={"amount": str(amount), "payment_id": payment_id, "invoice_id": invoice_id},
         )
         self._sync_customer_balance(invoice.customer_id, organization_id)
+        if invoice.status == InvoiceStatus.PAID:
+            from app.modules.notifications import in_app
+
+            in_app.notify_and_commit(
+                self.db, organization_id, in_app.INVOICE_PAID, f"Invoice {invoice.invoice_number} paid",
+                f"Paid in full by payment {payment.payment_number}.",
+                link=f"/billing/invoices/{invoice.id}", entity_type="invoice", entity_id=invoice.id,
+            )
         return allocation
 
     def _apply_payment_to_invoice(

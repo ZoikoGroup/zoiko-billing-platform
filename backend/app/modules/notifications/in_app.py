@@ -22,9 +22,50 @@ RECIPIENT_ROLES = ("org_admin", "billing_admin")
 
 # kinds
 INVOICE_ISSUED = "invoice_issued"
+INVOICE_SENT = "invoice_sent"
+INVOICE_PAID = "invoice_paid"
+INVOICE_OVERDUE = "invoice_overdue"
 PAYMENT_RECEIVED = "payment_received"
+PAYMENT_FAILED = "payment_failed"
+SUBSCRIPTION_RENEWED = "subscription_renewed"
+SUBSCRIPTION_CANCELLED = "subscription_cancelled"
+CUSTOMER_CREATED = "customer_created"
 QUOTE_ACCEPTED = "quote_accepted"
 EMAIL_FAILED = "email_failed"
+
+# Billing Configuration -> Notifications switch for each kind. Off: no bell
+# notification, and the matching customer email (payment receipt,
+# subscription renewed / cancelled) is not sent either -- see
+# notification_enabled(). Kinds not listed (quote accepted, email failed)
+# always notify.
+KIND_FLAGS = {
+    INVOICE_ISSUED: "notify_invoice_created",
+    INVOICE_SENT: "notify_invoice_sent",
+    INVOICE_PAID: "notify_invoice_paid",
+    INVOICE_OVERDUE: "notify_invoice_overdue",
+    PAYMENT_RECEIVED: "notify_payment_success",
+    PAYMENT_FAILED: "notify_payment_failed",
+    SUBSCRIPTION_RENEWED: "notify_subscription_renewed",
+    SUBSCRIPTION_CANCELLED: "notify_subscription_cancelled",
+    CUSTOMER_CREATED: "notify_customer_created",
+}
+
+
+def notification_enabled(db: Session, organization_id: int, kind_or_flag: str) -> bool:
+    """Is this notification switched on in Billing Configuration ->
+    Notifications? Accepts a kind (invoice_paid) or the flag itself
+    (notify_invoice_paid). Unknown kinds are always on."""
+    flag = KIND_FLAGS.get(kind_or_flag, kind_or_flag if kind_or_flag.startswith("notify_") else None)
+    if not flag or not organization_id:
+        return True
+    try:
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+
+        config = BillingConfigurationService(db).get_configuration(organization_id)
+        return getattr(config, flag, True) is not False
+    except Exception:  # noqa: BLE001 - a settings read never blocks a notification
+        logger.exception("[in_app] could not read %s for org=%s", flag, organization_id)
+        return True
 
 
 def _recipients(db: Session, organization_id: int) -> List[int]:
@@ -56,8 +97,11 @@ def notify_org(
     so they commit or roll back with the event they describe. With
     independent=True they are written in a separate session and committed
     immediately -- for failure notices whose caller is about to roll back.
-    Returns the number of rows written (0 on any error).
+    Returns the number of rows written (0 on any error, or when the kind is
+    switched off in Billing Configuration -> Notifications).
     """
+    if not notification_enabled(db, organization_id, kind):
+        return 0
     if independent:
         from app.database import SessionLocal
 

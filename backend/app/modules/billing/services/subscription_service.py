@@ -45,6 +45,10 @@ from app.services.email_service import send_subscription_renewed_email, send_pas
 
 logger = logging.getLogger("zoiko_billing")
 
+
+class _SkipEmail(Exception):
+    """Internal: the Notifications switch for this email is off."""
+
 SUB_ALLOWED_FIELDS = {
     "customer_id", "plan_id", "contract_id", "subscription_number",
     "currency", "quantity", "unit_price", "setup_fee",
@@ -603,9 +607,19 @@ class SubscriptionService:
         self._log_event(organization_id, sub_id, "cancelled", {"status": sub.status.value if hasattr(sub, "status") else None}, {"status": "cancelled", "reason": reason}, created_by=updated_by)
         self.audit.log(organization_id, updated_by, BillingAuditAction.CANCEL, "Subscription", sub_id)
 
+        from app.modules.notifications import in_app
+
+        in_app.notify_and_commit(
+            self.db, organization_id, in_app.SUBSCRIPTION_CANCELLED,
+            f"Subscription {sub.subscription_number or sub.id} cancelled", reason or None,
+            link=f"/billing/subscriptions/{sub_id}", entity_type="subscription", entity_id=sub_id,
+        )
         try:
             from app.services.email_service import send_tenant_subscription_cancelled_email
             recipient_email = None
+            # Notifications switch "Subscription Cancelled" also controls the email.
+            if not in_app.notification_enabled(self.db, organization_id, in_app.SUBSCRIPTION_CANCELLED):
+                raise _SkipEmail()
             if sub.customer and getattr(sub.customer, "email", None):
                 recipient_email = sub.customer.email
             else:
@@ -623,6 +637,8 @@ class SubscriptionService:
                     organization_id=organization_id,
                     db=self.db,
                 )
+        except _SkipEmail:
+            pass
         except Exception as mail_exc:
             logger.warning("Failed to send subscription cancelled email: %s", mail_exc)
 
@@ -683,9 +699,19 @@ class SubscriptionService:
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Subscription", sub_id)
         email_sent_to = None
         email_delivered = False
+        from app.modules.notifications import in_app
+
+        in_app.notify_and_commit(
+            self.db, organization_id, in_app.SUBSCRIPTION_RENEWED,
+            f"Subscription {sub.subscription_number or sub.id} renewed",
+            f"New term {sub.current_term_start} to {sub.current_term_end}.",
+            link=f"/billing/subscriptions/{sub_id}", entity_type="subscription", entity_id=sub_id,
+        )
+        # Notifications switch "Subscription Renewed" also controls the email.
+        renewal_email_on = in_app.notification_enabled(self.db, organization_id, in_app.SUBSCRIPTION_RENEWED)
         try:
             customer = self.customer_service.get_customer(sub.customer_id, organization_id)
-            if customer and customer.email:
+            if renewal_email_on and customer and customer.email:
                 email_sent_to = customer.email
                 email_delivered = send_subscription_renewed_email(
                     email=customer.email,

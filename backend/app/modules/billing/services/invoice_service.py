@@ -1334,7 +1334,9 @@ class InvoiceService:
             self._governed_gate().commit(inv, governed_quote, sent_by)
         self.db.commit()
         self.db.refresh(inv)
-        self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv, email))
+        # Emailing is "invoice sent" (Notifications switch notify_invoice_sent);
+        # finalize without email is "invoice created" (notify_invoice_created).
+        self._notify_invoice_event(inv, "invoice_sent", f"Invoice {inv.invoice_number} sent", self._issued_body(inv, email))
         if old_status == InvoiceStatus.DRAFT.value:
             self._after_issue(inv, sent_by, emailed=True)
             inv = self.repo.get_by_id(invoice_id, organization_id)
@@ -1924,6 +1926,9 @@ class InvoiceService:
         safe_commit_and_refresh(self.db, inv)
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.OVERDUE.value, updated_by)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Invoice", invoice_id)
+        balance = f"{round_money(inv.balance_due or 0, inv.currency):,.2f}"
+        self._notify_invoice_event(inv, "invoice_overdue", f"Invoice {inv.invoice_number} is overdue",
+                                   f"{inv.currency} {balance} was due on {inv.due_date}.")
         return inv
 
     def process_overdue_invoices(self, organization_id: int, updated_by: int) -> Dict[str, Any]:
