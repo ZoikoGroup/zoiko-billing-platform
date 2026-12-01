@@ -54,7 +54,7 @@ describe("SidebarFooter", () => {
     expect(within(footer).getByText("Asha Rao")).toBeInTheDocument();
     expect(within(footer).getByText("Organization Admin")).toBeInTheDocument();
     expect(within(footer).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
-    expect(within(footer).getByText("Zoiko Billing")).toBeInTheDocument();
+    expect(within(footer).getByAltText("Zoiko Billing")).toBeInTheDocument();
     expect(footer).toHaveTextContent(/Powered by/i);
   });
 

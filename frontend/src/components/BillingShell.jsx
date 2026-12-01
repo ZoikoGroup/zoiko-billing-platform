@@ -59,6 +59,7 @@ import TriageStrip from "./TriageStrip";
 import CommandPalette from "./CommandPalette";
 import TrialBanner from "./TrialBanner";
 import { PageHeaderAccentContext } from "./billing-ui";
+import { displayNameOf, initialsOf, labelOf } from "../utils/userIdentity";
 
 const NAV_SECTIONS = [
   {
@@ -517,11 +518,7 @@ function useBillingFeatureConfig() {
   return config;
 }
 
-export function displayNameOf(user) {
-  if (!user) return "";
-  const full = [user.first_name, user.last_name].filter(Boolean).join(" ").trim();
-  return user.name || full || user.full_name || user.email || "";
-}
+export { displayNameOf };
 
 // Pinned footer for every role's sidebar (Organization Admin, Billing Admin,
 // Super Admin): user card (initials, full name, role), Sign out and
@@ -531,7 +528,7 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
   const { user, role, logout } = useAuth();
   const navigate = useNavigate();
   const roleLabel = ROLE_LABELS[role] || ROLE_LABELS[user?.role] || "";
-  const name = displayNameOf(user) || roleLabel || "Account";
+  const name = labelOf(user) || roleLabel || "Account";
 
   const handleSignOut = () => {
     onNavigate?.();
@@ -567,13 +564,14 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
         {collapsed ? null : <span>Sign out</span>}
       </button>
 
-      {collapsed ? null : (
-        <p className="mt-4 text-center text-[10px] font-medium uppercase tracking-[0.2em] text-[#64748B]">
-          Powered by
-          <br />
-          <span className="text-xs font-bold tracking-normal text-[#94A3B8]">Zoiko Billing</span>
-        </p>
-      )}
+      {/* Same logo asset as the top-left brand; collapsed: the logo alone. */}
+      <div data-testid="sidebar-powered-by" className="mt-4 flex flex-col items-center gap-1">
+        <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40"
+          className={collapsed ? "h-6 w-auto" : "h-8 w-auto"} />
+        {collapsed ? null : (
+          <p className="text-center text-[10px] font-medium uppercase tracking-[0.2em] text-[#64748B]">Powered by Zoiko Billing</p>
+        )}
+      </div>
     </div>
   );
 }
@@ -712,17 +710,6 @@ export function SidebarContent({ onNavigate, role }) {
       <SidebarFooter onNavigate={onNavigate} />
     </div>
   );
-}
-
-function initialsOf(user) {
-  if (!user) return "?";
-  const full = displayNameOf(user);
-  if (full && !full.includes("@")) {
-    const parts = full.trim().split(/\s+/);
-    return parts.slice(0, 2).map((p) => p[0]).join("").toUpperCase();
-  }
-  if (user.email) return user.email.slice(0, 2).toUpperCase();
-  return "?";
 }
 
 // Flat, non-collapsible sidebar for super_admin only — no accordions, no
