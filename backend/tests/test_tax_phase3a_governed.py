@@ -936,7 +936,10 @@ def test_fix_d_legacy_quote_conversion_is_unchanged(w):
     db.commit()
     inv = QuoteService(db).convert_to_invoice(q.id, w["org"].id, w["maker"].id, "auto", date.today(),
                                               date.today() + timedelta(days=30))
-    assert inv.items[0].unit_price == Decimal("100.00")                # legacy re-prices (product question)
+    # Pricing engine rule: an accepted quote's prices are copied, never
+    # re-priced against today's catalog (was: legacy conversion re-priced
+    # to the catalog's 100.00 -- the open product question, now decided).
+    assert inv.items[0].unit_price == Decimal("77.00")
 
 
 # ── Findings reports ────────────────────────────────────────────────────
