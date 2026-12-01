@@ -632,7 +632,7 @@ INITIAL_INVOICE_NET_DAYS = 7
 
 
 def generate_initial_invoice_for_subscription(
-    db: Session, subscription, *, actor_id: Optional[int] = None,
+    db: Session, subscription, *, actor_id: Optional[int] = None, notes: Optional[str] = None,
 ) -> Optional[PlatformInvoice]:
     """Create + finalize (DRAFT -> ISSUED) the first invoice for a newly
     provisioned PENDING CommercialSubscription. Returns None (never invents
@@ -661,7 +661,7 @@ def generate_initial_invoice_for_subscription(
         subscription_id=subscription.id,
         issue_date=issue,
         due_date=issue + timedelta(days=INITIAL_INVOICE_NET_DAYS),
-        notes=f"Initial invoice for {plan_name} - pay to activate your subscription.",
+        notes=notes or f"Initial invoice for {plan_name} - pay to activate your subscription.",
         currency=currency or "USD",
     )
     svc.add_item(

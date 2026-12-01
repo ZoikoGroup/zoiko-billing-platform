@@ -34,6 +34,7 @@ def run_commercial_recurring_invoice_job() -> Dict[str, Any]:
         "started_at": datetime.utcnow().isoformat(),
         "generated": 0,
         "skipped_no_price": 0,
+        "complimentary_renewed": 0,
         "send_failures": 0,
         "errors": [],
     }
@@ -66,6 +67,13 @@ def run_commercial_recurring_invoice_job() -> Dict[str, Any]:
 
         for subscription in due:
             try:
+                if subscription.is_complimentary:
+                    # Intentionally not invoiced: keep the period moving so
+                    # dates and renewal reminders stay truthful.
+                    sub_svc.advance_billing_period(subscription, sub_svc.interval_for(subscription))
+                    db.commit()
+                    summary["complimentary_renewed"] += 1
+                    continue
                 priced = sub_svc.resolve_price(subscription)
                 if priced is None:
                     summary["skipped_no_price"] += 1

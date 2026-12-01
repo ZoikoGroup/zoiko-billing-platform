@@ -159,6 +159,7 @@ def run_commercial_renewal_reminder_job() -> Dict[str, Any]:
                 CommercialSubscription.current_period_end.isnot(None),
                 CommercialSubscription.current_period_end > window_start,
                 CommercialSubscription.current_period_end <= window_end,
+                CommercialSubscription.is_complimentary.is_(False),
             )
             .all()
         )
@@ -238,6 +239,7 @@ def run_commercial_renewal_reminder_job() -> Dict[str, Any]:
                 CommercialSubscription.status == CommercialSubscriptionStatus.ACTIVE,
                 CommercialSubscription.current_period_end.isnot(None),
                 CommercialSubscription.current_period_end <= now,
+                CommercialSubscription.is_complimentary.is_(False),
             )
             .all()
         )

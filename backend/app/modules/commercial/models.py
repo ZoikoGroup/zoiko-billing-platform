@@ -62,7 +62,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
-from sqlalchemy.sql import func
+from sqlalchemy.sql import expression, func
 
 from app.core.db_types import CaseInsensitiveEnum
 from app.database import Base
@@ -528,6 +528,14 @@ class CommercialSubscription(Base):
     end_at = Column(DateTime, nullable=True)
     current_period_start = Column(DateTime, nullable=True)
     current_period_end = Column(DateTime, nullable=True)
+
+    # Super Admin "complimentary / manual": this subscription is intentionally
+    # not invoiced by the platform (a recorded reason is mandatory). The
+    # renewal job still advances its period dates but raises no invoice.
+    is_complimentary = Column(Boolean, nullable=False, default=False, server_default=expression.false())
+    complimentary_reason = Column(Text, nullable=True)
+    complimentary_set_by = Column(Integer, nullable=True)
+    complimentary_set_at = Column(DateTime, nullable=True)
 
     # N1: set when a Plane-1 (Zoiko's own subscription) payment fails; cleared
     # on the N3 restoration path when payment succeeds again. Drives

@@ -43,18 +43,36 @@ def _self_service_error(exc: ValueError, action: str) -> BadRequestException:
 router = APIRouter(prefix="/billing/workspace", tags=["Plane 1 Self-Service"])
 
 
-def _serialize_subscription(subscription) -> dict | None:
+def _serialize_subscription(subscription, db: Session | None = None) -> dict | None:
     if subscription is None:
         return None
     plan = subscription.plan
+    # The price and interval the subscription is actually BILLED at: the
+    # pinned catalog version first (CommercialSubscriptionService.resolve_price),
+    # then the plan's own fields -- so the page agrees with its invoices.
+    price, currency, interval = (plan.price_amount, plan.currency, plan.billing_interval) if plan else (None, None, None)
+    if db is not None:
+        from app.modules.commercial.service import CommercialSubscriptionService
+
+        resolved = CommercialSubscriptionService(db).resolve_price(subscription)
+        if resolved is not None:
+            price, currency, interval = resolved
+    period_missing = (
+        subscription.status.value in ("active", "scheduled_change")
+        and not (subscription.current_period_start and subscription.current_period_end)
+    )
     return {
         "id": subscription.id,
         "status": subscription.status.value,
         "plan_code": plan.plan_code if plan else None,
         "plan_name": plan.plan_name if plan else None,
-        "currency": plan.currency if plan else None,
-        "price_amount": str(plan.price_amount) if plan and plan.price_amount is not None else None,
-        "billing_interval": plan.billing_interval.value if plan and plan.billing_interval else None,
+        "currency": currency,
+        "price_amount": str(price) if price is not None else None,
+        "billing_interval": interval.value if interval is not None and hasattr(interval, "value") else (interval or None),
+        # Complimentary / manual (no platform invoice); the reason stays internal.
+        "is_complimentary": bool(subscription.is_complimentary),
+        # An ACTIVE subscription whose billing dates were never set (legacy).
+        "period_missing": period_missing,
         "max_users": plan.max_users if plan else None,
         "current_period_start": subscription.current_period_start.isoformat() if subscription.current_period_start else None,
         "current_period_end": subscription.current_period_end.isoformat() if subscription.current_period_end else None,
@@ -222,7 +240,7 @@ def get_zoiko_subscription(
 
     result = {
         "account": {"id": account.id, "status": account.status.value, "intended_plan_code": account.intended_plan_code},
-        "subscription": _serialize_subscription(subscription),
+        "subscription": _serialize_subscription(subscription, db),
         "pending_change": _serialize_pending_change(db, subscription),
         "invoices": [_serialize_invoice(i) for i in invoices],
         "payments": [_serialize_payment(p) for p in payments],

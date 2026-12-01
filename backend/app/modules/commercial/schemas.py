@@ -19,9 +19,9 @@ remain null until an approved catalogue supplies them.
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.modules.commercial.enums import (
     BillingClassification,
@@ -169,6 +169,10 @@ class CommercialSubscriptionResponse(BaseModel):
     end_at: Optional[datetime] = None
     current_period_start: Optional[datetime] = None
     current_period_end: Optional[datetime] = None
+    is_complimentary: bool = False
+    complimentary_reason: Optional[str] = None
+    # Set when an ACTIVE subscription has no period dates (needs a backfill).
+    period_missing: bool = False
     trial_ends_at: Optional[datetime] = None
     # ZB-COM-ENT-001 Part 1 — trial/recovery window + the entitlement bundle
     # snapshot granted during the trial (copied from the evaluation program's
@@ -195,10 +199,43 @@ class CommercialSubscriptionCreate(BaseModel):
     organization_id: int
     plan_id: int
     status: CommercialSubscriptionStatus = CommercialSubscriptionStatus.PENDING
+    # ACTIVE only: instead of the first platform invoice, mark the
+    # subscription complimentary / manual. The reason is mandatory.
+    complimentary: bool = False
+    complimentary_reason: Optional[str] = Field(None, max_length=1000)
+
+    @model_validator(mode="after")
+    def _complimentary_needs_reason(self):
+        if self.complimentary and len((self.complimentary_reason or "").strip()) < 3:
+            raise ValueError("complimentary_reason is required (at least 3 characters) for a complimentary subscription")
+        return self
 
 
 class CommercialSubscriptionStatusUpdate(BaseModel):
     status: CommercialSubscriptionStatus
+    # Activating: complimentary / manual instead of the first invoice.
+    complimentary: bool = False
+    complimentary_reason: Optional[str] = Field(None, max_length=1000)
+
+    @model_validator(mode="after")
+    def _complimentary_needs_reason(self):
+        if self.complimentary and len((self.complimentary_reason or "").strip()) < 3:
+            raise ValueError("complimentary_reason is required (at least 3 characters) for a complimentary subscription")
+        return self
+
+
+class CommercialSubscriptionBackfill(BaseModel):
+    """Repair an ACTIVE subscription with no period dates (never retroactive:
+    the current period starts now and one invoice covers that period only)."""
+
+    mode: Literal["invoice", "complimentary"]
+    reason: Optional[str] = Field(None, max_length=1000)
+
+    @model_validator(mode="after")
+    def _reason_for_complimentary(self):
+        if self.mode == "complimentary" and len((self.reason or "").strip()) < 3:
+            raise ValueError("reason is required (at least 3 characters) for a complimentary subscription")
+        return self
 
 
 class CommercialSubscriptionPlanChange(BaseModel):
