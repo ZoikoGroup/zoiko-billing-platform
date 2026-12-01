@@ -385,6 +385,10 @@ class BillingConfigurationService:
                     if catalogue_entries:
                         data["tax_label"] = catalogue_entries[0].tax_type.value.upper()
 
+        # A GST country (tax label "GST", e.g. India) has GST on; the Tax
+        # tab's "Tax Types" otherwise showed GST off for a GST org.
+        if str(data.get("tax_label") or "").strip().upper() == "GST":
+            data["gst_enabled"] = True
         config = BillingConfiguration(organization_id=organization_id, **data)
         self.db.add(config)
         try:
