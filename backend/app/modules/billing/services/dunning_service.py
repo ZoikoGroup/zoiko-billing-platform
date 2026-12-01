@@ -51,6 +51,44 @@ CASE_OVERRIDE_FIELDS = {
 }
 
 
+def level_fee(level, amount) -> Decimal:
+    """A dunning level's fee on an overdue amount: fee_amount + fee_percentage
+    of the amount. Used for dunning cases and for the invoice late fee."""
+    flat = Decimal(str(level.fee_amount or 0))
+    return flat + percentage_of(Decimal(str(amount or 0)), Decimal(str(level.fee_percentage or 0)))
+
+
+def late_fee_level(db, organization_id: int, days_overdue: int):
+    """The dunning level whose fee applies to an invoice that is
+    `days_overdue` days late: the lowest active level that has a fee and whose
+    min_days_overdue has been reached. None when no level has a fee yet."""
+    from app.modules.billing.models import DunningLevel
+
+    levels = (
+        db.query(DunningLevel)
+        .filter(DunningLevel.organization_id == organization_id, DunningLevel.is_active == True)  # noqa: E712
+        .order_by(DunningLevel.level_number)
+        .all()
+    )
+    for level in levels:
+        has_fee = Decimal(str(level.fee_amount or 0)) > 0 or Decimal(str(level.fee_percentage or 0)) > 0
+        if has_fee and days_overdue >= int(level.min_days_overdue or 0):
+            return level
+    return None
+
+
+def org_has_dunning_fees(db, organization_id: int) -> bool:
+    from sqlalchemy import or_
+
+    from app.modules.billing.models import DunningLevel
+
+    return db.query(DunningLevel.id).filter(
+        DunningLevel.organization_id == organization_id,
+        DunningLevel.is_active == True,  # noqa: E712
+        or_(DunningLevel.fee_amount > 0, DunningLevel.fee_percentage > 0),
+    ).first() is not None
+
+
 class DunningService:
     def __init__(self, db: Session):
         self.db = db
@@ -234,8 +272,7 @@ class DunningService:
             return {"fee_amount": Decimal("0"), "fee_percentage": Decimal("0")}
         fee_flat = level.fee_amount or Decimal("0")
         fee_pct = level.fee_percentage or Decimal("0")
-        pct_amount = percentage_of(case.total_overdue_amount, fee_pct)
-        base_fee = fee_flat + pct_amount
+        base_fee = level_fee(level, case.total_overdue_amount)
 
         days = days_overdue if days_overdue is not None else (case.days_overdue or 0)
 

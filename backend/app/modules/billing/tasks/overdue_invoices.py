@@ -161,4 +161,14 @@ def _process_org_invoices(db, organization_id: int, invoices: List[Invoice]) -> 
             except Exception:
                 pass
 
+    # Invoices that were already overdue may reach a dunning level with a fee
+    # later; apply_late_fee is idempotent (one fee invoice per invoice, ever).
+    try:
+        from app.modules.billing.services.invoice_service import InvoiceService
+
+        InvoiceService(db).apply_pending_late_fees(organization_id)
+    except Exception as fee_exc:  # noqa: BLE001
+        db.rollback()
+        logger.error("[SCHEDULER] Pending late fees (org %d) failed: %s", organization_id, fee_exc)
+
     return result

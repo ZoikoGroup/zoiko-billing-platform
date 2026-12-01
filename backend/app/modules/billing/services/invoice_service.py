@@ -1023,34 +1023,102 @@ class InvoiceService:
             applied += amount
         return applied
 
+    LATE_FEE_SUFFIX = "-LATE"
+
     def apply_late_fee(self, invoice_id: int, organization_id: int, actor_id: Optional[int]) -> Optional[Invoice]:
-        """Invoicing Settings late payment fee: when an invoice goes overdue,
-        issue ONE separate fee invoice (late_payment_fee_flat + the
-        late_payment_fee_percentage of the balance due), numbered
-        "<invoice>-LATE", due on issue. Nothing when both settings are 0, and
-        never a second fee for the same invoice. The overdue invoice itself
-        is not edited (issued invoices are immutable)."""
-        config = self.config_service.get_configuration(organization_id)
-        flat = Decimal(str(getattr(config, "late_payment_fee_flat", 0) or 0))
-        pct = Decimal(str(getattr(config, "late_payment_fee_percentage", 0) or 0))
-        if flat <= 0 and pct <= 0:
-            return None
+        """At most ONE late-fee invoice per overdue invoice, ever.
+
+        Fee source:
+        - Dunning Levels: when any active level has a fee, the fee is that of
+          the lowest such level the invoice has reached (min_days_overdue),
+          i.e. level fee_amount + fee_percentage of the balance due
+          (dunning_service.level_fee). Not reached yet -> no fee yet; the
+          overdue job retries on later runs.
+        - Otherwise the Invoicing Settings late payment fee (flat + %).
+
+        Idempotency: the fee invoice is "<invoice>-LATE". Any invoice with that
+        number -- voided, cancelled or soft-deleted included -- means the fee
+        was already issued; the (organization_id, invoice_number) unique
+        constraint also stops a concurrent second one. Fee invoices never get
+        a fee of their own (_is_late_fee_invoice). The overdue invoice is not edited.
+        """
+        from sqlalchemy.exc import IntegrityError
+
+        from app.modules.billing.services.dunning_service import late_fee_level, level_fee, org_has_dunning_fees
+
         inv = self.repo.get_by_id(invoice_id, organization_id)
-        number = f"{inv.invoice_number}-LATE"
-        if self.repo.get_by_number(organization_id, number):
+        if self._is_late_fee_invoice(inv):
             return None
-        fee = round_money(flat + Decimal(str(inv.balance_due or 0)) * pct / Decimal("100"), inv.currency)
+        number = f"{inv.invoice_number}{self.LATE_FEE_SUFFIX}"
+        already = self.db.query(Invoice.id).filter(
+            Invoice.organization_id == organization_id, Invoice.invoice_number == number,
+        ).first()
+        if already is not None:
+            return None
+        balance = Decimal(str(inv.balance_due or 0))
+        if balance <= 0:
+            return None
+
+        today = datetime.utcnow().date()
+        if org_has_dunning_fees(self.db, organization_id):
+            days_overdue = (today - inv.due_date).days if inv.due_date else 0
+            level = late_fee_level(self.db, organization_id, days_overdue)
+            if level is None:
+                return None
+            raw_fee = level_fee(level, balance)
+            source = f"dunning level {level.level_number} ({level.name})"
+        else:
+            config = self.config_service.get_configuration(organization_id)
+            flat = Decimal(str(getattr(config, "late_payment_fee_flat", 0) or 0))
+            pct = Decimal(str(getattr(config, "late_payment_fee_percentage", 0) or 0))
+            if flat <= 0 and pct <= 0:
+                return None
+            raw_fee = flat + balance * pct / Decimal("100")
+            source = "Invoicing Settings"
+        fee = round_money(raw_fee, inv.currency)
         if fee <= 0:
             return None
-        today = datetime.utcnow().date()
-        fee_inv = self.create_invoice(
-            organization_id=organization_id, created_by=actor_id, customer_id=inv.customer_id,
-            invoice_number=number, issue_date=today, due_date=today, currency=inv.currency,
-            notes=f"Late payment fee for invoice {inv.invoice_number}.",
-        )
+        try:
+            fee_inv = self.create_invoice(
+                organization_id=organization_id, created_by=actor_id, customer_id=inv.customer_id,
+                invoice_number=number, issue_date=today, due_date=today, currency=inv.currency,
+                notes=f"Late payment fee for invoice {inv.invoice_number} ({source}).",
+            )
+        except (AlreadyExistsException, IntegrityError):
+            self.db.rollback()
+            return None  # a concurrent run issued it
         self.add_item(fee_inv.id, organization_id, description=f"Late payment fee - {inv.invoice_number}",
                       quantity=Decimal("1"), unit_price=fee, tax_percentage=Decimal("0"))
         return self.finalize_invoice(fee_inv.id, organization_id, actor_id)
+
+    def _is_late_fee_invoice(self, inv) -> bool:
+        """A fee invoice is "<base>-LATE" where invoice <base> exists for the
+        same customer (an ordinary invoice may happen to end in "-LATE")."""
+        number = inv.invoice_number or ""
+        if not number.endswith(self.LATE_FEE_SUFFIX):
+            return False
+        base = number[: -len(self.LATE_FEE_SUFFIX)]
+        return self.db.query(Invoice.id).filter(
+            Invoice.organization_id == inv.organization_id,
+            Invoice.invoice_number == base,
+            Invoice.customer_id == inv.customer_id,
+        ).first() is not None
+
+    def apply_pending_late_fees(self, organization_id: int) -> int:
+        """Late fees for invoices already OVERDUE that have none yet (a
+        dunning level with a fee may be reached days after the invoice went
+        overdue). Idempotent; returns how many fee invoices were issued."""
+        rows = self.db.query(Invoice.id).filter(
+            Invoice.organization_id == organization_id,
+            Invoice.is_active == True,  # noqa: E712
+            Invoice.status == InvoiceStatus.OVERDUE,
+            Invoice.balance_due > 0,
+        ).all()
+        issued = 0
+        for (invoice_id,) in rows:
+            if self.apply_late_fee(invoice_id, organization_id, None) is not None:
+                issued += 1
+        return issued
 
     def mark_sent(self, invoice_id: int, organization_id: int, updated_by: int) -> Invoice:
         inv = self.repo.get_by_id(invoice_id, organization_id)
