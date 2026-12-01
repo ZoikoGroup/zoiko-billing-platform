@@ -175,16 +175,20 @@ def test_operational_defaults_remain(db_session):
     assert config.tax_label == "VAT"
 
 
-def test_unsupported_org_currency_falls_back_to_default(db_session):
+def test_unsupported_org_currency_without_a_country_is_never_a_silent_usd(db_session):
+    """An unsupported currency and no country to derive one from used to seed
+    USD silently; the admin must now choose (CurrencyNotConfiguredError)."""
+    import pytest
+
+    from app.modules.billing.services.settings_service import CurrencyNotConfiguredError
+
     org = make_organization(db_session, code="CUR1", name="Cur Co")
     org.currency = "XYZ"
+    org.country = None
     db_session.commit()
 
-    config = BillingConfigurationService(db_session).seed_billing_configuration(org.id)
-
-    assert config.default_currency == CurrencyCode.USD
-    assert config.home_currency == CurrencyCode.USD
-    assert config.base_currency == CurrencyCode.USD
+    with pytest.raises(CurrencyNotConfiguredError):
+        BillingConfigurationService(db_session).seed_billing_configuration(org.id)
 
 
 def test_seed_billing_configuration_survives_concurrent_insert_race(db_session):

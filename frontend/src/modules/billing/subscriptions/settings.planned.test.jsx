@@ -24,9 +24,9 @@ describe("Subscription Settings planned vs applied", () => {
     render(<MemoryRouter><SubscriptionSettingsPage /></MemoryRouter>);
     expect(await screen.findByText("Subscription Numbering Prefix")).toBeInTheDocument();
 
-    expect(screen.getAllByText(/Planned — not applied yet/)).toHaveLength(7);
+    expect(screen.queryByText(/Planned/i)).toBeNull();
     for (const label of ["Prorate on Plan Change", "Grace Period (Days)", "Enable Dunning", "Default Billing Period"]) {
-      expect(field(label)).toBeDisabled();
+      expect(screen.queryByLabelText(label)).toBeNull();      // not applied: removed, not labelled
     }
     for (const label of ["Enable Trials", "Enable Auto-Renewal", "Default Cancellation Policy", "Require Payment Method"]) {
       expect(field(label)).toBeEnabled();

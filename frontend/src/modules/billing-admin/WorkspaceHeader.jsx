@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useAuth } from "../../context/AuthContext";
+import { initialsOf } from "../../utils/userIdentity";
 import { resolveOrgCurrency, formatCurrencyChip, formatFiscalYearLabel, formatOrgMoney, normalizeOrgName } from "./workspace-format";
 
 const TONE_TEXT = {
@@ -30,15 +31,6 @@ function HeaderChip({ label, value, tone = "default", dot = false }) {
   );
 }
 
-function initialsOf(user) {
-  if (!user) return "?";
-  const parts = [user.first_name, user.last_name, user.display_name, user.full_name, user.username, user.email].filter(Boolean);
-  if (parts.length === 0) return "?";
-  const name = parts[0];
-  const words = name.trim().split(/\s+/);
-  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
-  return name.substring(0, 2).toUpperCase();
-}
 
 export default function WorkspaceHeader({ title, subtitle, icon: Icon, actions, organization, health, plan, outstanding, fiscalYear, currency }) {
   const { user } = useAuth();

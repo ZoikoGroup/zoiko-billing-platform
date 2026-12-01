@@ -200,3 +200,19 @@ def test_unserializable_value_is_returned_not_cached():
     cached_aggregate("t.bad", 1, {}, factory)
     cached_aggregate("t.bad", 1, {}, factory)
     assert len(calls) == 2
+
+
+def test_version_tokens_never_repeat_even_when_the_clock_does(db_session, monkeypatch):
+    """Two invalidations in the same clock tick must still change the version
+    (Windows time_ns() has millisecond-scale granularity)."""
+    a, _ = _two_orgs(db_session)
+    monkeypatch.setattr("app.core.aggregate_cache.time.time_ns", lambda: 1_000_000_000)
+    _status_dist(db_session, a)
+    invalidate_dashboard_caches(a.id)
+    v1 = cache_service.cache_get(f"aggver:{a.id}")
+    invalidate_dashboard_caches(a.id)
+    v2 = cache_service.cache_get(f"aggver:{a.id}")
+    assert v2 > v1
+    with assert_max_queries(10_000) as c:
+        _status_dist(db_session, a)
+    assert c.count > 0

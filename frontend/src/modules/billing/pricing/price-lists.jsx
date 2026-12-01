@@ -150,7 +150,7 @@ export default function PriceListsPage() {
                   { key: "default", label: "Default", render: (item) => <>{item.is_default ? <CheckCircle size={16} className="text-green-500" /> : "—"}</> },
                   { key: "effective", label: "Effective", render: (item) => <span className="text-sm">{formatDisplayDate(item.effective_from)}{item.effective_to ? ` — ${formatDisplayDate(item.effective_to)}` : ""}</span> },
                   { key: "actions", label: "Actions", align: "right", mobileRole: "actions", render: (item) => <><button onClick={() => handleEdit(item)} className="text-brand-600 hover:text-brand-700 text-sm mr-3">Edit</button>
-                        {item.is_active ? (
+                        {item.is_active && item.status === "active" ? (
                           <button onClick={() => handleDeactivate(item.id)} className="text-red-500 hover:text-red-700 text-sm">Deactivate</button>
                         ) : (
                           <button onClick={() => handleActivate(item.id)} className="text-green-600 hover:text-green-800 text-sm">Activate</button>

@@ -330,14 +330,6 @@ const [original, setOriginal] = useState({});
             </select>
           </SettingsField>
 
-          <SettingsField planned label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year for revenue recognition">
-            <select aria-label="Fiscal Year Start" value={form.fiscal_year_start} onChange={(e) => updateField("fiscal_year_start", e.target.value)}
-              className={inputClass}>
-              {FISCAL_MONTHS.map((m, i) => (
-                <option key={m} value={`${String(i + 1).padStart(2, "0")}-01`}>{m}</option>
-              ))}
-            </select>
-          </SettingsField>
 
           <SettingsField label="Default Payment Terms" icon={DollarSign} description="Default payment terms assigned to new invoices">
             <select aria-label="Default Payment Terms" value={form.default_payment_terms} onChange={(e) => updateField("default_payment_terms", e.target.value)}
@@ -433,13 +425,6 @@ const [original, setOriginal] = useState({});
             </select>
           </SettingsField>
 
-          <SettingsField planned label="Enable Revenue Recognition" icon={ToggleLeft} description="Today revenue schedules are always available on the Revenue page">
-            <select aria-label="Enable Revenue Recognition" value={String(form.enable_revenue_recognition)} onChange={(e) => updateField("enable_revenue_recognition", e.target.value === "true")}
-              className={inputClass}>
-              <option value="true">Enabled</option>
-              <option value="false">Disabled</option>
-            </select>
-          </SettingsField>
         </SettingsSection>
 
         <SettingsSection title="Reminders & Dunning">
@@ -456,7 +441,7 @@ const [original, setOriginal] = useState({});
             </select>
           </SettingsField>
 
-          <SettingsField planned label="Dunning Level Count" icon={Hash} description="Today the levels come from the Collections dunning rules">
+          <SettingsField label="Dunning Level Count" icon={Hash} description="How many of the Collections dunning levels are used (the first N active levels)">
             <input aria-label="Dunning Level Count" type="number" min="1" max="10" value={form.dunning_level_count} onChange={(e) => updateField("dunning_level_count", e.target.value)}
               className={inputClass} />
           </SettingsField>

@@ -63,7 +63,7 @@ export default function PricingReportsPage() {
       setError(null);
       setRefreshing(true);
       const [planRes, prodRes] = await Promise.allSettled([
-        pricingApi.list({ per_page: 100 }),
+        pricingApi.list({ per_page: 500, status: "all" }),
         productApi.list({ per_page: 100 }),
       ]);
       const plansData = planRes.status === "fulfilled" ? extractArray(planRes.value) : [];

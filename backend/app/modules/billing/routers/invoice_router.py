@@ -364,6 +364,17 @@ def update_invoice(
     )
 
 
+@router.post("/{invoice_id}/complete-save", response_model=InvoiceResponse)
+def complete_save(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+    _admin=Depends(get_current_billing_admin),
+):
+    """Finish "Save" per Invoicing -> Draft Behaviour (draft, or issue on save)."""
+    return InvoiceService(db).complete_save(invoice_id, current_user.organization_id, current_user.id)
+
+
 @router.post("/{invoice_id}/finalize", response_model=InvoiceResponse)
 def finalize_invoice(
     invoice_id: int,

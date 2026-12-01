@@ -10,7 +10,7 @@ import { useCurrency } from "../utils/CurrencyContext";
 const TABS = [
   { id: "general", label: "General", icon: SlidersHorizontal },
   { id: "tax_currency", label: "Tax & Currency", icon: DollarSign },
-  { id: "meter_logs", label: "Meter Event Logs", icon: ScrollText },
+  { id: "meter_logs", label: "Meters", icon: ScrollText },
   { id: "portal", label: "SKU Rules", icon: Store },
 ];
 
@@ -323,10 +323,10 @@ export default function ProductSettingsPage() {
           </>
         )}
 
-        {/* ── Meter Event Logs ── */}
+        {/* ── Meters (usage products). It lists configured meters, not usage events; the event log lives on Usage Billing. ── */}
         {activeTab === "meter_logs" && (
           <>
-            <SettingsField label="Usage Billing Default Unit" icon={BarChart3} description="Default metering unit for usage-based products">
+            <SettingsField label="Usage Billing Default Unit" icon={BarChart3} description="Applies only to NEW usage-based products created without a unit. Existing meters keep their own unit.">
               <Field label="Unit">
                 <select value={form.usage_billing_unit} onChange={(e) => updateField("usage_billing_unit", e.target.value)} className={inputCls}>
                   <option value="unit">Per Unit</option>

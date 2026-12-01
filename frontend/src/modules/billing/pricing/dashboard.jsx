@@ -6,7 +6,7 @@ import {
 import {
   BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList,
 } from "recharts";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { pricingApi, productApi, subscriptionApi, currencyPricingApi, discountApi } from "../../../service/billingService";
 import { extractArray, formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import {
@@ -31,17 +31,6 @@ function daysFromNow(dateStr) {
   const d = new Date(dateStr);
   const n = new Date();
   return Math.ceil((d - n) / (1000 * 60 * 60 * 24));
-}
-
-function filterByCreatedAt(items, dateFrom, dateTo) {
-  if (!dateFrom && !dateTo) return items;
-  return items.filter((item) => {
-    if (!item?.created_at) return true;
-    const created = String(item.created_at).slice(0, 10);
-    if (dateFrom && created < dateFrom) return false;
-    if (dateTo && created > dateTo) return false;
-    return true;
-  });
 }
 
 // Product <-> plan coverage. Ids are compared as strings: the API returns
@@ -89,7 +78,8 @@ export default function PricingDashboardPage() {
     try {
       setLoading(true); setError(null);
       const [planRes, prodRes, subRes, currencyRes, discountRes] = await Promise.allSettled([
-        pricingApi.list({ per_page: 200 }),
+        // status "all": every plan (the API default hides inactive ones), same set as the Pricing Plans list.
+        pricingApi.list({ per_page: 500, status: "all" }),
         productApi.list({ per_page: 200 }),
         subscriptionApi.list({ per_page: 100 }),
         currencyPricingApi.list({ per_page: 200 }),
@@ -121,7 +111,11 @@ export default function PricingDashboardPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const filteredPlans = filterByCreatedAt(plans, dateRange.date_from, dateRange.date_to);
+  // Plans are a catalogue, not a period quantity: every chart/KPI counts ALL plans
+  // (the same set as the Pricing Plans list). The date range applies to the
+  // applied-pricing revenue figures only. (It used to filter plans by created
+  // date, so plans older than the default 30 days vanished from every chart.)
+  const filteredPlans = plans;
 
   const activePlans = filteredPlans.filter((p) => planState(p) === "live");
   const planCounts = planStateCounts(filteredPlans);
@@ -183,8 +177,8 @@ export default function PricingDashboardPage() {
   const modelDistribution = [
     { name: "Flat Rate", value: filteredPlans.filter((p) => !(p.pricing_model || p.plan_type) || (p.pricing_model || p.plan_type) === "flat").length, color: "var(--color-accent-invoicing)" },
     { name: "Per Unit", value: filteredPlans.filter((p) => (p.pricing_model || p.plan_type) === "per_unit").length, color: "#3b82f6" },
-    { name: "Tiered", value: filteredPlans.filter((p) => (p.pricing_model || p.plan_type) === "tiered").length, color: "#f59e0b" },
-    { name: "Volume", value: filteredPlans.filter((p) => (p.pricing_model || p.plan_type) === "volume").length, color: "#06b6d4" },
+    // Legacy "tiered" rows are the same calculation as Volume.
+    { name: "Volume", value: filteredPlans.filter((p) => ["volume", "tiered"].includes(p.pricing_model || p.plan_type)).length, color: "#06b6d4" },
     { name: "Graduated", value: filteredPlans.filter((p) => (p.pricing_model || p.plan_type) === "graduated").length, color: "#ef4444" },
   ].filter((d) => d.value > 0);
 
@@ -309,6 +303,12 @@ export default function PricingDashboardPage() {
   return (
     <div className="space-y-8">
       <DashboardHeader {...headerProps} />
+
+      <p className="text-sm text-slate-600">
+        New to pricing here?{" "}
+        <Link to="/billing/pricing/how-it-works" className="font-medium text-brand-700 underline">How pricing works</Link>
+        {" "}explains which price wins, each pricing model with an example, and how price lists, rules and discounts fit together.
+      </p>
 
       <BusinessInsights items={insightItems} />
 

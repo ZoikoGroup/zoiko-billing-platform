@@ -904,6 +904,21 @@ class InvoiceService:
             })
             
         totals = self.calculate_invoice_totals(items_data, inv.discount_percentage, currency=inv.currency)
+
+        # Org rounding preferences (Payments: rounding method/precision; Tax: per
+        # line / per invoice). Only for orgs whose document preferences apply;
+        # everyone else keeps the maths above. Lines, tax and totals reconcile.
+        from app.modules.billing.services.calculation_service import compute_document
+        from app.modules.billing.services.document_prefs import get_document_prefs
+
+        prefs = get_document_prefs(self.db, inv.organization_id)
+        if prefs.applied and items_data:
+            doc = compute_document(items_data, inv.discount_percentage, inv.currency, prefs)
+            for it, line in zip(inv.items, doc["lines"]):
+                it.tax_amount, it.discount_amount, it.total = line["tax_amount"], line["discount_amount"], line["total"]
+            totals = {"subtotal": doc["subtotal"], "discount_amount": doc["discount_amount"],
+                      "tax_amount": doc["tax_amount"], "total_amount": doc["total_amount"]}
+
         inv.subtotal = totals["subtotal"]
         inv.discount_amount = totals["discount_amount"]
         inv.tax_amount = totals["tax_amount"]
@@ -943,6 +958,21 @@ class InvoiceService:
             raise BadRequestException(
                 check["message"] + " Invoices over the credit limit are blocked in Customer Settings."
             )
+
+    def complete_save(self, invoice_id: int, organization_id: int, actor_id: int) -> Invoice:
+        """The last step of "Save" in the invoice form, per Invoicing -> Draft
+        Behaviour: "Save as draft" leaves the invoice a draft for review;
+        "Issue immediately" issues it on save (numbering, status, and the
+        auto-send setting all apply exactly as for Finalize). An invoice with no
+        line items stays a draft. Orgs whose document preferences do not apply
+        keep today's behaviour (a saved invoice is a draft)."""
+        from app.modules.billing.services.document_prefs import get_document_prefs
+
+        inv = self.repo.get_by_id(invoice_id, organization_id)
+        prefs = get_document_prefs(self.db, organization_id)
+        if inv.status == InvoiceStatus.DRAFT and prefs.applied and prefs.draft_behaviour == "auto_finalize" and inv.items:
+            return self.finalize_invoice(invoice_id, organization_id, actor_id)
+        return inv
 
     def finalize_invoice(self, invoice_id: int, organization_id: int, updated_by: int,
                          enforce_credit_limit: bool = True) -> Invoice:
@@ -1672,7 +1702,15 @@ class InvoiceService:
                 "show_tax_breakdown": prefs["show_tax_breakdown"],
                 "show_shipping": prefs["show_shipping"],
                 "currency_position": prefs["position"],
+                # Tax tab: label printed beside tax ("GST"), and the Invoicing
+                # watermark / template the page renders.
+                "tax_label": prefs["tax_label"],
+                "hide_tax_column": prefs["hide_tax_column"],
+                "watermark": prefs["watermark"],
+                "template": prefs["template"],
             },
+            # Seller block: "GSTIN: ..." when set in Tax settings.
+            "seller_registration": prefs["registration_line"],
             "po_number": inv.po_number,
             "payment_terms": inv.payment_terms or (config.default_payment_terms.value if config.default_payment_terms else None),
             "customer": {

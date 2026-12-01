@@ -65,7 +65,7 @@ def deactivate_price_list(pk: int, db: Session = Depends(get_db), current_user=D
 @router.post("/{pk}/activate", response_model=PriceListResponse, summary="Reactivate a price list", dependencies=[Depends(get_current_billing_admin)])
 def activate_price_list(pk: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     svc = PriceListService(db)
-    return svc.update(pk, organization_id=current_user.organization_id, updated_by=current_user.id, is_active=True)
+    return svc.update(pk, organization_id=current_user.organization_id, updated_by=current_user.id, is_active=True, status="active")  # the engine only applies status=active lists
 
 
 @router.post("/{pk}/items", response_model=PriceListItemResponse, status_code=status.HTTP_201_CREATED, summary="Add item to price list", dependencies=[Depends(get_current_billing_admin)])

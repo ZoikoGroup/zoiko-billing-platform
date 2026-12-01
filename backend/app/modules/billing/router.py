@@ -17,6 +17,7 @@ from app.modules.billing.routers.pricing_rule_router import router as pricing_ru
 from app.modules.billing.routers.discount_router import router as discount_router
 from app.modules.billing.routers.currency_pricing_router import router as currency_pricing_router
 from app.modules.billing.routers.tax_pricing_router import router as tax_pricing_router
+from app.modules.billing.routers.tax_mapping_router import router as tax_mapping_router
 from app.modules.billing.routers.contract_router import router as contract_router
 from app.modules.billing.routers.quote_router import router as quote_router
 from app.modules.billing.routers.subscription_router import router as subscription_router
@@ -52,6 +53,7 @@ billing_router.include_router(pricing_rule_router)
 billing_router.include_router(discount_router, dependencies=[Depends(require_feature("enable_discounts"))])
 billing_router.include_router(currency_pricing_router)
 billing_router.include_router(tax_pricing_router)
+billing_router.include_router(tax_mapping_router)
 billing_router.include_router(contract_router, dependencies=[Depends(require_feature("enable_contracts"))])
 billing_router.include_router(quote_router, dependencies=[Depends(require_feature("enable_quotes"))])
 billing_router.include_router(subscription_router)

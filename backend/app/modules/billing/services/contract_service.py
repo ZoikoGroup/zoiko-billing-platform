@@ -179,14 +179,21 @@ class ContractService:
         if search_term:
             term = f"%{search_term}%"
             query = query.filter((Contract.contract_number.ilike(term)) | (Contract.contract_name.ilike(term)))
-        if date_from:
-            query = query.filter(Contract.created_at >= date_from)
-        if date_to:
-            # Inclusive of the whole last day (created_at is a timestamp).
-            end = date.fromisoformat(str(date_to)[:10]) + timedelta(days=1)
-            query = query.filter(Contract.created_at < end)
-
+        # Active / MRR / ARR / expiring are STOCK figures about every live contract:
+        # filtering them by created_at hid contracts created before the period
+        # (with the default 30 days, almost all of them). The period only counts
+        # contracts CREATED in it ("new_in_period").
         contracts = query.all()
+        new_in_period = 0
+        for c in contracts:
+            created = c.created_at.date() if c.created_at else None
+            if created is None:
+                continue
+            if date_from and created < date.fromisoformat(str(date_from)[:10]):
+                continue
+            if date_to and created > date.fromisoformat(str(date_to)[:10]):
+                continue
+            new_in_period += 1
         today = date.today()
         cutoff_30d = today + timedelta(days=30)
         # Values in the org's base currency with the cached rates every other
@@ -264,6 +271,7 @@ class ContractService:
         arr = mrr * Decimal("12")
         return {
             "total": total,
+            "new_in_period": new_in_period,
             "active_count": active_count,
             "expiring_count": expiring_count,
             "expired_count": expired_count,

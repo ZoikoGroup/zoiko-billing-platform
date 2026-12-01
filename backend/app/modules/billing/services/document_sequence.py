@@ -163,6 +163,26 @@ def get_document_sequence_service(db: Session) -> DocumentSequenceService:
     return DocumentSequenceService(db)
 
 
+def peek_formatted_code(db: Session, organization_id: int, doc_type: str, prefix: str, fmt: str,
+                        is_taken, attempts: int = 20) -> str:
+    """The code next_formatted_code WOULD hand out, without consuming a number
+    or locking the counter (a preview; a concurrent create may take it first).
+    Skips numbers already used by a manually entered code."""
+    from app.modules.billing.models import DocumentSequence
+
+    row = db.query(DocumentSequence).filter(
+        DocumentSequence.organization_id == organization_id, DocumentSequence.doc_type == doc_type,
+    ).first()
+    n = (row.last_number if row is not None else 0) or 0
+    fmt = fmt or "{PREFIX}{NUMBER}"
+    for _ in range(attempts):
+        n += 1
+        code = fmt.replace("{PREFIX}", prefix or "").replace("{NUMBER}", f"{n:05d}")
+        if not is_taken(code):
+            return code
+    return fmt.replace("{PREFIX}", prefix or "").replace("{NUMBER}", f"{n:05d}")
+
+
 def next_formatted_code(db: Session, organization_id: int, doc_type: str, prefix: str, fmt: str,
                         is_taken, attempts: int = 20) -> str:
     """Next code in a "{PREFIX}{NUMBER}" style format (Products, Contracts,

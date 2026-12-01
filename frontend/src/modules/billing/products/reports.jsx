@@ -6,6 +6,7 @@ import {
 import HRPage from "../../../components/HRPage";
 import { productApi, subscriptionApi, dashboardApi } from "../../../service/billingService";
 import { useCurrency } from "../utils/CurrencyContext";
+import { resolveDateRange } from "../utils/DateRangeContext";
 import { extractArray } from "../../../utils/billing-helpers";
 import { Spinner, ErrorState, EmptyState, DateRangeFilter, useDateRange, ExportMenu } from "../../../components/billing-shared";
 import { filterByDateRange, downloadExcel, downloadJSON, downloadCSV } from "../../../utils/export-helpers";
@@ -39,6 +40,8 @@ export default function ProductReportsPage() {
   // Canonical figures: catalog counts by real state and billed revenue per
   // product (GET /products/catalog-summary, /products/revenue-by-product).
   const [summary, setSummary] = useState(null);
+  // Full-dataset subscription analytics (GET /subscriptions/summary) for the selected period.
+  const [subSummary, setSubSummary] = useState(null);
   const [productRevenue, setProductRevenue] = useState([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [errorInvoices, setErrorInvoices] = useState(null);
@@ -77,10 +80,18 @@ export default function ProductReportsPage() {
   }, []);
 
   const fetchSubscriptions = useCallback(async () => {
-    try { setLoadingSubs(true); setErrorSubs(null); const data = await subscriptionApi.list({ per_page: 100 }); setSubscriptions(extractArray(data)); }
+    try {
+      setLoadingSubs(true); setErrorSubs(null);
+      const { date_from: from, date_to: to } = range && range !== "all_time" ? resolveDateRange(range, customStart, customEnd) : {};
+      const [data, sum] = await Promise.all([
+        subscriptionApi.list({ per_page: 100 }),
+        subscriptionApi.summary({ date_from: from || undefined, date_to: to ? `${to}T23:59:59` : undefined }),
+      ]);
+      setSubscriptions(extractArray(data)); setSubSummary(sum || null);
+    }
     catch (err) { setErrorSubs(err.message || "Failed to load subscriptions"); }
     finally { setLoadingSubs(false); }
-  }, []);
+  }, [range, customStart, customEnd]);
 
   const fetchCategories = useCallback(async () => {
     try { setLoadingCats(true); setErrorCats(null); const data = await productApi.listCategories({ per_page: 100 }); setCategories(extractArray(data)); }
@@ -151,36 +162,28 @@ export default function ProductReportsPage() {
   })).filter((c) => c.count > 0);
 
   const productTypeCatalogCount = typeData.map((d) => ({ name: d.name, count: d.value }));
+  // Status breakdown, churn and growth come from the full-dataset summary for the
+  // selected period (the same source as the Subscriptions page), not from the
+  // first 100 rows of the list.
+  const ss = subSummary || {};
   const subscriptionStatusData = [
-    { name: "Active", value: fSubscriptions.filter((s) => s.status === "active").length, color: "#10b981" },
-    { name: "Paused", value: fSubscriptions.filter((s) => s.status === "paused").length, color: "#f59e0b" },
-    { name: "Past Due", value: fSubscriptions.filter((s) => s.status === "past_due").length, color: "#f97316" },
-    { name: "Cancelled", value: fSubscriptions.filter((s) => s.status === "cancelled").length, color: "#ef4444" },
-    { name: "Expired", value: fSubscriptions.filter((s) => s.status === "expired").length, color: "#94a3b8" },
+    { name: "Active", value: ss.active_count || 0, color: "#10b981" },
+    { name: "Paused", value: ss.paused_count || 0, color: "#f59e0b" },
+    { name: "Past Due", value: ss.past_due_count || 0, color: "#f97316" },
+    { name: "Cancelled", value: ss.cancelled_count || 0, color: "#ef4444" },
+    { name: "Expired", value: ss.expired_count || 0, color: "#94a3b8" },
   ].filter((d) => d.value > 0);
 
-  const subChurn = useMemo(() => {
-    const total = fSubscriptions.length;
-    const cancelled = fSubscriptions.filter((s) => s.status === "cancelled" || s.status === "expired").length;
-    const active = fSubscriptions.filter((s) => s.status === "active").length;
-    const churnRate = total ? (cancelled / total) * 100 : 0;
-    const retentionRate = total ? ((total - cancelled) / total) * 100 : 0;
-    return { total, cancelled, active, churnRate, retentionRate };
-  }, [fSubscriptions]);
+  const subChurn = {
+    total: ss.total || 0,
+    cancelled: ss.churned_count || 0,
+    active: ss.active_count || 0,
+    churnRate: ss.churn_rate ?? null,          // null = no subscriptions: show "—", never 0.0%
+    retentionRate: ss.retention_rate ?? null,
+  };
+  const pct = (v) => (v == null ? "—" : `${v.toFixed(1)}%`);
 
-  const subTrend = useMemo(() => {
-    const months = {};
-    const key = (d) => { const dt = new Date(d); return isNaN(dt) ? "" : `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`; };
-    fSubscriptions.forEach((s) => { const k = key(s.created_at); if (k) { months[k] = months[k] || { month: k, added: 0, churned: 0 }; months[k].added += 1; } });
-    fSubscriptions.forEach((s) => {
-      if (s.status === "cancelled" || s.status === "expired") {
-        const k = key(s.cancelled_at || s.cancelled_date || s.end_date);
-        if (k) { months[k] = months[k] || { month: k, added: 0, churned: 0 }; months[k].churned += 1; }
-      }
-    });
-    const order = Object.keys(months).sort().slice(-12);
-    return order.map((k) => ({ month: k, added: months[k].added, churned: months[k].churned }));
-  }, [fSubscriptions]);
+  const subTrend = ss.monthly || [];
 
   const [exportLoading, setExportLoading] = useState(null);
   const handleExcelExport = async () => {
@@ -348,7 +351,7 @@ export default function ProductReportsPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Subscriptions</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1">{fSubscriptions.length}</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1">{subSummary ? subSummary.total : fSubscriptions.length}</p>
                 </div>
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Products Billed</p>
@@ -404,13 +407,13 @@ export default function ProductReportsPage() {
                 </div>
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Churn Rate</p>
-                  <p className={`text-2xl font-bold mt-1 ${subChurn.churnRate > 10 ? "text-red-600" : "text-emerald-700"}`}>{subChurn.churnRate.toFixed(1)}%</p>
+                  <p className={`text-2xl font-bold mt-1 ${(subChurn.churnRate ?? 0) > 10 ? "text-red-600" : "text-emerald-700"}`}>{pct(subChurn.churnRate)}</p>
                   <p className="text-xs text-slate-500 mt-0.5">{subChurn.cancelled} of {subChurn.total} subscriptions</p>
                 </div>
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Retention Rate</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1">{subChurn.retentionRate.toFixed(1)}%</p>
-                  <p className="text-xs text-slate-500 mt-0.5">Expansion health</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1">{pct(subChurn.retentionRate)}</p>
+                  <p className="text-xs text-slate-500 mt-0.5">Subscriptions not cancelled or expired</p>
                 </div>
               </div>
 

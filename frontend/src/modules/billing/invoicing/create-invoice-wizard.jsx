@@ -289,7 +289,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
 
     // Fetch all active tax rates to populate the dropdown options, then apply smart pre-selection.
     // If country_code is set, filter by it on the backend for efficiency.
-    taxApi.list({ is_active: true, per_page: 100, country_code: form.country_code || undefined }).then((res) => {
+    taxApi.list({ is_active: true, selectable: true, per_page: 100, country_code: form.country_code || undefined }).then((res) => {
       const rates = Array.isArray(res) ? res : res?.items || res?.data || [];
       setTaxRates(rates);
 
@@ -982,9 +982,15 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       setSaving(true); setSavingAction("save"); setSaveProgress(null); setError(null); setLimitError(null);
       const created = await saveInvoice((label, detail) => setSaveProgress({ label, detail }));
       const invoiceId = created.id || created.invoice_id;
+      // Invoicing -> Draft Behaviour: "Issue immediately" issues the invoice on save.
+      if (orgSettings.draft_behaviour === "auto_finalize") {
+        setSaveProgress({ label: "Issuing invoice", detail: "Draft Behaviour is set to issue immediately." });
+        await invoiceApi.completeSave(invoiceId);
+      }
       setSaveProgress({ label: "Refreshing invoice state", detail: "Confirming status, balance, timeline, and actions." });
       const refreshed = await invoiceApi.get(invoiceId).catch(() => created);
-      goToSavedInvoice(invoiceId, refreshed, { type: "success", text: "Invoice saved successfully." });
+      const issued = refreshed && refreshed.status && refreshed.status !== "draft";
+      goToSavedInvoice(invoiceId, refreshed, { type: "success", text: issued ? "Invoice issued successfully." : "Invoice saved successfully." });
     } catch (err) {
       // Invoice form state is deliberately left in place here (no onClose()/
       // draft reset) so the user doesn't lose the invoice they built while
@@ -1787,7 +1793,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
           ) : (
             <>
               <Button variant="secondary" icon={FileText} loading={savingAction === "save"} onClick={handleSave} disabled={saving || navigating} className="max-sm:min-h-11">
-                {savingAction === "save" ? "Saving..." : "Save"}
+                {savingAction === "save" ? "Saving..." : orgSettings.draft_behaviour === "auto_finalize" ? "Save & Issue" : "Save"}
               </Button>
               <Button variant="primary" icon={Send} loading={savingAction === "send"} onClick={handleSaveAndSend} disabled={saving || navigating} className="max-sm:min-h-11">
                 {savingAction === "send" ? "Sending..." : "Save & Send"}

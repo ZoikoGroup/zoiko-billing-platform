@@ -7,6 +7,7 @@ import { ROLE_LABELS } from "../config/roles";
 import ZoikoMark from "./ZoikoMark";
 import { getOrganizationDetails } from "../service/orgAdminService";
 import { notificationsApi } from "../service/notificationsService";
+import { displayNameOf, initialsOf, labelOf } from "../utils/userIdentity";
 
 const NOTIFICATIONS_ROUTE_BY_ROLE = {
   billing_admin: "/billing/workspace/notifications",
@@ -14,15 +15,6 @@ const NOTIFICATIONS_ROUTE_BY_ROLE = {
   super_admin: "/super-admin/notifications",
 };
 
-function initialsOf(user) {
-  if (!user) return "JD";
-  if (user.name) {
-    const parts = user.name.trim().split(/\s+/);
-    return parts.slice(0, 2).map((p) => p[0]).join("").toUpperCase();
-  }
-  if (user.email) return user.email.slice(0, 2).toUpperCase();
-  return "U";
-}
 
 // Organization/workspace context — Plane 2 only (org_admin, billing_admin).
 // Super Admin operates across organizations, not inside one, so it never
@@ -246,11 +238,12 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
             {/* User Details & Role Badge — collapses on narrow viewports */}
             <div className="hidden flex-col items-start text-left sm:flex">
               <span className="text-sm font-semibold text-gray-800 leading-tight">
-                {user?.name || user?.email || "User"}
+                {labelOf(user) || "User"}
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded mt-0.5">
-                {role ? ROLE_LABELS[role] || role : "User"}
-              </span>
+              {/* Name with the email underneath (the sidebar footer shows name + role). */}
+              {user?.email && displayNameOf(user) ? (
+                <span className="text-[11px] text-gray-500 leading-tight mt-0.5" data-testid="topbar-email">{user.email}</span>
+              ) : null}
             </div>
 
             <ChevronDown size={16} className="hidden text-gray-400 sm:block" />

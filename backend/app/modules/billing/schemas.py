@@ -741,6 +741,19 @@ class ExportRequest(BaseModel):
 # PRICING PLANS
 # ═══════════════════════════════════════════════════════════════════════════════
 
+def _normalise_plan_currency(v):
+    """Upper-case ISO code that the platform supports, or None (= use the product's)."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    from app.modules.billing.models import CurrencyCode
+
+    code = str(v).strip().upper()
+    try:
+        return CurrencyCode(code).value
+    except ValueError:
+        raise ValueError(f"Unsupported currency '{code}'")
+
+
 class PricingPlanCreate(BaseModel):
     product_id: int
     name: str = Field(..., min_length=1, max_length=255)
@@ -755,6 +768,18 @@ class PricingPlanCreate(BaseModel):
     trial_days: int = Field(0, ge=0)
     effective_from: date
     effective_to: Optional[date] = None
+    currency: Optional[str] = None
+
+    @field_validator("pricing_model", mode="before")
+    @classmethod
+    def _tiered_is_volume(cls, v):
+        # "Tiered" and "Volume" are the same calculation; new plans are stored as Volume.
+        return PricingModel.VOLUME if v in (PricingModel.TIERED, "tiered", "TIERED") else v
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _plan_currency(cls, v):
+        return _normalise_plan_currency(v)
 
     @model_validator(mode="after")
     def validate_ranges(self):
@@ -780,6 +805,18 @@ class PricingPlanUpdate(BaseModel):
     effective_from: Optional[date] = None
     effective_to: Optional[date] = None
     is_active: Optional[bool] = None
+    currency: Optional[str] = None
+
+    @field_validator("pricing_model", mode="before")
+    @classmethod
+    def _tiered_is_volume(cls, v):
+        # "Tiered" and "Volume" are the same calculation; new plans are stored as Volume.
+        return PricingModel.VOLUME if v in (PricingModel.TIERED, "tiered", "TIERED") else v
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _plan_currency(cls, v):
+        return _normalise_plan_currency(v)
 
     @model_validator(mode="after")
     def validate_ranges(self):
@@ -2095,6 +2132,11 @@ class SubscriptionPlanCreate(BaseModel):
     is_public: bool = True
     sort_order: int = 0
 
+    @field_validator("pricing_model", mode="before")
+    @classmethod
+    def _tiered_is_volume(cls, v):
+        return PricingModel.VOLUME if v in (PricingModel.TIERED, "tiered", "TIERED") else v
+
 
 class SubscriptionPlanUpdate(BaseModel):
     plan_name: Optional[str] = Field(None, min_length=1, max_length=255)
@@ -2109,6 +2151,11 @@ class SubscriptionPlanUpdate(BaseModel):
     is_public: Optional[bool] = None
     sort_order: Optional[int] = None
     is_active: Optional[bool] = None
+
+    @field_validator("pricing_model", mode="before")
+    @classmethod
+    def _tiered_is_volume(cls, v):
+        return PricingModel.VOLUME if v in (PricingModel.TIERED, "tiered", "TIERED") else v
 
 
 class SubscriptionPlanResponse(BaseModel):

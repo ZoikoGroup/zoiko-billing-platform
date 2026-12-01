@@ -27,7 +27,8 @@ function SettingsField({ label, icon: Icon, children, description }) {
           <Icon size={20} />
         </div>
         <div>
-          <h3 className="text-base font-semibold text-slate-800"><label id={labelId} htmlFor={controlId || undefined}>{label}</label></h3>
+          <h3 className="text-base font-semibold text-slate-800"><label id={labelId} htmlFor={controlId || undefined}>{label}</label>
+          </h3>
           {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
         </div>
       </div>
@@ -293,16 +294,6 @@ export default function QuotationSettingsPage() {
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
-        <SettingsField
-          label="Default Currency"
-          icon={DollarSign}
-          description="Default currency for new quotations"
-        >
-          <select aria-label="Default quotation currency" value={form.default_currency} onChange={(e) => updateField("default_currency", e.target.value)}
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-            {getCurrencySelectOptions().map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </select>
-        </SettingsField>
 
         <SettingsField
           label="Default Terms & Conditions"
@@ -333,29 +324,6 @@ export default function QuotationSettingsPage() {
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30"
           />
         </SettingsField>
-
-        <div className="bg-slate-50 border border-slate-200 rounded-3xl p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="h-10 w-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center">
-              <AlertCircle size={20} />
-            </div>
-            <div>
-              <h3 className="text-base font-semibold text-slate-800">Planned Quotation Controls</h3>
-              <p className="text-xs text-slate-500 mt-0.5">These controls are planned and are not available yet.</p>
-            </div>
-          </div>
-          <ul className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-slate-500" aria-label="Planned quotation controls">
-            {[
-              { name: "Auto-Approval Workflow", desc: "Require approval before sending quotations" },
-              { name: "Version History", desc: "Track quotation revisions automatically" },
-            ].map((item) => (
-              <li key={item.name} className="bg-white p-3 rounded-lg border border-slate-200">
-                <p className="font-medium text-slate-600">{item.name}</p>
-                <p className="mt-1">{item.desc}</p>
-              </li>
-            ))}
-          </ul>
-        </div>
 
       </div>
       <SettingsSaveBar hasChanges={hasChanges} saved={saved}>

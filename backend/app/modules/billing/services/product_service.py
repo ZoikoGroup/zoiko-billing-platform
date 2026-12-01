@@ -52,10 +52,10 @@ def _resolve_org_currency(db: Session, organization_id: int) -> str:
     implementation without changing the resolved value.
     """
     from app.modules.billing.services.settings_service import BillingConfigurationService
-    try:
-        return BillingConfigurationService(db).get_default_currency(organization_id)
-    except Exception:
-        return "USD"
+
+    # No fallback: an org without a currency gets CurrencyNotConfiguredError,
+    # not a silent "USD".
+    return BillingConfigurationService(db).get_default_currency(organization_id)
 
 
 class ProductService:
@@ -92,10 +92,30 @@ class ProductService:
                 data["tax_percentage"] = Decimal(str(config.default_tax_rate).strip().rstrip("%"))
             except Exception:
                 pass
-        if not data.get("currency") and getattr(config, "default_product_currency", None):
-            data["currency"] = config.default_product_currency
+        if not data.get("currency"):
+            # Product Settings "Default product currency", else the org's own
+            # currency (never a fixed USD).
+            data["currency"] = getattr(config, "default_product_currency", None) or _resolve_org_currency(
+                self.db, organization_id)
         if data.get("is_usage_billable") and not data.get("unit_label") and getattr(config, "usage_billing_unit", None):
             data["unit_label"] = config.usage_billing_unit
+
+    def peek_next_code(self, organization_id: int) -> Dict[str, Any]:
+        """What the product form shows under the code field: the next
+        auto-generated code (a preview, nothing is reserved) and whether Product
+        Settings require a typed SKU instead."""
+        from app.modules.billing.services.document_sequence import peek_formatted_code
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+
+        config = BillingConfigurationService(self.db).get_configuration(organization_id)
+        prefix = config.product_numbering_prefix if config.product_numbering_prefix is not None else "PROD-"
+        return {
+            "next_code": peek_formatted_code(
+                self.db, organization_id, "product", prefix, config.product_numbering_format,
+                lambda code: self.repo.exists(organization_id, code=code),
+            ),
+            "require_sku": str(getattr(config, "require_sku", "no") or "no").lower() in ("yes", "true", "1"),
+        }
 
     def create_product(self, organization_id: int, created_by: int, **data: Any) -> Product:
         data = filter_allowed(data, PRODUCT_ALLOWED_FIELDS)

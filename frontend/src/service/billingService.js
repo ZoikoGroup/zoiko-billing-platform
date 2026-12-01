@@ -39,7 +39,8 @@ function normalizePricingPlanPayload(data = {}, { isCreate = false } = {}) {
   }
 
   delete normalized.price;
-  delete normalized.currency;
+  // currency is the plan's own (validated server-side); it must reach the API or an edit can never change it.
+  if (!normalized.currency) delete normalized.currency;
   delete normalized.description;
   delete normalized.billing_frequency;
   delete normalized.billing_interval;
@@ -232,6 +233,8 @@ export const productApi = {
   bulkStatus: (ids, status) => api.post(ENDPOINTS.PRODUCT_BULK_STATUS, { ids, status }),
   bulkDelete: (ids) => api.post(ENDPOINTS.PRODUCT_BULK_DELETE, { ids }),
   listSubscribable: () => api.get(ENDPOINTS.PRODUCT_SUBSCRIBABLE),
+  // The next auto-generated code (preview only) and whether SKU is required.
+  nextCode: () => api.get(ENDPOINTS.PRODUCT_NEXT_CODE),
   listUsageBillable: (params) => api.get(buildUrl(ENDPOINTS.PRODUCT_USAGE_BILLABLE, params)),
   getCatalogSummary: () => api.get(ENDPOINTS.PRODUCT_CATALOG_SUMMARY),
   getRevenueByProduct: (params) => api.get(buildUrl(ENDPOINTS.PRODUCT_REVENUE_BY_PRODUCT, params || {})),
@@ -359,6 +362,13 @@ export const currencyPricingApi = {
   listByProduct: (productId) => api.get(ENDPOINTS.CURRENCY_PRICING_BY_PRODUCT(productId)),
 };
 
+// Tax Pricing: product / category -> tax rate mappings used by Auto-calculate tax.
+export const taxMappingApi = {
+  effective: (params) => api.get(buildUrl(ENDPOINTS.TAX_RATE_MAPPINGS_EFFECTIVE, params)),
+  list: () => api.get(ENDPOINTS.TAX_RATE_MAPPINGS),
+  set: (data) => api.put(ENDPOINTS.TAX_RATE_MAPPINGS, data),
+};
+
 export const taxPricingApi = {
   list: (params) => api.get(buildUrl(ENDPOINTS.TAX_PRICING, params)),
   get: (id) => api.get(ENDPOINTS.TAX_PRICING_ITEM(id)),
@@ -441,7 +451,7 @@ export const subscriptionApi = {
   deactivatePlan: (id) => api.post(ENDPOINTS.SUBSCRIPTION_PLAN_DEACTIVATE(id)),
   list: (params) => api.get(buildUrl(ENDPOINTS.SUBSCRIPTIONS, params)),
   listActive: () => api.get(ENDPOINTS.SUBSCRIPTIONS_ACTIVE),
-  summary: () => api.get(ENDPOINTS.SUBSCRIPTIONS_SUMMARY),
+  summary: (params = {}) => api.get(buildUrl(ENDPOINTS.SUBSCRIPTIONS_SUMMARY, params)),
   get: (id) => api.get(ENDPOINTS.SUBSCRIPTION(id)),
   create: (data) => api.post(ENDPOINTS.SUBSCRIPTIONS, data),
   update: (id, data) => api.put(ENDPOINTS.SUBSCRIPTION(id), data),
@@ -497,6 +507,8 @@ export const invoiceApi = {
   recalculate: (id) => api.post(ENDPOINTS.INVOICE_RECALCULATE(id)),
   listItems: (id) => api.get(ENDPOINTS.INVOICE_ITEMS(id)),
   addItem: (id, data) => api.post(ENDPOINTS.INVOICE_ITEMS(id), data),
+  // Finish "Save" per Invoicing -> Draft Behaviour (stays a draft, or is issued).
+  completeSave: (id) => api.post(ENDPOINTS.INVOICE_COMPLETE_SAVE(id)),
   bulkSetItems: (id, items) =>
     api.put(ENDPOINTS.INVOICE_ITEMS(id), { items }),
   listStatusHistory: (id) => api.get(ENDPOINTS.INVOICE_STATUS_HISTORY(id)),

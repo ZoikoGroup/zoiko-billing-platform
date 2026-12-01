@@ -151,7 +151,9 @@ class PriceResolver:
                 f"PricingPlan {pricing_plan_id} does not belong to Product {product.id}"
             )
 
-        currency = product.currency or BillingConfigurationService(self.db).get_default_currency(organization_id)
+        product_currency = product.currency or BillingConfigurationService(self.db).get_default_currency(organization_id)
+        # The plan's own price is in the plan's currency (falls back to the product's).
+        currency = plan.currency or product_currency
         pricing_model = plan.pricing_model.value if plan.pricing_model else PricingModel.FLAT.value
 
         if pricing_model in (
@@ -174,7 +176,7 @@ class PriceResolver:
                 resolved_price=base_price,
                 pricing_plan_id=pricing_plan_id,
                 price_source=PriceSource.CATALOG.value,
-                currency=currency,
+                currency=product_currency,
                 pricing_model=pricing_model,
             )
 

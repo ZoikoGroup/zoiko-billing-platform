@@ -6,8 +6,48 @@ payslip-generation precedent).
 
 from io import BytesIO
 from typing import Any, List, Optional
+from app.modules.billing.services.document_prefs import prefs_from_config
 
 from app.modules.billing.utils.currency_utils import get_currency_decimal_digits, round_money
+
+
+def _tax_label() -> str:
+    """The org's tax label ("GST", "VAT"...) when its document preferences apply, else "Tax"."""
+    from app.modules.billing.utils.money_display import current_prefs
+
+    return current_prefs()["tax_label"] or "Tax"
+
+
+def _drop_tax_column(table_data, widths, tax_index: int = 5):
+    """Tax column hidden when Tax settings say not to show tax on documents."""
+    from app.modules.billing.utils.money_display import current_prefs
+
+    if not current_prefs()["hide_tax_column"]:
+        return table_data, widths
+    return [[c for i, c in enumerate(row) if i != tax_index] for row in table_data],         [w for i, w in enumerate(widths) if i != tax_index]
+
+
+def _is_compact() -> bool:
+    """Invoicing -> Invoice Template = Compact (applies to PDF, email and public page)."""
+    from app.modules.billing.utils.money_display import current_prefs
+
+    return current_prefs()["template"] == "compact"
+
+
+def _compact_columns(table_data, widths):
+    """Compact template: no Code / HSN columns (indices 0 and 2); the freed
+    width goes to the description. Applied after the tax column is dropped
+    or kept, so it only touches the leading columns."""
+    if not _is_compact():
+        return table_data, widths
+    freed = widths[0] + widths[2]
+    new_widths = [w for i, w in enumerate(widths) if i not in (0, 2)]
+    new_widths[0] += freed
+    return [[c for i, c in enumerate(row) if i not in (0, 2)] for row in table_data], new_widths
+
+
+def _align_from() -> int:
+    return 1 if _is_compact() else 3
 
 
 def _fmt_money(value: Any, currency: str = "") -> str:
@@ -257,6 +297,7 @@ def _build_document(
     elements.append(Spacer(1, 8 * mm))
 
     headers = item_headers or ["Description", "Qty", "Unit Price", "Tax", "Total"]
+    tax_header = _tax_label()
     col_widths = item_widths or [70 * mm, 20 * mm, 30 * mm, 25 * mm, 25 * mm]
 
     def _cell_for(header, desc, qty, unit_price, tax, total):
@@ -295,7 +336,7 @@ def _build_document(
     totals_data = [
         ["Subtotal", _fmt_money(subtotal, currency)],
         ["Discount", _fmt_money(discount_amount, currency)],
-        ["Tax", _fmt_money(tax_amount, currency)],
+        [_tax_label(), _fmt_money(tax_amount, currency)],
     ]
     if shipping_amount:
         totals_data.append(["Shipping", _fmt_money(shipping_amount, currency)])
@@ -366,6 +407,9 @@ def _org_billing_address(org_config) -> str:
 def _org_address_lines(org_config) -> List[str]:
     if not org_config:
         return []
+    from app.modules.billing.services.document_prefs import prefs_from_config
+
+    registration = prefs_from_config(org_config).registration_line   # Tax tab: "GSTIN: ..."
     return [
         getattr(org_config, "address_line1", None),
         getattr(org_config, "address_line2", None),
@@ -376,8 +420,8 @@ def _org_address_lines(org_config) -> List[str]:
         ])),
         getattr(org_config, "country", None),
         getattr(org_config, "website", None),
-        (getattr(org_config, "gst_number", None) or getattr(org_config, "vat_number", None)
-         or getattr(org_config, "business_registration_number", None)),
+        registration or (getattr(org_config, "gst_number", None) or getattr(org_config, "vat_number", None)
+                         or getattr(org_config, "business_registration_number", None)),
     ]
 
 
@@ -474,8 +518,37 @@ def _draw_trial_banner(canvas, doc):
     canvas.restoreState()
 
 
-def _draw_page(canvas, doc, trial: bool = False):
+def invoice_watermark_text(prefs, status) -> Optional[str]:
+    """The Invoicing "Invoice Watermark" text; when it is empty, DRAFT / PAID /
+    VOID by status. Only when the org's document preferences apply (existing
+    organizations keep their current, watermark-free PDFs)."""
+    if not prefs.applied:
+        return None
+    if prefs.watermark:
+        return prefs.watermark.strip()[:40]
+    st = str(getattr(status, "value", status) or "").lower()
+    return {"draft": "DRAFT", "paid": "PAID", "cancelled": "VOID", "void": "VOID"}.get(st)
+
+
+def _draw_watermark(canvas, doc, text: str):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+
+    width, height = A4
+    canvas.saveState()
+    canvas.translate(width / 2, height / 2)
+    canvas.rotate(35)
+    canvas.setFillColor(colors.HexColor("#94A3B8"))
+    canvas.setFillAlpha(0.14)
+    canvas.setFont("Helvetica-Bold", 84 if len(text) <= 8 else 52)
+    canvas.drawCentredString(0, 0, text)
+    canvas.restoreState()
+
+
+def _draw_page(canvas, doc, trial: bool = False, watermark: Optional[str] = None):
     _draw_page_background(canvas, doc)
+    if watermark:
+        _draw_watermark(canvas, doc, watermark)
     if trial:
         _draw_trial_banner(canvas, doc)
 
@@ -506,6 +579,7 @@ def _build_invoice_document(
     org_footer_lines: Optional[List[str]] = None,
     trial: bool = False,
     shipping: Any = None,
+    watermark: Optional[str] = None,
 ) -> bytes:
     """Render an invoice PDF matching the on-screen React preview design:
     purple accent, status pill, Code/HSN item table, Indian amount-in-words,
@@ -706,7 +780,7 @@ def _build_invoice_document(
     item_col_widths = [code_w, desc_w, hsn_w, qty_w, price_w, tax_w, total_w]
     table_data = [
         [p("Code", table_header_style), p("Description", table_header_style), p("HSN/SAC", table_header_style),
-         p("Qty", table_header_style), p("Unit Price", table_header_style), p("Tax", table_header_style), p("Total", table_header_style)],
+         p("Qty", table_header_style), p("Unit Price", table_header_style), p(_tax_label(), table_header_style), p("Total", table_header_style)],
     ]
     for row in item_rows:
         table_data.append([
@@ -718,6 +792,8 @@ def _build_invoice_document(
             p(_fmt_inr(row.get("tax"), currency), cell_style),
             p(_fmt_inr(row.get("total"), currency), cell_style),
         ])
+    table_data, item_col_widths = _drop_tax_column(table_data, item_col_widths)
+    table_data, item_col_widths = _compact_columns(table_data, item_col_widths)
     items_table = Table(table_data, colWidths=[w * mm for w in item_col_widths], repeatRows=1, hAlign="LEFT")
     items_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), PANEL),
@@ -725,7 +801,7 @@ def _build_invoice_document(
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, ZEBRA]),
         ("GRID", (0, 0), (-1, -1), 0.5, BORDER),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ALIGN", (3, 0), (6, -1), "RIGHT"),
+        ("ALIGN", (_align_from(), 0), (-1, -1), "RIGHT"),
         ("TOPPADDING", (0, 0), (-1, -1), 4),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ("LEFTPADDING", (0, 0), (-1, -1), 4),
@@ -752,7 +828,7 @@ def _build_invoice_document(
     if show["show_discount"] and discount and float(discount or 0) != 0:
         totals_rows.append([p("Discount", total_row_style), p(_fmt_inr(discount, currency), total_row_style)])
     if show["show_tax_breakdown"]:
-        totals_rows.append([p("Tax", total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
+        totals_rows.append([p(_tax_label(), total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
     if show["show_shipping"] and shipping and float(shipping or 0) != 0:
         totals_rows.append([p("Shipping", total_row_style), p(_fmt_inr(shipping, currency), total_row_style)])
     totals_rows.append([p("Total", total_bold_style), p(_fmt_inr(total, currency), total_bold_style)])
@@ -857,8 +933,8 @@ def _build_invoice_document(
     # the constructor (as this previously did) is silently a no-op.
     doc.build(
         elements,
-        onFirstPage=lambda c, d: _draw_page(c, d, trial),
-        onLaterPages=lambda c, d: _draw_page(c, d, trial),
+        onFirstPage=lambda c, d: _draw_page(c, d, trial, watermark),
+        onLaterPages=lambda c, d: _draw_page(c, d, trial, watermark),
     )
     return buffer.getvalue()
 
@@ -1078,7 +1154,7 @@ def _build_quote_document(
     item_col_widths = [code_w, desc_w, hsn_w, qty_w, price_w, tax_w, total_w]
     table_data = [
         [p("Code", table_header_style), p("Description", table_header_style), p("HSN/SAC", table_header_style),
-         p("Qty", table_header_style), p("Unit Price", table_header_style), p("Tax", table_header_style), p("Total", table_header_style)],
+         p("Qty", table_header_style), p("Unit Price", table_header_style), p(_tax_label(), table_header_style), p("Total", table_header_style)],
     ]
     for row in item_rows:
         table_data.append([
@@ -1090,6 +1166,8 @@ def _build_quote_document(
             p(_fmt_inr(row.get("tax"), currency), cell_style),
             p(_fmt_inr(row.get("total"), currency), cell_style),
         ])
+    table_data, item_col_widths = _drop_tax_column(table_data, item_col_widths)
+    table_data, item_col_widths = _compact_columns(table_data, item_col_widths)
     items_table = Table(table_data, colWidths=[w * mm for w in item_col_widths], repeatRows=1, hAlign="LEFT")
     items_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), PANEL),
@@ -1097,7 +1175,7 @@ def _build_quote_document(
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, ZEBRA]),
         ("GRID", (0, 0), (-1, -1), 0.5, BORDER),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ALIGN", (3, 0), (6, -1), "RIGHT"),
+        ("ALIGN", (_align_from(), 0), (-1, -1), "RIGHT"),
         ("TOPPADDING", (0, 0), (-1, -1), 4),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ("LEFTPADDING", (0, 0), (-1, -1), 4),
@@ -1124,7 +1202,7 @@ def _build_quote_document(
     if show["show_discount"] and discount and float(discount or 0) != 0:
         totals_rows.append([p("Discount", total_row_style), p(_fmt_inr(discount, currency), total_row_style)])
     if show["show_tax_breakdown"]:
-        totals_rows.append([p("Tax", total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
+        totals_rows.append([p(_tax_label(), total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
     totals_rows.append([p("Total", total_bold_style), p(_fmt_inr(total, currency), total_bold_style)])
     totals_table = Table(totals_rows, colWidths=[40 * mm, 55 * mm], hAlign="RIGHT")
     totals_table.setStyle(TableStyle([
@@ -1253,7 +1331,12 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None) -> 
         org_lines.append(org_email or org_phone)
     if org_website:
         org_lines.append(org_website)
-    if org_gstin:
+    from app.modules.billing.services.document_prefs import prefs_from_config
+
+    registration = prefs_from_config(org_config).registration_line   # Tax tab: "GSTIN: ..."
+    if registration:
+        org_lines.append(registration)
+    elif org_gstin:
         org_lines.append(f"GSTIN: {org_gstin}")
 
     customer_name = getattr(customer, "display_name", None) or getattr(customer, "company_name", "")
@@ -1379,6 +1462,7 @@ def _build_invoice_pdf_with_prefs(v: dict) -> bytes:
         org_footer_lines=v["org_footer_lines"],
         trial=_org_on_trial(db, getattr(invoice, "organization_id", None)),
         shipping=getattr(invoice, "shipping_amount", None),
+        watermark=invoice_watermark_text(prefs_from_config(org_config), getattr(invoice, "status", None)),
     )
 
 
@@ -1595,7 +1679,12 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> byte
         org_lines.append(org_email or org_phone)
     if org_website:
         org_lines.append(org_website)
-    if org_gstin:
+    from app.modules.billing.services.document_prefs import prefs_from_config
+
+    registration = prefs_from_config(org_config).registration_line   # Tax tab: "GSTIN: ..."
+    if registration:
+        org_lines.append(registration)
+    elif org_gstin:
         org_lines.append(f"GSTIN: {org_gstin}")
 
     customer_name = getattr(customer, "display_name", None) or getattr(customer, "company_name", "")

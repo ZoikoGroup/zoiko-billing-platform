@@ -25,12 +25,24 @@ def display_prefs_from_config(config: Any) -> Dict[str, Any]:
     precision = getattr(config, "currency_precision", None)
     position = getattr(getattr(config, "currency_symbol_position", None), "value",
                        getattr(config, "currency_symbol_position", None))
+    from app.modules.billing.services.document_prefs import prefs_from_config
+
+    doc = prefs_from_config(config)  # legacy values unless the org's document preferences apply
     return {
         "precision": int(precision) if precision is not None and 0 <= int(precision) <= 4 else None,
         "position": "after" if str(position or "").lower() == "after" else "before",
         "show_discount": getattr(config, "show_discount", True) is not False,
-        "show_tax_breakdown": getattr(config, "show_tax_breakdown", True) is not False,
+        "show_tax_breakdown": getattr(config, "show_tax_breakdown", True) is not False and doc.show_tax,
+        "hide_tax_column": doc.applied and not doc.show_tax,
         "show_shipping": getattr(config, "show_shipping", True) is not False,
+        # Tax label / registration number (Tax tab) printed wherever tax appears.
+        "tax_label": doc.tax_label,
+        "registration_line": doc.registration_line,
+        # Invoicing tab: watermark text, template.
+        "watermark": doc.watermark,
+        "template": doc.template,
+        "pdf_template": doc.pdf_template,
+        "doc_prefs_applied": doc.applied,
     }
 
 
@@ -45,7 +57,9 @@ def money_display(config: Any):
 
 def current_prefs() -> Dict[str, Any]:
     return _PREFS.get() or {"precision": None, "position": "before", "show_discount": True,
-                            "show_tax_breakdown": True, "show_shipping": True}
+                            "show_tax_breakdown": True, "hide_tax_column": False, "show_shipping": True,
+                            "tax_label": "Tax", "registration_line": None, "watermark": None,
+                            "template": "standard", "pdf_template": "standard", "doc_prefs_applied": False}
 
 
 def display_digits(currency: Optional[str]) -> int:

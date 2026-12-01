@@ -12,7 +12,7 @@ from app.core.exceptions import (
     NotFoundException,
 )
 from app.modules.billing.models import (
-    BillingAuditAction, PlanTier, PricingModel, PricingPlan,
+    BillingAuditAction, PlanTier, PricingModel, PricingPlan, Product,
     PriceList, PriceListItem, PricingRule, PricingRuleTier,
     Discount, DiscountStatus, DiscountUsage, CurrencyPricing, TaxPricing,
     TaxGroup, TaxGroupMember,
@@ -43,7 +43,7 @@ PLAN_ALLOWED_FIELDS = {
     "name", "product_id", "billing_period",
     "billing_cycle_count", "trial_days", "unit_price", "setup_fee",
     "is_active", "pricing_model", "flat_fee",
-    "min_quantity", "max_quantity", "effective_from", "effective_to",
+    "min_quantity", "max_quantity", "effective_from", "effective_to", "currency",
 }
 PLAN_NULLABLE_FIELDS = {"unit_price", "max_quantity", "effective_to"}
 
@@ -76,7 +76,9 @@ class PricingService:
         self._reject_past_effective_from(data.get("effective_from"))
         product_id = data.get("product_id")
         if product_id:
-            self.product_repo.get_by_id(product_id, organization_id)
+            product = self.product_repo.get_by_id(product_id, organization_id)
+            # A plan carries its own currency; default to its product's.
+            data["currency"] = data.get("currency") or getattr(product, "currency", None)
             # uq_pricing_plans_product_period would reject this anyway, but
             # its 409 names the raw constraint; say what actually clashes.
             if data.get("billing_period") and data.get("effective_from") and self.db.query(PricingPlan.id).filter(
@@ -98,6 +100,11 @@ class PricingService:
         current = self.repo.get_by_id(plan_id, organization_id)
         if data.get("product_id") and data["product_id"] != current.product_id:
             self.product_repo.get_by_id(data["product_id"], organization_id)
+        new_currency = data.get("currency")
+        if new_currency is None:
+            data.pop("currency", None)          # not sent / blank: keep what the plan has
+        elif new_currency != self._plan_currency(current):
+            self._guard_currency_change(plan_id, organization_id, current, new_currency)
         min_quantity = data.get("min_quantity", current.min_quantity)
         max_quantity = data.get("max_quantity", current.max_quantity)
         if max_quantity is not None and max_quantity < min_quantity:
@@ -113,6 +120,42 @@ class PricingService:
         updated = self.repo.update(plan_id, organization_id, **data)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "PricingPlan", plan_id, new_values=data)
         return updated
+
+    def _plan_currency(self, plan: PricingPlan) -> Optional[str]:
+        """The plan's own currency, else its product's (rows older than the column)."""
+        if plan.currency:
+            return plan.currency
+        product = self.db.query(Product).filter(Product.id == plan.product_id).first()
+        return getattr(product, "currency", None)
+
+    def _guard_currency_change(self, plan_id: int, organization_id: int, plan: PricingPlan, new_currency: str) -> None:
+        """A plan's currency cannot change once money has been billed in it:
+        active subscriptions renew at this price and issued invoices quote it."""
+        from app.modules.billing.models import (
+            BillingSubscriptionStatus, Invoice, InvoiceItem, InvoiceStatus, Subscription,
+        )
+
+        live = (BillingSubscriptionStatus.ACTIVE, BillingSubscriptionStatus.PAUSED, BillingSubscriptionStatus.PAST_DUE)
+        subs = self.db.query(Subscription.id).filter(
+            Subscription.organization_id == organization_id, Subscription.pricing_plan_id == plan_id,
+            Subscription.is_active == True, Subscription.status.in_(live),  # noqa: E712
+        ).count()
+        invoices = (
+            self.db.query(Invoice.id).join(InvoiceItem, InvoiceItem.invoice_id == Invoice.id)
+            .filter(Invoice.organization_id == organization_id, InvoiceItem.pricing_plan_id == plan_id,
+                    Invoice.status != InvoiceStatus.DRAFT)
+            .distinct().count()
+        )
+        if subs or invoices:
+            used = []
+            if subs:
+                used.append(f"{subs} active subscription(s)")
+            if invoices:
+                used.append(f"{invoices} issued invoice(s)")
+            raise BadRequestException(
+                f"Currency can't be changed from {self._plan_currency(plan)} to {new_currency}: this plan is used by "
+                f"{' and '.join(used)}. Create a new pricing plan in {new_currency} instead and move customers to it."
+            )
 
     def get_plan(self, plan_id: int, organization_id: int) -> PricingPlan:
         return self.repo.get_by_id(plan_id, organization_id)

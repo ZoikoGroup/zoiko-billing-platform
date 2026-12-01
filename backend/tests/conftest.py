@@ -18,8 +18,15 @@ import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
-from app.database import Base
 from app.config import settings as _settings
+
+# Never run against a remote database (see tests/_db_guard.py). Must happen
+# before app.database is imported: that is what creates the engine.
+from tests._db_guard import require_local_database
+
+require_local_database(_settings.BILLING_DATABASE_URL)
+
+from app.database import Base
 
 
 def _unset(value) -> bool:                       # empty or an unfilled .env.example placeholder

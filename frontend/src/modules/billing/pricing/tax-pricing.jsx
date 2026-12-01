@@ -1,531 +1,152 @@
 import { useState, useEffect, useCallback } from "react";
-import {
-  DollarSign, Search, Plus, RefreshCw, CheckCircle, X, Pencil, Layers,
-} from "lucide-react";
+import { DollarSign, RefreshCw, Search } from "lucide-react";
 import HRPage from "../../../components/HRPage";
-import { DataTable, Button, Modal } from "../../../components/billing-ui";
-import { taxPricingApi } from "../../../service/billingService";
-import { formatDisplayDate, extractArray } from "../../../utils/billing-helpers";
-import { Spinner, EmptyState, ErrorState, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
-import useLatestRequest from "../utils/useLatestRequest";
+import { taxMappingApi, taxApi, productApi } from "../../../service/billingService";
+import { extractArray } from "../../../utils/billing-helpers";
+import { Spinner, EmptyState, ErrorState } from "../../../components/billing-shared";
 
-const TAX_TYPE_OPTIONS = [
-  { value: "vat", label: "VAT" },
-  { value: "gst", label: "GST" },
-  { value: "sales_tax", label: "Sales Tax" },
-  { value: "withholding", label: "Withholding" },
-  { value: "service_tax", label: "Service Tax" },
-  { value: "customs", label: "Customs" },
-  { value: "excise", label: "Excise" },
-  { value: "other", label: "Other" },
-];
+// Tax Pricing: which tax rate a product (or every product in a category) gets
+// when "Auto-calculate tax" fills in a line's rate. Lookup order, same as the
+// invoice and quote forms use:
+//   1. the product's own tax rate, 2. the rate mapped to the product,
+//   3. the rate mapped to its category, 4. the organization's default rate.
 
-const PRICING_TYPE_OPTIONS = [
-  { value: "exclusive", label: "Exclusive" },
-  { value: "inclusive", label: "Inclusive" },
-];
-
-function todayIsoDate() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function StatusBadge({ is_active }) {
-  return <SharedStatusBadge status={is_active ? "active" : "inactive"} />;
-}
-
-const EMPTY_FORM = {
-  name: "", code: "", description: "", tax_type: "vat", rate: "",
-  pricing_type: "exclusive", country: "", region: "", state: "", city: "",
-  effective_from: todayIsoDate(), effective_to: "", is_default: false,
-  is_active: true, applies_to_products: true, applies_to_services: true,
-  applies_to_shipping: false, is_compound: false, is_recoverable: true,
+const SOURCE_LABEL = {
+  product: "Product's own rate",
+  product_mapping: "Mapped to this product",
+  category_mapping: "Mapped to its category",
+  org_default: "Default tax rate",
+  none: "No rate (add a default rate)",
 };
 
-function TaxFormModal({ show, onClose, onSave, editItem, saving }) {
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [formError, setFormError] = useState("");
-
-  useEffect(() => {
-    if (editItem) {
-      setForm({
-        name: editItem.name || "", code: editItem.code || "", description: editItem.description || "",
-        tax_type: editItem.tax_type || "vat", rate: editItem.rate ?? "",
-        pricing_type: editItem.pricing_type || "exclusive", country: editItem.country || "",
-        region: editItem.region || "", state: editItem.state || "", city: editItem.city || "",
-        effective_from: editItem.effective_from || todayIsoDate(),
-        effective_to: editItem.effective_to || "", is_default: editItem.is_default ?? false,
-        is_active: editItem.is_active ?? true, applies_to_products: editItem.applies_to_products ?? true,
-        applies_to_services: editItem.applies_to_services ?? true, applies_to_shipping: editItem.applies_to_shipping ?? false,
-        is_compound: editItem.is_compound ?? false, is_recoverable: editItem.is_recoverable ?? true,
-      });
-    } else {
-      setForm(EMPTY_FORM);
-    }
-    setFormError("");
-  }, [editItem, show]);
-
-  if (!show) return null;
-
-  const set = (key, val) => setForm(f => ({ ...f, [key]: val }));
-
-  const handleSubmit = async () => {
-    setFormError("");
-    if (!form.name.trim()) return setFormError("Name is required");
-    if (!form.code.trim()) return setFormError("Code is required");
-    if (form.rate === "" || Number(form.rate) < 0) return setFormError("Rate is required");
-    if (Number(form.rate) > 100) return setFormError("Rate cannot exceed 100%");
-    if (!form.effective_from) return setFormError("Effective from date is required");
-
-    const payload = {
-      name: form.name.trim(),
-      code: form.code.trim().toUpperCase(),
-      description: form.description || null,
-      tax_type: form.tax_type,
-      rate: Number(form.rate),
-      pricing_type: form.pricing_type,
-      country: form.country || null,
-      region: form.region || null,
-      state: form.state || null,
-      city: form.city || null,
-      effective_from: form.effective_from,
-      effective_to: form.effective_to || null,
-      is_default: form.is_default,
-      is_active: form.is_active,
-      applies_to_products: form.applies_to_products,
-      applies_to_services: form.applies_to_services,
-      applies_to_shipping: form.applies_to_shipping,
-      is_compound: form.is_compound,
-      is_recoverable: form.is_recoverable,
-    };
-
-    await onSave(payload);
-  };
-
-  return (
-    <Modal
-      open
-      dense
-      onClose={onClose}
-      closeOnBackdrop={false}
-      title={editItem ? "Edit Tax Pricing" : "Create Tax Pricing"}
-      size="lg"
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={handleSubmit} disabled={saving}>{saving ? "Saving..." : editItem ? "Update Tax" : "Create Tax"}</Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        {formError && <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-2 rounded-lg text-sm">{formError}</div>}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div><label htmlFor="tp-name" className="block text-xs font-medium text-slate-500 mb-1">Name *</label><input id="tp-name" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.name} onChange={e => set("name", e.target.value)} /></div>
-          <div><label htmlFor="tp-code" className="block text-xs font-medium text-slate-500 mb-1">Code *</label><input id="tp-code" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.code} onChange={e => set("code", e.target.value)} placeholder="e.g. GST-18" /></div>
-        </div>
-<div><label htmlFor="tp-description" className="block text-xs font-medium text-slate-500 mb-1">Description</label><textarea id="tp-description" className="w-full border rounded-lg px-3 py-2 text-sm" rows={2} value={form.description} onChange={e => set("description", e.target.value)} /></div>
-         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-           <div><label htmlFor="tp-tax-type" className="block text-xs font-medium text-slate-500 mb-1">Tax Type *</label>
-            <select id="tp-tax-type" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.tax_type} onChange={e => set("tax_type", e.target.value)}>
-              {TAX_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-          </div>
-          <div><label htmlFor="tp-rate" className="block text-xs font-medium text-slate-500 mb-1">Rate (%) *</label><input id="tp-rate" type="number" step="0.000001" min="0" max="100" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.rate} onChange={e => set("rate", e.target.value)} /></div>
-          <div><label htmlFor="tp-pricing-type" className="block text-xs font-medium text-slate-500 mb-1">Pricing Type</label>
-            <select id="tp-pricing-type" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.pricing_type} onChange={e => set("pricing_type", e.target.value)}>
-              {PRICING_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-          </div>
-</div>
-         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-           <div><label htmlFor="tp-country" className="block text-xs font-medium text-slate-500 mb-1">Country</label><input id="tp-country" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.country} onChange={e => set("country", e.target.value)} placeholder="e.g. US" /></div>
-          <div><label htmlFor="tp-region" className="block text-xs font-medium text-slate-500 mb-1">Region</label><input id="tp-region" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.region} onChange={e => set("region", e.target.value)} /></div>
-          <div><label htmlFor="tp-state" className="block text-xs font-medium text-slate-500 mb-1">State</label><input id="tp-state" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.state} onChange={e => set("state", e.target.value)} /></div>
-</div>
-         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-           <div><label htmlFor="tp-effective-from" className="block text-xs font-medium text-slate-500 mb-1">Effective From *</label><input id="tp-effective-from" type="date" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.effective_from} onChange={e => set("effective_from", e.target.value)} /></div>
-          <div><label htmlFor="tp-effective-to" className="block text-xs font-medium text-slate-500 mb-1">Effective To</label><input id="tp-effective-to" type="date" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.effective_to} onChange={e => set("effective_to", e.target.value)} /></div>
-        </div>
-        <div className="flex items-center gap-6">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.is_active} onChange={e => set("is_active", e.target.checked)} className="rounded" /> Active</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.is_default} onChange={e => set("is_default", e.target.checked)} className="rounded" /> Default</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.applies_to_products} onChange={e => set("applies_to_products", e.target.checked)} className="rounded" /> Products</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.applies_to_services} onChange={e => set("applies_to_services", e.target.checked)} className="rounded" /> Services</label>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-function DetailModal({ show, onClose, item }) {
-  if (!show || !item) return null;
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      closeOnBackdrop={false}
-      title="Tax Pricing Details"
-      size="lg"
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>Close</Button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-          <div><span className="text-slate-500">Name:</span> <span className="font-medium ml-2">{item.name}</span></div>
-          <div><span className="text-slate-500">Code:</span> <span className="font-medium ml-2">{item.code}</span></div>
-          <div><span className="text-slate-500">Type:</span> <span className="ml-2 capitalize">{item.tax_type}</span></div>
-          <div><span className="text-slate-500">Rate:</span> <span className="ml-2 font-medium">{item.rate}%</span></div>
-          <div><span className="text-slate-500">Pricing:</span> <span className="ml-2 capitalize">{item.pricing_type}</span></div>
-          <div><span className="text-slate-500">Jurisdiction:</span> <span className="ml-2">{item.country || "—"}{item.region ? ` / ${item.region}` : ""}{item.state ? ` / ${item.state}` : ""}</span></div>
-          <div><span className="text-slate-500">Effective:</span> <span className="ml-2">{formatDisplayDate(item.effective_from)}{item.effective_to ? ` — ${formatDisplayDate(item.effective_to)}` : ""}</span></div>
-          <div><span className="text-slate-500">Default:</span> <span className="ml-2">{item.is_default ? "Yes" : "No"}</span></div>
-          <div><span className="text-slate-500">Status:</span> <span className="ml-2"><StatusBadge is_active={item.is_active} /></span></div>
-          <div><span className="text-slate-500">Products:</span> <span className="ml-2">{item.applies_to_products ? "Yes" : "No"}</span></div>
-          <div><span className="text-slate-500">Services:</span> <span className="ml-2">{item.applies_to_services ? "Yes" : "No"}</span></div>
-        </div>
-        {item.description && <div className="text-sm"><span className="text-slate-500">Description:</span><p className="mt-1">{item.description}</p></div>}
-      </div>
-    </Modal>
-  );
-}
-
-function TaxGroupsModal({ show, onClose, taxPricingApi, allTaxItems, onError }) {
-  const [loading, setLoading] = useState(true);
-  const [groups, setGroups] = useState([]);
-  const [showCreateEdit, setShowCreateEdit] = useState(false);
-  const [editGroup, setEditGroup] = useState(null);
-  const [groupForm, setGroupForm] = useState({ name: "", code: "", description: "", country: "", is_default: false, is_active: true });
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState("");
-  const [viewMembers, setViewMembers] = useState(null);
-  const [members, setMembers] = useState([]);
-  const [loadingMembers, setLoadingMembers] = useState(false);
-  const [addMemberTaxId, setAddMemberTaxId] = useState("");
-  const [addMemberSaving, setAddMemberSaving] = useState(false);
-
-  const fetchGroups = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await taxPricingApi.listGroups({ per_page: 50 });
-      setGroups(res?.items || []);
-    } catch (e) { onError(e.message); }
-    finally { setLoading(false); }
-  }, [taxPricingApi, onError]);
-
-  useEffect(() => { if (show) fetchGroups(); }, [show, fetchGroups]);
-
-  const handleSaveGroup = async () => {
-    setFormError("");
-    if (!groupForm.name.trim()) return setFormError("Name is required");
-    if (!groupForm.code.trim()) return setFormError("Code is required");
-    setSaving(true);
-    try {
-      const payload = {
-        name: groupForm.name.trim(),
-        code: groupForm.code.trim().toUpperCase(),
-        description: groupForm.description || null,
-        country: groupForm.country || null,
-        is_default: groupForm.is_default,
-        is_active: groupForm.is_active,
-      };
-      if (editGroup) {
-        await taxPricingApi.updateGroup(editGroup.id, payload);
-      } else {
-        await taxPricingApi.createGroup(payload);
-      }
-      setShowCreateEdit(false);
-      setEditGroup(null);
-      setGroupForm({ name: "", code: "", description: "", country: "", is_default: false, is_active: true });
-      fetchGroups();
-    } catch (e) { setFormError(e.message); }
-    finally { setSaving(false); }
-  };
-
-  const handleDeleteGroup = async (id) => {
-    try {
-      await taxPricingApi.deactivateGroup(id);
-      fetchGroups();
-    } catch (e) { onError(e.message); }
-  };
-
-  const fetchMembers = async (group) => {
-    setViewMembers(group);
-    setLoadingMembers(true);
-    try {
-      const res = await taxPricingApi.listGroupMembers(group.id);
-      // The endpoint returns a bare array, not {items:[...]}; the old
-      // unwrapping here always fell through to [], so the Members list and
-      // its already-added dedup set were permanently empty regardless of
-      // what was actually in the group -- letting the same tax be
-      // re-selected and re-submitted into the unique constraint.
-      setMembers(extractArray(res));
-    } catch (e) { onError(e.message); }
-    finally { setLoadingMembers(false); }
-  };
-
-  const handleAddMember = async () => {
-    if (!addMemberTaxId) return;
-    setAddMemberSaving(true);
-    try {
-      await taxPricingApi.addGroupMember(viewMembers.id, { tax_pricing_id: Number(addMemberTaxId) });
-      setAddMemberTaxId("");
-      fetchMembers(viewMembers);
-    } catch (e) { onError(e.message); }
-    finally { setAddMemberSaving(false); }
-  };
-
-  const handleRemoveMember = async (memberId) => {
-    try {
-      await taxPricingApi.removeGroupMember(memberId);
-      fetchMembers(viewMembers);
-    } catch (e) { onError(e.message); }
-  };
-
-  if (!show) return null;
-
-  const usedTaxIds = new Set((members || []).map(m => m.tax_pricing_id || m.id));
-
-  return (
-    <>
-      <Modal
-        open
-        dense
-        onClose={onClose}
-        closeOnBackdrop={false}
-        title="Tax Groups"
-        size="3xl"
-        headerAside={
-          <button onClick={() => { setEditGroup(null); setGroupForm({ name: "", code: "", description: "", country: "", is_default: false, is_active: true }); setShowCreateEdit(true); }} className="flex items-center gap-1 px-3 py-1.5 bg-brand-600 text-white rounded-lg text-xs font-medium hover:bg-brand-700 max-sm:min-h-11"><Plus size={14} /> Add Group</button>
-        }
-        footer={<Button variant="secondary" onClick={onClose}>Close</Button>}
-      >
-        {showCreateEdit && (
-          <div className="mb-4 p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-            <h3 className="text-sm font-semibold">{editGroup ? "Edit Tax Group" : "Create Tax Group"}</h3>
-            {formError && <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-xs">{formError}</div>}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div><label htmlFor="tp-name-2" className="block text-xs font-medium text-slate-500 mb-1">Name *</label><input id="tp-name-2" className="w-full border rounded-lg px-3 py-2 text-sm" value={groupForm.name} onChange={e => setGroupForm(p => ({ ...p, name: e.target.value }))} /></div>
-              <div><label htmlFor="tp-code-2" className="block text-xs font-medium text-slate-500 mb-1">Code *</label><input id="tp-code-2" className="w-full border rounded-lg px-3 py-2 text-sm" value={groupForm.code} onChange={e => setGroupForm(p => ({ ...p, code: e.target.value }))} /></div>
-              <div className="sm:col-span-2"><label htmlFor="tp-description-2" className="block text-xs font-medium text-slate-500 mb-1">Description</label><input id="tp-description-2" className="w-full border rounded-lg px-3 py-2 text-sm" value={groupForm.description} onChange={e => setGroupForm(p => ({ ...p, description: e.target.value }))} /></div>
-              <div><label htmlFor="tp-country-2" className="block text-xs font-medium text-slate-500 mb-1">Country</label><input id="tp-country-2" className="w-full border rounded-lg px-3 py-2 text-sm" value={groupForm.country} onChange={e => setGroupForm(p => ({ ...p, country: e.target.value }))} placeholder="e.g. US" /></div>
-              <div className="flex items-center gap-4 pt-5">
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={groupForm.is_default} onChange={e => setGroupForm(p => ({ ...p, is_default: e.target.checked }))} className="rounded" /> Default</label>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={groupForm.is_active} onChange={e => setGroupForm(p => ({ ...p, is_active: e.target.checked }))} className="rounded" /> Active</label>
-              </div>
-            </div>
-            <div className="flex gap-2 justify-end">
-              <button onClick={() => { setShowCreateEdit(false); setEditGroup(null); }} className="px-3 py-1.5 border rounded-lg text-xs">Cancel</button>
-              <button onClick={handleSaveGroup} disabled={saving} className="px-3 py-1.5 bg-brand-600 text-white rounded-lg text-xs hover:bg-brand-700 disabled:opacity-50">{saving ? "Saving..." : editGroup ? "Update" : "Create"}</button>
-            </div>
-          </div>
-        )}
-
-        {loading ? <Spinner /> : !groups.length ? <EmptyState message="No tax groups found" /> : (
-          <div className="bg-white rounded-3xl border overflow-x-auto">
-            <DataTable
-              stickyHeader={false}
-              data={groups}
-              rowKey={(g) => g.id}
-              columns={[
-                { key: "name", label: "Name", render: (g) => <span className="text-sm font-medium">{g.name}</span> },
-                { key: "code", label: "Code", render: (g) => <span className="text-sm">{g.code}</span> },
-                { key: "country", label: "Country", render: (g) => <span className="text-sm">{g.country || "—"}</span> },
-                { key: "default", label: "Default", align: "center", render: (g) => <>{g.is_default ? <CheckCircle size={16} className="text-green-500 mx-auto" /> : "—"}</> },
-                { key: "active", label: "Active", align: "center", render: (g) => <>{g.is_active ? <CheckCircle size={16} className="text-green-500 mx-auto" /> : "—"}</> },
-                { key: "actions", label: "Actions", align: "right", mobileRole: "actions", render: (g) => <span className="space-x-2"><button onClick={() => fetchMembers(g)} className="text-brand-600 hover:text-brand-700 text-xs">Members</button>
-                      <button onClick={() => { setEditGroup(g); setGroupForm({ name: g.name, code: g.code, description: g.description || "", country: g.country || "", is_default: g.is_default ?? false, is_active: g.is_active ?? true }); setShowCreateEdit(true); }} className="text-blue-600 hover:text-blue-800 text-xs"><Pencil size={12} className="inline" /> Edit</button>
-                      <button onClick={() => handleDeleteGroup(g.id)} className="text-red-500 hover:text-red-700 text-xs">Delete</button></span> },
-              ]}
-            />
-          </div>
-        )}
-      </Modal>
-
-      {viewMembers && (
-        <Modal
-          open
-          dense
-          onClose={() => { setViewMembers(null); setMembers([]); }}
-          closeOnBackdrop={false}
-          title={`Members: ${viewMembers.name}`}
-          size="lg"
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => { setViewMembers(null); setMembers([]); }}>Close</Button>
-            </>
-          }
-        >
-          <div className="space-y-4">
-            <div className="flex gap-2 items-end">
-              <div className="flex-1">
-                <label htmlFor="tp-add-tax-pricing-to-group" className="block text-xs font-medium text-slate-500 mb-1">Add Tax Pricing to Group</label>
-                <select id="tp-add-tax-pricing-to-group" className="w-full border rounded-lg px-3 py-2 text-sm" value={addMemberTaxId} onChange={e => setAddMemberTaxId(e.target.value)}>
-                  <option value="">Select a tax pricing...</option>
-                  {allTaxItems.filter(t => !usedTaxIds.has(t.id)).map(t => (
-                    <option key={t.id} value={t.id}>{t.name} ({t.code}) - {t.rate}%</option>
-                  ))}
-                </select>
-              </div>
-              <button onClick={handleAddMember} disabled={!addMemberTaxId || addMemberSaving} className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm hover:bg-brand-700 disabled:opacity-50 whitespace-nowrap">{addMemberSaving ? "Adding..." : "Add"}</button>
-            </div>
-
-            {loadingMembers ? <Spinner /> : !members.length ? <EmptyState message="No members in this group" /> : (
-              <div className="bg-white rounded-3xl border overflow-x-auto">
-                <table className="w-full">
-                  <thead className="bg-slate-50 text-xs text-slate-500 uppercase">
-                    <tr><th className="text-left px-4 py-3">Name</th><th className="text-left px-4 py-3">Code</th><th className="text-right px-4 py-3">Rate</th><th className="text-right px-4 py-3">Actions</th></tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {members.map(m => (
-                      <tr key={m.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-3 text-sm font-medium">{m.name}</td>
-                        <td className="px-4 py-3 text-sm">{m.code}</td>
-                        <td className="px-4 py-3 text-sm text-right">{m.rate}%</td>
-                        <td className="px-4 py-3 text-right">
-                          <button onClick={() => handleRemoveMember(m.tax_pricing_id || m.id)} className="text-red-500 hover:text-red-700 text-xs">Remove</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </Modal>
-      )}
-    </>
-  );
-}
-
 export default function TaxPricingPage() {
+  const [rows, setRows] = useState([]);
+  const [rates, setRates] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [mappings, setMappings] = useState([]);
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [data, setData] = useState({ items: [], total: 0, page: 1, per_page: 20, pages: 0 });
-  const [searchTerm, setSearchTerm] = useState("");
-  // Debounced so typing fires one request, not one per keystroke.
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(searchTerm), 400);
-    return () => clearTimeout(timer);
-  }, [searchTerm]);
-  const [taxTypeFilter, setTaxTypeFilter] = useState("");
-  const [countryFilter, setCountryFilter] = useState("");
-  const [showForm, setShowForm] = useState(false);
-  const [editItem, setEditItem] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const [viewItem, setViewItem] = useState(null);
-  const [showTaxGroups, setShowTaxGroups] = useState(false);
+  const [savingKey, setSavingKey] = useState(null);
 
-  // Only the latest request may update the list (stale responses are dropped).
-  const beginRequest = useLatestRequest();
-  const fetchData = useCallback(async (page = 1) => {
-    const isCurrent = beginRequest();
-    setLoading(true); setError(null);
+  const load = useCallback(async () => {
     try {
-      const params = { page, per_page: 20 };
-      if (debouncedSearch) params.search_term = debouncedSearch;
-      if (taxTypeFilter) params.tax_type = taxTypeFilter;
-      if (countryFilter) params.country = countryFilter;
-      const res = await taxPricingApi.list(params);
-      if (!isCurrent()) return;
-      setData(res);
-    } catch (e) { if (isCurrent()) setError(e.message); }
-    finally { if (isCurrent()) setLoading(false); }
-  }, [beginRequest, debouncedSearch, taxTypeFilter, countryFilter]);
+      setError(null);
+      const [eff, rateRes, catRes, mapRes] = await Promise.all([
+        taxMappingApi.effective({ search: search || undefined, per_page: 200 }),
+        taxApi.list({ is_active: true, per_page: 200 }),
+        productApi.listCategories({ per_page: 200 }),
+        taxMappingApi.list(),
+      ]);
+      setRows(extractArray(eff));
+      setRates(extractArray(rateRes));
+      setCategories(extractArray(catRes));
+      setMappings(Array.isArray(mapRes) ? mapRes : extractArray(mapRes));
+    } catch (e) {
+      setError(e.message || "Failed to load tax pricing");
+    } finally {
+      setLoading(false);
+    }
+  }, [search]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { setLoading(true); load(); }, [load]);
 
-  const handleSave = async (payload) => {
-    setSaving(true);
+  const mappedRate = (key, id) => mappings.find((m) => m[key] === id)?.tax_rate_id || "";
+
+  const setMapping = async (target, taxRateId) => {
+    const key = target.product_id ? `p${target.product_id}` : `c${target.category_id}`;
+    setSavingKey(key);
     try {
-      if (editItem) {
-        await taxPricingApi.update(editItem.id, payload);
-      } else {
-        await taxPricingApi.create(payload);
-      }
-      setShowForm(false);
-      setEditItem(null);
-      fetchData();
-    } catch (e) { setError(e.message); }
-    finally { setSaving(false); }
+      await taxMappingApi.set({ ...target, tax_rate_id: taxRateId ? Number(taxRateId) : null });
+      await load();
+    } catch (e) {
+      setError(e.message || "Failed to save the mapping");
+    } finally {
+      setSavingKey(null);
+    }
   };
+
+  const RateSelect = ({ value, onChange, label, disabled, emptyLabel }) => (
+    <select aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}
+      className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white max-w-56">
+      <option value="">{emptyLabel}</option>
+      {rates.map((r) => <option key={r.id} value={r.id}>{r.name} ({Number(r.rate)}%)</option>)}
+    </select>
+  );
 
   return (
     <HRPage title="Tax Pricing" icon={DollarSign}>
-      <div className="space-y-4">
-        {/* Tax Pricing rows are jurisdiction rates with no product link, and
-            they duplicate Tax Rates; using them needs the global tax engine,
-            which is on hold. Quote / invoice tax comes from Tax Rates. */}
-        <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-          <strong>Planned — not applied yet.</strong> Tax Pricing entries are saved but no quote, invoice or
-          subscription uses them. Line tax comes from <a href="/billing/tax" className="underline">Tax Rates</a> (the
-          product's rate, else the Default Tax Rate).
-        </div>
-        <div className="flex flex-wrap gap-3 items-center justify-between">
-          <div className="flex w-full flex-wrap gap-2 items-center sm:w-auto">
-            <div className="relative w-full sm:w-auto">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
-              <input className="pl-9 pr-3 py-2 border rounded-lg text-sm w-full sm:w-48" placeholder="Search tax pricing..." aria-label="Search tax pricing" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+      <div className="space-y-6">
+        <p className="text-sm text-slate-600" data-testid="tax-pricing-intro">
+          Choose which tax rate each product, or every product in a category, gets when <b>Auto-calculate tax</b> is on
+          (Billing Configuration → Tax). A rate typed on a product wins, then a product mapping, then its category's
+          mapping, then the Default Tax Rate. Rates themselves are managed under{" "}
+          <a href="/billing/tax" className="text-brand-700 underline">Tax Rates</a>.
+        </p>
+        {error && <ErrorState message={error} onRetry={load} />}
+
+        <section className="bg-white rounded-3xl border border-slate-200 p-5">
+          <h2 className="text-base font-semibold text-slate-900 mb-3">Categories</h2>
+          {categories.length === 0 ? (
+            <p className="text-sm text-slate-500">No product categories yet.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {categories.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                  <span className="font-medium text-slate-800">{c.name}</span>
+                  <RateSelect label={`Tax rate for category ${c.name}`} emptyLabel="Default tax rate"
+                    value={mappedRate("category_id", c.id)} disabled={savingKey === `c${c.id}`}
+                    onChange={(v) => setMapping({ category_id: c.id }, v)} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="bg-white rounded-3xl border border-slate-200 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 className="text-base font-semibold text-slate-900">Which rate each product gets</h2>
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                <input className="pl-9 pr-3 py-2 border rounded-lg text-sm w-48" placeholder="Search products..." aria-label="Search products"
+                  value={search} onChange={(e) => setSearch(e.target.value)} />
+              </div>
+              <button onClick={load} className="p-2 border rounded-lg hover:bg-slate-50" aria-label="Refresh" title="Refresh"><RefreshCw size={16} /></button>
             </div>
-            <select className="border rounded-lg px-3 py-2 text-sm" value={taxTypeFilter} onChange={e => setTaxTypeFilter(e.target.value)}>
-              <option value="">All Types</option>
-              {TAX_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-            <input className="border rounded-lg px-3 py-2 text-sm min-w-0 flex-1 sm:w-32 sm:flex-none" placeholder="Country" value={countryFilter} onChange={e => setCountryFilter(e.target.value)} />
-            <button onClick={() => fetchData()} className="p-2 border rounded-lg hover:bg-slate-50" aria-label="Refresh" title="Refresh"><RefreshCw size={16} /></button>
           </div>
-          <div className="flex gap-2">
-            <button onClick={() => setShowTaxGroups(true)} className="flex items-center gap-2 px-4 py-2 border rounded-lg text-sm hover:bg-slate-50"><Layers size={16} /> Tax Groups</button>
-            <button onClick={() => { setEditItem(null); setShowForm(true); }} className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700"><Plus size={16} /> Create Tax</button>
-          </div>
-        </div>
-
-        {error && <ErrorState message={error} onRetry={() => fetchData()} />}
-        {loading ? <Spinner /> : !data.items?.length ? <EmptyState message="No tax pricing found" /> : (
-          <div className="bg-white rounded-3xl border overflow-x-auto">
-            <DataTable
-              stickyHeader={false}
-              data={data.items}
-              rowKey={(item) => item.id}
-              columns={[
-                { key: "name_code", label: "Name / Code", render: (item) => <><div className="font-medium text-sm">{item.name}</div><div className="text-xs text-slate-500">{item.code}</div></> },
-                { key: "type", label: "Type", render: (item) => <span className="text-sm capitalize">{item.tax_type}</span> },
-                { key: "rate", label: "Rate", align: "right", render: (item) => <span className="text-sm">{item.rate}%</span> },
-                { key: "jurisdiction", label: "Jurisdiction", render: (item) => <span className="text-sm">{item.country || "—"}{item.region ? ` / ${item.region}` : ""}</span> },
-                { key: "pricing", label: "Pricing", render: (item) => <span className="text-sm capitalize">{item.pricing_type}</span> },
-                { key: "effective", label: "Effective", render: (item) => <span className="text-sm">{formatDisplayDate(item.effective_from)}{item.effective_to ? ` — ${formatDisplayDate(item.effective_to)}` : ""}</span> },
-                { key: "default", label: "Default", align: "center", render: (item) => <>{item.is_default ? <CheckCircle size={16} className="text-green-500 mx-auto" /> : "—"}</> },
-                { key: "actions", label: "Actions", align: "right", mobileRole: "actions", render: (item) => <><button onClick={() => setViewItem(item)} className="text-brand-600 hover:text-brand-700 text-sm mr-3">View</button>
-                      <button onClick={() => { setEditItem(item); setShowForm(true); }} className="text-blue-600 hover:text-blue-800 text-sm mr-3"><Pencil size={14} className="inline" /> Edit</button>
-                      <button onClick={async () => { try { await taxPricingApi.deactivate(item.id); fetchData(); } catch (e) { setError(e.message); } }} className="text-red-500 hover:text-red-700 text-sm">Deactivate</button></> },
-              ]}
-            />
-          </div>
-        )}
-
-        {data.pages > 1 && (
-          <div className="flex justify-center gap-2">
-            {Array.from({ length: data.pages }, (_, i) => i + 1).map(p => (
-              <button key={p} onClick={() => fetchData(p)} className={`px-3 py-1 rounded text-sm ${p === data.page ? "bg-brand-600 text-white" : "border hover:bg-slate-50"}`}>{p}</button>
-            ))}
-          </div>
-        )}
+          {loading ? <Spinner /> : rows.length === 0 ? (
+            <EmptyState icon={DollarSign} title="No products" message="Products appear here once they are created." />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs uppercase tracking-wide text-slate-500">
+                    <th className="py-2 pr-4">Product</th>
+                    <th className="py-2 pr-4">Rate it gets</th>
+                    <th className="py-2 pr-4">Why</th>
+                    <th className="py-2">Map to a rate</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rows.map((r) => (
+                    <tr key={r.product_id} data-testid={`product-row-${r.product_id}`}>
+                      <td className="py-2 pr-4"><div className="font-medium text-slate-800">{r.name}</div><div className="text-xs text-slate-500">{r.code}</div></td>
+                      <td className="py-2 pr-4 font-medium">{r.source === "none" ? "—" : `${r.tax_percentage}%`}</td>
+                      <td className="py-2 pr-4 text-slate-600">{SOURCE_LABEL[r.source] || r.source}</td>
+                      <td className="py-2">
+                        <RateSelect label={`Tax rate for ${r.name}`} emptyLabel="Category / default"
+                          value={mappedRate("product_id", r.product_id)} disabled={savingKey === `p${r.product_id}` || r.source === "product"}
+                          onChange={(v) => setMapping({ product_id: r.product_id }, v)} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </div>
-
-      <TaxFormModal show={showForm} onClose={() => { setShowForm(false); setEditItem(null); }} onSave={handleSave} editItem={editItem} saving={saving} />
-      <DetailModal show={!!viewItem} onClose={() => setViewItem(null)} item={viewItem} />
-
-      {showTaxGroups && (
-        <TaxGroupsModal
-          show={showTaxGroups}
-          onClose={() => setShowTaxGroups(false)}
-          taxPricingApi={taxPricingApi}
-          allTaxItems={data.items || []}
-          onError={setError}
-        />
-      )}
     </HRPage>
   );
 }

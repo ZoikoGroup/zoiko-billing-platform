@@ -75,6 +75,14 @@ def default_line_tax(
         product = db.query(Product).filter(Product.id == product_id, Product.organization_id == organization_id).first()
         if product is not None and Decimal(str(product.tax_percentage or 0)) > 0:
             return {"tax_percentage": Decimal(str(product.tax_percentage)), "tax_rate_id": None, "source": "product"}
+        # Tax Pricing: the rate mapped to the product, else to its category.
+        from app.modules.billing.services.tax_mapping_service import mapped_rate_for_product
+
+        mapped = mapped_rate_for_product(db, organization_id, product)
+        if mapped is not None:
+            rate = mapped["rate"]
+            return {"tax_percentage": Decimal(str(rate.rate)), "tax_rate_id": rate.id,
+                    "source": mapped["source"].replace(" ", "_")}
     rate = _default_tax_rate(db, organization_id, currency)
     if rate is not None:
         return {"tax_percentage": Decimal(str(rate.rate)), "tax_rate_id": rate.id, "source": "org_default"}
@@ -83,7 +91,18 @@ def default_line_tax(
 
 def apply_default_line_tax(db: Session, organization_id: int, data: Dict[str, Any], currency: Optional[str]) -> None:
     """Fill tax_percentage / tax_rate_id on a line payload that has none."""
+    from app.modules.billing.services.document_prefs import get_document_prefs
+
+    prefs = get_document_prefs(db, organization_id)
+    # Tax tab "Tax inclusive by default" / "Exclusive or Inclusive": the method
+    # for a new line that does not say (an explicit value on the line wins).
+    if prefs.applied and "is_tax_inclusive" not in data:
+        data["is_tax_inclusive"] = prefs.tax_inclusive_default
     if data.get("tax_percentage") not in (None, ""):
+        return
+    if prefs.applied and not prefs.auto_tax:
+        # "Auto-calculate tax" is off: the rate is entered by hand (0 until then).
+        data["tax_percentage"] = Decimal("0")
         return
     resolved = default_line_tax(db, organization_id, data.get("product_id"), currency)
     data["tax_percentage"] = resolved["tax_percentage"]

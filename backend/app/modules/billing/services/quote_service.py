@@ -551,6 +551,19 @@ class QuoteService:
             entry["price_semantics"] = getattr(item, "resolved_price_type", None) or "unit"
             items_data.append(entry)
         totals = self.calculate_totals(items_data, quote.discount_percentage, currency=quote.currency)
+        # Org rounding preferences (see InvoiceService.recalculate_invoice).
+        from app.modules.billing.services.calculation_service import compute_document
+        from app.modules.billing.services.document_prefs import get_document_prefs
+
+        prefs = get_document_prefs(self.db, quote.organization_id)
+        if prefs.applied and items_data:
+            doc = compute_document(items_data, quote.discount_percentage, quote.currency, prefs)
+            totals = {
+                "subtotal": doc["subtotal"], "discount_amount": doc["discount_amount"],
+                "tax_amount": doc["tax_amount"], "total_amount": doc["total_amount"],
+                "items": [{"index": i, "total_amount": ln["total"], "discount_amount": ln["discount_amount"],
+                           "tax_amount": ln["tax_amount"]} for i, ln in enumerate(doc["lines"])],
+            }
         quote.subtotal = totals["subtotal"]
         quote.discount_amount = totals["discount_amount"]
         quote.tax_amount = totals["tax_amount"]

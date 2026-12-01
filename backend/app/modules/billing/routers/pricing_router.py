@@ -63,7 +63,7 @@ def _plan_with_currency(plan, db: Session) -> dict:
         "updated_by": plan.updated_by,
         "created_at": plan.created_at,
         "updated_at": plan.updated_at,
-        "currency": product.currency if product else None,
+        "currency": plan.currency or (product.currency if product else None),
     }
 
 

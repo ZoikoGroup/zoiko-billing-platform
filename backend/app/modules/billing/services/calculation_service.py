@@ -185,3 +185,90 @@ class CalculationService:
             "total_amount": round_money(total_amount, currency),
             "items": computed_items,
         }
+
+
+# ── Org rounding preferences (Payments tab: rounding method/precision; Tax tab:
+# tax rounding per line / per invoice). Used only when the org's document
+# preferences apply (services/document_prefs.py); otherwise the legacy
+# functions above are used unchanged. ─────────────────────────────────────────
+
+from decimal import (  # noqa: E402
+    ROUND_CEILING, ROUND_DOWN, ROUND_FLOOR, ROUND_HALF_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_UP,
+)
+
+_ROUNDING_MODES = {
+    "up": ROUND_UP, "down": ROUND_DOWN, "half_up": ROUND_HALF_UP,
+    "half_down": ROUND_HALF_DOWN, "half_even": ROUND_HALF_EVEN,
+    # "none" cannot leave an amount unrounded (every stored amount has the
+    # currency's minor units), so it behaves as half_up.
+    "none": ROUND_HALF_UP,
+}
+
+
+def rounding_digits(currency: Optional[str], prefs) -> int:
+    """Decimals amounts are stored with: Rounding Precision, but never more
+    than the currency has (JPY -> 0 whatever the precision says)."""
+    from app.modules.billing.utils.currency_utils import get_currency_decimal_digits
+
+    own = get_currency_decimal_digits(currency) if currency else 2
+    precision = getattr(prefs, "rounding_precision", None)
+    return own if precision is None else max(0, min(int(precision), own))
+
+
+def round_amount(value, currency: Optional[str], prefs) -> Decimal:
+    digits = rounding_digits(currency, prefs)
+    mode = _ROUNDING_MODES.get(getattr(prefs, "rounding_method", "half_up"), ROUND_HALF_UP)
+    return Decimal(str(value)).quantize(Decimal(1).scaleb(-digits), rounding=mode)
+
+
+def compute_document(items, discount_percentage, currency: Optional[str], prefs) -> Dict[str, Any]:
+    """Line and document amounts under the org's rounding preferences.
+
+    Every line is rounded with the org's rounding method/precision. Tax
+    rounding:
+      per_line     each line's tax is rounded, the document tax is their sum.
+      per_invoice  the document tax is the sum of the UNROUNDED line taxes
+                   rounded once; lines are rounded individually and the
+                   difference (the "1-cent rule": at most a few minor units)
+                   is put on the line with the largest tax, so line taxes
+                   always add up to the document tax.
+    Line totals = rounded taxable amount + line tax, and the document total is
+    the sum of the line totals less any document-level discount, so the totals
+    always reconcile with the lines.
+    """
+    raws = []
+    for item in items:
+        raws.append(CalculationService.calculate_line_item(
+            Decimal(str(item.get("quantity", 1))), Decimal(str(item.get("unit_price", 0))),
+            Decimal(str(item.get("discount_percentage", 0))), tax_percentage=Decimal(str(item.get("tax_percentage", 0))),
+            exchange_rate=Decimal(str(item.get("exchange_rate", 1))),
+            is_tax_inclusive=bool(item.get("is_tax_inclusive", False)),
+            price_semantics=item.get("price_semantics", "unit"),
+        ))
+    rnd = lambda v: round_amount(v, currency, prefs)  # noqa: E731
+    taxable = [rnd(r["converted_taxable_amount"]) for r in raws]
+    tax = [rnd(r["converted_tax_amount"]) for r in raws]
+    discount = [rnd(r["converted_discount"]) for r in raws]
+
+    if getattr(prefs, "tax_rounding", "per_line") == "per_invoice" and raws:
+        doc_tax = rnd(sum((r["converted_tax_amount"] for r in raws), Decimal("0")))
+        residual = doc_tax - sum(tax, Decimal("0"))
+        if residual != 0:
+            biggest = max(range(len(raws)), key=lambda i: raws[i]["converted_tax_amount"])
+            tax[biggest] += residual
+    doc_tax = sum(tax, Decimal("0"))
+    line_totals = [t + x for t, x in zip(taxable, tax)]
+
+    # Net amount after line discounts: for tax-inclusive lines the tax is
+    # taken OUT of the entered price (net = gross / (1 + rate)), so
+    # subtotal + tax - document discount = total on every document.
+    subtotal = sum(taxable, Decimal("0"))
+    doc_discount = rnd(percentage_of(subtotal, Decimal(str(discount_percentage or 0))))
+    return {
+        "lines": [{"taxable": a, "tax_amount": b, "discount_amount": d, "total": c}
+                  for a, b, d, c in zip(taxable, tax, discount, line_totals)],
+        "subtotal": subtotal,
+        "discount_amount": sum(discount, Decimal("0")) + doc_discount,
+        "tax_amount": doc_tax,
+        "total_amount": sum(line_totals, Decimal("0")) - doc_discount,
+    }

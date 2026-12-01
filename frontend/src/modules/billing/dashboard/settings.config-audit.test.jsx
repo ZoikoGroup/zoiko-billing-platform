@@ -51,11 +51,12 @@ describe("Billing Configuration audit", () => {
     expect(m.updateConfig.mock.calls[0][0].supported_payment_methods).toEqual(["credit_card", "bank_transfer", "upi"]);
   });
 
-  it("shows settings nothing applies as disabled Planned switches", async () => {
+  it("has no Planned labels and no switch that does nothing", async () => {
     render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
     await openTab("Advanced");
-    expect(document.getElementById("enable_approval_workflow")).toBeDisabled();
+    expect(document.getElementById("enable_approval_workflow")).toBeNull();     // removed: no approval module
+    expect(document.getElementById("enable_audit_logs")).toBeNull();
     expect(document.getElementById("enable_quotes")).not.toBeDisabled();
-    expect(screen.getAllByText(/Planned — not applied yet/).length).toBeGreaterThanOrEqual(3);
+    expect(screen.queryByText(/Planned/i)).toBeNull();
   });
 });
