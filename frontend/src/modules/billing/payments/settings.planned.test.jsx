@@ -29,11 +29,9 @@ describe("Payments Settings planned vs applied", () => {
       "Refund Policy", "Enable Receipts", "Receipt Email Subject"]) {
       expect(field(label)).toBeEnabled();
     }
-    // Settings nothing applied are gone, not labelled "Planned".
     for (const label of ["Default Payment Gateway", "Auto-Reconcile Payments", "Enable Dunning", "Require Credit Card"]) {
-      expect(screen.queryByLabelText(label)).toBeNull();
+      expect(field(label)).toBeDisabled();
     }
-    expect(screen.queryByText(/Planned/i)).toBeNull();
     expect(screen.queryByText("Max Refund Period (Days)")).toBeNull();
     // Never-saved orgs: no refund limit, no minimum part payment (what the server applies).
     expect(field("Refund Policy")).toHaveValue("anytime");
@@ -41,13 +39,13 @@ describe("Payments Settings planned vs applied", () => {
   });
 });
 
-describe("Tax Settings", () => {
-  it("only the default tax rate remains; unapplied preferences are removed (no Planned labels)", async () => {
+describe("Tax Settings preferences are planned", () => {
+  it("only the default tax rate is editable; the rest waits for the tax engine", async () => {
     m.get.mockResolvedValue({});
     render(<MemoryRouter><TaxSettingsPage /></MemoryRouter>);
     expect(await screen.findByText("Default Tax Rate")).toBeInTheDocument();
-    expect(screen.queryByText(/Planned/i)).toBeNull();
-    expect(screen.queryByLabelText("Auto Calculation")).toBeNull();
-    expect(screen.queryByLabelText("Tax on Shipping")).toBeNull();
+    expect(screen.getAllByText(/Planned — not applied yet/)).toHaveLength(11);
+    expect(field("Auto Calculation")).toBeDisabled();
+    expect(field("Tax on Shipping")).toBeDisabled();
   });
 });

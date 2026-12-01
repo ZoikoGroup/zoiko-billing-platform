@@ -175,11 +175,44 @@ export default function PricingSettingsPage() {
           </select>
         </SettingsField>
 
+        <SettingsField planned label="Default Billing Frequency" icon={Calendar} description="Default billing cycle for pricing plans">
+          <select value={settings.default_billing_frequency} onChange={(e) => handleChange("default_billing_frequency", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            {FREQUENCY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </SettingsField>
 
+        <SettingsField planned label="Default Trial Days" icon={Hash} description="Default trial duration for new pricing plans">
+          <input type="number" min="0" value={settings.default_trial_days} onChange={(e) => handleChange("default_trial_days", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+        </SettingsField>
 
+        <SettingsField planned label="Price Precision" icon={Hash} description="Number of decimal places for prices">
+          <input type="number" min="0" max="6" value={settings.price_precision} onChange={(e) => handleChange("price_precision", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+        </SettingsField>
 
+        <SettingsField planned label="Tax Inclusive Pricing" icon={Percent} description="Whether prices include tax by default">
+          <select value={settings.tax_inclusive} onChange={(e) => handleChange("tax_inclusive", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="yes">Yes (prices include tax)</option>
+            <option value="no">No (tax added at checkout)</option>
+          </select>
+        </SettingsField>
 
+        <SettingsField planned label="Default Pricing Strategy" icon={BarChart3} description="Default pricing model for new plans">
+          <select value={settings.default_pricing_strategy} onChange={(e) => handleChange("default_pricing_strategy", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            {STRATEGY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </SettingsField>
 
+        <SettingsField planned label="Rounding Rule" icon={DollarSign} description="How prices are rounded">
+          <select value={settings.rounding_rule} onChange={(e) => handleChange("rounding_rule", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            {ROUNDING_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </SettingsField>
 
         <SettingsField label="Discount Stacking" icon={Percent} description="When several discounts apply to a line: Best wins applies only the largest; Stack applies every stackable discount in turn (a non-stackable discount still applies alone). A line's manual discount % always applies on top.">
           <select value={settings.discount_stacking} onChange={(e) => handleChange("discount_stacking", e.target.value)}

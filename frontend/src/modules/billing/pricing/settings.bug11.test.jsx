@@ -28,7 +28,7 @@ afterEach(() => cleanup());
 
 async function renderLoaded() {
   render(<PricingSettingsPage />);
-  const trial = await screen.findByDisplayValue("Best discount wins");
+  const trial = await screen.findByLabelText("Default Trial Days");
   expect(m.get).toHaveBeenCalledTimes(1);
   return trial;
 }
@@ -51,23 +51,23 @@ describe("BUG-11.2 Pricing Settings", () => {
 
   it("Refresh with edits asks first; Cancel keeps the edit and does not refetch", async () => {
     const trial = await renderLoaded();
-    fireEvent.change(trial, { target: { value: "stack" } });
+    fireEvent.change(trial, { target: { value: "14" } });
     fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
     const dialog = screen.getByRole("dialog", { name: /discard unsaved changes/i });
     fireEvent.click(within(dialog).getByRole("button", { name: /cancel/i }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByDisplayValue("Stack discounts")).toBeInTheDocument();
+    expect(screen.getByLabelText("Default Trial Days")).toHaveValue(14);
     expect(m.get).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: /save changes/i })).toBeEnabled();
   });
 
   it("confirming the prompt refetches and resets the form to the saved values", async () => {
     const trial = await renderLoaded();
-    fireEvent.change(trial, { target: { value: "stack" } });
+    fireEvent.change(trial, { target: { value: "14" } });
     fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /discard & refresh/i }));
     await waitFor(() => expect(m.get).toHaveBeenCalledTimes(2));
-    expect(await screen.findByDisplayValue("Best discount wins")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Default Trial Days")).toHaveValue(0);
     expect(screen.getByRole("button", { name: /save changes/i })).toBeDisabled();
   });
 });

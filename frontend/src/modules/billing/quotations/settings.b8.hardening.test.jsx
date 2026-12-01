@@ -59,11 +59,14 @@ describe("B8 Quotation Settings", () => {
     });
   });
 
-  it("shows no planned controls at all", async () => {
+  it("only Auto-Approval Workflow and Version History remain planned", async () => {
     render(<QuotationSettingsPage />);
-    await screen.findByLabelText("Quote number prefix");
-    expect(screen.queryByRole("list", { name: "Planned quotation controls" })).toBeNull();
-    expect(screen.queryByText(/Planned/i)).toBeNull();
+    const list = await screen.findByRole("list", { name: "Planned quotation controls" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(within(list).getByText("Auto-Approval Workflow")).toBeInTheDocument();
+    expect(within(list).getByText("Version History")).toBeInTheDocument();
+    expect(list.querySelectorAll("input, select, textarea, button")).toHaveLength(0);
   });
 
   it("customer acceptance defaults to required and blank optional settings clear to null", async () => {

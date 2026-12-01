@@ -172,6 +172,16 @@ export default function SubscriptionSettingsPage() {
           </select>
         </SettingsField>
 
+        <SettingsField planned label="Default Billing Period" icon={Calendar} description="Today the billing period comes from each subscription plan">
+          <select value={form.default_billing_period} onChange={(e) => updateField("default_billing_period", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="monthly">Monthly</option>
+            <option value="quarterly">Quarterly</option>
+            <option value="semi_annual">Semi-Annual</option>
+            <option value="annual">Annual</option>
+            <option value="one_time">One-Time</option>
+          </select>
+        </SettingsField>
 
         <SettingsField label="Enable Trials" icon={Clock} description="New subscriptions start with the plan's trial (or the default below); the first invoice is issued when the trial ends">
           <select value={String(form.enable_trials)} onChange={(e) => updateField("enable_trials", e.target.value === "true")}
@@ -202,9 +212,35 @@ export default function SubscriptionSettingsPage() {
           </select>
         </SettingsField>
 
+        <SettingsField planned label="Prorate on Plan Change" icon={Percent} description="Prorate charges when a subscription changes plan mid-cycle">
+          <select value={String(form.prorate_on_change)} onChange={(e) => updateField("prorate_on_change", e.target.value === "true")}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="true">Enabled</option>
+            <option value="false">Disabled</option>
+          </select>
+        </SettingsField>
 
+        <SettingsField planned label="Prorate on Cancel" icon={Percent} description="Refund prorated amount when a subscription is cancelled mid-cycle">
+          <select value={String(form.prorate_on_cancel)} onChange={(e) => updateField("prorate_on_cancel", e.target.value === "true")}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="true">Enabled</option>
+            <option value="false">Disabled</option>
+          </select>
+        </SettingsField>
 
+        <SettingsField planned label="Grace Period (Days)" icon={Clock} description="Days after billing date before subscription is marked past due">
+          <input type="number" min="0" value={form.grace_period_days} onChange={(e) => updateField("grace_period_days", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+        </SettingsField>
 
+        <SettingsField planned label="Billing Cycle Alignment" icon={Calendar} description="How billing cycles are aligned for subscriptions">
+          <select value={form.billing_cycle_alignment} onChange={(e) => updateField("billing_cycle_alignment", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="calendar">Calendar Aligned</option>
+            <option value="subscription">Subscription Start Date</option>
+            <option value="customer">{singular} Sign-Up Date</option>
+          </select>
+        </SettingsField>
 
         <SettingsField label="Require Payment Method" icon={DollarSign} description="Block new subscriptions for customers with no payment method on file">
           <select value={String(form.require_payment_method)} onChange={(e) => updateField("require_payment_method", e.target.value === "true")}
@@ -214,6 +250,13 @@ export default function SubscriptionSettingsPage() {
           </select>
         </SettingsField>
 
+        <SettingsField planned label="Enable Dunning" icon={Repeat} description="Today dunning runs from the Collections dunning rules">
+          <select value={String(form.enable_dunning)} onChange={(e) => updateField("enable_dunning", e.target.value === "true")}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="true">Enabled</option>
+            <option value="false">Disabled</option>
+          </select>
+        </SettingsField>
 
         <SettingsField label="Default Terms & Conditions" icon={FileText} description="Copied into the notes of new subscriptions that have none">
           <textarea value={form.default_terms_and_conditions} onChange={(e) => updateField("default_terms_and_conditions", e.target.value)}
@@ -221,6 +264,12 @@ export default function SubscriptionSettingsPage() {
             className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
+        <SettingsField planned label="Subscription Logo URL" icon={Image} description="Today documents use the logo from Organization Settings">
+          <input type="url" value={form.subscription_logo_url} onChange={(e) => updateField("subscription_logo_url", e.target.value)}
+            placeholder="https://example.com/logo.png"
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+          {form.subscription_logo_url && <p className="mt-1 text-xs text-slate-500 truncate max-w-xs">{form.subscription_logo_url}</p>}
+        </SettingsField>
       </div>
       <SettingsSaveBar hasChanges={hasChanges} saved={saved}>
         <button onClick={fetchSettings}

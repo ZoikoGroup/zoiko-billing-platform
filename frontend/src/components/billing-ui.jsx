@@ -1814,19 +1814,22 @@ export function FormActionBar({
 // page's sections, inside the shell's own padding (no second padded layer).
 // One settings card for every module Settings page (was copied into each
 // page). The card title is the visible <label> of the first native control.
-export function SettingsField({ label, icon: Icon, children, description }) {
+// `planned`: the value is saved but nothing applies it yet -- the control is
+// disabled and tagged so nobody relies on it.
+export function SettingsField({ label, icon: Icon, children, description, planned = false }) {
   const uid = useId();
   const labelId = `${uid}-label`;
   let controlId = null;
   const content = Children.map(children, (child) => {
     if (!isValidElement(child) || !["input", "select", "textarea"].includes(child.type)) return child;
-    if (controlId) return child;
+    const extra = planned ? { disabled: true } : {};
+    if (controlId) return planned ? cloneElement(child, extra) : child;
     controlId = child.props.id || `${uid}-control`;
-    return child.props.id ? child : cloneElement(child, { id: controlId });
+    return cloneElement(child, child.props.id ? extra : { ...extra, id: controlId });
   });
   return (
     <div role={controlId ? undefined : "group"} aria-labelledby={controlId ? undefined : labelId}
-      className="bg-white border border-slate-200 rounded-3xl p-6">
+      className={`bg-white border border-slate-200 rounded-3xl p-6 ${planned ? "opacity-75" : ""}`}>
       <div className="flex items-center gap-3 mb-4">
         <div className="h-10 w-10 rounded-xl bg-gradient-to-r from-brand to-brand-hover text-white flex items-center justify-center">
           <Icon size={20} />
@@ -1834,6 +1837,11 @@ export function SettingsField({ label, icon: Icon, children, description }) {
         <div>
           <h3 className="text-base font-semibold text-slate-800">
             <label id={labelId} htmlFor={controlId || undefined}>{label}</label>
+            {planned && (
+              <span className="ml-2 inline-block rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 align-middle text-xs font-medium text-amber-700">
+                Planned — not applied yet
+              </span>
+            )}
           </h3>
           {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
         </div>
