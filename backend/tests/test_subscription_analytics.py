@@ -43,7 +43,7 @@ def test_subscription_analytics_cover_every_subscription(db_session):
 
     sub("A1", monthly, BillingSubscriptionStatus.ACTIVE, "100", term_end=TODAY + timedelta(days=10))
     sub("A2", annual, BillingSubscriptionStatus.ACTIVE, "1200")
-    sub("C1", monthly, BillingSubscriptionStatus.CANCELLED, "100", cancelled=datetime.utcnow() - timedelta(days=5))
+    sub("C1", monthly, BillingSubscriptionStatus.CANCELLED, "100", cancelled=datetime.combine(TODAY, datetime.min.time()).replace(hour=12))  # today: live at last month end, churned within 30 days
     db_session.commit()
 
     a = SubscriptionService(db_session).get_subscription_analytics(org.id)
@@ -57,3 +57,18 @@ def test_subscription_analytics_cover_every_subscription(db_session):
     assert a["arpu"] == 100.0
     assert a["estimated_ltv"] == 300.0  # ARPU 100 / monthly churn 1/3
     assert {r["plan_name"]: r["count"] for r in a["plan_distribution"]} == {"Pro": 2, "Annual": 1}
+
+
+def test_ltv_is_none_when_nothing_has_churned(db_session):
+    org = make_organization(db_session, code="SUBLTV0")
+    cust = make_customer(db_session, org.id)
+    SubscriptionService(db_session).create_subscription(org.id, 1, cust.id, _plan(db_session, org.id).id,
+                                                       start_date=TODAY - timedelta(days=90))
+    a = SubscriptionService(db_session).get_subscription_analytics(org.id)
+    assert a["monthly_churn_rate"] == 0
+    assert a["estimated_ltv"] is None  # undefined, never a division by zero or "infinite"
+    assert a["arpu"] == 100.0
+
+    empty = make_organization(db_session, code="SUBLTVE")
+    b = SubscriptionService(db_session).get_subscription_analytics(empty.id)
+    assert b["estimated_ltv"] is None and b["arpu"] == 0.0 and b["churn_rate"] == 0.0
