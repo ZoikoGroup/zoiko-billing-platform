@@ -713,6 +713,19 @@ export default function WorkspaceZoikoSubscriptionPage() {
                 </div>
               )}
 
+              {subscription.is_complimentary && (
+                <p className="mb-3 inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  Complimentary — Zoiko does not invoice this subscription.
+                </p>
+              )}
+              {subscription.period_missing && !subscription.is_complimentary && (
+                <p role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                  Your billing dates have not been set up yet, so no renewal date can be shown. Contact Zoiko support
+                  and we will set them up.
+                </p>
+              )}
+
               {/* Subscription Period Metadata */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-slate-100">
                 <div>
@@ -892,7 +905,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
                 </table>
               </div>
               <p className="text-[11px] text-slate-400">
-                Prices are shown in USD. To move to a different plan, contact your Zoiko representative.
+                Prices are shown in USD.
               </p>
             </SectionCard>
 
@@ -948,6 +961,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
                             <th className="py-3 px-5">Invoice</th>
                             <th className="py-3 px-5">Date</th>
                             <th className="py-3 px-5">Status</th>
+                            <th className="py-3 px-5 text-right">Total</th>
                             <th className="py-3 px-5 text-right">Balance Due</th>
                             <th className="py-3 px-5 text-right">Action</th>
                           </tr>
@@ -975,6 +989,9 @@ export default function WorkspaceZoikoSubscriptionPage() {
                                 </td>
                                 <td className="py-3.5 px-5">
                                   <Badge status={inv.status} />
+                                </td>
+                                <td className="py-3.5 px-5 text-right text-slate-600">
+                                  {formatOrgMoney(inv.total_amount, { default_currency: inv.currency || currency })}
                                 </td>
                                 <td className="py-3.5 px-5 text-right font-bold text-slate-900">
                                   {formatOrgMoney(inv.balance_due, { default_currency: inv.currency || currency })}
@@ -1042,6 +1059,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
                       <thead>
                         <tr className="bg-slate-50/70 border-b border-slate-100 text-[11px] uppercase tracking-wider font-bold text-slate-500">
                           <th className="py-3 px-5">Receipt</th>
+                          <th className="py-3 px-5">Date</th>
                           <th className="py-3 px-5">Method</th>
                           <th className="py-3 px-5">Status</th>
                           <th className="py-3 px-5 text-right">Amount</th>
@@ -1052,6 +1070,9 @@ export default function WorkspaceZoikoSubscriptionPage() {
                           <tr key={pay.id} className="hover:bg-slate-50/50 transition">
                             <td className="py-3.5 px-5 font-semibold text-slate-900">
                               {pay.payment_number || `#${pay.id}`}
+                            </td>
+                            <td className="py-3.5 px-5 text-xs text-slate-500 font-medium">
+                              {fmtDate(pay.created_at)}
                             </td>
                             <td className="py-3.5 px-5 text-slate-500 text-xs font-medium capitalize">
                               {(pay.payment_method || "—").replace(/_/g, " ")}

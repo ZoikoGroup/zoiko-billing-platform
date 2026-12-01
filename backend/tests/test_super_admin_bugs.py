@@ -11,7 +11,6 @@ import pytest
 from unittest.mock import MagicMock
 from datetime import datetime
 
-from app.database import SessionLocal
 from app.modules.auth.models import User, UserRole, PlatformRole
 from app.modules.super_admin.models import AttentionItem, AttentionSeverity, AttentionStatus
 from app.modules.super_admin.attention_service import AttentionService
@@ -21,14 +20,10 @@ from app.modules.chatbot.context.ai_context import get_ai_context
 from app.modules.chatbot.conversation.engine import ConversationEngine
 
 
-@pytest.fixture
-def db_session():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.rollback()
-        db.close()
+# No local db_session fixture: this file used to open the REAL configured
+# database (app.database.SessionLocal) and commit users, organizations and
+# conversations into it on every run (and fail whenever that database lagged
+# behind a migration). It now uses the in-memory fixture from conftest.py.
 
 
 def _get_or_create_super_admin(db_session, email="sa_bugs_test@example.com"):

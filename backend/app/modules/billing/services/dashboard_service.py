@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 
-from app.modules.billing.repositories.customer import CustomerRepository
+from app.modules.billing.repositories.customer import CustomerRepository, customer_counts
 from app.modules.billing.repositories.invoice import Invoice, InvoiceRepository
 from app.modules.billing.repositories.payment import Payment, PaymentRepository
 from app.modules.billing.repositories.subscription import SubscriptionRepository
@@ -131,7 +131,7 @@ class BillingDashboardService:
             "paid_amount": paid_revenue,
             "outstanding_amount": m.outstanding(),
             "overdue_amount": m.overdue(),
-            "active_customers": self.customer_repo.count(organization_id, active_only=True),
+            "active_customers": customer_counts(self.db, organization_id)["active"],
             "active_subscriptions": self.sub_repo.count(organization_id, active_only=True, status="active"),
             "monthly_revenue": m.billed_revenue(month_start, today),
             "collections": collected,
@@ -205,7 +205,7 @@ class BillingDashboardService:
         return BillingMetrics(self.db, organization_id).outstanding_by_customer()
 
     def get_customer_summary(self, organization_id: int) -> Dict[str, Any]:
-        base = self.customer_repo.count(organization_id, active_only=True)
+        base = customer_counts(self.db, organization_id)["active"]
         by_status = self.customer_repo.count_by_status(organization_id)
         return {
             "total_active_customers": base,

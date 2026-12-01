@@ -57,6 +57,7 @@ from app.modules.commercial.schemas import (
     CommercialSubscriptionPlanChange,
     CommercialSubscriptionResponse,
     CommercialSubscriptionStatusUpdate,
+    CommercialSubscriptionBackfill,
     CommercialSubscriptionSummary,
     EntitlementDefinitionListResponse,
     EntitlementDefinitionResponse,
@@ -833,6 +834,10 @@ def _subscription_payload(subscription, org, plan):
         end_at=subscription.end_at,
         current_period_start=subscription.current_period_start,
         current_period_end=subscription.current_period_end,
+        is_complimentary=bool(subscription.is_complimentary),
+        complimentary_reason=subscription.complimentary_reason,
+        period_missing=(subscription.status.value in ("active", "scheduled_change")
+                        and not (subscription.current_period_start and subscription.current_period_end)),
         trial_ends_at=subscription.trial_ends_at,
         recovery_ends_at=subscription.recovery_ends_at,
         trial_granted_entitlements=subscription.trial_granted_entitlements,
@@ -2809,10 +2814,18 @@ def create_commercial_subscription(
     if plan is None:
         raise NotFoundException("Commercial Plan", "id")
 
+    from app.modules.commercial.enums import CommercialSubscriptionStatus as _SubStatus
+
     try:
-        subscription = CommercialSubscriptionService(db).create_subscription(
-            account.id, plan, status=data.status
-        )
+        svc = CommercialSubscriptionService(db)
+        subscription = svc.create_subscription(account.id, plan, status=data.status)
+        if subscription.status == _SubStatus.ACTIVE:
+            # Period dates are already stamped; now the first platform invoice
+            # (existing platform invoice flow) or the complimentary marker.
+            svc.activate_billing(
+                subscription, actor_id=getattr(current_user, "id", None),
+                complimentary_reason=getattr(data, "complimentary_reason", None) if getattr(data, "complimentary", False) else None,
+            )
     except ValueError as exc:
         raise BadRequestException(str(exc))
 
@@ -2833,11 +2846,57 @@ def create_commercial_subscription(
     )
     db.commit()
     db.refresh(subscription)
+    CommercialSubscriptionService._invalidate_org_cache(db, subscription.commercial_account_id)
     return _subscription_payload(
         subscription,
         db.query(Organization).filter(Organization.id == data.organization_id).first(),
         plan,
     )
+
+
+@router.post("/commercial-subscriptions/{subscription_id}/backfill-billing", response_model=CommercialSubscriptionResponse)
+def backfill_commercial_subscription_billing(
+    subscription_id: int,
+    data: CommercialSubscriptionBackfill,
+    current_user=Depends(get_current_super_admin),
+    db: Session = Depends(get_db),
+):
+    """Repair an ACTIVE platform subscription that has no period dates (it was
+    activated before activation stamped them). Never retroactive: the current
+    period starts now for one interval, with one invoice for that period
+    ("invoice"), or the subscription is marked complimentary / manual with a
+    recorded reason ("complimentary"). See
+    scripts/platform_subscription_backfill_dry_run.py for the read-only list."""
+    from app.core.exceptions import BadRequestException, NotFoundException
+    from app.modules.billing.models import BillingAuditAction
+    from app.modules.billing.services.audit_service import BillingAuditService
+    from app.modules.commercial.models import CommercialAccount, CommercialPlan, CommercialSubscription
+    from app.modules.commercial.service import CommercialSubscriptionService
+
+    subscription = db.query(CommercialSubscription).filter(CommercialSubscription.id == subscription_id).first()
+    if subscription is None:
+        raise NotFoundException("Commercial Subscription", "id")
+    try:
+        result = CommercialSubscriptionService(db).backfill_missing_billing(
+            subscription, mode=data.mode, actor_id=getattr(current_user, "id", None), reason=data.reason,
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise BadRequestException(str(exc))
+    account = db.query(CommercialAccount).filter(CommercialAccount.id == subscription.commercial_account_id).first()
+    BillingAuditService(db).log_no_commit(
+        organization_id=account.organization_id, actor_id=getattr(current_user, "id", None),
+        action=BillingAuditAction.UPDATE, entity_type="CommercialSubscription", entity_id=subscription.id,
+        new_values={"backfill": data.mode, "reason": data.reason, **result},
+    )
+    db.commit()
+    db.refresh(subscription)
+    from app.modules.commercial.service import CommercialSubscriptionService as _S
+
+    _S._invalidate_org_cache(db, subscription.commercial_account_id)
+    org = db.query(Organization).filter(Organization.id == account.organization_id).first()
+    plan = db.query(CommercialPlan).filter(CommercialPlan.id == subscription.commercial_plan_id).first()
+    return _subscription_payload(subscription, org, plan)
 
 
 @router.patch("/commercial-subscriptions/{subscription_id}/status", response_model=CommercialSubscriptionResponse)
@@ -2862,9 +2921,23 @@ def set_commercial_subscription_status(
     )
     if subscription is None:
         raise NotFoundException("Commercial Subscription", "id")
+    from app.modules.commercial.enums import CommercialSubscriptionStatus as _SubStatus
+
+    activating_from = subscription.status
     try:
-        subscription = CommercialSubscriptionService(db).transition(subscription, data.status)
+        svc = CommercialSubscriptionService(db)
+        subscription = svc.transition(subscription, data.status)
+        if data.status == _SubStatus.ACTIVE and activating_from == _SubStatus.PENDING:
+            # PENDING -> ACTIVE by a Super Admin: period dates (stamped by the
+            # transition) and the first platform invoice, or complimentary.
+            svc.activate_billing(
+                subscription, actor_id=getattr(current_user, "id", None),
+                complimentary_reason=getattr(data, "complimentary_reason", None) if getattr(data, "complimentary", False) else None,
+            )
+        elif getattr(data, "complimentary", False):
+            raise ValueError("complimentary applies only when activating a pending subscription.")
     except ValueError as exc:
+        db.rollback()
         raise BadRequestException(str(exc))
 
     account = (
@@ -2888,6 +2961,7 @@ def set_commercial_subscription_status(
     )
     db.commit()
     db.refresh(subscription)
+    CommercialSubscriptionService._invalidate_org_cache(db, subscription.commercial_account_id)
 
     org = (
         db.query(Organization)

@@ -82,8 +82,13 @@ export const getCommercialSubscription = (organizationId) =>
 export const createCommercialSubscription = (data) =>
   api.post("/api/super-admin/commercial-subscriptions", data);
 
-export const setCommercialSubscriptionStatus = (subscriptionId, status) =>
-  api.patch(`/api/super-admin/commercial-subscriptions/${subscriptionId}/status`, { status });
+export const setCommercialSubscriptionStatus = (subscriptionId, status, extra = {}) =>
+  api.patch(`/api/super-admin/commercial-subscriptions/${subscriptionId}/status`, { status, ...extra });
+
+// Repair an ACTIVE subscription that has no period dates: mode "invoice"
+// (current period starts now, one invoice) or "complimentary" (reason required).
+export const backfillCommercialSubscriptionBilling = (subscriptionId, data) =>
+  api.post(`/api/super-admin/commercial-subscriptions/${subscriptionId}/backfill-billing`, data);
 
 // Phase 3F F5 — plan change supersedes the open subscription with one on the
 // target plan (history preserved, both audit trails written server-side).

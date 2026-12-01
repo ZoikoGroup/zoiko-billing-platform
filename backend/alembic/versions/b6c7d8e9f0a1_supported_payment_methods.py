@@ -28,13 +28,25 @@ def upgrade() -> None:
     bind = op.get_bind()
     if not sa.inspect(bind).has_table("billing_configurations"):
         return
-    rows = bind.execute(sa.text(
-        "SELECT id, supported_payment_methods, gateway_cash_enabled, gateway_bank_transfer_enabled, "
-        "gateway_upi_enabled, gateway_offline_enabled FROM billing_configurations"
+    # A typed table so the JSON column is read and written through SQLAlchemy's
+    # JSON type on every dialect (a raw string parameter is not accepted for a
+    # json column by Postgres).
+    cfg = sa.table(
+        "billing_configurations",
+        sa.column("id", sa.Integer),
+        sa.column("supported_payment_methods", sa.JSON),
+        sa.column("gateway_cash_enabled", sa.Boolean),
+        sa.column("gateway_bank_transfer_enabled", sa.Boolean),
+        sa.column("gateway_upi_enabled", sa.Boolean),
+        sa.column("gateway_offline_enabled", sa.Boolean),
+    )
+    rows = bind.execute(sa.select(
+        cfg.c.id, cfg.c.supported_payment_methods, cfg.c.gateway_cash_enabled,
+        cfg.c.gateway_bank_transfer_enabled, cfg.c.gateway_upi_enabled, cfg.c.gateway_offline_enabled,
     )).fetchall()
     for row in rows:
         current = row[1]
-        if isinstance(current, str):
+        if isinstance(current, str):  # a driver that returns the raw JSON text
             try:
                 current = json.loads(current)
             except ValueError:
@@ -45,8 +57,7 @@ def upgrade() -> None:
         for name, enabled in zip(OFFLINE, row[2:6]):
             if enabled:
                 methods.append(name)
-        bind.execute(sa.text("UPDATE billing_configurations SET supported_payment_methods = :m WHERE id = :id"),
-                     {"m": json.dumps(methods), "id": row[0]})
+        bind.execute(cfg.update().where(cfg.c.id == row[0]).values(supported_payment_methods=methods))
 
 
 def downgrade() -> None:

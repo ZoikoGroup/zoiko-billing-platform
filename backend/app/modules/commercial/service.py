@@ -1094,6 +1094,11 @@ class CommercialSubscriptionService:
         )
         self.db.add(subscription)
         self.db.flush()
+        if status == CommercialSubscriptionStatus.ACTIVE:
+            # An ACTIVE subscription always has a billing period: without
+            # current_period_end the renewal job can never pick it up.
+            subscription.start_at = subscription.start_at or datetime.utcnow()
+            self.stamp_period_if_missing(subscription)
         logger.info(
             "Created CommercialSubscription for account %s on plan %s (status=%s)",
             account_id, plan.plan_code, status.name,
@@ -1139,6 +1144,97 @@ class CommercialSubscriptionService:
             return (plan.price_amount, plan.currency, plan.billing_interval)
 
         return None
+
+    # ── Billing period / first invoice on activation ──────────────────────
+
+    def interval_for(self, subscription: CommercialSubscription):
+        """The billing interval: the resolved (pinned catalog version) price's
+        interval first, then the plan's own; None when neither states one."""
+        resolved = self.resolve_price(subscription)
+        interval = resolved[2] if resolved is not None else None
+        if interval is None and subscription.plan is not None:
+            interval = subscription.plan.billing_interval
+        return interval
+
+    def billing_months(self, subscription: CommercialSubscription) -> int:
+        interval = self.interval_for(subscription)
+        return 12 if interval is not None and getattr(interval, "value", interval) == "annual" else 1
+
+    def stamp_period_if_missing(self, subscription: CommercialSubscription, start: datetime | None = None) -> bool:
+        """Set current_period_start/end from the billing interval when either
+        is missing (an existing start is kept). Returns True when it stamped."""
+        if subscription.current_period_start and subscription.current_period_end:
+            return False
+        begin = subscription.current_period_start or start or datetime.utcnow()
+        subscription.current_period_start = begin
+        subscription.current_period_end = self._add_months(begin, self.billing_months(subscription))
+        self.db.flush()
+        return True
+
+    def mark_complimentary(self, subscription: CommercialSubscription, reason: str, actor_id: int | None) -> None:
+        """Explicitly not invoiced by the platform. A recorded reason is
+        mandatory (it is the audit trail for why this org pays nothing)."""
+        reason = (reason or "").strip()
+        if len(reason) < 3:
+            raise ValueError("A reason is required to mark a subscription complimentary / manual.")
+        subscription.is_complimentary = True
+        subscription.complimentary_reason = reason[:1000]
+        subscription.complimentary_set_by = actor_id
+        subscription.complimentary_set_at = datetime.utcnow()
+        self.db.flush()
+
+    def has_billable_invoice(self, subscription: CommercialSubscription) -> bool:
+        from app.modules.commercial.enums import PlatformInvoiceStatus
+        from app.modules.commercial.models import PlatformInvoice
+
+        return self.db.query(PlatformInvoice.id).filter(
+            PlatformInvoice.commercial_subscription_id == subscription.id,
+            PlatformInvoice.status != PlatformInvoiceStatus.VOIDED,
+        ).first() is not None
+
+    def activate_billing(
+        self, subscription: CommercialSubscription, *, actor_id: int | None,
+        complimentary_reason: str | None = None,
+    ) -> dict:
+        """Everything an activation must leave behind: period dates from the
+        billing interval and the FIRST platform invoice (the existing
+        platform invoice flow), or an explicit complimentary / manual marker
+        with a recorded reason. Idempotent: never a second invoice for a
+        subscription that already has a non-voided one. Does not email the
+        invoice (callers decide)."""
+        from app.modules.commercial.platform_invoice_service import generate_initial_invoice_for_subscription
+
+        if complimentary_reason is not None:
+            self.mark_complimentary(subscription, complimentary_reason, actor_id)
+        stamped = self.stamp_period_if_missing(subscription)
+        invoice_id = None
+        if not subscription.is_complimentary and not self.has_billable_invoice(subscription):
+            invoice = generate_initial_invoice_for_subscription(
+                self.db, subscription, actor_id=actor_id,
+                notes=f"Invoice for {subscription.plan.plan_name if subscription.plan else 'your subscription'} "
+                      f"- period {subscription.current_period_start:%Y-%m-%d} to {subscription.current_period_end:%Y-%m-%d}.",
+            )
+            invoice_id = invoice.id if invoice is not None else None
+        self.db.flush()
+        return {"period_stamped": stamped, "invoice_id": invoice_id, "complimentary": bool(subscription.is_complimentary)}
+
+    def backfill_missing_billing(
+        self, subscription: CommercialSubscription, *, mode: str, actor_id: int | None, reason: str | None = None,
+    ) -> dict:
+        """Repair an ACTIVE subscription that has no period dates (activated
+        before this fix). mode="invoice": the current period starts NOW and
+        runs one interval, with one invoice for that period only -- nothing
+        retroactive. mode="complimentary": mark it not invoiced (reason
+        required) and stamp the same period."""
+        if subscription.status not in (CommercialSubscriptionStatus.ACTIVE, CommercialSubscriptionStatus.SCHEDULED_CHANGE):
+            raise ValueError("Only an ACTIVE subscription can be backfilled.")
+        if subscription.current_period_start and subscription.current_period_end:
+            raise ValueError("This subscription already has period dates; nothing to backfill.")
+        if mode == "complimentary":
+            return self.activate_billing(subscription, actor_id=actor_id, complimentary_reason=reason or "")
+        if mode == "invoice":
+            return self.activate_billing(subscription, actor_id=actor_id)
+        raise ValueError('mode must be "invoice" or "complimentary".')
 
     def advance_billing_period(self, subscription: CommercialSubscription, interval) -> None:
         """Advance current_period_start/end by one billing interval
@@ -1234,6 +1330,8 @@ class CommercialSubscriptionService:
                 )
             self._assert_may_charge_commercially(subscription.commercial_account_id)
         subscription.status = new_status
+        if new_status == CommercialSubscriptionStatus.ACTIVE:
+            self.stamp_period_if_missing(subscription)  # never ACTIVE without period dates
         self.db.flush()
         self._recompute_snapshot_for_account(
             subscription.commercial_account_id, reason=f"subscription_transition:{new_status.value}",
@@ -1618,6 +1716,16 @@ class CommercialSubscriptionService:
         replacement = self.create_subscription(
             account_id, new_plan, status=replacement_status
         )
+        # The replacement continues the same billing period (and any
+        # complimentary arrangement) -- it must not restart or lose it.
+        if cancelled.current_period_start and cancelled.current_period_end:
+            replacement.current_period_start = cancelled.current_period_start
+            replacement.current_period_end = cancelled.current_period_end
+        if cancelled.is_complimentary:
+            replacement.is_complimentary = True
+            replacement.complimentary_reason = cancelled.complimentary_reason
+            replacement.complimentary_set_by = cancelled.complimentary_set_by
+            replacement.complimentary_set_at = cancelled.complimentary_set_at
 
         # 4a: platform-plane audit with full provenance.
         from app.modules.super_admin.audit_service import PlatformAuditService

@@ -751,9 +751,10 @@ class CustomerService:
 
         thirty_days_ago = now - timedelta(days=30)
         
-        total = self.repo.count(organization_id, active_only=False)
-        active = self.repo.count(organization_id, active_only=True)
-        inactive = total - active
+        from app.modules.billing.repositories.customer import customer_counts
+
+        counts = customer_counts(self.db, organization_id)  # the one definition, shared with the other dashboards
+        total, active, inactive = counts["total"], counts["active"], counts["inactive"]
         
         # Soft-deleted customers are excluded, matching `total` above
         # (BaseRepository.count filters deleted_at): a deleted customer used to

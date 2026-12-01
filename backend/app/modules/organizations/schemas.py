@@ -143,7 +143,10 @@ class OrganizationDashboardStats(BaseModel):
     overdue_invoices: int = 0
     outstanding_amount: float = 0
     revenue_this_month: float = 0
+    # Active users with the Billing Admin role (Organization Admins are not
+    # counted here; they also manage billing -- see org_admins).
     billing_admins: int = 0
+    org_admins: int = 0
     currency: Optional[str] = None
     recent_customers: list[RecentCustomer] = []
 

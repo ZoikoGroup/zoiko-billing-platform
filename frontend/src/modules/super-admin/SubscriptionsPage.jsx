@@ -4,6 +4,7 @@ import {
   listCommercialSubscriptions,
   createCommercialSubscription,
   setCommercialSubscriptionStatus,
+  backfillCommercialSubscriptionBilling,
   changeCommercialSubscriptionPlan,
   listCommercialAccounts,
   listCommercialPlans,
@@ -59,7 +60,7 @@ const PLAN_CHANGE_STATUSES = new Set([
 const TERMINAL_TARGETS = new Set(["cancelled", "expired"]);
 const TRIAL_COLUMN_STATUSES = new Set(["pending", "trialing", "trial_recovery", "suspended"]);
 
-const EMPTY_FORM = { organization_id: "", plan_id: "", status: "pending" };
+const EMPTY_FORM = { organization_id: "", plan_id: "", status: "pending", billing: "invoice", complimentary_reason: "" };
 
 const statusLabel = (status) => STATUS_OPTIONS.find((o) => o.value === status)?.label || displayValue(status);
 
@@ -91,6 +92,10 @@ export default function SubscriptionsPage({ embedded = false } = {}) {
   const { confirm, ConfirmationDialog } = useConfirmationDialog();
 
   // Phase 3F F5 — plan change state (supersede-with-history).
+  const [backfillSub, setBackfillSub] = useState(null);
+  const [backfillForm, setBackfillForm] = useState({ mode: "invoice", reason: "" });
+  const [backfillError, setBackfillError] = useState(null);
+  const [backfillSubmitting, setBackfillSubmitting] = useState(false);
   const [planChangeSub, setPlanChangeSub] = useState(null);
   const [planChangeForm, setPlanChangeForm] = useState({ new_plan_id: "", reason: "" });
   const [planChangeError, setPlanChangeError] = useState(null);
@@ -185,6 +190,11 @@ export default function SubscriptionsPage({ embedded = false } = {}) {
       setFormError(`${plan.plan_name} is ${plan.status}; only active plans can start an active subscription. Start it as Pending or pick an active plan.`);
       return;
     }
+    const complimentary = form.status === "active" && form.billing === "complimentary";
+    if (complimentary && form.complimentary_reason.trim().length < 3) {
+      setFormError("Give a reason for the complimentary subscription (at least 3 characters).");
+      return;
+    }
     setSubmitting(true);
     setFormError(null);
     try {
@@ -192,6 +202,7 @@ export default function SubscriptionsPage({ embedded = false } = {}) {
         organization_id: Number(form.organization_id),
         plan_id: Number(form.plan_id),
         status: form.status,
+        ...(complimentary ? { complimentary: true, complimentary_reason: form.complimentary_reason.trim() } : {}),
       });
       setSuccess(`Subscription created for ${created.organization_code} (${created.plan_code}, ${statusLabel(created.status)}).`);
       setActionError(null);
@@ -214,7 +225,9 @@ export default function SubscriptionsPage({ embedded = false } = {}) {
       message: terminal
         ? `This ends the ${subscription.plan_code} subscription. It is kept as history but cannot be reopened — a new subscription would be needed.`
         : `The ${subscription.plan_code} subscription moves from ${statusLabel(subscription.status)} to ${statusLabel(newStatus)}.${
-            newStatus === "active" ? " Activating starts real billing and requires the plan to be active and the organization to be chargeable." : ""
+            newStatus === "active"
+              ? ` Activating starts real billing: the billing period is set${subscription.status === "pending" ? " and the first platform invoice is raised" : ""}. It requires the plan to be active and the organization to be chargeable.`
+              : ""
           }`,
       confirmLabel: verb,
       tone: terminal ? "danger" : "primary",
@@ -236,6 +249,44 @@ export default function SubscriptionsPage({ embedded = false } = {}) {
       setActionError(err?.message || "Failed to update subscription status.");
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const openBackfill = (subscription) => {
+    setBackfillSub(subscription);
+    setBackfillForm({ mode: "invoice", reason: "" });
+    setBackfillError(null);
+  };
+
+  const closeBackfill = () => {
+    if (!backfillSubmitting) setBackfillSub(null);
+  };
+
+  const handleBackfill = async (event) => {
+    event?.preventDefault();
+    if (backfillSubmitting) return;
+    if (backfillForm.mode === "complimentary" && backfillForm.reason.trim().length < 3) {
+      setBackfillError("Give a reason for the complimentary subscription (at least 3 characters).");
+      return;
+    }
+    setBackfillSubmitting(true);
+    setBackfillError(null);
+    try {
+      const updated = await backfillCommercialSubscriptionBilling(backfillSub.id, {
+        mode: backfillForm.mode,
+        ...(backfillForm.mode === "complimentary" ? { reason: backfillForm.reason.trim() } : {}),
+      });
+      setSuccess(
+        backfillForm.mode === "invoice"
+          ? `Billing set up for ${updated.organization_code}: the current period was started and invoiced.`
+          : `${updated.organization_code} is now complimentary; its billing dates were set and no invoice was raised.`,
+      );
+      setBackfillSub(null);
+      await reload();
+    } catch (err) {
+      setBackfillError(err?.message || "Failed to set up billing.");
+    } finally {
+      setBackfillSubmitting(false);
     }
   };
 
@@ -357,6 +408,16 @@ export default function SubscriptionsPage({ embedded = false } = {}) {
             <span className="block text-slate-400">
               Term {formatDateOnly(row.start_at)} — {formatDateOnly(row.end_at)}
             </span>
+            {row.is_complimentary && (
+              <span className="mt-1 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700" title={row.complimentary_reason || undefined}>
+                Complimentary
+              </span>
+            )}
+            {row.period_missing && (
+              <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                No billing dates
+              </span>
+            )}
           </span>
         ),
       },
@@ -403,6 +464,17 @@ export default function SubscriptionsPage({ embedded = false } = {}) {
                     Apply
                   </Button>
                 </>
+              )}
+              {row.period_missing && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busyId !== null}
+                  title="This active subscription has no billing dates, so it is never invoiced or renewed"
+                  onClick={() => openBackfill(row)}
+                >
+                  Set up billing
+                </Button>
               )}
               {canChangePlan && (
                 <Button
@@ -606,12 +678,80 @@ export default function SubscriptionsPage({ embedded = false } = {}) {
               ]}
             />
           </Field>
+          {form.status === "active" && (
+            <fieldset className="space-y-2 rounded-xl border border-slate-200 px-4 py-3">
+              <legend className="px-1 text-xs font-semibold text-slate-700">Billing</legend>
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input type="radio" name="cs-billing" checked={form.billing === "invoice"}
+                  onChange={() => setForm((prev) => ({ ...prev, billing: "invoice" }))} className="mt-1" />
+                <span>Set the billing period and raise the first platform invoice</span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input type="radio" name="cs-billing" checked={form.billing === "complimentary"}
+                  onChange={() => setForm((prev) => ({ ...prev, billing: "complimentary" }))} className="mt-1" />
+                <span>Complimentary / manual: no platform invoice (a reason is recorded)</span>
+              </label>
+              {form.billing === "complimentary" && (
+                <Field label="Reason" htmlFor="cs-comp-reason" required hint="Saved to the audit trail.">
+                  <textarea id="cs-comp-reason" rows={2} maxLength={1000} value={form.complimentary_reason}
+                    onChange={(e) => setForm((prev) => ({ ...prev, complimentary_reason: e.target.value }))}
+                    placeholder="Why is this organization not being invoiced?" className={FORM_CONTROL_CLASS} />
+                </Field>
+              )}
+            </fieldset>
+          )}
           {formError && (
             <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
               {formError}
             </p>
           )}
         </form>
+      </Modal>
+
+      <Modal
+        open={!!backfillSub}
+        onClose={closeBackfill}
+        title="Set up billing for an active subscription"
+        description="This subscription is Active but has no billing dates, so it was never invoiced and the renewal job never picks it up. Nothing is billed retroactively: the current period starts now."
+        icon={Repeat}
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeBackfill} disabled={backfillSubmitting}>Cancel</Button>
+            <Button type="submit" form="bf-form" variant="primary" loading={backfillSubmitting}>Set up billing</Button>
+          </>
+        }
+      >
+        {backfillSub && (
+          <form id="bf-form" onSubmit={handleBackfill} className="space-y-4" noValidate>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+              <p><span className="font-semibold text-slate-800">{backfillSub.organization_name}</span> ({backfillSub.organization_code})</p>
+              <p className="mt-1">{backfillSub.plan_name} ({backfillSub.plan_code}) · {statusLabel(backfillSub.status)}</p>
+            </div>
+            <fieldset className="space-y-2">
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input type="radio" name="bf-mode" checked={backfillForm.mode === "invoice"}
+                  onChange={() => setBackfillForm((prev) => ({ ...prev, mode: "invoice" }))} className="mt-1" />
+                <span>Start the current billing period now and invoice that one period</span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input type="radio" name="bf-mode" checked={backfillForm.mode === "complimentary"}
+                  onChange={() => setBackfillForm((prev) => ({ ...prev, mode: "complimentary" }))} className="mt-1" />
+                <span>Mark complimentary / manual: set the dates, raise no invoice</span>
+              </label>
+            </fieldset>
+            {backfillForm.mode === "complimentary" && (
+              <Field label="Reason" htmlFor="bf-reason" required hint="Saved to the audit trail.">
+                <textarea id="bf-reason" rows={2} maxLength={1000} value={backfillForm.reason}
+                  onChange={(e) => setBackfillForm((prev) => ({ ...prev, reason: e.target.value }))}
+                  placeholder="Why is this organization not being invoiced?" className={FORM_CONTROL_CLASS} />
+              </Field>
+            )}
+            {backfillError && (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{backfillError}</p>
+            )}
+          </form>
+        )}
       </Modal>
 
       <Modal
