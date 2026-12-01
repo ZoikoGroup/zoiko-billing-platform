@@ -19,6 +19,7 @@ import { Button, StatGroup } from "../../../components/billing-ui";
 import { useBillingDateRange } from "../utils/DateRangeContext";
 import { planState, planStateCounts, planStatePieData } from "./planLifecycle";
 import { useCurrency } from "../utils/CurrencyContext";
+import AppliedPricingSummary from "./AppliedPricingSummary";
 
 const COLORS = ["var(--color-accent-invoicing)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4898"];
 
@@ -312,6 +313,8 @@ export default function PricingDashboardPage() {
       <BusinessInsights items={insightItems} />
 
       <ActionCenter items={actionItems} />
+
+      <AppliedPricingSummary dateFrom={dateRange.date_from} dateTo={dateRange.date_to} currency={baseCurrency} />
 
       <div className={DASHBOARD_KPI_GRID}>
         <DashboardStatCard title="Pricing Plans" value={filteredPlans.length} icon={Tag} color="from-brand to-brand-hover" subtitle="All pricing plans" href="/billing/pricing" />

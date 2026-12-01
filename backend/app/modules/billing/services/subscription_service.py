@@ -319,21 +319,16 @@ class SubscriptionService:
                 data["resolved_price"] = Decimal(str(data.get("unit_price", 0)))
                 data["pricing_plan_id"] = None
             else:
-                resolver = PriceResolver(self.db)
-                try:
-                    result = resolver.resolve(
-                        organization_id=organization_id,
-                        product_id=product_id,
-                        pricing_plan_id=data.get("pricing_plan_id"),
-                        quantity=Decimal(str(data.get("quantity", 1))),
-                    )
-                    data["base_price"] = result.base_price
-                    data["resolved_price"] = result.resolved_price
-                    data["pricing_plan_id"] = result.pricing_plan_id
-                    data["price_source"] = result.price_source
-                    data["unit_price"] = result.resolved_price
-                except (NotFoundException, BadRequestException) as e:
-                    raise
+                # The one pricing engine: plan, customer / default price list
+                # or catalog, then currency pricing, rules and subscription
+                # discounts, in the subscription's currency.
+                from app.modules.billing.services.pricing_engine import PricingEngine
+
+                PricingEngine(self.db).apply_to_line_data(
+                    organization_id, data, data.get("currency"), customer_id, for_subscription=True,
+                )
+                data.pop("pricing_details", None)
+                data.pop("resolved_price_type", None)
 
         try:
             sub = self.repo.create(

@@ -300,6 +300,11 @@ export const pricingApi = {
   listByProduct: (productId) =>
     api.get(ENDPOINTS.PRICING_PLANS_BY_PRODUCT(productId)).then(normalizePricingPlanList),
   resolvePrice: (data) => api.post(ENDPOINTS.PRICING_PLANS_RESOLVE, data),
+  // Every active plan (flat / tiered / volume / graduated) priced for the
+  // quantity, cheapest line total first (pricing engine).
+  applicablePlans: (params) => api.get(buildUrl(ENDPOINTS.PRICING_PLANS_APPLICABLE, params)),
+  // What the pricing engine applied on issued invoices (base currency).
+  appliedSummary: (params) => api.get(buildUrl(ENDPOINTS.PRICING_APPLIED_SUMMARY, params)),
   addTier: (planId, data) =>
     api.post(ENDPOINTS.PRICING_PLAN_TIERS(planId), data),
   listTiers: (planId) => api.get(ENDPOINTS.PRICING_PLAN_TIERS(planId)),

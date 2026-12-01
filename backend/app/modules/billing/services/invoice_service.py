@@ -80,7 +80,7 @@ ITEM_ALLOWED_FIELDS = {
     "original_currency", "original_amount", "exchange_rate",
     "is_tax_inclusive",
     "pricing_plan_id", "price_source", "base_price", "resolved_price",
-    "resolved_price_type", "tax_rate_id",
+    "resolved_price_type", "tax_rate_id", "pricing_details",
 }
 
 
@@ -698,6 +698,7 @@ class InvoiceService:
         """keep_quoted_price: the line's unit price is already agreed (quote ->
         invoice for a GOVERNED entity, ZB-TAX-ARCH-001 Phase 3a fix (d)) and
         must not be re-resolved against today's price list."""
+        discount_code = data.get("discount_code")
         data = filter_allowed(data, ITEM_ALLOWED_FIELDS)
         self._validate_tax_rate_ownership(organization_id, data.get("tax_rate_id"))
         inv = self.repo.get_by_id(invoice_id, organization_id)
@@ -734,19 +735,7 @@ class InvoiceService:
                     "resolved_price_type", "unit"
                 )
             else:
-                resolver = PriceResolver(self.db)
-                result = resolver.resolve(
-                    organization_id=organization_id,
-                    product_id=product_id,
-                    pricing_plan_id=data.get("pricing_plan_id"),
-                    quantity=Decimal(str(data.get("quantity", 1))),
-                )
-                data["base_price"] = result.base_price
-                data["resolved_price"] = result.resolved_price
-                data["pricing_plan_id"] = result.pricing_plan_id
-                data["price_source"] = result.price_source
-                data["unit_price"] = result.resolved_price
-                data["resolved_price_type"] = result.resolved_price_type
+                self._price_line(inv, organization_id, data, discount_code)
         # Recalculate financials server-side so unit_price/discount/tax/total
         # are 100% consistent with the price resolution semantics (unit vs
         # graduated/lump-sum), exactly like bulk_set_items does.
@@ -770,6 +759,22 @@ class InvoiceService:
         res = CalculationService.calculate_line_item(qty, price, disc_pct, tax_percentage=tax_pct, exchange_rate=rate, is_tax_inclusive=is_tax_inclusive)
         return round_money(res["converted_line_total"])
 
+    def _price_line(self, inv: Invoice, organization_id: int, data: Dict[str, Any],
+                    discount_code: Optional[str] = None) -> None:
+        """Price a product line through the pricing engine, in the invoice's
+        currency (the engine applies currency pricing / FX itself, so any
+        client-side original_* conversion is dropped)."""
+        from app.modules.billing.services.pricing_engine import PricingEngine
+
+        currency = inv.currency or self.config_service.get_default_currency(organization_id)
+        PricingEngine(self.db).apply_to_line_data(
+            organization_id, data, currency, inv.customer_id,
+            discount_codes=[discount_code] if discount_code else None,
+        )
+        for key in ("original_currency", "original_amount"):
+            data.pop(key, None)
+        data["exchange_rate"] = Decimal("1")
+
     def bulk_set_items(self, invoice_id: int, organization_id: int, items: List[Dict[str, Any]]) -> List[InvoiceItem]:
         inv = self.repo.get_by_id(invoice_id, organization_id)
         if inv.status != InvoiceStatus.DRAFT:
@@ -786,6 +791,12 @@ class InvoiceService:
             self._validate_tax_rate_ownership(organization_id, item_data.get("tax_rate_id"))
             apply_default_line_tax(self.db, organization_id, item_data, invoice_currency)
             self._validate_product_ownership(organization_id, item_data.get("product_id"))
+            # Product lines are priced by the pricing engine (drafts only --
+            # this method refuses issued invoices); a hand-entered price is
+            # sent as price_source "negotiated" and kept.
+            if item_data.get("product_id") is not None and \
+                    (item_data.get("price_source") or "").lower() != PriceSource.NEGOTIATED.value:
+                self._price_line(inv, organization_id, item_data, it.get("discount_code"))
 
             # Handle currency conversion if product currency differs from invoice currency
             if item_data.get("original_currency") and item_data.get("original_amount"):
@@ -988,6 +999,15 @@ class InvoiceService:
           sent (Finalize); the Send action already emails it.
         Each step is best-effort: a failure is logged and never undoes the
         issue itself."""
+        # Discounts used by this invoice's lines count against their usage
+        # limits from the moment it is issued (never for drafts).
+        try:
+            from app.modules.billing.services.pricing_engine import PricingEngine
+
+            PricingEngine(self.db).log_discount_usage_for_invoice(inv)
+        except Exception:  # noqa: BLE001
+            self.db.rollback()
+            logger.exception("Discount usage logging failed for invoice %s", inv.id)
         # Keep the customer's cached outstanding_balance (Over Credit Limit
         # KPI / list filter) current: it was only refreshed on payments.
         try:

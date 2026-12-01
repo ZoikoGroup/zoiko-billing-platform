@@ -51,7 +51,7 @@ CUSTOMER_ALLOWED_FIELDS = {
     "billing_address", "shipping_address",
     "billing_country", "shipping_country",
     "payment_terms",
-    "currency", "credit_limit", "credit_days", "price_list",
+    "currency", "credit_limit", "credit_days", "price_list", "price_list_id",
     "customer_type", "status", "is_active", "notes",
     "tags", "custom_fields",
 }
@@ -198,10 +198,23 @@ class CustomerService:
                 return code
         raise BadRequestException("Could not allocate a free customer number; enter a customer code manually.")
 
+    def _validate_price_list(self, organization_id: int, price_list_id: Optional[int]) -> None:
+        """A customer's price list must belong to the same organization."""
+        if not price_list_id:
+            return
+        from app.modules.billing.models import PriceList
+
+        owned = self.db.query(PriceList.id).filter(
+            PriceList.id == price_list_id, PriceList.organization_id == organization_id,
+        ).first()
+        if owned is None:
+            raise BadRequestException("Invalid price list.")
+
     def create_customer(
         self, organization_id: int, created_by: int, **data: Any,
     ) -> BillingCustomer:
         data = filter_allowed(data, CUSTOMER_ALLOWED_FIELDS)
+        self._validate_price_list(organization_id, data.get("price_list_id"))
         config = BillingConfigurationService(self.db).get_configuration(organization_id)
         self._enforce_required_fields(organization_id, data)
         # Resolve empty/missing currency to organization base currency
@@ -271,6 +284,7 @@ class CustomerService:
         self, customer_id: int, organization_id: int, updated_by: int, **data: Any,
     ) -> BillingCustomer:
         data = filter_allowed(data, CUSTOMER_ALLOWED_FIELDS)
+        self._validate_price_list(organization_id, data.get("price_list_id"))
         customer = self.repo.get_by_id(customer_id, organization_id)
         self._enforce_required_fields(organization_id, data, current=customer)
         old_values = {

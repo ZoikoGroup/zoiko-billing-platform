@@ -98,6 +98,9 @@ class PriceSource(str, enum.Enum):
     CATALOG      = "catalog"
     PRICING_PLAN = "pricing_plan"
     NEGOTIATED   = "negotiated"
+    # services/pricing_engine.py precedence
+    CUSTOMER_PRICE_LIST = "customer_price_list"
+    DEFAULT_PRICE_LIST  = "default_price_list"
 
 
 class ResolvedPriceType(str, enum.Enum):
@@ -584,6 +587,8 @@ class BillingCustomer(Base):
     credit_limit      = Column(Numeric(14, 2), default=0)
     credit_days       = Column(Integer, nullable=True)
     price_list        = Column(String(100), nullable=True)
+    # Price list the pricing engine uses for this customer (before the org default).
+    price_list_id     = Column(Integer, ForeignKey("price_lists.id", ondelete="SET NULL"), nullable=True, index=True)
     stripe_customer_id = Column(String(255), nullable=True, index=True)
 
     outstanding_balance = Column(Numeric(14, 2), default=0)
@@ -1410,6 +1415,9 @@ class QuotationItem(Base):
     total_amount        = Column(Numeric(14, 2), nullable=False)
     is_tax_inclusive    = Column(Boolean, default=False)
     price_source        = Column(CaseInsensitiveEnum(PriceSource), nullable=True)
+    # Pricing engine provenance: list / plan used, currency pricing, FX,
+    # rules and discounts applied (ids and effect). See pricing_engine.py.
+    pricing_details     = Column(JSON, nullable=True)
     pricing_plan_id     = Column(Integer, ForeignKey("pricing_plans.id", ondelete="SET NULL"), nullable=True, index=True)
     base_price          = Column(Numeric(16, 4), nullable=True)
     resolved_price      = Column(Numeric(16, 4), nullable=True)
@@ -1802,6 +1810,9 @@ class InvoiceItem(Base):
     invoice_currency    = Column(String(3), nullable=True)
     converted_amount    = Column(Numeric(14, 2), nullable=True)
     price_source        = Column(CaseInsensitiveEnum(PriceSource), nullable=True)
+    # Pricing engine provenance: list / plan used, currency pricing, FX,
+    # rules and discounts applied (ids and effect). See pricing_engine.py.
+    pricing_details     = Column(JSON, nullable=True)
     pricing_plan_id     = Column(Integer, ForeignKey("pricing_plans.id", ondelete="SET NULL"), nullable=True, index=True)
     base_price          = Column(Numeric(16, 4), nullable=True)
     resolved_price      = Column(Numeric(16, 4), nullable=True)

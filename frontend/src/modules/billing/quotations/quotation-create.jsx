@@ -72,6 +72,14 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
   const [step, setStep] = useState(1);
   const [form, setForm] = useState(INITIAL_FORM);
   const [items, setItems] = useState([INITIAL_ITEM]);
+  // Live price preview from the backend pricing engine, for this customer in
+  // the quote currency (price list, currency pricing, rules, discounts) --
+  // the same price the saved line gets.
+  const resolveForQuote = (params) => pricingApi.resolvePrice({
+    ...params,
+    customer_id: form.customer_id ? Number(form.customer_id) : undefined,
+    currency: form.currency || undefined,
+  });
   // Org default tax rate (GET /tax-rates/readiness): a product with no tax
   // rate of its own gets it, so the customer sees the tax-inclusive total
   // on the quote. The line's rate stays editable (0 for an exempt line).
@@ -244,8 +252,8 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
         });
       } else {
         const resolved = active.length === 1
-          ? await pricingApi.resolvePrice({ product_id: p.id, pricing_plan_id: active[0].id, quantity: 1 })
-          : await pricingApi.resolvePrice({ product_id: p.id, quantity: 1 });
+          ? await resolveForQuote({ product_id: p.id, pricing_plan_id: active[0].id, quantity: 1 })
+          : await resolveForQuote({ product_id: p.id, quantity: 1 });
         const rawPrice = Number(resolved.resolved_price || 0);
         const productCurrency = resolved.currency || p.currency || form.currency;
         const conv = await resolveCurrencyConversion(productCurrency, rawPrice);
@@ -300,7 +308,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     // Quantity is forwarded to resolvePrice (not hardcoded) since tiered/volume
     // pricing plans resolve a different unit rate depending on the quantity —
     // reuses the same PriceResolver-backed endpoint Quick Add already uses.
-    const resolved = await pricingApi.resolvePrice(
+    const resolved = await resolveForQuote(
       planId ? { product_id: p.id, pricing_plan_id: planId, quantity } : { product_id: p.id, quantity }
     );
     const rawPrice = Number(resolved.resolved_price || 0);
@@ -389,7 +397,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       const params = planId
         ? { product_id: productId, pricing_plan_id: planId, quantity: quantity || 1 }
         : { product_id: productId, quantity: quantity || 1 };
-      const resolved = await pricingApi.resolvePrice(params);
+      const resolved = await resolveForQuote(params);
       const rawPrice = Number(resolved.resolved_price || 0);
       const productCurrency = resolved.currency || form.currency;
       const conv = await resolveCurrencyConversion(productCurrency, rawPrice);
@@ -424,7 +432,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       if (item && field === "quantity" && item.pricing_plan_id && item.pricing_model &&
           ["tiered", "volume", "graduated"].includes(item.pricing_model)) {
         const qty = parseFloat(value || 1);
-        pricingApi.resolvePrice({
+        resolveForQuote({
           product_id: item.product_id,
           pricing_plan_id: item.pricing_plan_id,
           quantity: qty,

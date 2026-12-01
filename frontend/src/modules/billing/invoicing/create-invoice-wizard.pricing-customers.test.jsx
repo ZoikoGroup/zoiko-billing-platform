@@ -23,6 +23,7 @@ const mockSettingsGetExchangeRatePair = vi.fn();
 const mockTaxList = vi.fn();
 const mockPricingListByProduct = vi.fn();
 const mockPricingResolvePrice = vi.fn();
+const mockPricingApplicablePlans = vi.fn();
 
 vi.mock("../../../service/billingService", () => ({
   invoiceApi: {
@@ -51,6 +52,7 @@ vi.mock("../../../service/billingService", () => ({
   pricingApi: {
     listByProduct: (...args) => mockPricingListByProduct(...args),
     resolvePrice: (...args) => mockPricingResolvePrice(...args),
+    applicablePlans: (...args) => mockPricingApplicablePlans(...args),
   },
 }));
 
@@ -142,6 +144,7 @@ beforeEach(() => {
   mockProductList.mockResolvedValue({ items: [AUDIT, HOSTING, UNPRICED], total: 3 });
   mockProductListCategories.mockResolvedValue([]);
   mockPricingListByProduct.mockResolvedValue([]);
+  mockPricingApplicablePlans.mockResolvedValue([]);
   mockPricingResolvePrice.mockImplementation(({ product_id }) => {
     const product = [AUDIT, HOSTING, UNPRICED].find((p) => p.id === product_id);
     return Promise.resolve(catalogResolution(product));
@@ -173,7 +176,7 @@ describe("Issue A — product line-item pricing", () => {
 
     const price = await screen.findByLabelText(/unit price for item 1/i);
     expect(Number(price.value)).toBe(1500);
-    expect(mockPricingResolvePrice).toHaveBeenCalledWith({ product_id: 60, quantity: 1 });
+    expect(mockPricingResolvePrice).toHaveBeenCalledWith(expect.objectContaining({ product_id: 60, quantity: 1, pricing_plan_id: undefined }));
     expect(screen.getByText(/Amount: .*1,500\.00/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/quantity for item 1/i), { target: { value: "3" } });
@@ -182,23 +185,28 @@ describe("Issue A — product line-item pricing", () => {
     await settle();
   });
 
-  it("applies the single flat plan in effect and ignores expired or inactive plans", async () => {
-    mockPricingListByProduct.mockResolvedValue([
-      { id: 9, plan_type: "flat", is_active: true, effective_from: "2000-01-01", effective_to: "2000-12-31", price: "10.00" },
-      { id: 10, plan_type: "flat", is_active: false, effective_from: "2000-01-01", effective_to: null, price: "20.00" },
-      { id: 11, plan_type: "flat", is_active: true, effective_from: "2000-01-01", effective_to: null, price: "1200.00" },
+  it("preselects the cheapest applicable plan (any pricing model) and offers the others", async () => {
+    // The pricing engine returns every applicable plan priced for the
+    // quantity, cheapest line total first -- flat, tiered, volume, graduated.
+    mockPricingApplicablePlans.mockResolvedValue([
+      { pricing_plan_id: 11, name: "Annual", pricing_model: "flat", unit_price: 1200, line_total: 1200 },
+      { pricing_plan_id: 12, name: "Volume", pricing_model: "volume", unit_price: 1400, line_total: 1400 },
     ]);
-    mockPricingResolvePrice.mockResolvedValue({
-      product_id: 60, base_price: "1500.00", resolved_price: "1200.0000",
-      pricing_plan_id: 11, price_source: "pricing_plan", currency: "USD",
-    });
+    mockPricingResolvePrice.mockImplementation(({ pricing_plan_id }) => Promise.resolve({
+      product_id: 60, base_price: "1500.00", resolved_price: pricing_plan_id === 12 ? "1400.0000" : "1200.0000",
+      pricing_plan_id, price_source: "pricing_plan", currency: "USD",
+    }));
     renderWizard();
     await goToLineItems();
     await addProducts("Web", ["Website Audit"]);
 
     const price = await screen.findByLabelText(/unit price for item 1/i);
     expect(Number(price.value)).toBe(1200);
-    expect(mockPricingResolvePrice).toHaveBeenCalledWith({ product_id: 60, pricing_plan_id: 11, quantity: 1 });
+    expect(mockPricingResolvePrice).toHaveBeenCalledWith(expect.objectContaining({ product_id: 60, pricing_plan_id: 11, quantity: 1 }));
+    const planPicker = screen.getByLabelText(/pricing plan for item 1/i);
+    expect(planPicker).toHaveValue("11");
+    fireEvent.change(planPicker, { target: { value: "12" } });
+    await waitFor(() => expect(Number(screen.getByLabelText(/unit price for item 1/i).value)).toBe(1400));
     await settle();
   });
 

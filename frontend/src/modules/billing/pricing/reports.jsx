@@ -8,6 +8,8 @@ import { extractArray, formatDisplayCurrency } from "../../../utils/billing-help
 import { DashboardHeader, useDateRange, DashboardEmptyPanel } from "../../../components/billing-shared";
 import { filterByDateRange, downloadExcel, downloadCSV, downloadJSON } from "../../../utils/export-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
+import { resolveDateRange } from "../utils/DateRangeContext";
+import AppliedPricingSummary from "./AppliedPricingSummary";
 import { planState, planStatePieData } from "./planLifecycle";
 import { DataTable } from "../../../components/billing-ui";
 
@@ -381,6 +383,11 @@ export default function PricingReportsPage() {
   return (
     <div className="space-y-8">
       <DashboardHeader {...headerProps} />
+
+      <AppliedPricingSummary
+        dateFrom={range === "all_time" ? undefined : resolveDateRange(range, customStart, customEnd).date_from}
+        dateTo={range === "all_time" ? undefined : resolveDateRange(range, customStart, customEnd).date_to}
+        currency={baseCurrency} />
 
       <div className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
         {TABS.map((tab) => (

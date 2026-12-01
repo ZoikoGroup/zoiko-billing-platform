@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate } from 'react-router-dom';
 import HRPage from '../../../components/HRPage';
 import { Button, DataTable, Modal, StickyFooter, useUnsavedChangesGuard } from '../../../components/billing-ui';
-import { customerApi, invoiceApi, paymentApi, contractApi, subscriptionApi, creditNoteApi, quoteApi } from '../../../service/billingService';
+import { customerApi, invoiceApi, paymentApi, contractApi, subscriptionApi, creditNoteApi, quoteApi, priceListApi } from '../../../service/billingService';
 import { loadGlobalBillingConfig } from '../../../service/billingConfigCache';
 import { ArrowLeft, Mail, Phone, Building2, User, CreditCard,
   FileText, RefreshCw, Plus, Pencil, Trash2, CheckCircle,
@@ -160,6 +160,15 @@ export default function CustomerProfilePage() {
   const [activeTab, setActiveTab] = useState('overview');
 
   const [customer, setCustomer] = useState(null);
+  // Price lists for the customer's pricing (pricing engine precedence step 2).
+  const [priceLists, setPriceLists] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    Promise.resolve().then(() => priceListApi.list({ per_page: 100 }))
+      .then((r) => { if (alive) setPriceLists(Array.isArray(r) ? r : r?.items || []); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -234,7 +243,7 @@ export default function CustomerProfilePage() {
     billing_address: '', shipping_address: '', billing_country: '', shipping_country: '',
     shipping_same_as_billing: false,
     gst_number: '', vat_number: '', pan: '', tin: '', tax_id: '', tax_id_type: '', tax_category: '',
-    currency: '', payment_terms: 'net_30', credit_limit: '', credit_days: 30, price_list: '',
+    currency: '', payment_terms: 'net_30', credit_limit: '', credit_days: 30, price_list: '', price_list_id: '',
     tags: [], notes: '',
   });
   const [tagInput, setTagInput] = useState('');
@@ -324,6 +333,7 @@ export default function CustomerProfilePage() {
         credit_limit: data.credit_limit != null ? data.credit_limit : '',
         credit_days: data.credit_days != null ? Number(data.credit_days) : 30,
         price_list: data.price_list || '',
+        price_list_id: data.price_list_id || '',
         tags: data.tags || [],
         notes: data.notes || '',
       });
@@ -713,6 +723,8 @@ export default function CustomerProfilePage() {
       payload.credit_days = editForm.credit_days === "" || editForm.credit_days == null
         ? TERMS_MAP[editForm.payment_terms] ?? 30
         : Math.max(0, parseInt(editForm.credit_days, 10) || 0);
+      // The pricing engine prices this customer's lines from this list.
+      payload.price_list_id = editForm.price_list_id ? Number(editForm.price_list_id) : null;
       if (editForm.credit_limit === "" || editForm.credit_limit == null) {
         delete payload.credit_limit;
       } else {
@@ -1364,6 +1376,15 @@ export default function CustomerProfilePage() {
                         className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                     </div>
                     <div>
+                      <label htmlFor="customer-price-list" className="text-xs font-medium text-slate-500 uppercase tracking-wider">Price List</label>
+                      <select id="customer-price-list" value={editForm.price_list_id || ''}
+                        onChange={(v) => setEditForm({ ...editForm, price_list_id: v.target.value })}
+                        className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+                        <option value="">Organization default</option>
+                        {priceLists.map((pl) => <option key={pl.id} value={pl.id}>{pl.name} ({pl.code})</option>)}
+                      </select>
+                    </div>
+                    <div>
                       <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Credit Days</label>
                       <input type="number" min="0" step="1" value={editForm.credit_days ?? ''}
                         onChange={(v) => setEditForm({ ...editForm, credit_days: v.target.value === '' ? '' : Math.max(0, parseInt(v.target.value, 10) || 0) })}
@@ -1376,7 +1397,7 @@ export default function CustomerProfilePage() {
                     <InlineEditField label="Payment Terms" value={customer?.payment_terms ? customer.payment_terms.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Net 30'} editing={false} />
                     <InlineEditField label="Credit Limit" value={customer?.credit_limit != null ? formatDisplayCurrency(customer.credit_limit, baseCurrency) : '—'} editing={false} />
                     <InlineEditField label="Credit Days" value={customer?.credit_days != null ? String(customer.credit_days) : '—'} editing={false} />
-                    <InlineEditField label="Price List" value={customer?.price_list || '—'} editing={false} />
+                    <InlineEditField label="Price List" value={priceLists.find((pl) => String(pl.id) === String(customer?.price_list_id))?.name || customer?.price_list || 'Organization default'} editing={false} />
                   </>
                 )}
               </div>
@@ -2418,6 +2439,7 @@ export default function CustomerProfilePage() {
             credit_limit: customer?.credit_limit != null ? customer.credit_limit : '',
             credit_days: customer?.credit_days != null ? customer.credit_days : 30,
             price_list: customer?.price_list || '',
+            price_list_id: customer?.price_list_id || '',
             tags: customer?.tags || [],
             notes: customer?.notes || '',
           }); }}

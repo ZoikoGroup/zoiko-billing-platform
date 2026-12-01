@@ -144,15 +144,6 @@ function catalogUnitPrice(product) {
 // it as free.
 const isUnpricedProductLine = (item) => Boolean(item.product_id) && !(Number(item.unit_price) > 0);
 
-// A pricing plan applies to an invoice when it is active and its effective
-// window covers the invoice's issue date (ISO yyyy-mm-dd strings compare
-// correctly as strings).
-const isPlanEffectiveOn = (plan, isoDate) => (
-  plan.is_active !== false
-  && (!plan.effective_from || plan.effective_from <= isoDate)
-  && (!plan.effective_to || plan.effective_to >= isoDate)
-);
-
 const loadJson = (key, fallback) => {
   try {
     const raw = localStorage.getItem(key);
@@ -608,24 +599,36 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
 
   const [exchangeRateError, setExchangeRateError] = useState(null);
 
+  // The backend pricing engine prices the line in the invoice currency for
+  // this customer (plan, customer / default price list or catalog, currency
+  // pricing, rules, discounts) -- the same step the saved line goes through.
+  const resolveLinePrice = async (productId, quantity, planId) => {
+    const invoiceCurrency = form.currency || orgSettings?.default_currency || undefined;
+    return pricingApi.resolvePrice({
+      product_id: productId, quantity, pricing_plan_id: planId || undefined,
+      customer_id: form.customer_id ? Number(form.customer_id) : undefined, currency: invoiceCurrency,
+    });
+  };
+
   const buildLineItemFromProduct = async (p, quantity = 1) => {
     setExchangeRateError(null);
     const full = p.description ? p : await productApi.get(p.id);
     let price = catalogUnitPrice(full) ?? 0;
     let pricing = {};
     let resolvedCurrency = null;
+    let availablePlans = [];
     try {
-      // Price through the backend PriceResolver (the same tenant-scoped
-      // resolver Quotations use) instead of picking a plan client-side. Only
-      // a single flat plan in effect on the issue date is applied; with none,
-      // or several (no basis to choose), the catalog price is used.
-      const plans = await pricingApi.listByProduct(full.id);
-      const items = Array.isArray(plans) ? plans : plans?.items || [];
-      const applicable = items.filter((pl) => pl.plan_type === "flat" && isPlanEffectiveOn(pl, form.issue_date));
-      const planId = applicable.length === 1 ? applicable[0].id : undefined;
-      const resolved = await pricingApi.resolvePrice(
-        planId ? { product_id: full.id, pricing_plan_id: planId, quantity } : { product_id: full.id, quantity }
-      );
+      // Every applicable plan -- flat, tiered, volume and graduated -- priced
+      // for this quantity, cheapest first: the cheapest is preselected and
+      // the line offers the others.
+      const invoiceCurrency = form.currency || orgSettings?.default_currency || undefined;
+      const plans = await pricingApi.applicablePlans({
+        product_id: full.id, quantity, currency: invoiceCurrency,
+        customer_id: form.customer_id ? Number(form.customer_id) : undefined,
+      }).catch(() => []);
+      availablePlans = Array.isArray(plans) ? plans : [];
+      const planId = availablePlans[0]?.pricing_plan_id;
+      const resolved = await resolveLinePrice(full.id, quantity, planId);
       const resolvedPrice = Number(resolved?.resolved_price);
       if (Number.isFinite(resolvedPrice)) {
         price = resolvedPrice;
@@ -635,6 +638,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
           price_source: resolved.price_source || undefined,
           base_price: resolved.base_price ?? undefined,
           resolved_price: resolved.resolved_price,
+          pricing_details: resolved.pricing_details || undefined,
         };
       }
     } catch (pricingErr) {
@@ -721,7 +725,29 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       billing_period: full.billing_period || full.billing_frequency || "monthly",
       included_hours: full.included_hours || "",
       overage_rate: full.overage_rate || "",
+      available_plans: availablePlans,
     };
+  };
+
+  // The user picks another applicable plan on a line: re-price it.
+  const changeLinePlan = async (index, planId) => {
+    const line = lineItems[index];
+    if (!line?.product_id) return;
+    try {
+      const resolved = await resolveLinePrice(line.product_id, Number(line.quantity) || 1, planId ? Number(planId) : undefined);
+      const unit = Number(resolved?.resolved_price);
+      if (!Number.isFinite(unit)) return;
+      setLineItems((prev) => prev.map((it, i) => (i !== index ? it : {
+        ...it,
+        unit_price: unit, original_amount: unit, original_currency: resolved.currency || it.invoice_currency,
+        exchange_rate: 1, converted_amount: unit,
+        pricing_plan_id: resolved.pricing_plan_id ?? undefined, price_source: resolved.price_source,
+        base_price: resolved.base_price, resolved_price: resolved.resolved_price,
+        pricing_details: resolved.pricing_details || undefined,
+      })));
+    } catch {
+      /* keep the current price */
+    }
   };
 
   const handleAddSelectedProducts = async () => {
@@ -1356,6 +1382,17 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">Unit Price</label>
+                    {item.available_plans?.length > 1 && (
+                      <select value={item.pricing_plan_id || ""} onChange={(e) => changeLinePlan(idx, e.target.value)}
+                        aria-label={`Pricing plan for item ${idx + 1}`}
+                        className="mb-1 block w-full rounded-lg border border-slate-200 px-2 py-1 text-xs">
+                        {item.available_plans.map((pl) => (
+                          <option key={pl.pricing_plan_id} value={pl.pricing_plan_id}>
+                            {pl.name} ({pl.pricing_model}) — {Number(pl.line_total).toFixed(2)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <input type="number" min="0" step="0.01" value={item.unit_price}
                       onChange={(e) => updateLineItem(idx, "unit_price", e.target.value)}
                       aria-label={`Unit price for item ${idx + 1}`}

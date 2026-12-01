@@ -153,6 +153,7 @@ class CustomerCreate(BaseModel):
     credit_limit: Optional[Decimal] = Decimal("0")
     credit_days: Optional[int] = None
     price_list: Optional[str] = None
+    price_list_id: Optional[int] = None  # pricing engine: the customer's price list
     billing_address: Optional[str] = None
     shipping_address: Optional[str] = None
     billing_country: Optional[str] = None
@@ -285,6 +286,7 @@ class CustomerUpdate(BaseModel):
     credit_limit: Optional[Decimal] = None
     credit_days: Optional[int] = None
     price_list: Optional[str] = None
+    price_list_id: Optional[int] = None  # pricing engine: the customer's price list
     billing_address: Optional[str] = None
     shipping_address: Optional[str] = None
     billing_country: Optional[str] = None
@@ -418,6 +420,7 @@ class CustomerResponse(BaseModel):
     credit_limit: Decimal
     credit_days: Optional[int]
     price_list: Optional[str]
+    price_list_id: Optional[int] = None  # pricing engine: the customer's price list
     credit_balance: Decimal
     outstanding_balance: Decimal
     total_revenue: Decimal
@@ -837,6 +840,10 @@ class PriceResolveRequest(BaseModel):
     product_id: int
     pricing_plan_id: Optional[int] = None
     quantity: Optional[Decimal] = None
+    # Pricing engine context (live preview = what the saved line will get).
+    customer_id: Optional[int] = None
+    currency: Optional[str] = Field(None, max_length=3)
+    discount_codes: Optional[List[str]] = None
 
 
 class PriceResolveResponse(BaseModel):
@@ -851,6 +858,8 @@ class PriceResolveResponse(BaseModel):
     pricing_model: Optional[str] = None
     tier_info: Optional[dict] = None
     resolved_price_type: Optional[str] = None
+    list_price: Optional[Decimal] = None
+    pricing_details: Optional[dict] = None
 
 
 class PlanTierCreate(BaseModel):
