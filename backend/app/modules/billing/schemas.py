@@ -2264,7 +2264,8 @@ class InvoiceCreate(BaseModel):
     )
     invoice_type: InvoiceType = InvoiceType.STANDARD
     issue_date: date
-    due_date: date
+    # Omitted -> issue date + the payment terms' days, else Default Due Days.
+    due_date: Optional[date] = None
     # ZB-TAX-ARCH-001 Phase 0. Omitted -> the organization's default seller
     # legal entity; tax_date omitted -> set from issue_date at issuance under
     # the legacy manual regime.

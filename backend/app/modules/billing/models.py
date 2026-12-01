@@ -3044,7 +3044,7 @@ class BillingConfiguration(Base):
     invoice_terms_and_conditions    = Column(Text, nullable=True)
     show_tax_breakdown              = Column(Boolean, default=True)
     show_discount                   = Column(Boolean, default=True)
-    show_shipping                   = Column(Boolean, default=False)
+    show_shipping                   = Column(Boolean, default=True)
     default_due_days                = Column(Integer, default=30)
     payment_reminder_days_before    = Column(Integer, default=3)
     late_payment_fee_percentage     = Column(Numeric(5, 2), default=0)
@@ -3058,7 +3058,7 @@ class BillingConfiguration(Base):
     # ── Payments ──
     default_payment_terms           = Column(CaseInsensitiveEnum(PaymentTerm), default=PaymentTerm.NET_30, nullable=False)
     payment_term_options            = Column(JSON, default=lambda: ["net_30", "net_15", "net_7", "due_on_receipt"])
-    supported_payment_methods       = Column(JSON, default=lambda: ["credit_card", "bank_transfer", "paypal"])
+    supported_payment_methods       = Column(JSON, default=lambda: ["credit_card", "bank_transfer", "cash", "offline"])
     auto_send_receipts              = Column(Boolean, default=True)
     exchange_rate_provider          = Column(CaseInsensitiveEnum(ExchangeRateProvider), default=ExchangeRateProvider.MANUAL, nullable=False)
     exchange_rate_auto_update       = Column(Boolean, default=False)

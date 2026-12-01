@@ -476,6 +476,27 @@ class InvoiceService:
 
         auto_numbering = not invoice_number or invoice_number.strip().lower() in ("auto", "auto-generated", "")
 
+        # Billing Configuration -> Invoicing defaults for what the request
+        # left blank: notes ("Invoice Notes"), the due date (the payment
+        # terms' days, else "Default Due Days"), and numbering ("Auto-generate
+        # invoice numbers" off -> a number must be given).
+        inv_config = self.config_service.get_configuration(organization_id)
+        if not (data.get("notes") or "").strip() and (getattr(inv_config, "invoice_notes", None) or "").strip():
+            data["notes"] = inv_config.invoice_notes
+        if not data.get("due_date"):
+            issue = data.get("issue_date") or datetime.utcnow().date()
+            data.setdefault("issue_date", issue)
+            terms = (data.get("payment_terms") or getattr(customer, "payment_terms", None) or "")
+            terms = getattr(terms, "value", terms)
+            days = CustomerService._TERMS_DAYS.get(str(terms).lower())
+            if days is None:
+                days = int(getattr(inv_config, "default_due_days", None) or 30)
+            data["due_date"] = issue + timedelta(days=days)
+        if auto_numbering and getattr(inv_config, "auto_generate_invoice_number", True) is False:
+            raise BadRequestException(
+                "Enter an invoice number (automatic numbering is off in Billing Configuration → Invoicing)."
+            )
+
         if auto_numbering:
             # Auto-generated numbers must never fail on a collision. The
             # sequence can drift behind existing invoices (e.g. rows seeded
@@ -1261,9 +1282,14 @@ class InvoiceService:
         # (document_lines); the email template only displays them, in the
         # same order as the public invoice page.
         from app.modules.billing.services.document_lines import format_document_totals, format_line_items
+        from app.modules.billing.utils.money_display import money_display
+
         doc_currency = inv.currency or self.config_service.get_default_currency(organization_id)
-        totals = format_document_totals(inv, doc_currency, paid_amount=inv.paid_amount or 0)
-        line_items = format_line_items(self.db, organization_id, items, doc_currency, total_attr="total")
+        # Billing Configuration display settings (precision, show discount /
+        # tax breakdown / shipping) apply to the email's amounts and rows.
+        with money_display(self.config_service.get_configuration(organization_id)):
+            totals = format_document_totals(inv, doc_currency, paid_amount=inv.paid_amount or 0)
+            line_items = format_line_items(self.db, organization_id, items, doc_currency, total_attr="total")
 
         # PDF generation must succeed before the invoice can be marked SENT —
         # a failed PDF is no longer silently downgraded to "send without
@@ -1295,6 +1321,7 @@ class InvoiceService:
                 discount_amount=totals["discount_amount"],
                 discount_percentage=totals["discount_percentage"],
                 tax_amount=totals["tax_amount"],
+                shipping_amount=totals.get("shipping_amount", ""),
                 amount_paid=totals["amount_paid"],
                 reference=inv.po_number or "",
                 notes=inv.notes or "",
@@ -1574,8 +1601,18 @@ class InvoiceService:
 
         currency = inv.currency or self.config_service.get_default_currency(inv.organization_id)
 
+        from app.modules.billing.utils.money_display import display_number, display_prefs_from_config
+
+        prefs = display_prefs_from_config(config)
+
         def _money(v) -> str:
-            return f"{round_money(v if v is not None else 0, currency):,.2f}"
+            # Billing Configuration currency precision (display only).
+            if prefs["precision"] is None:
+                return f"{round_money(v if v is not None else 0, currency):,.2f}"
+            from app.modules.billing.utils.money_display import money_display
+
+            with money_display(config):
+                return display_number(v if v is not None else 0, currency)
 
         def _fmt_date(d) -> Optional[str]:
             return d.strftime("%d %b %Y") if d else None
@@ -1594,19 +1631,12 @@ class InvoiceService:
         else:
             payment_status = "unpaid"
 
-        gateways = []
-        gateway_flags = {
-            "stripe": config.gateway_stripe_enabled,
-            "razorpay": config.gateway_razorpay_enabled,
-            "paypal": config.gateway_paypal_enabled,
-            "cash": config.gateway_cash_enabled,
-            "bank_transfer": config.gateway_bank_transfer_enabled,
-            "upi": config.gateway_upi_enabled,
-            "offline": config.gateway_offline_enabled,
-        }
-        for name, enabled in gateway_flags.items():
-            if enabled:
-                gateways.append(name)
+        # Billing Configuration -> Payments "Payment methods shown to customers"
+        # (supported_payment_methods) is the one list the public page offers
+        # offline methods from (bank transfer, UPI, cash, offline). Card
+        # payment is offered when Stripe Connect is ready (below). Migration
+        # b6c7d8e9f0a1 folded the old per-method toggles into this list.
+        gateways = [str(m).strip().lower() for m in (config.supported_payment_methods or []) if str(m).strip()]
 
         # Both conditions every payment path enforces (platform key + the
         # org's active, charge-enabled Connect account), with a safe reason
@@ -1635,6 +1665,14 @@ class InvoiceService:
             "paid_amount": _money(paid),
             "balance_due": _money(balance),
             "notes": inv.notes,
+            # Billing Configuration -> Invoicing display switches and currency
+            # symbol position, applied by the public invoice page.
+            "display": {
+                "show_discount": prefs["show_discount"],
+                "show_tax_breakdown": prefs["show_tax_breakdown"],
+                "show_shipping": prefs["show_shipping"],
+                "currency_position": prefs["position"],
+            },
             "po_number": inv.po_number,
             "payment_terms": inv.payment_terms or (config.default_payment_terms.value if config.default_payment_terms else None),
             "customer": {
@@ -1953,7 +1991,10 @@ class InvoiceService:
                 Invoice.is_active == True,
                 Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PARTIALLY_PAID]),
                 Invoice.due_date.isnot(None),
-                Invoice.due_date < today,
+                # Payments "Grace Period (Days)": overdue only after the grace days.
+                Invoice.due_date < today - timedelta(
+                    days=max(int(getattr(self.config_service.get_configuration(organization_id),
+                                         "grace_period_days", 0) or 0), 0)),
             )
             .all()
         )

@@ -16,7 +16,13 @@ from app.modules.billing.utils.currency_utils import round_money
 
 
 def _money(value, currency: str) -> str:
-    return f"{round_money(value or 0, currency):,.2f}"
+    # Billing Configuration currency precision when built inside
+    # money_display(config) (utils/money_display.py); else 2 decimals.
+    from app.modules.billing.utils.money_display import current_prefs, display_number
+
+    if current_prefs()["precision"] is None:
+        return f"{round_money(value or 0, currency):,.2f}"
+    return display_number(value or 0, currency)
 
 
 def _qty(q) -> str:
@@ -90,12 +96,17 @@ def format_line_items(
 def format_document_totals(doc: Any, currency: str, paid_amount: Optional[Any] = None) -> Dict[str, str]:
     """Totals block for an invoice or quote. Empty discount fields when the
     document has no discount, so the template can omit the row."""
-    discount = Decimal(str(getattr(doc, "discount_amount", 0) or 0))
+    from app.modules.billing.utils.money_display import current_prefs
+
+    show = current_prefs()  # Invoicing -> Show discount / tax breakdown / shipping
+    discount = Decimal(str(getattr(doc, "discount_amount", 0) or 0)) if show["show_discount"] else Decimal("0")
+    shipping = Decimal(str(getattr(doc, "shipping_amount", 0) or 0)) if show["show_shipping"] else Decimal("0")
     totals = {
         "subtotal": _money(doc.subtotal, currency),
         "discount_amount": _money(discount, currency) if discount else "",
         "discount_percentage": _pct(getattr(doc, "discount_percentage", None)).rstrip("%") if discount else "",
-        "tax_amount": _money(doc.tax_amount, currency),
+        "tax_amount": _money(doc.tax_amount, currency) if show["show_tax_breakdown"] else "",
+        "shipping_amount": _money(shipping, currency) if shipping else "",
         "total_amount": _money(doc.total_amount, currency),
     }
     if paid_amount is not None:

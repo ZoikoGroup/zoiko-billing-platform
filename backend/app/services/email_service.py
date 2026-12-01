@@ -1212,14 +1212,17 @@ def _render_quote_totals_html(subtotal, discount_amount, tax_amount, total_amoun
 
 def _render_invoice_totals_html(subtotal, tax_amount, amount_paid, balance_due, currency: str = "USD",
                                 discount_amount: str = "", discount_percentage: str = "",
-                                total_amount: str = "") -> str:
+                                total_amount: str = "", shipping_amount: str = "") -> str:
     """Same order as the public invoice page: Subtotal -> Discount (%) ->
     Tax -> Invoice Total -> Amount paid -> Balance due. Values are
     pre-formatted by the billing service; nothing is calculated here."""
     rows = [_total_row("Subtotal", subtotal)]
     if discount_amount:
         rows.append(_total_row(_discount_label(discount_percentage), f"-{discount_amount}"))
-    rows.append(_total_row("Tax", tax_amount))
+    if tax_amount:  # empty when Invoicing -> Show tax breakdown is off
+        rows.append(_total_row("Tax", tax_amount))
+    if shipping_amount:
+        rows.append(_total_row("Shipping", shipping_amount))
     if total_amount:
         rows.append(_total_row("Invoice total", total_amount))
     rows.append(_total_row("Amount paid", amount_paid))
@@ -1253,6 +1256,7 @@ def send_invoice_email(
     target_record_id: str = None,
     discount_amount: str = "",
     discount_percentage: str = "",
+    shipping_amount: str = "",
 ) -> bool:
     """event_id scopes the email engine's dedupe key. Without it the key falls
     back to template+recipient, which blocks every invoice email after the
@@ -1282,6 +1286,7 @@ def send_invoice_email(
         "totals_html": _render_invoice_totals_html(
             subtotal, tax_amount, amount_paid, balance_due, currency,
             discount_amount=discount_amount, discount_percentage=discount_percentage, total_amount=total_amount,
+            shipping_amount=shipping_amount,
         ),
     }, db=db, organization_id=organization_id, attachments=attachments, event_name="invoice.sent",
        event_id=event_id, target_record_id=target_record_id)

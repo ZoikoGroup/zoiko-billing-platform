@@ -11,12 +11,15 @@ from app.modules.billing.utils.currency_utils import get_currency_decimal_digits
 
 
 def _fmt_money(value: Any, currency: str = "") -> str:
+    # Billing Configuration currency precision / symbol position when the
+    # document is built inside money_display(config) (utils/money_display.py).
+    from app.modules.billing.utils.money_display import display_number, with_currency
+
     try:
-        digits = get_currency_decimal_digits(currency) if currency else 2
-        amount = f"{round_money(value or 0, currency):,.{digits}f}"
+        amount = display_number(value or 0, currency)
     except (TypeError, ValueError, ArithmeticError):
         amount = "0.00"
-    return f"{currency} {amount}".strip()
+    return with_currency(amount, currency).strip()
 
 
 def _document_currency(record_currency: Optional[str], org_config: Any = None) -> str:
@@ -45,16 +48,20 @@ def _fmt_date(value: Any) -> str:
 def _fmt_inr_grouped(value: Any) -> str:
     """Format a number with Indian digit grouping (e.g. 48,500.00 → 48,500.00;
     1,00,000 → 1,00,000)."""
+    from app.modules.billing.utils.money_display import display_digits
+
+    digits = display_digits("INR")
     try:
-        val = f"{float(value or 0):.2f}"
+        val = f"{float(value or 0):.{digits}f}"
     except (TypeError, ValueError, ArithmeticError):
         return "0.00"
     neg = ""
     if val.startswith("-"):
         neg, val = "-", val[1:]
     int_part, _, frac = val.partition(".")
+    sep = "." if frac else ""
     if len(int_part) <= 3:
-        return f"{neg}{int_part}.{frac}"
+        return f"{neg}{int_part}{sep}{frac}"
     head, tail = int_part[:-3], int_part[-3:]
     groups = []
     while head:
@@ -65,7 +72,9 @@ def _fmt_inr_grouped(value: Any) -> str:
 
 def _fmt_inr(value: Any, currency: str = "") -> str:
     if (currency or "").upper() == "INR":
-        return f"INR {_fmt_inr_grouped(value)}"
+        from app.modules.billing.utils.money_display import with_currency
+
+        return with_currency(_fmt_inr_grouped(value), "INR")
     return _fmt_money(value, currency)
 
 
@@ -496,6 +505,7 @@ def _build_invoice_document(
     org_logo_url: Optional[str] = None,
     org_footer_lines: Optional[List[str]] = None,
     trial: bool = False,
+    shipping: Any = None,
 ) -> bytes:
     """Render an invoice PDF matching the on-screen React preview design:
     purple accent, status pill, Code/HSN item table, Indian amount-in-words,
@@ -736,9 +746,15 @@ def _build_invoice_document(
     totals_rows = [
         [p("Subtotal", total_row_style), p(_fmt_inr(subtotal, currency), total_row_style)],
     ]
-    if discount and float(discount or 0) != 0:
+    from app.modules.billing.utils.money_display import current_prefs
+
+    show = current_prefs()  # Invoicing -> Show discount / tax breakdown / shipping
+    if show["show_discount"] and discount and float(discount or 0) != 0:
         totals_rows.append([p("Discount", total_row_style), p(_fmt_inr(discount, currency), total_row_style)])
-    totals_rows.append([p("Tax", total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
+    if show["show_tax_breakdown"]:
+        totals_rows.append([p("Tax", total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
+    if show["show_shipping"] and shipping and float(shipping or 0) != 0:
+        totals_rows.append([p("Shipping", total_row_style), p(_fmt_inr(shipping, currency), total_row_style)])
     totals_rows.append([p("Total", total_bold_style), p(_fmt_inr(total, currency), total_bold_style)])
     if amount_paid and float(amount_paid or 0) != 0:
         totals_rows.append([p("Amount Paid", total_row_style), p(_fmt_inr(amount_paid, currency), total_row_style)])
@@ -1102,9 +1118,13 @@ def _build_quote_document(
     totals_rows = [
         [p("Subtotal", total_row_style), p(_fmt_inr(subtotal, currency), total_row_style)],
     ]
-    if discount and float(discount or 0) != 0:
+    from app.modules.billing.utils.money_display import current_prefs
+
+    show = current_prefs()  # Invoicing -> Show discount / tax breakdown / shipping
+    if show["show_discount"] and discount and float(discount or 0) != 0:
         totals_rows.append([p("Discount", total_row_style), p(_fmt_inr(discount, currency), total_row_style)])
-    totals_rows.append([p("Tax", total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
+    if show["show_tax_breakdown"]:
+        totals_rows.append([p("Tax", total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
     totals_rows.append([p("Total", total_bold_style), p(_fmt_inr(total, currency), total_bold_style)])
     totals_table = Table(totals_rows, colWidths=[40 * mm, 55 * mm], hAlign="RIGHT")
     totals_table.setStyle(TableStyle([
@@ -1325,31 +1345,40 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None) -> 
         getattr(org_config, "billing_phone", None) or getattr(org_config, "phone", None),
     ]
 
+    from app.modules.billing.utils.money_display import money_display
+
+    with money_display(org_config):
+        return _build_invoice_pdf_with_prefs(locals())
+
+
+def _build_invoice_pdf_with_prefs(v: dict) -> bytes:
+    invoice, org_config, db = v["invoice"], v["org_config"], v["db"]
     return _build_invoice_document(
-        org_name=org_name,
-        org_lines=org_lines,
-        customer_name=customer_name,
-        customer_lines=customer_lines,
-        invoice_label=invoice_label,
+        org_name=v["org_name"],
+        org_lines=v["org_lines"],
+        customer_name=v["customer_name"],
+        customer_lines=v["customer_lines"],
+        invoice_label=v["invoice_label"],
         invoice_number=invoice.invoice_number or f"#{invoice.id}",
         po_number=getattr(invoice, "po_number", None),
-        currency=currency,
+        currency=v["currency"],
         issue_date=_fmt_date(invoice.issue_date),
         due_date=_fmt_date(invoice.due_date),
-        payment_terms=payment_terms,
+        payment_terms=v["payment_terms"],
         balance_due=invoice.balance_due if hasattr(invoice, "balance_due") else None,
-        item_rows=item_rows,
+        item_rows=v["item_rows"],
         subtotal=invoice.subtotal,
         discount=invoice.discount_amount,
         tax=invoice.tax_amount,
         total=invoice.total_amount,
         amount_paid=invoice.paid_amount if hasattr(invoice, "paid_amount") else None,
-        bank_rows=bank_rows,
-        terms_list=terms_list,
-        notes=notes,
-        org_logo_url=org_logo_url,
-        org_footer_lines=org_footer_lines,
+        bank_rows=v["bank_rows"],
+        terms_list=v["terms_list"],
+        notes=v["notes"],
+        org_logo_url=v["org_logo_url"],
+        org_footer_lines=v["org_footer_lines"],
         trial=_org_on_trial(db, getattr(invoice, "organization_id", None)),
+        shipping=getattr(invoice, "shipping_amount", None),
     )
 
 

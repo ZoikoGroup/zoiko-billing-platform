@@ -111,10 +111,26 @@ def _find_all_invoices_due_for_overdue(db) -> Dict[int, List[Invoice]]:
         .all()
     )
 
+    # Billing Configuration -> Payments "Grace Period (Days)": an invoice is
+    # overdue only once its due date is more than grace_period_days past.
+    grace = _grace_days_by_org(db, {inv.organization_id for inv in rows})
     by_org: Dict[int, List[Invoice]] = {}
     for inv in rows:
+        if (today - inv.due_date).days <= grace.get(inv.organization_id, 0):
+            continue
         by_org.setdefault(inv.organization_id, []).append(inv)
     return by_org
+
+
+def _grace_days_by_org(db, org_ids) -> Dict[int, int]:
+    from app.modules.billing.models import BillingConfiguration
+
+    if not org_ids:
+        return {}
+    rows = db.query(BillingConfiguration.organization_id, BillingConfiguration.grace_period_days).filter(
+        BillingConfiguration.organization_id.in_(org_ids),
+    ).all()
+    return {org_id: max(int(days or 0), 0) for org_id, days in rows}
 
 
 def _process_org_invoices(db, organization_id: int, invoices: List[Invoice]) -> Dict[str, Any]:

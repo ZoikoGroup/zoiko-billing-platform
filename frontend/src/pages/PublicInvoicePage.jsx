@@ -532,19 +532,20 @@ export default function PublicInvoicePage() {
                   <span>Subtotal</span>
                   <span className="pub-mono">{fmtCcy(parseMoney(invoice.subtotal || 0), currency)}</span>
                 </div>
-                {parseMoney(invoice.discount_percentage || 0) > 0 && (
+                {/* Billing Configuration -> Invoicing display switches */}
+                {invoice.display?.show_discount !== false && parseMoney(invoice.discount_percentage || 0) > 0 && (
                   <div className="pub-fin-row pub-fin-row--discount">
                     <span>Discount ({invoice.discount_percentage}%)</span>
                     <span className="pub-mono">-{fmtCcy(parseMoney(invoice.discount_amount || 0), currency)}</span>
                   </div>
                 )}
-                {parseMoney(invoice.tax_amount || 0) > 0 && (
+                {invoice.display?.show_tax_breakdown !== false && parseMoney(invoice.tax_amount || 0) > 0 && (
                   <div className="pub-fin-row">
                     <span>Tax</span>
                     <span className="pub-mono">{fmtCcy(parseMoney(invoice.tax_amount), currency)}</span>
                   </div>
                 )}
-                {parseMoney(invoice.shipping_amount || 0) > 0 && (
+                {(invoice.display ? invoice.display.show_shipping === true : true) && parseMoney(invoice.shipping_amount || 0) > 0 && (
                   <div className="pub-fin-row">
                     <span>Shipping</span>
                     <span className="pub-mono">{fmtCcy(parseMoney(invoice.shipping_amount), currency)}</span>
