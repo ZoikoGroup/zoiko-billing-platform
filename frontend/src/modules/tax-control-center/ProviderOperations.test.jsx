@@ -86,7 +86,7 @@ describe("P9 provider operations", () => {
     expect(svc.providerHealthAction.mock.calls[0]).toEqual(["fake-provider", "suspend", { reason: "Contract ended" }]);
     expect(svc.providerHealthAction.mock.calls[1]).toEqual(["fake-provider", "suspend", { reason: "Contract ended", code: "123456" }]);
     expect(await screen.findByRole("button", { name: "Resume provider" })).toBeInTheDocument();
-  });
+  }, 30000);   // two waitFor(5s) steps plus MFA: slower than the 5s default under a full run
 
   it("disables suspend for a tax reviewer, with the reason as text", async () => {
     current.user = REVIEWER;
