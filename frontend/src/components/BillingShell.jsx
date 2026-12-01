@@ -517,6 +517,67 @@ function useBillingFeatureConfig() {
   return config;
 }
 
+export function displayNameOf(user) {
+  if (!user) return "";
+  const full = [user.first_name, user.last_name].filter(Boolean).join(" ").trim();
+  return user.name || full || user.full_name || user.email || "";
+}
+
+// Pinned footer for every role's sidebar (Organization Admin, Billing Admin,
+// Super Admin): user card (initials, full name, role), Sign out and
+// "Powered by Zoiko Billing". The navigation above it scrolls; this never
+// does. Collapsed: icons only (avatar and the sign-out icon).
+export function SidebarFooter({ collapsed = false, onNavigate }) {
+  const { user, role, logout } = useAuth();
+  const navigate = useNavigate();
+  const roleLabel = ROLE_LABELS[role] || ROLE_LABELS[user?.role] || "";
+  const name = displayNameOf(user) || roleLabel || "Account";
+
+  const handleSignOut = () => {
+    onNavigate?.();
+    logout();
+    navigate("/login", { replace: true });
+  };
+
+  return (
+    <div data-testid="sidebar-footer" className="shrink-0 border-t border-white/10 pt-4">
+      <div className={`flex items-center gap-3 rounded-xl px-1 py-1.5 ${collapsed ? "justify-center" : ""}`}
+        title={collapsed ? `${name}${roleLabel ? ` — ${roleLabel}` : ""}` : undefined}>
+        <div aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-500/20 text-sm font-bold text-brand-300">
+          {initialsOf(user)}
+        </div>
+        {collapsed ? null : (
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-white">{name}</p>
+            {roleLabel ? <p className="truncate text-[11px] font-medium text-[#94A3B8]">{roleLabel}</p> : null}
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={handleSignOut}
+        title={collapsed ? "Sign out" : undefined}
+        aria-label="Sign out"
+        className={`mt-2 flex w-full items-center gap-3 rounded-xl bg-white/5 py-2.5 text-sm text-[#CBD5E1] transition-colors hover:bg-white/10 hover:text-white ${
+          collapsed ? "justify-center px-2" : "px-3"
+        }`}
+      >
+        <LogOut className="h-[18px] w-[18px] shrink-0" />
+        {collapsed ? null : <span>Sign out</span>}
+      </button>
+
+      {collapsed ? null : (
+        <p className="mt-4 text-center text-[10px] font-medium uppercase tracking-[0.2em] text-[#64748B]">
+          Powered by
+          <br />
+          <span className="text-xs font-bold tracking-normal text-[#94A3B8]">Zoiko Billing</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
 // Accordion sidebar for org_admin / billing_admin — unchanged by the
 // super_admin flat-sidebar redesign (see SuperAdminSidebarContent below,
 // which super_admin renders instead of this component entirely).
@@ -581,7 +642,7 @@ export function SidebarContent({ onNavigate, role }) {
         </button>
       </div>
 
-      <div className="sidebar-nav flex-1 min-h-0 space-y-3 overflow-y-auto overscroll-contain pb-6 pr-1">
+      <div className="sidebar-nav flex-1 min-h-0 space-y-3 overflow-y-auto overscroll-contain pb-4 pr-1">
         {showOrgNav && visibleTop.length > 0 ? (
           <div className="mb-6 space-y-3 border-b border-white/10 pb-6">
             {visibleTop.map((item) => (
@@ -647,21 +708,21 @@ export function SidebarContent({ onNavigate, role }) {
           </div>
         ) : null}
       </div>
+
+      <SidebarFooter onNavigate={onNavigate} />
     </div>
   );
 }
 
 function initialsOf(user) {
-  if (!user) return "SA";
-  if (user.name) {
-    const parts = user.name.trim().split(/\s+/);
+  if (!user) return "?";
+  const full = displayNameOf(user);
+  if (full && !full.includes("@")) {
+    const parts = full.trim().split(/\s+/);
     return parts.slice(0, 2).map((p) => p[0]).join("").toUpperCase();
   }
-  if (user.first_name || user.last_name) {
-    return `${user.first_name?.[0] || ""}${user.last_name?.[0] || ""}`.toUpperCase() || "SA";
-  }
   if (user.email) return user.email.slice(0, 2).toUpperCase();
-  return "SA";
+  return "?";
 }
 
 // Flat, non-collapsible sidebar for super_admin only — no accordions, no
@@ -670,14 +731,7 @@ function initialsOf(user) {
 // org_admin/billing_admin keep SidebarContent above, completely unchanged.
 function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleCollapsed }) {
   const { pathname, search } = useLocation();
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
-
-  const handleSignOut = () => {
-    onNavigate();
-    logout();
-    navigate("/login", { replace: true });
-  };
+  const { user } = useAuth();
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -777,43 +831,7 @@ function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleColl
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-white/10 pt-4">
-        <div className={`flex items-center gap-3 rounded-xl px-1 py-1.5 ${collapsed ? "justify-center" : ""}`}>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-500/20 text-sm font-bold text-brand-300">
-            {initialsOf(user)}
-          </div>
-          {collapsed ? null : (
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-white">
-                {user?.name || user?.email || "Super Admin"}
-              </p>
-              <p className="truncate text-[11px] font-medium text-[#94A3B8]">
-                {ROLE_LABELS.super_admin || "Super Admin"}
-              </p>
-            </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={handleSignOut}
-          title={collapsed ? "Sign out" : undefined}
-          className={`mt-2 flex w-full items-center gap-3 rounded-xl bg-white/5 py-2.5 text-sm text-[#CBD5E1] transition-colors hover:bg-white/10 hover:text-white ${
-            collapsed ? "justify-center px-2" : "px-3"
-          }`}
-        >
-          <LogOut className="h-[18px] w-[18px] shrink-0" />
-          {collapsed ? null : <span>Sign out</span>}
-        </button>
-
-        {collapsed ? null : (
-          <p className="mt-4 text-center text-[10px] font-medium uppercase tracking-[0.2em] text-[#64748B]">
-            Powered by
-            <br />
-            <span className="text-xs font-bold tracking-normal text-[#94A3B8]">Zoiko Billing</span>
-          </p>
-        )}
-      </div>
+      <SidebarFooter collapsed={collapsed} onNavigate={onNavigate} />
     </div>
   );
 }
