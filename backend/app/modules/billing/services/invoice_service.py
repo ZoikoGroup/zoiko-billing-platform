@@ -293,6 +293,26 @@ class InvoiceService:
                 invoice_id, e,
             )
 
+    def preview_invoice_number(self, organization_id: int, prefix: Optional[str] = None,
+                               number_format: Optional[str] = None, sequence_reset: Optional[str] = None) -> Dict[str, Any]:
+        """The number the NEXT invoice would get, rendered by the real numbering
+        logic (DocumentSequenceService.peek_next_number: the org's live sequence,
+        reset window and zero-padding), optionally with settings the admin has
+        not saved yet. Read-only: nothing is consumed or locked."""
+        config = self.config_service.get_configuration(organization_id)
+        fmt_value = number_format or getattr(config.invoice_number_format, "value", config.invoice_number_format) or NumberFormat.PREFIX_YYYY_SEQ.value
+        reset_value = sequence_reset or getattr(config.invoice_sequence_reset, "value", config.invoice_sequence_reset) or SequenceReset.ANNUALLY.value
+        try:
+            fmt = NumberFormat(fmt_value)
+            reset = SequenceReset(reset_value)
+        except ValueError:
+            raise BadRequestException("Unknown number format or sequence reset.")
+        use_prefix = prefix if prefix is not None else (config.invoice_prefix or "INV-")
+        preview = self.sequence_service.peek_next_number(organization_id, "invoice", use_prefix, fmt, reset)
+        # Duplicate prevention in the real flow: a number already taken (manual entry) is skipped on issue.
+        return {"next_number": preview, "prefix": use_prefix, "format": fmt.value, "sequence_reset": reset.value,
+                "padding": 5, "auto_generate": bool(getattr(config, "auto_generate_invoice_number", True))}
+
     def _generate_invoice_number(self, organization_id: int) -> str:
         """Generate invoice number using billing configuration format.
 
