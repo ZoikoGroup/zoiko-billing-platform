@@ -21,6 +21,10 @@ from app.modules.billing.utils.currency_utils import get_currency_symbol, valida
 logger = logging.getLogger("zoiko_billing")
 
 
+class CurrencyNotConfiguredError(BadRequestException):
+    """The organization has no usable currency; it is never silently USD."""
+
+
 def validate_email(email: Optional[str]) -> Optional[str]:
     if not email:
         return None
@@ -339,52 +343,64 @@ class BillingConfigurationService:
         data["tax_number"] = org.tax_no
         data["business_registration_number"] = org.registration_number
 
-        if org.currency:
-            currency_str = org.currency.strip().upper()
-            try:
-                currency = CurrencyCode(currency_str)
-            except ValueError:
-                currency = None
-                logger.warning(
-                    "Organization %s currency %r is not supported by CurrencyCode; "
-                    "keeping CONFIGURATION_DEFAULTS currency (USD)",
-                    organization_id, org.currency,
-                )
-            if currency is not None:
-                # get_default_currency() prefers base_currency over default_currency,
-                # so all three are kept in sync or the seeded currency would be ignored.
-                data["default_currency"] = currency
-                data["home_currency"] = currency
-                data["base_currency"] = currency
-                # Mirror organizations/router.py's currency-update path: the org's
-                # own currency must always be a supported currency, or a fresh
-                # non-USD org seeds with its base currency missing from
-                # supported_currencies (CONFIGURATION_DEFAULTS is USD-only).
-                supported = list(data.get("supported_currencies") or [])
-                if currency_str not in supported:
-                    supported.append(currency_str)
-                    data["supported_currencies"] = supported
+        # The org's currency: the one chosen at registration, else the one its
+        # country uses (India -> INR). Never a silent USD: with neither, the
+        # configuration is NOT seeded and the admin is told to choose one.
+        from app.modules.auth.country_currency import get_default_currency_for_country
 
-                # Derive tax_label/tax_id_label from the registration
-                # country's tax profile (country_tax_profiles.py) when this
-                # country is covered -- this is the precise, country-aware
-                # source ("GST"/"VAT"/"Sales Tax"/"Consumption Tax" plus the
-                # actual tax-identifier name like "GSTIN"), and correctly
-                # distinguishes countries that share a currency (France vs.
-                # Germany, both EUR). Falls back to deriving tax_label from
-                # the starter tax catalogue by currency alone (the older,
-                # coarser behavior) when the country isn't covered yet, and
-                # to CONFIGURATION_DEFAULTS' generic "VAT" when neither is.
-                from app.modules.billing.utils.country_tax_profiles import get_country_tax_profile
-                tax_profile = get_country_tax_profile(org.country)
-                if tax_profile is not None:
-                    data["tax_label"] = tax_profile.tax_system
-                    data["tax_id_label"] = tax_profile.tax_id_label
-                else:
-                    from app.modules.billing.utils.tax_catalogue import get_catalogue_entries_for_currency
-                    catalogue_entries = get_catalogue_entries_for_currency(currency_str)
-                    if catalogue_entries:
-                        data["tax_label"] = catalogue_entries[0].tax_type.value.upper()
+        currency = None
+        currency_str = (org.currency or "").strip().upper()
+        for candidate in (currency_str, get_default_currency_for_country(org.country)):
+            if not candidate:
+                continue
+            try:
+                currency = CurrencyCode(str(candidate).strip().upper())
+                currency_str = currency.value
+                break
+            except ValueError:
+                logger.warning("Organization %s: currency %r is not supported by CurrencyCode", organization_id, candidate)
+        if currency is None:
+            raise CurrencyNotConfiguredError(
+                "This organization has no supported currency (registered currency "
+                f"{org.currency!r}, country {org.country!r}). Choose the organization's currency in "
+                "Organization settings before using billing."
+            )
+        # get_default_currency() prefers base_currency over default_currency,
+        # so all three are kept in sync or the seeded currency would be ignored.
+        data["default_currency"] = currency
+        data["home_currency"] = currency
+        data["base_currency"] = currency
+        # New products default to the org's currency (was a fixed "USD").
+        data["default_product_currency"] = currency_str
+        # Mirror organizations/router.py's currency-update path: the org's
+        # own currency must always be a supported currency, or a fresh
+        # non-USD org seeds with its base currency missing from
+        # supported_currencies (CONFIGURATION_DEFAULTS is USD-only).
+        supported = list(data.get("supported_currencies") or [])
+        if currency_str not in supported:
+            supported.append(currency_str)
+            data["supported_currencies"] = supported
+
+        # Derive tax_label/tax_id_label from the registration
+        # country's tax profile (country_tax_profiles.py) when this
+        # country is covered -- this is the precise, country-aware
+        # source ("GST"/"VAT"/"Sales Tax"/"Consumption Tax" plus the
+        # actual tax-identifier name like "GSTIN"), and correctly
+        # distinguishes countries that share a currency (France vs.
+        # Germany, both EUR). Falls back to deriving tax_label from
+        # the starter tax catalogue by currency alone (the older,
+        # coarser behavior) when the country isn't covered yet, and
+        # to CONFIGURATION_DEFAULTS' generic "VAT" when neither is.
+        from app.modules.billing.utils.country_tax_profiles import get_country_tax_profile
+        tax_profile = get_country_tax_profile(org.country)
+        if tax_profile is not None:
+            data["tax_label"] = tax_profile.tax_system
+            data["tax_id_label"] = tax_profile.tax_id_label
+        else:
+            from app.modules.billing.utils.tax_catalogue import get_catalogue_entries_for_currency
+            catalogue_entries = get_catalogue_entries_for_currency(currency_str)
+            if catalogue_entries:
+                data["tax_label"] = catalogue_entries[0].tax_type.value.upper()
 
         # A GST country (tax label "GST", e.g. India) has GST on; the Tax
         # tab's "Tax Types" otherwise showed GST off for a GST org.
@@ -692,7 +708,10 @@ class BillingConfigurationService:
                 result = str(val)
                 cache_service.cache_set(key, result, ttl=_settings.REDIS_CONFIG_TTL)
                 return result
-        return "USD"
+        # Never a silent USD: an organization with no currency must choose one.
+        raise CurrencyNotConfiguredError(
+            "This organization has no currency configured. Choose one in Billing Configuration -> General."
+        )
 
     def get_currency_symbol(self, organization_id: int) -> str:
         currency_code = self.get_default_currency(organization_id)
