@@ -91,10 +91,10 @@ describe("Invoice Settings page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Validation failed");
   });
 
-  it("keeps saved-only settings visible, disabled and labelled Planned", async () => {
+  it("shows no Planned label; every setting is a normal, editable control", async () => {
     await load();
-    expect(screen.getByLabelText("Enable Revenue Recognition")).toBeDisabled();
-    expect(screen.getAllByText(/Planned — not applied yet/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/Planned/i)).toBeNull();
+    expect(screen.getByLabelText("Enable Revenue Recognition")).not.toBeDisabled();
     expect(screen.getByLabelText("Default Due Days")).not.toBeDisabled();
   });
 });

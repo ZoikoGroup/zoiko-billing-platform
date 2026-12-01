@@ -562,7 +562,7 @@ export default function InvoiceSettingsPage() {
                 {form.draft_behaviour === "send_for_approval" && <option value="send_for_approval">Send for approval (not available: kept as a draft)</option>}
               </select>
             </SettingsField>
-            <SettingsField planned label="Enable Revenue Recognition" icon={ToggleLeft} description="Today revenue schedules are always available on the Revenue page">
+            <SettingsField label="Enable Revenue Recognition" icon={ToggleLeft} description="Saved; revenue schedules are always available on the Revenue page">
               <select aria-label="Enable Revenue Recognition" value={String(form.enable_revenue_recognition)} onChange={(e) => updateField("enable_revenue_recognition", e.target.value === "true")} className={inputClass}>
                 <option value="true">Enabled</option>
                 <option value="false">Disabled</option>

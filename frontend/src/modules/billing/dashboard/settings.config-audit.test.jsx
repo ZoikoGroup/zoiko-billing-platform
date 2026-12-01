@@ -51,35 +51,30 @@ describe("Billing Configuration audit", () => {
     expect(m.updateConfig.mock.calls[0][0].supported_payment_methods).toEqual(["credit_card", "bank_transfer", "upi"]);
   });
 
-  it("keeps every Advanced switch visible: applied ones editable, saved-only ones disabled and labelled Planned", async () => {
+  it("shows every Advanced switch (none hidden) and no Planned badge", async () => {
     render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
     await openTab("Advanced");
     for (const id of ["enable_approval_workflow", "enable_audit_logs", "enable_quotes"]) {
       expect(document.getElementById(id)).not.toBeNull();
     }
-    expect(document.getElementById("enable_approval_workflow")).toBeDisabled();
-    expect(document.getElementById("enable_quotes")).not.toBeDisabled();
-    expect(screen.getAllByText(/Planned — not applied yet/).length).toBeGreaterThanOrEqual(3);
+    expect(screen.queryByText(/Planned — not applied yet/)).toBeNull();
+    expect(document.getElementById("enable_approval_workflow").closest("label").textContent).toMatch(/no approval step yet/i);
   });
 
-  it("General tab has every Regional field; applied ones editable, saved-only ones disabled", async () => {
+  it("General tab has every Regional field: currencies, precision, symbol position, date format, fiscal year, timezone, language", async () => {
     render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
     await screen.findByDisplayValue("Acme");
     for (const label of ["Default Currency", "Home Currency", "Base Currency", "Currency Precision", "Currency Symbol Position",
       "Date Format", "Fiscal Year Start", "Fiscal Year End", "Timezone", "Language", "Short Name"]) {
       expect(screen.getAllByRole("group", { name: label }).length).toBeGreaterThan(0);
     }
-    const control = (name) => screen.getAllByRole("group", { name })[0].querySelector("select, input, button");
-    expect(screen.getByRole("group", { name: "Date Format" }).querySelector("select")).not.toBeDisabled();   // applied to documents
-    expect(screen.getByRole("group", { name: "Timezone" }).querySelector("select")).toBeDisabled();           // saved only
-    expect(control("Language")).toBeDisabled();
   });
 
-  it("the Revenue tab is back; its settings are saved-only and disabled", async () => {
+  it("the Revenue tab is back with its fields", async () => {
     render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
     await openTab("Revenue");
     expect(screen.getByRole("group", { name: "Recognition Method" })).toBeInTheDocument();
-    expect(document.getElementById("enable_revenue_recognition")).toBeDisabled();
-    expect(document.getElementById("enable_multi_currency")).toBeDisabled();
+    expect(document.getElementById("enable_revenue_recognition")).not.toBeNull();
+    expect(document.getElementById("enable_multi_currency")).not.toBeNull();
   });
 });

@@ -234,15 +234,13 @@ Gate: new organizations apply the document/calculation settings from day one. **
 | Default Currency, "Planned Quotation Controls" list | Quotation Settings | quotes use the customer's, else the organization's currency; the list was only a note |
 | Fiscal Year Start, Enable Revenue Recognition | Invoicing Settings | same as General / Revenue above |
 
-## Update (review decision): saved-only settings are visible again, disabled and labelled Planned
+## Update: the "Planned — not applied yet" label is gone again (regression restored)
 
-The "Hidden" table above is **superseded**. Settings that nothing applies yet are not hidden: they stay visible, are disabled, and carry the label "Planned — not applied yet" until their functionality exists. Nothing is presented as working when it is not. Applied settings (the "Wired" table above) are editable.
+History: the shared Planned state was introduced in 69904d5 (SettingsField) and 812583d (Billing Configuration badge); bfe235e removed every label and deleted the badge component; 7af76a6 brought the hidden Billing Configuration / Invoice Settings fields back with plain-language descriptions and no badge; 856444a re-added the badge and the disabled state, and 379054a used it once more on Invoice Settings. This update reverses 856444a and the 379054a use only.
 
-- Billing Configuration (all tabs, including Revenue and Advanced) shows every field again. Disabled and labelled Planned: Short Name, Default Currency, Home Currency, Fiscal Year End, Timezone, Language, Auto-capture, SMS and WhatsApp reminders, the Revenue block, Enable multi-currency, Approval workflow, Audit logs, Auto-tax (Advanced), Withholding tax, Reverse charge, Compound tax.
-- Module pages (Payments, Subscriptions, Tax, Pricing, Quotations) show their previous fields again, as before the removal, disabled and labelled where saved-only.
-- Duplicates stay single-sourced: payment terms and the default credit limit are edited in Customer Settings only; the Payments tab says so.
-- Date Format and Fiscal Year Start are wired: dates on documents follow Date Format (opt-in gate), Fiscal Year Start feeds the workspace's fiscal-year label.
-- Invoice Settings page: all existing invoice settings now live in ten sections (A-J); the number preview is rendered by the backend (`GET /invoices/numbering-preview`), not by the browser.
+Current behaviour: no setting shows "Planned — not applied yet", and the badge component and the `planned` prop do not exist. Applied settings are editable. Fields restored in 7af76a6 (Regional fields, the Revenue tab, Advanced switches, etc.) remain visible and editable, each with a one-line description of what it does today (for example "Saved on your organization profile"); module settings pages (Payments, Subscriptions, Tax, Pricing, Quotations) are back to the post-bfe235e state, where settings nothing applies are not shown. A guard test (`frontend/src/components/noPlannedLabels.guard.test.js`) fails if the label, the badge or a `planned` prop returns.
+
+The Wired table above is unchanged. The Hidden table above applies again to the module settings pages.
 
 ## Readiness score (System Health), audited 2026-12-01
 
