@@ -49,6 +49,7 @@ import {
   Shield,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { loadGlobalBillingConfig, subscribeBillingConfigInvalidation } from "../service/billingConfigCache";
 import { ROLE_LABELS } from "../config/roles";
 import useCockpitStatus from "../hooks/useCockpitStatus";
 import useIsDesktopViewport from "../hooks/useIsDesktopViewport";
@@ -472,6 +473,50 @@ function CockpitLink({ to, icon: Icon, label, badge, badgeVariant, pathname, sea
   );
 }
 
+// Billing Configuration -> Advanced feature switches (backend
+// app/modules/billing/feature_flags.py): a switched-off feature's menu
+// entries are hidden (its API answers 403). Whole sections by label,
+// single entries by href.
+const FEATURE_NAV = {
+  enable_quotes: { sections: ["Quotations"] },
+  enable_contracts: { sections: ["Contracts"] },
+  enable_retainers: { hrefs: ["/billing/retainers"] },
+  enable_usage_billing: { hrefs: ["/billing/usage-billing"] },
+  enable_schedule_invoicing: { hrefs: ["/billing/invoice-schedules"] },
+  enable_credit_notes: { hrefs: ["/billing/credit-notes", "/billing/credit-notes/dashboard"] },
+  enable_refunds: { hrefs: ["/billing/refunds", "/billing/refunds/dashboard"] },
+  enable_discounts: { hrefs: ["/billing/pricing/discounts"] },
+};
+
+export function filterNavByFeatures(sections, config) {
+  if (!config) return sections;
+  const hiddenSections = new Set();
+  const hiddenHrefs = new Set();
+  Object.entries(FEATURE_NAV).forEach(([flag, spec]) => {
+    if (config[flag] !== false) return;
+    (spec.sections || []).forEach((label) => hiddenSections.add(label));
+    (spec.hrefs || []).forEach((href) => hiddenHrefs.add(href));
+  });
+  if (!hiddenSections.size && !hiddenHrefs.size) return sections;
+  return sections
+    .filter((section) => !hiddenSections.has(section.label))
+    .map((section) => (section.children
+      ? { ...section, children: section.children.filter((c) => !hiddenHrefs.has(c.href)) }
+      : section));
+}
+
+function useBillingFeatureConfig() {
+  const [config, setConfig] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => loadGlobalBillingConfig().then((c) => { if (alive) setConfig(c || null); }).catch(() => {});
+    load();
+    const unsubscribe = subscribeBillingConfigInvalidation(load);
+    return () => { alive = false; unsubscribe(); };
+  }, []);
+  return config;
+}
+
 // Accordion sidebar for org_admin / billing_admin — unchanged by the
 // super_admin flat-sidebar redesign (see SuperAdminSidebarContent below,
 // which super_admin renders instead of this component entirely).
@@ -481,7 +526,8 @@ export function SidebarContent({ onNavigate, role }) {
   // NAV_SECTIONS no longer carries any superAdminOnly entries — those moved
   // to SUPER_ADMIN_NAV_SECTIONS entirely, so every remaining section here
   // applies to org_admin/billing_admin.
-  const visibleSections = NAV_SECTIONS;
+  const featureConfig = useBillingFeatureConfig();
+  const visibleSections = filterNavByFeatures(NAV_SECTIONS, featureConfig);
 
   const visibleTop = TOP_NAV_ITEMS.filter((item) => !item.orgAdminOnly || role !== "billing_admin");
 

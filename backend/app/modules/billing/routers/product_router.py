@@ -28,6 +28,8 @@ from app.modules.billing.schemas import (
 
 logger = logging.getLogger("zoiko_billing")
 
+from app.modules.billing.feature_flags import require_feature
+
 router = APIRouter(prefix="/products", tags=["🧾 Products"])
 
 
@@ -496,6 +498,7 @@ def get_revenue_by_product(
 def list_usage_billable(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
+    _feature=Depends(require_feature("enable_usage_billing")),
     is_active: Optional[bool] = Query(True, description="Filter by active status. Pass false to include inactive (but not archived) meters too."),
 ):
     svc = ProductService(db)
