@@ -1688,6 +1688,9 @@ def send_payment_receipt_email(
         "subject": subject or f"Payment received by {{{{company_name}}}}",
         "customer_name": customer_name,
         "payment_number": payment_number,
+        # ZB-PAY-002 requires payment_reference; without it every receipt
+        # failed variable validation and was never sent.
+        "payment_reference": payment_number,
         "payment_date": payment_date,
         "amount": amount,
         "currency": currency,

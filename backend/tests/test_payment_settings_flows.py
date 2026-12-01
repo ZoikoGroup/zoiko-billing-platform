@@ -18,10 +18,12 @@ TODAY = date.today()
 RECEIPT = "app.modules.billing.services.payment_service.send_payment_receipt_email"
 
 
-def _config(db, org_id, extra=None, **columns):
+def _config(db, org_id, extra=None, legacy=False, **columns):
+    """legacy=True: values saved before the rules were enforced (no review
+    marker); otherwise as saved from the page after the change."""
     config = BillingConfigurationService(db).get_configuration(org_id)
     if extra is not None:
-        config.payment_extra_settings = dict(extra)
+        config.payment_extra_settings = dict(extra) if legacy else {**extra, "_settings_version": 2}
     for k, v in columns.items():
         setattr(config, k, v)
     db.commit()
@@ -98,3 +100,49 @@ def test_refund_window_from_policy(db_session):
         svc._check_refund_window(org.id, old)
     _config(db_session, org.id, {})  # never saved: no limit
     svc._check_refund_window(org.id, old)
+
+
+def test_values_saved_before_the_change_are_not_enforced_until_saved_again(db_session):
+    from app.modules.billing.services.refund_service import RefundService
+    from app.modules.billing.services.settings_service import settings_reviewed
+
+    org = make_organization(db_session, code="LEGPAY")
+    cust = make_customer(db_session, org.id)
+    inv = make_invoice(db_session, org.id, cust.id, status=InvoiceStatus.SENT, total_amount="1000.00",
+                       invoice_number="INV-LEG")
+    old_payment = _pay(db_session, org.id, cust.id, "100.00", when=TODAY - timedelta(days=60))
+    _config(db_session, org.id, {"refund_policy": "within_30_days", "partial_payment_min_percent": "50"},
+            legacy=True, enable_partial_payments=False)
+
+    # Legacy values: no refund window, any part payment.
+    RefundService(db_session)._check_refund_window(org.id, old_payment)
+    assert PaymentService(db_session).allocate_payment(old_payment.id, org.id, inv.id, Decimal("100.00"), 1).id
+
+    # Saving the page (any save of the blob) stamps the review marker.
+    BillingConfigurationService(db_session).update_configuration(
+        org.id, 1, payment_extra_settings={"refund_policy": "within_30_days"},
+    )
+    config = BillingConfigurationService(db_session).get_configuration(org.id)
+    assert settings_reviewed(config.payment_extra_settings)
+    with pytest.raises(BadRequestException, match="30-day refund window"):
+        RefundService(db_session)._check_refund_window(org.id, old_payment)
+
+
+def test_receipt_email_passes_the_template_contract(db_session):
+    """ZB-PAY-002 requires payment_reference; receipts failed validation."""
+    from app.services import email_service
+
+    captured = {}
+
+    def fake_send(email, template, context, db=None, organization_id=None):
+        captured.update(context)
+        return True
+
+    with patch.object(email_service, "send_approval_email", side_effect=fake_send):
+        email_service.send_payment_receipt_email(email="a@b.c", customer_name="A", payment_number="PAY-9",
+                                                 payment_date="2026-12-01", amount="10", currency="USD")
+    from app.modules.notifications.template_registry import TEMPLATE_REGISTRY
+
+    required = TEMPLATE_REGISTRY["ZB-PAY-002"].required_variables
+    missing = [v for v in required if v not in captured and v != "company_name"]  # company_name is added by the renderer
+    assert missing == [] and captured["payment_reference"] == "PAY-9"
