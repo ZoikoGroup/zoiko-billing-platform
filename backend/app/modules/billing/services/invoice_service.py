@@ -60,7 +60,9 @@ def _fmt_short_date(value) -> str:
     if not value:
         return ""
     if hasattr(value, "strftime"):
-        return value.strftime("%d %b %Y").lstrip("0")
+        from app.modules.billing.utils.money_display import doc_date
+
+        return doc_date(value, "%d %b %Y").lstrip("0")
     return str(value)
 
 INVOICE_ALLOWED_FIELDS = {
@@ -1645,7 +1647,9 @@ class InvoiceService:
                 return display_number(v if v is not None else 0, currency)
 
         def _fmt_date(d) -> Optional[str]:
-            return d.strftime("%d %b %Y") if d else None
+            from app.modules.billing.utils.money_display import doc_date
+
+            return doc_date(d, "%d %b %Y", prefs["date_pattern"]) if d else None
 
         balance = Decimal(str(inv.balance_due if inv.balance_due is not None else inv.total_amount or 0))
         paid = Decimal(str(inv.paid_amount or 0))

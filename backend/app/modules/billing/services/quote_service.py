@@ -638,8 +638,12 @@ class QuoteService:
         currency = quote.currency or self.config_service.get_default_currency(organization_id)
         items = quote.items or []
 
+        from app.modules.billing.utils.money_display import display_prefs_from_config, doc_date
+
+        _pattern = display_prefs_from_config(self.config_service.get_configuration(organization_id))["date_pattern"]
+
         def _fmt_date(d) -> str:
-            return d.strftime("%d %b %Y").lstrip("0") if d else "N/A"
+            return doc_date(d, "%d %b %Y", _pattern).lstrip("0") if d else "N/A"
 
         doc_fields = self.email_document_fields(quote, organization_id, currency)
 
@@ -888,8 +892,12 @@ class QuoteService:
         customer = quote.customer
         items = sorted(quote.items or [], key=lambda i: i.line_number or 0)
 
+        from app.modules.billing.utils.money_display import display_prefs_from_config, doc_date
+
+        _pattern = display_prefs_from_config(self.config_service.get_configuration(quote.organization_id))["date_pattern"]
+
         def _fmt_date(d) -> Optional[str]:
-            return d.strftime("%d %b %Y") if d else None
+            return doc_date(d, "%d %b %Y", _pattern) if d else None
 
         return {
             "id": quote.id,

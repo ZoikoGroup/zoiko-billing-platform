@@ -344,6 +344,22 @@ const [original, setOriginal] = useState({});
               <option value="net_90">Net 90</option>
             </select>
           </SettingsField>
+
+          <SettingsField label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year; shown as your fiscal year in the billing workspace">
+            <select aria-label="Fiscal Year Start" value={form.fiscal_year_start} onChange={(e) => updateField("fiscal_year_start", e.target.value)}
+              className={inputClass}>
+              {FISCAL_MONTHS.map((m, i) => (
+                <option key={m} value={`${String(i + 1).padStart(2, "0")}-01`}>{m}</option>
+              ))}
+            </select>
+          </SettingsField>
+          <SettingsField label="Enable Revenue Recognition" icon={ToggleLeft} description="Saved; revenue schedules are always available on the Revenue page">
+            <select aria-label="Enable Revenue Recognition" value={String(form.enable_revenue_recognition)} onChange={(e) => updateField("enable_revenue_recognition", e.target.value === "true")}
+              className={inputClass}>
+              <option value="true">Enabled</option>
+              <option value="false">Disabled</option>
+            </select>
+          </SettingsField>
         </SettingsSection>
 
         <SettingsSection title="Invoice Numbering">

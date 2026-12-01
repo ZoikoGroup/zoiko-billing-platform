@@ -31,7 +31,8 @@ def _is_compact() -> bool:
     """Invoicing -> Invoice Template = Compact (applies to PDF, email and public page)."""
     from app.modules.billing.utils.money_display import current_prefs
 
-    return current_prefs()["template"] == "compact"
+    prefs = current_prefs()
+    return "compact" in (prefs["template"], prefs.get("pdf_template"))   # PDF Template or Invoice Template
 
 
 def _compact_columns(table_data, widths):
@@ -81,7 +82,9 @@ def _fmt_date(value: Any) -> str:
     if not value:
         return ""
     if hasattr(value, "strftime"):
-        return value.strftime("%B %d, %Y")
+        from app.modules.billing.utils.money_display import doc_date
+
+        return doc_date(value, "%B %d, %Y")
     return str(value)
 
 
