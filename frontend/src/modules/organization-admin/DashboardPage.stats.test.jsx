@@ -1,19 +1,21 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, within } from "@testing-library/react";
+import { render, screen, cleanup } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 // Organization Admin dashboard: the customer card and the Billing Admins tile
-// say exactly what their numbers mean, and Recent Customers shows the server's
-// list (newest live customers) with their names.
+// say exactly what their numbers mean, and the page hosts the billing-activity
+// panel and the Recent Customers table (each tested in its own file).
 
-const m = vi.hoisted(() => ({ stats: vi.fn(), details: vi.fn() }));
+const m = vi.hoisted(() => ({ stats: vi.fn(), details: vi.fn(), insights: vi.fn(), customers: vi.fn() }));
 vi.mock("../../context/AuthContext", () => ({
   useAuth: () => ({ user: { id: 1, first_name: "Asha", role: "org_admin", email: "a@acme.test" }, role: "org_admin" }),
 }));
 vi.mock("../../service/orgAdminService", () => ({
   getOrganizationDashboardStats: (...a) => m.stats(...a),
   getOrganizationDetails: (...a) => m.details(...a),
+  getOrganizationDashboardInsights: (...a) => m.insights(...a),
 }));
+vi.mock("../../service/billingService", () => ({ customerApi: { list: (...a) => m.customers(...a) } }));
 vi.mock("../../service/platformSelfServiceApi", () => ({
   getZoikoSubscriptionCached: () => Promise.resolve({ subscription: null }),
 }));
@@ -22,22 +24,31 @@ vi.mock("../billing/utils/CurrencyContext", () => ({
   getOrgBaseCurrency: () => "USD",
   isOrgCurrencyUnavailable: () => false,
 }));
+vi.mock("recharts", async () => {
+  const Pass = ({ children }) => <div>{children}</div>;
+  return { ResponsiveContainer: Pass, AreaChart: Pass, Area: Pass, BarChart: Pass, Bar: Pass, LineChart: Pass, Line: Pass,
+    PieChart: Pass, Pie: Pass, Cell: Pass, XAxis: Pass, YAxis: Pass, CartesianGrid: Pass, Tooltip: Pass, Legend: Pass };
+});
 
 import DashboardPage from "./DashboardPage";
 
 const STATS = {
   total_customers: 43, active_customers: 42, active_subscriptions: 9, open_invoices: 5, overdue_invoices: 2,
   outstanding_amount: 1500, revenue_this_month: 4200, billing_admins: 0, org_admins: 1, currency: "USD",
-  recent_customers: [
-    { id: 3, name: "Newest Co", initials: "NC", status: "active", statusColor: "teal", company_name: "Newest Company Ltd" },
-    { id: 2, name: "Asha Rao", initials: "AR", status: "active", statusColor: "teal", company_name: "" },
-  ],
+  recent_customers: [],
+};
+const EMPTY_INSIGHTS = {
+  range: { date_from: "2026-11-17", date_to: "2026-12-16", granularity: "day" }, currency: "USD",
+  kpis: { billed: 0, collected: 0, invoices_issued: 0, outstanding: 0, overdue_count: 0 },
+  revenue_series: [], payment_series: [], invoice_status: [], customer_growth: [], activity: [],
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
   m.stats.mockResolvedValue(STATS);
   m.details.mockResolvedValue({ id: 1, name: "Acme", currency: "USD" });
+  m.insights.mockResolvedValue(EMPTY_INSIGHTS);
+  m.customers.mockResolvedValue({ items: [], total: 0 });
 });
 afterEach(() => cleanup());
 
@@ -56,16 +67,11 @@ describe("Organization Admin dashboard", () => {
     expect(screen.getByText("Billing Admins")).toBeInTheDocument();
   });
 
-  it("lists the recent customers with names and companies", async () => {
+  it("hosts the billing-activity panel and the customer table, and says so honestly when there are no customers", async () => {
     render(<MemoryRouter><DashboardPage /></MemoryRouter>);
-    const heading = await screen.findByText("Recent Customers");
-    const section = heading.closest("div.rounded-2xl, div") || document.body;
-    expect(await screen.findByText("Newest Co")).toBeInTheDocument();
-    expect(screen.getByText("Newest Company Ltd")).toBeInTheDocument();
-    expect(screen.getByText("Asha Rao")).toBeInTheDocument();
-    expect(section).toBeTruthy();
-    const rows = screen.getAllByRole("row").slice(1);
-    expect(within(rows[0]).getByText("Newest Co")).toBeInTheDocument();   // newest first, as the server sent it
-    expect(within(rows[1]).getByText("—")).toBeInTheDocument();      // no company -> a dash
+    expect(await screen.findByTestId("dashboard-insights")).toBeInTheDocument();
+    expect(await screen.findByText("No customers have been added yet.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /add customer/i }).length).toBeGreaterThan(0);
+    expect(m.insights).toHaveBeenCalledTimes(1);
   });
 });

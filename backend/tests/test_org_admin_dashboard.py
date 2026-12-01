@@ -105,3 +105,17 @@ def test_open_invoices_and_active_subscriptions_are_the_canonical_figures(db_ses
     assert s.open_invoices == 2                                  # sent + overdue; paid and draft are not open
     assert s.outstanding_amount == kpis["outstanding_amount"] == BillingMetrics(db_session, org.id).outstanding() == 150.0
     assert s.active_subscriptions == kpis["active_subscriptions"]
+
+
+def test_recent_customers_carry_real_contact_fields_and_never_another_orgs_rows(db_session):
+    org = make_organization(db_session, code="ODF")
+    other = make_organization(db_session, code="ODF2")
+    mine = _customer(db_session, org.id, "MINE", display_name="Mine Co", created_at=datetime.utcnow())
+    mine.email, mine.billing_country = "ap@mine.test", "United Kingdom"
+    _customer(db_session, other.id, "THEIRS", display_name="Their Co", created_at=datetime.utcnow())
+    db_session.commit()
+    recent = _stats(db_session, org).recent_customers
+    assert [c.name for c in recent] == ["Mine Co"]                      # tenant isolation
+    c = recent[0]
+    assert (c.email, c.country, c.customer_type) == ("ap@mine.test", "United Kingdom", "business")
+    assert c.created_at and len(c.created_at) == 10                     # an ISO date, not free text

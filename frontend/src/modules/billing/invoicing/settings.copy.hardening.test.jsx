@@ -8,6 +8,7 @@ import { render, screen } from "@testing-library/react";
 vi.mock("../../../service/billingService", () => ({
   settingsApi: { get: vi.fn().mockResolvedValue({ default_currency: "USD", auto_send_invoices: false }), update: vi.fn() },
   taxApi: { list: vi.fn().mockResolvedValue([]) },
+  invoiceApi: { numberingPreview: vi.fn().mockResolvedValue({ next_number: "INV-2026-00001" }) },
 }));
 
 import InvoiceSettingsPage from "./settings";

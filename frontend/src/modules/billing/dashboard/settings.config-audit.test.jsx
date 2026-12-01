@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-// Billing Configuration: settings nothing applies are disabled "Planned",
-// and the payment methods shown to customers save supported_payment_methods
+// Billing Configuration: every previously available field is present (none hidden),
+// no "Planned" badge exists, and the payment methods shown to customers save supported_payment_methods
 // (the list the public invoice page reads).
 
 const m = vi.hoisted(() => ({ getConfig: vi.fn(), updateConfig: vi.fn() }));
@@ -51,12 +51,30 @@ describe("Billing Configuration audit", () => {
     expect(m.updateConfig.mock.calls[0][0].supported_payment_methods).toEqual(["credit_card", "bank_transfer", "upi"]);
   });
 
-  it("has no Planned labels and no switch that does nothing", async () => {
+  it("shows every Advanced switch (none hidden) and no Planned badge", async () => {
     render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
     await openTab("Advanced");
-    expect(document.getElementById("enable_approval_workflow")).toBeNull();     // removed: no approval module
-    expect(document.getElementById("enable_audit_logs")).toBeNull();
-    expect(document.getElementById("enable_quotes")).not.toBeDisabled();
-    expect(screen.queryByText(/Planned/i)).toBeNull();
+    for (const id of ["enable_approval_workflow", "enable_audit_logs", "enable_quotes"]) {
+      expect(document.getElementById(id)).not.toBeNull();
+    }
+    expect(screen.queryByText(/Planned — not applied yet/)).toBeNull();
+    expect(document.getElementById("enable_approval_workflow").closest("label").textContent).toMatch(/no approval step yet/i);
+  });
+
+  it("General tab has every Regional field: currencies, precision, symbol position, date format, fiscal year, timezone, language", async () => {
+    render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
+    await screen.findByDisplayValue("Acme");
+    for (const label of ["Default Currency", "Home Currency", "Base Currency", "Currency Precision", "Currency Symbol Position",
+      "Date Format", "Fiscal Year Start", "Fiscal Year End", "Timezone", "Language", "Short Name"]) {
+      expect(screen.getAllByRole("group", { name: label }).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("the Revenue tab is back with its fields", async () => {
+    render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
+    await openTab("Revenue");
+    expect(screen.getByRole("group", { name: "Recognition Method" })).toBeInTheDocument();
+    expect(document.getElementById("enable_revenue_recognition")).not.toBeNull();
+    expect(document.getElementById("enable_multi_currency")).not.toBeNull();
   });
 });

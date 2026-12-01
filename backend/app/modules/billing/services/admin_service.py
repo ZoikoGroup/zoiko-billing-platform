@@ -910,12 +910,22 @@ class BillingAdminService:
             score = validation_result.get("readiness_score", 0)
             elapsed = (time.time() - start) * 1000
             status = "healthy" if score >= 80 else "degraded" if score >= 40 else "down"
+            issues = [*validation_result.get("errors", []), *validation_result.get("warnings", [])]
             components.append(SystemDiagnosticComponent(
                 name="configuration_readiness", status=status,
                 message=f"Readiness score: {score}/100 ({validation_result.get('passed_count', 0)} passed, "
                         f"{validation_result.get('warning_count', 0)} warnings, "
-                        f"{validation_result.get('error_count', 0)} errors)",
+                        f"{validation_result.get('error_count', 0)} errors)"
+                        + (f". To improve: {issues[0]['message']}" if issues else ""),
                 response_time_ms=round(elapsed, 2),
+                # What the score is made of and what to fix, from the same
+                # validation run (never a separate calculation).
+                details={
+                    "score": score,
+                    "thresholds": "Healthy 80-100, Warning 40-79, Failed below 40",
+                    "breakdown": validation_result.get("score_breakdown"),
+                    "issues": issues[:20],
+                },
             ))
         except Exception as e:
             logger.warning("Billing health check: validation failed: %s", e)

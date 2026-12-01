@@ -21,6 +21,25 @@ from typing import Any, Dict, Optional
 _PREFS: ContextVar[Optional[Dict[str, Any]]] = ContextVar("money_display_prefs", default=None)
 
 
+_DATE_PATTERNS = {
+    "DD-MM-YYYY": "%d-%m-%Y", "MM-DD-YYYY": "%m-%d-%Y", "YYYY-MM-DD": "%Y-%m-%d",
+    "DD-MM-YY": "%d-%m-%y", "MM-DD-YY": "%m-%d-%y",
+}
+
+
+def date_pattern(date_format: Optional[str]) -> Optional[str]:
+    """strftime pattern for the organization's Date Format setting."""
+    return _DATE_PATTERNS.get(str(date_format or "").upper())
+
+
+def doc_date(value: Any, legacy_pattern: str, pattern: Optional[str] = None) -> str:
+    """A date on a customer-facing document: the org's Date Format when its
+    document preferences apply, else the document's own legacy style."""
+    if not value or not hasattr(value, "strftime"):
+        return "" if not value else str(value)
+    return value.strftime(pattern or current_prefs().get("date_pattern") or legacy_pattern)
+
+
 def display_prefs_from_config(config: Any) -> Dict[str, Any]:
     precision = getattr(config, "currency_precision", None)
     position = getattr(getattr(config, "currency_symbol_position", None), "value",
@@ -43,6 +62,8 @@ def display_prefs_from_config(config: Any) -> Dict[str, Any]:
         "template": doc.template,
         "pdf_template": doc.pdf_template,
         "doc_prefs_applied": doc.applied,
+        # Regional Settings -> Date Format as a strftime pattern (None = legacy style).
+        "date_pattern": date_pattern(doc.date_format),
     }
 
 
@@ -59,7 +80,8 @@ def current_prefs() -> Dict[str, Any]:
     return _PREFS.get() or {"precision": None, "position": "before", "show_discount": True,
                             "show_tax_breakdown": True, "hide_tax_column": False, "show_shipping": True,
                             "tax_label": "Tax", "registration_line": None, "watermark": None,
-                            "template": "standard", "pdf_template": "standard", "doc_prefs_applied": False}
+                            "template": "standard", "pdf_template": "standard", "doc_prefs_applied": False,
+                            "date_pattern": None}
 
 
 def display_digits(currency: Optional[str]) -> int:

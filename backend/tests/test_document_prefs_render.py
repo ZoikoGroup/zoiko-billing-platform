@@ -11,7 +11,7 @@ from app.modules.billing.models import InvoiceStatus
 from app.modules.billing.services.document_prefs import get_document_prefs
 from app.modules.billing.services.pdf_service import generate_invoice_pdf
 from app.modules.billing.services.settings_service import BillingConfigurationService
-from app.modules.billing.utils.money_display import display_prefs_from_config
+from app.modules.billing.utils.money_display import display_prefs_from_config, money_display
 from tests.conftest import make_customer, make_invoice, make_invoice_item, make_organization
 
 
@@ -87,3 +87,25 @@ def test_watermark_text_or_status_watermark(db_session):
     assert invoice_watermark_text(prefs, InvoiceStatus.SENT) == "CONFIDENTIAL"
     pdf, _ = _invoice_pdf(db_session, org, status=InvoiceStatus.DRAFT, number="DP-W")
     assert "CONFIDENTIAL" in _text(pdf) or len(pdf) > 1000             # drawn on the canvas
+
+
+def test_regional_date_format_drives_document_dates_once_the_org_changes_it(db_session):
+    from datetime import date
+
+    from app.modules.billing.utils.money_display import doc_date
+
+    org = make_organization(db_session, code="DPDATE")
+    svc = BillingConfigurationService(db_session)
+    svc.get_configuration(org.id)
+    config = svc.get_configuration(org.id)
+    config.document_prefs_applied = False                                   # a pre-existing org
+    config.date_format = "DD-MM-YYYY"
+    db_session.commit()
+    day = date(2026, 12, 5)
+    with money_display(config):
+        assert doc_date(day, "%d %b %Y") == "05 Dec 2026"                   # legacy style until the org changes it
+    svc.update_configuration(org.id, 1, date_format="MM-DD-YYYY")
+    config = svc.get_configuration(org.id)
+    with money_display(config):
+        assert doc_date(day, "%d %b %Y") == "12-05-2026"
+        assert display_prefs_from_config(config)["date_pattern"] == "%m-%d-%Y"

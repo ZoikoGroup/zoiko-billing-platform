@@ -134,6 +134,18 @@ def list_invoices(
 
 # ── Static paths MUST come before /{invoice_id} to avoid FastAPI matching them as int ──
 
+@router.get("/numbering-preview", response_model=dict)
+def numbering_preview(
+    prefix: Optional[str] = Query(None, max_length=20),
+    number_format: Optional[str] = Query(None, alias="format"),
+    sequence_reset: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """The next invoice number as the backend would render it (not reserved)."""
+    return InvoiceService(db).preview_invoice_number(current_user.organization_id, prefix, number_format, sequence_reset)
+
+
 @router.get("/overdue", response_model=list[InvoiceResponse])
 def list_overdue(
     db: Session = Depends(get_db),

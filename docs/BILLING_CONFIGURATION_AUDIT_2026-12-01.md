@@ -233,3 +233,19 @@ Gate: new organizations apply the document/calculation settings from day one. **
 | Default Billing Frequency, Default Trial Days (plans), Price Precision, Tax Inclusive Pricing, Default Pricing Strategy, Rounding Rule | Pricing Settings | not applied by the pricing engine |
 | Default Currency, "Planned Quotation Controls" list | Quotation Settings | quotes use the customer's, else the organization's currency; the list was only a note |
 | Fiscal Year Start, Enable Revenue Recognition | Invoicing Settings | same as General / Revenue above |
+
+## Update: the "Planned — not applied yet" label is gone again (regression restored)
+
+History: the shared Planned state was introduced in 69904d5 (SettingsField) and 812583d (Billing Configuration badge); bfe235e removed every label and deleted the badge component; 7af76a6 brought the hidden Billing Configuration / Invoice Settings fields back with plain-language descriptions and no badge; 856444a re-added the badge and the disabled state, and 379054a used it once more on Invoice Settings. This update reverses 856444a and the 379054a use only.
+
+Current behaviour: no setting shows "Planned — not applied yet", and the badge component and the `planned` prop do not exist. Applied settings are editable. Fields restored in 7af76a6 (Regional fields, the Revenue tab, Advanced switches, etc.) remain visible and editable, each with a one-line description of what it does today (for example "Saved on your organization profile"); module settings pages (Payments, Subscriptions, Tax, Pricing, Quotations) are back to the post-bfe235e state, where settings nothing applies are not shown. A guard test (`frontend/src/components/noPlannedLabels.guard.test.js`) fails if the label, the badge or a `planned` prop returns.
+
+The Wired table above is unchanged. The Hidden table above applies again to the module settings pages.
+
+## Readiness score (System Health), audited 2026-12-01
+
+The score is real: `BillingValidationService.validate` scores seven sections 0-100, weights them (company profile 20, currency 15, invoicing 15, tax 15, payments 15, exchange rates 10, tax registration 10), then subtracts 5 points per error (max 40) and 1 point per warning (max 15). The Billing Configuration → Administration card now itemises it (`score_breakdown`), and every finding says where and how to fix it.
+
+For organization 27 (the audited account) the 87% is: sections 90 (tax registration scored 0 of 10, because a GSTIN and a PAN are missing) minus 3 warnings (GSTIN missing, PAN missing, phone format) = 87. Those two registration warnings are asked only because the stored country is **India** (the database holds India / INR in both the organization record and the billing configuration, not the UK / GBP that was chosen in the UI, so that change was never saved, or belongs to another environment).
+
+Defects found and fixed in the audit: the Timezone dropdown offered values the validator rejected (each cost a point); the dashboard's score bar turned amber at 50 while the health check treats 40 as the Warning threshold. Statuses are now labelled Healthy / Warning / Failed.

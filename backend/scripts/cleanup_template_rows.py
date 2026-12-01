@@ -32,7 +32,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 def find_template_rows(db, organization_id: int) -> List[Dict]:
     from sqlalchemy import or_
 
-    from app.modules.billing.models import BillingCustomer, Invoice, Payment, Quotation
+    from app.modules.billing.models import (
+        BillingCustomer, Contract, CreditNote, Invoice, Payment, Quotation, Refund, Subscription,
+    )
 
     rows = (
         db.query(BillingCustomer)
@@ -52,7 +54,7 @@ def find_template_rows(db, organization_id: int) -> List[Dict]:
     for c in rows:
         linked = sum(
             db.query(model).filter(model.organization_id == organization_id, model.customer_id == c.id).count()
-            for model in (Invoice, Quotation, Payment)
+            for model in (Invoice, Quotation, Payment, Subscription, Contract, CreditNote, Refund)
         )
         found.append({
             "customer": c,

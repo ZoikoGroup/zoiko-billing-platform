@@ -18,7 +18,7 @@ DOCUMENT_PREF_FIELDS = (
     "tax_label", "tax_number", "tax_id_label", "show_tax_on_invoice", "is_tax_inclusive_default",
     "tax_calculation_method", "tax_rounding_method", "rounding_method", "rounding_precision",
     "draft_behaviour", "invoice_watermark", "invoice_template", "invoice_pdf_template",
-    "enable_auto_tax_calculation",
+    "enable_auto_tax_calculation", "date_format",
 )
 
 
@@ -42,6 +42,7 @@ class DocumentPrefs:
     watermark: Optional[str] = None
     template: str = "standard"
     pdf_template: str = "standard"
+    date_format: Optional[str] = None         # None = each document's own legacy date style
 
     @property
     def registration_line(self) -> Optional[str]:
@@ -74,6 +75,7 @@ def prefs_from_config(config: Any) -> DocumentPrefs:
         watermark=(getattr(config, "invoice_watermark", None) or None),
         template=_val(getattr(config, "invoice_template", None), "standard"),
         pdf_template=(getattr(config, "invoice_pdf_template", None) or "standard"),
+        date_format=_val(getattr(config, "date_format", None)),
     )
 
 

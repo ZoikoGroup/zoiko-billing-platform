@@ -507,6 +507,8 @@ export const invoiceApi = {
   recalculate: (id) => api.post(ENDPOINTS.INVOICE_RECALCULATE(id)),
   listItems: (id) => api.get(ENDPOINTS.INVOICE_ITEMS(id)),
   addItem: (id, data) => api.post(ENDPOINTS.INVOICE_ITEMS(id), data),
+  // The next invoice number as the backend would render it (not reserved); accepts unsaved form values.
+  numberingPreview: (params) => api.get(buildUrl(ENDPOINTS.INVOICE_NUMBERING_PREVIEW, params)),
   // Finish "Save" per Invoicing -> Draft Behaviour (stays a draft, or is issued).
   completeSave: (id) => api.post(ENDPOINTS.INVOICE_COMPLETE_SAVE(id)),
   bulkSetItems: (id, items) =>

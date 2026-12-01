@@ -12,6 +12,7 @@ which creates the Organization + first org_admin in one transaction.
 """
 
 import logging
+from typing import Optional
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
@@ -172,6 +173,21 @@ def update_my_organization(
     return org
 
 
+@router.get("/me/dashboard-insights")
+def get_my_dashboard_insights(
+    date_from: Optional[str] = Query(None, description="YYYY-MM-DD, inclusive (default: 30 days ago)"),
+    date_to: Optional[str] = Query(None, description="YYYY-MM-DD, inclusive (default: today)"),
+    current_user=Depends(get_current_billing_admin),
+    db: Session = Depends(get_db),
+):
+    """Period KPIs, revenue / payment / invoice-status / customer-growth series and recent activity
+    for the caller's own organization (canonical metrics + audit trail)."""
+    from app.core.dependencies import get_organization_id
+    from app.modules.organizations.dashboard_insights import build_insights
+
+    return build_insights(db, get_organization_id(current_user), date_from, date_to)
+
+
 @router.get("/me/dashboard-stats", response_model=OrganizationDashboardStats)
 def get_my_organization_dashboard_stats(
     current_user=Depends(get_current_billing_admin),
@@ -266,6 +282,10 @@ def get_my_organization_dashboard_stats(
             statusColor="teal" if c.status == CustomerStatus.ACTIVE else "amber" if c.status == CustomerStatus.SUSPENDED else "off",
             currency=c.currency if hasattr(c, "currency") and c.currency else org_currency,
             company_name=c.company_name,
+            email=c.email or None,
+            customer_type=c.customer_type.value if hasattr(c.customer_type, "value") else (str(c.customer_type) if c.customer_type else None),
+            country=getattr(c, "billing_country", None) or None,
+            created_at=c.created_at.date().isoformat() if getattr(c, "created_at", None) else None,
         )
         for c in (
             db.query(BillingCustomer)

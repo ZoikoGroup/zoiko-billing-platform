@@ -178,6 +178,7 @@ export const ENDPOINTS = {
   INVOICES_BULK_DELETE: `${BILLING}/invoices/bulk-delete`,
   INVOICE: (id) => `${BILLING}/invoices/${id}`,
   INVOICE_FINALIZE: (id) => `${BILLING}/invoices/${id}/finalize`,
+  INVOICE_NUMBERING_PREVIEW: `${BILLING}/invoices/numbering-preview`,
   INVOICE_COMPLETE_SAVE: (id) => `${BILLING}/invoices/${id}/complete-save`,
   INVOICE_SEND: (id) => `${BILLING}/invoices/${id}/send`,
   INVOICE_SEND_EMAIL: (id) => `${BILLING}/invoices/${id}/send-email`,

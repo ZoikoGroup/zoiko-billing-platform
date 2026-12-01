@@ -1164,8 +1164,12 @@ class CustomerService:
                 if isinstance(content, bytes):
                     content = content.decode("utf-8-sig")
                 try:
+                    from app.modules.billing.services.import_rows import is_comment_row
+
                     reader = csv.DictReader(io.StringIO(content))
                     for row in reader:
+                        if is_comment_row(row.values()):
+                            continue  # template instruction line ("# Field: note"), never a customer
                         parsed_items.append({k.strip(): v.strip() for k, v in row.items() if k and v})
                 except Exception:
                     try:
