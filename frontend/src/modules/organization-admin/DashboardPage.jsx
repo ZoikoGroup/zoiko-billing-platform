@@ -6,6 +6,8 @@ import { getCurrencySymbol, getCurrencyInfo } from "../../utils/currency";
 import { loadGlobalCurrency, getOrgBaseCurrency, isOrgCurrencyUnavailable } from "../billing/utils/CurrencyContext";
 import { getZoikoSubscriptionCached } from "../../service/platformSelfServiceApi";
 import useLatestRequest from "../billing/utils/useLatestRequest";
+import DashboardInsights from "./DashboardInsights";
+import RecentCustomersTable from "./RecentCustomersTable";
 import {
   Users,
   FileText,
@@ -14,7 +16,6 @@ import {
   TrendingUp,
   Repeat,
   ArrowRight,
-  UserPlus,
   Plus,
   RefreshCw,
   Shield,
@@ -33,15 +34,7 @@ const SUCCESS = "#059669";
 const SUCCESS_100 = "#D1FAE5";
 const DANGER = "#DC2626";
 const DANGER_100 = "#FEF2F2";
-const WARNING = "#D97706";
 const LINE = "#E5E7EB";
-
-const AVATAR_GRADIENTS = [
-  `linear-gradient(135deg,${PRIMARY},${PRIMARY_DEEP})`,
-  `linear-gradient(135deg,${PRIMARY_LIGHT},${PRIMARY})`,
-  `linear-gradient(135deg,#0F172A,#1E293B)`,
-  `linear-gradient(135deg,#6366F1,#4F46E5)`,
-];
 
 function todayLabel() {
   const d = new Date();
@@ -89,26 +82,6 @@ function SkeletonCard({ className = "" }) {
   );
 }
 
-function SkeletonTable() {
-  return (
-    <div className="rounded-xl border overflow-hidden" style={{ background: "#fff", borderColor: LINE }}>
-      <div className="px-5 py-4 border-b" style={{ borderColor: LINE }}>
-        <div className="h-4 w-32 bg-slate-100 rounded" />
-      </div>
-      {[1, 2, 3].map((i) => (
-        <div key={i} className="flex items-center gap-3 px-5 py-3.5 border-b last:border-b-0 animate-pulse" style={{ borderColor: LINE }}>
-          <div className="w-9 h-9 rounded-lg bg-slate-100" />
-          <div className="flex-1 space-y-1.5">
-            <div className="h-3.5 w-28 bg-slate-100 rounded" />
-            <div className="h-3 w-20 bg-slate-50 rounded" />
-          </div>
-          <div className="h-5 w-16 bg-slate-100 rounded-full" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function ErrorState({ message, onRetry }) {
   return (
     <div className="rounded-xl border p-8 text-center" style={{ background: DANGER_100, borderColor: "#FECACA" }}>
@@ -128,12 +101,6 @@ function ErrorState({ message, onRetry }) {
     </div>
   );
 }
-
-const statusColors = {
-  teal: { bg: SUCCESS, shadow: SUCCESS_100 },
-  amber: { bg: PRIMARY, shadow: PRIMARY_100 },
-  off: { bg: INK_FAINT, shadow: "#F1F5F9" },
-};
 
 export default function OrgAdminDashboardPage() {
   const { user } = useAuth();
@@ -247,7 +214,6 @@ export default function OrgAdminDashboardPage() {
     } },
   ], [stats]);
 
-  const recentCustomers = stats?.recent_customers || [];
 
   return (
     <div className="font-['Inter',system-ui,sans-serif]" style={{ color: INK }}>
@@ -403,96 +369,9 @@ export default function OrgAdminDashboardPage() {
         )}
       </div>
 
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-[14px] font-bold tracking-tight" style={{ color: INK }}>Recent Customers</h2>
-        {totalCustomers > 0 && (
-          <button
-            onClick={() => navigate("/billing/customers")}
-            className="inline-flex items-center gap-1 text-[12px] font-semibold transition-colors hover:underline"
-            style={{ color: PRIMARY }}
-          >
-            View all {totalCustomers}
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
+      <DashboardInsights />
 
-      {loading ? (
-        <SkeletonTable />
-      ) : recentCustomers.length === 0 ? (
-        <div className="rounded-xl border overflow-hidden" style={{ background: "#fff", borderColor: LINE }}>
-          <div className="px-5 py-16 text-center">
-            <div className="w-12 h-12 rounded-xl mx-auto mb-3 flex items-center justify-center" style={{ background: "#EFF6FF" }}>
-              <Users className="w-6 h-6" style={{ color: PRIMARY }} />
-            </div>
-            <p className="text-sm font-semibold" style={{ color: INK }}>No customers have been added yet.</p>
-            <p className="text-xs mt-1 mb-4" style={{ color: INK_FAINT }}>Add your first customer to start billing.</p>
-            <button
-              onClick={() => navigate("/billing/customers")}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white transition-all hover:-translate-y-0.5"
-              style={{ background: PRIMARY }}
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              Add Customer
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-xl border overflow-hidden shadow-sm" style={{ background: "#fff", borderColor: LINE }}>
-          <div className="overflow-x-auto">
-            <table className="w-full" style={{ borderCollapse: "collapse" }}>
-              <thead>
-                <tr>
-                  {["Customer", "Company", "Email", "Type", "Country", "Created", "Status"].map((h) => (
-                    <th key={h} className="text-left text-[11px] font-bold uppercase tracking-wider px-5 py-3" style={{ color: INK_SOFT, borderBottom: `2px solid ${LINE}` }}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {recentCustomers.map((c, idx) => {
-                  const dot = statusColors[c.statusColor] || statusColors.off;
-                  return (
-                    <tr
-                      key={c.id || c.name || idx}
-                      className="cursor-pointer transition-colors hover:bg-slate-50/60"
-                      onClick={() => navigate(`/billing/customers/${c.id}`)}
-                    >
-                      <td className="px-5 py-3.5" style={{ borderBottom: `1px solid ${LINE}` }}>
-                        <div className="flex items-center gap-3">
-                          <div
-                            className="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-[11px] text-white flex-shrink-0"
-                            style={{ background: AVATAR_GRADIENTS[idx % AVATAR_GRADIENTS.length] }}
-                          >
-                            {c.initials}
-                          </div>
-                          <span className="text-sm font-semibold" style={{ color: INK }}>{c.name}</span>
-                        </div>
-                      </td>
-                      <td className="px-5 py-3.5 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>
-                        {c.company_name || "\u2014"}
-                      </td>
-                      <td className="px-5 py-3.5 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{c.email || "—"}</td>
-                      <td className="px-5 py-3.5 text-sm capitalize" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{(c.customer_type || "").replace(/_/g, " ") || "—"}</td>
-                      <td className="px-5 py-3.5 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{c.country || "—"}</td>
-                      <td className="px-5 py-3.5 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{c.created_at || "—"}</td>
-                      <td className="px-5 py-3.5" style={{ borderBottom: `1px solid ${LINE}` }}>
-                        <div className="flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: dot.bg, boxShadow: `0 0 0 3px ${dot.shadow}` }} />
-                          <span className="text-xs font-semibold capitalize" style={{ color: dot.bg === SUCCESS ? SUCCESS : dot.bg === WARNING ? WARNING : INK_SOFT }}>
-                            {c.status}
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <RecentCustomersTable totalCustomers={totalCustomers} />
     </div>
   );
 }

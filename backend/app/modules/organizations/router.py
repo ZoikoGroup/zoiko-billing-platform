@@ -12,6 +12,7 @@ which creates the Organization + first org_admin in one transaction.
 """
 
 import logging
+from typing import Optional
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
@@ -170,6 +171,21 @@ def update_my_organization(
             logger.warning("Could not seed starter tax rates for org %s: %s", org.organization_code, e)
 
     return org
+
+
+@router.get("/me/dashboard-insights")
+def get_my_dashboard_insights(
+    date_from: Optional[str] = Query(None, description="YYYY-MM-DD, inclusive (default: 30 days ago)"),
+    date_to: Optional[str] = Query(None, description="YYYY-MM-DD, inclusive (default: today)"),
+    current_user=Depends(get_current_billing_admin),
+    db: Session = Depends(get_db),
+):
+    """Period KPIs, revenue / payment / invoice-status / customer-growth series and recent activity
+    for the caller's own organization (canonical metrics + audit trail)."""
+    from app.core.dependencies import get_organization_id
+    from app.modules.organizations.dashboard_insights import build_insights
+
+    return build_insights(db, get_organization_id(current_user), date_from, date_to)
 
 
 @router.get("/me/dashboard-stats", response_model=OrganizationDashboardStats)

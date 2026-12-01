@@ -53,3 +53,10 @@ export const updateOrganizationDetails = (changes) => {
   });
 };
 export const getOrganizationDashboardStats = () => api.get("/api/organizations/me/dashboard-stats");
+
+// Period KPIs, revenue / payment / invoice-status / customer-growth series and
+// recent activity for the caller's own organization. params: { date_from, date_to }.
+export const getOrganizationDashboardInsights = (params = {}) => {
+  const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+  return api.get(`/api/organizations/me/dashboard-insights${qs ? `?${qs}` : ""}`);
+};
