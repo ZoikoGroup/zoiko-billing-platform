@@ -4,7 +4,6 @@ import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard, SettingsFie
 import { settingsApi, taxApi } from "../../../service/billingService";
 import { extractArray, formatTaxRatePercent } from "../../../utils/billing-helpers";
 import { ErrorState } from "../../../components/billing-shared";
-import { TAX_ROUNDING_NOT_APPLIED_NOTICE } from "./tax-helpers";
 
 // Must match the backend TaxRoundingMethod enum (models.py) exactly, and the
 // labels used for the same field on the main Billing Settings page
@@ -200,95 +199,16 @@ export default function TaxSettingsPage() {
           )}
         </SettingsField>
 
-        <SettingsField planned label="Default Jurisdiction" icon={Globe} description="Default jurisdiction/region for tax calculations">
-          <select value={form.default_jurisdiction} onChange={(e) => updateField("default_jurisdiction", e.target.value)}
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-            <option value="">None</option>
-            {[...new Set(taxRates.map((r) => r.jurisdiction).filter(Boolean))].map((j) => (
-              <option key={j} value={j}>{j}</option>
-            ))}
-          </select>
-        </SettingsField>
 
-        <SettingsField planned label="Auto Calculation" icon={ToggleLeft} description="Automatically calculate tax on invoices and transactions">
-          <select value={form.auto_calculation} onChange={(e) => updateField("auto_calculation", e.target.value)}
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-            <option value="enabled">Enabled</option>
-            <option value="disabled">Disabled</option>
-          </select>
-        </SettingsField>
 
-        <SettingsField planned label="Tax Rounding Method" icon={DollarSign} description="Your preferred point at which tax is rounded on invoices">
-          <select aria-label="Tax Rounding Method" value={form.rounding_rule} onChange={(e) => updateField("rounding_rule", e.target.value)}
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-            {TAX_ROUNDING_METHOD_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-          <p role="note" className="mt-2 max-w-md text-xs text-amber-700">{TAX_ROUNDING_NOT_APPLIED_NOTICE}</p>
-        </SettingsField>
 
-        <SettingsField planned label="Tax Inclusive Pricing" icon={DollarSign} description="Whether prices shown include tax by default">
-          <select value={form.tax_inclusive_pricing} onChange={(e) => updateField("tax_inclusive_pricing", e.target.value)}
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-            <option value="exclusive">Exclusive (tax added at checkout)</option>
-            <option value="inclusive">Inclusive (tax included in price)</option>
-          </select>
-        </SettingsField>
 
-        <SettingsField planned label="Tax on Shipping" icon={DollarSign} description="Apply tax to shipping charges">
-          <select value={form.tax_on_shipping} onChange={(e) => updateField("tax_on_shipping", e.target.value)}
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-            <option value="no">Do not tax shipping</option>
-            <option value="yes">Tax shipping charges</option>
-          </select>
-        </SettingsField>
 
-        <SettingsField planned label="Tax Number / VAT ID" icon={Receipt} description="Your business tax identification number">
-          <input type="text" value={form.tax_number} onChange={(e) => updateField("tax_number", e.target.value)}
-            placeholder="e.g. VAT-GB-123456789"
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
-        </SettingsField>
 
-        <SettingsField planned label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year for tax reporting">
-          <select value={form.fiscal_year_start} onChange={(e) => updateField("fiscal_year_start", e.target.value)}
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-            <option value="">Select month</option>
-            {["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((m) => (
-              <option key={m} value={m.toLowerCase()}>{m}</option>
-            ))}
-          </select>
-        </SettingsField>
 
-        <SettingsField planned label="Filing Frequency" icon={Calendar} description="How often tax returns are filed">
-          <select value={form.filing_frequency} onChange={(e) => updateField("filing_frequency", e.target.value)}
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-            <option value="monthly">Monthly</option>
-            <option value="quarterly">Quarterly</option>
-            <option value="semi_annually">Semi-Annually</option>
-            <option value="annually">Annually</option>
-          </select>
-        </SettingsField>
 
-        <SettingsField planned label="Late Filing Penalty" icon={Percent} description="Percentage penalty applied for late tax filings">
-          <input type="number" min="0" max="100" step="0.1" value={form.late_filing_penalty} onChange={(e) => updateField("late_filing_penalty", e.target.value)}
-            placeholder="e.g. 5 for 5%"
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
-        </SettingsField>
 
-        <SettingsField planned label="Require Tax ID on Invoices" icon={Hash} description="Require customers to provide tax ID for invoicing">
-          <select value={form.requires_tax_id} onChange={(e) => updateField("requires_tax_id", e.target.value)}
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-            <option value="no">Optional</option>
-            <option value="yes">Required</option>
-          </select>
-        </SettingsField>
 
-        <SettingsField planned label="Exemption Certificate Required" icon={Receipt} description="Require exemption certificate for tax-exempt customers">
-          <select value={form.exemption_certificate_required} onChange={(e) => updateField("exemption_certificate_required", e.target.value)}
-            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
-            <option value="no">Not required</option>
-            <option value="yes">Required</option>
-          </select>
-        </SettingsField>
       </div>
       <SettingsSaveBar hasChanges={hasChanges} saved={saved}>
         <button onClick={fetchSettings}

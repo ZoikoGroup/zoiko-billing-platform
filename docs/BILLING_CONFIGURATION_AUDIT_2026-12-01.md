@@ -185,3 +185,51 @@ Their status is recorded in `docs/KPI_AUDIT_2026-11-30.md`:
 - Products: the default product currency is now seeded from the organization's currency (was a fixed USD); require_sku verified end to end.
 - Pricing: plans now carry their own currency; Tiered is stored as Volume.
 - Full results, including the defects found but not fixed: docs/REPORTS_SETTINGS_VERIFICATION_2026-12-01.md.
+
+## Planned settings resolved (zero "Planned" labels remain)
+
+Every setting that used to say "Planned — not applied yet" is now either **wired** (it changes the result, with a test) or **hidden** (removed from the UI, reason given). The shared Planned badge component and every `planned` prop are deleted.
+
+Gate: new organizations apply the document/calculation settings from day one. **An existing organization keeps today's invoices** until an admin actually changes one of these settings (`BillingConfiguration.document_prefs_applied`, migration `f0a1b2c3d4e5`; `settings_service.update_configuration` flips it only on a real change). Code: `services/document_prefs.py`.
+
+### Wired
+
+| setting (tab) | where it takes effect | test |
+|---|---|---|
+| Tax Label (Tax) | PDF totals and column header (`pdf_service._tax_label`), email totals and column (`email_service._email_tax_label`), public invoice page and its payload (`display.tax_label`) | `test_document_prefs_render.py`, `test_document_prefs_end_to_end.py` |
+| Tax Registration Number (Tax) | seller block of the invoice and quote PDFs ("GSTIN: ...", `pdf_service`), public page (`seller_registration`) | same |
+| Show tax on invoice (Tax) | hides tax column and tax lines on PDF, email and public page; totals unchanged (`money_display` `hide_tax_column`) | `test_show_tax_off_*` |
+| Tax Calculation Method / Tax inclusive by default (Tax) | the method for a new line without one (`line_tax.apply_default_line_tax`): invoices and quotes; inclusive = net is gross / (1 + rate) (`CalculationService`) | `test_document_calc_prefs.py`, `test_quote_converted_*` |
+| Tax Rounding Method (Tax) | `CalculationService.compute_document`: per line, or per invoice total with the 1-minor-unit rule (the difference goes on the line with the largest tax so lines always add up) | `test_per_line_vs_per_invoice_*` |
+| Rounding Method / Rounding Precision (Payments) | `CalculationService.round_amount` for line amounts, tax and totals; currency-aware (JPY stays 0 decimals); "none" behaves as half-up | `test_rounding_method_and_precision_are_currency_aware` |
+| Auto-calculate tax (Tax) | `line_tax.apply_default_line_tax`: on = a line with no rate gets the product's rate, a Tax Pricing mapping, else the Default Tax Rate; off = manual (0) | `test_invoice_uses_the_orgs_inclusive_default_and_auto_tax` |
+| Tax Types: GST, Sales Tax / VAT, Service Tax (Tax) | `GET /tax-rates?selectable=true` offers only the enabled types' rates (`document_prefs.selectable_tax_types`); used by the invoice form | `test_tax_type_toggles_*` |
+| Pricing -> Tax Pricing | product / category -> tax rate mapping (`tax_rate_mappings`, migration `a1b2c3d4e5f7`, `tax_mapping_service`); shows which rate each product gets and why | `test_tax_mapping.py`, `tax-pricing.mapping.test.jsx` |
+| Draft Behaviour (Invoicing) | `POST /invoices/{id}/complete-save` after the form's Save: "Save as draft" or "Issue immediately" (numbered, emailed if Auto-send is on) | `test_draft_behaviour.py` |
+| Invoice Watermark (Invoicing) | PDF (`pdf_service._draw_watermark`) and public page; empty = automatic DRAFT / PAID / VOID by status | `test_watermark_text_or_status_watermark` |
+| Invoice Template (Invoicing) | Standard and **Compact** (new): Compact drops the Code/HSN columns in the PDF, the SKU/description lines in the email and the Type column on the public page | `test_compact_template_changes_the_pdf` |
+| Default Payment Terms, Credit Limit (Payments) | duplicates removed: payment terms and the default credit limit are owned by Customer Settings; the due date uses Invoicing "Default Due Days" | settings suites |
+
+### Hidden (removed from the UI) and why
+
+| setting | page | reason |
+|---|---|---|
+| PDF Template | Invoicing | duplicate of Invoice Template (one template now drives PDF, email and public page) |
+| Draft Behaviour "Send for Approval" option | Invoicing | no approval workflow exists |
+| Tax Rounding "Per Line Item" option | Tax | same as Per line |
+| Short Name, Default Currency, Home Currency | General | billing and reports use Base Currency; the extra two never changed anything |
+| Date Format, Timezone, Language, Fiscal Year Start/End | General | stored for the organization record only; no document or report reads them |
+| Auto-capture payments | Payments | needs a payment gateway capture flow |
+| SMS Reminders, WhatsApp Reminders | Collections | need an external messaging provider |
+| Withholding Tax, Reverse Charge, Compound Tax | Tax Types | need the on-hold global tax engine |
+| Revenue tab (Recognition Method, Deferral Days, Revenue Method, Frequency, Enable revenue recognition) | Revenue | the revenue module creates no schedules from invoices and reads none of these |
+| Enable multi-currency | Advanced | documents in other currencies are always allowed |
+| Approval workflow | Advanced | no approval module |
+| Audit logs | Advanced | the audit trail is always on |
+| Auto-tax calculation (Advanced) | Advanced | duplicate of Auto-calculate tax (Tax tab) |
+| Default Payment Gateway, Payment Currency, Payment Terms (Days), Auto-Reconcile, Reconciliation Threshold, Enable Dunning, Max Dunning Attempts, Dunning Interval, Escalation Days, Enable Collections, Auto-Assign Cases, Default Collection Priority, Auto-Refund on Cancel, Require Credit Card, Payment Notes | Payment Settings | not read by any payment, dunning or collections code; dunning and collections are configured in their own pages |
+| Default Jurisdiction, Auto Calculation, Tax Rounding, Tax Inclusive Pricing, Tax on Shipping, Tax Number / VAT ID, Fiscal Year Start, Filing Frequency, Late Filing Penalty, Require Tax ID, Exemption Certificate Required | Tax Settings (module page) | duplicates of the Billing Configuration Tax tab, or need the on-hold global tax engine |
+| Default Billing Period, Prorate on Plan Change, Prorate on Cancel, Grace Period, Billing Cycle Alignment, Enable Dunning, Subscription Logo URL | Subscription Settings | no subscription code reads them |
+| Default Billing Frequency, Default Trial Days (plans), Price Precision, Tax Inclusive Pricing, Default Pricing Strategy, Rounding Rule | Pricing Settings | not applied by the pricing engine |
+| Default Currency, "Planned Quotation Controls" list | Quotation Settings | quotes use the customer's, else the organization's currency; the list was only a note |
+| Fiscal Year Start, Enable Revenue Recognition | Invoicing Settings | same as General / Revenue above |

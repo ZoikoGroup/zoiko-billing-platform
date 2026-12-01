@@ -52,11 +52,11 @@ describe("PricingSettingsPage - field remount regression (Bug 14)", () => {
     expect(stacking).toHaveValue("stack");
   });
 
-  it("shows the settings nothing applies yet as disabled Planned fields", async () => {
+  it("only shows settings that are applied (no Planned labels, unapplied fields removed)", async () => {
     render(<PricingSettingsPage />);
-    await screen.findByText("Default Trial Days");
-    expect(screen.getAllByText(/Planned — not applied yet/)).toHaveLength(6);
-    expect(screen.getByDisplayValue("No Rounding")).toBeDisabled();
-    expect(screen.getByDisplayValue("Flat")).toBeDisabled();
+    await screen.findByText("Discount Stacking");
+    expect(screen.queryByText(/Planned/i)).toBeNull();
+    expect(screen.queryByText("Default Trial Days")).toBeNull();
+    expect(screen.queryByText("Rounding Rule")).toBeNull();
   });
 });
