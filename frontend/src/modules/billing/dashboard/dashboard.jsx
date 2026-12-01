@@ -927,7 +927,7 @@ export default function ZoikoBillingModule() {
                   <div className="w-24 h-1.5 bg-slate-100 rounded-full overflow-hidden">
                     <div className={`h-full rounded-full transition-all ${
                       healthSummary.readiness_score >= 80 ? "bg-green-500" :
-                      healthSummary.readiness_score >= 50 ? "bg-amber-500" : "bg-red-500"
+                      healthSummary.readiness_score >= 40 ? "bg-amber-500" : "bg-red-500"
                     }`} style={{ width: `${healthSummary.readiness_score}%` }} />
                   </div>
                 </>

@@ -233,3 +233,21 @@ Gate: new organizations apply the document/calculation settings from day one. **
 | Default Billing Frequency, Default Trial Days (plans), Price Precision, Tax Inclusive Pricing, Default Pricing Strategy, Rounding Rule | Pricing Settings | not applied by the pricing engine |
 | Default Currency, "Planned Quotation Controls" list | Quotation Settings | quotes use the customer's, else the organization's currency; the list was only a note |
 | Fiscal Year Start, Enable Revenue Recognition | Invoicing Settings | same as General / Revenue above |
+
+## Update (review decision): saved-only settings are visible again, disabled and labelled Planned
+
+The "Hidden" table above is **superseded**. Settings that nothing applies yet are not hidden: they stay visible, are disabled, and carry the label "Planned — not applied yet" until their functionality exists. Nothing is presented as working when it is not. Applied settings (the "Wired" table above) are editable.
+
+- Billing Configuration (all tabs, including Revenue and Advanced) shows every field again. Disabled and labelled Planned: Short Name, Default Currency, Home Currency, Fiscal Year End, Timezone, Language, Auto-capture, SMS and WhatsApp reminders, the Revenue block, Enable multi-currency, Approval workflow, Audit logs, Auto-tax (Advanced), Withholding tax, Reverse charge, Compound tax.
+- Module pages (Payments, Subscriptions, Tax, Pricing, Quotations) show their previous fields again, as before the removal, disabled and labelled where saved-only.
+- Duplicates stay single-sourced: payment terms and the default credit limit are edited in Customer Settings only; the Payments tab says so.
+- Date Format and Fiscal Year Start are wired: dates on documents follow Date Format (opt-in gate), Fiscal Year Start feeds the workspace's fiscal-year label.
+- Invoice Settings page: all existing invoice settings now live in ten sections (A-J); the number preview is rendered by the backend (`GET /invoices/numbering-preview`), not by the browser.
+
+## Readiness score (System Health), audited 2026-12-01
+
+The score is real: `BillingValidationService.validate` scores seven sections 0-100, weights them (company profile 20, currency 15, invoicing 15, tax 15, payments 15, exchange rates 10, tax registration 10), then subtracts 5 points per error (max 40) and 1 point per warning (max 15). The Billing Configuration → Administration card now itemises it (`score_breakdown`), and every finding says where and how to fix it.
+
+For organization 27 (the audited account) the 87% is: sections 90 (tax registration scored 0 of 10, because a GSTIN and a PAN are missing) minus 3 warnings (GSTIN missing, PAN missing, phone format) = 87. Those two registration warnings are asked only because the stored country is **India** (the database holds India / INR in both the organization record and the billing configuration, not the UK / GBP that was chosen in the UI, so that change was never saved, or belongs to another environment).
+
+Defects found and fixed in the audit: the Timezone dropdown offered values the validator rejected (each cost a point); the dashboard's score bar turned amber at 50 while the health check treats 40 as the Warning threshold. Statuses are now labelled Healthy / Warning / Failed.

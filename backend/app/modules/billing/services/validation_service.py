@@ -38,6 +38,9 @@ VALID_TIMEZONES = [
     "Europe/Paris", "Europe/Berlin", "Asia/Kolkata", "Asia/Dubai",
     "Asia/Singapore", "Asia/Tokyo", "Asia/Shanghai", "Australia/Sydney",
     "Pacific/Auckland", "America/Sao_Paulo", "Africa/Cairo",
+    # every value the Billing Configuration Timezone dropdown offers
+    "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
+    "Africa/Johannesburg",
 ]
 VALID_LANGUAGES = ["en", "es", "fr", "de", "it", "pt", "zh", "ja", "ko", "ar", "hi", "nl", "ru", "pl", "tr"]
 GST_STATE_CODES = [
@@ -48,20 +51,51 @@ GST_STATE_CODES = [
 ]
 
 
+SECTION_LABELS = {
+    "company_profile": "Company profile", "registration": "Tax registration", "currency": "Currency & regional",
+    "invoicing": "Invoicing", "tax": "Tax", "payment": "Payments", "exchange_rate": "Exchange rates",
+}
+# Billing Configuration tab that holds each field (the UI opens it from the finding).
+SECTION_TABS = {"invoicing": "invoicing", "tax": "tax", "payment": "payments", "exchange_rate": "payments"}
+FIELD_TABS = {
+    "company_name": "general", "billing_email": "general", "billing_phone": "general", "website": "general",
+    "logo_url": "general", "gst_number": "general", "pan_number": "general", "vat_number": "general",
+    "business_registration_number": "general", "tin_number": "general", "country": "general",
+    "default_currency": "general", "home_currency": "general", "base_currency": "general", "timezone": "general",
+    "language": "general", "fiscal_year_start": "general", "fiscal_year_end": "general", "date_format": "general",
+}
+FIX_HINTS = {
+    "MISSING": "Fill this in on the General tab.",
+    "INVALID_PHONE": "Use 7-15 digits, optionally with a leading + and spaces, e.g. +44 20 7946 0000.",
+    "MISSING_GSTIN": "Enter your 15-character GSTIN on the General tab. This is asked only because the organization's country is India; if that is wrong, change the Country.",
+    "MISSING_PAN": "Enter your 10-character PAN on the General tab (recommended for Indian businesses). Asked only because the country is India.",
+    "INVALID_GSTIN": "A GSTIN is 2 digits (state), 5 letters, 4 digits, 1 letter, Z, then 1 letter or digit.",
+    "INVALID_PAN": "A PAN is 5 letters, 4 digits, 1 letter.",
+    "UNKNOWN_TIMEZONE": "Pick a timezone from the list on the General tab.",
+}
+
+
 class ValidationItem:
     """A single validation result item."""
-    __slots__ = ("field", "message", "severity", "code")
+    __slots__ = ("field", "message", "severity", "code", "section")
 
     def __init__(self, field: str, message: str, severity: str, code: str = ""):
         self.field = field
         self.message = message
         self.severity = severity  # "error", "warning", "info", "passed"
         self.code = code
+        self.section = ""  # set by validate() from the validator that produced it
 
     def to_dict(self) -> Dict[str, str]:
         d = {"field": self.field, "message": self.message, "severity": self.severity}
         if self.code:
             d["code"] = self.code
+        if self.severity in ("warning", "error"):
+            # Actionable: where to fix it and how.
+            d["tab"] = FIELD_TABS.get(self.field) or SECTION_TABS.get(self.section, "general")
+            if self.section:
+                d["section"] = self.section
+            d["fix"] = FIX_HINTS.get(self.code) or FIX_HINTS.get("MISSING" if self.code == "MISSING" else "", "") or f"Review {self.field.replace('_', ' ')}."
         return d
 
 
@@ -116,6 +150,8 @@ class BillingValidationService:
         for validator in all_validators:
             try:
                 p, w, e, section_name, section_score = validator(data)
+                for item in (*w, *e):
+                    item.section = section_name
                 passed.extend(p)
                 warnings.extend(w)
                 errors.extend(e)
@@ -131,6 +167,7 @@ class BillingValidationService:
 
         # Calculate overall readiness score
         readiness_score = self._calculate_score(section_scores, errors, warnings)
+        breakdown = self.explain_score(section_scores, errors, warnings)
 
         result = {
             "valid": len(errors) == 0,
@@ -142,6 +179,7 @@ class BillingValidationService:
             "warning_count": len(warnings),
             "error_count": len(errors),
             "section_scores": section_scores,
+            "score_breakdown": breakdown,
             "field_count": len([k for k in data if data.get(k) is not None and data.get(k) != ""]),
             "validated_at": datetime.utcnow().isoformat() + "Z",
         }
@@ -652,6 +690,46 @@ class BillingValidationService:
         return passed, warnings, errors, "exchange_rate", score
 
     # ── Helpers ──────────────────────────────────────────────────────────
+
+    def explain_score(
+        self,
+        section_scores: Dict[str, float],
+        errors: List[ValidationItem],
+        warnings: List[ValidationItem],
+    ) -> Dict[str, Any]:
+        """The score, itemised: each section's weight, its own 0-100 score, the
+        points it contributes and the points it loses, then the penalties.
+        sum(points) - penalties = readiness_score (same arithmetic as
+        _calculate_score, so this can never disagree with the number shown)."""
+        total_weight = sum(w for sec, w in self.SECTION_WEIGHTS.items() if sec in section_scores) or 0
+        sections = []
+        base = 0.0
+        for sec, weight in self.SECTION_WEIGHTS.items():
+            if sec not in section_scores:
+                continue
+            score = float(section_scores[sec])
+            share = weight / total_weight * 100 if total_weight else 0
+            points = share * score / 100
+            base += points
+            lost = share - points
+            issues = [i for i in (*errors, *warnings) if i.section == sec]
+            sections.append({
+                "section": sec, "label": SECTION_LABELS.get(sec, sec), "weight": weight, "score": round(score, 1),
+                "points": round(points, 1), "points_lost": round(lost, 1),
+                "status": "healthy" if score >= 80 else "degraded" if score >= 40 else "down",
+                "issues": [i.to_dict() for i in issues],
+            })
+        if not total_weight:
+            base = 50.0
+        error_penalty = min(len(errors) * 5, 40)
+        warning_penalty = min(len(warnings), 15)
+        return {
+            "sections": sections,
+            "base_score": round(base, 1),
+            "error_penalty": {"count": len(errors), "points": error_penalty, "rule": "5 points per error, at most 40"},
+            "warning_penalty": {"count": len(warnings), "points": warning_penalty, "rule": "1 point per warning, at most 15"},
+            "final_score": max(0, min(100, int(base - error_penalty - warning_penalty))),
+        }
 
     def _calculate_score(
         self,

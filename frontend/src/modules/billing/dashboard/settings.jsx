@@ -2499,7 +2499,7 @@ export default function BillingSettingsPage() {
         </div>
       )}
 
-      {activeTab === "administration" && <AdministrationPanel />}
+      {activeTab === "administration" && <AdministrationPanel onFix={highlightField} />}
 
       <div className="bg-brand-50/40 border border-brand-200 rounded-2xl p-6">
         <h3 className="text-base font-semibold text-brand-700 mb-2">Enterprise Billing Configuration</h3>
@@ -2598,7 +2598,7 @@ function HealthStatusBadge({ status }) {
   return (
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border ${classes[s] || classes.unknown}`}>
       {icons[s] || icons.unknown}
-      {s.charAt(0).toUpperCase() + s.slice(1)}
+      {s === "critical" ? "Failed" : s.charAt(0).toUpperCase() + s.slice(1)}
     </span>
   );
 }
@@ -2620,7 +2620,7 @@ function AdminCard({ title, icon: Icon, color = "slate", children, action }) {
   );
 }
 
-function AdministrationPanel() {
+function AdministrationPanel({ onFix }) {
   const [health, setHealth] = useState(null);
   const [healthLoading, setHealthLoading] = useState(false);
   const [healthError, setHealthError] = useState(null);
@@ -2837,6 +2837,60 @@ function AdministrationPanel() {
                 </div>
               </div>
             )}
+            {(() => {
+              const readiness = (health.components || []).find((c) => c.name === "configuration_readiness");
+              const b = readiness?.details?.breakdown;
+              if (!b) return null;
+              const issues = readiness.details.issues || [];
+              return (
+                <div className="bg-slate-50 rounded-xl p-4" data-testid="readiness-breakdown">
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">How the {b.final_score}% readiness score is made</p>
+                  <p className="text-xs text-slate-500 mb-3">{readiness.details.thresholds}. Each section is scored 0-100 and weighted; errors and warnings then subtract points.</p>
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-left text-slate-500">
+                        <th className="py-1 pr-2 font-medium">Section</th><th className="py-1 pr-2 font-medium">Weight</th>
+                        <th className="py-1 pr-2 font-medium">Section score</th><th className="py-1 pr-2 font-medium">Points</th>
+                        <th className="py-1 pr-2 font-medium">Points lost</th><th className="py-1 font-medium">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {b.sections.map((sec) => (
+                        <tr key={sec.section} className="border-t border-slate-200" data-testid={`readiness-section-${sec.section}`}>
+                          <td className="py-1.5 pr-2 font-medium text-slate-700">{sec.label}</td>
+                          <td className="py-1.5 pr-2">{sec.weight}</td>
+                          <td className="py-1.5 pr-2">{sec.score}</td>
+                          <td className="py-1.5 pr-2">{sec.points}</td>
+                          <td className="py-1.5 pr-2">{sec.points_lost > 0 ? <span className="font-semibold text-amber-700">-{sec.points_lost}</span> : "0"}</td>
+                          <td className="py-1.5"><HealthStatusBadge status={sec.status} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="mt-2 text-xs text-slate-600">
+                    Base {b.base_score} − errors {b.error_penalty.points} ({b.error_penalty.count}) − warnings {b.warning_penalty.points} ({b.warning_penalty.count}) = <strong>{b.final_score}</strong>
+                  </p>
+                  {issues.length > 0 && (
+                    <ul className="mt-3 space-y-2" data-testid="readiness-issues">
+                      {issues.map((i, idx) => (
+                        <li key={`${i.field}-${idx}`} className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="font-semibold">{i.message}</p>
+                              {i.fix && <p className="mt-0.5">{i.fix}</p>}
+                            </div>
+                            {onFix && (
+                              <button type="button" onClick={() => onFix(i.field)} aria-label={`Fix ${i.field}`}
+                                className="shrink-0 rounded-md border border-amber-300 bg-white px-2 py-1 font-medium text-amber-800 hover:bg-amber-100">Fix</button>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })()}
             <p className="text-xs text-slate-500">Checked at: {health.checked_at ? formatDisplayDateTime(health.checked_at) : "—"}</p>
           </div>
         ) : (
