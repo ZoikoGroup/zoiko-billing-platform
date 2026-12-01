@@ -242,13 +242,13 @@ export default function TaxSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Tax Number / VAT ID" icon={Receipt} description="Your business tax identification number">
+        <SettingsField planned label="Tax Number / VAT ID" icon={Receipt} description="Your business tax identification number">
           <input type="text" value={form.tax_number} onChange={(e) => updateField("tax_number", e.target.value)}
             placeholder="e.g. VAT-GB-123456789"
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
-        <SettingsField label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year for tax reporting">
+        <SettingsField planned label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year for tax reporting">
           <select value={form.fiscal_year_start} onChange={(e) => updateField("fiscal_year_start", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="">Select month</option>

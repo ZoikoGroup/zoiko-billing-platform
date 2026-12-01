@@ -330,7 +330,7 @@ const [original, setOriginal] = useState({});
             </select>
           </SettingsField>
 
-          <SettingsField label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year for revenue recognition">
+          <SettingsField planned label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year for revenue recognition">
             <select aria-label="Fiscal Year Start" value={form.fiscal_year_start} onChange={(e) => updateField("fiscal_year_start", e.target.value)}
               className={inputClass}>
               {FISCAL_MONTHS.map((m, i) => (

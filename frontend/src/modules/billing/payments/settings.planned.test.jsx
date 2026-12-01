@@ -40,11 +40,11 @@ describe("Payments Settings planned vs applied", () => {
 });
 
 describe("Tax Settings preferences are planned", () => {
-  it("only the default tax rate, tax number and fiscal year are editable", async () => {
+  it("only the default tax rate is editable; the rest waits for the tax engine", async () => {
     m.get.mockResolvedValue({});
     render(<MemoryRouter><TaxSettingsPage /></MemoryRouter>);
     expect(await screen.findByText("Default Tax Rate")).toBeInTheDocument();
-    expect(screen.getAllByText(/Planned — not applied yet/)).toHaveLength(9);
+    expect(screen.getAllByText(/Planned — not applied yet/)).toHaveLength(11);
     expect(field("Auto Calculation")).toBeDisabled();
     expect(field("Tax on Shipping")).toBeDisabled();
   });

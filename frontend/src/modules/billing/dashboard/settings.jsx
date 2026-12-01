@@ -81,7 +81,7 @@ const defaultForm = {
 
   default_payment_terms: "net_30",
   payment_term_options: ["net_30", "net_15", "net_7", "due_on_receipt"],
-  supported_payment_methods: ["credit_card", "bank_transfer", "paypal"],
+  supported_payment_methods: ["credit_card", "bank_transfer", "cash", "offline"],
   auto_send_receipts: true,
   exchange_rate_provider: "manual", exchange_rate_auto_update: false,
   rounding_method: "half_up", rounding_precision: 2,
@@ -424,7 +424,26 @@ const isManualOverride = (field, value, previousCountry) => {
 
 const HighlightContext = React.createContext(null);
 
-function Toggle({ id, checked, onChange, label, description, disabled }) {
+// Offline payment methods the public invoice page can offer.
+const OFFLINE_PAYMENT_METHODS = [
+  { value: "bank_transfer", label: "Bank Transfer", description: "Show your bank details for a transfer" },
+  { value: "upi", label: "UPI", description: "Accept UPI payments (India)" },
+  { value: "cash", label: "Cash", description: "Accept cash payments" },
+  { value: "offline", label: "Other offline payment", description: "Cheque or another offline method" },
+];
+
+// "Planned — not applied yet": saved but read by nothing; shown disabled so
+// nobody relies on it (same tag as the module settings pages' SettingsField).
+function PlannedTag() {
+  return (
+    <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+      Planned — not applied yet
+    </span>
+  );
+}
+
+function Toggle({ id, checked, onChange, label, description, disabled: disabledProp, planned = false }) {
+  const disabled = disabledProp || planned;
   const highlightedField = React.useContext(HighlightContext);
   const isHighlighted = highlightedField && highlightedField === id;
   const highlightClass = isHighlighted ? "field-highlight-active" : "";
@@ -438,6 +457,7 @@ function Toggle({ id, checked, onChange, label, description, disabled }) {
           <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide ${checked ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-500"}`}>
             {checked ? "Enabled" : "Disabled"}
           </span>
+          {planned && <PlannedTag />}
         </div>
         {description && <p id={description ? `${id}-desc` : undefined} className="text-xs text-slate-500 mt-0.5">{description}</p>}
       </div>
@@ -449,12 +469,13 @@ function Toggle({ id, checked, onChange, label, description, disabled }) {
   );
 }
 
-function Field({ label, description, children, className = "", error, tooltip, id }) {
+function Field({ label, description, children, className = "", error, tooltip, id, planned = false }) {
   const descId = id ? `${id}-desc` : undefined;
   return (
-    <div id={id} className={className} role="group" aria-label={label}>
+    <div id={id} className={`${className} ${planned ? "opacity-75" : ""}`} role="group" aria-label={label}>
       <div className="flex items-center gap-1.5 mb-1">
         <label htmlFor={id} className="block text-sm font-medium text-slate-700">{label}</label>
+        {planned && <PlannedTag />}
         {tooltip && (
           <span className="group relative inline-flex" role="tooltip">
             <span className="text-slate-500 cursor-help text-xs border border-slate-300 rounded-full w-4 h-4 flex items-center justify-center" aria-hidden="true">?</span>
@@ -463,7 +484,7 @@ function Field({ label, description, children, className = "", error, tooltip, i
         )}
       </div>
       {description && <p id={descId} className="text-xs text-slate-500 mb-2">{description}</p>}
-      {children}
+      {planned ? <fieldset disabled className="m-0 min-w-0 border-0 p-0">{children}</fieldset> : children}
       {error && <p className="text-xs text-red-500 mt-1" role="alert">{error}</p>}
     </div>
   );
@@ -1754,7 +1775,7 @@ export default function BillingSettingsPage() {
                     {value:"after", label:`After amount (${formatCurrency(100, form.default_currency, "after")})`},
                   ]} />
               </Field>
-              <Field label="Date Format">
+              <Field planned label="Date Format">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-48 flex-1">
                     <Select value={form.date_format} onChange={(e) => update("date_format", e.target.value)}
@@ -1766,7 +1787,7 @@ export default function BillingSettingsPage() {
                   </div>
                 </div>
               </Field>
-              <Field label="Fiscal Year Start" tooltip="Month and day when fiscal year starts (MM-DD)" error={fieldErrors.fiscal_year_start}>
+              <Field planned label="Fiscal Year Start" tooltip="Month and day when fiscal year starts (MM-DD)" error={fieldErrors.fiscal_year_start}>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-48 flex-1">
                     <Input ariaLabel="Fiscal Year Start" value={form.fiscal_year_start} onChange={(e) => update("fiscal_year_start", e.target.value)} placeholder="MM-DD" />
@@ -1774,7 +1795,7 @@ export default function BillingSettingsPage() {
                   <div className="shrink-0"><StatusBadge status={fieldStatus.fiscal_year_start} /></div>
                 </div>
               </Field>
-              <Field label="Fiscal Year End" tooltip="Month and day when fiscal year ends (MM-DD)" error={fieldErrors.fiscal_year_end}>
+              <Field planned label="Fiscal Year End" tooltip="Month and day when fiscal year ends (MM-DD)" error={fieldErrors.fiscal_year_end}>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-48 flex-1">
                     <Input ariaLabel="Fiscal Year End" value={form.fiscal_year_end} onChange={(e) => update("fiscal_year_end", e.target.value)} placeholder="MM-DD" />
@@ -1782,7 +1803,7 @@ export default function BillingSettingsPage() {
                   <div className="shrink-0"><StatusBadge status={fieldStatus.fiscal_year_end} /></div>
                 </div>
               </Field>
-              <Field label="Timezone">
+              <Field planned label="Timezone">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-48 flex-1">
                     <Select value={form.timezone} onChange={(e) => update("timezone", e.target.value)}
@@ -1792,7 +1813,7 @@ export default function BillingSettingsPage() {
                   <div className="shrink-0"><StatusBadge status={fieldStatus.timezone} /></div>
                 </div>
               </Field>
-              <Field label="Language">
+              <Field planned label="Language">
                 <Select value={form.language} onChange={(e) => update("language", e.target.value)}
                   ariaLabel="Language"
                   options={getLanguageSelectOptions()} />
@@ -2067,7 +2088,7 @@ export default function BillingSettingsPage() {
                   onChange={(e) => update("late_payment_fee_flat", parseFloat(e.target.value) || 0)} ariaLabel="Late payment fee flat amount" />
                 <p className="text-xs text-slate-500 mt-1">Fixed amount added as late fee</p>
               </Field>
-              <Field id="invoice_template" label="Invoice Template" tooltip="Visual template for invoices">
+              <Field planned id="invoice_template" label="Invoice Template" tooltip="Visual template for invoices">
                 <Select id="invoice_template" value={form.invoice_template} onChange={(e) => update("invoice_template", e.target.value)}
                   ariaLabel="Invoice template"
                   options={[
@@ -2079,7 +2100,7 @@ export default function BillingSettingsPage() {
                   ]} />
                 <p className="text-xs text-slate-500 mt-1">{TEMPLATE_DESCRIPTIONS[form.invoice_template] || ""}</p>
               </Field>
-              <Field id="invoice_pdf_template" label="PDF Template" tooltip="PDF export template">
+              <Field planned id="invoice_pdf_template" label="PDF Template" tooltip="PDF export template">
                 <Select id="invoice_pdf_template" value={form.invoice_pdf_template} onChange={(e) => update("invoice_pdf_template", e.target.value)}
                   ariaLabel="PDF template"
                   options={[
@@ -2089,7 +2110,7 @@ export default function BillingSettingsPage() {
                     {value:"minimal", label:"Minimal", description:"Clean PDF layout"},
                   ]} />
               </Field>
-              <Field id="draft_behaviour" label="Draft Behaviour" tooltip="How new invoices are handled">
+              <Field planned id="draft_behaviour" label="Draft Behaviour" tooltip="How new invoices are handled">
                 <Select id="draft_behaviour" value={form.draft_behaviour} onChange={(e) => update("draft_behaviour", e.target.value)}
                   ariaLabel="Draft behaviour"
                   options={[
@@ -2108,7 +2129,7 @@ export default function BillingSettingsPage() {
                   </div>
                 )}
               </Field>
-              <Field id="invoice_watermark" label="Invoice Watermark" tooltip="Watermark text or image URL">
+              <Field planned id="invoice_watermark" label="Invoice Watermark" tooltip="Watermark text or image URL">
                 <Input id="invoice_watermark" value={form.invoice_watermark} onChange={(e) => update("invoice_watermark", e.target.value)} ariaLabel="Invoice watermark" placeholder="e.g. PAID, DRAFT, COPY" />
               </Field>
             </div>
@@ -2156,11 +2177,11 @@ export default function BillingSettingsPage() {
                   <div className="shrink-0"><StatusBadge status={fieldStatus.default_payment_terms} flash={transientFields.has('default_payment_terms')} /></div>
                 </div>
               </Field>
-              <Field label="Rounding Method">
+              <Field planned label="Rounding Method">
                 <Select id="rounding_method" value={form.rounding_method} onChange={(e) => update("rounding_method", e.target.value)}
                   options={["none","up","down","half_up","half_down","half_even"]} />
               </Field>
-              <Field label="Rounding Precision">
+              <Field planned label="Rounding Precision">
                 <Input id="rounding_precision" type="number" value={form.rounding_precision} min={0} max={10}
                   onChange={(e) => update("rounding_precision", parseInt(e.target.value) || 2)} />
               </Field>
@@ -2168,7 +2189,7 @@ export default function BillingSettingsPage() {
                 <Select id="exchange_rate_provider" value={form.exchange_rate_provider} onChange={(e) => update("exchange_rate_provider", e.target.value)}
                   options={["manual","open_er_api","ecb","fixer","xe","currency_layer"]} />
               </Field>
-              <Field label="Grace Period (Days)" tooltip="Days after due date before late fees apply">
+              <Field label="Grace Period (Days)" tooltip="An invoice is marked overdue (and gets its late fee) only after this many days past its due date">
                 <Input id="grace_period_days" type="number" value={form.grace_period_days} min={0} max={365}
                   onChange={(e) => update("grace_period_days", parseInt(e.target.value) || 0)} />
               </Field>
@@ -2182,7 +2203,7 @@ export default function BillingSettingsPage() {
                 checked={form.auto_send_receipts} onChange={() => updateToggle("auto_send_receipts")} />
               <Toggle id="exchange_rate_auto_update" label="Auto-update exchange rates" description="Fetch latest exchange rates from provider"
                 checked={form.exchange_rate_auto_update} onChange={() => updateToggle("exchange_rate_auto_update")} />
-              <Toggle id="auto_capture_enabled" label="Auto-capture payments" description="Automatically capture authorized payments"
+              <Toggle planned id="auto_capture_enabled" label="Auto-capture payments" description="Automatically capture authorized payments"
                 checked={form.auto_capture_enabled} onChange={() => updateToggle("auto_capture_enabled")} />
             </div>
           </Card>
@@ -2241,23 +2262,22 @@ export default function BillingSettingsPage() {
             )}
           </Card>
 
-          <Card title="Payment Gateways" icon={CreditCard} color="emerald">
-            <p className="text-xs text-slate-500 mb-4">Enable or disable payment gateways for your organization</p>
+          <Card title="Payment Methods Shown to Customers" icon={CreditCard} color="emerald">
+            <p className="text-xs text-slate-500 mb-4">
+              The offline methods the public invoice page offers (supported_payment_methods). Card payments are
+              offered when Stripe Connect is set up (Payments → Stripe Connect). Razorpay and PayPal have no
+              integration and are not offered.
+            </p>
             <div className="space-y-1">
-              <Toggle id="gateway_stripe_enabled" label="Stripe" description="Accept credit/debit card payments via Stripe"
-                checked={form.gateway_stripe_enabled} onChange={() => updateToggle("gateway_stripe_enabled")} />
-              <Toggle id="gateway_razorpay_enabled" label="Razorpay" description="Accept payments via Razorpay (India)"
-                checked={form.gateway_razorpay_enabled} onChange={() => updateToggle("gateway_razorpay_enabled")} />
-              <Toggle id="gateway_paypal_enabled" label="PayPal" description="Accept payments via PayPal"
-                checked={form.gateway_paypal_enabled} onChange={() => updateToggle("gateway_paypal_enabled")} />
-              <Toggle id="gateway_cash_enabled" label="Cash" description="Accept cash payments"
-                checked={form.gateway_cash_enabled} onChange={() => updateToggle("gateway_cash_enabled")} />
-              <Toggle id="gateway_bank_transfer_enabled" label="Bank Transfer" description="Accept bank transfer payments"
-                checked={form.gateway_bank_transfer_enabled} onChange={() => updateToggle("gateway_bank_transfer_enabled")} />
-              <Toggle id="gateway_upi_enabled" label="UPI" description="Accept UPI payments (India)"
-                checked={form.gateway_upi_enabled} onChange={() => updateToggle("gateway_upi_enabled")} />
-              <Toggle id="gateway_offline_enabled" label="Offline" description="Accept offline payment methods"
-                checked={form.gateway_offline_enabled} onChange={() => updateToggle("gateway_offline_enabled")} />
+              {OFFLINE_PAYMENT_METHODS.map((m) => (
+                <Toggle key={m.value} id={`payment_method_${m.value}`} label={m.label} description={m.description}
+                  checked={(form.supported_payment_methods || []).includes(m.value)}
+                  onChange={() => setForm((prev) => {
+                    const current = prev.supported_payment_methods || [];
+                    const next = current.includes(m.value) ? current.filter((v) => v !== m.value) : [...current, m.value];
+                    return { ...prev, supported_payment_methods: next };
+                  })} />
+              ))}
             </div>
           </Card>
         </div>
@@ -2267,11 +2287,11 @@ export default function BillingSettingsPage() {
         <div className="space-y-6">
           <Card title="Tax Configuration" icon={Receipt} color="amber">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <Field label="Tax Calculation Method">
+              <Field planned label="Tax Calculation Method">
                 <Select id="tax_calculation_method" value={form.tax_calculation_method} onChange={(e) => update("tax_calculation_method", e.target.value)}
                   options={[{value:"exclusive",label:"Exclusive (added to subtotal)"},{value:"inclusive",label:"Inclusive (included in price)"}]} />
               </Field>
-              <Field label="Tax Label" tooltip="Display label for tax (e.g. VAT, GST, Sales Tax)">
+              <Field planned label="Tax Label" tooltip="Display label for tax (e.g. VAT, GST, Sales Tax)">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-48 flex-1">
                     <Input id="tax_label" value={form.tax_label} onChange={(e) => update("tax_label", e.target.value)} />
@@ -2279,20 +2299,20 @@ export default function BillingSettingsPage() {
                   <div className="shrink-0"><StatusBadge status={fieldStatus.tax_label} flash={transientFields.has('tax_label')} /></div>
                 </div>
               </Field>
-              <Field label="Tax Registration Number">
+              <Field planned label="Tax Registration Number">
                 <Input id="tax_number" value={form.tax_number} onChange={(e) => update("tax_number", e.target.value)} />
               </Field>
-              <Field label="Tax Rounding Method" description={TAX_ROUNDING_NOT_APPLIED_NOTICE}>
+              <Field planned label="Tax Rounding Method" description={TAX_ROUNDING_NOT_APPLIED_NOTICE}>
                 <Select id="tax_rounding_method" value={form.tax_rounding_method} onChange={(e) => update("tax_rounding_method", e.target.value)}
                   options={[{value:"per_line",label:"Per Line"},{value:"per_invoice",label:"Per Invoice"},{value:"per_line_item",label:"Per Line Item"}]} />
               </Field>
             </div>
             <div className="mt-4 space-y-1">
-              <Toggle id="is_tax_inclusive_default" label="Tax inclusive by default" description="New items default to tax-inclusive pricing"
+              <Toggle planned id="is_tax_inclusive_default" label="Tax inclusive by default" description="New items default to tax-inclusive pricing"
                 checked={form.is_tax_inclusive_default} onChange={() => updateToggle("is_tax_inclusive_default")} />
-              <Toggle id="show_tax_on_invoice" label="Show tax on invoice" description="Display tax amounts on invoices"
+              <Toggle planned id="show_tax_on_invoice" label="Show tax on invoice" description="Display tax amounts on invoices"
                 checked={form.show_tax_on_invoice} onChange={() => updateToggle("show_tax_on_invoice")} />
-              <Toggle id="enable_auto_tax_calculation" label="Auto-calculate tax" description="Automatically calculate tax based on tax rates"
+              <Toggle planned id="enable_auto_tax_calculation" label="Auto-calculate tax" description="Automatically calculate tax based on tax rates"
                 checked={form.enable_auto_tax_calculation} onChange={() => updateToggle("enable_auto_tax_calculation")} />
             </div>
           </Card>
@@ -2314,27 +2334,27 @@ export default function BillingSettingsPage() {
                 if (keys) {
                   return keys.map((k) => {
                     if (k === 'gst_enabled') return (
-                      <Toggle id="gst_enabled" key={k} label="GST" description="Goods and Services Tax" checked={form.gst_enabled} onChange={() => updateToggle('gst_enabled')} />
+                      <Toggle planned id="gst_enabled" key={k} label="GST" description="Goods and Services Tax" checked={form.gst_enabled} onChange={() => updateToggle('gst_enabled')} />
                     );
                     if (k === 'sales_tax_enabled') return (
-                      <Toggle id="sales_tax_enabled" key={k} label={c === 'United Kingdom' || c === 'UAE' ? 'VAT' : 'Sales Tax'} description={c === 'United Kingdom' || c === 'UAE' ? 'Value Added Tax' : 'Sales tax (state-based)'} checked={form.sales_tax_enabled} onChange={() => updateToggle('sales_tax_enabled')} />
+                      <Toggle planned id="sales_tax_enabled" key={k} label={c === 'United Kingdom' || c === 'UAE' ? 'VAT' : 'Sales Tax'} description={c === 'United Kingdom' || c === 'UAE' ? 'Value Added Tax' : 'Sales tax (state-based)'} checked={form.sales_tax_enabled} onChange={() => updateToggle('sales_tax_enabled')} />
                     );
                     return null;
                   });
                 }
                 return (
                   <>
-                    <Toggle id="gst_enabled" label="GST" description="Goods and Services Tax (India, Australia, Canada, etc.)"
+                    <Toggle planned id="gst_enabled" label="GST" description="Goods and Services Tax (India, Australia, Canada, etc.)"
                       checked={form.gst_enabled} onChange={() => updateToggle("gst_enabled")} />
-                    <Toggle id="sales_tax_enabled" label="Sales Tax" description="Sales tax (US states, Canada provinces)"
+                    <Toggle planned id="sales_tax_enabled" label="Sales Tax" description="Sales tax (US states, Canada provinces)"
                       checked={form.sales_tax_enabled} onChange={() => updateToggle("sales_tax_enabled")} />
-                    <Toggle id="service_tax_enabled" label="Service Tax" description="Service tax on specified services"
+                    <Toggle planned id="service_tax_enabled" label="Service Tax" description="Service tax on specified services"
                       checked={form.service_tax_enabled} onChange={() => updateToggle("service_tax_enabled")} />
-                    <Toggle id="withholding_tax_enabled" label="Withholding Tax" description="Withholding tax (WHT) on payments"
+                    <Toggle planned id="withholding_tax_enabled" label="Withholding Tax" description="Withholding tax (WHT) on payments"
                       checked={form.withholding_tax_enabled} onChange={() => updateToggle("withholding_tax_enabled")} />
-                    <Toggle id="reverse_charge_enabled" label="Reverse Charge" description="Reverse charge mechanism for VAT/GST"
+                    <Toggle planned id="reverse_charge_enabled" label="Reverse Charge" description="Reverse charge mechanism for VAT/GST"
                       checked={form.reverse_charge_enabled} onChange={() => updateToggle("reverse_charge_enabled")} />
-                    <Toggle id="compound_tax_enabled" label="Compound Tax" description="Tax on tax (compound taxation)"
+                    <Toggle planned id="compound_tax_enabled" label="Compound Tax" description="Tax on tax (compound taxation)"
                       checked={form.compound_tax_enabled} onChange={() => updateToggle("compound_tax_enabled")} />
                   </>
                 );
@@ -2370,9 +2390,9 @@ export default function BillingSettingsPage() {
                 checked={form.auto_dunning} onChange={() => updateToggle("auto_dunning")} />
               <Toggle id="enable_escalation_to_collections" label="Escalate to collections" description="Auto-escalate unresolved cases to collections"
                 checked={form.enable_escalation_to_collections} onChange={() => updateToggle("enable_escalation_to_collections")} />
-              <Toggle id="reminder_sms_enabled" label="SMS Reminders" description="Send dunning reminders via SMS"
+              <Toggle planned id="reminder_sms_enabled" label="SMS Reminders" description="Send dunning reminders via SMS"
                 checked={form.reminder_sms_enabled} onChange={() => updateToggle("reminder_sms_enabled")} />
-              <Toggle id="reminder_whatsapp_enabled" label="WhatsApp Reminders" description="Send dunning reminders via WhatsApp"
+              <Toggle planned id="reminder_whatsapp_enabled" label="WhatsApp Reminders" description="Send dunning reminders via WhatsApp"
                 checked={form.reminder_whatsapp_enabled} onChange={() => updateToggle("reminder_whatsapp_enabled")} />
               <Toggle id="auto_suspend_enabled" label="Auto-suspend on overdue" description="Automatically suspend services for overdue accounts"
                 checked={form.auto_suspend_enabled} onChange={() => updateToggle("auto_suspend_enabled")} />
@@ -2407,28 +2427,35 @@ export default function BillingSettingsPage() {
       {activeTab === "revenue" && (
         <div className="space-y-6">
           <Card title="Revenue Recognition" icon={Activity} color="cyan">
+            {/* The Revenue module (revenue schedules API) exists but nothing
+                creates schedules from invoices and it reads none of these
+                settings, so the whole section is planned. */}
+            <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+              <strong>Planned — not applied yet.</strong> Revenue recognition does not run from invoices yet, and
+              none of these settings is used.
+            </p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <Field label="Recognition Method">
+              <Field planned label="Recognition Method">
                 <Select id="revenue_recognition_method" value={form.revenue_recognition_method} onChange={(e) => update("revenue_recognition_method", e.target.value)}
                   options={[{value:"immediate",label:"Immediate"},{value:"daily_prorated",label:"Daily Prorated"},{value:"monthly_prorated",label:"Monthly Prorated"},{value:"milestone",label:"Milestone"},{value:"manual",label:"Manual"}]} />
               </Field>
-              <Field label="Deferral Days">
+              <Field planned label="Deferral Days">
                 <Input id="revenue_recognition_deferral_days" type="number" value={form.revenue_recognition_deferral_days} min={0} max={3650}
                   onChange={(e) => update("revenue_recognition_deferral_days", parseInt(e.target.value) || 0)} />
               </Field>
-              <Field label="Revenue Method" tooltip="Cash, Accrual, or Deferred revenue method">
+              <Field planned label="Revenue Method" tooltip="Cash, Accrual, or Deferred revenue method">
                 <Select id="recognized_revenue_method" value={form.recognized_revenue_method} onChange={(e) => update("recognized_revenue_method", e.target.value)}
                   options={[{value:"cash",label:"Cash"},{value:"accrual",label:"Accrual"},{value:"deferred",label:"Deferred"}]} />
               </Field>
-              <Field label="Recognition Frequency">
+              <Field planned label="Recognition Frequency">
                 <Select id="recognition_frequency" value={form.recognition_frequency} onChange={(e) => update("recognition_frequency", e.target.value)}
                   options={[{value:"daily",label:"Daily"},{value:"weekly",label:"Weekly"},{value:"monthly",label:"Monthly"},{value:"quarterly",label:"Quarterly"},{value:"annually",label:"Annually"}]} />
               </Field>
             </div>
             <div className="mt-4 space-y-1">
-              <Toggle id="enable_revenue_recognition" label="Enable revenue recognition" description="Track deferred and recognized revenue"
+              <Toggle planned id="enable_revenue_recognition" label="Enable revenue recognition" description="Track deferred and recognized revenue"
                 checked={form.enable_revenue_recognition} onChange={() => updateToggle("enable_revenue_recognition")} />
-              <Toggle id="enable_multi_currency" label="Enable multi-currency" description="Support multiple currencies in billing"
+              <Toggle planned id="enable_multi_currency" label="Enable multi-currency" description="Support multiple currencies in billing"
                 checked={form.enable_multi_currency} onChange={() => updateToggle("enable_multi_currency")} />
             </div>
           </Card>
@@ -2459,7 +2486,7 @@ export default function BillingSettingsPage() {
           <Card title="Feature Flags" icon={Shield} color="slate">
             <p className="text-xs text-slate-500 mb-4">Enable or disable billing module features</p>
             <div className="space-y-1">
-              <Toggle id="enable_approval_workflow" label="Approval workflow" description="Require approval for invoices and quotes"
+              <Toggle planned id="enable_approval_workflow" label="Approval workflow" description="Require approval for invoices and quotes"
                 checked={form.enable_approval_workflow} onChange={() => updateToggle("enable_approval_workflow")} />
               <Toggle id="enable_credit_notes" label="Credit notes" description="Allow creating and applying credit notes"
                 checked={form.enable_credit_notes} onChange={() => updateToggle("enable_credit_notes")} />
@@ -2481,9 +2508,9 @@ export default function BillingSettingsPage() {
                 checked={form.enable_usage_billing} onChange={() => updateToggle("enable_usage_billing")} />
               <Toggle id="enable_refunds" label="Refunds" description="Enable refund processing"
                 checked={form.enable_refunds} onChange={() => updateToggle("enable_refunds")} />
-              <Toggle id="enable_auto_taxes" label="Auto-tax calculation" description="Enable automatic tax calculation"
+              <Toggle planned id="enable_auto_taxes" label="Auto-tax calculation" description="Enable automatic tax calculation"
                 checked={form.enable_auto_taxes} onChange={() => updateToggle("enable_auto_taxes")} />
-              <Toggle id="enable_audit_logs" label="Audit logs" description="Enable audit trail for all billing changes"
+              <Toggle planned id="enable_audit_logs" label="Audit logs" description="Enable audit trail for all billing changes"
                 checked={form.enable_audit_logs} onChange={() => updateToggle("enable_audit_logs")} />
             </div>
           </Card>
