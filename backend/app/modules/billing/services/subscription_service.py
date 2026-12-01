@@ -736,7 +736,63 @@ class SubscriptionService:
             return {"skipped": True, "reason": "Term ended and auto-renewal is off", "subscription_id": sub.id}
         return None
 
-    def generate_invoice(self, sub_id: int, organization_id: int, created_by: int) -> dict:
+    def backdated_periods(self, sub: Subscription, today: Optional[date] = None) -> int:
+        """How many billing periods, starting at next_billing_at, have already
+        ENDED (end <= today) -- i.e. how far back an automatic run would bill.
+        0 = the period being billed is current (or in the future)."""
+        today = today or date.today()
+        start = sub.next_billing_at
+        plan = sub.plan
+        period = plan.billing_period if plan else BillingPeriod.MONTHLY
+        if not start or period == BillingPeriod.ONE_TIME:
+            return 0
+        count = 0
+        end = self._compute_next_billing_date(start, period)
+        while end <= today and count < 1200:
+            count += 1
+            end = self._compute_next_billing_date(end, period)
+        return count
+
+    def billing_preview(self, sub: Subscription, today: Optional[date] = None,
+                        max_backdated_periods: Optional[int] = 1) -> Dict[str, Any]:
+        """What the billing job would do with a due subscription, without
+        writing anything: action invoice / cancel / expire / needs_approval,
+        the period it would bill and the estimated amount (subscription
+        currency, from the same CalculationService line math)."""
+        today = today or date.today()
+        plan = sub.plan
+        period = plan.billing_period if plan else BillingPeriod.MONTHLY
+        start = sub.next_billing_at or today
+        end = self._compute_next_billing_date(start, period)
+        behind = self.backdated_periods(sub, today)
+        if sub.cancel_at_period_end:
+            action = "cancel_at_period_end"
+        elif sub.last_billed_at and self._subscription_settings(sub.organization_id).get("enable_auto_renewal", True) is False:
+            action = "expire"
+        elif max_backdated_periods is not None and behind > max_backdated_periods:
+            action = "needs_approval"
+        else:
+            action = "invoice"
+        calc = CalculationService.calculate_line_item(
+            quantity=Decimal(str(sub.quantity or 1)), unit_price=Decimal(str(sub.unit_price or 0)),
+            discount_percentage=Decimal(str(sub.discount_percentage or 0)),
+            tax_percentage=Decimal(str(sub.tax_percentage or 0)),
+            is_tax_inclusive=getattr(sub, "is_tax_inclusive", False) or False,
+        )
+        return {
+            "action": action,
+            "billing_date": start,
+            "period_start": start,
+            "period_end": end,
+            "backdated_periods": behind,
+            "currency": sub.currency,
+            "subtotal": round_money(calc["original_taxable_amount"], sub.currency),
+            "tax": round_money(calc["original_tax_amount"], sub.currency),
+            "total": round_money(calc["original_line_total"], sub.currency),
+        }
+
+    def generate_invoice(self, sub_id: int, organization_id: int, created_by: int,
+                         max_backdated_periods: Optional[int] = None) -> dict:
         """
         Generate an invoice for a subscription that is due for billing.
 
@@ -781,6 +837,20 @@ class SubscriptionService:
         ended = self._end_term_if_not_renewing(sub, organization_id)
         if ended is not None:
             return ended
+
+        # The scheduler passes max_backdated_periods=1: it bills at most ONE
+        # period that has already ended. A subscription further behind is
+        # left for an admin to approve (manual generation passes None).
+        if max_backdated_periods is not None:
+            behind = self.backdated_periods(sub)
+            if behind > max_backdated_periods:
+                return {
+                    "skipped": True, "needs_approval": True, "subscription_id": sub.id,
+                    "backdated_periods": behind,
+                    "reason": f"{behind} billing periods behind (next billing {sub.next_billing_at}); "
+                              f"billing more than {max_backdated_periods} past period needs approval -- "
+                              "generate it manually from the subscription.",
+                }
 
         # Resolve currency from subscription (persisted) → customer → org config
         currency = sub.currency
