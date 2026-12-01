@@ -88,7 +88,10 @@ def test_public_invoice_display_switches_and_payment_methods(db_session):
     link = svc.get_public_invoice_link(inv.id, org.id)
     token = link.get("token") or link["url"].rstrip("/").split("/")[-1]
     data = svc.get_public_invoice(token)
-    assert data["display"] == {"show_discount": False, "show_tax_breakdown": True, "show_shipping": True,
-                               "currency_position": "after"}
+    display = data["display"]
+    assert {k: display[k] for k in ("show_discount", "show_tax_breakdown", "show_shipping", "currency_position")} == {
+        "show_discount": False, "show_tax_breakdown": True, "show_shipping": True, "currency_position": "after"}
+    # Tax-tab preferences ride along (a new org: its tax label, nothing hidden, no custom watermark/template).
+    assert display["hide_tax_column"] is False and display["watermark"] is None and display["template"] == "standard"
     gateways = data.get("payment", {}).get("gateways", data.get("gateways"))
     assert gateways == ["credit_card", "upi", "cash"]

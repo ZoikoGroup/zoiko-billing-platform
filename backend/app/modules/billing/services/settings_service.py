@@ -314,6 +314,10 @@ class BillingConfigurationService:
             raise NotFoundException("Organization", "id")
 
         data = dict(CONFIGURATION_DEFAULTS)
+        # New organizations: the document/calculation settings apply from day one
+        # (auto tax on = a line without a rate gets the product / default rate).
+        data["document_prefs_applied"] = True
+        data["enable_auto_tax_calculation"] = True
         data["company_name"] = org.organization_name
         data["billing_email"] = org.email
         data["billing_phone"] = self._clamp(org.phone, 30, "billing_phone")
@@ -537,6 +541,20 @@ class BillingConfigurationService:
         if errors:
             logger.warning("Validation failed for organization_id=%s: %s", organization_id, errors)
             raise BadRequestException("Validation failed: " + "; ".join(errors))
+
+        # An existing organization opts in to the document preferences the first
+        # time one of them actually CHANGES (a save that re-sends the same values
+        # must not change its invoices).
+        from app.modules.billing.services.document_prefs import DOCUMENT_PREF_FIELDS
+
+        current = self.repo.get_by_organization(organization_id)
+        if current is None:
+            current = self.get_configuration(organization_id)   # seeds it (new orgs apply the preferences)
+        if current is not None and not getattr(current, "document_prefs_applied", False):
+            def _norm(v):
+                return getattr(v, "value", v)
+            if any(f in data and _norm(data[f]) != _norm(getattr(current, f, None)) for f in DOCUMENT_PREF_FIELDS):
+                data["document_prefs_applied"] = True
 
         quotation_prefs = data.get("quotation_extra_settings")
         if isinstance(quotation_prefs, dict):

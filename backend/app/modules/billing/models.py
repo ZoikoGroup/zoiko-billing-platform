@@ -1173,6 +1173,27 @@ class TaxPricing(Base):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+class TaxRateMapping(Base):
+    """Tax Pricing: which tax rate a product, or every product in a category,
+    gets when "Auto-calculate tax" fills in a line's rate (services/line_tax.py).
+    Exactly one of product_id / category_id is set."""
+    __tablename__ = "tax_rate_mappings"
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
+    product_id      = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=True, index=True)
+    category_id     = Column(Integer, ForeignKey("product_categories.id", ondelete="CASCADE"), nullable=True, index=True)
+    tax_rate_id     = Column(Integer, ForeignKey("tax_rates.id", ondelete="CASCADE"), nullable=False)
+    created_by      = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "product_id", name="uq_tax_rate_mappings_product"),
+        UniqueConstraint("organization_id", "category_id", name="uq_tax_rate_mappings_category"),
+        CheckConstraint("(product_id IS NULL) <> (category_id IS NULL)", name="ck_tax_rate_mappings_one_target"),
+    )
+
+
 class TaxGroup(Base):
     __tablename__ = "tax_groups"
 
@@ -2950,6 +2971,7 @@ class InvoiceTemplate(str, enum.Enum):
     PROFESSIONAL = "professional"
     MINIMAL = "minimal"
     BOLD = "bold"
+    COMPACT = "compact"
 
 
 class DraftBehaviour(str, enum.Enum):
@@ -3112,6 +3134,9 @@ class BillingConfiguration(Base):
     is_tax_inclusive_default        = Column(Boolean, default=False)
     show_tax_on_invoice             = Column(Boolean, default=True)
     enable_auto_tax_calculation     = Column(Boolean, default=False)
+    # Gate for the document/calculation preferences (services/document_prefs.py):
+    # false = legacy behaviour (existing orgs), true = the settings apply.
+    document_prefs_applied          = Column(Boolean, default=False, nullable=False, server_default="0")
 
     # ── Tax Types ──
     gst_enabled                     = Column(Boolean, default=False)

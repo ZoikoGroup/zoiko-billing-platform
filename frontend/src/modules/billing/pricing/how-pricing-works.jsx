@@ -85,7 +85,7 @@ export default function HowPricingWorksPage() {
             <li><b>Subscription:</b> the plan's price and period are copied to the subscription. Trial days delay the first invoice; each period then renews at the plan price (plus tax and any setup fee on the first invoice).</li>
             <li><b>One-off invoice:</b> add the product as a line and <b>choose the pricing plan on that line</b>: its price fills in. With no plan chosen the line uses the customer's or default price list, else the catalog price. Issued invoices are never re-priced; drafts are.</li>
           </ul>
-          <p className="text-xs text-slate-500">Tax on pricing plans is planned, not applied yet: tax comes from Tax settings.</p>
+          <p className="text-xs text-slate-500">Tax is not part of a plan's price: each line's tax comes from Tax Pricing (the rate mapped to its product or category), else the Default Tax Rate.</p>
         </Section>
 
         <p className="text-sm"><Link className="inline-flex items-center gap-1 text-brand-700 underline" to="/billing/pricing/dashboard"><BookOpen size={14} /> Back to the Pricing dashboard</Link></p>

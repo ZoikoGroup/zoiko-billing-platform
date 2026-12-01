@@ -73,8 +73,14 @@ def list_tax_rates(
     currency: Optional[str] = Query(None),
     country_code: Optional[str] = Query(None, min_length=2, max_length=2, description="ISO 3166-1 alpha-2 country code"),
     is_active: Optional[bool] = Query(None, description="Filter by active status; omit for all rates"),
+    selectable: bool = Query(False, description="Only rates of the tax types enabled in Billing Configuration -> Tax (for pickers)"),
 ):
     svc = TaxService(db)
+    if selectable and tax_type is None:
+        from app.modules.billing.services.document_prefs import selectable_tax_types
+        allowed = selectable_tax_types(db, current_user.organization_id)
+        if allowed is not None:
+            tax_type = ",".join(allowed)
     if tax_type and tax_type.lower() in ("both", "all"):
         tax_type = None
     if tax_type is not None:

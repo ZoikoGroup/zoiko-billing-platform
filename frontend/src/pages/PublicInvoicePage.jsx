@@ -218,6 +218,12 @@ export default function PublicInvoicePage() {
   };
   const customer = invoice?.customer || {};
   const currency     = invoice?.currency;
+  // Tax tab: the org's tax label ("GST"), whether tax is shown, seller registration, watermark.
+  const taxLabel = invoice?.display?.tax_label || "Tax";
+  const hideTaxColumn = invoice?.display?.hide_tax_column === true;
+  const compact = invoice?.display?.template === "compact";   // Compact template: no Type column
+  const watermarkText = invoice?.display?.watermark
+    || (invoice?.status === "draft" ? "DRAFT" : invoice?.status === "paid" ? "PAID" : ["cancelled", "void"].includes(invoice?.status) ? "VOID" : "");
   const status       = (invoice?.status || "").toLowerCase();
   const isCancelled  = ["cancelled", "void", "written_off"].includes(status);
   const invoiceTotal = parseMoney(invoice?.total_amount ?? invoice?.amount ?? 0);
@@ -311,16 +317,22 @@ export default function PublicInvoicePage() {
           </div>
         )}
 
+        {/* Watermark: the Invoicing setting, else DRAFT / PAID / VOID by status. */}
+        {watermarkText && <div className="pub-watermark" data-testid="invoice-watermark" aria-hidden="true">{watermarkText}</div>}
+
         {/* ─── invoice hero ─── */}
         <div className="pub-hero">
           <div className="pub-hero-left">
-            <p className="pub-hero-eyebrow">Tax Invoice</p>
+            <p className="pub-hero-eyebrow">{taxLabel === "Tax" ? "Tax Invoice" : `${taxLabel} Invoice`}</p>
             <h1 className="pub-hero-number">{invoice.invoice_number || "Invoice"}</h1>
             <p className="pub-hero-customer">
               {customer.name || "Customer"}
             </p>
             {customer.email && (
               <p className="pub-hero-email">{customer.email}</p>
+            )}
+            {invoice.seller_registration && (
+              <p className="pub-hero-email" data-testid="seller-registration">{invoice.seller_registration}</p>
             )}
           </div>
           <div className="pub-hero-right">
@@ -430,11 +442,11 @@ export default function PublicInvoicePage() {
                     <tr>
                       <th className="pub-th pub-th--left">#</th>
                       <th className="pub-th pub-th--left">Description</th>
-                      <th className="pub-th pub-th--left">Type</th>
+                      {!compact && <th className="pub-th pub-th--left">Type</th>}
                       <th className="pub-th pub-th--right">Qty</th>
                       <th className="pub-th pub-th--right">Unit Price</th>
                       <th className="pub-th pub-th--right">Discount</th>
-                      <th className="pub-th pub-th--right">Tax</th>
+                      {!hideTaxColumn && <th className="pub-th pub-th--right">{taxLabel}</th>}
                       <th className="pub-th pub-th--right">Total</th>
                     </tr>
                   </thead>
@@ -448,9 +460,9 @@ export default function PublicInvoicePage() {
                           <td className="pub-td">
                             <p className="pub-item-name">{item.description || "Item"}</p>
                           </td>
-                          <td className="pub-td pub-td--type">
+                          {!compact && <td className="pub-td pub-td--type">
                             <span className="pub-type-badge">{item.item_type || "product"}</span>
-                          </td>
+                          </td>}
                           <td className="pub-td pub-td--right pub-mono">{parseMoney(item.quantity || 0).toFixed(2)}</td>
                           <td className="pub-td pub-td--right pub-mono">{fmtCcy(parseMoney(item.unit_price), currency)}</td>
                           <td className="pub-td pub-td--right">
@@ -463,13 +475,13 @@ export default function PublicInvoicePage() {
                               <span className="pub-td--muted">—</span>
                             )}
                           </td>
-                          <td className="pub-td pub-td--right">
+                          {!hideTaxColumn && <td className="pub-td pub-td--right">
                             {parseMoney(item.tax_percentage || 0) > 0 ? (
                               <span className="pub-tax-pct">{parseMoney(item.tax_percentage).toFixed(1)}%</span>
                             ) : (
                               <span className="pub-td--muted">—</span>
                             )}
-                          </td>
+                          </td>}
                           <td className="pub-td pub-td--right pub-td--bold pub-mono">
                             {fmtCcy(lineTotal, currency)}
                           </td>
@@ -506,13 +518,13 @@ export default function PublicInvoicePage() {
                             <span className="pub-td--muted">—</span>
                           )}
                         </dd></div>
-                        <div><dt>Tax</dt><dd>
+                        {!hideTaxColumn && <div><dt>{taxLabel}</dt><dd>
                           {parseMoney(item.tax_percentage || 0) > 0 ? (
                             <span className="pub-tax-pct">{parseMoney(item.tax_percentage).toFixed(1)}%</span>
                           ) : (
                             <span className="pub-td--muted">—</span>
                           )}
-                        </dd></div>
+                        </dd></div>}
                       </dl>
                     </li>
                   );
@@ -541,7 +553,7 @@ export default function PublicInvoicePage() {
                 )}
                 {invoice.display?.show_tax_breakdown !== false && parseMoney(invoice.tax_amount || 0) > 0 && (
                   <div className="pub-fin-row">
-                    <span>Tax</span>
+                    <span>{taxLabel}</span>
                     <span className="pub-mono">{fmtCcy(parseMoney(invoice.tax_amount), currency)}</span>
                   </div>
                 )}
@@ -896,6 +908,7 @@ export default function PublicInvoicePage() {
 
         .pub-discount     { color: #fb923c; font-size: 0.8rem; font-weight: 600; }
         .pub-discount-amt { font-size: 0.72rem; opacity: 0.7; }
+        .pub-watermark    { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 8rem; font-weight: 800; letter-spacing: 0.2em; color: rgba(148,163,184,0.12); transform: rotate(-28deg); pointer-events: none; z-index: 0; text-transform: uppercase; }
         .pub-tax-pct      { color: #60a5fa; font-size: 0.8rem; font-weight: 600; }
 
         .pub-empty-items { color: #64748b; font-size: 0.9rem; text-align: center; padding: 2rem 0; }

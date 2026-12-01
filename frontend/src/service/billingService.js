@@ -362,6 +362,13 @@ export const currencyPricingApi = {
   listByProduct: (productId) => api.get(ENDPOINTS.CURRENCY_PRICING_BY_PRODUCT(productId)),
 };
 
+// Tax Pricing: product / category -> tax rate mappings used by Auto-calculate tax.
+export const taxMappingApi = {
+  effective: (params) => api.get(buildUrl(ENDPOINTS.TAX_RATE_MAPPINGS_EFFECTIVE, params)),
+  list: () => api.get(ENDPOINTS.TAX_RATE_MAPPINGS),
+  set: (data) => api.put(ENDPOINTS.TAX_RATE_MAPPINGS, data),
+};
+
 export const taxPricingApi = {
   list: (params) => api.get(buildUrl(ENDPOINTS.TAX_PRICING, params)),
   get: (id) => api.get(ENDPOINTS.TAX_PRICING_ITEM(id)),
@@ -500,6 +507,8 @@ export const invoiceApi = {
   recalculate: (id) => api.post(ENDPOINTS.INVOICE_RECALCULATE(id)),
   listItems: (id) => api.get(ENDPOINTS.INVOICE_ITEMS(id)),
   addItem: (id, data) => api.post(ENDPOINTS.INVOICE_ITEMS(id), data),
+  // Finish "Save" per Invoicing -> Draft Behaviour (stays a draft, or is issued).
+  completeSave: (id) => api.post(ENDPOINTS.INVOICE_COMPLETE_SAVE(id)),
   bulkSetItems: (id, items) =>
     api.put(ENDPOINTS.INVOICE_ITEMS(id), { items }),
   listStatusHistory: (id) => api.get(ENDPOINTS.INVOICE_STATUS_HISTORY(id)),

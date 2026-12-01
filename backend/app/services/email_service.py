@@ -1129,6 +1129,13 @@ _ITEM_HEAD = 'padding:10px 6px 10px 0;color:#64748B;font-weight:600;font-size:12
 _ITEM_COLUMNS = (("ITEM", "left"), ("QTY", "right"), ("RATE", "right"), ("DISC", "right"), ("TAX", "right"), ("AMOUNT", "right"))
 
 
+def _email_tax_label() -> str:
+    """"GST"/"VAT"... when the org's document preferences apply, else "Tax"."""
+    from app.modules.billing.utils.money_display import current_prefs
+
+    return current_prefs()["tax_label"] or "Tax"
+
+
 def _render_quote_items_html(line_items, currency: str = "USD") -> str:
     """Render the line-item table (header + rows) as email-safe HTML.
 
@@ -1140,8 +1147,14 @@ def _render_quote_items_html(line_items, currency: str = "USD") -> str:
     def esc(v):
         return _html.escape(str(v or ""))
 
+    from app.modules.billing.utils.money_display import current_prefs
+
+    hide_tax = current_prefs()["hide_tax_column"]
+    tax_header = _email_tax_label().upper()
+    columns = [(tax_header if label == "TAX" else label, align) for label, align in _ITEM_COLUMNS
+               if not (hide_tax and label == "TAX")]
     head = "".join(
-        f'<td style="{_ITEM_HEAD}text-align:{align};">{label}</td>' for label, align in _ITEM_COLUMNS
+        f'<td style="{_ITEM_HEAD}text-align:{align};">{label}</td>' for label, align in columns
     )
     rows = [f'<tr style="border-bottom:2px solid #E2E8F0;">{head}</tr>']
     for item in line_items or []:
@@ -1151,19 +1164,23 @@ def _render_quote_items_html(line_items, currency: str = "USD") -> str:
         parts = []
         if name:
             parts.append(f'<div style="font-weight:600;">{name}</div>')
+        if name and current_prefs()["template"] == "compact":
+            description = ""          # Compact template: one line per item
+            sku = ""
         if description and description != name:
             parts.append(f'<div style="color:#57606a;font-size:12px;">{description}</div>')
         if sku:
             parts.append(f'<div style="color:#8c959f;font-size:11px;">SKU: {sku}</div>')
         qty = esc(item.get("quantity"))
         unit = esc(item.get("unit"))
+        tax_cell = "" if hide_tax else f'<td style="{_ITEM_RIGHT}">{esc(item.get("tax")) or "&mdash;"}</td>'
         rows.append(
             f'<tr>'
             f'<td style="{_ITEM_CELL}">{"".join(parts)}</td>'
             f'<td style="{_ITEM_RIGHT}">{qty}{(" " + unit) if unit else ""}</td>'
             f'<td style="{_ITEM_RIGHT}">{esc(item.get("unit_price"))}</td>'
             f'<td style="{_ITEM_RIGHT}">{esc(item.get("discount")) or "&mdash;"}</td>'
-            f'<td style="{_ITEM_RIGHT}">{esc(item.get("tax")) or "&mdash;"}</td>'
+            f'{tax_cell}'
             f'<td style="{_ITEM_RIGHT}">{esc(item.get("total_amount"))}</td>'
             f'</tr>'
         )
@@ -1205,7 +1222,7 @@ def _render_quote_totals_html(subtotal, discount_amount, tax_amount, total_amoun
     rows = [_total_row("Subtotal", subtotal)]
     if discount_amount:
         rows.append(_total_row(_discount_label(discount_percentage), f"-{discount_amount}"))
-    rows.append(_total_row("Tax", tax_amount))
+    rows.append(_total_row(_email_tax_label(), tax_amount))
     rows.append(_grand_row(f"Total ({currency or ''})", total_amount))
     return "".join(rows)
 
@@ -1220,7 +1237,7 @@ def _render_invoice_totals_html(subtotal, tax_amount, amount_paid, balance_due, 
     if discount_amount:
         rows.append(_total_row(_discount_label(discount_percentage), f"-{discount_amount}"))
     if tax_amount:  # empty when Invoicing -> Show tax breakdown is off
-        rows.append(_total_row("Tax", tax_amount))
+        rows.append(_total_row(_email_tax_label(), tax_amount))
     if shipping_amount:
         rows.append(_total_row("Shipping", shipping_amount))
     if total_amount:
