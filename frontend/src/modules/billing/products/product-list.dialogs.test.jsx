@@ -4,13 +4,14 @@ import { MemoryRouter } from "react-router-dom";
 
 // Smoke tests for the Product List dialogs rebuilt on the shared Modal.
 
-const m = vi.hoisted(() => ({ list: vi.fn(), listCategories: vi.fn(), create: vi.fn(), update: vi.fn() }));
+const m = vi.hoisted(() => ({ list: vi.fn(), listCategories: vi.fn(), create: vi.fn(), update: vi.fn(), nextCode: vi.fn() }));
 vi.mock("../../../service/billingService", () => ({
   productApi: {
     list: (...a) => m.list(...a),
     listCategories: (...a) => m.listCategories(...a),
     create: (...a) => m.create(...a),
     update: (...a) => m.update(...a),
+    nextCode: (...a) => m.nextCode(...a),
   },
 }));
 if (typeof HTMLElement !== "undefined") HTMLElement.prototype.scrollTo = HTMLElement.prototype.scrollTo || function noop() {};
@@ -27,6 +28,7 @@ beforeEach(() => {
   m.listCategories.mockResolvedValue([]);
   m.create.mockResolvedValue({ id: 4 });
   m.update.mockResolvedValue({ id: 3 });
+  m.nextCode.mockResolvedValue({ next_code: "PROD-00007", require_sku: false });
 });
 afterEach(() => cleanup());
 
@@ -43,12 +45,29 @@ describe("Product List dialogs", () => {
     const create = within(dialog).getByRole("button", { name: "Create Product" });
     expect(create).toBeDisabled();
     fireEvent.change(fieldIn(dialog, "Product Name *"), { target: { value: "Gizmo" } });
-    fireEvent.change(fieldIn(dialog, "SKU / Code *"), { target: { value: "GZ-1" } });
+    fireEvent.change(fieldIn(dialog, "SKU / Code"), { target: { value: "GZ-1" } });
     expect(create).toBeEnabled();
     fireEvent.click(create);
     await waitFor(() => expect(m.create).toHaveBeenCalledTimes(1));
     expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ name: "Gizmo", code: "GZ-1", default_price: 0 }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("New Product: the code field says it auto-generates and previews the next code", async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Add Product" }));
+    const dialog = await screen.findByRole("dialog", { name: "New Product" });
+    await waitFor(() => expect(within(dialog).getByTestId("product-code-hint")).toHaveTextContent("Leave empty to auto-generate (next: PROD-00007)"));
+    expect(within(dialog).getByLabelText("SKU / Code")).toHaveAttribute("placeholder", "PROD-00007");
+  });
+
+  it("New Product: when Product Settings require a SKU the field is marked required", async () => {
+    m.nextCode.mockResolvedValue({ next_code: "PROD-00007", require_sku: true });
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Add Product" }));
+    const dialog = await screen.findByRole("dialog", { name: "New Product" });
+    await waitFor(() => expect(within(dialog).getByTestId("product-code-hint")).toHaveTextContent("A SKU / code is required"));
+    expect(within(dialog).getByText("SKU / Code *")).toBeInTheDocument();
   });
 
   it("Edit Product: Save Changes calls productApi.update with the row id, then closes", async () => {

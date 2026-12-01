@@ -485,8 +485,34 @@ class SubscriptionService:
                 past_due_count += 1
 
         arr = mrr * Decimal("12")
+
+        # Churn / retention over the SAME (full, filtered) set as the counts
+        # above; None when there are no subscriptions so screens show "—"
+        # instead of a fake 0.0%.
+        churned = cancelled_count + expired_count
+        churn_rate = round(churned / total * 100, 1) if total else None
+        retention_rate = round((total - churned) / total * 100, 1) if total else None
+
+        def _month(value):
+            return value.strftime("%Y-%m") if value else None
+
+        months: Dict[str, Dict[str, Any]] = {}
+        for s in subs:
+            m = _month(s.created_at)
+            if m:
+                months.setdefault(m, {"month": m, "added": 0, "churned": 0})["added"] += 1
+            st = (s.status.value if hasattr(s.status, "value") else str(s.status or "")).lower()
+            if st in ("cancelled", "expired"):
+                m = _month(s.cancelled_at or s.current_term_end)
+                if m:
+                    months.setdefault(m, {"month": m, "added": 0, "churned": 0})["churned"] += 1
+        monthly = [months[k] for k in sorted(months)[-12:]]
         return {
             "total": total,
+            "churned_count": churned,
+            "churn_rate": churn_rate,
+            "retention_rate": retention_rate,
+            "monthly": monthly,
             "active_count": active_count,
             "paused_count": paused_count,
             "cancelled_count": cancelled_count,

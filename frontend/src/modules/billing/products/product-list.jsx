@@ -490,7 +490,13 @@ export default function ProductListPage() {
   // formError is shared by the Create and Edit modals; without clearing it on
   // open/cancel, a failed Create attempt's message would still be showing the
   // next time the (unrelated) Edit modal opens.
-  const openCreateModal = () => { setFormError(null); fetchCategories(); setShowCreateModal(true); };
+  // Next auto-generated code (preview, nothing reserved) and the SKU rule,
+  // shown under the code field of the CREATE form.
+  const [codeInfo, setCodeInfo] = useState(null);
+  const loadCodeInfo = () => {
+    Promise.resolve().then(() => productApi.nextCode()).then((r) => setCodeInfo(r || null)).catch(() => setCodeInfo(null));
+  };
+  const openCreateModal = () => { setFormError(null); fetchCategories(); loadCodeInfo(); setShowCreateModal(true); };
   const closeCreateModal = () => { setShowCreateModal(false); setFormError(null); };
   const openEditModal = (product) => { setFormError(null); fetchCategories(); setEditProduct({ ...product }); setShowEditModal(true); };
   const closeEditModal = () => { setShowEditModal(false); setFormError(null); };
@@ -510,10 +516,20 @@ export default function ProductListPage() {
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">SKU / Code *</label>
-            <input type="text" value={data.code || ""}
+            <label htmlFor="product-code" className="block text-sm font-medium text-slate-700 mb-1">
+              SKU / Code{!data.id && codeInfo?.require_sku ? " *" : ""}
+            </label>
+            <input id="product-code" type="text" value={data.code || ""}
+              placeholder={!data.id && !codeInfo?.require_sku && codeInfo?.next_code ? codeInfo.next_code : undefined}
               onChange={(e) => setData((p) => ({ ...p, code: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+            {!data.id && (
+              <p className="mt-1 text-xs text-slate-500" data-testid="product-code-hint">
+                {codeInfo?.require_sku
+                  ? "A SKU / code is required (Product Settings)."
+                  : `Leave empty to auto-generate${codeInfo?.next_code ? ` (next: ${codeInfo.next_code})` : " (e.g. PROD-00001)"}.`}
+              </p>
+            )}
           </div>
         </div>
         <div className="mt-4">

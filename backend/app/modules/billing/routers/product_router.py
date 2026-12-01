@@ -444,6 +444,18 @@ def list_products(
 
 
 @router.get(
+    "/next-code",
+    response_model=dict,
+    summary="Preview the next auto-generated product code",
+)
+def next_product_code(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    return ProductService(db).peek_next_code(current_user.organization_id)
+
+
+@router.get(
     "/subscribable",
     response_model=list[ProductResponse],
     summary="List subscribable products",

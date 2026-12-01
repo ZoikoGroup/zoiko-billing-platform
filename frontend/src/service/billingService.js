@@ -232,6 +232,8 @@ export const productApi = {
   bulkStatus: (ids, status) => api.post(ENDPOINTS.PRODUCT_BULK_STATUS, { ids, status }),
   bulkDelete: (ids) => api.post(ENDPOINTS.PRODUCT_BULK_DELETE, { ids }),
   listSubscribable: () => api.get(ENDPOINTS.PRODUCT_SUBSCRIBABLE),
+  // The next auto-generated code (preview only) and whether SKU is required.
+  nextCode: () => api.get(ENDPOINTS.PRODUCT_NEXT_CODE),
   listUsageBillable: (params) => api.get(buildUrl(ENDPOINTS.PRODUCT_USAGE_BILLABLE, params)),
   getCatalogSummary: () => api.get(ENDPOINTS.PRODUCT_CATALOG_SUMMARY),
   getRevenueByProduct: (params) => api.get(buildUrl(ENDPOINTS.PRODUCT_REVENUE_BY_PRODUCT, params || {})),
@@ -441,7 +443,7 @@ export const subscriptionApi = {
   deactivatePlan: (id) => api.post(ENDPOINTS.SUBSCRIPTION_PLAN_DEACTIVATE(id)),
   list: (params) => api.get(buildUrl(ENDPOINTS.SUBSCRIPTIONS, params)),
   listActive: () => api.get(ENDPOINTS.SUBSCRIPTIONS_ACTIVE),
-  summary: () => api.get(ENDPOINTS.SUBSCRIPTIONS_SUMMARY),
+  summary: (params = {}) => api.get(buildUrl(ENDPOINTS.SUBSCRIPTIONS_SUMMARY, params)),
   get: (id) => api.get(ENDPOINTS.SUBSCRIPTION(id)),
   create: (data) => api.post(ENDPOINTS.SUBSCRIPTIONS, data),
   update: (id, data) => api.put(ENDPOINTS.SUBSCRIPTION(id), data),

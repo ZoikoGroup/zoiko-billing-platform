@@ -54,6 +54,7 @@ export const ENDPOINTS = {
   PRODUCT_CATEGORY: (id) => `${BILLING}/products/categories/${id}`,
   PRODUCT_CATEGORY_CHILDREN: (id) => `${BILLING}/products/categories/${id}/children`,
   PRODUCTS: `${BILLING}/products`,
+  PRODUCT_NEXT_CODE: `${BILLING}/products/next-code`,
   PRODUCT_SUBSCRIBABLE: `${BILLING}/products/subscribable`,
   PRODUCT_CATALOG_SUMMARY: `${BILLING}/products/catalog-summary`,
   PRODUCT_REVENUE_BY_PRODUCT: `${BILLING}/products/revenue-by-product`,
