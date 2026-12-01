@@ -16,9 +16,10 @@ from tests.conftest import make_customer, make_organization
 TODAY = date.today()
 
 
-def _settings(db, org_id, **values):
+def _settings(db, org_id, legacy=False, **values):
+    """legacy=True: saved before the rules were enforced (no review marker)."""
     config = BillingConfigurationService(db).get_configuration(org_id)
-    config.subscription_extra_settings = dict(values)
+    config.subscription_extra_settings = dict(values) if legacy else {**values, "_settings_version": 2}
     db.commit()
 
 
@@ -69,6 +70,10 @@ def test_manual_numbering_and_payment_method_requirement(db_session):
     with pytest.raises(BadRequestException):
         svc.create_subscription(org.id, 1, cust.id, plan.id)
     assert svc.create_subscription(org.id, 1, cust.id, plan.id, subscription_number="MY-1").id
+
+    # Saved before the rule was enforced: not applied until the page is saved again.
+    _settings(db_session, org.id, legacy=True, require_payment_method=True)
+    assert svc.create_subscription(org.id, 1, cust.id, plan.id).id
 
     _settings(db_session, org.id, require_payment_method=True)
     with pytest.raises(BadRequestException, match="payment method"):

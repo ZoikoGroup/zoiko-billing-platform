@@ -193,7 +193,7 @@ CONFIGURATION_DEFAULTS = {
     "enable_retainers": False,
     "enable_schedule_invoicing": False,
     "enable_partial_payments": True,
-    "enable_auto_apply_credits": True,
+    "enable_auto_apply_credits": False,
     "enable_quotes": True,
     "enable_contracts": True,
     "enable_usage_billing": False,
@@ -248,6 +248,24 @@ CONFIGURATION_DEFAULTS = {
     "require_billing_address": False,
     "require_tax_id": False,
 }
+
+
+# Subscription / Payments settings saved BEFORE their values were enforced
+# (require payment method, refund window, part-payment rules) must not start
+# applying on deploy. Every save of those pages stamps this version into the
+# blob; the rules apply only to a blob saved after the change. Until then the
+# page shows a one-time "Review your settings" banner.
+SETTINGS_REVIEW_KEY = "_settings_version"
+SETTINGS_REVIEW_VERSION = 2
+REVIEWED_BLOBS = ("subscription_extra_settings", "payment_extra_settings")
+
+
+def settings_reviewed(blob) -> bool:
+    """True when this settings blob was saved after its rules were enforced."""
+    try:
+        return int((blob or {}).get(SETTINGS_REVIEW_KEY) or 0) >= SETTINGS_REVIEW_VERSION
+    except (TypeError, ValueError):
+        return False
 
 
 class BillingConfigurationService:
@@ -554,6 +572,8 @@ class BillingConfigurationService:
                 except Exception:
                     current_blob = {}
                 current_blob.update(incoming_blob)
+                if blob_field in REVIEWED_BLOBS:
+                    current_blob[SETTINGS_REVIEW_KEY] = SETTINGS_REVIEW_VERSION
                 data[blob_field] = current_blob
 
         try:

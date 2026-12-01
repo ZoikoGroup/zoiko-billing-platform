@@ -3,7 +3,7 @@ import {
   Save, RefreshCw, AlertCircle, CheckCircle, Hash, ToggleLeft,
   DollarSign, Percent, Clock, FileText, CreditCard, Ban, Repeat, Bell,
 } from "lucide-react";
-import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard, SettingsField } from "../../../components/billing-ui";
+import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard, SettingsReviewBanner, needsSettingsReview, SettingsField } from "../../../components/billing-ui";
 import { ErrorState } from "../../../components/billing-shared";
 import { settingsApi } from "../../../service/billingService";
 import { getCurrencySelectOptions } from "../../../utils/currency";
@@ -14,6 +14,7 @@ export default function PaymentSettingsPage() {
   const [error, setError] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [reviewNeeded, setReviewNeeded] = useState(false);
   const timerRef = useRef(null);
 
   const [form, setForm] = useState({
@@ -64,6 +65,7 @@ export default function PaymentSettingsPage() {
       // e5a1c3f7b9d2), deliberately independent from this page's
       // similarly-named counterparts on Subscription Settings.
       const settings = settingsRes?.payment_extra_settings || {};
+      setReviewNeeded(needsSettingsReview(settingsRes?.payment_extra_settings));
       const enablePartialPayments = settingsRes?.enable_partial_payments;
 
       const values = {
@@ -112,6 +114,7 @@ export default function PaymentSettingsPage() {
       const { enable_partial_payments, ...extra } = form;
       await settingsApi.update({ enable_partial_payments, payment_extra_settings: extra });
       setOriginal({ ...form });
+      setReviewNeeded(false);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
@@ -159,6 +162,10 @@ export default function PaymentSettingsPage() {
           <AlertCircle className="h-4 w-4 flex-shrink-0" /> {error}
         </div>
       )}
+
+      <SettingsReviewBanner show={reviewNeeded}>
+        Partial payments, the minimum part payment and the refund policy now take effect. Your saved values are not enforced until you review this page and click Save Changes.
+      </SettingsReviewBanner>
 
       <div className="space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -359,7 +366,7 @@ export default function PaymentSettingsPage() {
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors">
           <RefreshCw className="h-4 w-4" /> Refresh
         </button>
-        <button onClick={handleSave} disabled={!hasChanges || saving}
+        <button onClick={handleSave} disabled={(!hasChanges && !reviewNeeded) || saving}
           className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-brand-600 rounded-lg hover:bg-brand-700 disabled:opacity-50 transition-colors">
           {saving ? <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" /> : <Save className="h-4 w-4" />}
           Save Changes

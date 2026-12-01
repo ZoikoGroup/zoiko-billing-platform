@@ -3,7 +3,7 @@ import {
   Save, RefreshCw, AlertCircle, CheckCircle, Hash, ToggleLeft, Calendar,
   Percent, DollarSign, FileText, Image, Clock, Ban, Repeat,
 } from "lucide-react";
-import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard, SettingsField } from "../../../components/billing-ui";
+import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard, SettingsReviewBanner, needsSettingsReview, SettingsField } from "../../../components/billing-ui";
 import { ErrorState } from "../../../components/billing-shared";
 import { settingsApi } from "../../../service/billingService";
 import { useTerminology } from "../utils/TerminologyContext";
@@ -15,6 +15,7 @@ export default function SubscriptionSettingsPage() {
   const [error, setError] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [reviewNeeded, setReviewNeeded] = useState(false);
 
   const [form, setForm] = useState({
     default_subscription_prefix: "SUB-",
@@ -58,6 +59,7 @@ export default function SubscriptionSettingsPage() {
       // columns that already exist for the Payments/Contracts domains,
       // since this page's values are conceptually independent from theirs.
       const settings = settingsRes?.subscription_extra_settings || {};
+      setReviewNeeded(needsSettingsReview(settingsRes?.subscription_extra_settings));
 
       const values = {
         default_subscription_prefix: settings.default_subscription_prefix || "SUB-",
@@ -98,6 +100,7 @@ export default function SubscriptionSettingsPage() {
       setSaved(false);
       await settingsApi.update({ subscription_extra_settings: form });
       setOriginal({ ...form });
+      setReviewNeeded(false);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
@@ -144,6 +147,10 @@ export default function SubscriptionSettingsPage() {
           <AlertCircle className="h-4 w-4 flex-shrink-0" /> {error}
         </div>
       )}
+
+      <SettingsReviewBanner show={reviewNeeded}>
+        "Require Payment Method" now blocks new subscriptions for customers without a payment method. Your saved value is not enforced until you review this page and click Save Changes.
+      </SettingsReviewBanner>
 
       <div className="space-y-6">
         <SettingsField label="Subscription Numbering Prefix" icon={Hash} description="Used when a subscription is created without a number">
@@ -269,7 +276,7 @@ export default function SubscriptionSettingsPage() {
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors">
           <RefreshCw className="h-4 w-4" /> Refresh
         </button>
-        <button onClick={handleSave} disabled={!hasChanges || saving}
+        <button onClick={handleSave} disabled={(!hasChanges && !reviewNeeded) || saving}
           className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-brand-600 rounded-lg hover:bg-brand-700 disabled:opacity-50 transition-colors">
           {saving ? <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" /> : <Save className="h-4 w-4" />}
           Save Changes

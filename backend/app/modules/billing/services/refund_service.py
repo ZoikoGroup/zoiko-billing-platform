@@ -149,7 +149,12 @@ class RefundService:
         from app.modules.billing.services.settings_service import BillingConfigurationService
 
         config = BillingConfigurationService(self.db).get_configuration(organization_id)
-        policy = (getattr(config, "payment_extra_settings", None) or {}).get("refund_policy") or "anytime"
+        from app.modules.billing.services.settings_service import settings_reviewed
+
+        payment_settings = getattr(config, "payment_extra_settings", None) or {}
+        if not settings_reviewed(payment_settings):
+            return  # saved before the refund window applied: not enforced until saved again
+        policy = payment_settings.get("refund_policy") or "anytime"
         days = self.REFUND_POLICY_DAYS.get(policy)
         if days is None:
             return

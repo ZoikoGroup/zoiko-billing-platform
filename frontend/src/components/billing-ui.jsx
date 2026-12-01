@@ -1851,6 +1851,28 @@ export function SettingsField({ label, icon: Icon, children, description, planne
   );
 }
 
+// Subscriptions / Payments settings saved before their rules were enforced
+// carry no "_settings_version" (the server stamps it on every save). Those
+// rules stay off until the page is saved again; until then this banner asks
+// the admin to review the page (it disappears after the first save).
+export const SETTINGS_REVIEW_VERSION = 2;
+
+export function needsSettingsReview(blob) {
+  if (!blob || typeof blob !== "object") return false;
+  const saved = Object.keys(blob).some((k) => k !== "_settings_version");
+  return saved && !(Number(blob._settings_version) >= SETTINGS_REVIEW_VERSION);
+}
+
+export function SettingsReviewBanner({ show, children }) {
+  if (!show) return null;
+  return (
+    <div role="status" className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+      <p className="font-semibold">Review your settings</p>
+      <p className="mt-1">{children}</p>
+    </div>
+  );
+}
+
 export function SettingsPageShell({ title, description, icon, crumbs = [], children }) {
   return (
     <div className="space-y-6">

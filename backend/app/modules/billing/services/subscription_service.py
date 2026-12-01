@@ -210,7 +210,10 @@ class SubscriptionService:
         if terms and not (data.get("notes") or "").strip():
             data["notes"] = terms
 
-        if settings.get("require_payment_method") is True:
+        from app.modules.billing.services.settings_service import settings_reviewed
+
+        # Enforced only once the page was saved after this rule took effect.
+        if settings_reviewed(settings) and settings.get("require_payment_method") is True:
             from app.modules.billing.models import PaymentMethod
 
             has_method = self.db.query(PaymentMethod.id).filter(

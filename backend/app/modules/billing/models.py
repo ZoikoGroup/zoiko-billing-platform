@@ -3171,7 +3171,7 @@ class BillingConfiguration(Base):
     enable_retainers                = Column(Boolean, default=False)
     enable_schedule_invoicing       = Column(Boolean, default=False)
     enable_partial_payments         = Column(Boolean, default=True)
-    enable_auto_apply_credits       = Column(Boolean, default=True)
+    enable_auto_apply_credits       = Column(Boolean, default=False)
     enable_quotes                   = Column(Boolean, default=True)
     enable_contracts                = Column(Boolean, default=True)
     enable_usage_billing            = Column(Boolean, default=False)

@@ -418,13 +418,18 @@ class PaymentService:
         allocation that clears the balance is always allowed."""
         if amount >= remaining_invoice:
             return
+        from app.modules.billing.services.settings_service import settings_reviewed
+
+        payment_settings = self._payment_settings(organization_id)
+        if not settings_reviewed(payment_settings):
+            return  # saved before these rules applied: not enforced until saved again
         config = self.config_service.get_configuration(organization_id)
         if getattr(config, "enable_partial_payments", True) is False:
             raise BadRequestException(
                 f"Partial payments are turned off in Payments Settings; allocate the full balance {remaining_invoice}."
             )
         try:
-            min_pct = Decimal(str(self._payment_settings(organization_id).get("partial_payment_min_percent") or 0))
+            min_pct = Decimal(str(payment_settings.get("partial_payment_min_percent") or 0))
         except Exception:
             min_pct = Decimal("0")
         if min_pct > 0:

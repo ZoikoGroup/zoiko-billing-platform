@@ -111,3 +111,62 @@ def test_reminder_uses_each_orgs_lead_days(db_session):
         inv.due_date = TODAY + timedelta(days=3)
     db_session.commit()
     assert [i.invoice_number for i in _due_for_reminder(db_session, TODAY)] == ["RA"]
+
+
+def test_late_fee_uses_dunning_level_fee_and_is_issued_once_ever(db_session):
+    from app.modules.billing.models import DunningActionType, DunningLevel, Invoice
+
+    org = make_organization(db_session, code="DUNFEE")
+    cust = make_customer(db_session, org.id)
+    # Invoicing Settings fee is ignored once a dunning level carries a fee.
+    _config(db_session, org.id, late_payment_fee_flat=Decimal("999"), auto_send_invoices=False,
+            enable_auto_apply_credits=False)
+    db_session.add(DunningLevel(organization_id=org.id, level_number=1, name="Reminder", min_days_overdue=1,
+                                action_type=list(DunningActionType)[0], fee_amount=Decimal("0"), fee_percentage=0))
+    db_session.add(DunningLevel(organization_id=org.id, level_number=2, name="Final notice", min_days_overdue=7,
+                                action_type=list(DunningActionType)[0], fee_amount=Decimal("25"),
+                                fee_percentage=Decimal("1")))
+    inv = make_invoice(db_session, org.id, cust.id, status=InvoiceStatus.OVERDUE, total_amount="1000.00",
+                       invoice_number="INV-DF")
+    inv.due_date = TODAY - timedelta(days=3)
+    db_session.commit()
+    svc = InvoiceService(db_session)
+
+    assert svc.apply_late_fee(inv.id, org.id, None) is None  # level 2 (7 days) not reached yet
+
+    inv.due_date = TODAY - timedelta(days=10)
+    db_session.commit()
+    assert svc.apply_pending_late_fees(org.id) == 1  # the overdue job's sweep
+    fee = db_session.query(Invoice).filter_by(organization_id=org.id, invoice_number="INV-DF-LATE").one()
+    assert Decimal(str(fee.total_amount)) == Decimal("35.00")  # 25 + 1% of 1,000
+    assert "dunning level 2" in fee.notes
+
+    # Never a second fee: not on a re-run, not after the fee invoice is
+    # cancelled, and a fee invoice never gets a fee of its own.
+    assert svc.apply_pending_late_fees(org.id) == 0
+    fee.status = InvoiceStatus.CANCELLED
+    fee.is_active = False
+    db_session.commit()
+    assert svc.apply_late_fee(inv.id, org.id, None) is None
+    fee.status = InvoiceStatus.OVERDUE
+    fee.is_active = True
+    db_session.commit()
+    assert svc.apply_late_fee(fee.id, org.id, None) is None
+    assert db_session.query(Invoice).filter(Invoice.organization_id == org.id,
+                                            Invoice.invoice_number.like("%-LATE%")).count() == 1
+
+
+def test_new_org_defaults_auto_apply_and_auto_send_off(db_session):
+    org = make_organization(db_session, code="DEFOFF")
+    cust = make_customer(db_session, org.id)
+    config = BillingConfigurationService(db_session).get_configuration(org.id)
+    assert config.enable_auto_apply_credits is False and config.auto_send_invoices is False
+    db_session.add(CreditNote(organization_id=org.id, customer_id=cust.id, credit_note_number="CN-D",
+                              credit_note_type=list(CreditNoteType)[0], status=CreditNoteStatus.ISSUED,
+                              total_amount="300.00", remaining_amount="300.00", issue_date=TODAY, currency="USD"))
+    inv = _draft(db_session, org.id, cust.id, "INV-DEF")
+    db_session.commit()
+    with patch.object(InvoiceService, "send_invoice_via_email") as send:
+        issued = InvoiceService(db_session).finalize_invoice(inv.id, org.id, None)
+    send.assert_not_called()  # auto-send is the org's auto_send_invoices setting, off by default
+    assert Decimal(str(issued.balance_due)) == Decimal("1000.00")  # no credit applied
