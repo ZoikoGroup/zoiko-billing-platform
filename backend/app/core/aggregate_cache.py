@@ -113,7 +113,15 @@ def invalidate_dashboard_caches(organization_id: Optional[int] = None) -> None:
     """Drop every cached dashboard aggregate for ``organization_id`` (or for
     all orgs when None). Call AFTER the write has committed."""
     key = _GLOBAL_VER_KEY if organization_id is None else _ORG_VER_KEY.format(org=organization_id)
-    cache_service.cache_set(key, time.time_ns(), ttl=_VER_TTL)
+    # Strictly increasing: time.time_ns() ticks only every few milliseconds on
+    # Windows, so two invalidations in quick succession could get the SAME
+    # token and leave a stale entry readable (an intermittent test failure, and
+    # a real stale-dashboard window). Never reuse or go below the current token.
+    try:
+        current = int(cache_service.cache_get(key) or 0)
+    except (TypeError, ValueError):
+        current = 0
+    cache_service.cache_set(key, max(time.time_ns(), current + 1), ttl=_VER_TTL)
 
 
 # ── Automatic invalidation on committed billing writes ───────────────────────
