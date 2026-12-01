@@ -20,6 +20,29 @@ def over_credit_limit_conditions() -> List[Any]:
     ]
 
 
+def customer_counts(db, organization_id: int) -> Dict[str, int]:
+    """The single definition of the customer counts every dashboard shows
+    (Customers dashboard, billing overview, Organization Admin): total =
+    customers that are not deleted; active = those with status ACTIVE (and the
+    is_active flag that mirrors it); inactive = the rest (inactive, suspended,
+    closed). Deleted customers are in no count."""
+    from sqlalchemy import case
+
+    from app.modules.billing.models import CustomerStatus
+
+    total, active = db.query(
+        func.count(BillingCustomer.id),
+        func.coalesce(func.sum(case(
+            (and_(BillingCustomer.status == CustomerStatus.ACTIVE, BillingCustomer.is_active == True), 1),  # noqa: E712
+            else_=0,
+        )), 0),
+    ).filter(
+        BillingCustomer.organization_id == organization_id, BillingCustomer.deleted_at.is_(None),
+    ).one()
+    total, active = int(total or 0), int(active or 0)
+    return {"total": total, "active": active, "inactive": total - active}
+
+
 class CustomerRepository(BaseRepository[BillingCustomer]):
     def __init__(self, db):
         super().__init__(db, BillingCustomer)

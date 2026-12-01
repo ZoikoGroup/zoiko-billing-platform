@@ -210,17 +210,12 @@ def get_my_organization_dashboard_stats(
 
     kpis = BillingDashboardService(db).get_kpis(org_id)
     metrics = BillingMetrics(db, org_id)
-    total_customers = (
-        db.query(func.count(BillingCustomer.id))
-        .filter(BillingCustomer.organization_id == org_id, BillingCustomer.deleted_at.is_(None))
-        .scalar()
-    ) or 0
-    active_customers = (
-        db.query(func.count(BillingCustomer.id))
-        .filter(BillingCustomer.organization_id == org_id, BillingCustomer.deleted_at.is_(None),
-                BillingCustomer.status == CustomerStatus.ACTIVE)
-        .scalar()
-    ) or 0
+    # The same customer counts as the Customers dashboard and the billing
+    # overview (repositories.customer.customer_counts).
+    from app.modules.billing.repositories.customer import customer_counts
+
+    counts = customer_counts(db, org_id)
+    total_customers, active_customers = counts["total"], counts["active"]
     active_subscriptions = int(kpis.get("active_subscriptions", 0))
     # "Open" = every invoice with money still owed (sent, partially paid and
     # overdue) -- the same set the Outstanding amount sums.
@@ -241,17 +236,32 @@ def get_my_organization_dashboard_stats(
     # a "This Month" label).
     revenue_this_month = float(kpis.get("monthly_revenue", 0))
 
-    billing_admins = (
-        db.query(func.count(User.id))
-        .filter(User.organization_id == org_id, User.role == UserRole.BILLING_ADMIN)
-        .scalar()
-    ) or 0
+    # Active users by role: Billing Admins are users with that role; the
+    # Organization Admin(s) also manage billing but are shown separately.
+    role_counts = dict(
+        db.query(User.role, func.count(User.id))
+        .filter(User.organization_id == org_id, User.is_active == True,  # noqa: E712
+                User.role.in_([UserRole.BILLING_ADMIN, UserRole.ORG_ADMIN]))
+        .group_by(User.role).all()
+    )
+    billing_admins = int(role_counts.get(UserRole.BILLING_ADMIN, 0))
+    org_admins = int(role_counts.get(UserRole.ORG_ADMIN, 0))
 
+    def _customer_name(c) -> str:
+        person = " ".join(p for p in (getattr(c, "first_name", None), getattr(c, "last_name", None)) if p)
+        return (c.display_name or c.company_name or person or "Unnamed Customer").strip()
+
+    def _initials(name: str) -> str:
+        words = [w for w in name.replace("#", " ").split() if w[:1].isalnum()]
+        return "".join(w[0] for w in words[:2]).upper() or "U"
+
+    # Newest first, and only live customers: deactivated, suspended, closed
+    # and deleted ones are not "recent customers" (they are in the list page).
     recent_customers = [
         RecentCustomer(
             id=c.id,
-            name=c.display_name or c.company_name or "Unnamed Customer",
-            initials="".join(w[0] for w in (c.display_name or c.company_name or "U").split()[:2]).upper() or "U",
+            name=_customer_name(c),
+            initials=_initials(_customer_name(c)),
             status=c.status.value if hasattr(c.status, "value") else str(c.status),
             statusColor="teal" if c.status == CustomerStatus.ACTIVE else "amber" if c.status == CustomerStatus.SUSPENDED else "off",
             currency=c.currency if hasattr(c, "currency") and c.currency else org_currency,
@@ -259,8 +269,9 @@ def get_my_organization_dashboard_stats(
         )
         for c in (
             db.query(BillingCustomer)
-            .filter(BillingCustomer.organization_id == org_id)
-            .order_by(BillingCustomer.id.desc())
+            .filter(BillingCustomer.organization_id == org_id, BillingCustomer.deleted_at.is_(None),
+                    BillingCustomer.status == CustomerStatus.ACTIVE, BillingCustomer.is_active == True)  # noqa: E712
+            .order_by(BillingCustomer.created_at.desc(), BillingCustomer.id.desc())
             .limit(5)
             .all()
         )
@@ -275,6 +286,7 @@ def get_my_organization_dashboard_stats(
         outstanding_amount=outstanding_amount,
         revenue_this_month=revenue_this_month,
         billing_admins=billing_admins,
+        org_admins=org_admins,
         currency=org_currency,
         recent_customers=recent_customers,
     )

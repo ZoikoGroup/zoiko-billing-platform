@@ -239,7 +239,12 @@ export default function OrgAdminDashboardPage() {
       const od = stats?.overdue_invoices ?? 0;
       return od > 0 ? `${od} overdue` : null;
     }},
-    { key: "billing_admins", label: "Billing Admins", icon: Shield, iconBg: PRIMARY_100, iconColor: PRIMARY, path: "/organization-admin/users", supporting: () => null },
+    { key: "billing_admins", label: "Billing Admins", icon: Shield, iconBg: PRIMARY_100, iconColor: PRIMARY, path: "/organization-admin/users", supporting: () => {
+      // The tile counts active users with the Billing Admin role; Organization
+      // Admins also manage billing but are not Billing Admins, so say so.
+      const oa = stats?.org_admins ?? 0;
+      return oa > 0 ? `${oa} organization admin${oa !== 1 ? "s" : ""} also manage billing` : null;
+    } },
   ], [stats]);
 
   const recentCustomers = stats?.recent_customers || [];
