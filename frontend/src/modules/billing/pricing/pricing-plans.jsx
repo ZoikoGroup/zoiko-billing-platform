@@ -16,10 +16,37 @@ const ITEMS_PER_PAGE = 10;
 const PRICING_MODEL_OPTIONS = [
   { value: "flat", label: "Flat Rate", desc: "Single fixed price per period" },
   { value: "per_unit", label: "Per Unit", desc: "Price per individual unit" },
-  { value: "tiered", label: "Tiered", desc: "Different prices per quantity range" },
   { value: "volume", label: "Volume", desc: "All units at tier price when threshold met" },
   { value: "graduated", label: "Graduated", desc: "Each range segment priced separately" },
 ];
+
+// One line of help per model, shown in the form (worked examples).
+const MODEL_HELP = {
+  flat: "Flat: one fixed price per period, whatever the quantity. e.g. ₹1,500 / month.",
+  per_unit: "Per Unit: price × quantity. e.g. 10 seats × ₹100 = ₹1,000.",
+  volume: "Volume: the whole quantity is priced at the one band it falls in. e.g. 1–10 at ₹100, 11+ at ₹80: 15 units = 15 × ₹80 = ₹1,200.",
+  graduated: "Graduated: each band is priced separately and added up. e.g. 1–10 at ₹100, 11+ at ₹80: 15 units = 10 × ₹100 + 5 × ₹80 = ₹1,400.",
+};
+
+// Form values for the Edit dialog, from the plan as the API returns it. The API
+// sends unit_price (the form field is "price") and the plan's own currency;
+// anything not prefilled here would be saved back as blank/zero.
+const toEditForm = (plan, product) => ({
+  ...plan,
+  price: plan.price ?? plan.unit_price ?? "",
+  currency: plan.currency || product?.currency || "",
+  // Tiered and Volume are the same calculation; old rows show as Volume.
+  pricing_model: (plan.pricing_model || plan.plan_type) === "tiered" ? "volume" : (plan.pricing_model || plan.plan_type || "flat"),
+  billing_period: plan.billing_period || plan.billing_frequency || "monthly",
+  trial_days: plan.trial_days ?? "",
+  setup_fee: plan.setup_fee ?? "",
+  flat_fee: plan.flat_fee ?? "",
+  min_quantity: plan.min_quantity ?? 1,
+  max_quantity: plan.max_quantity ?? "",
+  effective_from: plan.effective_from || "",
+  effective_to: plan.effective_to || "",
+  status: plan.status || (plan.is_active === false ? "inactive" : "active"),
+});
 
 const BILLING_PERIOD_OPTIONS = [
   { value: "one_time", label: "One-Time" },
@@ -80,6 +107,7 @@ export default function PricingPlansPage() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [productsById, setProductsById] = useState({});
+  const [categoryNameById, setCategoryNameById] = useState(() => new Map());
 
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -165,7 +193,7 @@ export default function PricingPlansPage() {
       const params = {
         page: safePage, per_page: ITEMS_PER_PAGE,
         search_term: debouncedSearch || undefined,
-        status: statusFilter || undefined,
+        status: statusFilter || "all",   // the API's default hides inactive plans
         pricing_model: modelFilter || undefined,
         billing_period: periodFilter || undefined,
         sort_by: sortField === "price" ? "unit_price" : sortField === "billing_frequency" ? "billing_period" : sortField === "plan_type" ? "pricing_model" : sortField,
@@ -200,6 +228,12 @@ export default function PricingPlansPage() {
       const items = extractArray(data);
       setProductsById(Object.fromEntries(items.map((p) => [String(p.id), p])));
     }).catch((err) => console.error("[PricingPlans] Failed to load products:", err));
+  }, []);
+
+  useEffect(() => {
+    Promise.resolve().then(() => productApi.listCategories({ per_page: 200 })).then((data) => {
+      setCategoryNameById(new Map(extractArray(data).map((c) => [String(c.id), c.name])));
+    }).catch(() => {});
   }, []);
 
   const handleRefresh = () => { setRefreshing(true); fetchPlans(); };
@@ -246,7 +280,11 @@ export default function PricingPlansPage() {
 
   const handleExport = async (format) => {
     try {
-      const allData = await pricingApi.list({ per_page: 100 });
+      // Export exactly what the list shows: same filters, every page (not just the first 100 active plans).
+      const allData = await pricingApi.list({
+        per_page: 500, status: statusFilter || "all", search_term: debouncedSearch || undefined,
+        pricing_model: modelFilter || undefined, billing_period: periodFilter || undefined,
+      });
       const items = extractArray(allData);
       const filename = `pricing-plans-${new Date().toISOString().split("T")[0]}`;
       if (format === "json") {
@@ -423,10 +461,10 @@ export default function PricingPlansPage() {
       ...defaultPlan,
       name: `${plan.name} (Copy)`,
       description: plan.description || "",
-      price: plan.price || "",
+      price: plan.price ?? plan.unit_price ?? "",
       currency: plan.currency,
       billing_period: plan.billing_period || plan.billing_frequency || "monthly",
-      pricing_model: plan.pricing_model || plan.plan_type || "flat",
+      pricing_model: (plan.pricing_model || plan.plan_type) === "tiered" ? "volume" : (plan.pricing_model || plan.plan_type || "flat"),
       trial_days: plan.trial_days || "",
       setup_fee: plan.setup_fee || "",
       product_id: plan.product_id || "",
@@ -496,7 +534,7 @@ export default function PricingPlansPage() {
               </div>
               <div>
                 <p className="text-sm font-semibold text-slate-800">{prod.name}</p>
-                <p className="text-xs text-slate-500">{prod.category_id ? `Category: ${prod.category_id}` : ""} {prod.product_type ? `· ${prod.product_type}` : ""}</p>
+                <p className="text-xs text-slate-500">{prod.category_id ? `Category: ${categoryNameById.get(String(prod.category_id)) || prod.category_name || "—"}` : ""} {prod.product_type ? `· ${prod.product_type}` : ""}</p>
               </div>
             </div>
             {!compact && (
@@ -563,7 +601,7 @@ export default function PricingPlansPage() {
 
         <div className="border-t border-slate-100 pt-4">
           <p className="block text-sm font-medium text-slate-700 mb-1">Pricing Model</p>
-          <div className="grid grid-cols-5 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             {PRICING_MODEL_OPTIONS.map((opt) => (
               <button key={opt.value} type="button" onClick={() => onChange({ ...data, pricing_model: opt.value })}
                 className={`px-3 py-2 border rounded-xl text-xs font-medium text-center transition-colors ${
@@ -575,6 +613,9 @@ export default function PricingPlansPage() {
               </button>
             ))}
           </div>
+          {MODEL_HELP[data.pricing_model] && (
+            <p className="mt-2 text-xs text-slate-500" data-testid="pricing-model-help">{MODEL_HELP[data.pricing_model]}</p>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-4">
@@ -587,8 +628,12 @@ export default function PricingPlansPage() {
           </div>
           <div>
             <label htmlFor="pp-currency" className="block text-sm font-medium text-slate-700 mb-1">Currency</label>
-            <select id="pp-currency" value={data.currency} onChange={(e) => onChange({ ...data, currency: e.target.value })}
+            <select id="pp-currency" value={data.currency || ""} onChange={(e) => onChange({ ...data, currency: e.target.value })}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
+              {/* An empty/unknown value must not silently show the first currency (AED). */}
+              {!CURRENCY_OPTIONS.some((o) => o.value === data.currency) && (
+                <option value={data.currency || ""}>{data.currency || "Select currency"}</option>
+              )}
               {CURRENCY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </div>
@@ -609,17 +654,17 @@ export default function PricingPlansPage() {
                 className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" placeholder="Optional base fee" />
             </div>
           )}
-          {!modelCfg.showUnitPrice && !modelCfg.showFlatFee && (
-            <div>
-              <label htmlFor="pp-setup-fee" className="block text-sm font-medium text-slate-700 mb-1">Setup Fee</label>
-              <input id="pp-setup-fee" type="number" step="0.01" min="0" value={data.setup_fee || ""} onChange={(e) => onChange({ ...data, setup_fee: e.target.value })}
-                className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-            </div>
-          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
           <div>
-            <label htmlFor="pp-setup-fee-or-trial" className="block text-sm font-medium text-slate-700 mb-1">{modelCfg.showUnitPrice || modelCfg.showFlatFee ? "Setup Fee" : "Trial Days"}</label>
-            <input id="pp-setup-fee-or-trial" type="number" min="0" value={modelCfg.showUnitPrice || modelCfg.showFlatFee ? (data.setup_fee || "") : (data.trial_days || "")}
-              onChange={(e) => onChange({ ...data, [modelCfg.showUnitPrice || modelCfg.showFlatFee ? "setup_fee" : "trial_days"]: e.target.value })}
+            <label htmlFor="pp-setup-fee" className="block text-sm font-medium text-slate-700 mb-1">Setup Fee</label>
+            <input id="pp-setup-fee" type="number" step="0.01" min="0" value={data.setup_fee ?? ""} onChange={(e) => onChange({ ...data, setup_fee: e.target.value })}
+              className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+          </div>
+          <div>
+            <label htmlFor="pp-trial-days" className="block text-sm font-medium text-slate-700 mb-1">Trial Days</label>
+            <input id="pp-trial-days" type="number" min="0" value={data.trial_days ?? ""} onChange={(e) => onChange({ ...data, trial_days: e.target.value })}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </div>
         </div>
@@ -635,21 +680,6 @@ export default function PricingPlansPage() {
               <label htmlFor="pp-max-quantity" className="block text-sm font-medium text-slate-700 mb-1">Max Quantity</label>
               <input id="pp-max-quantity" type="number" min="0" value={data.max_quantity || ""} onChange={(e) => onChange({ ...data, max_quantity: e.target.value })}
                 className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" placeholder="Unlimited" />
-            </div>
-          </div>
-        )}
-
-        {!modelCfg.showUnitPrice && !modelCfg.showFlatFee && (
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="pp-setup-fee-2" className="block text-sm font-medium text-slate-700 mb-1">Setup Fee</label>
-              <input id="pp-setup-fee-2" type="number" step="0.01" min="0" value={data.setup_fee || ""} onChange={(e) => onChange({ ...data, setup_fee: e.target.value })}
-                className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-            </div>
-            <div>
-              <label htmlFor="pp-trial-days" className="block text-sm font-medium text-slate-700 mb-1">Trial Days</label>
-              <input id="pp-trial-days" type="number" min="0" value={data.trial_days || ""} onChange={(e) => onChange({ ...data, trial_days: e.target.value })}
-                className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
           </div>
         )}
@@ -1096,7 +1126,7 @@ export default function PricingPlansPage() {
                           <CheckCircle size={16} />
                         </button>
                       )}
-                      <button onClick={() => { setEditPlan({ ...plan }); if (plan.product_id) loadProductDefaults(plan.product_id); setShowEditModal(true); }}
+                      <button onClick={() => { setEditPlan(toEditForm(plan, productsById[String(plan.product_id)])); if (plan.product_id) loadProductDefaults(plan.product_id); setShowEditModal(true); }}
                         className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-blue-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30" title="Edit" aria-label={`Edit ${plan.name || "plan"}`}>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
                       </button>
@@ -1207,7 +1237,7 @@ export default function PricingPlansPage() {
                             <CheckCircle size={16} />
                           </button>
                         )}
-                        <button onClick={() => { setEditPlan({ ...plan }); if (plan.product_id) loadProductDefaults(plan.product_id); setShowEditModal(true); }}
+                        <button onClick={() => { setEditPlan(toEditForm(plan, productsById[String(plan.product_id)])); if (plan.product_id) loadProductDefaults(plan.product_id); setShowEditModal(true); }}
                           className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-blue-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30" title="Edit" aria-label={`Edit ${plan.name || "plan"}`}>
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
                         </button>

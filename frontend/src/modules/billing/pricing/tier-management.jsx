@@ -195,7 +195,7 @@ export default function TierManagementPage() {
   }, []);
 
   useEffect(() => {
-    pricingApi.list({ per_page: 100 }).then((data) => {
+    pricingApi.list({ per_page: 500, status: "all" }).then((data) => {
       setPlans(extractArray(data));
       setPlansError(null);
     }).catch((err) => setPlansError(err?.message || "Failed to load pricing plans"))

@@ -769,6 +769,9 @@ class PricingPlan(Base):
     billing_cycle_count = Column(Integer, default=0)
     pricing_model     = Column(CaseInsensitiveEnum(PricingModel), default=PricingModel.FLAT, nullable=False)
     unit_price        = Column(Numeric(16, 4), nullable=True)
+    # The plan's own currency (None only on rows older than the column; readers
+    # fall back to the product's currency).
+    currency          = Column(String(3), nullable=True)
     flat_fee          = Column(Numeric(14, 2), default=0)
     setup_fee         = Column(Numeric(14, 2), default=0)
     min_quantity      = Column(Integer, default=1)

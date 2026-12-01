@@ -39,7 +39,8 @@ function normalizePricingPlanPayload(data = {}, { isCreate = false } = {}) {
   }
 
   delete normalized.price;
-  delete normalized.currency;
+  // currency is the plan's own (validated server-side); it must reach the API or an edit can never change it.
+  if (!normalized.currency) delete normalized.currency;
   delete normalized.description;
   delete normalized.billing_frequency;
   delete normalized.billing_interval;

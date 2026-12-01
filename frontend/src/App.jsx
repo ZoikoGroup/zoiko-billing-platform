@@ -59,6 +59,7 @@ const ProductPricingPlansPage = lazyRoute(() => import("./modules/billing/produc
 const ProductReportsPage = lazyRoute(() => import("./modules/billing/products/reports"));
 const ProductSettingsPage = lazyRoute(() => import("./modules/billing/products/settings"));
 const PricingDashboardPage = lazyRoute(() => import("./modules/billing/pricing/dashboard"));
+const HowPricingWorksPage = lazyRoute(() => import("./modules/billing/pricing/how-pricing-works"));
 const PricingPlansPage = lazyRoute(() => import("./modules/billing/pricing/pricing-plans"));
 const TierManagementPage = lazyRoute(() => import("./modules/billing/pricing/tier-management"));
 const PricingReportsPage = lazyRoute(() => import("./modules/billing/pricing/reports"));
@@ -184,6 +185,7 @@ const BILLING_ROUTES = [
   { path: "/billing/usage-billing", element: <UsageBillingPage /> },
   { path: "/billing/pricing", element: <PricingPlansPage /> },
   { path: "/billing/pricing/dashboard", element: <PricingDashboardPage /> },
+  { path: "/billing/pricing/how-it-works", element: <HowPricingWorksPage /> },
   { path: "/billing/pricing/tier-management", element: <TierManagementPage /> },
   { path: "/billing/pricing/reports", element: <PricingReportsPage /> },
   { path: "/billing/pricing/settings", element: <PricingSettingsPage /> },

@@ -58,7 +58,7 @@ describe("Pricing Plans filters", () => {
     expect(screen.getByLabelText(/search plans by name/i)).toHaveValue("");
     await waitFor(() => {
       const params = lastListParams();
-      expect(params.status).toBeUndefined();
+      expect(params.status).toBe("all");   // cleared = every status (the API default hides inactive plans)
       expect(params.pricing_model).toBeUndefined();
       expect(params.billing_period).toBeUndefined();
       expect(params.search_term).toBeUndefined();
