@@ -159,12 +159,24 @@ describe("EvaluationProgramsPage", () => {
     expect(cc.setEvaluationProgramStatus).not.toHaveBeenCalled();
   });
 
-  it("labels the not-yet-automated expiry policies honestly", async () => {
+  it("still shows an older program's stored policy, in plain words, with no promise or placeholder", async () => {
     cc.listEvaluationPrograms.mockResolvedValue([program({ conversion_policy: "auto_charge_on_expiry", expiry_action: "downgrade" })]);
     render(<EvaluationProgramsPage embedded />);
     const row = (await screen.findByText("essentials")).closest("tr");
-    expect(within(row).getByText(/auto-charge at trial end \(not automated yet\)/i)).toBeInTheDocument();
-    expect(within(row).getByText(/downgrade \(not automated yet\)/i)).toBeInTheDocument();
+    expect(within(row).getByText(/auto charge on expiry/i)).toBeInTheDocument();
+    expect(within(row).getByText(/downgrade/i)).toBeInTheDocument();
+    expect(within(row).queryByText(/not automated yet|not implemented/i)).toBeNull();
+  });
+
+  it("the create form offers only what works: no auto-charge or downgrade choices", async () => {
+    cc.listEvaluationPrograms.mockResolvedValue([program()]);
+    render(<EvaluationProgramsPage embedded />);
+    await screen.findByText("essentials");
+    fireEvent.click(screen.getAllByRole("button", { name: /create program/i })[0]);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByText(/auto-charge/i)).toBeNull();
+    expect(within(dialog).queryByText(/downgrade/i)).toBeNull();
+    expect(within(dialog).getByText(/pays to continue/i)).toBeInTheDocument();
   });
 });
 

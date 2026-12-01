@@ -1621,20 +1621,14 @@ export const FORM_CONTROL_CLASS =
   "block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-500 transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:cursor-not-allowed disabled:border-dashed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-500";
 
 // Field: `required` adds the single "*" marker (pair with one <RequiredNote />
-// per form — no "(optional)" labels, T7); `comingSoon` adds a small tag next
-// to the label instead of a button-like pill under the control (T6).
-export function Field({ label, htmlFor, required, comingSoon = false, error, hint, children, className = "" }) {
+// per form — no "(optional)" labels, T7).
+export function Field({ label, htmlFor, required, error, hint, children, className = "" }) {
   return (
     <div className={className}>
       {label && (
         <label htmlFor={htmlFor} className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
           {label}
           {required && <span className="ml-0.5 text-red-500">*</span>}
-          {comingSoon && (
-            <span className="ml-2 inline-block rounded-md bg-slate-100 px-1.5 py-0.5 align-middle text-xs font-medium normal-case tracking-normal text-slate-500">
-              Coming soon
-            </span>
-          )}
         </label>
       )}
       {children}

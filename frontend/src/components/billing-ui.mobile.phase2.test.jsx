@@ -151,14 +151,14 @@ describe("Stepper and Field", () => {
     expect(screen.getByRole("list", { name: "Wizard progress" })).toBeInTheDocument();
   });
 
-  it("shows a Coming soon tag next to the label", () => {
+  it("has no Coming soon tag: a Field is a label and its control", () => {
     render(
-      <Field label="Default tax" htmlFor="tax" comingSoon>
-        <select id="tax" disabled />
+      <Field label="Default tax" htmlFor="tax">
+        <select id="tax" />
       </Field>
     );
-    expect(screen.getByText("Coming soon")).toBeInTheDocument();
-    expect(screen.getByLabelText(/Default tax/)).toBeDisabled();
+    expect(screen.queryByText(/coming soon/i)).toBeNull();
+    expect(screen.getByLabelText(/Default tax/)).toBeEnabled();
   });
 });
 

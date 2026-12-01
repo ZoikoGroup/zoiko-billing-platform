@@ -804,6 +804,14 @@ def create_evaluation_program(
         raise BadRequestException(f"CommercialPlan {data.plan_id} not found")
     if data.duration_days <= 0:
         raise BadRequestException("duration_days must be positive")
+    # Only behaviour the system really performs can be configured: a trial ends
+    # with the customer paying to continue, and otherwise the account is suspended
+    # (see tasks/trial_expiry.py). Auto-charge and downgrade do not exist, so a new
+    # program may not promise them. Existing programs are left untouched.
+    if data.conversion_policy != CommercialEvaluationConversionPolicy.MANUAL:
+        raise BadRequestException("Only manual conversion is supported: the customer pays to continue.")
+    if data.expiry_action != CommercialEvaluationExpiryAction.SUSPEND:
+        raise BadRequestException("Only suspension at the end of the recovery window is supported.")
     if data.granted_plan_id is not None:
         granted_plan = (
             db.query(CommercialPlan)

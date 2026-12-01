@@ -32,4 +32,12 @@ describe("no unfinished-setting labels in the shipped source", () => {
     const bad = settingsPages.filter(([, text]) => /Coming soon|Not implemented yet|Not yet implemented/i.test(text)).map(([path]) => path);
     expect(bad).toEqual([]);
   });
+
+  it("has no Coming soon tag, and no unimplemented options in the super-admin evaluation pages", () => {
+    expect(offenders(/comingSoon|Coming soon/)).toEqual([]);
+    const evaluation = shipped.filter(([path]) => /\/(Plane1BillingPage|EvaluationProgramsPage)\.jsx$/.test(path));
+    expect(evaluation.length).toBe(2);
+    const bad = evaluation.filter(([, text]) => /not yet implemented|not automated yet|not implemented yet/i.test(text)).map(([path]) => path);
+    expect(bad).toEqual([]);
+  });
 });

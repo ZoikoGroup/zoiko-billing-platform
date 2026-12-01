@@ -234,13 +234,63 @@ Gate: new organizations apply the document/calculation settings from day one. **
 | Default Currency, "Planned Quotation Controls" list | Quotation Settings | quotes use the customer's, else the organization's currency; the list was only a note |
 | Fiscal Year Start, Enable Revenue Recognition | Invoicing Settings | same as General / Revenue above |
 
-## Update: the "Planned — not applied yet" label is gone again (regression restored)
+## Settings rule and roadmap (current)
 
-History: the shared Planned state was introduced in 69904d5 (SettingsField) and 812583d (Billing Configuration badge); bfe235e removed every label and deleted the badge component; 7af76a6 brought the hidden Billing Configuration / Invoice Settings fields back with plain-language descriptions and no badge; 856444a re-added the badge and the disabled state, and 379054a used it once more on Invoice Settings. This update reverses 856444a and the 379054a use only.
+**Rule (set by the product owner; do not change without explicit approval):** a setting is shown only if it actually works. A setting that does nothing yet is hidden and listed below as roadmap. There are no "Planned" labels, no "Coming soon" tags, no disabled placeholders and no "not implemented" options anywhere in the UI. A guard test (`frontend/src/components/noPlannedLabels.guard.test.js`) fails if the label, the badge or a `planned` prop returns.
 
-Current behaviour: no setting shows "Planned — not applied yet", and the badge component and the `planned` prop do not exist. Applied settings are editable. Fields restored in 7af76a6 (Regional fields, the Revenue tab, Advanced switches, etc.) remain visible and editable, each with a one-line description of what it does today (for example "Saved on your organization profile"); module settings pages (Payments, Subscriptions, Tax, Pricing, Quotations) are back to the post-bfe235e state, where settings nothing applies are not shown. A guard test (`frontend/src/components/noPlannedLabels.guard.test.js`) fails if the label, the badge or a `planned` prop returns.
+History: the shared Planned state came in with 69904d5 / 812583d; bfe235e removed it; 856444a / 379054a reintroduced it; 3e299ed restored the fix; the rule above then removed every remaining "saved but does nothing" field.
 
-The Wired table above is unchanged. The Hidden table above applies again to the module settings pages.
+Fields that work stay (Date Format, Fiscal Year Start, tax label / number, show tax, inclusive tax, tax rounding, rounding method / precision, auto-calculate tax, GST / Sales Tax-VAT / Service Tax, draft behaviour, watermark, template, manual exchange-rate fallback rates, and the rest of the Wired table above).
+
+### Hidden settings: roadmap (one line each)
+
+Billing Configuration, General
+- Short Name: stored on the profile; no document or screen reads it.
+- Default Currency, Home Currency: billing and reports use Base Currency; these two change nothing.
+- Fiscal Year End: the workspace fiscal-year label uses only the start month.
+- Timezone, Language: stored only; documents and reports do not use them yet.
+
+Billing Configuration, Advanced / Collections / Tax Types
+- Auto-capture payments: needs a gateway capture flow.
+- SMS Reminders, WhatsApp Reminders: need an external messaging provider.
+- Enable multi-currency: the flag is read nowhere (documents in other currencies always work; manual rates now always show on Invoice Settings).
+- Approval workflow, and the "Send for approval" draft option: there is no approval step.
+- Audit logs switch: the audit trail is always on.
+- Auto-tax calculation (Advanced): duplicate of Auto-calculate tax (Tax tab), which works.
+- Withholding tax, Reverse charge, Compound tax: need the on-hold global tax engine.
+
+Billing Configuration, Revenue tab (whole tab)
+- Enable revenue recognition, Recognition method, Deferral days, Revenue method, Recognition frequency: Revenue creates no schedules from invoices and reads none of these.
+
+Invoice Settings
+- Enable Revenue Recognition: same as above.
+- Enable Multi-Currency switch: read nowhere (the manual fallback rates it used to reveal now always show).
+
+Payment Settings
+- Default Payment Gateway, Payment Currency, Payment Terms (Days): not read by payment logic; terms live in Customer Settings.
+- Auto-Reconcile Payments, Reconciliation Threshold: no reconciliation job reads them.
+- Enable Dunning, Max Dunning Attempts, Dunning Interval, Escalation Days: dunning is configured in its own pages.
+- Enable Collections, Auto-Assign Cases, Default Collection Priority: configured in Collections.
+- Auto-Refund on Cancel, Require Credit Card, Payment Notes: nothing reads them.
+
+Tax Settings (module page)
+- Default Jurisdiction, Auto Calculation, Tax Rounding, Tax Inclusive Pricing, Tax on Shipping, Tax Number / VAT ID: duplicates of the Billing Configuration Tax tab, or need the on-hold tax engine.
+- Fiscal Year Start, Filing Frequency, Late Filing Penalty, Require Tax ID, Exemption Certificate Required: need the on-hold tax engine.
+
+Subscription Settings
+- Default Billing Period, Prorate on Plan Change, Prorate on Cancel, Grace Period, Billing Cycle Alignment, Enable Dunning, Subscription Logo URL: no subscription code reads them.
+
+Pricing Settings
+- Default Billing Frequency, Default Trial Days (plans), Price Precision, Tax Inclusive Pricing, Default Pricing Strategy, Rounding Rule: the pricing engine does not apply them.
+
+Quotation Settings
+- Default Currency: quotes use the customer's, else the organization's currency.
+- Auto-Approval Workflow, Version History: not built.
+
+Super Admin (evaluation programs)
+- Auto-charge on expiry, Downgrade on expiry: not built; new programs are limited to manual conversion and suspension (the API now refuses the others). Older programs saved with them still display their stored value.
+
+Found but not a setting (left unchanged): the super-admin Financial Summary card notes that detection of rated-but-uninvoiced usage is not implemented yet.
 
 ## Readiness score (System Health), audited 2026-12-01
 

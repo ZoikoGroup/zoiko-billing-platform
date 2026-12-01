@@ -94,7 +94,9 @@ describe("Invoice Settings page", () => {
   it("shows no Planned label; every setting is a normal, editable control", async () => {
     await load();
     expect(screen.queryByText(/Planned/i)).toBeNull();
-    expect(screen.getByLabelText("Enable Revenue Recognition")).not.toBeDisabled();
+    expect(screen.queryByLabelText("Enable Revenue Recognition")).toBeNull();      // does nothing yet: hidden, not disabled
+    expect(screen.queryByLabelText("Enable Multi-Currency")).toBeNull();
+    expect(screen.getByLabelText("Exchange Rate: USD")).not.toBeDisabled();         // the manual fallback rates do work
     expect(screen.getByLabelText("Default Due Days")).not.toBeDisabled();
   });
 });
