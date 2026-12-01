@@ -75,9 +75,16 @@ export default function SubscriptionReportsPage() {
   const totalARR = reporting?.arr != null ? parseFloat(reporting.arr) : 0;
   const reportingCurrency = reporting?.reporting_currency || orgCurrency;
   const churnedCount = fSubscriptions.filter((s) => s.status === "cancelled").length;
-  const churnRate = fSubscriptions.length > 0 ? (churnedCount / fSubscriptions.length) * 100 : 0;
-  const avgRevenuePerSub = active.length > 0 ? totalMRR / active.length : 0;
-  const estimatedLTV = avgRevenuePerSub * 24;
+  // Churn, ARPU, LTV and the MRR trend come from the server over every
+  // subscription (reporting endpoint); the 100-row list is only a fallback.
+  // LTV = ARPU / monthly churn (was ARPU x 24, an arbitrary 2-year guess).
+  const churnRate = reporting?.churn_rate != null ? Number(reporting.churn_rate)
+    : (fSubscriptions.length > 0 ? (churnedCount / fSubscriptions.length) * 100 : 0);
+  const avgRevenuePerSub = reporting?.arpu != null ? Number(reporting.arpu)
+    : (active.length > 0 ? totalMRR / active.length : 0);
+  const estimatedLTV = reporting?.estimated_ltv != null ? Number(reporting.estimated_ltv) : null;
+  const formatLTV = (currency) => (estimatedLTV == null ? "—" : formatCurrency(estimatedLTV, currency));
+  const mrrTrendData = Array.isArray(reporting?.mrr_trend) ? reporting.mrr_trend : [];
 
   const currencyBreakdown = reporting?.currency_breakdown || [];
   const totalValue = fSubscriptions.reduce((s, sub) => s + parseFloat(sub.unit_price || 0) * (sub.quantity || 1), 0);
@@ -191,7 +198,7 @@ export default function SubscriptionReportsPage() {
                 </div>
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Est. LTV</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(estimatedLTV, orgCurrency)}</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatLTV(reportingCurrency)}</p>
                   <p className="text-xs text-slate-500 mt-1">Per subscriber</p>
                 </div>
               </div>
@@ -354,7 +361,7 @@ export default function SubscriptionReportsPage() {
                 </div>
                 <div className="bg-white rounded-3xl border border-slate-200 p-5">
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Estimated LTV</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(estimatedLTV, orgCurrency)}</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatLTV(reportingCurrency)}</p>
                   <p className="text-xs text-slate-500 mt-1">24-month estimate</p>
                 </div>
               </div>
@@ -410,7 +417,7 @@ export default function SubscriptionReportsPage() {
                         <p className="text-xs text-slate-500">Current MRR</p>
                       </div>
                       <div className="bg-slate-50 rounded-lg p-3 text-center">
-                        <p className="text-lg font-bold text-slate-900">{formatCurrency(estimatedLTV, orgCurrency)}</p>
+                        <p className="text-lg font-bold text-slate-900">{formatLTV(reportingCurrency)}</p>
                         <p className="text-xs text-slate-500">Avg LTV</p>
                       </div>
                     </div>
@@ -418,15 +425,18 @@ export default function SubscriptionReportsPage() {
                 </div>
               </div>
 
-              {monthlyChartData.length > 0 && (
+              {mrrTrendData.length > 0 && (
                 <div className="bg-white rounded-3xl border border-slate-200 p-6">
                   <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-sm font-semibold text-slate-900">MRR Trend</h3>
-                    <button onClick={() => downloadCSV(monthlyChartData.map((d) => [d.month, d.mrr.toFixed(2)]), ["Month", "MRR"], "mrr-trend.csv")}
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-900">MRR Trend</h3>
+                      <p className="text-xs text-slate-500">MRR at each month end, at current prices</p>
+                    </div>
+                    <button onClick={() => downloadCSV(mrrTrendData.map((d) => [d.month, Number(d.mrr).toFixed(2)]), ["Month", "MRR"], "mrr-trend.csv")}
                       className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200"><Download className="h-3.5 w-3.5" /> CSV</button>
                   </div>
                   <ResponsiveContainer width="100%" height={300}>
-                    <AreaChart data={monthlyChartData}>
+                    <AreaChart data={mrrTrendData}>
                       <defs>
                         <linearGradient id="colorMRR" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#10b981" stopOpacity={0.3} /><stop offset="95%" stopColor="#10b981" stopOpacity={0} /></linearGradient>
                       </defs>

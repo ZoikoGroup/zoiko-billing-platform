@@ -153,6 +153,7 @@ class CustomerCreate(BaseModel):
     credit_limit: Optional[Decimal] = Decimal("0")
     credit_days: Optional[int] = None
     price_list: Optional[str] = None
+    price_list_id: Optional[int] = None  # pricing engine: the customer's price list
     billing_address: Optional[str] = None
     shipping_address: Optional[str] = None
     billing_country: Optional[str] = None
@@ -285,6 +286,7 @@ class CustomerUpdate(BaseModel):
     credit_limit: Optional[Decimal] = None
     credit_days: Optional[int] = None
     price_list: Optional[str] = None
+    price_list_id: Optional[int] = None  # pricing engine: the customer's price list
     billing_address: Optional[str] = None
     shipping_address: Optional[str] = None
     billing_country: Optional[str] = None
@@ -418,6 +420,7 @@ class CustomerResponse(BaseModel):
     credit_limit: Decimal
     credit_days: Optional[int]
     price_list: Optional[str]
+    price_list_id: Optional[int] = None  # pricing engine: the customer's price list
     credit_balance: Decimal
     outstanding_balance: Decimal
     total_revenue: Decimal
@@ -837,6 +840,10 @@ class PriceResolveRequest(BaseModel):
     product_id: int
     pricing_plan_id: Optional[int] = None
     quantity: Optional[Decimal] = None
+    # Pricing engine context (live preview = what the saved line will get).
+    customer_id: Optional[int] = None
+    currency: Optional[str] = Field(None, max_length=3)
+    discount_codes: Optional[List[str]] = None
 
 
 class PriceResolveResponse(BaseModel):
@@ -851,6 +858,8 @@ class PriceResolveResponse(BaseModel):
     pricing_model: Optional[str] = None
     tier_info: Optional[dict] = None
     resolved_price_type: Optional[str] = None
+    list_price: Optional[Decimal] = None
+    pricing_details: Optional[dict] = None
 
 
 class PlanTierCreate(BaseModel):
@@ -1686,7 +1695,8 @@ class TaxGroupMemberResponse(BaseModel):
 
 class ContractCreate(BaseModel):
     customer_id: int
-    contract_number: str = Field(..., min_length=1, max_length=50)
+    # Optional: left blank, the server assigns one from Contract Settings.
+    contract_number: Optional[str] = Field(None, min_length=1, max_length=50)
     contract_name: str = Field(..., min_length=1, max_length=255)
     status: ContractStatus = ContractStatus.DRAFT
     start_date: date
@@ -2136,7 +2146,8 @@ class SubscriptionCreate(BaseModel):
     product_id: Optional[int] = None
     pricing_plan_id: Optional[int] = None
     price_source: Optional[str] = None
-    subscription_number: str = Field(..., min_length=1, max_length=50)
+    # Assigned from Subscription Settings (prefix + format) when left blank.
+    subscription_number: Optional[str] = Field(None, max_length=50)
     idempotency_key: Optional[str] = Field(
         None,
         min_length=1,
@@ -2197,6 +2208,9 @@ class SubscriptionResponse(BaseModel):
     trial_end_date: Optional[date]
     cancelled_at: Optional[datetime]
     cancellation_reason: Optional[str]
+    # True when cancelled under the "End of Current Period" policy: still
+    # active, cancelled by the billing job when current_term_end is reached.
+    cancel_at_period_end: Optional[bool] = False
     paused_at: Optional[datetime]
     resume_at: Optional[date]
     last_billed_at: Optional[datetime]
@@ -2250,7 +2264,8 @@ class InvoiceCreate(BaseModel):
     )
     invoice_type: InvoiceType = InvoiceType.STANDARD
     issue_date: date
-    due_date: date
+    # Omitted -> issue date + the payment terms' days, else Default Due Days.
+    due_date: Optional[date] = None
     # ZB-TAX-ARCH-001 Phase 0. Omitted -> the organization's default seller
     # legal entity; tax_date omitted -> set from issue_date at issuance under
     # the legacy manual regime.
@@ -2660,7 +2675,8 @@ class PaymentMethodResponse(BaseModel):
 
 class PaymentCreate(BaseModel):
     customer_id: int
-    payment_number: str = Field(..., min_length=1, max_length=50)
+    # Assigned from Payments Settings (prefix + format) when left blank.
+    payment_number: Optional[str] = Field(None, max_length=50)
     transaction_id: Optional[str] = None
     payment_method_id: Optional[int] = None
     payment_type: PaymentType
@@ -2772,6 +2788,8 @@ class UnallocatedPaymentItem(BaseModel):
 
 class UnallocatedPaymentListResponse(PaginatedResponse):
     items: List[UnallocatedPaymentItem]
+    # Unallocated remainder of every listed payment, in base currency.
+    total_unallocated_amount: Optional[float] = None
 
 
 class DeallocationResponse(BaseModel):

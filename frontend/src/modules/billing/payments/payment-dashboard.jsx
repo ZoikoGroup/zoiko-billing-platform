@@ -78,6 +78,7 @@ export default function PaymentDashboardPage() {
     paymentsTotal: 0,
     unallocated: [],
     unallocatedTotal: 0,
+    unallocatedAmount: null,
     stats: null,
   });
 
@@ -108,6 +109,7 @@ export default function PaymentDashboardPage() {
           paymentsTotal: listData?.total ?? extractArray(listData).length,
           unallocated: extractArray(unallocatedData) || [],
           unallocatedTotal: unallocatedData?.total ?? extractArray(unallocatedData).length,
+          unallocatedAmount: unallocatedData?.total_unallocated_amount ?? null,
           stats: safeVal(statsRes),
           trend: safeVal(trendRes, (v) => v?.payment_trend || []) || [],
         });
@@ -164,7 +166,11 @@ export default function PaymentDashboardPage() {
     // while the stats call is in flight or if it fails.
     const windowedClearedAmount = sumInBaseCurrency(cleared, baseCurrency).total;
     const pendingAmount = sumInBaseCurrency(pending, baseCurrency).total;
-    const unallocatedAmount = sumInBaseCurrency(dashboard.unallocated, baseCurrency).total;
+    // Server-side remainder over every unallocated payment (base currency);
+    // the 50-row sample is only a fallback for an older API.
+    const unallocatedAmount = dashboard.unallocatedAmount ?? sumInBaseCurrency(
+      dashboard.unallocated.map((p) => ({ ...p, amount: p.unallocated_amount ?? p.amount })), baseCurrency,
+    ).total;
     const stats = dashboard.stats;
     const clearedAmount = stats ? Number(stats.cleared_amount) : windowedClearedAmount;
     const avgPaymentValue = stats
@@ -363,7 +369,7 @@ export default function PaymentDashboardPage() {
       <StatGroup title="More Metrics">
         <StatCard title="Cleared Amount" value={Number(kpis.clearedAmount)} currency={baseCurrency} icon={CheckCircle} color={CARD_GRADIENTS[1]} href="/billing/payments?status=cleared" />
         <StatCard title="Avg Payment Value" value={Number(kpis.avgPaymentValue)} currency={baseCurrency} icon={TrendingUp} color={CARD_GRADIENTS[4]} subtitle="Per cleared payment" href="/billing/payments?status=cleared" />
-        <StatCard title="Unallocated Payments" value={Number(kpis.unallocatedAmount)} currency={baseCurrency} icon={Layers} color={CARD_GRADIENTS[2]} subtitle={`Face value of the ${Math.min(kpis.unallocatedCount, 50)} most recent of ${kpis.unallocatedCount}`} href="/billing/payments" />
+        <StatCard title="Unallocated Payments" value={Number(kpis.unallocatedAmount)} currency={baseCurrency} icon={Layers} color={CARD_GRADIENTS[2]} subtitle={`Not yet applied to invoices, across ${kpis.unallocatedCount} payment${kpis.unallocatedCount === 1 ? "" : "s"}`} href="/billing/payments" />
         <StatCard title="Unallocated Count" value={kpis.unallocatedCount.toLocaleString()} icon={AlertCircle} color={CARD_GRADIENTS[5]} href="/billing/payments" />
       </StatGroup>
 

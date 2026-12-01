@@ -128,6 +128,33 @@ class TestPlane2PublicInvoiceStripe:
         assert view["payment"]["stripe"]["publishable_key"] is not None
         assert view["payment"]["stripe"]["reason"] is None
 
+    def test_pay_online_follows_connect_readiness_not_the_payment_methods_list(self, db):
+        """"Pay online" depends on Stripe Connect readiness only. The old
+        Stripe / card toggles are gone and the payment methods list only
+        drives the OFFLINE methods, so neither an emptied list nor the legacy
+        gateway_stripe_enabled flag may switch online payment on or off."""
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+
+        org, cust, inv = _seed_plane2_data(db, org_id=21, has_connect=True)
+        config = BillingConfigurationService(db).get_configuration(21)
+        config.supported_payment_methods = []        # no methods listed at all
+        config.gateway_stripe_enabled = False        # the removed toggle, off
+        db.commit()
+        svc = InvoiceService(db)
+        view = svc.get_public_invoice(svc._public_invoice_token(inv.id))
+        assert view["payment"]["stripe"]["configured"] is True      # button available
+        assert view["payment"]["gateways"] == []                    # no offline methods listed
+
+        # And the reverse: card listed + legacy flag on, but no connected account.
+        org2, cust2, inv2 = _seed_plane2_data(db, org_id=22, has_connect=False)
+        config2 = BillingConfigurationService(db).get_configuration(22)
+        config2.supported_payment_methods = ["credit_card", "bank_transfer"]
+        config2.gateway_stripe_enabled = True
+        db.commit()
+        view2 = svc.get_public_invoice(svc._public_invoice_token(inv2.id))
+        assert view2["payment"]["stripe"]["configured"] is False
+        assert view2["payment"]["stripe"]["reason"] == "not_connected"
+
     def test_public_checkout_graceful_response_when_no_connect(self, db):
         org, cust, inv = _seed_plane2_data(db, org_id=3, has_connect=False)
         svc = InvoiceService(db)

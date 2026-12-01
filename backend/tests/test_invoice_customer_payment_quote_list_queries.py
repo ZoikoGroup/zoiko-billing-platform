@@ -68,7 +68,10 @@ def test_list_payments_query_count(db_session):
 
 def test_list_unallocated_payments_query_count(db_session):
     org = _seed(db_session)
-    with assert_max_queries(6, "list_unallocated_payments"):
+    # 3 list queries (count, base-currency remainder total, page) plus a
+    # constant ~10 for the org's cached currency rates (build_currency_rates)
+    # -- independent of the number of payments, so still no N+1.
+    with assert_max_queries(14, "list_unallocated_payments"):
         res = PaymentService(db_session).list_unallocated_payments(org.id, page=1, per_page=20)
         out = UnallocatedPaymentListResponse.model_validate(res)
     assert len(out.items) == N

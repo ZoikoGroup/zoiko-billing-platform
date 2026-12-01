@@ -39,58 +39,24 @@ beforeEach(() => {
 });
 
 describe("PricingSettingsPage - field remount regression (Bug 14)", () => {
-  it("keeps focus and accumulates typed value in Default Trial Days across keystrokes", async () => {
+  // The fields the original regression typed into (trial days, precision,
+  // tax-inclusive, strategy, rounding) are saved but applied by nothing, so
+  // they are now disabled and tagged "Planned"; the remount guard is checked
+  // on the editable fields (shared SettingsField in billing-ui).
+  it("keeps focus and value on the editable Discount Stacking select across re-renders", async () => {
     render(<PricingSettingsPage />);
-    const trialDaysInput = await screen.findByDisplayValue("0");
-    trialDaysInput.focus();
-    expect(document.activeElement).toBe(trialDaysInput);
-
-    // Type digit-by-digit, the way a real user would, re-rendering the page
-    // (and every SettingsField) after each keystroke.
-    fireEvent.change(trialDaysInput, { target: { value: "2" } });
-    expect(document.activeElement).toBe(trialDaysInput);
-    fireEvent.change(trialDaysInput, { target: { value: "21" } });
-    expect(document.activeElement).toBe(trialDaysInput);
-
-    expect(trialDaysInput).toHaveValue(21);
+    const stacking = await screen.findByDisplayValue("Best discount wins");
+    stacking.focus();
+    fireEvent.change(stacking, { target: { value: "stack" } });
+    expect(document.activeElement).toBe(stacking);
+    expect(stacking).toHaveValue("stack");
   });
 
-  it("keeps focus while editing Price Precision (the field immediately after Trial Days)", async () => {
+  it("shows the settings nothing applies yet as disabled Planned fields", async () => {
     render(<PricingSettingsPage />);
     await screen.findByText("Default Trial Days");
-    const precisionInput = screen.getByDisplayValue("2");
-    precisionInput.focus();
-    fireEvent.change(precisionInput, { target: { value: "4" } });
-    expect(document.activeElement).toBe(precisionInput);
-    expect(precisionInput).toHaveValue(4);
-  });
-
-  it("does not lose the selected value when changing Tax Inclusive Pricing and Default Pricing Strategy selects", async () => {
-    render(<PricingSettingsPage />);
-    await screen.findByText("Tax Inclusive Pricing");
-
-    const taxSelect = screen.getByDisplayValue("No (tax added at checkout)");
-    fireEvent.change(taxSelect, { target: { value: "yes" } });
-    expect(taxSelect).toHaveValue("yes");
-
-    const strategySelect = screen.getByDisplayValue("Flat");
-    fireEvent.change(strategySelect, { target: { value: "graduated" } });
-    expect(strategySelect).toHaveValue("graduated");
-
-    // Both selections must persist simultaneously -- if SettingsField (or an
-    // internal select) remounted on the second change, the first selection
-    // would revert to its initial value.
-    expect(taxSelect).toHaveValue("yes");
-  });
-
-  it("keeps focus and value when selecting the Rounding Rule dropdown (last field in the affected range)", async () => {
-    render(<PricingSettingsPage />);
-    const roundingSelect = await screen.findByDisplayValue("No Rounding");
-    roundingSelect.focus();
-    expect(document.activeElement).toBe(roundingSelect);
-
-    fireEvent.change(roundingSelect, { target: { value: "nearest_0.10" } });
-    expect(document.activeElement).toBe(roundingSelect);
-    expect(roundingSelect).toHaveValue("nearest_0.10");
+    expect(screen.getAllByText(/Planned — not applied yet/)).toHaveLength(6);
+    expect(screen.getByDisplayValue("No Rounding")).toBeDisabled();
+    expect(screen.getByDisplayValue("Flat")).toBeDisabled();
   });
 });

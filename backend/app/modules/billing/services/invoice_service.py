@@ -80,7 +80,7 @@ ITEM_ALLOWED_FIELDS = {
     "original_currency", "original_amount", "exchange_rate",
     "is_tax_inclusive",
     "pricing_plan_id", "price_source", "base_price", "resolved_price",
-    "resolved_price_type", "tax_rate_id",
+    "resolved_price_type", "tax_rate_id", "pricing_details",
 }
 
 
@@ -476,6 +476,27 @@ class InvoiceService:
 
         auto_numbering = not invoice_number or invoice_number.strip().lower() in ("auto", "auto-generated", "")
 
+        # Billing Configuration -> Invoicing defaults for what the request
+        # left blank: notes ("Invoice Notes"), the due date (the payment
+        # terms' days, else "Default Due Days"), and numbering ("Auto-generate
+        # invoice numbers" off -> a number must be given).
+        inv_config = self.config_service.get_configuration(organization_id)
+        if not (data.get("notes") or "").strip() and (getattr(inv_config, "invoice_notes", None) or "").strip():
+            data["notes"] = inv_config.invoice_notes
+        if not data.get("due_date"):
+            issue = data.get("issue_date") or datetime.utcnow().date()
+            data.setdefault("issue_date", issue)
+            terms = (data.get("payment_terms") or getattr(customer, "payment_terms", None) or "")
+            terms = getattr(terms, "value", terms)
+            days = CustomerService._TERMS_DAYS.get(str(terms).lower())
+            if days is None:
+                days = int(getattr(inv_config, "default_due_days", None) or 30)
+            data["due_date"] = issue + timedelta(days=days)
+        if auto_numbering and getattr(inv_config, "auto_generate_invoice_number", True) is False:
+            raise BadRequestException(
+                "Enter an invoice number (automatic numbering is off in Billing Configuration → Invoicing)."
+            )
+
         if auto_numbering:
             # Auto-generated numbers must never fail on a collision. The
             # sequence can drift behind existing invoices (e.g. rows seeded
@@ -698,6 +719,7 @@ class InvoiceService:
         """keep_quoted_price: the line's unit price is already agreed (quote ->
         invoice for a GOVERNED entity, ZB-TAX-ARCH-001 Phase 3a fix (d)) and
         must not be re-resolved against today's price list."""
+        discount_code = data.get("discount_code")
         data = filter_allowed(data, ITEM_ALLOWED_FIELDS)
         self._validate_tax_rate_ownership(organization_id, data.get("tax_rate_id"))
         inv = self.repo.get_by_id(invoice_id, organization_id)
@@ -734,19 +756,7 @@ class InvoiceService:
                     "resolved_price_type", "unit"
                 )
             else:
-                resolver = PriceResolver(self.db)
-                result = resolver.resolve(
-                    organization_id=organization_id,
-                    product_id=product_id,
-                    pricing_plan_id=data.get("pricing_plan_id"),
-                    quantity=Decimal(str(data.get("quantity", 1))),
-                )
-                data["base_price"] = result.base_price
-                data["resolved_price"] = result.resolved_price
-                data["pricing_plan_id"] = result.pricing_plan_id
-                data["price_source"] = result.price_source
-                data["unit_price"] = result.resolved_price
-                data["resolved_price_type"] = result.resolved_price_type
+                self._price_line(inv, organization_id, data, discount_code)
         # Recalculate financials server-side so unit_price/discount/tax/total
         # are 100% consistent with the price resolution semantics (unit vs
         # graduated/lump-sum), exactly like bulk_set_items does.
@@ -770,6 +780,22 @@ class InvoiceService:
         res = CalculationService.calculate_line_item(qty, price, disc_pct, tax_percentage=tax_pct, exchange_rate=rate, is_tax_inclusive=is_tax_inclusive)
         return round_money(res["converted_line_total"])
 
+    def _price_line(self, inv: Invoice, organization_id: int, data: Dict[str, Any],
+                    discount_code: Optional[str] = None) -> None:
+        """Price a product line through the pricing engine, in the invoice's
+        currency (the engine applies currency pricing / FX itself, so any
+        client-side original_* conversion is dropped)."""
+        from app.modules.billing.services.pricing_engine import PricingEngine
+
+        currency = inv.currency or self.config_service.get_default_currency(organization_id)
+        PricingEngine(self.db).apply_to_line_data(
+            organization_id, data, currency, inv.customer_id,
+            discount_codes=[discount_code] if discount_code else None,
+        )
+        for key in ("original_currency", "original_amount"):
+            data.pop(key, None)
+        data["exchange_rate"] = Decimal("1")
+
     def bulk_set_items(self, invoice_id: int, organization_id: int, items: List[Dict[str, Any]]) -> List[InvoiceItem]:
         inv = self.repo.get_by_id(invoice_id, organization_id)
         if inv.status != InvoiceStatus.DRAFT:
@@ -786,6 +812,12 @@ class InvoiceService:
             self._validate_tax_rate_ownership(organization_id, item_data.get("tax_rate_id"))
             apply_default_line_tax(self.db, organization_id, item_data, invoice_currency)
             self._validate_product_ownership(organization_id, item_data.get("product_id"))
+            # Product lines are priced by the pricing engine (drafts only --
+            # this method refuses issued invoices); a hand-entered price is
+            # sent as price_source "negotiated" and kept.
+            if item_data.get("product_id") is not None and \
+                    (item_data.get("price_source") or "").lower() != PriceSource.NEGOTIATED.value:
+                self._price_line(inv, organization_id, item_data, it.get("discount_code"))
 
             # Handle currency conversion if product currency differs from invoice currency
             if item_data.get("original_currency") and item_data.get("original_amount"):
@@ -900,7 +932,20 @@ class InvoiceService:
         if not self.item_repo.list_by_invoice(organization_id, invoice_id):
             raise BadRequestException("Add at least one line item before issuing this invoice.")
 
-    def finalize_invoice(self, invoice_id: int, organization_id: int, updated_by: int) -> Invoice:
+    def _enforce_credit_limit(self, inv: Invoice) -> None:
+        """Customer Setting "Block invoices over credit limit": refuse to
+        issue an invoice that takes the customer over their credit limit.
+        With the setting off (default) the forms only warn."""
+        check = self.customer_service.credit_check(
+            inv.customer_id, inv.organization_id, inv.total_amount, inv.currency,
+        )
+        if check["over_limit"] and check["block"]:
+            raise BadRequestException(
+                check["message"] + " Invoices over the credit limit are blocked in Customer Settings."
+            )
+
+    def finalize_invoice(self, invoice_id: int, organization_id: int, updated_by: int,
+                         enforce_credit_limit: bool = True) -> Invoice:
         # ZB-SA-CMD-003 §18 — real, server-enforced circuit breaker (not a
         # UI-only switch): a Super Admin can pause new invoice finalization
         # platform-wide via BillingKillSwitchService. Converted to a plain
@@ -932,6 +977,8 @@ class InvoiceService:
                 return gate.provider_issuance().issue(inv, quote, updated_by)
             return self.complete_governed_issue(inv, quote, updated_by)
         self.recalculate_invoice(invoice_id, organization_id)
+        if enforce_credit_limit:
+            self._enforce_credit_limit(inv)
         self._stamp_issue_tax_context(inv, organization_id)
         inv.status = InvoiceStatus.SENT
         inv.sent_at = datetime.utcnow()
@@ -940,7 +987,8 @@ class InvoiceService:
         self.audit.log(organization_id, updated_by, BillingAuditAction.SEND, "Invoice", invoice_id)
         safe_commit_and_refresh(self.db, inv)
         self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
-        return inv
+        self._after_issue(inv, updated_by, emailed=False)
+        return self.repo.get_by_id(invoice_id, organization_id)
 
     def _notify_invoice_event(self, inv: Invoice, kind: str, title: str, body: str) -> None:
         """Bell notification for the org's admins, committed on its own
@@ -961,6 +1009,180 @@ class InvoiceService:
         total = f"{round_money(inv.total_amount or 0, inv.currency):,.2f}"
         body = f"{inv.currency} {total} billed to {name}."
         return body + (f" Emailed to {email}." if email else "")
+
+    # ── Invoicing Settings flows run after an invoice is issued ──────────
+
+    def _after_issue(self, inv: Invoice, actor_id: Optional[int], emailed: bool) -> None:
+        """Invoicing Settings that act once an invoice is issued:
+        - enable_auto_apply_credits: apply the customer's open credit notes
+          (same currency, oldest first) to the new balance;
+        - auto_send_invoices: email an invoice that was issued without being
+          sent (Finalize); the Send action already emails it.
+        Each step is best-effort: a failure is logged and never undoes the
+        issue itself."""
+        # Discounts used by this invoice's lines count against their usage
+        # limits from the moment it is issued (never for drafts).
+        try:
+            from app.modules.billing.services.pricing_engine import PricingEngine
+
+            PricingEngine(self.db).log_discount_usage_for_invoice(inv)
+        except Exception:  # noqa: BLE001
+            self.db.rollback()
+            logger.exception("Discount usage logging failed for invoice %s", inv.id)
+        # Keep the customer's cached outstanding_balance (Over Credit Limit
+        # KPI / list filter) current: it was only refreshed on payments.
+        try:
+            self.customer_service.sync_outstanding_balance(inv.customer_id, inv.organization_id)
+        except Exception:  # noqa: BLE001
+            self.db.rollback()
+            logger.exception("Outstanding balance sync failed for invoice %s", inv.id)
+        config = self.config_service.get_configuration(inv.organization_id)
+        if getattr(config, "enable_auto_apply_credits", False):
+            try:
+                self.auto_apply_credits(inv.id, inv.organization_id, actor_id)
+            except Exception:  # noqa: BLE001
+                self.db.rollback()
+                logger.exception("Auto-apply credits failed for invoice %s", inv.id)
+        if not emailed and getattr(config, "auto_send_invoices", False):
+            try:
+                self.send_invoice_via_email(inv.id, inv.organization_id, actor_id)
+            except Exception:  # noqa: BLE001
+                self.db.rollback()
+                logger.exception("Auto-send failed for invoice %s", inv.id)
+
+    def auto_apply_credits(self, invoice_id: int, organization_id: int, actor_id: Optional[int]) -> Decimal:
+        """Apply the customer's issued / partially applied credit notes in the
+        invoice's currency, oldest first, until the balance or the credit runs
+        out. Returns the amount applied."""
+        from app.modules.billing.models import CreditNote, CreditNoteStatus
+        from app.modules.billing.services.credit_note_service import CreditNoteService
+
+        inv = self.repo.get_by_id(invoice_id, organization_id)
+        if inv.status not in (InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.PARTIALLY_PAID):
+            return Decimal("0")
+        credits = (
+            self.db.query(CreditNote)
+            .filter(
+                CreditNote.organization_id == organization_id,
+                CreditNote.customer_id == inv.customer_id,
+                CreditNote.status.in_([CreditNoteStatus.ISSUED, CreditNoteStatus.PARTIALLY_APPLIED]),
+                CreditNote.remaining_amount > 0,
+                CreditNote.deleted_at.is_(None),
+            )
+            .order_by(CreditNote.issue_date, CreditNote.id)
+            .all()
+        )
+        applied = Decimal("0")
+        cn_service = CreditNoteService(self.db)
+        for cn in credits:
+            inv = self.repo.get_by_id(invoice_id, organization_id)
+            balance = Decimal(str(inv.balance_due or 0))
+            if balance <= 0:
+                break
+            if cn.currency and inv.currency and cn.currency != inv.currency:
+                continue
+            amount = min(Decimal(str(cn.remaining_amount)), balance)
+            cn_service.apply_to_invoice(cn.id, organization_id, invoice_id, amount, actor_id)
+            applied += amount
+        return applied
+
+    LATE_FEE_SUFFIX = "-LATE"
+
+    def apply_late_fee(self, invoice_id: int, organization_id: int, actor_id: Optional[int]) -> Optional[Invoice]:
+        """At most ONE late-fee invoice per overdue invoice, ever.
+
+        Fee source:
+        - Dunning Levels: when any active level has a fee, the fee is that of
+          the lowest such level the invoice has reached (min_days_overdue),
+          i.e. level fee_amount + fee_percentage of the balance due
+          (dunning_service.level_fee). Not reached yet -> no fee yet; the
+          overdue job retries on later runs.
+        - Otherwise the Invoicing Settings late payment fee (flat + %).
+
+        Idempotency: the fee invoice is "<invoice>-LATE". Any invoice with that
+        number -- voided, cancelled or soft-deleted included -- means the fee
+        was already issued; the (organization_id, invoice_number) unique
+        constraint also stops a concurrent second one. Fee invoices never get
+        a fee of their own (_is_late_fee_invoice). The overdue invoice is not edited.
+        """
+        from sqlalchemy.exc import IntegrityError
+
+        from app.modules.billing.services.dunning_service import late_fee_level, level_fee, org_has_dunning_fees
+
+        inv = self.repo.get_by_id(invoice_id, organization_id)
+        if self._is_late_fee_invoice(inv):
+            return None
+        number = f"{inv.invoice_number}{self.LATE_FEE_SUFFIX}"
+        already = self.db.query(Invoice.id).filter(
+            Invoice.organization_id == organization_id, Invoice.invoice_number == number,
+        ).first()
+        if already is not None:
+            return None
+        balance = Decimal(str(inv.balance_due or 0))
+        if balance <= 0:
+            return None
+
+        today = datetime.utcnow().date()
+        if org_has_dunning_fees(self.db, organization_id):
+            days_overdue = (today - inv.due_date).days if inv.due_date else 0
+            level = late_fee_level(self.db, organization_id, days_overdue)
+            if level is None:
+                return None
+            raw_fee = level_fee(level, balance)
+            source = f"dunning level {level.level_number} ({level.name})"
+        else:
+            config = self.config_service.get_configuration(organization_id)
+            flat = Decimal(str(getattr(config, "late_payment_fee_flat", 0) or 0))
+            pct = Decimal(str(getattr(config, "late_payment_fee_percentage", 0) or 0))
+            if flat <= 0 and pct <= 0:
+                return None
+            raw_fee = flat + balance * pct / Decimal("100")
+            source = "Invoicing Settings"
+        fee = round_money(raw_fee, inv.currency)
+        if fee <= 0:
+            return None
+        try:
+            fee_inv = self.create_invoice(
+                organization_id=organization_id, created_by=actor_id, customer_id=inv.customer_id,
+                invoice_number=number, issue_date=today, due_date=today, currency=inv.currency,
+                notes=f"Late payment fee for invoice {inv.invoice_number} ({source}).",
+            )
+        except (AlreadyExistsException, IntegrityError):
+            self.db.rollback()
+            return None  # a concurrent run issued it
+        self.add_item(fee_inv.id, organization_id, description=f"Late payment fee - {inv.invoice_number}",
+                      quantity=Decimal("1"), unit_price=fee, tax_percentage=Decimal("0"))
+        # A late fee is owed regardless of the credit limit.
+        return self.finalize_invoice(fee_inv.id, organization_id, actor_id, enforce_credit_limit=False)
+
+    def _is_late_fee_invoice(self, inv) -> bool:
+        """A fee invoice is "<base>-LATE" where invoice <base> exists for the
+        same customer (an ordinary invoice may happen to end in "-LATE")."""
+        number = inv.invoice_number or ""
+        if not number.endswith(self.LATE_FEE_SUFFIX):
+            return False
+        base = number[: -len(self.LATE_FEE_SUFFIX)]
+        return self.db.query(Invoice.id).filter(
+            Invoice.organization_id == inv.organization_id,
+            Invoice.invoice_number == base,
+            Invoice.customer_id == inv.customer_id,
+        ).first() is not None
+
+    def apply_pending_late_fees(self, organization_id: int) -> int:
+        """Late fees for invoices already OVERDUE that have none yet (a
+        dunning level with a fee may be reached days after the invoice went
+        overdue). Idempotent; returns how many fee invoices were issued."""
+        rows = self.db.query(Invoice.id).filter(
+            Invoice.organization_id == organization_id,
+            Invoice.is_active == True,  # noqa: E712
+            Invoice.status == InvoiceStatus.OVERDUE,
+            Invoice.balance_due > 0,
+        ).all()
+        issued = 0
+        for (invoice_id,) in rows:
+            if self.apply_late_fee(invoice_id, organization_id, None) is not None:
+                issued += 1
+        return issued
 
     def mark_sent(self, invoice_id: int, organization_id: int, updated_by: int) -> Invoice:
         inv = self.repo.get_by_id(invoice_id, organization_id)
@@ -1019,6 +1241,8 @@ class InvoiceService:
             )
 
         self._require_line_items(invoice_id, organization_id)
+        if inv.status == InvoiceStatus.DRAFT:
+            self._enforce_credit_limit(inv)  # emailing a draft issues it
         governed_quote = None
         if inv.status == InvoiceStatus.DRAFT and self._is_governed(inv):
             gate = self._governed_gate()
@@ -1058,9 +1282,14 @@ class InvoiceService:
         # (document_lines); the email template only displays them, in the
         # same order as the public invoice page.
         from app.modules.billing.services.document_lines import format_document_totals, format_line_items
+        from app.modules.billing.utils.money_display import money_display
+
         doc_currency = inv.currency or self.config_service.get_default_currency(organization_id)
-        totals = format_document_totals(inv, doc_currency, paid_amount=inv.paid_amount or 0)
-        line_items = format_line_items(self.db, organization_id, items, doc_currency, total_attr="total")
+        # Billing Configuration display settings (precision, show discount /
+        # tax breakdown / shipping) apply to the email's amounts and rows.
+        with money_display(self.config_service.get_configuration(organization_id)):
+            totals = format_document_totals(inv, doc_currency, paid_amount=inv.paid_amount or 0)
+            line_items = format_line_items(self.db, organization_id, items, doc_currency, total_attr="total")
 
         # PDF generation must succeed before the invoice can be marked SENT —
         # a failed PDF is no longer silently downgraded to "send without
@@ -1092,6 +1321,7 @@ class InvoiceService:
                 discount_amount=totals["discount_amount"],
                 discount_percentage=totals["discount_percentage"],
                 tax_amount=totals["tax_amount"],
+                shipping_amount=totals.get("shipping_amount", ""),
                 amount_paid=totals["amount_paid"],
                 reference=inv.po_number or "",
                 notes=inv.notes or "",
@@ -1131,7 +1361,12 @@ class InvoiceService:
             self._governed_gate().commit(inv, governed_quote, sent_by)
         self.db.commit()
         self.db.refresh(inv)
-        self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv, email))
+        # Emailing is "invoice sent" (Notifications switch notify_invoice_sent);
+        # finalize without email is "invoice created" (notify_invoice_created).
+        self._notify_invoice_event(inv, "invoice_sent", f"Invoice {inv.invoice_number} sent", self._issued_body(inv, email))
+        if old_status == InvoiceStatus.DRAFT.value:
+            self._after_issue(inv, sent_by, emailed=True)
+            inv = self.repo.get_by_id(invoice_id, organization_id)
 
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.SENT.value, sent_by, "Sent via email")
         if inv.tax_quote_id is None:
@@ -1366,8 +1601,18 @@ class InvoiceService:
 
         currency = inv.currency or self.config_service.get_default_currency(inv.organization_id)
 
+        from app.modules.billing.utils.money_display import display_number, display_prefs_from_config
+
+        prefs = display_prefs_from_config(config)
+
         def _money(v) -> str:
-            return f"{round_money(v if v is not None else 0, currency):,.2f}"
+            # Billing Configuration currency precision (display only).
+            if prefs["precision"] is None:
+                return f"{round_money(v if v is not None else 0, currency):,.2f}"
+            from app.modules.billing.utils.money_display import money_display
+
+            with money_display(config):
+                return display_number(v if v is not None else 0, currency)
 
         def _fmt_date(d) -> Optional[str]:
             return d.strftime("%d %b %Y") if d else None
@@ -1386,19 +1631,12 @@ class InvoiceService:
         else:
             payment_status = "unpaid"
 
-        gateways = []
-        gateway_flags = {
-            "stripe": config.gateway_stripe_enabled,
-            "razorpay": config.gateway_razorpay_enabled,
-            "paypal": config.gateway_paypal_enabled,
-            "cash": config.gateway_cash_enabled,
-            "bank_transfer": config.gateway_bank_transfer_enabled,
-            "upi": config.gateway_upi_enabled,
-            "offline": config.gateway_offline_enabled,
-        }
-        for name, enabled in gateway_flags.items():
-            if enabled:
-                gateways.append(name)
+        # Billing Configuration -> Payments "Payment methods shown to customers"
+        # (supported_payment_methods) is the one list the public page offers
+        # offline methods from (bank transfer, UPI, cash, offline). Card
+        # payment is offered when Stripe Connect is ready (below). Migration
+        # b6c7d8e9f0a1 folded the old per-method toggles into this list.
+        gateways = [str(m).strip().lower() for m in (config.supported_payment_methods or []) if str(m).strip()]
 
         # Both conditions every payment path enforces (platform key + the
         # org's active, charge-enabled Connect account), with a safe reason
@@ -1427,6 +1665,14 @@ class InvoiceService:
             "paid_amount": _money(paid),
             "balance_due": _money(balance),
             "notes": inv.notes,
+            # Billing Configuration -> Invoicing display switches and currency
+            # symbol position, applied by the public invoice page.
+            "display": {
+                "show_discount": prefs["show_discount"],
+                "show_tax_breakdown": prefs["show_tax_breakdown"],
+                "show_shipping": prefs["show_shipping"],
+                "currency_position": prefs["position"],
+            },
             "po_number": inv.po_number,
             "payment_terms": inv.payment_terms or (config.default_payment_terms.value if config.default_payment_terms else None),
             "customer": {
@@ -1718,6 +1964,9 @@ class InvoiceService:
         safe_commit_and_refresh(self.db, inv)
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.OVERDUE.value, updated_by)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Invoice", invoice_id)
+        balance = f"{round_money(inv.balance_due or 0, inv.currency):,.2f}"
+        self._notify_invoice_event(inv, "invoice_overdue", f"Invoice {inv.invoice_number} is overdue",
+                                   f"{inv.currency} {balance} was due on {inv.due_date}.")
         return inv
 
     def process_overdue_invoices(self, organization_id: int, updated_by: int) -> Dict[str, Any]:
@@ -1742,7 +1991,10 @@ class InvoiceService:
                 Invoice.is_active == True,
                 Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PARTIALLY_PAID]),
                 Invoice.due_date.isnot(None),
-                Invoice.due_date < today,
+                # Payments "Grace Period (Days)": overdue only after the grace days.
+                Invoice.due_date < today - timedelta(
+                    days=max(int(getattr(self.config_service.get_configuration(organization_id),
+                                         "grace_period_days", 0) or 0), 0)),
             )
             .all()
         )

@@ -1,6 +1,6 @@
-import { useState, useEffect, Children, cloneElement, isValidElement, useId } from "react";
+import { useState, useEffect } from "react";
 import { Save, RefreshCw, AlertCircle, CheckCircle, Percent, DollarSign, Globe, Receipt, Calendar, ToggleLeft, Hash } from "lucide-react";
-import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
+import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard, SettingsField } from "../../../components/billing-ui";
 import { settingsApi, taxApi } from "../../../service/billingService";
 import { extractArray, formatTaxRatePercent } from "../../../utils/billing-helpers";
 import { ErrorState } from "../../../components/billing-shared";
@@ -22,35 +22,6 @@ const DEFAULT_TAX_ROUNDING_METHOD = "per_line";
 function normalizeTaxRoundingMethod(value) {
   const v = String(value || "").toLowerCase();
   return TAX_ROUNDING_METHOD_OPTIONS.some((o) => o.value === v) ? v : DEFAULT_TAX_ROUNDING_METHOD;
-}
-
-function SettingsField({ label, icon: Icon, children, description }) {
-  // Programmatically associate the visible label with the card's control:
-  // give the first native input/select/textarea child an id and point a
-  // <label htmlFor> at it. Cards wrapping a composite control fall back to
-  // a labelled group so the controls still get the card title as context.
-  const uid = useId();
-  const labelId = `${uid}-label`;
-  let controlId = null;
-  const content = Children.map(children, (child) => {
-    if (controlId || !isValidElement(child) || !["input", "select", "textarea"].includes(child.type)) return child;
-    controlId = child.props.id || `${uid}-control`;
-    return child.props.id ? child : cloneElement(child, { id: controlId });
-  });
-  return (
-    <div role={controlId ? undefined : "group"} aria-labelledby={controlId ? undefined : labelId} className="bg-white border border-slate-200 rounded-3xl p-6">
-      <div className="flex items-center gap-3 mb-4">
-        <div className="h-10 w-10 rounded-xl bg-gradient-to-r from-brand to-brand-hover text-white flex items-center justify-center">
-          <Icon size={20} />
-        </div>
-        <div>
-          <h3 className="text-base font-semibold text-slate-800"><label id={labelId} htmlFor={controlId || undefined}>{label}</label></h3>
-          {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
-        </div>
-      </div>
-      {content}
-    </div>
-  );
 }
 
 export default function TaxSettingsPage() {
@@ -212,7 +183,7 @@ export default function TaxSettingsPage() {
       )}
 
       <div className="space-y-6">
-        <SettingsField label="Default Tax Rate" icon={Percent} description="Default tax rate applied to invoices and products">
+        <SettingsField label="Default Tax Rate" icon={Percent} description="Applied to new quote and invoice lines that have no rate of their own (a product's own rate wins)">
           <select value={form.default_tax_rate_id} onChange={(e) => {
             const rate = taxRates.find((r) => String(r.id) === e.target.value);
             updateField("default_tax_rate_id", e.target.value);
@@ -229,7 +200,7 @@ export default function TaxSettingsPage() {
           )}
         </SettingsField>
 
-        <SettingsField label="Default Jurisdiction" icon={Globe} description="Default jurisdiction/region for tax calculations">
+        <SettingsField planned label="Default Jurisdiction" icon={Globe} description="Default jurisdiction/region for tax calculations">
           <select value={form.default_jurisdiction} onChange={(e) => updateField("default_jurisdiction", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="">None</option>
@@ -239,7 +210,7 @@ export default function TaxSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Auto Calculation" icon={ToggleLeft} description="Automatically calculate tax on invoices and transactions">
+        <SettingsField planned label="Auto Calculation" icon={ToggleLeft} description="Automatically calculate tax on invoices and transactions">
           <select value={form.auto_calculation} onChange={(e) => updateField("auto_calculation", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="enabled">Enabled</option>
@@ -247,7 +218,7 @@ export default function TaxSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Tax Rounding Method" icon={DollarSign} description="Your preferred point at which tax is rounded on invoices">
+        <SettingsField planned label="Tax Rounding Method" icon={DollarSign} description="Your preferred point at which tax is rounded on invoices">
           <select aria-label="Tax Rounding Method" value={form.rounding_rule} onChange={(e) => updateField("rounding_rule", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             {TAX_ROUNDING_METHOD_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -255,7 +226,7 @@ export default function TaxSettingsPage() {
           <p role="note" className="mt-2 max-w-md text-xs text-amber-700">{TAX_ROUNDING_NOT_APPLIED_NOTICE}</p>
         </SettingsField>
 
-        <SettingsField label="Tax Inclusive Pricing" icon={DollarSign} description="Whether prices shown include tax by default">
+        <SettingsField planned label="Tax Inclusive Pricing" icon={DollarSign} description="Whether prices shown include tax by default">
           <select value={form.tax_inclusive_pricing} onChange={(e) => updateField("tax_inclusive_pricing", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="exclusive">Exclusive (tax added at checkout)</option>
@@ -263,7 +234,7 @@ export default function TaxSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Tax on Shipping" icon={DollarSign} description="Apply tax to shipping charges">
+        <SettingsField planned label="Tax on Shipping" icon={DollarSign} description="Apply tax to shipping charges">
           <select value={form.tax_on_shipping} onChange={(e) => updateField("tax_on_shipping", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="no">Do not tax shipping</option>
@@ -271,13 +242,13 @@ export default function TaxSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Tax Number / VAT ID" icon={Receipt} description="Your business tax identification number">
+        <SettingsField planned label="Tax Number / VAT ID" icon={Receipt} description="Your business tax identification number">
           <input type="text" value={form.tax_number} onChange={(e) => updateField("tax_number", e.target.value)}
             placeholder="e.g. VAT-GB-123456789"
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
-        <SettingsField label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year for tax reporting">
+        <SettingsField planned label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year for tax reporting">
           <select value={form.fiscal_year_start} onChange={(e) => updateField("fiscal_year_start", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="">Select month</option>
@@ -287,7 +258,7 @@ export default function TaxSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Filing Frequency" icon={Calendar} description="How often tax returns are filed">
+        <SettingsField planned label="Filing Frequency" icon={Calendar} description="How often tax returns are filed">
           <select value={form.filing_frequency} onChange={(e) => updateField("filing_frequency", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="monthly">Monthly</option>
@@ -297,13 +268,13 @@ export default function TaxSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Late Filing Penalty" icon={Percent} description="Percentage penalty applied for late tax filings">
+        <SettingsField planned label="Late Filing Penalty" icon={Percent} description="Percentage penalty applied for late tax filings">
           <input type="number" min="0" max="100" step="0.1" value={form.late_filing_penalty} onChange={(e) => updateField("late_filing_penalty", e.target.value)}
             placeholder="e.g. 5 for 5%"
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
-        <SettingsField label="Require Tax ID on Invoices" icon={Hash} description="Require customers to provide tax ID for invoicing">
+        <SettingsField planned label="Require Tax ID on Invoices" icon={Hash} description="Require customers to provide tax ID for invoicing">
           <select value={form.requires_tax_id} onChange={(e) => updateField("requires_tax_id", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="no">Optional</option>
@@ -311,7 +282,7 @@ export default function TaxSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Exemption Certificate Required" icon={Receipt} description="Require exemption certificate for tax-exempt customers">
+        <SettingsField planned label="Exemption Certificate Required" icon={Receipt} description="Require exemption certificate for tax-exempt customers">
           <select value={form.exemption_certificate_required} onChange={(e) => updateField("exemption_certificate_required", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="no">Not required</option>

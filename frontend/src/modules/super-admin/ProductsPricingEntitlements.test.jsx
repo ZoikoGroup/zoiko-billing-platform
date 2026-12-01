@@ -69,6 +69,17 @@ describe("Entitlement Catalog", () => {
   });
 });
 
+// The plan <select> is filled asynchronously from listCommercialPlans, so a
+// change fired as soon as the label exists is ignored when the option is not
+// there yet (a slow CI runner hit this: no version ever loaded). Wait for the
+// option, then pick it.
+async function selectPlan(id, name) {
+  const plan = await screen.findByLabelText("Plan");
+  await screen.findByRole("option", { name: new RegExp(name, "i") });
+  fireEvent.change(plan, { target: { value: String(id) } });
+  return plan;
+}
+
 describe("Plan Entitlements", () => {
   beforeEach(() => {
     svc.listCommercialPlans.mockResolvedValue({
@@ -84,7 +95,7 @@ describe("Plan Entitlements", () => {
       versions: [{ id: 50, version_number: 1, status: "published", plan_name: "Business", effective_from: "2026-03-01" }],
     });
     render(<PlanEntitlementsPage embedded />);
-    fireEvent.change(await screen.findByLabelText("Plan"), { target: { value: "5" } });
+    await selectPlan(5, "Business");
     const expected = new Date(2026, 2, 1).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
     expect(await screen.findByText(new RegExp(`effective ${expected}`))).toBeInTheDocument();
   });
@@ -93,7 +104,7 @@ describe("Plan Entitlements", () => {
     svc.listCommercialPlanVersions.mockResolvedValue({ versions: [{ id: 50, version_number: 1, status: "published", plan_name: "Business" }] });
     svc.listPlanVersionEntitlements.mockReturnValue(new Promise(() => {}));
     render(<PlanEntitlementsPage embedded />);
-    fireEvent.change(await screen.findByLabelText("Plan"), { target: { value: "5" } });
+    await selectPlan(5, "Business");
     await waitFor(() => expect(svc.listPlanVersionEntitlements).toHaveBeenCalledWith(50));
     expect(screen.queryByText(/no entitlements bound to this version/i)).not.toBeInTheDocument();
   });
@@ -101,11 +112,11 @@ describe("Plan Entitlements", () => {
   it("drops the previous plan's version when the next plan's versions fail to load", async () => {
     svc.listCommercialPlanVersions.mockResolvedValueOnce({ versions: [{ id: 50, version_number: 7, status: "published", plan_name: "Business" }] });
     render(<PlanEntitlementsPage embedded />);
-    const plan = await screen.findByLabelText("Plan");
-    fireEvent.change(plan, { target: { value: "5" } });
+    const plan = await selectPlan(5, "Business");
     await screen.findByRole("option", { name: /version 7/i });
 
     svc.listCommercialPlanVersions.mockRejectedValueOnce(new Error("Versions unreachable"));
+    await screen.findByRole("option", { name: /Enterprise/i });
     fireEvent.change(plan, { target: { value: "6" } });
     expect(await screen.findByText("Versions unreachable")).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /version 7/i })).not.toBeInTheDocument();

@@ -51,7 +51,7 @@ CUSTOMER_ALLOWED_FIELDS = {
     "billing_address", "shipping_address",
     "billing_country", "shipping_country",
     "payment_terms",
-    "currency", "credit_limit", "credit_days", "price_list",
+    "currency", "credit_limit", "credit_days", "price_list", "price_list_id",
     "customer_type", "status", "is_active", "notes",
     "tags", "custom_fields",
 }
@@ -198,10 +198,23 @@ class CustomerService:
                 return code
         raise BadRequestException("Could not allocate a free customer number; enter a customer code manually.")
 
+    def _validate_price_list(self, organization_id: int, price_list_id: Optional[int]) -> None:
+        """A customer's price list must belong to the same organization."""
+        if not price_list_id:
+            return
+        from app.modules.billing.models import PriceList
+
+        owned = self.db.query(PriceList.id).filter(
+            PriceList.id == price_list_id, PriceList.organization_id == organization_id,
+        ).first()
+        if owned is None:
+            raise BadRequestException("Invalid price list.")
+
     def create_customer(
         self, organization_id: int, created_by: int, **data: Any,
     ) -> BillingCustomer:
         data = filter_allowed(data, CUSTOMER_ALLOWED_FIELDS)
+        self._validate_price_list(organization_id, data.get("price_list_id"))
         config = BillingConfigurationService(self.db).get_configuration(organization_id)
         self._enforce_required_fields(organization_id, data)
         # Resolve empty/missing currency to organization base currency
@@ -241,6 +254,14 @@ class CustomerService:
             # the pre-check and the commit (uq_billing_customers_org_code).
             raise AlreadyExistsException("Customer", "customer_code")
         logger.info(f"[BILLING] Customer created: org={organization_id} id={customer.id}")
+        from app.modules.notifications import in_app
+
+        in_app.notify_and_commit(
+            self.db, organization_id, in_app.CUSTOMER_CREATED,
+            f"New customer {customer.display_name or customer.company_name}",
+            customer.email or None, link=f"/billing/customers/{customer.id}",
+            entity_type="customer", entity_id=customer.id,
+        )
         return customer
 
     _TERMS_DAYS = {"due_on_receipt": 0, "net_7": 7, "net_10": 10, "net_15": 15, "net_30": 30, "net_45": 45, "net_60": 60, "net_90": 90}
@@ -271,6 +292,7 @@ class CustomerService:
         self, customer_id: int, organization_id: int, updated_by: int, **data: Any,
     ) -> BillingCustomer:
         data = filter_allowed(data, CUSTOMER_ALLOWED_FIELDS)
+        self._validate_price_list(organization_id, data.get("price_list_id"))
         customer = self.repo.get_by_id(customer_id, organization_id)
         self._enforce_required_fields(organization_id, data, current=customer)
         old_values = {
@@ -312,6 +334,55 @@ class CustomerService:
 
     def get_customer(self, customer_id: int, organization_id: int) -> BillingCustomer:
         return self.repo.get_by_id(customer_id, organization_id)
+
+    def credit_check(
+        self, customer_id: int, organization_id: int, amount: Any = 0, currency: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Would `amount` (in `currency`) take this customer over their credit
+        limit? Outstanding is the canonical figure (open invoices' balance,
+        BillingMetrics.outstanding); everything is compared in the org's base
+        currency. A credit limit of 0 / blank means NO limit.
+
+        "block" is the Customer Setting "Block invoices over credit limit"
+        (customer_extra_settings.block_invoices_over_credit_limit, default
+        off): off -> a warning the admin can proceed past; on -> issuing the
+        invoice is refused."""
+        from app.modules.billing.services.metrics import BillingMetrics, build_currency_rates
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+        from app.modules.billing.utils.currency_utils import round_money
+
+        config_service = BillingConfigurationService(self.db)
+        customer = self.get_customer(customer_id, organization_id)
+        limit = Decimal(str(customer.credit_limit or 0))
+        config = config_service.get_configuration(organization_id)
+        block = (getattr(config, "customer_extra_settings", None) or {}).get("block_invoices_over_credit_limit") is True
+        base = config_service.get_default_currency(organization_id)
+        result = {"has_limit": limit > 0, "over_limit": False, "block": block, "currency": base,
+                  "credit_limit": None, "outstanding": None, "after": None, "message": None}
+        if limit <= 0:
+            return result
+        rates = build_currency_rates(self.db, organization_id, base)
+
+        def to_base(value, cur):
+            return Decimal(str(value or 0)) * Decimal(str(rates.get((cur or base).upper(), 1.0)))
+
+        limit_base = to_base(limit, customer.currency)
+        outstanding = Decimal(str(BillingMetrics(self.db, organization_id, rates).outstanding(customer_id=customer_id)))
+        after = outstanding + to_base(amount, currency or customer.currency)
+        over = after > limit_base
+        result.update({
+            "over_limit": over,
+            "credit_limit": float(round_money(limit_base, base)),
+            "outstanding": float(round_money(outstanding, base)),
+            "after": float(round_money(after, base)),
+        })
+        if over:
+            result["message"] = (
+                f"{customer.display_name or customer.company_name} would owe {result['after']:,.2f} {base}, "
+                f"over their credit limit of {result['credit_limit']:,.2f} {base}"
+                f" (currently owes {result['outstanding']:,.2f})."
+            )
+        return result
 
     def sync_outstanding_balance(self, customer_id: int, organization_id: int) -> BillingCustomer:
         """Recompute a customer's outstanding_balance from their live unpaid

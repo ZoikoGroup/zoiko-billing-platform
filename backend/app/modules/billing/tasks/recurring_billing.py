@@ -59,6 +59,11 @@ SYSTEM_USER_ID = None
 # constraint) in SubscriptionService.generate_invoice, not by this loop.
 BATCH_SIZE = 500
 
+# The job bills at most one billing period that has already ended; a
+# subscription further behind is skipped as "needs approval" (an admin's
+# manual generate is the approval). See SubscriptionService.billing_preview.
+MAX_AUTO_BACKDATED_PERIODS = 1
+
 
 def _local_today(tz_name: Optional[str]) -> date:
     """Today's date in the organization's configured timezone (fallback UTC)."""
@@ -252,6 +257,8 @@ def _process_org_subscriptions(
                 sub_id=sub.id,
                 organization_id=organization_id,
                 created_by=SYSTEM_USER_ID,
+                # Never backdate more than one ended period automatically.
+                max_backdated_periods=MAX_AUTO_BACKDATED_PERIODS,
             )
             if billing_result.get("skipped"):
                 result["skipped"] += 1

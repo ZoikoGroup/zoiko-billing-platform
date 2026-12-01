@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef, Children, cloneElement, isValidElement, useId } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Save, RefreshCw, AlertCircle, CheckCircle, Hash, DollarSign, Percent, Mail, Phone, FileText, ToggleLeft, Calendar, Globe, Image, Settings } from "lucide-react";
-import { PageHeader, Button, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
+import { PageHeader, Button, SettingsSaveBar, useUnsavedChangesGuard, SettingsField } from "../../../components/billing-ui";
 
 const inputClass =
   "block w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 placeholder:text-slate-500 transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30";
@@ -23,35 +23,6 @@ const TERMINOLOGY_OPTIONS = [
 // Prefer the master settings at billing/dashboard/settings.jsx for all billing config.
 // This page is retained for backward compatibility with existing invoice-specific routing.
 
-function SettingsField({ label, icon: Icon, children, description }) {
-  // Programmatically associate the visible label with the card's control:
-  // give the first native input/select/textarea child an id and point a
-  // <label htmlFor> at it. Cards wrapping a composite control fall back to
-  // a labelled group so the controls still get the card title as context.
-  const uid = useId();
-  const labelId = `${uid}-label`;
-  let controlId = null;
-  const content = Children.map(children, (child) => {
-    if (controlId || !isValidElement(child) || !["input", "select", "textarea"].includes(child.type)) return child;
-    controlId = child.props.id || `${uid}-control`;
-    return child.props.id ? child : cloneElement(child, { id: controlId });
-  });
-  return (
-    <div role={controlId ? undefined : "group"} aria-labelledby={controlId ? undefined : labelId} className="bg-white border border-slate-200 rounded-3xl p-6">
-      <div className="flex items-center gap-3 mb-4">
-        <div className="h-10 w-10 rounded-xl bg-gradient-to-r from-brand to-brand-hover text-white flex items-center justify-center">
-          <Icon size={20} />
-        </div>
-        <div>
-          <h3 className="text-base font-semibold text-slate-800"><label id={labelId} htmlFor={controlId || undefined}>{label}</label></h3>
-          {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
-        </div>
-      </div>
-      {content}
-    </div>
-  );
-}
-
 // Groups related SettingsField cards under a heading in a responsive two-
 // column grid -- the page previously stacked ~25 single-field cards in one
 // full-width column with no grouping.
@@ -65,6 +36,16 @@ function SettingsSection({ title, children }) {
 }
 
 const CURRENCY_OPTIONS = getCurrencySelectOptions();
+
+const FISCAL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+export function normalizeFiscalStart(value) {
+  const v = String(value || "").trim().toLowerCase();
+  const byName = FISCAL_MONTHS.findIndex((m) => m.toLowerCase() === v);
+  if (byName >= 0) return `${String(byName + 1).padStart(2, "0")}-01`;
+  const m = /^(\d{2})-\d{2}$/.exec(v);
+  return m ? `${m[1]}-01` : "01-01";
+}
 
 export default function InvoiceSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -82,14 +63,14 @@ export default function InvoiceSettingsPage() {
   const [form, setForm] = useState({
     relationship_terminology: "customer",
     default_currency: "USD",
-    fiscal_year_start: "january",
+    fiscal_year_start: "01-01",
     default_payment_terms: "net_30",
     invoice_prefix: "INV-",
     quote_prefix: "QTE-",
     auto_generate_invoice_number: true,
     invoice_number_format: "PREFIX-{YYYY}-{SEQ}",
     default_tax_rate_id: "",
-    enable_auto_apply_credits: true,
+    enable_auto_apply_credits: false,
     auto_send_invoices: false,
     auto_send_receipts: false,
     auto_dunning: false,
@@ -156,14 +137,17 @@ const [original, setOriginal] = useState({});
       const values = {
         relationship_terminology: settings.relationship_terminology || "customer",
         default_currency: settings.default_currency,
-        fiscal_year_start: settings.fiscal_year_start || "january",
+        // Stored as MM-DD (the server validates that format); the picker is
+        // the month, always starting on the 1st. Month names written by older
+        // builds are read back as their month.
+        fiscal_year_start: normalizeFiscalStart(settings.fiscal_year_start),
         default_payment_terms: settings.default_payment_terms || "net_30",
         invoice_prefix: settings.invoice_prefix || "INV-",
         quote_prefix: settings.quote_prefix || "QTE-",
         auto_generate_invoice_number: settings.auto_generate_invoice_number ?? true,
         invoice_number_format: settings.invoice_number_format || "PREFIX-{YYYY}-{SEQ}",
         default_tax_rate_id: settings.default_tax_rate_id || "",
-        enable_auto_apply_credits: settings.enable_auto_apply_credits ?? true,
+        enable_auto_apply_credits: settings.enable_auto_apply_credits ?? false,
         auto_send_invoices: settings.auto_send_invoices ?? false,
         auto_send_receipts: settings.auto_send_receipts ?? false,
         auto_dunning: settings.auto_dunning ?? false,
@@ -346,11 +330,11 @@ const [original, setOriginal] = useState({});
             </select>
           </SettingsField>
 
-          <SettingsField label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year for revenue recognition">
+          <SettingsField planned label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year for revenue recognition">
             <select aria-label="Fiscal Year Start" value={form.fiscal_year_start} onChange={(e) => updateField("fiscal_year_start", e.target.value)}
               className={inputClass}>
-              {["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"].map((m) => (
-                <option key={m} value={m}>{m.charAt(0).toUpperCase() + m.slice(1)}</option>
+              {FISCAL_MONTHS.map((m, i) => (
+                <option key={m} value={`${String(i + 1).padStart(2, "0")}-01`}>{m}</option>
               ))}
             </select>
           </SettingsField>
@@ -359,12 +343,13 @@ const [original, setOriginal] = useState({});
             <select aria-label="Default Payment Terms" value={form.default_payment_terms} onChange={(e) => updateField("default_payment_terms", e.target.value)}
               className={inputClass}>
               <option value="due_on_receipt">Due on Receipt</option>
+              <option value="net_7">Net 7</option>
+              <option value="net_10">Net 10</option>
               <option value="net_15">Net 15</option>
               <option value="net_30">Net 30</option>
               <option value="net_45">Net 45</option>
               <option value="net_60">Net 60</option>
               <option value="net_90">Net 90</option>
-              <option value="custom">Custom</option>
             </select>
           </SettingsField>
         </SettingsSection>
@@ -448,7 +433,7 @@ const [original, setOriginal] = useState({});
             </select>
           </SettingsField>
 
-          <SettingsField label="Enable Revenue Recognition" icon={ToggleLeft} description="Enable ASC 606 revenue recognition schedules">
+          <SettingsField planned label="Enable Revenue Recognition" icon={ToggleLeft} description="Today revenue schedules are always available on the Revenue page">
             <select aria-label="Enable Revenue Recognition" value={String(form.enable_revenue_recognition)} onChange={(e) => updateField("enable_revenue_recognition", e.target.value === "true")}
               className={inputClass}>
               <option value="true">Enabled</option>
@@ -471,14 +456,14 @@ const [original, setOriginal] = useState({});
             </select>
           </SettingsField>
 
-          <SettingsField label="Dunning Level Count" icon={Hash} description="Number of dunning levels before escalation">
+          <SettingsField planned label="Dunning Level Count" icon={Hash} description="Today the levels come from the Collections dunning rules">
             <input aria-label="Dunning Level Count" type="number" min="1" max="10" value={form.dunning_level_count} onChange={(e) => updateField("dunning_level_count", e.target.value)}
               className={inputClass} />
           </SettingsField>
         </SettingsSection>
 
         <SettingsSection title="Multi-Currency">
-          <SettingsField label="Enable Multi-Currency" icon={Globe} description="Allow invoices and transactions in multiple currencies">
+          <SettingsField label="Enable Multi-Currency" icon={Globe} description="Shows the manual exchange rates below, used only when no fetched rate is available (documents in other currencies are always allowed)">
             <select aria-label="Enable Multi-Currency" value={String(form.enable_multi_currency)} onChange={(e) => updateField("enable_multi_currency", e.target.value === "true")}
               className={inputClass}>
               <option value="true">Enabled</option>

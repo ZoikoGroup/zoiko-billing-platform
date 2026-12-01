@@ -52,10 +52,8 @@ function daysUntil(dateStr) {
   return diff;
 }
 
-// Filters a list of subscriptions down to those created within the selected
-// billing date range — mirrors the same client-side `created_at` filter used
-// by the Products module dashboard (products/dashboard.jsx), since
-// subscriptionApi.getReporting() has no date-range parameters of its own.
+// Client-side `created_at` filter, used only as a fallback when the server
+// reporting aggregate (which takes the same date range) is unavailable.
 function filterByCreatedAt(items, dateFrom, dateTo) {
   if (!dateFrom && !dateTo) return items;
   return items.filter((item) => {
@@ -90,7 +88,7 @@ export default function SubscriptionDashboardPage() {
       const [subsResult, plansResult, reportingResult] = await Promise.allSettled([
         subscriptionApi.list({ per_page: 200 }),
         subscriptionApi.listPlans({ per_page: 100 }),
-        subscriptionApi.getReporting(),
+        subscriptionApi.getReporting({ date_from: dateRange.date_from, date_to: dateRange.date_to }),
       ]);
 
       if (subsResult.status === "fulfilled") {
@@ -109,7 +107,7 @@ export default function SubscriptionDashboardPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [dateRange.date_from, dateRange.date_to]);
 
   useEffect(() => { fetchDashboardData(); }, [fetchDashboardData]);
 
@@ -123,28 +121,35 @@ export default function SubscriptionDashboardPage() {
     [subscriptions, dateRange.date_from, dateRange.date_to]
   );
 
-  const active = useMemo(() => filteredSubscriptions.filter((s) => s.status === "active"), [filteredSubscriptions]);
-  const paused = useMemo(() => filteredSubscriptions.filter((s) => s.status === "paused"), [filteredSubscriptions]);
-  const cancelled = useMemo(() => filteredSubscriptions.filter((s) => s.status === "cancelled"), [filteredSubscriptions]);
-  const pastDue = useMemo(() => filteredSubscriptions.filter((s) => s.status === "past_due"), [filteredSubscriptions]);
+  // Counts come from the server aggregate over EVERY subscription in the
+  // range (reporting.status_counts); the 200-row list is only a fallback.
+  const statusCounts = reporting?.status_counts;
+  const countOf = (status) => (statusCounts ? Number(statusCounts[status] || 0)
+    : filteredSubscriptions.filter((s) => s.status === status).length);
+  const totalCount = statusCounts ? Number(statusCounts.total || 0) : filteredSubscriptions.length;
+  const activeCount = countOf("active");
+  const pausedCount = countOf("paused");
+  const cancelledCount = countOf("cancelled");
+  const pastDueCount = countOf("past_due");
 
   // Renewals due soon: active/paused subscriptions whose current term ends in
   // the next 30 days — the same "expiring" window subscription-list.jsx and
   // invoice-schedules.jsx already use for their renewal reminders.
-  const renewalsDueSoon = useMemo(() => filteredSubscriptions.filter((s) => {
+  const renewalsDueSoonSample = useMemo(() => filteredSubscriptions.filter((s) => {
     if (s.status !== "active" && s.status !== "paused") return false;
     const diff = daysUntil(s.current_term_end);
     return diff !== null && diff > 0 && diff <= 30;
   }), [filteredSubscriptions]);
+  const renewalsDueCount = reporting?.renewals_due_30d ?? renewalsDueSoonSample.length;
 
   // Churn: prefer a churn-rate field from the reporting endpoint if the
   // backend supplies one; otherwise fall back to cancelled/total, identical
   // to the definition already used on the Subscription Reports page.
   const churnRate = useMemo(() => {
     if (reporting?.churn_rate != null) return parseFloat(reporting.churn_rate);
-    if (filteredSubscriptions.length === 0) return 0;
-    return (cancelled.length / filteredSubscriptions.length) * 100;
-  }, [reporting, cancelled.length, filteredSubscriptions.length]);
+    if (totalCount === 0) return 0;
+    return (cancelledCount / totalCount) * 100;
+  }, [reporting, cancelledCount, totalCount]);
 
   const reportingCurrency = reporting?.reporting_currency || baseCurrency;
   const mrr = reporting?.mrr != null ? parseFloat(reporting.mrr) : 0;
@@ -161,7 +166,7 @@ export default function SubscriptionDashboardPage() {
     filteredSubscriptions.forEach((s) => { if (s.plan_id != null) ids.add(s.plan_id); });
     return ids;
   }, [filteredSubscriptions]);
-  const distinctPlanCount = distinctPlanIds.size || plans.length;
+  const distinctPlanCount = (Array.isArray(reporting?.plan_distribution) ? reporting.plan_distribution.length : distinctPlanIds.size) || plans.length;
 
   // Plan Distribution — mirrors the "Subscription Distribution" chart on the
   // main Billing Dashboard (dashboard.jsx): group subscriptions by plan and
@@ -169,37 +174,41 @@ export default function SubscriptionDashboardPage() {
   // validated slot limit); the remainder folds into "Other" instead of an
   // endlessly repeating/cycled color.
   const planChartData = useMemo(() => {
-    const grouped = filteredSubscriptions.reduce((acc, sub) => {
-      const key = sub.plan_name || (sub.plan_id != null ? `Plan #${sub.plan_id}` : "Unassigned");
-      acc[key] = (acc[key] || 0) + 1;
-      return acc;
-    }, {});
-    const entries = Object.entries(grouped)
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value);
+    let entries;
+    if (Array.isArray(reporting?.plan_distribution)) {
+      entries = reporting.plan_distribution.map((r) => ({ name: r.plan_name, value: Number(r.count) || 0 }));
+    } else {
+      const grouped = filteredSubscriptions.reduce((acc, sub) => {
+        const key = sub.plan_name || (sub.plan_id != null ? `Plan #${sub.plan_id}` : "Unassigned");
+        acc[key] = (acc[key] || 0) + 1;
+        return acc;
+      }, {});
+      entries = Object.entries(grouped).map(([name, value]) => ({ name, value }));
+    }
+    entries = entries.sort((a, b) => b.value - a.value);
     if (entries.length <= MAX_PLAN_SLICES) return entries;
     const top = entries.slice(0, MAX_PLAN_SLICES - 1);
     const otherTotal = entries.slice(MAX_PLAN_SLICES - 1).reduce((s, e) => s + e.value, 0);
     return [...top, { name: "Other", value: otherTotal }];
-  }, [filteredSubscriptions]);
+  }, [filteredSubscriptions, reporting]);
 
   const statusChartData = useMemo(() => ([
-    { name: "Active", value: active.length, color: STATUS_CHART_COLORS.active },
-    { name: "Paused", value: paused.length, color: STATUS_CHART_COLORS.paused },
-    { name: "Past Due", value: pastDue.length, color: STATUS_CHART_COLORS.past_due },
-    { name: "Cancelled", value: cancelled.length, color: STATUS_CHART_COLORS.cancelled },
-  ].filter((d) => d.value > 0)), [active.length, paused.length, pastDue.length, cancelled.length]);
+    { name: "Active", value: activeCount, color: STATUS_CHART_COLORS.active },
+    { name: "Paused", value: pausedCount, color: STATUS_CHART_COLORS.paused },
+    { name: "Past Due", value: pastDueCount, color: STATUS_CHART_COLORS.past_due },
+    { name: "Cancelled", value: cancelledCount, color: STATUS_CHART_COLORS.cancelled },
+  ].filter((d) => d.value > 0)), [activeCount, pausedCount, pastDueCount, cancelledCount]);
 
   const handleExport = useCallback((format) => {
     const prefix = `subscriptions-dashboard-${new Date().toISOString().split("T")[0]}`;
     const payload = {
-      total_subscriptions: filteredSubscriptions.length,
-      active: active.length,
-      paused: paused.length,
-      cancelled: cancelled.length,
-      past_due: pastDue.length,
+      total_subscriptions: totalCount,
+      active: activeCount,
+      paused: pausedCount,
+      cancelled: cancelledCount,
+      past_due: pastDueCount,
       mrr, arr, reporting_currency: reportingCurrency,
-      renewals_due_30d: renewalsDueSoon.length,
+      renewals_due_30d: renewalsDueCount,
       churn_rate: churnRate,
       avg_mrr_per_subscription: avgRevenuePerSub,
       distinct_plans: distinctPlanCount,
@@ -210,8 +219,8 @@ export default function SubscriptionDashboardPage() {
     };
     if (format === "csv") exportDashboardToCsv(payload, prefix);
     else exportDashboardToJson(payload, prefix);
-  }, [filteredSubscriptions.length, active.length, paused.length, cancelled.length, pastDue.length, mrr, arr,
-      reportingCurrency, renewalsDueSoon.length, churnRate, avgRevenuePerSub, distinctPlanCount, planChartData,
+  }, [totalCount, activeCount, pausedCount, cancelledCount, pastDueCount, mrr, arr,
+      reportingCurrency, renewalsDueCount, churnRate, avgRevenuePerSub, distinctPlanCount, planChartData,
       statusChartData, dateRange]);
 
   // Business Insights — derived entirely from data already fetched above
@@ -226,20 +235,20 @@ export default function SubscriptionDashboardPage() {
     } else {
       items.push({ tone: "down", icon: AlertCircle, text: `Churn rate elevated at ${churnRate.toFixed(1)}%` });
     }
-    if (renewalsDueSoon.length > 0) {
-      items.push({ tone: "warning", icon: RotateCcw, text: `${renewalsDueSoon.length} renewal${renewalsDueSoon.length === 1 ? "" : "s"} due within 30 days` });
+    if (renewalsDueCount > 0) {
+      items.push({ tone: "warning", icon: RotateCcw, text: `${renewalsDueCount} renewal${renewalsDueCount === 1 ? "" : "s"} due within 30 days` });
     }
-    if (pastDue.length > 0) {
-      items.push({ tone: "down", icon: AlertTriangle, text: `${pastDue.length} subscription${pastDue.length === 1 ? "" : "s"} past due` });
+    if (pastDueCount > 0) {
+      items.push({ tone: "down", icon: AlertTriangle, text: `${pastDueCount} subscription${pastDueCount === 1 ? "" : "s"} past due` });
     }
-    if (paused.length > 0) {
-      items.push({ tone: "neutral", icon: PauseCircle, text: `${paused.length} subscription${paused.length === 1 ? "" : "s"} paused` });
+    if (pausedCount > 0) {
+      items.push({ tone: "neutral", icon: PauseCircle, text: `${pausedCount} subscription${pausedCount === 1 ? "" : "s"} paused` });
     }
     if (items.length === 1) {
       items.push({ tone: "up", icon: CheckCircle, text: "All subscriptions active and in good standing" });
     }
     return items;
-  }, [churnRate, renewalsDueSoon.length, pastDue.length, paused.length]);
+  }, [churnRate, renewalsDueCount, pastDueCount, pausedCount]);
 
   // Quick Actions — every href below is an existing route (see App.jsx).
   // There is no standalone "upgrade" route: plan changes happen via the
@@ -256,26 +265,26 @@ export default function SubscriptionDashboardPage() {
   // (renewals due soon / past due / paused / churn), no new API calls.
   const subscriptionActionItems = useMemo(() => {
     const items = [];
-    if (renewalsDueSoon.length > 0) {
+    if (renewalsDueCount > 0) {
       items.push({
         icon: RotateCcw, tone: "warning", priority: "medium",
-        title: `${renewalsDueSoon.length} renewal${renewalsDueSoon.length === 1 ? "" : "s"} due within 30 days`,
+        title: `${renewalsDueCount} renewal${renewalsDueCount === 1 ? "" : "s"} due within 30 days`,
         description: "Current term ends in the next month",
         href: "/billing/invoice-schedules",
       });
     }
-    if (pastDue.length > 0) {
+    if (pastDueCount > 0) {
       items.push({
         icon: AlertTriangle, tone: "danger", priority: "high",
-        title: `${pastDue.length} subscription${pastDue.length === 1 ? "" : "s"} past due`,
+        title: `${pastDueCount} subscription${pastDueCount === 1 ? "" : "s"} past due`,
         description: "Payment failed or overdue",
         href: "/billing/subscriptions",
       });
     }
-    if (paused.length > 0) {
+    if (pausedCount > 0) {
       items.push({
         icon: PauseCircle, tone: "neutral", priority: "low",
-        title: `${paused.length} subscription${paused.length === 1 ? "" : "s"} paused`,
+        title: `${pausedCount} subscription${pausedCount === 1 ? "" : "s"} paused`,
         description: "Hold — decide to resume or cancel",
         href: "/billing/subscriptions",
       });
@@ -289,7 +298,7 @@ export default function SubscriptionDashboardPage() {
       });
     }
     return items;
-  }, [renewalsDueSoon.length, pastDue.length, paused.length, churnRate]);
+  }, [renewalsDueCount, pastDueCount, pausedCount, churnRate]);
 
   const headerProps = {
     title: "Subscription Dashboard",
@@ -335,7 +344,7 @@ export default function SubscriptionDashboardPage() {
     );
   }
 
-  if (error && filteredSubscriptions.length === 0) {
+  if (error && totalCount === 0) {
     return (
       <div className="space-y-8">
         <DashboardHeader {...headerProps} />
@@ -359,23 +368,23 @@ export default function SubscriptionDashboardPage() {
       <ActionCenter items={subscriptionActionItems} />
 
       <div className={DASHBOARD_KPI_GRID}>
-        <DashboardStatCard title="Total Subscriptions" value={filteredSubscriptions.length} icon={Repeat} color={CARD_COLORS[0]} href="/billing/subscriptions" />
-        <DashboardStatCard title="Active" value={active.length} icon={CheckCircle} color={CARD_COLORS[1]} href="/billing/subscriptions" />
-        <DashboardStatCard title="Paused" value={paused.length} icon={PauseCircle} color={CARD_COLORS[2]} href="/billing/subscriptions" />
-        <DashboardStatCard title="Cancelled" value={cancelled.length} icon={XCircle} color={CARD_COLORS[3]} href="/billing/subscriptions" />
+        <DashboardStatCard title="Total Subscriptions" value={totalCount} icon={Repeat} color={CARD_COLORS[0]} href="/billing/subscriptions" />
+        <DashboardStatCard title="Active" value={activeCount} icon={CheckCircle} color={CARD_COLORS[1]} href="/billing/subscriptions" />
+        <DashboardStatCard title="Paused" value={pausedCount} icon={PauseCircle} color={CARD_COLORS[2]} href="/billing/subscriptions" />
+        <DashboardStatCard title="Cancelled" value={cancelledCount} icon={XCircle} color={CARD_COLORS[3]} href="/billing/subscriptions" />
       </div>
 
       <StatGroup title="Revenue & Renewals">
         <DashboardStatCard title="MRR (Monthly Recurring Revenue)" value={Number(mrr)} currency={reportingCurrency} icon={DollarSign} color={CARD_COLORS[4]} href="/billing/subscriptions/reports" />
         <DashboardStatCard title="ARR (Annual Recurring Revenue)" value={Number(arr)} currency={reportingCurrency} icon={TrendingUp} color={CARD_COLORS[5]} href="/billing/subscriptions/reports" />
-        <DashboardStatCard title="Renewals Due Soon" value={renewalsDueSoon.length} subtitle="Term ends within 30 days" icon={RotateCcw} color={CARD_COLORS[6]} href="/billing/invoice-schedules" />
-        <DashboardStatCard title="Churn Rate" value={`${churnRate.toFixed(1)}%`} subtitle={`${cancelled.length} cancelled`} icon={AlertCircle} color={CARD_COLORS[7]} href="/billing/subscriptions/reports" />
+        <DashboardStatCard title="Renewals Due Soon" value={renewalsDueCount} subtitle="Term ends within 30 days" icon={RotateCcw} color={CARD_COLORS[6]} href="/billing/invoice-schedules" />
+        <DashboardStatCard title="Churn Rate" value={`${churnRate.toFixed(1)}%`} subtitle={`${cancelledCount} cancelled`} icon={AlertCircle} color={CARD_COLORS[7]} href="/billing/subscriptions/reports" />
       </StatGroup>
 
       <StatGroup title="More Metrics">
         <DashboardStatCard title="Avg MRR / Sub" value={Number(avgRevenuePerSub)} currency={reportingCurrency} subtitle="MRR per active subscription" icon={Percent} color={CARD_COLORS[9]} href="/billing/subscriptions/reports?tab=mrr" />
         <DashboardStatCard title="Plans in Use" value={distinctPlanCount} icon={Layers} color={CARD_COLORS[10]} href="/billing/subscriptions/create" />
-        <DashboardStatCard title="Past Due" value={pastDue.length} icon={AlertTriangle} color={CARD_COLORS[11]} href="/billing/subscriptions" />
+        <DashboardStatCard title="Past Due" value={pastDueCount} icon={AlertTriangle} color={CARD_COLORS[11]} href="/billing/subscriptions" />
       </StatGroup>
 
       <QuickActions actions={subscriptionQuickActions} />

@@ -1,41 +1,12 @@
-import { useState, useEffect, Children, cloneElement, isValidElement, useId } from "react";
+import { useState, useEffect } from "react";
 import {
   Save, RefreshCw, AlertCircle, CheckCircle, Hash, ToggleLeft, Calendar,
   Percent, DollarSign, FileText, Image, Clock, Ban, Repeat,
 } from "lucide-react";
-import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
+import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard, SettingsReviewBanner, needsSettingsReview, SettingsField } from "../../../components/billing-ui";
 import { ErrorState } from "../../../components/billing-shared";
 import { settingsApi } from "../../../service/billingService";
 import { useTerminology } from "../utils/TerminologyContext";
-
-function SettingsField({ label, icon: Icon, children, description }) {
-  // Programmatically associate the visible label with the card's control:
-  // give the first native input/select/textarea child an id and point a
-  // <label htmlFor> at it. Cards wrapping a composite control fall back to
-  // a labelled group so the controls still get the card title as context.
-  const uid = useId();
-  const labelId = `${uid}-label`;
-  let controlId = null;
-  const content = Children.map(children, (child) => {
-    if (controlId || !isValidElement(child) || !["input", "select", "textarea"].includes(child.type)) return child;
-    controlId = child.props.id || `${uid}-control`;
-    return child.props.id ? child : cloneElement(child, { id: controlId });
-  });
-  return (
-    <div role={controlId ? undefined : "group"} aria-labelledby={controlId ? undefined : labelId} className="bg-white border border-slate-200 rounded-3xl p-6">
-      <div className="flex items-center gap-3 mb-4">
-        <div className="h-10 w-10 rounded-xl bg-gradient-to-r from-brand to-brand-hover text-white flex items-center justify-center">
-          <Icon size={20} />
-        </div>
-        <div>
-          <h3 className="text-base font-semibold text-slate-800"><label id={labelId} htmlFor={controlId || undefined}>{label}</label></h3>
-          {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
-        </div>
-      </div>
-      {content}
-    </div>
-  );
-}
 
 export default function SubscriptionSettingsPage() {
   const { singular } = useTerminology();
@@ -44,6 +15,7 @@ export default function SubscriptionSettingsPage() {
   const [error, setError] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [reviewNeeded, setReviewNeeded] = useState(false);
 
   const [form, setForm] = useState({
     default_subscription_prefix: "SUB-",
@@ -58,7 +30,7 @@ export default function SubscriptionSettingsPage() {
     prorate_on_cancel: true,
     default_terms_and_conditions: "",
     subscription_logo_url: "",
-    require_payment_method: true,
+    require_payment_method: false,
     grace_period_days: "0",
     billing_cycle_alignment: "calendar",
     enable_dunning: false,
@@ -87,6 +59,7 @@ export default function SubscriptionSettingsPage() {
       // columns that already exist for the Payments/Contracts domains,
       // since this page's values are conceptually independent from theirs.
       const settings = settingsRes?.subscription_extra_settings || {};
+      setReviewNeeded(needsSettingsReview(settingsRes?.subscription_extra_settings));
 
       const values = {
         default_subscription_prefix: settings.default_subscription_prefix || "SUB-",
@@ -96,12 +69,15 @@ export default function SubscriptionSettingsPage() {
         default_trial_days: settings.default_trial_days || "0",
         enable_trials: settings.enable_trials ?? true,
         enable_auto_renewal: settings.enable_auto_renewal ?? true,
-        default_cancellation_policy: settings.default_cancellation_policy || "immediate",
+        // "notice_period" was offered but never defined; it behaves as immediate.
+        default_cancellation_policy: settings.default_cancellation_policy === "end_of_period" ? "end_of_period" : "immediate",
         prorate_on_change: settings.prorate_on_change ?? true,
         prorate_on_cancel: settings.prorate_on_cancel ?? true,
         default_terms_and_conditions: settings.default_terms_and_conditions || "",
         subscription_logo_url: settings.subscription_logo_url || "",
-        require_payment_method: settings.require_payment_method ?? true,
+        // Off unless chosen: when on, a subscription cannot be created for a
+        // customer with no payment method on file.
+        require_payment_method: settings.require_payment_method ?? false,
         grace_period_days: settings.grace_period_days || "0",
         billing_cycle_alignment: settings.billing_cycle_alignment || "calendar",
         enable_dunning: settings.enable_dunning ?? false,
@@ -124,6 +100,7 @@ export default function SubscriptionSettingsPage() {
       setSaved(false);
       await settingsApi.update({ subscription_extra_settings: form });
       setOriginal({ ...form });
+      setReviewNeeded(false);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
@@ -171,8 +148,12 @@ export default function SubscriptionSettingsPage() {
         </div>
       )}
 
+      <SettingsReviewBanner show={reviewNeeded}>
+        "Require Payment Method" now blocks new subscriptions for customers without a payment method. Your saved value is not enforced until you review this page and click Save Changes.
+      </SettingsReviewBanner>
+
       <div className="space-y-6">
-        <SettingsField label="Subscription Numbering Prefix" icon={Hash} description="Prefix used when auto-generating subscription numbers">
+        <SettingsField label="Subscription Numbering Prefix" icon={Hash} description="Used when a subscription is created without a number">
           <input type="text" value={form.default_subscription_prefix} onChange={(e) => updateField("default_subscription_prefix", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
@@ -191,7 +172,7 @@ export default function SubscriptionSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Default Billing Period" icon={Calendar} description="Default billing cycle for new subscriptions">
+        <SettingsField planned label="Default Billing Period" icon={Calendar} description="Today the billing period comes from each subscription plan">
           <select value={form.default_billing_period} onChange={(e) => updateField("default_billing_period", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="monthly">Monthly</option>
@@ -202,7 +183,7 @@ export default function SubscriptionSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Enable Trials" icon={Clock} description="Allow free trial periods for new subscriptions">
+        <SettingsField label="Enable Trials" icon={Clock} description="New subscriptions start with the plan's trial (or the default below); the first invoice is issued when the trial ends">
           <select value={String(form.enable_trials)} onChange={(e) => updateField("enable_trials", e.target.value === "true")}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="true">Enabled</option>
@@ -210,12 +191,12 @@ export default function SubscriptionSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Default Trial Period (Days)" icon={Clock} description="Default trial duration for new subscriptions when trials are enabled">
+        <SettingsField label="Default Trial Period (Days)" icon={Clock} description="Used when the plan has no trial days of its own">
           <input type="number" min="0" value={form.default_trial_days} onChange={(e) => updateField("default_trial_days", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
-        <SettingsField label="Enable Auto-Renewal" icon={Repeat} description="Allow subscriptions to auto-renew at end of billing period">
+        <SettingsField label="Enable Auto-Renewal" icon={Repeat} description="When disabled, a subscription expires at the end of its billed term instead of being invoiced for the next one">
           <select value={String(form.enable_auto_renewal)} onChange={(e) => updateField("enable_auto_renewal", e.target.value === "true")}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="true">Enabled</option>
@@ -223,16 +204,15 @@ export default function SubscriptionSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Default Cancellation Policy" icon={Ban} description="Default behaviour when a subscription is cancelled">
+        <SettingsField label="Default Cancellation Policy" icon={Ban} description="End of Current Period keeps the subscription active until the paid term ends, then cancels it">
           <select value={form.default_cancellation_policy} onChange={(e) => updateField("default_cancellation_policy", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="immediate">Immediate</option>
             <option value="end_of_period">End of Current Period</option>
-            <option value="notice_period">Notice Period</option>
           </select>
         </SettingsField>
 
-        <SettingsField label="Prorate on Plan Change" icon={Percent} description="Prorate charges when a subscription changes plan mid-cycle">
+        <SettingsField planned label="Prorate on Plan Change" icon={Percent} description="Prorate charges when a subscription changes plan mid-cycle">
           <select value={String(form.prorate_on_change)} onChange={(e) => updateField("prorate_on_change", e.target.value === "true")}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="true">Enabled</option>
@@ -240,7 +220,7 @@ export default function SubscriptionSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Prorate on Cancel" icon={Percent} description="Refund prorated amount when a subscription is cancelled mid-cycle">
+        <SettingsField planned label="Prorate on Cancel" icon={Percent} description="Refund prorated amount when a subscription is cancelled mid-cycle">
           <select value={String(form.prorate_on_cancel)} onChange={(e) => updateField("prorate_on_cancel", e.target.value === "true")}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="true">Enabled</option>
@@ -248,12 +228,12 @@ export default function SubscriptionSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Grace Period (Days)" icon={Clock} description="Days after billing date before subscription is marked past due">
+        <SettingsField planned label="Grace Period (Days)" icon={Clock} description="Days after billing date before subscription is marked past due">
           <input type="number" min="0" value={form.grace_period_days} onChange={(e) => updateField("grace_period_days", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
-        <SettingsField label="Billing Cycle Alignment" icon={Calendar} description="How billing cycles are aligned for subscriptions">
+        <SettingsField planned label="Billing Cycle Alignment" icon={Calendar} description="How billing cycles are aligned for subscriptions">
           <select value={form.billing_cycle_alignment} onChange={(e) => updateField("billing_cycle_alignment", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="calendar">Calendar Aligned</option>
@@ -262,7 +242,7 @@ export default function SubscriptionSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Require Payment Method" icon={DollarSign} description="Require a payment method before activating a subscription">
+        <SettingsField label="Require Payment Method" icon={DollarSign} description="Block new subscriptions for customers with no payment method on file">
           <select value={String(form.require_payment_method)} onChange={(e) => updateField("require_payment_method", e.target.value === "true")}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="true">Required</option>
@@ -270,7 +250,7 @@ export default function SubscriptionSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Enable Dunning" icon={Repeat} description="Automatically retry failed payments and send reminders">
+        <SettingsField planned label="Enable Dunning" icon={Repeat} description="Today dunning runs from the Collections dunning rules">
           <select value={String(form.enable_dunning)} onChange={(e) => updateField("enable_dunning", e.target.value === "true")}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="true">Enabled</option>
@@ -278,13 +258,13 @@ export default function SubscriptionSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Default Terms & Conditions" icon={FileText} description="Default terms and conditions for new subscriptions">
+        <SettingsField label="Default Terms & Conditions" icon={FileText} description="Copied into the notes of new subscriptions that have none">
           <textarea value={form.default_terms_and_conditions} onChange={(e) => updateField("default_terms_and_conditions", e.target.value)}
             rows={3} placeholder="Standard subscription terms..."
             className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
-        <SettingsField label="Subscription Logo URL" icon={Image} description="URL to company logo displayed on subscription documents">
+        <SettingsField planned label="Subscription Logo URL" icon={Image} description="Today documents use the logo from Organization Settings">
           <input type="url" value={form.subscription_logo_url} onChange={(e) => updateField("subscription_logo_url", e.target.value)}
             placeholder="https://example.com/logo.png"
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
@@ -296,7 +276,7 @@ export default function SubscriptionSettingsPage() {
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors">
           <RefreshCw className="h-4 w-4" /> Refresh
         </button>
-        <button onClick={handleSave} disabled={!hasChanges || saving}
+        <button onClick={handleSave} disabled={(!hasChanges && !reviewNeeded) || saving}
           className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-brand-600 rounded-lg hover:bg-brand-700 disabled:opacity-50 transition-colors">
           {saving ? <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" /> : <Save className="h-4 w-4" />}
           Save Changes

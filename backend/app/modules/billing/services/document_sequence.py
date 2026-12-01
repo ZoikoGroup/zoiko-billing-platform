@@ -161,3 +161,24 @@ class DocumentSequenceService:
 
 def get_document_sequence_service(db: Session) -> DocumentSequenceService:
     return DocumentSequenceService(db)
+
+
+def next_formatted_code(db: Session, organization_id: int, doc_type: str, prefix: str, fmt: str,
+                        is_taken, attempts: int = 20) -> str:
+    """Next code in a "{PREFIX}{NUMBER}" style format (Products, Contracts,
+    Subscriptions and Payments settings), from a never-resetting locked
+    counter per org + doc_type. Numbers already used by a manually entered
+    code are skipped. is_taken(code) -> bool."""
+    from datetime import datetime as _dt
+
+    from app.modules.billing.models import SequenceReset
+
+    svc = DocumentSequenceService(db)
+    fmt = fmt or "{PREFIX}{NUMBER}"
+    for _ in range(attempts):
+        n = svc._next_sequence(organization_id, doc_type, SequenceReset.NEVER, _dt.utcnow())
+        code = fmt.replace("{PREFIX}", prefix or "").replace("{NUMBER}", f"{n:05d}")
+        if not is_taken(code):
+            return code
+    from app.core.exceptions import BadRequestException
+    raise BadRequestException(f"Could not allocate a free {doc_type} number; enter one manually.")

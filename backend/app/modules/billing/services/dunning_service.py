@@ -51,6 +51,44 @@ CASE_OVERRIDE_FIELDS = {
 }
 
 
+def level_fee(level, amount) -> Decimal:
+    """A dunning level's fee on an overdue amount: fee_amount + fee_percentage
+    of the amount. Used for dunning cases and for the invoice late fee."""
+    flat = Decimal(str(level.fee_amount or 0))
+    return flat + percentage_of(Decimal(str(amount or 0)), Decimal(str(level.fee_percentage or 0)))
+
+
+def late_fee_level(db, organization_id: int, days_overdue: int):
+    """The dunning level whose fee applies to an invoice that is
+    `days_overdue` days late: the lowest active level that has a fee and whose
+    min_days_overdue has been reached. None when no level has a fee yet."""
+    from app.modules.billing.models import DunningLevel
+
+    levels = (
+        db.query(DunningLevel)
+        .filter(DunningLevel.organization_id == organization_id, DunningLevel.is_active == True)  # noqa: E712
+        .order_by(DunningLevel.level_number)
+        .all()
+    )
+    for level in levels:
+        has_fee = Decimal(str(level.fee_amount or 0)) > 0 or Decimal(str(level.fee_percentage or 0)) > 0
+        if has_fee and days_overdue >= int(level.min_days_overdue or 0):
+            return level
+    return None
+
+
+def org_has_dunning_fees(db, organization_id: int) -> bool:
+    from sqlalchemy import or_
+
+    from app.modules.billing.models import DunningLevel
+
+    return db.query(DunningLevel.id).filter(
+        DunningLevel.organization_id == organization_id,
+        DunningLevel.is_active == True,  # noqa: E712
+        or_(DunningLevel.fee_amount > 0, DunningLevel.fee_percentage > 0),
+    ).first() is not None
+
+
 class DunningService:
     def __init__(self, db: Session):
         self.db = db
@@ -234,8 +272,7 @@ class DunningService:
             return {"fee_amount": Decimal("0"), "fee_percentage": Decimal("0")}
         fee_flat = level.fee_amount or Decimal("0")
         fee_pct = level.fee_percentage or Decimal("0")
-        pct_amount = percentage_of(case.total_overdue_amount, fee_pct)
-        base_fee = fee_flat + pct_amount
+        base_fee = level_fee(level, case.total_overdue_amount)
 
         days = days_overdue if days_overdue is not None else (case.days_overdue or 0)
 
@@ -294,6 +331,29 @@ class DunningService:
         except BillingBlockedError as exc:
             raise BadRequestException(str(exc))
 
+    def _auto_suspend(self, organization_id: int, customer_id: int) -> int:
+        """Dunning "Auto-suspend on overdue": when a case reaches the final
+        dunning level, the customer's ACTIVE subscriptions are marked past due
+        (SubscriptionService.mark_past_due: no further billing until paid, and
+        the past-due notice email). Returns how many were suspended."""
+        from app.modules.billing.models import BillingSubscriptionStatus, Subscription
+        from app.modules.billing.services.subscription_service import SubscriptionService
+
+        subs = self.db.query(Subscription.id).filter(
+            Subscription.organization_id == organization_id, Subscription.customer_id == customer_id,
+            Subscription.status == BillingSubscriptionStatus.ACTIVE,
+        ).all()
+        done = 0
+        svc = SubscriptionService(self.db)
+        for (sub_id,) in subs:
+            try:
+                svc.mark_past_due(sub_id, organization_id, None)
+                done += 1
+            except Exception:  # noqa: BLE001 - one subscription never blocks dunning
+                self.db.rollback()
+                logger.exception("Auto-suspend failed for subscription %s", sub_id)
+        return done
+
     def process_dunning(self, organization_id: int) -> List[Dict[str, Any]]:
         """Process dunning for every overdue invoice in the org.
 
@@ -340,6 +400,13 @@ class DunningService:
         if not levels:
             return []
         config = self._get_config(organization_id)
+        # Billing Configuration -> Dunning "Dunning Level Count": only the
+        # first N levels (by level number) are used; the last of them is the
+        # final notice.
+        level_count = getattr(config, "dunning_level_count", None)
+        if level_count and int(level_count) > 0:
+            levels = sorted(levels, key=lambda x: x.level_number)[: int(level_count)]
+        auto_suspend = getattr(config, "auto_suspend_enabled", False) is True
         wait_days = getattr(config, "dunning_wait_days", 3) or 3
         settings = {
             "penalty_settings": getattr(config, "penalty_settings", None) or {},
@@ -386,6 +453,8 @@ class DunningService:
                     case.last_action_type = applicable_level.action_type
                     fee = self.calculate_late_fee(case, settings=settings, days_overdue=days_overdue)
                     is_final_notice = applicable_level.level_number >= highest_level
+                    suspended = self._auto_suspend(organization_id, inv.customer_id) \
+                        if (is_final_notice and auto_suspend) else 0
                     results.append({
                         "case_id": case.id,
                         "invoice_id": inv.id,
@@ -395,6 +464,7 @@ class DunningService:
                         "late_fee": float(fee["total_fee"]),
                         "days_overdue": days_overdue,
                         "final_notice": is_final_notice,
+                        "subscriptions_suspended": suspended,
                     })
                     if applicable_level.action_type and "email" in applicable_level.action_type.lower():
                         email_sent_to = None

@@ -43,7 +43,11 @@ def _collect_stale_configs(db) -> List[BillingConfiguration]:
     the same definition (EXCHANGE_RATE_MAX_AGE_HOURS)."""
     stale = []
     for config in db.query(BillingConfiguration).all():
-        if not getattr(config, "exchange_rate_auto_refresh", False):
+        # "Auto-update exchange rates" on Billing Configuration -> Payments
+        # writes exchange_rate_auto_update; the older system flag is
+        # exchange_rate_auto_refresh. Either turns the scheduled refresh on.
+        if not (getattr(config, "exchange_rate_auto_refresh", False)
+                or getattr(config, "exchange_rate_auto_update", False)):
             continue
         try:
             svc = ExchangeRateService(db)

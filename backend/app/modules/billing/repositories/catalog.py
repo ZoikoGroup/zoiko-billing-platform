@@ -837,7 +837,9 @@ class DiscountRepository(BaseRepository[Discount]):
             valid_discounts = []
             for discount in discounts:
                 if discount.per_customer_limit is not None:
-                    usage_count = self.get_customer_usage(organization_id, discount.id, customer_id)
+                    # The per-customer count lives on DiscountUsageRepository
+                    # (this called a method DiscountRepository never had).
+                    usage_count = DiscountUsageRepository(self.db).get_customer_usage(organization_id, discount.id, customer_id)
                     if usage_count >= discount.per_customer_limit:
                         continue  # Skip this discount for this customer
                 valid_discounts.append(discount)

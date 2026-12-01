@@ -3,6 +3,8 @@ modules/billing/routers/pricing_router.py
 -----------------------------------------
 """
 
+from datetime import date
+from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, status
@@ -151,12 +153,13 @@ def resolve_price(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    resolver = PriceResolver(db)
-    result = resolver.resolve(
-        organization_id=current_user.organization_id,
-        product_id=data.product_id,
-        pricing_plan_id=data.pricing_plan_id,
-        quantity=data.quantity,
+    # The same pricing engine the saved invoice / quote / subscription line
+    # uses, so the form's live preview shows the price the line will get.
+    from app.modules.billing.services.pricing_engine import PricingEngine
+
+    result = PricingEngine(db).price_line(
+        current_user.organization_id, data.product_id, data.quantity or 1, data.currency,
+        data.customer_id, pricing_plan_id=data.pricing_plan_id, discount_codes=data.discount_codes,
     )
     product = (
         db.query(Product)
@@ -180,7 +183,7 @@ def resolve_price(
         product_id=data.product_id,
         product_name=product.name if product else "",
         base_price=result.base_price,
-        resolved_price=result.resolved_price,
+        resolved_price=result.unit_price,
         pricing_plan_id=result.pricing_plan_id,
         pricing_plan_name=plan.name if plan else None,
         price_source=result.price_source,
@@ -188,6 +191,48 @@ def resolve_price(
         pricing_model=result.pricing_model,
         tier_info=result.tier_info,
         resolved_price_type=result.resolved_price_type,
+        list_price=result.list_price,
+        pricing_details=result.details,
+    )
+
+
+@router.get(
+    "/applied-summary",
+    response_model=dict,
+    summary="What the pricing engine actually applied on issued invoices",
+)
+def applied_summary(
+    date_from: Optional[date] = Query(None),
+    date_to: Optional[date] = Query(None),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Revenue by price source, discounts given and pricing-rule usage on
+    billed invoices (not configuration counts)."""
+    from app.modules.billing.services.pricing_engine import PricingEngine
+
+    return PricingEngine(db).applied_summary(current_user.organization_id, date_from, date_to)
+
+
+@router.get(
+    "/applicable",
+    response_model=list,
+    summary="Every active pricing plan of a product priced for a quantity, cheapest first",
+)
+def applicable_plans(
+    product_id: int = Query(...),
+    quantity: Decimal = Query(Decimal("1"), gt=0),
+    currency: Optional[str] = Query(None, max_length=3),
+    customer_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Flat, tiered, volume and graduated plans alike; the invoice wizard
+    preselects the first (cheapest line total) and lets the user pick."""
+    from app.modules.billing.services.pricing_engine import PricingEngine
+
+    return PricingEngine(db).applicable_plans(
+        current_user.organization_id, product_id, quantity, currency, customer_id,
     )
 
 

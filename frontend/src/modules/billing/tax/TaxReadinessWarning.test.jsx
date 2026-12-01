@@ -20,11 +20,17 @@ describe("TaxReadinessWarning", () => {
   it("warns when no default tax rate exists and lines carry no tax", async () => {
     m.readiness.mockResolvedValue({ configured: false, default_rate: null });
     renderIt({ lines: [{ description: "Support", tax_percentage: 0 }] });
-    expect(await screen.findByRole("alert")).toHaveTextContent(/no tax rate applied/i);
-    expect(screen.getByRole("link", { name: /configure tax settings/i })).toHaveAttribute("href", "/billing/tax");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No tax applied — choose a tax rate or set a Default Tax Rate");
+    expect(screen.getByRole("link", { name: /set a default tax rate/i })).toHaveAttribute("href", "/billing/tax");
   });
 
-  it("stays quiet when a line is taxed", async () => {
+  it("warns about the untaxed line even when another line is taxed", async () => {
+    m.readiness.mockResolvedValue({ configured: false });
+    renderIt({ lines: [{ description: "A", tax_percentage: 18 }, { description: "B", tax_percentage: 0 }] });
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 of 2 lines have no tax rate");
+  });
+
+  it("stays quiet when every line is taxed", async () => {
     m.readiness.mockResolvedValue({ configured: false });
     const onReadiness = vi.fn();
     const { container } = renderIt({ lines: [{ description: "Support", tax_percentage: 18 }], onReadiness });

@@ -13,6 +13,8 @@ import { extractArray } from "../../../utils/billing-helpers";
 import { Spinner, ErrorState, EmptyState, DateRangeFilter, useDateRange, ExportMenu } from "../../../components/billing-shared";
 import { filterByDateRange, downloadExcel, downloadJSON, downloadCSV } from "../../../utils/export-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
+import { resolveDateRange } from "../utils/DateRangeContext";
+import { useCurrency } from "../utils/CurrencyContext";
 import { DataTable } from "../../../components/billing-ui";
 
 const TABS = [
@@ -35,6 +37,19 @@ export default function ContractReportsPage() {
 
   const [expiring, setExpiring] = useState([]);
   const [loadingExpiring, setLoadingExpiring] = useState(false);
+  const [summary, setSummary] = useState(null);
+  const { baseCurrency } = useCurrency();
+
+  // Totals, status counts and value by status over EVERY contract in the
+  // range, in base currency (the 100-row list below feeds the tables/trend).
+  useEffect(() => {
+    let live = true;
+    const bounds = range === "all_time" ? {} : resolveDateRange(range, customStart, customEnd);
+    contractApi.summary({ date_from: bounds.date_from, date_to: bounds.date_to })
+      .then((d) => { if (live) setSummary(d || null); })
+      .catch(() => { if (live) setSummary(null); });
+    return () => { live = false; };
+  }, [range, customStart, customEnd]);
 
   const fetchContracts = useCallback(async () => {
     try { setLoading(true); setError(null); const data = await contractApi.list({ per_page: 100 }); setContracts(extractArray(data)); }
@@ -62,26 +77,31 @@ export default function ContractReportsPage() {
   const pending = fContracts.filter((c) => c.status === "pending" || c.status === "draft");
   const expired = fContracts.filter((c) => c.status === "expired");
   const terminated = fContracts.filter((c) => c.status === "terminated" || c.status === "cancelled");
-  const totalValue = fContracts.reduce((s, c) => s + parseFloat(c.value || c.total_value || 0), 0);
-  const activeValue = active.reduce((s, c) => s + parseFloat(c.value || c.total_value || 0), 0);
+  const totalValue = summary ? Number(summary.total_value || 0)
+    : fContracts.reduce((s, c) => s + parseFloat(c.value || c.total_value || 0), 0);
+  const activeValue = summary ? Number(summary.active_value || 0)
+    : active.reduce((s, c) => s + parseFloat(c.value || c.total_value || 0), 0);
   const autoRenew = fContracts.filter((c) => c.auto_renew).length;
 
-  const defaultCurrency = fContracts.length > 0
+  const defaultCurrency = summary ? baseCurrency : (fContracts.length > 0
     ? (fContracts.find((c) => c.currency)?.currency || "")
-    : "";
+    : "");
+  const sc = summary?.status_counts || null;
+  const sv = summary?.value_by_status || null;
+  const fromSummary = (map, keys, fallback) => (map ? keys.reduce((t, k) => t + Number(map[k] || 0), 0) : fallback);
 
   const statusData = [
-    { name: "Active", value: active.length, color: "#10b981" },
-    { name: "Pending", value: pending.length, color: "#f59e0b" },
-    { name: "Expired", value: expired.length, color: "#6b7280" },
-    { name: "Terminated", value: terminated.length, color: "#ef4444" },
+    { name: "Active", value: fromSummary(sc, ["active"], active.length), color: "#10b981" },
+    { name: "Pending", value: fromSummary(sc, ["pending", "draft"], pending.length), color: "#f59e0b" },
+    { name: "Expired", value: fromSummary(sc, ["expired"], expired.length), color: "#6b7280" },
+    { name: "Terminated", value: fromSummary(sc, ["terminated", "cancelled"], terminated.length), color: "#ef4444" },
   ].filter((d) => d.value > 0);
 
   const valueByStatus = [
     { name: "Active", value: activeValue, color: "#10b981" },
-    { name: "Pending", value: pending.reduce((s, c) => s + parseFloat(c.value || c.total_value || 0), 0), color: "#f59e0b" },
-    { name: "Expired", value: expired.reduce((s, c) => s + parseFloat(c.value || c.total_value || 0), 0), color: "#6b7280" },
-    { name: "Terminated", value: terminated.reduce((s, c) => s + parseFloat(c.value || c.total_value || 0), 0), color: "#ef4444" },
+    { name: "Pending", value: fromSummary(sv, ["pending", "draft"], pending.reduce((s, c) => s + parseFloat(c.value || c.total_value || 0), 0)), color: "#f59e0b" },
+    { name: "Expired", value: fromSummary(sv, ["expired"], expired.reduce((s, c) => s + parseFloat(c.value || c.total_value || 0), 0)), color: "#6b7280" },
+    { name: "Terminated", value: fromSummary(sv, ["terminated", "cancelled"], terminated.reduce((s, c) => s + parseFloat(c.value || c.total_value || 0), 0)), color: "#ef4444" },
   ].filter((d) => d.value > 0);
 
   const monthlyData = fContracts.reduce((acc, c) => {

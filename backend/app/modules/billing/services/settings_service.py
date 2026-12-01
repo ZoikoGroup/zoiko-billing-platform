@@ -127,14 +127,15 @@ CONFIGURATION_DEFAULTS = {
     "draft_behaviour": DraftBehaviour.SAVE_AS_DRAFT,
     "show_tax_breakdown": True,
     "show_discount": True,
-    "show_shipping": False,
+    "show_shipping": True,
     "default_due_days": 30,
     "payment_reminder_days_before": 3,
     "late_payment_fee_percentage": 0,
     "late_payment_fee_flat": 0,
     "default_payment_terms": PaymentTerm.NET_30,
     "payment_term_options": ["net_30", "net_15", "net_7", "due_on_receipt"],
-    "supported_payment_methods": ["credit_card", "bank_transfer", "paypal"],
+    # Offline methods the public invoice offers (card comes from Stripe Connect).
+    "supported_payment_methods": ["credit_card", "bank_transfer", "cash", "offline"],
     "auto_send_receipts": True,
     "exchange_rate_provider": ExchangeRateProvider.OPEN_ER_API,
     "exchange_rate_auto_update": False,
@@ -190,13 +191,13 @@ CONFIGURATION_DEFAULTS = {
     "enable_approval_workflow": False,
     "enable_credit_notes": True,
     "enable_discounts": True,
-    "enable_retainers": False,
-    "enable_schedule_invoicing": False,
+    "enable_retainers": True,
+    "enable_schedule_invoicing": True,
     "enable_partial_payments": True,
-    "enable_auto_apply_credits": True,
+    "enable_auto_apply_credits": False,
     "enable_quotes": True,
     "enable_contracts": True,
-    "enable_usage_billing": False,
+    "enable_usage_billing": True,
     "enable_refunds": True,
     "enable_auto_taxes": False,
     "enable_audit_logs": True,
@@ -248,6 +249,24 @@ CONFIGURATION_DEFAULTS = {
     "require_billing_address": False,
     "require_tax_id": False,
 }
+
+
+# Subscription / Payments settings saved BEFORE their values were enforced
+# (require payment method, refund window, part-payment rules) must not start
+# applying on deploy. Every save of those pages stamps this version into the
+# blob; the rules apply only to a blob saved after the change. Until then the
+# page shows a one-time "Review your settings" banner.
+SETTINGS_REVIEW_KEY = "_settings_version"
+SETTINGS_REVIEW_VERSION = 2
+REVIEWED_BLOBS = ("subscription_extra_settings", "payment_extra_settings")
+
+
+def settings_reviewed(blob) -> bool:
+    """True when this settings blob was saved after its rules were enforced."""
+    try:
+        return int((blob or {}).get(SETTINGS_REVIEW_KEY) or 0) >= SETTINGS_REVIEW_VERSION
+    except (TypeError, ValueError):
+        return False
 
 
 class BillingConfigurationService:
@@ -367,6 +386,10 @@ class BillingConfigurationService:
                     if catalogue_entries:
                         data["tax_label"] = catalogue_entries[0].tax_type.value.upper()
 
+        # A GST country (tax label "GST", e.g. India) has GST on; the Tax
+        # tab's "Tax Types" otherwise showed GST off for a GST org.
+        if str(data.get("tax_label") or "").strip().upper() == "GST":
+            data["gst_enabled"] = True
         config = BillingConfiguration(organization_id=organization_id, **data)
         self.db.add(config)
         try:
@@ -554,6 +577,8 @@ class BillingConfigurationService:
                 except Exception:
                     current_blob = {}
                 current_blob.update(incoming_blob)
+                if blob_field in REVIEWED_BLOBS:
+                    current_blob[SETTINGS_REVIEW_KEY] = SETTINGS_REVIEW_VERSION
                 data[blob_field] = current_blob
 
         try:

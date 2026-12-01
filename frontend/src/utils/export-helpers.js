@@ -1,3 +1,4 @@
+import { resolveDateRange, toIso } from "../modules/billing/utils/DateRangeContext";
 // ZB-SA-CMD-003 Domain B containment: while a privileged tenant-access
 // session is active, ALL data exports are suppressed app-wide. The flag is
 // owned by CommandCenterContext (the single source of privileged-session
@@ -69,28 +70,29 @@ export async function downloadExcel(rows, headers, filename, sheetName = "Sheet1
   XLSX.writeFile(wb, filename);
 }
 
+// Report pages filter their rows with the SAME range definition the headline
+// totals send to the server (resolveDateRange): local calendar days, ends
+// inclusive. The old copy here made "Last 7 days" 8 days long, cut "Last
+// month" off at midnight before its last day, and read date-only values as
+// UTC midnight (a day early west of UTC).
 export function filterByDateRange(items, dateField, range, customStart, customEnd) {
   if (!range || range === "all_time") return items;
-  const now = new Date();
-  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  let start, end;
-  switch (range) {
-    case "today": start = startOfDay; end = now; break;
-    case "yesterday": { const y = new Date(startOfDay); y.setDate(y.getDate() - 1); start = y; end = startOfDay; break; }
-    case "last_7_days": { start = new Date(startOfDay); start.setDate(start.getDate() - 7); end = now; break; }
-    case "last_30_days": { start = new Date(startOfDay); start.setDate(start.getDate() - 30); end = now; break; }
-    case "this_month": start = new Date(now.getFullYear(), now.getMonth(), 1); end = now; break;
-    case "last_month": start = new Date(now.getFullYear(), now.getMonth() - 1, 1); end = new Date(now.getFullYear(), now.getMonth(), 0); break;
-    case "this_quarter": { const q = Math.floor(now.getMonth() / 3); start = new Date(now.getFullYear(), q * 3, 1); end = now; break; }
-    case "this_year": start = new Date(now.getFullYear(), 0, 1); end = now; break;
-    case "custom": start = customStart ? new Date(customStart) : new Date(0); end = customEnd ? new Date(customEnd + "T23:59:59") : now; break;
-    default: return items;
-  }
+  const { date_from: from, date_to: to } = resolveDateRange(range, customStart, customEnd);
+  if (!from && !to) return items;
   return items.filter((item) => {
-    const val = item[dateField];
-    if (!val) return false;
-    const d = new Date(val);
-    return d >= start && d <= end;
+    const day = localDay(item?.[dateField]);
+    if (!day) return false;
+    if (from && day < from) return false;
+    if (to && day > to) return false;
+    return true;
   });
+}
+
+// YYYY-MM-DD of a value in local time; a date-only string is already a day.
+function localDay(val) {
+  if (!val) return null;
+  if (typeof val === "string" && /^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? null : toIso(d);
 }
 

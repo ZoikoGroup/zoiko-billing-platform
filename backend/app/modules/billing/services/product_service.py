@@ -70,25 +70,21 @@ class ProductService:
         numbering (prefix + format, when no code/SKU is given and SKU is not
         required), default category, default tax rate, default currency, and
         the default unit for usage-billable products."""
-        from app.modules.billing.models import SequenceReset
-        from app.modules.billing.services.document_sequence import DocumentSequenceService
         from app.modules.billing.services.settings_service import BillingConfigurationService
 
         config = BillingConfigurationService(self.db).get_configuration(organization_id)
+        ptype = getattr(data.get("product_type"), "value", data.get("product_type"))
+        if ptype == "retainer" and not getattr(config, "enable_retainers", False):
+            raise BadRequestException("Retainer products are turned off. Enable retainers in Contract Settings first.")
         if not (data.get("code") or "").strip():
             if str(getattr(config, "require_sku", "no") or "no").lower() in ("yes", "true", "1"):
                 raise BadRequestException("A SKU / product code is required (Product Settings).")
+            from app.modules.billing.services.document_sequence import next_formatted_code
             prefix = config.product_numbering_prefix if config.product_numbering_prefix is not None else "PROD-"
-            fmt = config.product_numbering_format or "{PREFIX}{NUMBER}"
-            seq = DocumentSequenceService(self.db)
-            for _ in range(20):
-                n = seq._next_sequence(organization_id, "product", SequenceReset.NEVER, datetime.utcnow())
-                code = fmt.replace("{PREFIX}", prefix).replace("{NUMBER}", f"{n:05d}")
-                if not self.repo.exists(organization_id, code=code):
-                    data["code"] = code
-                    break
-            else:
-                raise BadRequestException("Could not allocate a free product code; enter one manually.")
+            data["code"] = next_formatted_code(
+                self.db, organization_id, "product", prefix, config.product_numbering_format,
+                lambda code: self.repo.exists(organization_id, code=code),
+            )
         if not data.get("category_id") and getattr(config, "default_category_id", None):
             data["category_id"] = config.default_category_id
         if data.get("tax_percentage") in (None, "") and getattr(config, "default_tax_rate", None):

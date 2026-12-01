@@ -45,6 +45,10 @@ from app.services.email_service import send_subscription_renewed_email, send_pas
 
 logger = logging.getLogger("zoiko_billing")
 
+
+class _SkipEmail(Exception):
+    """Internal: the Notifications switch for this email is off."""
+
 SUB_ALLOWED_FIELDS = {
     "customer_id", "plan_id", "contract_id", "subscription_number",
     "currency", "quantity", "unit_price", "setup_fee",
@@ -167,9 +171,70 @@ class SubscriptionService:
         ).encode("utf-8")
         return hashlib.sha256(encoded).hexdigest()
 
+    def _subscription_settings(self, organization_id: int) -> Dict[str, Any]:
+        config = self.config_service.get_configuration(organization_id)
+        return dict(getattr(config, "subscription_extra_settings", None) or {})
+
+    def _apply_subscription_settings(
+        self, organization_id: int, customer_id: int, plan, subscription_number: Optional[str],
+        data: Dict[str, Any],
+    ) -> str:
+        """Subscription Settings for a new subscription: server-assigned
+        number (prefix + format) when none is given, the trial (plan trial
+        days, else the default trial days, only when trials are enabled),
+        the default terms into notes, and the payment-method requirement."""
+        from app.modules.billing.services.document_sequence import next_formatted_code
+
+        settings = self._subscription_settings(organization_id)
+        number = (subscription_number or "").strip()
+        if not number:
+            if settings.get("auto_generate_subscription_number") is False:
+                raise BadRequestException(
+                    "Enter a subscription number (automatic numbering is off in Subscription Settings)."
+                )
+            number = next_formatted_code(
+                self.db, organization_id, "subscription",
+                settings.get("default_subscription_prefix") or "SUB-",
+                settings.get("subscription_number_format") or "{PREFIX}{NUMBER}",
+                lambda code: self.repo.exists(organization_id, subscription_number=code),
+            )
+
+        if settings.get("enable_trials", True) is False:
+            data["trial_end_date"] = None
+        elif not data.get("trial_end_date"):
+            try:
+                days = int(getattr(plan, "trial_days", 0) or settings.get("default_trial_days") or 0)
+            except (TypeError, ValueError):
+                days = 0
+            if days > 0:
+                start = data.get("start_date") or date.today()
+                data["trial_end_date"] = start + timedelta(days=days)
+
+        terms = (settings.get("default_terms_and_conditions") or "").strip()
+        if terms and not (data.get("notes") or "").strip():
+            data["notes"] = terms
+
+        from app.modules.billing.services.settings_service import settings_reviewed
+
+        # Enforced only once the page was saved after this rule took effect.
+        if settings_reviewed(settings) and settings.get("require_payment_method") is True:
+            from app.modules.billing.models import PaymentMethod
+
+            has_method = self.db.query(PaymentMethod.id).filter(
+                PaymentMethod.organization_id == organization_id,
+                PaymentMethod.customer_id == customer_id,
+                PaymentMethod.is_active == True,  # noqa: E712
+            ).first()
+            if has_method is None:
+                raise BadRequestException(
+                    "This customer has no payment method on file, and Subscription Settings require one. "
+                    "Add a payment method first, or turn off \"Require Payment Method\"."
+                )
+        return number
+
     def create_subscription(
         self, organization_id: int, created_by: int, customer_id: int,
-        plan_id: int, subscription_number: str,
+        plan_id: int, subscription_number: Optional[str] = None,
         idempotency_key: Optional[str] = None,
         **data: Any,
     ) -> Subscription:
@@ -217,6 +282,9 @@ class SubscriptionService:
         plan = self.plan_repo.get_by_id(plan_id, organization_id)
         if not plan.is_active:
             raise BadRequestException("Subscription plan is not active")
+        subscription_number = self._apply_subscription_settings(
+            organization_id, customer_id, plan, subscription_number, data,
+        )
         if self.repo.exists(organization_id, subscription_number=subscription_number):
             raise AlreadyExistsException("Subscription", "subscription_number")
         contract_id = data.get("contract_id")
@@ -231,6 +299,12 @@ class SubscriptionService:
         if not data.get("current_term_end"):
             period = getattr(plan, "billing_period", BillingPeriod.MONTHLY)
             data["current_term_end"] = self._compute_next_billing_date(data["current_term_start"], period)
+        if not data.get("next_billing_at"):
+            # The recurring billing job only picks up subscriptions whose
+            # next_billing_at is due, so a subscription created without one
+            # was never invoiced. First bill: when the trial ends, else on
+            # the start date (billing is in advance).
+            data["next_billing_at"] = data.get("trial_end_date") or data["start_date"]
 
         product_id = data.get("product_id")
         if product_id is not None:
@@ -249,21 +323,16 @@ class SubscriptionService:
                 data["resolved_price"] = Decimal(str(data.get("unit_price", 0)))
                 data["pricing_plan_id"] = None
             else:
-                resolver = PriceResolver(self.db)
-                try:
-                    result = resolver.resolve(
-                        organization_id=organization_id,
-                        product_id=product_id,
-                        pricing_plan_id=data.get("pricing_plan_id"),
-                        quantity=Decimal(str(data.get("quantity", 1))),
-                    )
-                    data["base_price"] = result.base_price
-                    data["resolved_price"] = result.resolved_price
-                    data["pricing_plan_id"] = result.pricing_plan_id
-                    data["price_source"] = result.price_source
-                    data["unit_price"] = result.resolved_price
-                except (NotFoundException, BadRequestException) as e:
-                    raise
+                # The one pricing engine: plan, customer / default price list
+                # or catalog, then currency pricing, rules and subscription
+                # discounts, in the subscription's currency.
+                from app.modules.billing.services.pricing_engine import PricingEngine
+
+                PricingEngine(self.db).apply_to_line_data(
+                    organization_id, data, data.get("currency"), customer_id, for_subscription=True,
+                )
+                data.pop("pricing_details", None)
+                data.pop("resolved_price_type", None)
 
         try:
             sub = self.repo.create(
@@ -515,16 +584,42 @@ class SubscriptionService:
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Subscription", sub_id)
         return sub
 
-    def cancel_subscription(self, sub_id: int, organization_id: int, reason: Optional[str] = None, updated_by: int = None) -> Subscription:
+    def cancel_subscription(self, sub_id: int, organization_id: int, reason: Optional[str] = None, updated_by: int = None,
+                            at_period_end: Optional[bool] = None) -> Subscription:
         sub = self.repo.get_by_id(sub_id, organization_id)
         self._validate_status_transition(sub.status, BillingSubscriptionStatus.CANCELLED)
+        if at_period_end is None:
+            policy = self._subscription_settings(organization_id).get("default_cancellation_policy")
+            at_period_end = policy == "end_of_period"
+        if at_period_end and sub.status == BillingSubscriptionStatus.ACTIVE and sub.current_term_end \
+                and sub.current_term_end > date.today():
+            # Subscription Settings "End of Current Period": the customer keeps
+            # the term already paid for; the billing job cancels it when the
+            # term ends instead of invoicing the next one.
+            sub.cancel_at_period_end = True
+            sub.cancellation_reason = reason
+            safe_commit_and_refresh(self.db, sub)
+            self._log_event(organization_id, sub_id, "cancel_scheduled", None,
+                            {"cancel_at": sub.current_term_end.isoformat(), "reason": reason}, created_by=updated_by)
+            self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Subscription", sub_id)
+            return sub
         sub = self.repo.cancel(sub_id, organization_id, reason)
         self._log_event(organization_id, sub_id, "cancelled", {"status": sub.status.value if hasattr(sub, "status") else None}, {"status": "cancelled", "reason": reason}, created_by=updated_by)
         self.audit.log(organization_id, updated_by, BillingAuditAction.CANCEL, "Subscription", sub_id)
 
+        from app.modules.notifications import in_app
+
+        in_app.notify_and_commit(
+            self.db, organization_id, in_app.SUBSCRIPTION_CANCELLED,
+            f"Subscription {sub.subscription_number or sub.id} cancelled", reason or None,
+            link=f"/billing/subscriptions/{sub_id}", entity_type="subscription", entity_id=sub_id,
+        )
         try:
             from app.services.email_service import send_tenant_subscription_cancelled_email
             recipient_email = None
+            # Notifications switch "Subscription Cancelled" also controls the email.
+            if not in_app.notification_enabled(self.db, organization_id, in_app.SUBSCRIPTION_CANCELLED):
+                raise _SkipEmail()
             if sub.customer and getattr(sub.customer, "email", None):
                 recipient_email = sub.customer.email
             else:
@@ -542,6 +637,8 @@ class SubscriptionService:
                     organization_id=organization_id,
                     db=self.db,
                 )
+        except _SkipEmail:
+            pass
         except Exception as mail_exc:
             logger.warning("Failed to send subscription cancelled email: %s", mail_exc)
 
@@ -602,9 +699,19 @@ class SubscriptionService:
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Subscription", sub_id)
         email_sent_to = None
         email_delivered = False
+        from app.modules.notifications import in_app
+
+        in_app.notify_and_commit(
+            self.db, organization_id, in_app.SUBSCRIPTION_RENEWED,
+            f"Subscription {sub.subscription_number or sub.id} renewed",
+            f"New term {sub.current_term_start} to {sub.current_term_end}.",
+            link=f"/billing/subscriptions/{sub_id}", entity_type="subscription", entity_id=sub_id,
+        )
+        # Notifications switch "Subscription Renewed" also controls the email.
+        renewal_email_on = in_app.notification_enabled(self.db, organization_id, in_app.SUBSCRIPTION_RENEWED)
         try:
             customer = self.customer_service.get_customer(sub.customer_id, organization_id)
-            if customer and customer.email:
+            if renewal_email_on and customer and customer.email:
                 email_sent_to = customer.email
                 email_delivered = send_subscription_renewed_email(
                     email=customer.email,
@@ -626,7 +733,87 @@ class SubscriptionService:
         )
         return sub
 
-    def generate_invoice(self, sub_id: int, organization_id: int, created_by: int) -> dict:
+    def _end_term_if_not_renewing(self, sub: Subscription, organization_id: int) -> Optional[dict]:
+        """At a term boundary, a subscription scheduled to cancel at period
+        end is cancelled, and -- with auto-renewal off in Subscription
+        Settings -- one that has already been billed expires, instead of
+        invoicing another term."""
+        if sub.cancel_at_period_end:
+            sub.status = BillingSubscriptionStatus.CANCELLED
+            sub.is_active = False
+            sub.cancelled_at = datetime.utcnow()
+            sub.next_billing_at = None
+            self.db.commit()
+            self._log_event(organization_id, sub.id, "cancelled", None,
+                            {"status": "cancelled", "reason": sub.cancellation_reason, "at_period_end": True})
+            return {"skipped": True, "reason": "Cancelled at the end of the term", "subscription_id": sub.id}
+        if sub.last_billed_at and self._subscription_settings(organization_id).get("enable_auto_renewal", True) is False:
+            sub.status = BillingSubscriptionStatus.EXPIRED
+            sub.is_active = False
+            sub.next_billing_at = None
+            self.db.commit()
+            self._log_event(organization_id, sub.id, "expired", None,
+                            {"status": "expired", "reason": "auto-renewal is off"})
+            return {"skipped": True, "reason": "Term ended and auto-renewal is off", "subscription_id": sub.id}
+        return None
+
+    def backdated_periods(self, sub: Subscription, today: Optional[date] = None) -> int:
+        """How many billing periods, starting at next_billing_at, have already
+        ENDED (end <= today) -- i.e. how far back an automatic run would bill.
+        0 = the period being billed is current (or in the future)."""
+        today = today or date.today()
+        start = sub.next_billing_at
+        plan = sub.plan
+        period = plan.billing_period if plan else BillingPeriod.MONTHLY
+        if not start or period == BillingPeriod.ONE_TIME:
+            return 0
+        count = 0
+        end = self._compute_next_billing_date(start, period)
+        while end <= today and count < 1200:
+            count += 1
+            end = self._compute_next_billing_date(end, period)
+        return count
+
+    def billing_preview(self, sub: Subscription, today: Optional[date] = None,
+                        max_backdated_periods: Optional[int] = 1) -> Dict[str, Any]:
+        """What the billing job would do with a due subscription, without
+        writing anything: action invoice / cancel / expire / needs_approval,
+        the period it would bill and the estimated amount (subscription
+        currency, from the same CalculationService line math)."""
+        today = today or date.today()
+        plan = sub.plan
+        period = plan.billing_period if plan else BillingPeriod.MONTHLY
+        start = sub.next_billing_at or today
+        end = self._compute_next_billing_date(start, period)
+        behind = self.backdated_periods(sub, today)
+        if sub.cancel_at_period_end:
+            action = "cancel_at_period_end"
+        elif sub.last_billed_at and self._subscription_settings(sub.organization_id).get("enable_auto_renewal", True) is False:
+            action = "expire"
+        elif max_backdated_periods is not None and behind > max_backdated_periods:
+            action = "needs_approval"
+        else:
+            action = "invoice"
+        calc = CalculationService.calculate_line_item(
+            quantity=Decimal(str(sub.quantity or 1)), unit_price=Decimal(str(sub.unit_price or 0)),
+            discount_percentage=Decimal(str(sub.discount_percentage or 0)),
+            tax_percentage=Decimal(str(sub.tax_percentage or 0)),
+            is_tax_inclusive=getattr(sub, "is_tax_inclusive", False) or False,
+        )
+        return {
+            "action": action,
+            "billing_date": start,
+            "period_start": start,
+            "period_end": end,
+            "backdated_periods": behind,
+            "currency": sub.currency,
+            "subtotal": round_money(calc["original_taxable_amount"], sub.currency),
+            "tax": round_money(calc["original_tax_amount"], sub.currency),
+            "total": round_money(calc["original_line_total"], sub.currency),
+        }
+
+    def generate_invoice(self, sub_id: int, organization_id: int, created_by: int,
+                         max_backdated_periods: Optional[int] = None) -> dict:
         """
         Generate an invoice for a subscription that is due for billing.
 
@@ -667,6 +854,24 @@ class SubscriptionService:
                 raise BadRequestException(
                     f"Cannot generate invoice: linked contract is {contract.status.value}"
                 )
+
+        ended = self._end_term_if_not_renewing(sub, organization_id)
+        if ended is not None:
+            return ended
+
+        # The scheduler passes max_backdated_periods=1: it bills at most ONE
+        # period that has already ended. A subscription further behind is
+        # left for an admin to approve (manual generation passes None).
+        if max_backdated_periods is not None:
+            behind = self.backdated_periods(sub)
+            if behind > max_backdated_periods:
+                return {
+                    "skipped": True, "needs_approval": True, "subscription_id": sub.id,
+                    "backdated_periods": behind,
+                    "reason": f"{behind} billing periods behind (next billing {sub.next_billing_at}); "
+                              f"billing more than {max_backdated_periods} past period needs approval -- "
+                              "generate it manually from the subscription.",
+                }
 
         # Resolve currency from subscription (persisted) → customer → org config
         currency = sub.currency
@@ -1041,6 +1246,120 @@ class SubscriptionService:
         return plan
 
     # ── Reporting Aggregation ──────────────────────────────────────────────
+
+    def get_subscription_analytics(
+        self, organization_id: int, date_from: Optional[date] = None, date_to: Optional[date] = None,
+        months: int = 12,
+    ) -> Dict[str, Any]:
+        """Dashboard / Reports figures from every subscription (they were
+        computed in the browser from the latest 100-200 rows).
+
+        - status_counts / plan_distribution: subscriptions created in
+          [date_from, date_to] (all when no range), every status.
+        - churn_rate: cancelled + expired as a % of those subscriptions.
+        - monthly_churn_rate: subscriptions cancelled in the last 30 days as a
+          % of those active at the start of that window.
+        - renewals_due_30d: active / paused with the term ending in 30 days.
+        - mrr_trend: MRR at each month end for the last `months` months --
+          subscriptions that had started and not yet ended, period-normalised
+          and in base currency (current prices; one-time plans excluded).
+          The old chart summed list prices by start month.
+        - arpu / estimated_ltv: MRR per active subscription, and ARPU divided
+          by the monthly churn rate (None while nothing has churned).
+        """
+        from datetime import timedelta as _td
+
+        from app.modules.billing.services.metrics import _month_iter, build_currency_rates
+
+        subs = (
+            self.db.query(Subscription)
+            .options(selectinload(Subscription.plan))
+            .filter(Subscription.organization_id == organization_id)
+            .all()
+        )
+        base = self.config_service.get_default_currency(organization_id)
+        rates = build_currency_rates(self.db, organization_id, base)
+
+        def created_on(sub):
+            return sub.created_at.date() if sub.created_at else sub.start_date
+
+        in_range = [
+            s for s in subs
+            if (not date_from or (created_on(s) and created_on(s) >= date_from))
+            and (not date_to or (created_on(s) and created_on(s) <= date_to))
+        ]
+        counts = {status.value: 0 for status in BillingSubscriptionStatus}
+        plans: Dict[str, int] = {}
+        for s in in_range:
+            key = getattr(s.status, "value", s.status)
+            counts[key] = counts.get(key, 0) + 1
+            name = s.plan.plan_name if s.plan else "Unassigned"
+            plans[name] = plans.get(name, 0) + 1
+        total = len(in_range)
+        churned = counts.get("cancelled", 0) + counts.get("expired", 0)
+
+        today = date.today()
+        renewals = sum(
+            1 for s in subs
+            if s.status in (BillingSubscriptionStatus.ACTIVE, BillingSubscriptionStatus.PAUSED)
+            and s.current_term_end and today < s.current_term_end <= today + _td(days=30)
+        )
+
+        def ended_on(sub):
+            if sub.status == BillingSubscriptionStatus.CANCELLED:
+                return sub.cancelled_at.date() if sub.cancelled_at else sub.current_term_end
+            if sub.status == BillingSubscriptionStatus.EXPIRED:
+                return sub.current_term_end
+            return None
+
+        def monthly_value(sub) -> Decimal:
+            plan = sub.plan
+            period = plan.billing_period if plan else BillingPeriod.MONTHLY
+            if period == BillingPeriod.ONE_TIME:
+                return Decimal("0")
+            months_in = {BillingPeriod.QUARTERLY: 3, BillingPeriod.SEMI_ANNUAL: 6, BillingPeriod.ANNUAL: 12}.get(period, 1)
+            amount = Decimal(str(sub.unit_price or 0)) * Decimal(str(sub.quantity or 1)) / Decimal(months_in)
+            rate = Decimal(str(rates.get((sub.currency or base).upper(), 1.0)))
+            return amount * rate
+
+        def live_on(sub, day):
+            ended = ended_on(sub)
+            return sub.start_date is not None and sub.start_date <= day and (ended is None or ended > day)
+
+        window_start = today.replace(day=1)
+        for _ in range(max(months, 1) - 1):
+            window_start = (window_start - _td(days=1)).replace(day=1)
+        trend = []
+        for month in _month_iter(window_start, today):
+            nxt = (month.replace(day=28) + _td(days=4)).replace(day=1)
+            point_day = min(nxt - _td(days=1), today)
+            mrr = sum((monthly_value(s) for s in subs if live_on(s, point_day)), Decimal("0"))
+            trend.append({"month": f"{month.year}-{month.month:02d}", "mrr": float(round_money(mrr, base))})
+
+        start_30 = today - _td(days=30)
+        active_at_start = sum(1 for s in subs if live_on(s, start_30))
+        cancelled_30 = sum(
+            1 for s in subs
+            if s.status == BillingSubscriptionStatus.CANCELLED and s.cancelled_at
+            and start_30 < s.cancelled_at.date() <= today
+        )
+        monthly_churn = (cancelled_30 / active_at_start * 100) if active_at_start else 0.0
+        active_now = [s for s in subs if s.status == BillingSubscriptionStatus.ACTIVE]
+        mrr_now = sum((monthly_value(s) for s in active_now), Decimal("0"))
+        arpu = float(mrr_now / len(active_now)) if active_now else 0.0
+        return {
+            "reporting_currency": base,
+            "status_counts": {**counts, "total": total},
+            "plan_distribution": sorted(
+                ({"plan_name": k, "count": v} for k, v in plans.items()), key=lambda r: -r["count"],
+            ),
+            "churn_rate": round(churned / total * 100, 2) if total else 0.0,
+            "monthly_churn_rate": round(monthly_churn, 2),
+            "renewals_due_30d": renewals,
+            "mrr_trend": trend,
+            "arpu": round(arpu, 2),
+            "estimated_ltv": round(arpu / (monthly_churn / 100), 2) if monthly_churn > 0 else None,
+        }
 
     def get_subscription_reporting(self, organization_id: int) -> Dict[str, Any]:
         """

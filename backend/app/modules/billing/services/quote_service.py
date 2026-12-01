@@ -58,7 +58,7 @@ ITEM_ALLOWED_FIELDS = {
     "pricing_plan_id", "price_source", "base_price", "resolved_price",
     "resolved_price_type",
     "original_currency", "original_amount", "exchange_rate",
-    "quote_currency", "converted_amount", "tax_rate_id",
+    "quote_currency", "converted_amount", "tax_rate_id", "pricing_details",
 }
 
 
@@ -344,35 +344,20 @@ class QuoteService:
                 data["resolved_price"] = Decimal(str(data.get("unit_price", 0)))
                 data["pricing_plan_id"] = None
                 data["price_source"] = PriceSource.NEGOTIATED.value
-            else:
-                resolver = PriceResolver(self.db)
-                result = resolver.resolve(
-                    organization_id=organization_id,
-                    product_id=product_id,
-                    pricing_plan_id=data.get("pricing_plan_id"),
-                    quantity=Decimal(str(data.get("quantity", 1))),
-                )
-                data["base_price"] = result.base_price
-                data["resolved_price"] = result.resolved_price
-                data["pricing_plan_id"] = result.pricing_plan_id
-                data["price_source"] = result.price_source
-                data["unit_price"] = result.resolved_price
-                price_semantics = result.resolved_price_type or "unit"
-                data["resolved_price_type"] = price_semantics
+            elif quote.status == QuoteStatus.DRAFT:
+                # The pricing engine (precedence, currency pricing, rules,
+                # discounts) prices the line in the quote's currency.
+                from app.modules.billing.services.pricing_engine import PricingEngine
 
                 quote_currency = quote.currency or self.config_service.get_default_currency(organization_id)
-                product_currency = result.currency or self.config_service.get_default_currency(organization_id)
-                if product_currency != quote_currency:
-                    data["original_currency"] = product_currency
-                    data["original_amount"] = result.resolved_price
-                    data["quote_currency"] = quote_currency
-                    rate, source, timestamp = self.exchange_rate_service.get_rate(
-                        organization_id, product_currency, quote_currency,
-                    )
-                    converted = convert_amount(result.resolved_price, rate, quote_currency)
-                    data["exchange_rate"] = rate
-                    data["converted_amount"] = converted
-                    data["unit_price"] = converted
+                discount_code = data.pop("discount_code", None)
+                priced = PricingEngine(self.db).apply_to_line_data(
+                    organization_id, data, quote_currency, quote.customer_id,
+                    discount_codes=[discount_code] if discount_code else None,
+                )
+                price_semantics = priced.resolved_price_type or "unit"
+                data["quote_currency"] = quote_currency
+                data["converted_amount"] = priced.unit_price
         if not data.get("line_number"):
             existing_lines = [item.line_number for item in (quote.items or []) if item.line_number is not None]
             data["line_number"] = (max(existing_lines) + 1) if existing_lines else 1
@@ -391,7 +376,7 @@ class QuoteService:
         disc_pct = Decimal(str(data.get("discount_percentage", 0)))
         tax_pct = Decimal(str(data.get("tax_percentage", 0)))
         calc = CalculationService.calculate_line_item(qty, price, disc_pct, Decimal("0"), tax_pct, Decimal("1.0"), is_tax_inclusive=data.get("is_tax_inclusive", False), price_semantics=price_semantics)
-        quote_currency = quote.currency or self.config_service.get_default_currency(organization_id)
+        quote_currency = quote.currency or self.config_service.get_default_currency(quote.organization_id)
         data["discount_amount"] = round_money(calc["original_discount"], quote_currency)
         data["tax_amount"] = round_money(calc["original_tax_amount"], quote_currency)
         data["total_amount"] = round_money(calc["original_line_total"], quote_currency)
@@ -468,6 +453,9 @@ class QuoteService:
         quote = self.repo.get_by_id(quote_id, organization_id)
         for item_data in cleaned:
             self._validate_tax_rate_ownership(organization_id, item_data.get("tax_rate_id"))
+            if quote.status == QuoteStatus.DRAFT and item_data.get("product_id") is not None:
+                price_semantics = self._resolve_item_fields(quote, organization_id, item_data)
+                self._compute_item_amounts(quote, item_data, price_semantics)
             apply_default_line_tax(self.db, organization_id, item_data,
                                    quote.currency or self.config_service.get_default_currency(organization_id))
         result = self.item_repo.bulk_create_for_quotation(organization_id, quote_id, cleaned)
@@ -1052,11 +1040,14 @@ class QuoteService:
 
         governed = entity_regime(self.db, organization_id, quote.seller_entity_id) == EntityTaxRegime.GOVERNED
         for item in quote.items:
+            # The invoice carries the ACCEPTED quote's prices: never re-priced
+            # against today's price lists, rules or discounts.
             governed_extra = {
                 "keep_quoted_price": True,
                 "tax_rate_id": getattr(item, "tax_rate_id", None),
                 "resolved_price_type": getattr(item, "resolved_price_type", None),
-            } if governed else {}
+                "pricing_details": getattr(item, "pricing_details", None),
+            }
             inv_service.add_item(
                 invoice_id=inv.id, organization_id=organization_id,
                 line_number=item.line_number,

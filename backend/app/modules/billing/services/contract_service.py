@@ -74,11 +74,43 @@ class ContractService:
         self.config_service = BillingConfigurationService(db)
         self.tax_service = TaxService(db)
 
+    def _apply_contract_settings(self, organization_id: int, contract_number: Optional[str],
+                                 data: Dict[str, Any]) -> str:
+        """Contract Settings for a new contract: server-assigned number
+        (prefix + format) when none is given, and the default notice period,
+        term (end date = start + term days), auto-renew, renewal term and
+        terms (into notes) for whatever the request left blank."""
+        from datetime import timedelta as _td
+
+        from app.modules.billing.services.document_sequence import next_formatted_code
+
+        config = self.config_service.get_configuration(organization_id)
+        number = (contract_number or "").strip()
+        if not number:
+            if getattr(config, "auto_generate_contract_number", True) is False:
+                raise BadRequestException("Enter a contract number (automatic numbering is off in Contract Settings).")
+            number = next_formatted_code(
+                self.db, organization_id, "contract", config.default_contract_prefix or "CTR-",
+                config.contract_number_format, lambda code: self.repo.exists(organization_id, contract_number=code),
+            )
+        if data.get("notice_period_days") in (None, "") and config.default_notice_period_days:
+            data["notice_period_days"] = config.default_notice_period_days
+        if not data.get("end_date") and data.get("start_date") and config.default_contract_term_days:
+            data["end_date"] = data["start_date"] + _td(days=int(config.default_contract_term_days))
+        if "auto_renew" not in data and config.auto_renew_default is not None:
+            data["auto_renew"] = bool(config.auto_renew_default)
+        if data.get("renewal_term_days") in (None, "") and data.get("auto_renew") and config.default_renewal_term_days:
+            data["renewal_term_days"] = config.default_renewal_term_days
+        if not (data.get("notes") or "").strip() and config.default_terms_and_conditions:
+            data["notes"] = config.default_terms_and_conditions
+        return number
+
     def create_contract(
         self, organization_id: int, created_by: int, customer_id: int,
-        contract_number: str, **data: Any,
+        contract_number: Optional[str] = None, **data: Any,
     ) -> Contract:
         self.customer_service.get_customer(customer_id, organization_id)
+        contract_number = self._apply_contract_settings(organization_id, contract_number, data)
         if self.repo.exists(organization_id, contract_number=contract_number):
             raise AlreadyExistsException("Contract", "contract_number")
         _require_end_after_start(data.get("start_date"), data.get("end_date"))
@@ -150,7 +182,9 @@ class ContractService:
         if date_from:
             query = query.filter(Contract.created_at >= date_from)
         if date_to:
-            query = query.filter(Contract.created_at <= date_to)
+            # Inclusive of the whole last day (created_at is a timestamp).
+            end = date.fromisoformat(str(date_to)[:10]) + timedelta(days=1)
+            query = query.filter(Contract.created_at < end)
 
         contracts = query.all()
         today = date.today()
@@ -171,14 +205,40 @@ class ContractService:
         total_value = Decimal("0")
         active_value = Decimal("0")
         mrr = Decimal("0")
+        renewals = 0
+        status_counts: Dict[str, int] = {}
+        value_by_status: Dict[str, Decimal] = {}
+        period_counts: Dict[str, int] = {}
+        # New contracts per start month, last 12 months (empty months kept).
+        from app.modules.billing.services.metrics import _month_iter
+        trend_start = today.replace(day=1)
+        for _ in range(11):
+            trend_start = (trend_start - timedelta(days=1)).replace(day=1)
+        trend: Dict[str, Dict[str, Any]] = {
+            f"{m.year}-{m.month:02d}": {"key": f"{m.year}-{m.month:02d}", "month": m.strftime("%b %Y"),
+                                        "count": 0, "value": Decimal("0")}
+            for m in _month_iter(trend_start, today)
+        }
 
         for c in contracts:
             val = Decimal(str(c.value or 0)) * Decimal(str(rates.get((c.currency or "").upper(), 1.0)))
             total_value += val
-            st = (c.status or "").lower()
+            st = (getattr(c.status, "value", c.status) or "").lower()
+            status_counts[st] = status_counts.get(st, 0) + 1
+            value_by_status[st] = value_by_status.get(st, Decimal("0")) + val
+            period_key = (c.billing_period or "unspecified").lower()
+            period_counts[period_key] = period_counts.get(period_key, 0) + 1
+            started = c.start_date or (c.created_at.date() if c.created_at else None)
+            if started:
+                bucket = trend.get(f"{started.year}-{started.month:02d}")
+                if bucket is not None:
+                    bucket["count"] += 1
+                    bucket["value"] += val
             if st == "active":
                 active_count += 1
                 active_value += val
+                if c.auto_renew:
+                    renewals += 1
                 if c.end_date and today <= c.end_date <= cutoff_30d:
                     expiring_count += 1
                 period = (c.billing_period or "").lower()
@@ -214,12 +274,29 @@ class ContractService:
             "active_value": float(round_money(active_value)),
             "mrr": float(round_money(mrr)),
             "arr": float(round_money(arr)),
+            # Full-dataset breakdowns for the dashboard charts (base currency);
+            # they were drawn from the latest 100 contracts.
+            "renewals": renewals,
+            "status_counts": status_counts,
+            "value_by_status": {k: float(round_money(v)) for k, v in value_by_status.items()},
+            "billing_period_counts": period_counts,
+            "monthly_trend": [
+                {**b, "value": float(round_money(b["value"]))} for b in trend.values()
+            ],
         }
 
     def activate_contract(self, contract_id: int, organization_id: int, updated_by: int) -> Contract:
         contract = self.repo.get_by_id(contract_id, organization_id)
         if contract.status != ContractStatus.DRAFT:
             raise BadRequestException("Only draft contracts can be activated")
+        # Contract Settings signatures: activating is the organization's
+        # signature; a required customer signature must be recorded first.
+        config = self.config_service.get_configuration(organization_id)
+        if getattr(config, "require_customer_signature", False) and not contract.signed_by_customer:
+            raise BadRequestException("The customer must sign this contract before it can be activated (Contract Settings).")
+        if getattr(config, "require_org_signature", False) and not contract.signed_by_org:
+            contract.signed_by_org = True
+            contract.signed_at = contract.signed_at or datetime.utcnow()
 
         # Check if subscription already exists for this contract (idempotency)
         existing_sub = self.sub_repo.get_first(organization_id, contract_id=contract_id)

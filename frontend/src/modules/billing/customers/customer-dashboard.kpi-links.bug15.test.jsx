@@ -85,7 +85,7 @@ describe("BUG-15 Customer Dashboard KPI cards", () => {
   it("Avg Revenue states its basis in the org's own terms", async () => {
     renderDashboard();
     await card(/^Avg Revenue\/Customer:/);
-    expect(screen.getByText("Collected revenue ÷ 5 customers (lifetime)")).toBeInTheDocument();
+    expect(screen.getByText("Billed revenue ÷ 5 customers (lifetime)")).toBeInTheDocument();
   });
 
   it("the previously linked cards keep their destinations", async () => {

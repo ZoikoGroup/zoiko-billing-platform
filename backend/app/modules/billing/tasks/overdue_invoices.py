@@ -111,10 +111,26 @@ def _find_all_invoices_due_for_overdue(db) -> Dict[int, List[Invoice]]:
         .all()
     )
 
+    # Billing Configuration -> Payments "Grace Period (Days)": an invoice is
+    # overdue only once its due date is more than grace_period_days past.
+    grace = _grace_days_by_org(db, {inv.organization_id for inv in rows})
     by_org: Dict[int, List[Invoice]] = {}
     for inv in rows:
+        if (today - inv.due_date).days <= grace.get(inv.organization_id, 0):
+            continue
         by_org.setdefault(inv.organization_id, []).append(inv)
     return by_org
+
+
+def _grace_days_by_org(db, org_ids) -> Dict[int, int]:
+    from app.modules.billing.models import BillingConfiguration
+
+    if not org_ids:
+        return {}
+    rows = db.query(BillingConfiguration.organization_id, BillingConfiguration.grace_period_days).filter(
+        BillingConfiguration.organization_id.in_(org_ids),
+    ).all()
+    return {org_id: max(int(days or 0), 0) for org_id, days in rows}
 
 
 def _process_org_invoices(db, organization_id: int, invoices: List[Invoice]) -> Dict[str, Any]:
@@ -141,6 +157,12 @@ def _process_org_invoices(db, organization_id: int, invoices: List[Invoice]) -> 
                 "[SCHEDULER] Marked invoice %s (org %d) OVERDUE (due_date=%s)",
                 inv.invoice_number, organization_id, inv.due_date,
             )
+            try:
+                svc.apply_late_fee(inv.id, organization_id, SYSTEM_USER_ID)
+            except Exception as fee_exc:  # noqa: BLE001 - the overdue flag stands
+                db.rollback()
+                logger.error("[SCHEDULER] Late fee for invoice %s (org %d) failed: %s",
+                             inv.invoice_number, organization_id, fee_exc)
         except Exception as exc:
             result["failed"] += 1
             error_msg = f"Invoice {inv.id} (org {organization_id}): {exc}"
@@ -154,5 +176,15 @@ def _process_org_invoices(db, organization_id: int, invoices: List[Invoice]) -> 
                 db.rollback()
             except Exception:
                 pass
+
+    # Invoices that were already overdue may reach a dunning level with a fee
+    # later; apply_late_fee is idempotent (one fee invoice per invoice, ever).
+    try:
+        from app.modules.billing.services.invoice_service import InvoiceService
+
+        InvoiceService(db).apply_pending_late_fees(organization_id)
+    except Exception as fee_exc:  # noqa: BLE001
+        db.rollback()
+        logger.error("[SCHEDULER] Pending late fees (org %d) failed: %s", organization_id, fee_exc)
 
     return result

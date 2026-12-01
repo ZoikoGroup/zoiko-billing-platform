@@ -35,6 +35,8 @@ from app.modules.billing.routers.revenue_router import router as revenue_router
 from app.modules.billing.routers.audit_router import router as audit_router
 from app.modules.billing.routers.dashboard_router import router as dashboard_router
 
+from app.modules.billing.feature_flags import require_feature
+
 billing_router = APIRouter(
     prefix="/billing",
     tags=["Billing Module"],
@@ -47,18 +49,18 @@ billing_router.include_router(product_router)
 billing_router.include_router(pricing_router)
 billing_router.include_router(price_list_router)
 billing_router.include_router(pricing_rule_router)
-billing_router.include_router(discount_router)
+billing_router.include_router(discount_router, dependencies=[Depends(require_feature("enable_discounts"))])
 billing_router.include_router(currency_pricing_router)
 billing_router.include_router(tax_pricing_router)
-billing_router.include_router(contract_router)
-billing_router.include_router(quote_router)
+billing_router.include_router(contract_router, dependencies=[Depends(require_feature("enable_contracts"))])
+billing_router.include_router(quote_router, dependencies=[Depends(require_feature("enable_quotes"))])
 billing_router.include_router(subscription_router)
 billing_router.include_router(invoice_router)
 billing_router.include_router(payment_router)
 billing_router.include_router(stripe_router)
 billing_router.include_router(stripe_connect_router)
-billing_router.include_router(credit_note_router)
-billing_router.include_router(refund_router)
+billing_router.include_router(credit_note_router, dependencies=[Depends(require_feature("enable_credit_notes"))])
+billing_router.include_router(refund_router, dependencies=[Depends(require_feature("enable_refunds"))])
 billing_router.include_router(write_off_router)
 billing_router.include_router(tax_router)
 billing_router.include_router(dunning_router)

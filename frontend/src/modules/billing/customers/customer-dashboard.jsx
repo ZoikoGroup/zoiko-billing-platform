@@ -342,7 +342,7 @@ export default function CustomerDashboard() {
           title={`Avg Revenue/${singular}`}
           value={Number(d.avg_revenue_per_customer || 0)}
           currency={baseCurrency}
-          subtitle={`Collected revenue ÷ ${d.total_customers || 0} ${(d.total_customers === 1 ? singular : plural).toLowerCase()} (lifetime)`}
+          subtitle={`Billed revenue ÷ ${d.total_customers || 0} ${(d.total_customers === 1 ? singular : plural).toLowerCase()} (lifetime)`}
           icon={DollarSign}
           color="from-emerald-500 to-emerald-600"
           href="/billing/payments?status=cleared&all_dates=1"

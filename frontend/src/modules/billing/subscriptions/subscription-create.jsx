@@ -56,15 +56,10 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
   const [planError, setPlanError] = useState(null);
 
   useEffect(() => {
-    loadGlobalBillingConfig().then((config) => {
-      setOrgConfig(config);
-      const prefix = "SUB-";
-      const ts = Date.now().toString(36).toUpperCase();
-      setWizardData((p) => ({ ...p, subscription_number: `${prefix}${ts}` }));
-    }).catch(() => {
-      const ts = Date.now().toString(36).toUpperCase();
-      setWizardData((p) => ({ ...p, subscription_number: `SUB-${ts}` }));
-    });
+    // The number is assigned by the server from Subscription Settings
+    // (prefix + format) when left blank; the form no longer invents a
+    // timestamp number that ignored those settings.
+    loadGlobalBillingConfig().then((config) => setOrgConfig(config)).catch(() => {});
   }, []);
 
   const contractIdParam = searchParams.get("contract_id");
@@ -241,7 +236,7 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
       const payload = {
         customer_id: Number(wizardData.customer_id),
         plan_id: Number(wizardData.plan_id),
-        subscription_number: wizardData.subscription_number,
+        subscription_number: wizardData.subscription_number?.trim() || undefined,
         quantity: parseInt(wizardData.quantity || 1),
         unit_price: parseFloat(wizardData.unit_price || 0),
         setup_fee: parseFloat(wizardData.setup_fee || 0),
@@ -448,8 +443,8 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Subscription Number *</label>
-              <input type="text" value={wizardData.subscription_number}
+              <label className="block text-sm font-medium text-slate-700 mb-1">Subscription Number</label>
+              <input type="text" value={wizardData.subscription_number} placeholder="Assigned automatically if left blank"
                 onChange={(e) => setWizardData((p) => ({ ...p, subscription_number: e.target.value }))}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
@@ -652,7 +647,7 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
             <div className="flex flex-wrap justify-between items-start gap-3 mb-6">
               <div>
                 <h2 className="text-2xl font-bold text-slate-800">SUBSCRIPTION PREVIEW</h2>
-                <p className="text-sm text-slate-500 mt-1">#{wizardData.subscription_number}</p>
+                <p className="text-sm text-slate-500 mt-1">{wizardData.subscription_number?.trim() ? `#${wizardData.subscription_number.trim()}` : "Number assigned on create"}</p>
               </div>
               <div className="text-right">
                 <p className="text-sm text-slate-500">Date: {formatDisplayDate(wizardData.start_date)}</p>

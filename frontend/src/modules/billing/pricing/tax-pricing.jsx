@@ -455,6 +455,14 @@ export default function TaxPricingPage() {
   return (
     <HRPage title="Tax Pricing" icon={DollarSign}>
       <div className="space-y-4">
+        {/* Tax Pricing rows are jurisdiction rates with no product link, and
+            they duplicate Tax Rates; using them needs the global tax engine,
+            which is on hold. Quote / invoice tax comes from Tax Rates. */}
+        <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          <strong>Planned — not applied yet.</strong> Tax Pricing entries are saved but no quote, invoice or
+          subscription uses them. Line tax comes from <a href="/billing/tax" className="underline">Tax Rates</a> (the
+          product's rate, else the Default Tax Rate).
+        </div>
         <div className="flex flex-wrap gap-3 items-center justify-between">
           <div className="flex w-full flex-wrap gap-2 items-center sm:w-auto">
             <div className="relative w-full sm:w-auto">

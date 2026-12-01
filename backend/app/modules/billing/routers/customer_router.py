@@ -503,6 +503,24 @@ def get_customer(
     )
 
 
+@router.get(
+    "/{customer_id}/credit-check",
+    response_model=dict,
+    summary="Would a new document take this customer over their credit limit?",
+)
+def credit_check(
+    customer_id: int,
+    amount: float = Query(0, ge=0),
+    currency: Optional[str] = Query(None, max_length=3),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Used by the invoice and quote forms to warn before saving. A credit
+    limit of 0 / blank means no limit. `block` tells the form whether issuing
+    will be refused (Customer Setting "Block invoices over credit limit")."""
+    return CustomerService(db).credit_check(customer_id, current_user.organization_id, amount, currency)
+
+
 @router.put(
     "/{customer_id}",
     response_model=CustomerResponse,

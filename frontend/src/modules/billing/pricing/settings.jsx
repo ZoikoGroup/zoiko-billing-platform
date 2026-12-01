@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, Children, cloneElement, isValidElement, useId } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Save, AlertCircle, CheckCircle, RefreshCw, DollarSign, Calendar, Hash, Percent, BarChart3 } from "lucide-react";
-import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
+import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard, SettingsField } from "../../../components/billing-ui";
 import { settingsApi } from "../../../service/billingService";
 import { getCurrencySelectOptions } from "../../../utils/currency";
 import { Spinner, ErrorState } from "../../../components/billing-shared";
@@ -37,6 +37,7 @@ const DEFAULT_SETTINGS = {
   tax_inclusive: "no",
   default_pricing_strategy: "flat",
   rounding_rule: "none",
+  discount_stacking: "best",
 };
 
 // Hoisted to module scope: this used to be declared inside the component
@@ -45,35 +46,6 @@ const DEFAULT_SETTINGS = {
 // on each keystroke/selection and unmounted+remounted its children (the
 // actual <input>/<select> DOM nodes), which is the classic cause of a
 // field losing focus or appearing to "snap back" after one interaction.
-function SettingsField({ label, icon: Icon, children, description }) {
-  // Programmatically associate the visible label with the card's control:
-  // give the first native input/select/textarea child an id and point a
-  // <label htmlFor> at it. Cards wrapping a composite control fall back to
-  // a labelled group so the controls still get the card title as context.
-  const uid = useId();
-  const labelId = `${uid}-label`;
-  let controlId = null;
-  const content = Children.map(children, (child) => {
-    if (controlId || !isValidElement(child) || !["input", "select", "textarea"].includes(child.type)) return child;
-    controlId = child.props.id || `${uid}-control`;
-    return child.props.id ? child : cloneElement(child, { id: controlId });
-  });
-  return (
-    <div role={controlId ? undefined : "group"} aria-labelledby={controlId ? undefined : labelId} className="bg-white border border-slate-200 rounded-3xl p-6">
-      <div className="flex items-center gap-3 mb-4">
-        <div className="h-10 w-10 rounded-xl bg-gradient-to-r from-brand to-brand-hover text-white flex items-center justify-center">
-          <Icon size={20} />
-        </div>
-        <div>
-          <h3 className="text-base font-semibold text-slate-800"><label id={labelId} htmlFor={controlId || undefined}>{label}</label></h3>
-          {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
-        </div>
-      </div>
-      {content}
-    </div>
-  );
-}
-
 export default function PricingSettingsPage() {
   const [settings, setSettings] = useState({ ...DEFAULT_SETTINGS });
   const [initial, setInitial] = useState({ ...DEFAULT_SETTINGS });
@@ -105,6 +77,7 @@ export default function PricingSettingsPage() {
         tax_inclusive: raw?.is_tax_inclusive_default ? "yes" : "no",
         default_pricing_strategy: raw?.default_pricing_strategy ?? DEFAULT_SETTINGS.default_pricing_strategy,
         rounding_rule: pricingExtra.rounding_rule ?? DEFAULT_SETTINGS.rounding_rule,
+        discount_stacking: pricingExtra.discount_stacking === "stack" ? "stack" : "best",
       };
       setSettings(values);
       setInitial(values);
@@ -132,7 +105,7 @@ export default function PricingSettingsPage() {
         rounding_precision: parseInt(settings.price_precision, 10) || 0,
         is_tax_inclusive_default: settings.tax_inclusive === "yes",
         default_pricing_strategy: settings.default_pricing_strategy,
-        pricing_extra_settings: { rounding_rule: settings.rounding_rule },
+        pricing_extra_settings: { rounding_rule: settings.rounding_rule, discount_stacking: settings.discount_stacking },
       };
       await settingsApi.update(payload);
       setInitial({ ...settings });
@@ -202,24 +175,24 @@ export default function PricingSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Default Billing Frequency" icon={Calendar} description="Default billing cycle for pricing plans">
+        <SettingsField planned label="Default Billing Frequency" icon={Calendar} description="Default billing cycle for pricing plans">
           <select value={settings.default_billing_frequency} onChange={(e) => handleChange("default_billing_frequency", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             {FREQUENCY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </SettingsField>
 
-        <SettingsField label="Default Trial Days" icon={Hash} description="Default trial duration for new pricing plans">
+        <SettingsField planned label="Default Trial Days" icon={Hash} description="Default trial duration for new pricing plans">
           <input type="number" min="0" value={settings.default_trial_days} onChange={(e) => handleChange("default_trial_days", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
-        <SettingsField label="Price Precision" icon={Hash} description="Number of decimal places for prices">
+        <SettingsField planned label="Price Precision" icon={Hash} description="Number of decimal places for prices">
           <input type="number" min="0" max="6" value={settings.price_precision} onChange={(e) => handleChange("price_precision", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 
-        <SettingsField label="Tax Inclusive Pricing" icon={Percent} description="Whether prices include tax by default">
+        <SettingsField planned label="Tax Inclusive Pricing" icon={Percent} description="Whether prices include tax by default">
           <select value={settings.tax_inclusive} onChange={(e) => handleChange("tax_inclusive", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="yes">Yes (prices include tax)</option>
@@ -227,17 +200,25 @@ export default function PricingSettingsPage() {
           </select>
         </SettingsField>
 
-        <SettingsField label="Default Pricing Strategy" icon={BarChart3} description="Default pricing model for new plans">
+        <SettingsField planned label="Default Pricing Strategy" icon={BarChart3} description="Default pricing model for new plans">
           <select value={settings.default_pricing_strategy} onChange={(e) => handleChange("default_pricing_strategy", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             {STRATEGY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </SettingsField>
 
-        <SettingsField label="Rounding Rule" icon={DollarSign} description="How prices are rounded">
+        <SettingsField planned label="Rounding Rule" icon={DollarSign} description="How prices are rounded">
           <select value={settings.rounding_rule} onChange={(e) => handleChange("rounding_rule", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
             {ROUNDING_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </SettingsField>
+
+        <SettingsField label="Discount Stacking" icon={Percent} description="When several discounts apply to a line: Best wins applies only the largest; Stack applies every stackable discount in turn (a non-stackable discount still applies alone). A line's manual discount % always applies on top.">
+          <select value={settings.discount_stacking} onChange={(e) => handleChange("discount_stacking", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="best">Best discount wins</option>
+            <option value="stack">Stack discounts</option>
           </select>
         </SettingsField>
       </div>

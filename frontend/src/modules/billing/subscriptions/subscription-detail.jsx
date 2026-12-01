@@ -719,7 +719,16 @@ export default function SubscriptionDetailPage() {
   return (
     <HRPage
       title={`Subscription ${subscription.subscription_number || `#${id}`}`}
-      subtitle={<StatusBadge status={subscription.status} />}
+      subtitle={
+        <span className="inline-flex items-center gap-2">
+          <StatusBadge status={subscription.status} />
+          {subscription.cancel_at_period_end && subscription.status === "active" && (
+            <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-xs font-medium text-amber-700">
+              Cancels on {formatDisplayDate(subscription.current_term_end)}
+            </span>
+          )}
+        </span>
+      }
       actions={
         <div className="flex items-center gap-2">
           <button onClick={() => navigate("/billing/subscriptions")} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors">
@@ -792,7 +801,7 @@ export default function SubscriptionDetailPage() {
                 </button>
               )}
 
-              {(subscription.status === "active" || subscription.status === "paused" || subscription.status === "past_due") && (
+              {(subscription.status === "active" || subscription.status === "paused" || subscription.status === "past_due") && !subscription.cancel_at_period_end && (
                 <button onClick={() => setShowCancelModal(true)} disabled={isActing("cancel")}
                   className={`${btnClass} w-full text-red-700 bg-red-50 hover:bg-red-100`}>                  {isActing("cancel") ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
                   Cancel Subscription

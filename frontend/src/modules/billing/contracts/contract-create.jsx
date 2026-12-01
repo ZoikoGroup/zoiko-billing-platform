@@ -106,16 +106,14 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
   const [quotationSearching, setQuotationSearching] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [orgSettings, setOrgSettings] = useState({ contract_prefix: "CTR-" });
+  const [orgSettings, setOrgSettings] = useState({});
   const [quotationItems, setQuotationItems] = useState([]);
   const [exchangeRates, setExchangeRates] = useState({});
 
   useEffect(() => {
     loadOrgSettings();
-    if (!form.contract_number) {
-      const ts = Date.now().toString(36).toUpperCase();
-      setForm((p) => ({ ...p, contract_number: `${orgSettings.contract_prefix || "CTR-"}${ts}` }));
-    }
+    // Contract number: left blank, the server assigns the next number from
+    // Contract Settings (prefix + format) -- no client-side timestamp codes.
     if (!form.start_date) {
       setForm((p) => ({ ...p, start_date: new Date().toISOString().split("T")[0] }));
     }
@@ -135,10 +133,16 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
         if (data.default_currency) {
           next.currency = data.default_currency;
         }
-        if (!p.contract_number) {
-          const ts = Date.now().toString(36).toUpperCase();
-          next.contract_number = `${data.contract_prefix || "CTR-"}${ts}`;
+        // Contract Settings defaults for a new contract.
+        if (data.default_notice_period_days) next.notice_period_days = data.default_notice_period_days;
+        if (data.auto_renew_default != null) next.auto_renew = Boolean(data.auto_renew_default);
+        if (data.default_renewal_term_days && !p.renewal_term_days) next.renewal_term_days = String(data.default_renewal_term_days);
+        if (data.default_contract_term_days && p.start_date) {
+          const end = new Date(p.start_date);
+          end.setDate(end.getDate() + Number(data.default_contract_term_days));
+          next.end_date = end.toISOString().split("T")[0];
         }
+        if (!p.notes && data.default_terms_and_conditions) next.notes = data.default_terms_and_conditions;
         return next;
       });
     } catch (err) { console.error("[ContractCreate] Failed to init form:", err); }
@@ -562,7 +566,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
   const buildPayload = () => ({
     customer_id: Number(form.customer_id),
     quotation_id: form.quotation_id ? Number(form.quotation_id) : undefined,
-    contract_number: form.contract_number,
+    contract_number: form.contract_number?.trim() || undefined,
     contract_name: form.contract_name,
     status: form.status,
     start_date: form.start_date,
@@ -743,8 +747,8 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Contract Number *</label>
-          <input type="text" value={form.contract_number}
+          <label className="block text-sm font-medium text-slate-700 mb-1">Contract Number</label>
+          <input type="text" value={form.contract_number} placeholder={orgSettings.auto_generate_contract_number === false ? "Required" : "Assigned automatically if left blank"}
             onChange={(e) => setForm((p) => ({ ...p, contract_number: e.target.value }))}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </div>
