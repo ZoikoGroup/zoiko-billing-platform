@@ -425,7 +425,7 @@ export default function OrgAdminDashboardPage() {
             <div className="w-12 h-12 rounded-xl mx-auto mb-3 flex items-center justify-center" style={{ background: "#EFF6FF" }}>
               <Users className="w-6 h-6" style={{ color: PRIMARY }} />
             </div>
-            <p className="text-sm font-semibold" style={{ color: INK }}>No customers yet</p>
+            <p className="text-sm font-semibold" style={{ color: INK }}>No customers have been added yet.</p>
             <p className="text-xs mt-1 mb-4" style={{ color: INK_FAINT }}>Add your first customer to start billing.</p>
             <button
               onClick={() => navigate("/billing/customers")}
@@ -443,7 +443,7 @@ export default function OrgAdminDashboardPage() {
             <table className="w-full" style={{ borderCollapse: "collapse" }}>
               <thead>
                 <tr>
-                  {["Customer", "Company", "Status"].map((h) => (
+                  {["Customer", "Company", "Email", "Type", "Country", "Created", "Status"].map((h) => (
                     <th key={h} className="text-left text-[11px] font-bold uppercase tracking-wider px-5 py-3" style={{ color: INK_SOFT, borderBottom: `2px solid ${LINE}` }}>
                       {h}
                     </th>
@@ -473,6 +473,10 @@ export default function OrgAdminDashboardPage() {
                       <td className="px-5 py-3.5 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>
                         {c.company_name || "\u2014"}
                       </td>
+                      <td className="px-5 py-3.5 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{c.email || "—"}</td>
+                      <td className="px-5 py-3.5 text-sm capitalize" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{(c.customer_type || "").replace(/_/g, " ") || "—"}</td>
+                      <td className="px-5 py-3.5 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{c.country || "—"}</td>
+                      <td className="px-5 py-3.5 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{c.created_at || "—"}</td>
                       <td className="px-5 py-3.5" style={{ borderBottom: `1px solid ${LINE}` }}>
                         <div className="flex items-center gap-1.5">
                           <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: dot.bg, boxShadow: `0 0 0 3px ${dot.shadow}` }} />

@@ -29,7 +29,8 @@ const STATS = {
   total_customers: 43, active_customers: 42, active_subscriptions: 9, open_invoices: 5, overdue_invoices: 2,
   outstanding_amount: 1500, revenue_this_month: 4200, billing_admins: 0, org_admins: 1, currency: "USD",
   recent_customers: [
-    { id: 3, name: "Newest Co", initials: "NC", status: "active", statusColor: "teal", company_name: "Newest Company Ltd" },
+    { id: 3, name: "Newest Co", initials: "NC", status: "active", statusColor: "teal", company_name: "Newest Company Ltd",
+      email: "ap@newest.test", customer_type: "business", country: "United Kingdom", created_at: "2026-11-30" },
     { id: 2, name: "Asha Rao", initials: "AR", status: "active", statusColor: "teal", company_name: "" },
   ],
 };
@@ -66,6 +67,21 @@ describe("Organization Admin dashboard", () => {
     expect(section).toBeTruthy();
     const rows = screen.getAllByRole("row").slice(1);
     expect(within(rows[0]).getByText("Newest Co")).toBeInTheDocument();   // newest first, as the server sent it
-    expect(within(rows[1]).getByText("—")).toBeInTheDocument();      // no company -> a dash
+    expect(within(rows[1]).getAllByText("—").length).toBeGreaterThan(0);   // missing fields -> a dash, never schema text
+  });
+
+  it("shows email, type, country and created date, and an exact empty state", async () => {
+    render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    const rows = (await screen.findAllByRole("row")).slice(1);
+    for (const text of ["ap@newest.test", "business", "United Kingdom", "2026-11-30"]) {
+      expect(within(rows[0]).getByText(text)).toBeInTheDocument();
+    }
+  });
+
+  it("says no customers have been added when there are none", async () => {
+    m.stats.mockResolvedValue({ ...STATS, total_customers: 0, active_customers: 0, recent_customers: [] });
+    render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    expect(await screen.findByText("No customers have been added yet.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /add customer/i }).length).toBeGreaterThan(0);
   });
 });

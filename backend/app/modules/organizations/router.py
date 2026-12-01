@@ -266,6 +266,10 @@ def get_my_organization_dashboard_stats(
             statusColor="teal" if c.status == CustomerStatus.ACTIVE else "amber" if c.status == CustomerStatus.SUSPENDED else "off",
             currency=c.currency if hasattr(c, "currency") and c.currency else org_currency,
             company_name=c.company_name,
+            email=c.email or None,
+            customer_type=c.customer_type.value if hasattr(c.customer_type, "value") else (str(c.customer_type) if c.customer_type else None),
+            country=getattr(c, "billing_country", None) or None,
+            created_at=c.created_at.date().isoformat() if getattr(c, "created_at", None) else None,
         )
         for c in (
             db.query(BillingCustomer)

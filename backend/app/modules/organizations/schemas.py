@@ -133,6 +133,10 @@ class RecentCustomer(BaseModel):
     statusColor: str
     currency: Optional[str] = None
     company_name: Optional[str] = None
+    email: Optional[str] = None
+    customer_type: Optional[str] = None
+    country: Optional[str] = None
+    created_at: Optional[str] = None
 
 
 class OrganizationDashboardStats(BaseModel):
