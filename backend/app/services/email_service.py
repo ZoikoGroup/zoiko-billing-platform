@@ -1704,8 +1704,11 @@ def send_payment_receipt_email(
     organization_id=None,
     db=None,
     subject: str = None,
+    payment_notes: str = "",
 ) -> bool:
     return send_approval_email(email, "payment_received.html", {
+        # Payment Settings "Payment notes": printed on the receipt when set.
+        "payment_notes": (payment_notes or "").strip(),
         # Payments Settings "Receipt Email Subject" when set.
         "subject": subject or f"Payment received by {{{{company_name}}}}",
         "customer_name": customer_name,

@@ -97,7 +97,7 @@ export default function ProductSettingsPage() {
     product_numbering_format: "{PREFIX}{NUMBER}",
     default_category_id: "",
     default_tax_rate: "",
-    default_product_currency: baseCurrency,
+    default_currency: baseCurrency,
     max_discount_percentage: "",
     usage_billing_unit: "unit",
     require_sku: "no",
@@ -173,7 +173,7 @@ export default function ProductSettingsPage() {
         product_numbering_format: String(settings.product_numbering_format ?? "{PREFIX}{NUMBER}"),
         default_category_id: String(settings.default_category_id ?? ""),
         default_tax_rate: String(settings.default_tax_rate ?? ""),
-        default_product_currency: String(settings.default_product_currency ?? baseCurrency),
+        default_currency: String(settings.default_currency ?? baseCurrency),
         max_discount_percentage: String(settings.max_discount_percentage ?? ""),
         usage_billing_unit: String(settings.usage_billing_unit ?? "unit"),
         require_sku: String(settings.require_sku ?? "no"),
@@ -302,10 +302,10 @@ export default function ProductSettingsPage() {
           <>
             <SettingsField label="Default Currency" icon={Globe} description="Default currency for new products and pricing">
               <Field label="Currency">
-                <select value={form.default_product_currency} onChange={(e) => updateField("default_product_currency", e.target.value)} className={inputCls}>
+                <select value={form.default_currency} onChange={(e) => updateField("default_currency", e.target.value)} className={inputCls}>
                   {CURRENCY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
-                <p className="mt-1 text-xs text-slate-500">Current: {getCurrencySymbol(form.default_product_currency)} {form.default_product_currency}</p>
+                <p className="mt-1 text-xs text-slate-500">Current: {getCurrencySymbol(form.default_currency)} {form.default_currency}</p>
               </Field>
             </SettingsField>
             <SettingsField label="Default Tax Rate" icon={Tag} description="Default tax rate applied to new products">

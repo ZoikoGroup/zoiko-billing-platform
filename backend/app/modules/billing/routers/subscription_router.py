@@ -57,7 +57,7 @@ def create_plan(
     return svc.create_plan(
         organization_id=current_user.organization_id,
         created_by=current_user.id,
-        **body.model_dump(),
+        **{**body.model_dump(), **({} if "trial_days" in body.model_fields_set else {"trial_days": None})},
     )
 
 

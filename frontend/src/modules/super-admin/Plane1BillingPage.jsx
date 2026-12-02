@@ -307,14 +307,15 @@ const EVALUATION_PAYMENT_REQUIREMENT_OPTIONS = [
   { value: "card_required_upfront", label: "Card required up front" },
 ];
 
+// Only what the system actually does: a trial ends with the customer paying to
+// continue (manual) and, if they do not, suspension. Older programs saved with
+// other values still display (labelFor falls back to the stored value).
 const EVALUATION_CONVERSION_POLICY_OPTIONS = [
   { value: "manual", label: "Manual conversion" },
-  { value: "auto_charge_on_expiry", label: "Auto-charge on expiry (not yet implemented)" },
 ];
 
 const EVALUATION_EXPIRY_ACTION_OPTIONS = [
   { value: "suspend", label: "Suspend" },
-  { value: "downgrade", label: "Downgrade (not yet implemented)" },
 ];
 
 const RECONCILIATION_STATE_OPTIONS = [
@@ -2255,12 +2256,9 @@ export default function Plane1BillingPage() {
         <Field label="Card requirement">
           <Select value={createProgramForm.payment_requirement} onChange={(v) => setCreateProgramForm((f) => ({ ...f, payment_requirement: v }))} options={EVALUATION_PAYMENT_REQUIREMENT_OPTIONS} placeholder="" />
         </Field>
-        <Field label="Conversion">
-          <Select value={createProgramForm.conversion_policy} onChange={(v) => setCreateProgramForm((f) => ({ ...f, conversion_policy: v }))} options={EVALUATION_CONVERSION_POLICY_OPTIONS} placeholder="" />
-        </Field>
-        <Field label="When the trial ends">
-          <Select value={createProgramForm.expiry_action} onChange={(v) => setCreateProgramForm((f) => ({ ...f, expiry_action: v }))} options={EVALUATION_EXPIRY_ACTION_OPTIONS} placeholder="" />
-        </Field>
+        <p className="text-xs text-slate-500">
+          When the trial ends the customer pays to continue; if they do not, the account gets a read-only recovery window and is then suspended.
+        </p>
       </FormModal>
 
       {/* ── Allocate Payment ──────────────────────────────────────────── */}

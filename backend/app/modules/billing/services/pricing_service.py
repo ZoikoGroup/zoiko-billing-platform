@@ -12,7 +12,7 @@ from app.core.exceptions import (
     NotFoundException,
 )
 from app.modules.billing.models import (
-    BillingAuditAction, PlanTier, PricingModel, PricingPlan, Product,
+    BillingAuditAction, BillingPeriod, PlanTier, PricingModel, PricingPlan, Product,
     PriceList, PriceListItem, PricingRule, PricingRuleTier,
     Discount, DiscountStatus, DiscountUsage, CurrencyPricing, TaxPricing,
     TaxGroup, TaxGroupMember,
@@ -74,6 +74,14 @@ class PricingService:
     def create_plan(self, organization_id: int, created_by: int, **data: Any) -> PricingPlan:
         data = filter_allowed(data, PLAN_ALLOWED_FIELDS)
         self._reject_past_effective_from(data.get("effective_from"))
+        # Pricing Settings: a new plan with no billing period / trial length gets the defaults.
+        from app.modules.billing.repositories.settings import BillingConfigurationRepository
+        from app.modules.billing.services import org_settings
+        config = BillingConfigurationRepository(self.db).get_by_organization(organization_id)
+        if not data.get("billing_period"):
+            data["billing_period"] = org_settings.default_billing_frequency(config) or BillingPeriod.MONTHLY
+        if data.get("trial_days") is None:
+            data["trial_days"] = org_settings.default_trial_days(config)
         product_id = data.get("product_id")
         if product_id:
             product = self.product_repo.get_by_id(product_id, organization_id)

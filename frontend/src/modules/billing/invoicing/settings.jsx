@@ -445,11 +445,8 @@ export default function InvoiceSettingsPage() {
               <p className="mt-1">{precision} decimal places, symbol {serverConfig.currency_symbol_position === "after" ? "after" : "before"} the amount.</p>
               <a href="/billing/settings" className="mt-2 inline-block text-brand-700 underline">Change in Billing Configuration → General</a>
             </div>
-            <SettingsField label="Enable Multi-Currency" icon={Globe} description="Shows the manual exchange rates below, used only when no fetched rate is available (documents in other currencies are always allowed)">
-              {yesNo("Enable Multi-Currency", form.enable_multi_currency, (v) => updateField("enable_multi_currency", v))}
-            </SettingsField>
-            {form.enable_multi_currency && ["usd", "inr", "gbp", "eur", "aed"].map((c) => (
-              <SettingsField key={c} label={`Exchange Rate: ${c.toUpperCase()}`} icon={DollarSign} description={`1 ${c.toUpperCase()} = X home currency`}>
+            {["usd", "inr", "gbp", "eur", "aed"].map((c) => (
+              <SettingsField key={c} label={`Exchange Rate: ${c.toUpperCase()}`} icon={DollarSign} description={`Manual fallback: 1 ${c.toUpperCase()} = X home currency, used only when no fetched rate is available`}>
                 <input aria-label={`Exchange Rate: ${c.toUpperCase()}`} type="number" min="0" step="0.000001" value={form[`exchange_rate_${c}`]}
                   onChange={(e) => updateField(`exchange_rate_${c}`, e.target.value)} className={inputClass} />
               </SettingsField>
@@ -559,13 +556,6 @@ export default function InvoiceSettingsPage() {
               <select aria-label="Draft Behaviour" value={form.draft_behaviour} onChange={(e) => updateField("draft_behaviour", e.target.value)} className={inputClass}>
                 <option value="save_as_draft">Save as draft</option>
                 <option value="auto_finalize">Issue immediately</option>
-                {form.draft_behaviour === "send_for_approval" && <option value="send_for_approval">Send for approval (not available: kept as a draft)</option>}
-              </select>
-            </SettingsField>
-            <SettingsField label="Enable Revenue Recognition" icon={ToggleLeft} description="Saved; revenue schedules are always available on the Revenue page">
-              <select aria-label="Enable Revenue Recognition" value={String(form.enable_revenue_recognition)} onChange={(e) => updateField("enable_revenue_recognition", e.target.value === "true")} className={inputClass}>
-                <option value="true">Enabled</option>
-                <option value="false">Disabled</option>
               </select>
             </SettingsField>
           </Section>

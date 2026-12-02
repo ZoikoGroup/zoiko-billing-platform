@@ -103,6 +103,14 @@ class PricingEngine:
         mode = (getattr(config, "pricing_extra_settings", None) or {}).get("discount_stacking")
         return "stack" if mode == "stack" else "best"
 
+    def _price_places(self, organization_id: int) -> Decimal:
+        """Unit-price precision: Pricing Settings -> Price Precision, else the engine's 4 places."""
+        from app.modules.billing.services import org_settings
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+
+        digits = org_settings.price_precision(BillingConfigurationService(self.db).get_configuration(organization_id))
+        return UNIT_PRICE_PLACES if digits is None else Decimal(1).scaleb(-digits)
+
     # ── main entry ──────────────────────────────────────────────────────
     def price_line(
         self,
@@ -199,11 +207,12 @@ class PricingEngine:
         details["discounts"] = applied_discounts
         details["discount_stacking"] = self.discount_stacking(organization_id) if applied_discounts else None
 
-        unit = max(price, Decimal("0")).quantize(UNIT_PRICE_PLACES)
+        places = self._price_places(organization_id)
+        unit = max(price, Decimal("0")).quantize(places)
         details["unit_price"] = float(unit)
         details["price_source"] = source
         return PricedLine(
-            unit_price=unit, base_price=catalog, list_price=list_price.quantize(UNIT_PRICE_PLACES),
+            unit_price=unit, base_price=catalog, list_price=list_price.quantize(places),
             price_source=source, currency=currency,
             pricing_plan_id=plan_res.pricing_plan_id if plan_res else None,
             resolved_price_type=price_type,

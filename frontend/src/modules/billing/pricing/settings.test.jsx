@@ -31,10 +31,7 @@ beforeEach(() => {
     default_currency: "USD",
     default_billing_frequency: "monthly",
     default_trial_days: 0,
-    rounding_precision: 2,
-    is_tax_inclusive_default: false,
-    default_pricing_strategy: "flat",
-    pricing_extra_settings: { rounding_rule: "none" },
+    pricing_extra_settings: {},
   });
 });
 
@@ -52,11 +49,38 @@ describe("PricingSettingsPage - field remount regression (Bug 14)", () => {
     expect(stacking).toHaveValue("stack");
   });
 
-  it("only shows settings that are applied (no Planned labels, unapplied fields removed)", async () => {
+  it("shows the working pricing defaults and nothing that is not applied", async () => {
     render(<PricingSettingsPage />);
     await screen.findByText("Discount Stacking");
     expect(screen.queryByText(/Planned/i)).toBeNull();
-    expect(screen.queryByText("Default Trial Days")).toBeNull();
-    expect(screen.queryByText("Rounding Rule")).toBeNull();
+    for (const label of ["Default billing frequency", "Default trial days", "Price precision"]) {
+      expect(screen.getByLabelText(label)).toBeEnabled();
+    }
+    for (const gone of ["Rounding Rule", "Tax Inclusive Pricing", "Default Pricing Strategy"]) {
+      expect(screen.queryByText(gone)).toBeNull();
+    }
+    expect(screen.getByLabelText("Price precision")).toHaveValue(null);       // blank: the standard 4 places
+  });
+
+  it("saves the defaults to their columns and the precision to the pricing blob (blank clears it)", async () => {
+    mockSettingsGet.mockResolvedValue({ default_currency: "USD", default_billing_frequency: "quarterly", default_trial_days: 14,
+      pricing_extra_settings: { price_precision: 3, discount_stacking: "stack" } });
+    mockSettingsUpdate.mockResolvedValue({});
+    render(<PricingSettingsPage />);
+    await screen.findByText("Discount Stacking");
+    expect(screen.getByLabelText("Default billing frequency")).toHaveValue("quarterly");
+    expect(screen.getByLabelText("Default trial days")).toHaveValue(14);
+    expect(screen.getByLabelText("Price precision")).toHaveValue(3);
+
+    fireEvent.change(screen.getByLabelText("Default trial days"), { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText("Price precision"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    await waitFor(() => expect(mockSettingsUpdate).toHaveBeenCalledTimes(1));
+    const sent = mockSettingsUpdate.mock.calls[0][0];
+    expect(sent).toMatchObject({ default_billing_frequency: "quarterly", default_trial_days: 30,
+      pricing_extra_settings: { discount_stacking: "stack", price_precision: null } });
+    for (const gone of ["rounding_precision", "is_tax_inclusive_default", "default_pricing_strategy"]) {
+      expect(sent).not.toHaveProperty(gone);
+    }
   });
 });

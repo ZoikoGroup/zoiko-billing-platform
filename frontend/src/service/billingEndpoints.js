@@ -130,6 +130,7 @@ export const ENDPOINTS = {
   QUOTATIONS_SUMMARY: `${BILLING}/quotations/summary`,
   QUOTATION: (id) => `${BILLING}/quotations/${id}`,
   QUOTATION_ITEMS: (id) => `${BILLING}/quotations/${id}/items`,
+  QUOTATION_VERSIONS: (id) => `${BILLING}/quotations/${id}/versions`,
   QUOTATION_ITEMS_BULK: (id) => `${BILLING}/quotations/${id}/items/bulk`,
   QUOTATION_ITEM: (quoteId, itemId) => `${BILLING}/quotations/${quoteId}/items/${itemId}`,
   QUOTATION_SEND: (id) => `${BILLING}/quotations/${id}/send`,

@@ -162,6 +162,18 @@ def reject_public_quote(
 
 
 @router.get(
+    "/{quote_id}/versions",
+    summary="Saved earlier versions of a quotation (Quotation Settings -> Version History)",
+)
+def list_quote_versions(
+    quote_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    return QuoteService(db).list_versions(quote_id, current_user.organization_id)
+
+
+@router.get(
     "/{quote_id}",
     response_model=QuotationResponse,
     summary="Get a quotation",

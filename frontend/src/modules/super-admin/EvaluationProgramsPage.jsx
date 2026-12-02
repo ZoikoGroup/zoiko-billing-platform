@@ -32,15 +32,11 @@ const PAYMENT_REQUIREMENT_OPTIONS = [
 
 const CONVERSION_POLICY_OPTIONS = [
   { value: "manual", label: "Manual — the customer pays to continue" },
-  { value: "auto_charge_on_expiry", label: "Auto-charge at trial end (not automated yet)" },
 ];
 
 const EXPIRY_ACTION_OPTIONS = [
   { value: "suspend", label: "Suspend (after the recovery window)" },
-  { value: "downgrade", label: "Downgrade (not automated yet)" },
 ];
-
-const UNIMPLEMENTED_VALUES = new Set(["auto_charge_on_expiry", "downgrade"]);
 
 const EMPTY_FORM = {
   plan_id: "",
@@ -58,7 +54,7 @@ const STATUS_FILTERS = [
   { key: "needs_approval", label: "Needs approval", dot: "bg-amber-500", match: (p) => !p.is_active && p.approved_by == null },
 ];
 
-const optionLabel = (options, value) => options.find((o) => o.value === value)?.label || displayValue(value);
+const optionLabel = (options, value) => options.find((o) => o.value === value)?.label || displayValue(value).replaceAll("_", " ");
 
 const planLabel = (row) => row.plan_code || `plan #${row.plan_id}`;
 
@@ -86,7 +82,7 @@ function programStatusPill(isActive) {
 
 function PolicyText({ options, value }) {
   return (
-    <span className={`text-xs ${UNIMPLEMENTED_VALUES.has(value) ? "font-medium text-amber-700" : "text-slate-600"}`}>
+    <span className="text-xs text-slate-600">
       {optionLabel(options, value)}
     </span>
   );
@@ -581,40 +577,9 @@ export default function EvaluationProgramsPage({ embedded = false } = {}) {
               options={PAYMENT_REQUIREMENT_OPTIONS}
             />
           </Field>
-          <Field
-            label="When the trial ends"
-            htmlFor="ep-conv"
-            hint={
-              form.conversion_policy === "auto_charge_on_expiry"
-                ? "Automatic charging is not implemented yet: at trial end these subscriptions are left as they are (not charged, not suspended) until handled manually."
-                : undefined
-            }
-          >
-            <Select
-              id="ep-conv"
-              value={form.conversion_policy}
-              placeholder=""
-              onChange={(v) => setForm((prev) => ({ ...prev, conversion_policy: v }))}
-              options={CONVERSION_POLICY_OPTIONS}
-            />
-          </Field>
-          <Field
-            label="If the customer doesn't pay"
-            htmlFor="ep-expiry"
-            hint={
-              form.expiry_action === "downgrade"
-                ? "Automatic downgrade is not implemented yet (there is no downgrade-target plan): expired trials are left as they are until handled manually."
-                : "The account gets a read-only recovery window, then is suspended."
-            }
-          >
-            <Select
-              id="ep-expiry"
-              value={form.expiry_action}
-              placeholder=""
-              onChange={(v) => setForm((prev) => ({ ...prev, expiry_action: v }))}
-              options={EXPIRY_ACTION_OPTIONS}
-            />
-          </Field>
+          <p className="text-xs text-slate-500 sm:col-span-2">
+            When the trial ends the customer pays to continue. If they do not, the account gets a read-only recovery window, then is suspended.
+          </p>
           {formError && (
             <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
               {formError}

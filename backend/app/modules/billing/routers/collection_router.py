@@ -354,6 +354,10 @@ def escalate_overdue_now(
     from app.modules.billing.services.settings_service import BillingConfigurationService
 
     config = BillingConfigurationService(db).get_configuration(current_user.organization_id)
+    from app.modules.billing.services import org_settings
+    if not org_settings.collections_enabled(config):
+        from app.core.exceptions import BadRequestException
+        raise BadRequestException("Collections is turned off in Payment Settings.")
     wait_days = getattr(config, "collections_wait_days", 30) or 30
     escalated = _escalate_org_cases(db, current_user.organization_id, wait_days)
     return {"cases_escalated": escalated}

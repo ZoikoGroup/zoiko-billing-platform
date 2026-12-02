@@ -50,10 +50,11 @@ export default function QuotationSettingsPage() {
     quote_prefix: "QOT-",
     quote_number_format: "PREFIX-{YYYY}-{SEQ}",
     quote_sequence_reset: "annually",
-    default_currency: "USD",
     default_terms_and_conditions: "",
     quote_logo_url: "",
     quotation_extra_settings: {
+      default_currency: "",
+      version_history: false,
       require_customer_acceptance: true,
       discount_approval_threshold: "",
       expiry_reminder_days: "",
@@ -85,10 +86,11 @@ export default function QuotationSettingsPage() {
         quote_prefix: settings.quote_prefix || "QOT-",
         quote_number_format: settings.quote_number_format || "PREFIX-{YYYY}-{SEQ}",
         quote_sequence_reset: settings.quote_sequence_reset || "annually",
-        default_currency: settings.default_currency,
         default_terms_and_conditions: settings.quote_terms_and_conditions || "",
         quote_logo_url: settings.logo_url || "",
         quotation_extra_settings: {
+          default_currency: settings.quotation_extra_settings?.default_currency ?? "",
+          version_history: settings.quotation_extra_settings?.version_history ?? false,
           require_customer_acceptance: settings.quotation_extra_settings?.require_customer_acceptance ?? true,
           discount_approval_threshold: settings.quotation_extra_settings?.discount_approval_threshold ?? "",
           expiry_reminder_days: settings.quotation_extra_settings?.expiry_reminder_days ?? "",
@@ -114,7 +116,6 @@ export default function QuotationSettingsPage() {
         quote_prefix: form.quote_prefix,
         quote_number_format: form.quote_number_format,
         quote_sequence_reset: form.quote_sequence_reset,
-        default_currency: form.default_currency,
         // Cleared fields are sent as null (the API applies explicit nulls).
         // `|| undefined` dropped them from the JSON, so clearing the terms or
         // logo showed "Saved" while the old value stayed on the server.
@@ -122,6 +123,8 @@ export default function QuotationSettingsPage() {
         logo_url: form.quote_logo_url?.trim() ? form.quote_logo_url.trim() : null,
         quotation_extra_settings: {
           ...loadedExtraRef.current,
+          default_currency: form.quotation_extra_settings.default_currency || null,
+          version_history: form.quotation_extra_settings.version_history === true,
           default_validity_days: form.quotation_extra_settings.default_validity_days === ""
             ? null
             : Number(form.quotation_extra_settings.default_validity_days),
@@ -241,6 +244,32 @@ export default function QuotationSettingsPage() {
             <option value="monthly">Monthly</option>
             <option value="quarterly">Quarterly</option>
             <option value="annually">Annually</option>
+          </select>
+        </SettingsField>
+
+        <SettingsField
+          label="Default Currency"
+          icon={DollarSign}
+          description="Currency of a new quotation when the customer has none of its own (blank: the organization's currency)"
+        >
+          <select aria-label="Default quotation currency" value={form.quotation_extra_settings.default_currency}
+            onChange={(e) => updateQuotationPreference("default_currency", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="">Organization currency</option>
+            {getCurrencySelectOptions().map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </SettingsField>
+
+        <SettingsField
+          label="Version History"
+          icon={FileText}
+          description="Keep each earlier state of a draft quotation (header and lines) every time it is edited; the quotation page lists them"
+        >
+          <select aria-label="Version history" value={String(form.quotation_extra_settings.version_history)}
+            onChange={(e) => updateQuotationPreference("version_history", e.target.value === "true")}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="true">Enabled</option>
+            <option value="false">Disabled</option>
           </select>
         </SettingsField>
 

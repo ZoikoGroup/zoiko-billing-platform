@@ -203,7 +203,6 @@ CONFIGURATION_DEFAULTS = {
     "enable_contracts": True,
     "enable_usage_billing": True,
     "enable_refunds": True,
-    "enable_auto_taxes": False,
     "enable_audit_logs": True,
     "notify_invoice_created": True,
     "notify_invoice_sent": True,
@@ -238,7 +237,6 @@ CONFIGURATION_DEFAULTS = {
     "recognition_schedule": [],
     "product_numbering_prefix": "PROD-",
     "product_numbering_format": "{PREFIX}{NUMBER}",
-    "default_product_currency": "USD",
     "default_category_id": None,
     "default_tax_rate": None,
     "max_discount_percentage": None,
@@ -374,8 +372,6 @@ class BillingConfigurationService:
         data["default_currency"] = currency
         data["home_currency"] = currency
         data["base_currency"] = currency
-        # New products default to the org's currency (was a fixed "USD").
-        data["default_product_currency"] = currency_str
         # Mirror organizations/router.py's currency-update path: the org's
         # own currency must always be a supported currency, or a fresh
         # non-USD org seeds with its base currency missing from
@@ -499,6 +495,12 @@ class BillingConfigurationService:
         if data.get("language") is not None and not validate_language_code(data["language"]):
             errors.append(f"language: invalid language code '{data['language']}'")
 
+        if data.get("timezone") is not None:
+            from app.modules.billing.utils.org_time import is_valid_timezone
+
+            if not is_valid_timezone(data["timezone"]):
+                errors.append(f"timezone: '{data['timezone']}' is not a valid timezone")
+
         return errors
 
     @staticmethod
@@ -531,6 +533,11 @@ class BillingConfigurationService:
                 if not 1 <= days <= 90:
                     raise BadRequestException("Expiry reminder days must be between 1 and 90.")
                 out["expiry_reminder_days"] = days
+        # Default currency and Version History (validated in org_settings, shared with the logic that reads them).
+        from app.modules.billing.services import org_settings
+        extra = org_settings.clean_blob("quotation_extra_settings",
+                                        {k: prefs[k] for k in ("default_currency", "version_history") if k in prefs})
+        out.update(extra)
         return out
 
     def update_configuration(
@@ -605,6 +612,8 @@ class BillingConfigurationService:
         for blob_field in ("subscription_extra_settings", "payment_extra_settings", "pricing_extra_settings", "customer_extra_settings", "quotation_extra_settings"):
             incoming_blob = data.get(blob_field)
             if isinstance(incoming_blob, dict):
+                from app.modules.billing.services import org_settings
+                incoming_blob = org_settings.clean_blob(blob_field, incoming_blob)
                 try:
                     existing_config = self.repo.get_by_organization(organization_id)
                     current_blob = dict(getattr(existing_config, blob_field, None) or {}) if existing_config else {}
@@ -615,12 +624,18 @@ class BillingConfigurationService:
                     current_blob[SETTINGS_REVIEW_KEY] = SETTINGS_REVIEW_VERSION
                 data[blob_field] = current_blob
 
+        # Home currency is the base (reporting) currency: one value, kept in step rather than edited twice.
+        if data.get("base_currency") is not None:
+            data["home_currency"] = data["base_currency"]
+
         try:
             config = self.repo.upsert(organization_id, updated_by=updated_by, **data)
             self.audit.log(
                 organization_id, updated_by, BillingAuditAction.UPDATE,
                 "BillingConfiguration", config.id, new_values=data,
             )
+            if data.get("timezone"):
+                self._mirror_timezone(organization_id, updated_by, data["timezone"])
             from app.core import cache_service
             cache_service.invalidate_billing_config(organization_id)
             logger.info("Billing configuration updated successfully for organization_id=%s", organization_id)
@@ -628,6 +643,20 @@ class BillingConfigurationService:
         except Exception as e:
             logger.error("Failed to update billing configuration for organization_id=%s: %s", organization_id, str(e), exc_info=True)
             raise
+
+    def _mirror_timezone(self, organization_id: int, actor_id: int, timezone: str) -> None:
+        """The scheduler and the organization profile read Organization.timezone; the configuration's
+        Timezone is the one the user edits, so the organization record follows it (audited)."""
+        from app.modules.organizations.models import Organization
+
+        org = self.db.query(Organization).filter(Organization.id == organization_id).first()
+        if org is None or org.timezone == timezone:
+            return
+        old = org.timezone
+        org.timezone = timezone
+        self.db.commit()
+        self.audit.log(organization_id, actor_id, BillingAuditAction.UPDATE, "Organization", org.id,
+                       old_values={"timezone": old}, new_values={"timezone": timezone})
 
     def reset_configuration(self, organization_id: int, updated_by: int) -> BillingConfiguration:
         logger.info("Resetting billing configuration for organization_id=%s by user_id=%s", organization_id, updated_by)
@@ -756,11 +785,12 @@ class BillingConfigurationService:
 
     def refresh_exchange_rates(
         self, organization_id: int, base_currency: Optional[str] = None,
+        actor_id: Optional[int] = None, trigger: str = "manual",
     ) -> Dict[str, Any]:
-        """Refresh exchange rates from the live API."""
+        """Refresh exchange rates from the live API (audited)."""
         from app.modules.billing.services.exchange_rate_service import ExchangeRateService
         svc = ExchangeRateService(self.db)
-        return svc.refresh_rates(organization_id, base_currency)
+        return svc.refresh_rates(organization_id, base_currency, actor_id=actor_id, trigger=trigger)
 
     def get_cached_exchange_rates(self, organization_id: int) -> Dict[str, Any]:
         """Get all cached exchange rates for an organization."""

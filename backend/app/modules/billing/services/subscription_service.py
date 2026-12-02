@@ -67,6 +67,10 @@ PLAN_ALLOWED_FIELDS = {
 }
 
 
+def plan_for_term_is_aligned(service, sub, organization_id: int) -> bool:
+    return service._calendar_aligned(organization_id) and (sub.next_billing_at or date.today()).day != 1
+
+
 class SubscriptionService:
     def __init__(self, db: Session):
         self.db = db
@@ -92,7 +96,20 @@ class SubscriptionService:
                 f"Cannot transition from {current.value} to {target.value}"
             )
 
-    def _compute_next_billing_date(self, start: date, period: BillingPeriod) -> date:
+    def _compute_next_billing_date(self, start: date, period: BillingPeriod, organization_id: Optional[int] = None) -> date:
+        end = self._anniversary_end(start, period)
+        if organization_id is not None and end != start and self._calendar_aligned(organization_id):
+            # Subscription Settings -> Billing Cycle Alignment "calendar month": terms end on the 1st of a
+            # month, so a term started mid-month is a short first term and every later one starts on the 1st.
+            end = date(end.year, end.month, 1)
+        return end
+
+    def _calendar_aligned(self, organization_id: int) -> bool:
+        from app.modules.billing.services import org_settings
+
+        return org_settings.billing_cycle_alignment(self.config_service.get_configuration(organization_id)) == "calendar_month"
+
+    def _anniversary_end(self, start: date, period: BillingPeriod) -> date:
         if period == BillingPeriod.ONE_TIME:
             return start
         if period == BillingPeriod.MONTHLY:
@@ -298,7 +315,7 @@ class SubscriptionService:
             data["current_term_start"] = data["start_date"]
         if not data.get("current_term_end"):
             period = getattr(plan, "billing_period", BillingPeriod.MONTHLY)
-            data["current_term_end"] = self._compute_next_billing_date(data["current_term_start"], period)
+            data["current_term_end"] = self._compute_next_billing_date(data["current_term_start"], period, organization_id)
         if not data.get("next_billing_at"):
             # The recurring billing job only picks up subscriptions whose
             # next_billing_at is due, so a subscription created without one
@@ -638,6 +655,7 @@ class SubscriptionService:
         sub = self.repo.cancel(sub_id, organization_id, reason)
         self._log_event(organization_id, sub_id, "cancelled", {"status": sub.status.value if hasattr(sub, "status") else None}, {"status": "cancelled", "reason": reason}, created_by=updated_by)
         self.audit.log(organization_id, updated_by, BillingAuditAction.CANCEL, "Subscription", sub_id)
+        self._prorate_cancellation(sub, organization_id, updated_by)
 
         from app.modules.notifications import in_app
 
@@ -689,6 +707,7 @@ class SubscriptionService:
         if not new_plan.is_active:
             raise BadRequestException("Target plan is not active")
         old_plan_id = sub.plan_id
+        old_unit_price = sub.unit_price
         sub.plan_id = new_plan_id
         sub.unit_price = data.get("unit_price", new_plan.unit_price or sub.unit_price)
         if new_plan.trial_days and not sub.trial_end_date:
@@ -696,7 +715,32 @@ class SubscriptionService:
         safe_commit_and_refresh(self.db, sub)
         self._log_event(organization_id, sub_id, "plan_changed", {"plan_id": old_plan_id}, {"plan_id": new_plan_id}, created_by=updated_by)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Subscription", sub_id)
+        self._prorate_plan_change(sub, old_unit_price, organization_id, updated_by)
         return sub
+
+    def _prorate_cancellation(self, sub: Subscription, organization_id: int, actor_id: Optional[int]) -> None:
+        """Prorate on Cancel / Auto-refund on Cancel. A failure here never undoes the cancellation."""
+        from app.modules.billing.services.subscription_proration import SubscriptionProration
+
+        try:
+            outcome = SubscriptionProration(self.db, self.config_service, self.audit).on_cancel(sub, organization_id, actor_id)
+            if outcome:
+                self._log_event(organization_id, sub.id, "cancellation_proration", None, outcome, created_by=actor_id)
+        except Exception:  # noqa: BLE001
+            self.db.rollback()
+            logger.exception("Cancellation proration failed for subscription %s", sub.id)
+
+    def _prorate_plan_change(self, sub: Subscription, old_unit_price, organization_id: int, actor_id: Optional[int]) -> None:
+        from app.modules.billing.services.subscription_proration import SubscriptionProration
+
+        try:
+            outcome = SubscriptionProration(self.db, self.config_service, self.audit).on_plan_change(
+                sub, old_unit_price, organization_id, actor_id)
+            if outcome:
+                self._log_event(organization_id, sub.id, "plan_change_proration", None, outcome, created_by=actor_id)
+        except Exception:  # noqa: BLE001
+            self.db.rollback()
+            logger.exception("Plan-change proration failed for subscription %s", sub.id)
 
     # ── Billing Cycle ────────────────────────────────────────────────────
 
@@ -704,7 +748,7 @@ class SubscriptionService:
         plan = sub.plan
         if not plan or plan.billing_period == BillingPeriod.ONE_TIME:
             return None
-        return self._compute_next_billing_date(sub.current_term_end or date.today(), plan.billing_period)
+        return self._compute_next_billing_date(sub.current_term_end or date.today(), plan.billing_period, sub.organization_id)
 
     def renew_subscription(self, sub_id: int, organization_id: int, updated_by: int) -> Subscription:
         sub = self.repo.get_by_id(sub_id, organization_id)
@@ -713,7 +757,7 @@ class SubscriptionService:
         plan = sub.plan
         previous_next_billing = sub.next_billing_at
         sub.current_term_start = sub.current_term_end or date.today()
-        sub.current_term_end = self._compute_next_billing_date(sub.current_term_start, plan.billing_period)
+        sub.current_term_end = self._compute_next_billing_date(sub.current_term_start, plan.billing_period, organization_id)
         # Renewal opens a term without invoicing it, so that term is due when
         # it starts (generate_invoice bills in advance). compute_next_billing()
         # returned the END of the new term plus a period, so the renewed term
@@ -800,10 +844,10 @@ class SubscriptionService:
         if not start or period == BillingPeriod.ONE_TIME:
             return 0
         count = 0
-        end = self._compute_next_billing_date(start, period)
+        end = self._compute_next_billing_date(start, period, sub.organization_id)
         while end <= today and count < 1200:
             count += 1
-            end = self._compute_next_billing_date(end, period)
+            end = self._compute_next_billing_date(end, period, sub.organization_id)
         return count
 
     def billing_preview(self, sub: Subscription, today: Optional[date] = None,
@@ -816,7 +860,7 @@ class SubscriptionService:
         plan = sub.plan
         period = plan.billing_period if plan else BillingPeriod.MONTHLY
         start = sub.next_billing_at or today
-        end = self._compute_next_billing_date(start, period)
+        end = self._compute_next_billing_date(start, period, sub.organization_id)
         behind = self.backdated_periods(sub, today)
         if sub.cancel_at_period_end:
             action = "cancel_at_period_end"
@@ -952,6 +996,17 @@ class SubscriptionService:
         # Calculate line item amounts using CalculationService
         qty = Decimal(str(sub.quantity or 1))
         price = Decimal(str(sub.unit_price or 0))
+        # Calendar-month alignment: the first term is a short one (start date to the 1st) and is billed
+        # for the days it covers, not a full period.
+        partial_note = ""
+        if sub.last_billed_at is None and plan_for_term_is_aligned(self, sub, organization_id):
+            _b = sub.next_billing_at or date.today()
+            _p = sub.plan.billing_period if sub.plan else BillingPeriod.MONTHLY
+            _short = (self._compute_next_billing_date(_b, _p, organization_id) - _b).days
+            _full = (self._anniversary_end(_b, _p) - _b).days
+            if 0 < _short < _full:
+                price = (price * Decimal(_short) / Decimal(_full)).quantize(Decimal("0.0001"))
+                partial_note = f" (pro rata {_short}/{_full} days to align billing to the 1st)"
         disc_pct = Decimal(str(sub.discount_percentage or 0))
         tax_pct = Decimal(str(sub.tax_percentage or 0))
         is_tax_inclusive = getattr(sub, 'is_tax_inclusive', False) or False
@@ -1026,6 +1081,7 @@ class SubscriptionService:
         item_description = f"Subscription {sub.subscription_number} — {plan_name}"
         if sub.quantity and sub.quantity > 1:
             item_description += f" (x{sub.quantity})"
+        item_description += partial_note
 
         invoice_item = InvoiceItem(
             organization_id=organization_id,
@@ -1052,7 +1108,7 @@ class SubscriptionService:
 
         # Advance the subscription term in the SAME transaction.
         sub.current_term_start = billing_date
-        sub.current_term_end = self._compute_next_billing_date(billing_date, plan.billing_period if plan else BillingPeriod.MONTHLY)
+        sub.current_term_end = self._compute_next_billing_date(billing_date, plan.billing_period if plan else BillingPeriod.MONTHLY, organization_id)
         # This invoice billed the term just opened, in advance, so the next
         # one is due when that term ends. compute_next_billing() adds a period
         # to current_term_end, which put the next bill two periods out -- a
@@ -1182,6 +1238,13 @@ class SubscriptionService:
 
     def create_plan(self, organization_id: int, created_by: int, **data: Any) -> SubscriptionPlan:
         data = filter_allowed(data, PLAN_ALLOWED_FIELDS)
+        # Subscription Settings -> Default Billing Period, Pricing Settings -> Default Trial Days.
+        from app.modules.billing.services import org_settings
+        config = self.config_service.get_configuration(organization_id)
+        if not data.get("billing_period"):
+            data["billing_period"] = org_settings.default_billing_period(config) or BillingPeriod.MONTHLY
+        if data.get("trial_days") is None:
+            data["trial_days"] = org_settings.default_trial_days(config)
         self._validate_plan_financials(data)
         if self.plan_repo.exists(organization_id, plan_code=data.get("plan_code")):
             raise AlreadyExistsException("SubscriptionPlan", "plan_code")

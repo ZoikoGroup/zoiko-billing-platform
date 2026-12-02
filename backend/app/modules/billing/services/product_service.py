@@ -93,9 +93,10 @@ class ProductService:
             except Exception:
                 pass
         if not data.get("currency"):
-            # Product Settings "Default product currency", else the org's own
-            # currency (never a fixed USD).
-            data["currency"] = getattr(config, "default_product_currency", None) or _resolve_org_currency(
+            # The organization's Default Currency (one setting: Billing Configuration -> General and
+            # Product Settings edit the same value), else the org's own currency (never a fixed USD).
+            default_ccy = getattr(config, "default_currency", None)
+            data["currency"] = getattr(default_ccy, "value", default_ccy) or _resolve_org_currency(
                 self.db, organization_id)
         if data.get("is_usage_billable") and not data.get("unit_label") and getattr(config, "usage_billing_unit", None):
             data["unit_label"] = config.usage_billing_unit

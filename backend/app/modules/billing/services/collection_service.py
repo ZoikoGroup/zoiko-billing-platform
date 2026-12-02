@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import (
     AlreadyExistsException,
+    BadRequestException,
 )
 from app.modules.billing.models import (
     BillingAuditAction,
@@ -85,6 +86,20 @@ class CollectionService:
         invoice = self.invoice_repo.get_by_id(invoice_id, organization_id)
         if self.repo.exists(organization_id, case_number=case_number):
             raise AlreadyExistsException("CollectionsCase", "case_number")
+        # Payment Settings -> Collections: on/off, default priority, auto-assign.
+        from app.modules.billing.services import org_settings
+        config = self.config_repo.get_by_organization(organization_id)
+        if not org_settings.collections_enabled(config):
+            raise BadRequestException("Collections is turned off in Payment Settings; no new cases can be opened.")
+        if not data.get("priority"):
+            data.pop("priority", None)
+            default_priority = org_settings.default_collection_priority(config)
+            if default_priority:
+                data["priority"] = default_priority
+        if data.get("assigned_to") is None and org_settings.collections_auto_assign(config):
+            collector = self._pick_collector(organization_id)
+            if collector is not None:
+                data["assigned_to"] = collector
         case = self.repo.create(
             organization_id, customer_id=customer_id,
             invoice_id=invoice_id, case_number=case_number,
@@ -96,6 +111,26 @@ class CollectionService:
         self._record_status_history(organization_id, case.id, None, CollectionsStatus.OPEN.value, created_by)
         self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "CollectionsCase", case.id)
         return case
+
+    def _pick_collector(self, organization_id: int) -> Optional[int]:
+        """The active billing operator of the organization with the fewest open collections cases
+        (ties: lowest user id), so new cases spread evenly."""
+        from sqlalchemy import func
+        from app.modules.auth.models import User, UserRole
+        from app.modules.billing.models import CollectionsCase
+
+        operators = (self.db.query(User.id)
+                     .filter(User.organization_id == organization_id, User.is_active.is_(True),
+                             User.role.in_([UserRole.BILLING_ADMIN, UserRole.ORG_ADMIN]))
+                     .order_by(User.id).all())
+        if not operators:
+            return None
+        load = dict(self.db.query(CollectionsCase.assigned_to, func.count(CollectionsCase.id))
+                    .filter(CollectionsCase.organization_id == organization_id,
+                            CollectionsCase.assigned_to.isnot(None),
+                            CollectionsCase.status.in_([CollectionsStatus.OPEN, CollectionsStatus.IN_PROGRESS]))
+                    .group_by(CollectionsCase.assigned_to).all())
+        return min((row[0] for row in operators), key=lambda uid: (load.get(uid, 0), uid))
 
     def update_case(self, case_id: int, organization_id: int, updated_by: int, **data: Any) -> CollectionsCase:
         data = filter_allowed(data, COLLECTION_ALLOWED_FIELDS)

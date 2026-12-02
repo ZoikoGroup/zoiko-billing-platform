@@ -83,7 +83,7 @@ def run_exchange_rate_refresh_job() -> Dict[str, str]:
         for config in stale_configs:
             org_id = config.organization_id
             try:
-                svc.refresh_rates(org_id)  # savepoint-scoped write
+                svc.refresh_rates(org_id, trigger="scheduled")  # savepoint-scoped write (audited)
                 db.commit()                # job owns its session -> commit here
                 summary["organisations_refreshed"] += 1
             except Exception as exc:  # noqa: BLE001

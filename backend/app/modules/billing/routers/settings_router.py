@@ -222,6 +222,7 @@ def refresh_exchange_rates(
         result = svc.refresh_exchange_rates(
             organization_id=current_user.organization_id,
             base_currency=base_currency,
+            actor_id=current_user.id,
         )
         # get_db() never commits on its own, and ExchangeRateService no longer
         # commits the shared session — the fetched rate cache is saved inside a

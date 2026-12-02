@@ -72,7 +72,23 @@ FIX_HINTS = {
     "INVALID_GSTIN": "A GSTIN is 2 digits (state), 5 letters, 4 digits, 1 letter, Z, then 1 letter or digit.",
     "INVALID_PAN": "A PAN is 5 letters, 4 digits, 1 letter.",
     "UNKNOWN_TIMEZONE": "Pick a timezone from the list on the General tab.",
+    "FISCAL_YEAR_MISMATCH": "On the General tab set Fiscal Year End to the day before the next fiscal year starts.",
 }
+
+
+# System Health / the readiness score look at the settings a user can see AND edit, nothing else: a field
+# that is hidden, derived or read-only never costs points and never raises a finding. A test keeps this list
+# equal to what the settings pages actually offer (tests/test_health_scores_visible_settings.py).
+SCORED_FIELDS = frozenset({
+    "company_name", "billing_email", "billing_phone", "website", "logo_url", "country", "postal_code",
+    "gst_number", "pan_number", "vat_number", "tin_number", "tax_number", "business_registration_number",
+    "default_currency", "base_currency", "timezone", "date_format", "currency_precision",
+    "fiscal_year_start", "fiscal_year_end",
+    "invoice_prefix", "quote_prefix", "credit_note_prefix", "refund_prefix", "default_due_days",
+    "tax_calculation_method", "tax_label", "tax_rounding_method",
+    "rounding_method", "rounding_precision", "grace_period_days", "late_payment_fee_percentage",
+    "exchange_rate_provider",
+})
 
 
 class ValidationItem:
@@ -164,6 +180,11 @@ class BillingValidationService:
                     severity="error",
                     code="VALIDATOR_INTERNAL_ERROR",
                 ))
+
+        # Only settings the user can see and edit are scored.
+        passed = [i for i in passed if i.field in SCORED_FIELDS]
+        warnings = [i for i in warnings if i.field in SCORED_FIELDS or i.field == "system"]
+        errors = [i for i in errors if i.field in SCORED_FIELDS or i.field == "system"]
 
         # Calculate overall readiness score
         readiness_score = self._calculate_score(section_scores, errors, warnings)
@@ -400,7 +421,7 @@ class BillingValidationService:
             passed.append(ValidationItem("language", f"Language is set to {lang}.", "passed"))
 
         # Score
-        key_fields = ["default_currency", "home_currency", "base_currency", "timezone"]
+        key_fields = ["default_currency", "base_currency", "timezone"]
         filled = sum(1 for f in key_fields if (data.get(f) or "").strip())
         score = (filled / len(key_fields)) * 100
 
@@ -469,6 +490,25 @@ class BillingValidationService:
                     errors.append(ValidationItem(fy_field, f"Invalid fiscal year format: '{fy_val}'. Expected MM-DD.", "error", "INVALID_FY_FORMAT"))
                 else:
                     passed.append(ValidationItem(fy_field, f"{fy_field.replace('_', ' ').title()} is {fy_val}.", "passed"))
+
+        # A fiscal year is twelve months: its end is the day before the next one starts (start 04-01, end 03-31).
+        fy_start, fy_end = (data.get("fiscal_year_start") or "").strip(), (data.get("fiscal_year_end") or "").strip()
+        if FISCAL_MONTH_PATTERN.match(fy_start) and FISCAL_MONTH_PATTERN.match(fy_end):
+            from datetime import date as _date, timedelta as _td
+
+            sm, sd = (int(x) for x in fy_start.split("-"))
+            try:
+                expected = _date(2024, sm, sd) - _td(days=1)          # 2024: a leap year, so 03-01 expects 02-29
+                got = tuple(int(x) for x in fy_end.split("-"))
+                ok = got == (expected.month, expected.day) or (got == (2, 28) and (expected.month, expected.day) == (2, 29))
+                if not ok:
+                    warnings.append(ValidationItem(
+                        "fiscal_year_end",
+                        f"Fiscal year end {fy_end} does not match a year that starts on {fy_start} (expected {expected.month:02d}-{expected.day:02d}). "
+                        "The Last Financial Year filter uses the end date.",
+                        "warning", "FISCAL_YEAR_MISMATCH"))
+            except ValueError:
+                pass
 
         # Default due days
         due_days = data.get("default_due_days")
@@ -620,11 +660,9 @@ class BillingValidationService:
             warnings.append(ValidationItem("payment_gateways", "No payment gateways are enabled.", "warning", "NO_GATEWAYS"))
 
         # Score
-        key_fields = ["default_payment_terms", "rounding_method", "rounding_precision"]
+        key_fields = ["rounding_method", "rounding_precision"]
         filled = sum(1 for f in key_fields if ((data.get(f) or "").strip() if isinstance(data.get(f), str) else data.get(f) is not None))
         score = min(((filled / len(key_fields)) * 100), 100)
-        if any_gateway:
-            score = max(score, 60)
 
         return passed, warnings, errors, "payment", score
 
@@ -677,11 +715,9 @@ class BillingValidationService:
         elif provider and provider != "manual":
             warnings.append(ValidationItem("exchange_rates", "No cached exchange rates. Click 'Refresh Now' to fetch live rates.", "warning", "NO_CACHED_RATES"))
 
-        # Score
-        if provider and provider != "manual" and cached_rates and isinstance(cached_rates, dict) and len(cached_rates) > 0:
+        # Score: the provider is the setting; whether rates were fetched is status, not a setting.
+        if provider and provider != "manual":
             score = 100
-        elif provider and provider != "manual":
-            score = 60
         elif provider == "manual":
             score = 50
         else:

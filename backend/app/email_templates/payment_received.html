@@ -31,6 +31,7 @@
             <td style="font-size: 16px; color: #111827;">{{payment_method}}</td>
           </tr>
         </table>
+        {{#if payment_notes}}<p style="color: #111827; font-size: 16px; background: #f9fafb; border-radius: 8px; padding: 12px;">{{payment_notes}}</p>{{/if}}
         <p style="color: #6b7280; font-size: 16px;">Thank you for your payment. If you have any questions regarding this transaction, please contact us.</p>
         <p style="text-align: center; margin: 24px 0;">
           <a href="{{login_url}}" style="display: inline-block; background: #059669; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: bold; line-height: 1; padding: 15px 32px; border-radius: 8px; min-height: 44px; box-sizing: border-box;">View receipt</a>

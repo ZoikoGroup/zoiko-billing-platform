@@ -108,10 +108,43 @@ def update_my_organization(
     if org is None:
         raise NotFoundException("Organization", "id")
     updates = data.model_dump(exclude_unset=True)
+    before = {field: getattr(org, field, None) for field in updates}
     for field, value in updates.items():
         setattr(org, field, value)
     db.commit()
     db.refresh(org)
+    # Every settings write leaves an audit row (who, what changed, from what).
+    changed = {f: v for f, v in updates.items() if str(before.get(f)) != str(v)}
+    if changed:
+        from app.modules.billing.models import BillingAuditAction
+        from app.modules.billing.services.audit_service import BillingAuditService
+
+        BillingAuditService(db).log(
+            org_id, getattr(current_user, "id", None), BillingAuditAction.UPDATE, "Organization", org.id,
+            old_values={f: (str(before[f]) if before[f] is not None else None) for f in changed},
+            new_values={f: (str(v) if v is not None else None) for f, v in changed.items()},
+        )
+
+    if "country" in updates and updates["country"]:
+        # The billing configuration keeps its own copy of the country (registration checks, tax
+        # defaults, System Health read it); keep the two in step so they cannot disagree.
+        try:
+            from app.modules.billing.models import BillingAuditAction, BillingConfiguration
+            from app.modules.billing.services.audit_service import BillingAuditService
+
+            cfg = db.query(BillingConfiguration).filter(BillingConfiguration.organization_id == org_id).first()
+            if cfg is not None and cfg.country != org.country:
+                old_country = cfg.country
+                cfg.country = org.country
+                cfg.updated_by = getattr(current_user, "id", None)
+                db.commit()
+                BillingAuditService(db).log(
+                    org_id, getattr(current_user, "id", None), BillingAuditAction.UPDATE, "BillingConfiguration", cfg.id,
+                    old_values={"country": old_country}, new_values={"country": org.country},
+                )
+        except Exception as e:  # noqa: BLE001 - never fail the organization save over the mirror
+            logger.warning("Could not mirror country into the billing configuration for org %s: %s", org_id, e)
+            db.rollback()
 
     if "currency" in updates and updates["currency"]:
         new_currency = updates["currency"].strip().upper()
@@ -147,7 +180,16 @@ def update_my_organization(
                     if new_currency not in supported:
                         supported.append(new_currency)
                         config.supported_currencies = supported
+                    cfg_changed = {"base_currency": new_currency, "default_currency": new_currency, "home_currency": new_currency}
+                    config.updated_by = getattr(current_user, "id", None)
                     db.commit()
+                    from app.modules.billing.models import BillingAuditAction
+                    from app.modules.billing.services.audit_service import BillingAuditService
+
+                    BillingAuditService(db).log(
+                        org_id, getattr(current_user, "id", None), BillingAuditAction.UPDATE, "BillingConfiguration", config.id,
+                        new_values={**cfg_changed, "reason": "organization currency changed"},
+                    )
                     logger.info(
                         "Synchronized BillingConfiguration currencies to %s for org %s",
                         new_currency, org.organization_code,

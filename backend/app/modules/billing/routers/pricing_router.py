@@ -67,6 +67,15 @@ def _plan_with_currency(plan, db: Session) -> dict:
     }
 
 
+def _plan_payload(data) -> dict:
+    """The request as a dict; a trial length the client did not send is left None so the organization's
+    default trial days (Pricing Settings) apply."""
+    payload = data.model_dump()
+    if "trial_days" not in data.model_fields_set:
+        payload["trial_days"] = None
+    return payload
+
+
 @router.post(
     "",
     response_model=PricingPlanResponse,
@@ -86,7 +95,7 @@ def create_plan(
     plan = svc.create_plan(
         organization_id=current_user.organization_id,
         created_by=current_user.id,
-        **data.model_dump(),
+        **_plan_payload(data),
     )
     return _plan_with_currency(plan, db)
 

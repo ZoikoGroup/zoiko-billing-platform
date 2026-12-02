@@ -385,9 +385,7 @@ class BillingAdminService:
              "credit_note_sequence_reset", None, CreditNote),
             ("Refund",      "refund_prefix",       "refund_number_format",
              "refund_sequence_reset", None, Refund),
-            ("Write-off",   "write_off_prefix",    "write_off_number_format",
-             "write_off_sequence_reset", None, WriteOff),
-        ]
+        ]   # write-off numbering has no setting a user can see, so it is not checked or scored
         used_prefixes = {}
         now = datetime.utcnow()
         year = now.year
@@ -790,6 +788,16 @@ class BillingAdminService:
         except Exception:
             return {"connectable": False, "response_time_ms": round((time.time() - start) * 1000, 2)}
 
+    def _clock_fields(self, organization_id: int) -> dict:
+        """timezone + local check time for the System Health payload (Billing Configuration -> Timezone)."""
+        from app.modules.billing.utils.org_time import org_now, org_timezone_name
+
+        try:
+            return {"timezone": org_timezone_name(self.db, organization_id),
+                    "checked_at_local": org_now(self.db, organization_id).strftime("%Y-%m-%d %H:%M:%S %Z")}
+        except Exception:  # noqa: BLE001 - the health check never fails over a clock label
+            return {}
+
     def _run_billing_health_check_uncached(self, organization_id: int, force_smtp_probe: bool = False) -> BillingHealthCheckResponse:
         components = []
         config = self.repo.get_by_organization(organization_id)
@@ -834,7 +842,7 @@ class BillingAdminService:
             # Cannot proceed without config — return early
             return BillingHealthCheckResponse(
                 overall_status="down", readiness_score=0,
-                components=components, checked_at=checks_at,
+                components=components, checked_at=checks_at, **self._clock_fields(organization_id),
             )
 
         # 3. Company profile check
@@ -1107,7 +1115,7 @@ class BillingAdminService:
 
         return BillingHealthCheckResponse(
             overall_status=overall, readiness_score=score,
-            components=components, checked_at=checks_at,
+            components=components, checked_at=checks_at, **self._clock_fields(organization_id),
         )
 
     # ── Validation Diagnostics ───────────────────────────────────────────────
@@ -1136,7 +1144,7 @@ class BillingAdminService:
                 "Registration",
             ),
             currency=_field_status(
-                ["default_currency", "home_currency", "base_currency", "timezone", "language"],
+                ["default_currency", "base_currency", "timezone"],
                 "Currency",
             ),
             invoicing=_field_status(
@@ -1149,15 +1157,15 @@ class BillingAdminService:
                 "Tax Configuration",
             ),
             payment=_field_status(
-                ["default_payment_terms", "rounding_method", "rounding_precision"],
+                ["rounding_method", "rounding_precision"],
                 "Payment",
             ),
             exchange_rate=_field_status(
-                ["exchange_rate_provider", "exchange_rate_base_currency"],
+                ["exchange_rate_provider"],
                 "Exchange Rate",
             ),
             numbering=_field_status(
-                ["invoice_prefix", "quote_prefix", "credit_note_prefix", "refund_prefix", "write_off_prefix"],
+                ["invoice_prefix", "quote_prefix", "credit_note_prefix", "refund_prefix"],
                 "Numbering",
             ),
         )

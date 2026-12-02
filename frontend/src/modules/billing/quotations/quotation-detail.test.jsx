@@ -20,6 +20,7 @@ vi.mock("../../../service/billingService", () => ({
     cancel: vi.fn(),
     recalculate: vi.fn(),
     duplicate: vi.fn(),
+    versions: vi.fn(() => Promise.resolve([])),
   },
   customerApi: {
     get: vi.fn(() => Promise.resolve({ id: 9, display_name: "Acme Corp" })),
@@ -34,7 +35,8 @@ vi.mock("../../../service/billingService", () => ({
 }));
 
 import QuotationDetailPage from "./quotation-detail";
-import { quoteApi, contractApi } from "../../../service/billingService";
+import { quoteApi, contractApi, settingsApi } from "../../../service/billingService";
+import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
 
 const ACCEPTED_QUOTE = {
   id: 1, quote_number: "QUO-0001", status: "accepted", customer_id: 9,
@@ -177,5 +179,32 @@ describe("QuotationDetailPage dialogs (shared Modal)", () => {
     fireEvent.change(within(dialog).getByPlaceholderText("INV-0001"), { target: { value: "INV-9003" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /^convert$/i }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Convert to Invoice" })).not.toBeInTheDocument());
+  });
+});
+
+describe("QuotationDetailPage version history", () => {
+  it("lists the saved earlier versions when Quotation Settings -> Version History is on", async () => {
+    invalidateGlobalBillingConfig();
+    settingsApi.getConfig.mockResolvedValue({ default_currency: "USD", quotation_extra_settings: { version_history: true } });
+    quoteApi.versions.mockResolvedValue([
+      { version_number: 2, reason: "item added", created_at: "2026-12-02T10:00:00Z", snapshot: { header: { subject: "Third", total_amount: "100.00", currency: "USD" }, items: [] } },
+      { version_number: 1, reason: "quote edited", created_at: "2026-12-01T10:00:00Z", snapshot: { header: { subject: "Second", total_amount: "50.00", currency: "USD" }, items: [{}] } },
+    ]);
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: /versions/i }));
+    const panel = await screen.findByTestId("quote-versions");
+    expect(within(panel).getByText("Version 2")).toBeInTheDocument();
+    expect(within(panel).getByText(/Second · 1 line/)).toBeInTheDocument();
+    expect(quoteApi.versions).toHaveBeenCalledWith("1");
+    invalidateGlobalBillingConfig();
+  });
+
+  it("shows no Versions tab and does not ask for versions when the setting is off", async () => {
+    invalidateGlobalBillingConfig();
+    settingsApi.getConfig.mockResolvedValue({ default_currency: "USD" });
+    renderDetail();
+    await screen.findAllByText("QUO-0001", { exact: false });
+    expect(screen.queryByRole("button", { name: /^versions$/i })).toBeNull();
+    expect(quoteApi.versions).not.toHaveBeenCalled();
   });
 });

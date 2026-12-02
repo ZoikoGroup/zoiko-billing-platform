@@ -88,7 +88,8 @@ def test_product_settings_apply_on_create(db_session):
     config.product_numbering_format = "{PREFIX}{NUMBER}"
     config.default_category_id = cat.id
     config.default_tax_rate = "18"
-    config.default_product_currency = "INR"
+    from app.modules.billing.models import CurrencyCode
+    config.default_currency = CurrencyCode.INR
     config.usage_billing_unit = "api_call"
     config.require_sku = "no"
     db_session.commit()

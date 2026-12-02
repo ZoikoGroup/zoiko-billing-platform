@@ -242,6 +242,7 @@ class PaymentService:
                     organization_id=organization_id,
                     db=self.db,
                     subject=(payment_settings.get("receipt_email_subject") or "").strip() or None,
+                    payment_notes=payment_settings.get("payment_notes") or "",
                 )
         except Exception as e:
             logger.warning("Failed to send payment receipt email for payment %s: %s", payment_number, e)

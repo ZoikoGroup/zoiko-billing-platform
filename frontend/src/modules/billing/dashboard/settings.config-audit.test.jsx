@@ -51,30 +51,61 @@ describe("Billing Configuration audit", () => {
     expect(m.updateConfig.mock.calls[0][0].supported_payment_methods).toEqual(["credit_card", "bank_transfer", "upi"]);
   });
 
-  it("shows every Advanced switch (none hidden) and no Planned badge", async () => {
+  // The settings rule: a setting is shown only if it works. Anything that does
+  // nothing yet is hidden and listed as roadmap in docs/BILLING_CONFIGURATION_AUDIT.
+  it("Advanced tab shows only switches that change behaviour", async () => {
     render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
     await openTab("Advanced");
-    for (const id of ["enable_approval_workflow", "enable_audit_logs", "enable_quotes"]) {
-      expect(document.getElementById(id)).not.toBeNull();
+    expect(document.getElementById("enable_quotes")).not.toBeNull();
+    for (const id of ["enable_approval_workflow", "enable_audit_logs", "enable_auto_taxes"]) {
+      expect(document.getElementById(id)).toBeNull();
     }
-    expect(screen.queryByText(/Planned — not applied yet/)).toBeNull();
-    expect(document.getElementById("enable_approval_workflow").closest("label").textContent).toMatch(/no approval step yet/i);
+    expect(screen.queryByText(/Planned|not available yet|not applied/i)).toBeNull();
   });
 
-  it("General tab has every Regional field: currencies, precision, symbol position, date format, fiscal year, timezone, language", async () => {
+  it("General tab shows the regional settings that work and hides the ones that do not", async () => {
     render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
     await screen.findByDisplayValue("Acme");
-    for (const label of ["Default Currency", "Home Currency", "Base Currency", "Currency Precision", "Currency Symbol Position",
-      "Date Format", "Fiscal Year Start", "Fiscal Year End", "Timezone", "Language", "Short Name"]) {
+    for (const label of ["Base Currency", "Default Currency", "Timezone", "Currency Precision", "Currency Symbol Position", "Date Format",
+      "Fiscal Year Start", "Fiscal Year End"]) {
       expect(screen.getAllByRole("group", { name: label }).length).toBeGreaterThan(0);
+    }
+    for (const label of ["Home Currency", "Language", "Short Name"]) {         // home = base; language/short name do nothing yet
+      expect(screen.queryByRole("group", { name: label })).toBeNull();
     }
   });
 
-  it("the Revenue tab is back with its fields", async () => {
+  it("saves Timezone, Default Currency, Fiscal Year End and Require Tax ID", async () => {
     render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
-    await openTab("Revenue");
-    expect(screen.getByRole("group", { name: "Recognition Method" })).toBeInTheDocument();
-    expect(document.getElementById("enable_revenue_recognition")).not.toBeNull();
-    expect(document.getElementById("enable_multi_currency")).not.toBeNull();
+    await screen.findByDisplayValue("Acme");
+    const control = (label) => screen.getAllByLabelText(label).find((el) => ["SELECT", "INPUT"].includes(el.tagName));
+    fireEvent.change(control("Timezone"), { target: { value: "Asia/Kolkata" } });
+    fireEvent.change(control("Fiscal Year End"), { target: { value: "03-31" } });
+    await openTab("Tax");
+    fireEvent.click(screen.getByRole("switch", { name: "Require tax ID" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /save changes/i })[0]);
+    await waitFor(() => expect(m.updateConfig).toHaveBeenCalled());
+    const sent = m.updateConfig.mock.calls.at(-1)[0];
+    expect(sent).toMatchObject({ timezone: "Asia/Kolkata", fiscal_year_end: "03-31" });
+    expect(sent.customer_extra_settings).toMatchObject({ require_tax_id_on_invoices: true });
+  });
+
+  it("has no Revenue tab, and no revenue-recognition, multi-currency, SMS, WhatsApp or auto-capture switches", async () => {
+    render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
+    await screen.findByDisplayValue("Acme");
+    expect(screen.queryByRole("tab", { name: /revenue/i })).toBeNull();
+    for (const id of ["enable_revenue_recognition", "enable_multi_currency", "reminder_sms_enabled",
+      "reminder_whatsapp_enabled", "auto_capture_enabled", "withholding_tax_enabled", "reverse_charge_enabled", "compound_tax_enabled"]) {
+      expect(document.getElementById(id)).toBeNull();
+    }
+  });
+
+  it("the Tax tab keeps the applied tax types and settings", async () => {
+    render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
+    await openTab("Tax");
+    for (const id of ["gst_enabled", "sales_tax_enabled", "service_tax_enabled", "is_tax_inclusive_default", "show_tax_on_invoice", "enable_auto_tax_calculation"]) {
+      expect(document.getElementById(id)).not.toBeNull();
+      expect(document.getElementById(id)).not.toBeDisabled();
+    }
   });
 });

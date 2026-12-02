@@ -262,7 +262,9 @@ class InvoiceRepository(BaseRepository[Invoice]):
         from app.modules.billing.utils.date_utils import get_period_dates
 
         metrics = BillingMetrics(self.db, organization_id, currency_rates)
-        start, end = get_period_dates(period) if period else (None, None)
+        from app.modules.billing.utils.org_time import org_today
+
+        start, end = get_period_dates(period, today=org_today(self.db, organization_id)) if period else (None, None)
         return {
             "total_invoices": metrics.billed_count(start, end),
             "total_amount": metrics.billed_revenue(start, end),
