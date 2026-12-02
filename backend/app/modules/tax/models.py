@@ -270,6 +270,8 @@ class ProductTaxClassification(Base):
     product_id             = _fk("products.id", nullable=False, index=True)
     tax_code_id            = _fk("tax_codes.id", nullable=False)
     reason                 = Column(Text, nullable=True)
+    # P1-4: India HSN (goods) / SAC (services) code for this product; null for other markets.
+    hsn_sac_code           = Column(String(8), nullable=True)
     status                 = Column(CaseInsensitiveEnum(TenantApprovalStatus), nullable=False, index=True,
                                     default=TenantApprovalStatus.PROPOSED, server_default=TenantApprovalStatus.PROPOSED.name)
     proposed_by            = _user_fk()

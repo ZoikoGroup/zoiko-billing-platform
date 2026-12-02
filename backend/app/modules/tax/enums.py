@@ -328,7 +328,12 @@ class RegistrationStatus(str, enum.Enum):
 class VerificationStatus(str, enum.Enum):
     UNVERIFIED = "unverified"
     VERIFIED   = "verified"
-    INVALID    = "invalid"
+    INVALID    = "invalid"          # legacy value, kept for existing rows; new records use NOT_VALID
+    # P1-4: an authority lookup has more outcomes than yes/no. UNAVAILABLE is not NOT_VALID.
+    NOT_VALID       = "not_valid"        # the authority (or the local checksum) says the number is not valid
+    UNAVAILABLE     = "unavailable"      # the authority could not be asked or did not answer: no conclusion
+    EXPIRED         = "expired"          # a previous verification has lapsed
+    REVIEW_REQUIRED = "review_required"  # the answer conflicts with what we hold (e.g. cancelled, name mismatch)
 
 
 class AddressRole(str, enum.Enum):

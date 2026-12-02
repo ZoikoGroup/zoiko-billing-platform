@@ -17,8 +17,9 @@ effective-dated, so every ACTIVE version must stay in the running code).
 from app.modules.tax.engines import register_rule_pack
 from app.modules.tax.rule_packs.au_gst import AuGstDomesticServices
 from app.modules.tax.rule_packs.gb_vat import UkVatDomesticServices
+from app.modules.tax.rule_packs.in_gst import IndiaGstDomesticServices
 
-NATIVE_PACKS = (UkVatDomesticServices, AuGstDomesticServices)
+NATIVE_PACKS = (UkVatDomesticServices, AuGstDomesticServices, IndiaGstDomesticServices)
 
 for _pack in NATIVE_PACKS:
     register_rule_pack(_pack)

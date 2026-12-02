@@ -46,7 +46,11 @@ from app.modules.tax.policy_schemas import (
     CertificateCreate,
     ClassificationCreate,
     DecisionRequest,
+    DebitNoteVoid,
+    EInvoiceCancel,
+    EInvoiceObligationCreate,
     GovernedCreditCreate,
+    GovernedDebitCreate,
     ImpactPreviewRequest,
     QuoteCreate,
     LegalBasisCreate,
@@ -1580,3 +1584,97 @@ for _action, _dep, _summary in (
 ):
     router.add_api_route(f"/provider-transactions/{{row_id}}/{_action}", _transaction_action(_action),
                          methods=["POST"], dependencies=[Depends(_dep)], summary=_summary)
+
+
+# ── P1-6 debit notes (governed invoices; numbering per seller, series and period) ──
+
+@router.post("/invoices/{invoice_id}/debit-notes/preview",
+             summary="Preview a governed debit note from the original snapshot (nothing is written)",
+             dependencies=[Depends(get_current_billing_admin)])
+def preview_governed_debit_note(invoice_id: int, data: GovernedDebitCreate, db: Session = Depends(get_db),
+                                organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.governed_debit_service import GovernedDebitService
+
+    return GovernedDebitService(db).preview(organization_id, invoice_id, lines=[l.model_dump() for l in data.lines])
+
+
+@router.post("/invoices/{invoice_id}/debit-notes", status_code=status.HTTP_201_CREATED,
+             summary="Debit a governed invoice (tax from its snapshot; numbered gap-free per seller, series, period)",
+             dependencies=[Depends(get_current_billing_admin)])
+def create_governed_debit_note(invoice_id: int, data: GovernedDebitCreate, db: Session = Depends(get_db),
+                               organization_id: int = Depends(get_organization_id),
+                               current_user=Depends(get_current_user)):
+    from app.modules.tax.governed_debit_service import GovernedDebitService, view_debit_note
+
+    svc = GovernedDebitService(db)
+    note = svc.create(organization_id, current_user.id, invoice_id, lines=[l.model_dump() for l in data.lines],
+                      reason=data.reason, issue_date=data.issue_date)
+    return view_debit_note(db, note)
+
+
+@router.get("/invoices/{invoice_id}/debit-notes", summary="Debit notes of an invoice",
+            dependencies=[Depends(get_current_billing_admin)])
+def list_governed_debit_notes(invoice_id: int, db: Session = Depends(get_db),
+                              organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.governed_debit_service import GovernedDebitService, view_debit_note
+
+    return {"items": [view_debit_note(db, n) for n in GovernedDebitService(db).list_for_invoice(organization_id, invoice_id)]}
+
+
+@router.post("/debit-notes/{debit_note_id}/void", summary="Void a debit note (its number is never reused)",
+             dependencies=[Depends(get_current_finance_approver)])
+def void_governed_debit_note(debit_note_id: int, data: DebitNoteVoid, db: Session = Depends(get_db),
+                             organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.tax.governed_debit_service import GovernedDebitService, view_debit_note
+
+    svc = GovernedDebitService(db)
+    return view_debit_note(db, svc.void(organization_id, current_user.id, debit_note_id, data.reason))
+
+
+# ── P1-5 India e-invoice (IRP): obligations, record, cancel ──
+
+@router.get("/einvoices", summary="The e-invoice (IRP) record of a document (own organization only)",
+            dependencies=[Depends(get_current_billing_admin)])
+def get_einvoice(document_id: int = Query(..., ge=1), document_type: str = Query("invoice", max_length=20),
+                 db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.einvoice_service import EInvoiceService, view_record
+
+    row = EInvoiceService(db).record_for(organization_id, document_type, document_id)
+    if row is None:
+        raise NotFoundException("E-invoice record")
+    return view_record(row)
+
+
+@router.post("/einvoices/{document_type}/{document_id}/cancel",
+             summary="Cancel an IRN inside the authority's 24-hour window",
+             dependencies=[Depends(get_current_finance_approver)])
+def cancel_einvoice(document_type: str, document_id: int, data: EInvoiceCancel, db: Session = Depends(get_db),
+                    organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.einvoice_service import EInvoiceService, view_record
+
+    return view_record(EInvoiceService(db).cancel(organization_id, document_type, document_id,
+                                                  reason_code=data.reason_code, remarks=data.remarks))
+
+
+@router.post("/einvoice-obligations", status_code=status.HTTP_201_CREATED,
+             summary="Propose an effective-dated e-invoice obligation for a seller entity",
+             dependencies=[Depends(get_current_billing_admin)])
+def propose_einvoice_obligation(data: EInvoiceObligationCreate, db: Session = Depends(get_db),
+                                organization_id: int = Depends(get_organization_id),
+                                current_user=Depends(get_current_user)):
+    from app.modules.tax.einvoice_service import EInvoiceService
+
+    row = EInvoiceService(db).propose_obligation(organization_id, current_user.id, **data.model_dump())
+    return {"id": row.id, "status": row.status.name}
+
+
+@router.post("/einvoice-obligations/{obligation_id}/approve", summary="Approve an e-invoice obligation (different user)",
+             dependencies=[Depends(get_current_finance_approver)])
+def approve_einvoice_obligation(obligation_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+                                organization_id: int = Depends(get_organization_id),
+                                current_user=Depends(get_current_user)):
+    from app.modules.tax.einvoice_service import EInvoiceService
+
+    row = EInvoiceService(db).decide_obligation(organization_id, current_user.id, obligation_id, approve=True,
+                                                reason=data.reason)
+    return {"id": row.id, "status": row.status.name}

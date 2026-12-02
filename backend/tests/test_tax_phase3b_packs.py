@@ -303,11 +303,11 @@ def au(w):
 
 # ── §14 scope: native packs are UK and Australia only ───────────────────
 
-def test_native_packs_are_uk_and_australia_only():
+def test_native_packs_are_uk_australia_and_india_only():   # P1-4 added India
     packs = registered_rule_packs()
-    assert set(packs) == {UkVatDomesticServices.code, AuGstDomesticServices.code}
+    assert set(packs) == {UkVatDomesticServices.code, AuGstDomesticServices.code, "IN-GST-DOMESTIC-SERVICES"}
     markets = {(m["jurisdiction_code"], m["tax_type"]) for p in packs.values() for m in p.markets()}
-    assert markets == {("GB", "VAT"), ("AU", "GST")}
+    assert markets == {("GB", "VAT"), ("AU", "GST"), ("IN", "GST")}
     assert not any(code.startswith(("US", "CA")) for code, _ in markets)          # provider markets (Phase 4)
 
 

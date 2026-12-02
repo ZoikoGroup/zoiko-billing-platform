@@ -193,6 +193,8 @@ class TaxContextBuilder:
                                  supply_category=cls.tax_code.supply_category,
                                  registry_product_scope=cls.tax_code.registry_product_scope,
                                  classification_version=cls.classification_version)
+                    if cls.hsn_sac_code:          # only when set, so other markets' fingerprints do not change
+                        entry["hsn_sac"] = cls.hsn_sac_code
                     categories.add(cls.tax_code.supply_category)
             line_facts.append(entry)
         facts["lines"] = line_facts
@@ -325,6 +327,19 @@ class TaxContextBuilder:
             elif t.verification_status == VerificationStatus.UNVERIFIED:
                 issue(ContextIssueKind.UNVERIFIED, "TAX_ID_UNVERIFIED", f"buyer.tax_ids[{t.id}]",
                       f"Tax ID {t.id} is unverified and is not evidence of business status.")
+            elif t.verification_status in (VerificationStatus.NOT_VALID, VerificationStatus.INVALID):
+                issue(ContextIssueKind.UNVERIFIED, "TAX_ID_NOT_VALID", f"buyer.tax_ids[{t.id}]",
+                      f"Tax ID {t.id} is not valid and is not evidence of business status.")
+            elif t.verification_status == VerificationStatus.UNAVAILABLE:
+                # Unavailable is not invalid: no conclusion, no business evidence, try the lookup again.
+                issue(ContextIssueKind.UNVERIFIED, "TAX_ID_VERIFICATION_UNAVAILABLE", f"buyer.tax_ids[{t.id}]",
+                      f"The authority could not confirm tax ID {t.id}; verify it again.")
+            elif t.verification_status == VerificationStatus.EXPIRED:
+                issue(ContextIssueKind.EXPIRED, "TAX_ID_VERIFICATION_EXPIRED", f"buyer.tax_ids[{t.id}]",
+                      f"The verification of tax ID {t.id} has expired.")
+            elif t.verification_status == VerificationStatus.REVIEW_REQUIRED:
+                issue(ContextIssueKind.AMBIGUOUS, "TAX_ID_REVIEW_REQUIRED", f"buyer.tax_ids[{t.id}]",
+                      f"Tax ID {t.id} needs review: the authority's answer conflicts with the record.")
 
         # B2B only from evidence; never from customer_type or an unverified ID (T08).
         business_status = "BUSINESS" if business_evidence else None

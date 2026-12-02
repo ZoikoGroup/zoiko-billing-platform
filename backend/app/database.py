@@ -756,6 +756,8 @@ import app.modules.tax.retro_models  # noqa: F401,E402  Phase 8 PR 4: retroactiv
 import app.modules.tax.source_monitor_models  # noqa: F401,E402  Phase 8 PR 5: source monitoring
 import app.modules.tax.certification_models  # noqa: F401,E402  P0-10: certification register (platform, non-tenant)
 import app.modules.tax.operation_models  # noqa: F401,E402  P1-3: persisted finalize operations (tenant)
+import app.modules.tax.einvoice_models  # noqa: F401,E402  P1-5: India e-invoice obligations and records (tenant)
+import app.modules.billing.debit_note_models  # noqa: F401,E402  P1-6: debit notes and document number series (tenant)
 import app.modules.tax.fx_models  # noqa: F401,E402  P1-1: statutory FX policy and rates (platform, non-tenant)
 import app.modules.tax.provider_issuance  # noqa: F401,E402 — registers the locked-draft guard (issuing via provider)
 import app.modules.chatbot.models  # noqa: F401,E402 — 28-table AI assistant schema

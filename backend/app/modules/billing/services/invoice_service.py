@@ -1035,6 +1035,7 @@ class InvoiceService:
             gate = self._governed_gate()
             try:
                 quote = gate.prepare(inv)
+                self._ensure_statutory_registration(inv, quote, operations, updated_by, gate.is_remote(quote))
                 if gate.is_remote(quote):
                     # Provider tax: transactional outbox (Phase 4a-1). Returns SENT,
                     # or a locked DRAFT that reconciliation finishes.
@@ -1042,9 +1043,13 @@ class InvoiceService:
                 return self.complete_governed_issue(inv, quote, updated_by)
             except BadRequestException as exc:
                 self.db.rollback()
-                operations.record_hold(organization_id, "invoice", invoice_id,
-                                       getattr(exc, "code", None) or type(exc).__name__.upper()[:60],
-                                       str(getattr(exc, "message", exc)))
+                from app.modules.tax.einvoice_service import StatutoryPending
+
+                if not isinstance(exc, StatutoryPending):
+                    # StatutoryPending (P1-5) stays STATUTORY_PENDING: the authority's answer is not known yet.
+                    operations.record_hold(organization_id, "invoice", invoice_id,
+                                           getattr(exc, "code", None) or type(exc).__name__.upper()[:60],
+                                           str(getattr(exc, "message", exc)))
                 raise
         self.recalculate_invoice(invoice_id, organization_id)
         if enforce_credit_limit:
@@ -1059,6 +1064,23 @@ class InvoiceService:
         self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
         self._after_issue(inv, updated_by, emailed=False)
         return self.repo.get_by_id(invoice_id, organization_id)
+
+    def _ensure_statutory_registration(self, inv: Invoice, quote, operations, actor_id, is_remote: bool) -> None:
+        """P1-5: an invoice that needs an Indian IRN is issued only after the authority registered it. The
+        operation goes to STATUTORY_PENDING (committed) first; failure leaves it pending or held, never issued."""
+        from app.modules.tax.einvoice_service import EInvoiceService, StatutoryRejected
+
+        service = EInvoiceService(self.db)
+        if not service.needs_irn(inv.organization_id, inv):
+            return
+        if is_remote:
+            raise StatutoryRejected("Provider-computed tax cannot be registered with the Indian e-invoice portal "
+                                    "yet; this invoice cannot be issued.", "IRP_PROVIDER_UNSUPPORTED")
+        row = operations.active_for(inv.organization_id, "invoice", inv.id)
+        if row is not None:
+            operations.statutory_pending(row, quote.id)
+            self.db.commit()
+        service.register(inv.organization_id, actor_id, inv, quote, operation_id=getattr(row, "operation_id", None))
 
     def _require_customer_tax_id(self, inv: Invoice, organization_id: int) -> None:
         """Billing Configuration -> Require Tax ID: with it on, an invoice is not issued to a customer who has

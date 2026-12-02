@@ -150,6 +150,11 @@ class TenantTaxService:
             changes.get("verification_method") or row.verification_method
         ):
             raise BadRequestException("A VERIFIED registration needs the verification method recorded.")
+        if changes.get("verification_status") == VerificationStatus.VERIFIED and self._is_indian_gst(row):
+            from app.modules.tax.india_gst import check_gstin
+
+            if not check_gstin(row.registration_number).ok:
+                raise BadRequestException("This GSTIN fails the syntax/checksum check and cannot be recorded as VERIFIED.")
         before = {k: _name(getattr(row, k)) for k in changes}
         for key, value in changes.items():
             setattr(row, key, value)
@@ -160,6 +165,10 @@ class TenantTaxService:
                   old_values=before, new_values={k: _name(v) for k, v in changes.items()})
         self.db.commit()
         return row
+
+    def _is_indian_gst(self, row: EntityTaxRegistration) -> bool:
+        jurisdiction = self.db.get(TaxJurisdiction, row.jurisdiction_id)
+        return jurisdiction is not None and jurisdiction.code == "IN"
 
     @staticmethod
     def registration_valid_on(row: Optional[EntityTaxRegistration], day: date) -> list[str]:
