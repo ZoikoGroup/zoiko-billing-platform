@@ -182,6 +182,9 @@ class OrganizationDetail(BaseModel):
     registration_number: Optional[str] = None
     billing_classification: Optional[BillingClassification] = None
     billing_source: Optional[BillingSource] = None
+    # ZB-SEC-PRIV-001 opt-in; editable via PUT /organizations/me, returned so
+    # the page shows the real setting instead of assuming one.
+    require_tenant_approval_for_support_access: bool = False
     total_customers: int = 0
     active_customers: int = 0
     billing_admins: int = 0
