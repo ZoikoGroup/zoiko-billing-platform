@@ -26,6 +26,17 @@ vi.mock("./taxRegistryService", async (importOriginal) => ({
   ...Object.fromEntries(Object.keys(svc).map((k) => [k, (...args) => svc[k](...args)])),
 }));
 
+vi.mock("./taxComplianceService", async (importOriginal) => ({
+  ...(await importOriginal()),
+  getProviderAdapterStatus: () => Promise.resolve({
+    adapters: [{ provider: "avatax", label: "AvaTax", environments: ["PRODUCTION", "SANDBOX"], live_transport_enabled: false, adapter_version: "avatax-rest-v2-sandbox-1" },
+               { provider: "vertex", label: "Vertex", environments: ["PRODUCTION", "SANDBOX"], live_transport_enabled: false, adapter_version: "vertex-rest-sandbox-1" }],
+    comparator: { comparator: "stripe_tax", enabled: false, source_of_truth: false, window_days: 30, compared: 3,
+                  by_status: { MATCH: 2, DIFFERENT: 1, UNAVAILABLE: 0, NOT_COMPARABLE: 0 },
+                  by_difference_code: { TOTAL_TAX_DIFFERS: 1, LINE_TAX_DIFFERS: 0, RATE_SET_DIFFERS: 0 } },
+  }),
+}));
+
 import TaxControlCenterPage from "./TaxControlCenterPage";
 import { resetPeopleCache } from "./shared";
 
@@ -70,6 +81,17 @@ describe("P9 provider operations", () => {
     expect(screen.getByText("Circuit closed (normal)")).toBeInTheDocument();          // icon + text
     expect(screen.getByText(/Oldest active item: 1 h 2 min · Review required: 2 · Done: 40/)).toBeInTheDocument();
     expect(screen.getByText(/last finished 2 min ago/)).toBeInTheDocument();
+  });
+
+  it("lists the AvaTax and Vertex adapters with the live switch off, and the Stripe Tax comparison as counts (P2-6)", async () => {
+    renderAt("/super-admin/tax/providers");
+    expect(await screen.findByText(/AvaTax: live connection off/)).toBeInTheDocument();
+    expect(screen.getByText(/Vertex: live connection off/)).toBeInTheDocument();
+    expect(screen.getByText(/never used to set tax/)).toBeInTheDocument();
+    const results = screen.getByRole("list", { name: "Comparison results" });
+    expect(within(results).getByText("Match: 2")).toBeInTheDocument();
+    expect(within(results).getByText("Different: 1")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Differences by kind" })).getByText("Total tax differs: 1")).toBeInTheDocument();
   });
 
   it("suspends with a reason, then MFA step-up and one retry", async () => {

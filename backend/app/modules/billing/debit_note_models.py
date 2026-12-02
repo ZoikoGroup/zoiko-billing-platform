@@ -16,6 +16,7 @@ All tenant data: organization_id on every row.
 """
 import enum
 
+from app.core.money_type import Money
 from sqlalchemy import (
     CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint,
 )
@@ -63,9 +64,9 @@ class DebitNote(Base):
     status             = Column(CaseInsensitiveEnum(DebitNoteStatus), nullable=False, default=DebitNoteStatus.ISSUED)
     reason             = Column(Text, nullable=False)
     currency           = Column(String(3), nullable=False)
-    subtotal           = Column(Numeric(14, 2), nullable=False)
-    tax_amount         = Column(Numeric(14, 2), nullable=False)
-    total_amount       = Column(Numeric(14, 2), nullable=False)
+    subtotal           = Column(Money(15, 3), nullable=False)
+    tax_amount         = Column(Money(15, 3), nullable=False)
+    total_amount       = Column(Money(15, 3), nullable=False)
     issue_date         = Column(Date, nullable=False)
     voided_at          = Column(DateTime(timezone=True), nullable=True)
     voided_reason      = Column(Text, nullable=True)
@@ -94,6 +95,6 @@ class DebitNoteTaxLine(Base):
     component_code         = Column(String(60), nullable=False)
     rate_percent           = Column(Numeric(9, 6), nullable=False)
     description            = Column(String(500), nullable=True)
-    taxable_base           = Column(Numeric(14, 2), nullable=False)
-    tax_amount             = Column(Numeric(14, 2), nullable=False)
+    taxable_base           = Column(Money(15, 3), nullable=False)
+    tax_amount             = Column(Money(15, 3), nullable=False)
     created_at             = Column(DateTime(timezone=True), nullable=False)

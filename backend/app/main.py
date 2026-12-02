@@ -275,6 +275,8 @@ from app.modules.tax.fx_router import router as tax_fx_router
 app.include_router(tax_fx_router)
 from app.modules.tax.verification_router import router as tax_verification_router
 app.include_router(tax_verification_router)
+from app.modules.tax.provider_status_router import router as tax_provider_status_router  # noqa: E402  P2-6
+app.include_router(tax_provider_status_router)
 # Public estimate links live OUTSIDE billing_router (which is gated by
 # require_active_subscription) — the HMAC-signed token is the authentication.
 app.include_router(public_quote_router, prefix="/billing")

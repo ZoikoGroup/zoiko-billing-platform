@@ -13,6 +13,7 @@ Tenant data: organization_id NOT NULL on both. No customer contact data is store
 """
 import enum
 
+from app.core.money_type import Money
 from sqlalchemy import (
     JSON, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint,
 )
@@ -68,7 +69,7 @@ class AccountingExportRecord(Base):
     idempotency_key  = Column(String(64), nullable=False)
     content_hash     = Column(String(64), nullable=False)
     currency         = Column(String(3), nullable=False)
-    amount           = Column(Numeric(14, 2), nullable=False)
+    amount           = Column(Money(15, 3), nullable=False)
     status           = Column(String(20), nullable=False)
     attempts         = Column(Integer, nullable=False, default=0)
     external_ref     = Column(String(120), nullable=True)

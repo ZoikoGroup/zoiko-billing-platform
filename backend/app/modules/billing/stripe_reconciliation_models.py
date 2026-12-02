@@ -10,6 +10,7 @@ P1-8 tables (tenant data, organization_id NOT NULL):
                              against Billing payments: counts and amounts only, mismatches flagged.
                              Nothing here moves money.
 """
+from app.core.money_type import Money
 from sqlalchemy import (
     JSON, Column, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint,
 )
@@ -40,13 +41,13 @@ class StripePayoutRecon(Base):
     connected_account_id = Column(String(255), nullable=False)
     payout_id            = Column(String(255), nullable=False)
     currency             = Column(String(3), nullable=False)
-    payout_amount        = Column(Numeric(14, 2), nullable=False)
+    payout_amount        = Column(Money(15, 3), nullable=False)
     payout_status        = Column(String(20), nullable=True)
     arrival_date         = Column(DateTime(timezone=True), nullable=True)
     txn_count            = Column(Integer, nullable=False, default=0)
-    gross_amount         = Column(Numeric(14, 2), nullable=False, default=0)
-    fee_amount           = Column(Numeric(14, 2), nullable=False, default=0)
-    net_amount           = Column(Numeric(14, 2), nullable=False, default=0)
+    gross_amount         = Column(Money(15, 3), nullable=False, default=0)
+    fee_amount           = Column(Money(15, 3), nullable=False, default=0)
+    net_amount           = Column(Money(15, 3), nullable=False, default=0)
     matched_payments     = Column(Integer, nullable=False, default=0)
     state                = Column(String(12), nullable=False)          # MATCHED | MISMATCH
     mismatches           = Column(JSON, nullable=True)                 # [{code, balance_transaction_id?}]

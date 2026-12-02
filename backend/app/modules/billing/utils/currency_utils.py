@@ -42,12 +42,14 @@ CURRENCY_SYMBOL_MAP = {
     "OMR": "\u0631.\u0639",
 }
 
+# ISO 4217 minor units (P2-5) for the currencies the PSP and the money columns treat the same way.
+# Not listed on purpose: ISK and UGX (ISO 0, but Stripe takes them with 2 decimals) and MGA (ISO 2, but
+# Stripe takes it with 0), so the PSP conversion in stripe_service stays correct for them. tax/currencies.py
+# holds the full ISO table the governed tax engine uses.
 CURRENCY_DECIMAL_MAP = {
-    "JPY": 0,
-    "KRW": 0,
-    "KWD": 3,
-    "BHD": 3,
-    "OMR": 3,
+    "JPY": 0, "KRW": 0, "BIF": 0, "CLP": 0, "DJF": 0, "GNF": 0, "KMF": 0, "PYG": 0, "RWF": 0,
+    "VND": 0, "VUV": 0, "XAF": 0, "XOF": 0, "XPF": 0,
+    "KWD": 3, "BHD": 3, "OMR": 3, "JOD": 3, "TND": 3,
 }
 
 
@@ -56,7 +58,7 @@ def get_currency_symbol(currency_code: str) -> str:
 
 
 def get_currency_decimal_digits(currency_code: str) -> int:
-    return CURRENCY_DECIMAL_MAP.get(currency_code, 2)
+    return CURRENCY_DECIMAL_MAP.get((currency_code or "").strip().upper(), 2)
 
 
 # Single source of truth for the billing module's rounding policy: ROUND_HALF_UP

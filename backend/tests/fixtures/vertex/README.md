@@ -1,0 +1,1 @@
+Synthetic Vertex REST responses in the shape the adapter expects (placeholder sandbox host, no account, no live recording). Plumbing fixtures: the rates are test values, not law. Re-fit to real recorded sandbox responses once a contract and credential exist.

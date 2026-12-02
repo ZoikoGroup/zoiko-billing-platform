@@ -12,6 +12,7 @@ no silent historical mutation). Tenant data only.
 """
 from datetime import datetime, timezone
 
+from app.core.money_type import Money
 from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 
 from app.core.db_types import CaseInsensitiveEnum
@@ -62,7 +63,7 @@ class TaxRemediationItem(Base):
     kind            = Column(String(30), nullable=False)
     invoice_id      = Column(Integer, ForeignKey("invoices.id", ondelete="RESTRICT"), nullable=False)
     credit_note_id  = Column(Integer, ForeignKey("credit_notes.id", ondelete="RESTRICT"), nullable=True)
-    amount          = Column(Numeric(14, 2), nullable=True)
+    amount          = Column(Money(15, 3), nullable=True)
     rows_removed    = Column(Integer, nullable=True)
     created_at      = Column(DateTime(timezone=True), nullable=False, default=_now)
 

@@ -35,6 +35,7 @@ from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.tax.enums import ConnectionStatus, ProviderEnvironment
 from app.modules.tax.models import SellerLegalEntity
 from app.modules.tax import avatax_adapter  # noqa: F401  (registers the AvaTax sandbox adapter)
+from app.modules.tax import vertex_adapter  # noqa: F401  (registers the Vertex sandbox adapter)
 from app.modules.tax.provider_contract import ProviderError, ProviderMode, provider_definition
 from app.modules.tax.provider_models import TaxProviderConnection
 from app.modules.tax.secret_store import (

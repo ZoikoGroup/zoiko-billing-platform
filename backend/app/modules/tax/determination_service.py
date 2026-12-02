@@ -318,7 +318,7 @@ class TaxDeterminationService:
         if decimals is None:
             raise _Refusal(TaxQuoteStatus.UNSUPPORTED, "CURRENCY_MINOR_UNITS_UNSUPPORTED",
                            f"{doc.currency or 'An unset currency'} is not supported for governed quotes: only ISO 4217 "
-                           "currencies with at most 2 minor units are (wider money columns are needed for more).", warnings=issues)
+                           "currencies with at most 3 minor units are (money columns hold 3 decimals).", warnings=issues)
         if Decimal(str(getattr(doc, "shipping_amount", 0) or 0)) != 0 or Decimal(str(getattr(doc, "round_off", 0) or 0)) != 0:
             raise _Refusal(TaxQuoteStatus.UNSUPPORTED, "SHIPPING_OR_ROUND_OFF_UNSUPPORTED",
                            "Shipping and round-off on governed invoices need taxability rules and are not supported yet.",

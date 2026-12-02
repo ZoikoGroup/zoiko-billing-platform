@@ -403,10 +403,10 @@ def test_arch_t08_engine_without_consumer_rule_refuses_unresolved_buyer(w):
 
 # ── Plan changes B, D, E ────────────────────────────────────────────────
 
-@pytest.mark.parametrize("currency", ["KWD", "BHD", "JOD", "CLF", "UYW", "ZZZ", "XAU", "XDR", "HRK", "US"])
-def test_unknown_invalid_or_over_two_decimal_currencies_are_unsupported(w, currency):
+@pytest.mark.parametrize("currency", ["CLF", "UYW", "ZZZ", "XAU", "XDR", "HRK", "US"])
+def test_unknown_invalid_or_over_three_decimal_currencies_are_unsupported(w, currency):
     # F1: an ISO 4217 allowlist. Unknown (ZZZ), withdrawn (HRK), no minor units
-    # (XAU, XDR), malformed (US) and 3/4-decimal codes are all UNSUPPORTED.
+    # (XAU, XDR), malformed (US) and 4-decimal codes are all UNSUPPORTED (3-decimal codes are supported since P2-5).
     q = quote(w, draft(w, [(w["svc_product"], 100, 1, False)], currency=currency))
     assert q.status == TaxQuoteStatus.UNSUPPORTED and q.refusal_code == "CURRENCY_MINOR_UNITS_UNSUPPORTED"
 
@@ -415,7 +415,8 @@ def test_currency_allowlist_unit():
     from app.modules.tax.currencies import ISO_4217_MINOR_UNITS, governed_currency_decimals
     assert governed_currency_decimals("gbp") == 2 and governed_currency_decimals(" AUD ") == 2
     assert governed_currency_decimals("JPY") == 0
-    for bad in (None, "", "ZZZ", "GBPX", "KWD", "CLF", "UYW"):
+    assert governed_currency_decimals("KWD") == 3 and governed_currency_decimals("JOD") == 3
+    for bad in (None, "", "ZZZ", "GBPX", "CLF", "UYW"):
         assert governed_currency_decimals(bad) is None
     assert all(len(c) == 3 and c.isalpha() and c.isupper() for c in ISO_4217_MINOR_UNITS)
     assert set(ISO_4217_MINOR_UNITS.values()) <= {0, 2, 3, 4}

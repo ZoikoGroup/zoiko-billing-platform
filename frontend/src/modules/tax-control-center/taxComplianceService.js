@@ -47,5 +47,8 @@ export const getFxStatus = () => api.get(`${FX}/status`);
 // ── Verification services (P1-9): on/off state and counts only ──────────
 export const getVerificationStatus = () => api.get(`${SA}/tax-verification/status`);
 
+// ── Provider adapters and the Stripe Tax comparator (P2-6): metadata and counts only ──
+export const getProviderAdapterStatus = () => api.get(`${SA}/tax-providers/status`);
+
 // ── Source licences (P2-1 / P2-2): metadata and counts only ─────────────
 export const getSourceLicences = () => api.get("/api/v1/super-admin/tax-registry/source-licences");
