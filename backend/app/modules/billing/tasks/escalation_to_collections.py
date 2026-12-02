@@ -56,6 +56,9 @@ def run_escalation_to_collections_job() -> Dict[str, Any]:
                 config = config_repo.get_by_organization(org_id)
                 if not config or not getattr(config, "enable_escalation_to_collections", False):
                     continue
+                from app.modules.billing.services import org_settings
+                if not org_settings.collections_enabled(config):
+                    continue   # Payment Settings -> Enable Collections is off
                 wait_days = getattr(config, "collections_wait_days", 30) or 30
                 escalated = _escalate_org_cases(db, org_id, wait_days)
                 summary["cases_escalated"] += escalated
@@ -114,7 +117,7 @@ def _escalate_org_cases(db, organization_id: int, wait_days: int) -> int:
                 invoice_id=case.invoice_id,
                 case_number=case_number,
                 created_by=SYSTEM_USER_ID,
-                priority="high",
+                priority=_escalation_priority(db, organization_id),
                 notes=f"Auto-escalated from dunning case #{case.id} after {wait_days}+ days overdue",
             )
             try:
@@ -146,3 +149,12 @@ def _escalate_org_cases(db, organization_id: int, wait_days: int) -> int:
                 pass
 
     return escalated_count
+
+
+def _escalation_priority(db, organization_id: int) -> str:
+    """Escalated cases are 'high' unless Payment Settings sets a default collection priority."""
+    from app.modules.billing.repositories.settings import BillingConfigurationRepository
+    from app.modules.billing.services import org_settings
+
+    config = BillingConfigurationRepository(db).get_by_organization(organization_id)
+    return org_settings.default_collection_priority(config) or "high"

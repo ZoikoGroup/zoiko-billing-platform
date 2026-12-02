@@ -416,6 +416,7 @@ export const quoteApi = {
   create: (data) => api.post(ENDPOINTS.QUOTATIONS, data),
   update: (id, data) => api.put(ENDPOINTS.QUOTATION(id), data),
   listItems: (id) => api.get(ENDPOINTS.QUOTATION_ITEMS(id)),
+  versions: (id) => api.get(ENDPOINTS.QUOTATION_VERSIONS(id)),
   addItem: (id, data) => api.post(ENDPOINTS.QUOTATION_ITEMS(id), data),
   addItems: (id, items) => api.post(ENDPOINTS.QUOTATION_ITEMS_BULK(id), { items }),
   updateItem: (quoteId, itemId, data) => api.put(ENDPOINTS.QUOTATION_ITEM(quoteId, itemId), data),

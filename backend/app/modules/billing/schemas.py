@@ -757,7 +757,7 @@ def _normalise_plan_currency(v):
 class PricingPlanCreate(BaseModel):
     product_id: int
     name: str = Field(..., min_length=1, max_length=255)
-    billing_period: BillingPeriod
+    billing_period: Optional[BillingPeriod] = None
     billing_cycle_count: int = Field(0, ge=0)
     pricing_model: PricingModel = PricingModel.FLAT
     unit_price: Optional[Decimal] = Field(None, ge=0)
@@ -2123,7 +2123,7 @@ class SubscriptionPlanCreate(BaseModel):
     plan_name: str = Field(..., min_length=1, max_length=255)
     description: Optional[str] = None
     category: PlanCategory
-    billing_period: BillingPeriod
+    billing_period: Optional[BillingPeriod] = None
     billing_cycles: int = 0
     pricing_model: PricingModel = PricingModel.FLAT
     unit_price: Optional[Decimal] = None
@@ -4004,7 +4004,6 @@ class BillingConfigurationUpdate(BaseModel):
     enable_contracts: Optional[bool] = None
     enable_usage_billing: Optional[bool] = None
     enable_refunds: Optional[bool] = None
-    enable_auto_taxes: Optional[bool] = None
     enable_audit_logs: Optional[bool] = None
     security_settings: Optional[Dict[str, Any]] = None
     subscription_extra_settings: Optional[Dict[str, Any]] = None
@@ -4015,7 +4014,6 @@ class BillingConfigurationUpdate(BaseModel):
 
     product_numbering_prefix: Optional[str] = None
     product_numbering_format: Optional[str] = None
-    default_product_currency: Optional[str] = None
     default_category_id: Optional[int] = None
     default_tax_rate: Optional[str] = None
     max_discount_percentage: Optional[Decimal] = None
@@ -4235,7 +4233,6 @@ class BillingConfigurationResponse(BaseModel):
     enable_contracts: bool
     enable_usage_billing: bool
     enable_refunds: bool
-    enable_auto_taxes: bool
     enable_audit_logs: bool
     security_settings: Dict[str, Any]
     subscription_extra_settings: Dict[str, Any] = {}
@@ -4246,7 +4243,6 @@ class BillingConfigurationResponse(BaseModel):
 
     product_numbering_prefix: Optional[str]
     product_numbering_format: Optional[str]
-    default_product_currency: Optional[str]
     default_category_id: Optional[int]
     default_tax_rate: Optional[str]
     max_discount_percentage: Optional[Decimal]
@@ -4562,6 +4558,9 @@ class BillingHealthCheckResponse(BaseModel):
     readiness_score: int = 0
     components: List[SystemDiagnosticComponent]
     checked_at: str
+    # The organization's Timezone setting: the check time as the organization's clock shows it.
+    timezone: Optional[str] = None
+    checked_at_local: Optional[str] = None
 
 
 class BillingConfigurationValidationDiagnostics(BaseModel):

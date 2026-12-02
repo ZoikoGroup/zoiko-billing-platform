@@ -15,28 +15,11 @@ const FREQUENCY_OPTIONS = [
   { value: "annual", label: "Annual" },
 ];
 
-const STRATEGY_OPTIONS = [
-  { value: "flat", label: "Flat" },
-  { value: "volume", label: "Volume" },
-  { value: "graduated", label: "Graduated" },
-];
-
-const ROUNDING_OPTIONS = [
-  { value: "none", label: "No Rounding" },
-  { value: "nearest_0.01", label: "Nearest $0.01" },
-  { value: "nearest_0.10", label: "Nearest $0.10" },
-  { value: "nearest_1.00", label: "Nearest $1.00" },
-  { value: "ceil_1.00", label: "Ceil to $1.00" },
-];
-
 const DEFAULT_SETTINGS = {
   default_currency: "USD",
   default_billing_frequency: "monthly",
   default_trial_days: "0",
-  price_precision: "2",
-  tax_inclusive: "no",
-  default_pricing_strategy: "flat",
-  rounding_rule: "none",
+  price_precision: "",
   discount_stacking: "best",
 };
 
@@ -60,23 +43,14 @@ export default function PricingSettingsPage() {
     try {
       setLoading(true); setError(null);
       const raw = await settingsApi.get();
-      // Every one of these except default_currency previously read/wrote a
-      // key (price_precision, tax_inclusive, default_pricing_strategy,
-      // rounding_rule, default_trial_days, default_billing_frequency) that
-      // did not exist anywhere on BillingConfiguration -- Pydantic silently
-      // dropped them from every save, which is why they always reverted to
-      // these defaults on reload. Mapped here to the fields that actually
-      // exist (some real columns, some a JSON extras blob -- see backend
-      // migration e5a1c3f7b9d2/f2b8d4a6c1e3 for why).
+      // Default currency, billing frequency and trial days are columns of the billing configuration;
+      // price precision and discount stacking live in the pricing settings blob.
       const pricingExtra = raw?.pricing_extra_settings || {};
       const values = {
         default_currency: raw?.default_currency ?? DEFAULT_SETTINGS.default_currency,
         default_billing_frequency: raw?.default_billing_frequency ?? DEFAULT_SETTINGS.default_billing_frequency,
         default_trial_days: String(raw?.default_trial_days ?? DEFAULT_SETTINGS.default_trial_days),
-        price_precision: String(raw?.rounding_precision ?? DEFAULT_SETTINGS.price_precision),
-        tax_inclusive: raw?.is_tax_inclusive_default ? "yes" : "no",
-        default_pricing_strategy: raw?.default_pricing_strategy ?? DEFAULT_SETTINGS.default_pricing_strategy,
-        rounding_rule: pricingExtra.rounding_rule ?? DEFAULT_SETTINGS.rounding_rule,
+        price_precision: pricingExtra.price_precision == null ? "" : String(pricingExtra.price_precision),
         discount_stacking: pricingExtra.discount_stacking === "stack" ? "stack" : "best",
       };
       setSettings(values);
@@ -102,10 +76,10 @@ export default function PricingSettingsPage() {
         default_currency: settings.default_currency,
         default_billing_frequency: settings.default_billing_frequency,
         default_trial_days: parseInt(settings.default_trial_days, 10) || 0,
-        rounding_precision: parseInt(settings.price_precision, 10) || 0,
-        is_tax_inclusive_default: settings.tax_inclusive === "yes",
-        default_pricing_strategy: settings.default_pricing_strategy,
-        pricing_extra_settings: { rounding_rule: settings.rounding_rule, discount_stacking: settings.discount_stacking },
+        pricing_extra_settings: {
+          discount_stacking: settings.discount_stacking,
+          price_precision: settings.price_precision === "" ? null : parseInt(settings.price_precision, 10),
+        },
       };
       await settingsApi.update(payload);
       setInitial({ ...settings });
@@ -175,11 +149,22 @@ export default function PricingSettingsPage() {
           </select>
         </SettingsField>
 
+        <SettingsField label="Default Billing Frequency" icon={Calendar} description="Billing period of a new pricing plan or subscription plan created without one">
+          <select aria-label="Default billing frequency" value={settings.default_billing_frequency} onChange={(e) => handleChange("default_billing_frequency", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            {FREQUENCY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </SettingsField>
 
+        <SettingsField label="Default Trial Days" icon={Hash} description="Trial length of a new plan when none is entered (0 = no trial)">
+          <input aria-label="Default trial days" type="number" min="0" max="365" value={settings.default_trial_days} onChange={(e) => handleChange("default_trial_days", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+        </SettingsField>
 
-
-
-
+        <SettingsField label="Price Precision" icon={Hash} description="Decimal places kept on a unit price (0-6). Leave blank for the standard 4">
+          <input aria-label="Price precision" type="number" min="0" max="6" placeholder="4" value={settings.price_precision} onChange={(e) => handleChange("price_precision", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+        </SettingsField>
 
         <SettingsField label="Discount Stacking" icon={Percent} description="When several discounts apply to a line: Best wins applies only the largest; Stack applies every stackable discount in turn (a non-stackable discount still applies alone). A line's manual discount % always applies on top.">
           <select value={settings.discount_stacking} onChange={(e) => handleChange("discount_stacking", e.target.value)}

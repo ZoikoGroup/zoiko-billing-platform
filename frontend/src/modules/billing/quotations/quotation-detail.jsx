@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, FileSignature, RefreshCw, AlertCircle, Loader2, Send,
   CheckCircle, XCircle, Ban, RotateCcw, FileText, DollarSign, User,
-  Package, CreditCard, Clock, Activity, FileEdit, Hash, Copy } from "lucide-react"
+  Package, CreditCard, Clock, Activity, FileEdit, Hash, Copy, History } from "lucide-react"
 import HRPage from "../../../components/HRPage";
 import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import { quoteApi, customerApi, contractApi } from "../../../service/billingService";
@@ -59,6 +59,7 @@ export default function QuotationDetailPage() {
 
   const [showConvertModal, setShowConvertModal] = useState(false);
   const [orgSettings, setOrgSettings] = useState(null);
+  const [versions, setVersions] = useState([]);
   const [convertForm, setConvertForm] = useState({
     invoice_number: "",
     issue_date: new Date().toISOString().split("T")[0],
@@ -88,6 +89,12 @@ export default function QuotationDetailPage() {
         loadGlobalBillingConfig().catch(() => null),
       ]);
       if (settingsData) setOrgSettings(settingsData);
+      // Quotation Settings -> Version History: the saved earlier states of this quotation, newest first.
+      if (settingsData?.quotation_extra_settings?.version_history && typeof quoteApi.versions === "function") {
+        quoteApi.versions(id).then((v) => setVersions(Array.isArray(v) ? v : [])).catch(() => setVersions([]));
+      } else {
+        setVersions([]);
+      }
       setQuote(qData);
       setItems(Array.isArray(itemsData) ? itemsData : itemsData?.items || []);
       try {
@@ -542,8 +549,26 @@ export default function QuotationDetailPage() {
     </div>
   );
 
+  const renderVersions = () => (
+    <div className="space-y-3" data-testid="quote-versions">
+      {versions.length === 0 && <p className="text-sm text-slate-500">No earlier versions yet. A version is saved each time this draft is edited.</p>}
+      {versions.map((v) => (
+        <div key={v.version_number} className="bg-white rounded-2xl border border-slate-200 p-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900">Version {v.version_number}</h3>
+            <span className="text-xs text-slate-500">{v.created_at ? formatDisplayDate(v.created_at) : ""} · {v.reason}</span>
+          </div>
+          <p className="mt-1 text-sm text-slate-700">
+            {v.snapshot?.header?.subject || "(no subject)"} · {v.snapshot?.items?.length || 0} line(s) · total {v.snapshot?.header?.total_amount ?? "0"} {v.snapshot?.header?.currency || ""}
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+
   const renderTabContent = () => {
     switch (activeTab) {
+      case "versions": return renderVersions();
       case "overview": return renderOverview();
       case "customer": return renderCustomer();
       case "products": return renderProducts();
@@ -582,7 +607,7 @@ export default function QuotationDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         <div className="lg:col-span-3">
           <div className="mb-6">
-            <TabNav tabs={TABS.map(t => t.key === "customer" ? {...t, label: singular} : t)} active={activeTab} onChange={setActiveTab} />
+            <TabNav tabs={[...TABS, ...(orgSettings?.quotation_extra_settings?.version_history ? [{ key: "versions", label: "Versions", icon: History }] : [])].map(t => t.key === "customer" ? {...t, label: singular} : t)} active={activeTab} onChange={setActiveTab} />
           </div>
           {renderTabContent()}
         </div>

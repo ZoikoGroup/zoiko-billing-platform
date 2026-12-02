@@ -89,6 +89,55 @@ class QuoteService:
             "expiry_reminder_days": raw.get("expiry_reminder_days"),
         }
 
+    VERSION_HEADER_FIELDS = (
+        "subject", "subtotal", "discount_percentage", "discount_amount", "tax_amount", "total_amount",
+        "currency", "valid_until", "notes", "terms", "status",
+    )
+    VERSION_ITEM_FIELDS = (
+        "line_number", "product_id", "description", "quantity", "unit_price", "discount_percentage",
+        "discount_amount", "tax_percentage", "tax_amount", "total_amount",
+    )
+
+    def _record_version(self, quote: Quotation, actor_id: Optional[int], reason: str) -> None:
+        """Quotation Settings -> Version History: with it on, the state a quote is in BEFORE each edit is
+        saved as a numbered version and the quote's version number moves up. Off (the default): nothing."""
+        from app.modules.billing.models import QuotationVersion
+        from app.modules.billing.services import org_settings
+
+        config = self.config_service.repo.get_by_organization(quote.organization_id)
+        if not org_settings.quote_version_history(config):
+            return
+
+        def plain(value):
+            value = getattr(value, "value", value)
+            if isinstance(value, Decimal):
+                return str(value)
+            return value.isoformat() if hasattr(value, "isoformat") else value
+
+        number = int(quote.quote_version or 1)
+        snapshot = {
+            "header": {f: plain(getattr(quote, f, None)) for f in self.VERSION_HEADER_FIELDS},
+            "items": [{f: plain(getattr(i, f, None)) for f in self.VERSION_ITEM_FIELDS}
+                      for i in (quote.items or [])],
+        }
+        self.db.add(QuotationVersion(
+            organization_id=quote.organization_id, quotation_id=quote.id, version_number=number,
+            snapshot=snapshot, reason=reason, created_by=actor_id,
+        ))
+        quote.quote_version = number + 1
+        self.db.flush()
+
+    def list_versions(self, quote_id: int, organization_id: int) -> List[Dict[str, Any]]:
+        from app.modules.billing.models import QuotationVersion
+
+        self.repo.get_by_id(quote_id, organization_id)
+        rows = (self.db.query(QuotationVersion)
+                .filter(QuotationVersion.quotation_id == quote_id, QuotationVersion.organization_id == organization_id)
+                .order_by(QuotationVersion.version_number.desc()).all())
+        return [{"version_number": r.version_number, "reason": r.reason, "created_by": r.created_by,
+                 "created_at": r.created_at.isoformat() if r.created_at else None, "snapshot": r.snapshot}
+                for r in rows]
+
     def _generate_quote_number(self, organization_id: int) -> str:
         """Next quote number from the org's prefix + Quote Number Format +
         sequence reset, via the concurrency-safe per-org sequence table. Skips
@@ -134,7 +183,12 @@ class QuoteService:
         # precedence already used for invoices/contracts/subscriptions. Never
         # silently falls through to the Quotation.currency column's own USD
         # default when the client omits it.
-        data["currency"] = data.get("currency") or customer.currency or self.config_service.get_default_currency(organization_id)
+        from app.modules.billing.services import org_settings
+        data["currency"] = (
+            data.get("currency") or customer.currency
+            or org_settings.quote_default_currency(self.config_service.repo.get_by_organization(organization_id))
+            or self.config_service.get_default_currency(organization_id)
+        )
         # Issuing seller entity (ZB-TAX-ARCH-001 Phase 2), resolved exactly as
         # for invoices: the tenant's own active entity, or its default.
         from app.modules.tax.legal_entity_service import LegalEntityService
@@ -168,6 +222,7 @@ class QuoteService:
         quote = self.repo.get_by_id(quote_id, organization_id)
         if quote.status != QuoteStatus.DRAFT:
             raise BadRequestException("Only draft quotes can be edited")
+        self._record_version(quote, updated_by, "quote edited")
         if "seller_entity_id" in data:
             from app.modules.tax.legal_entity_service import LegalEntityService
 
@@ -388,6 +443,7 @@ class QuoteService:
         quote = self.repo.get_by_id(quote_id, organization_id)
         if quote.status != QuoteStatus.DRAFT:
             raise BadRequestException("Only draft quotes can have items added")
+        self._record_version(quote, None, "item added")
         price_semantics = self._resolve_item_fields(quote, organization_id, data)
         self._compute_item_amounts(quote, data, price_semantics)
         item = self.item_repo.create(organization_id, quotation_id=quote_id, **data)
@@ -402,6 +458,7 @@ class QuoteService:
             raise BadRequestException("Only draft quotes can have items added")
         if not items:
             return []
+        self._record_version(quote, None, "items added")
         prepared: List[Dict[str, Any]] = []
         for item in items:
             data = filter_allowed(item, ITEM_ALLOWED_FIELDS)
@@ -428,6 +485,7 @@ class QuoteService:
         quote = self.repo.get_by_id(quote_id, organization_id)
         if quote.status != QuoteStatus.DRAFT:
             raise BadRequestException("Only draft quotes can have items modified")
+        self._record_version(quote, None, "item changed")
         item = self.item_repo.get_by_id(item_id, organization_id)
         if item.quotation_id != quote_id:
             raise NotFoundException("QuotationItem", item_id)
@@ -439,6 +497,7 @@ class QuoteService:
         quote = self.repo.get_by_id(quote_id, organization_id)
         if quote.status != QuoteStatus.DRAFT:
             raise BadRequestException("Only draft quotes can have items removed")
+        self._record_version(quote, None, "item removed")
         item = self.item_repo.get_by_id(item_id, organization_id)
         if item.quotation_id != quote_id:
             raise NotFoundException("QuotationItem", item_id)
@@ -446,7 +505,9 @@ class QuoteService:
         self.recalculate_quote(quote_id, organization_id)
 
     def bulk_set_items(self, quote_id: int, organization_id: int, items: List[Dict[str, Any]]) -> List[QuotationItem]:
-        self.repo.get_by_id(quote_id, organization_id)
+        existing = self.repo.get_by_id(quote_id, organization_id)
+        if existing.status == QuoteStatus.DRAFT:
+            self._record_version(existing, None, "items replaced")
         self.item_repo.delete_by_quotation(organization_id, quote_id)
         cleaned = [filter_allowed(item, ITEM_ALLOWED_FIELDS) for item in items]
         from app.modules.billing.services.line_tax import apply_default_line_tax

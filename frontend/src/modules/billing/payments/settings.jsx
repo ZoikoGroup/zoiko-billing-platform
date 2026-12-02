@@ -21,24 +21,17 @@ export default function PaymentSettingsPage() {
     default_payment_prefix: "PAY-",
     payment_number_format: "{PREFIX}{NUMBER}",
     auto_generate_payment_number: true,
-    default_payment_gateway: "stripe",
-    payment_currency: "",
-    auto_reconcile: true,
-    reconciliation_threshold: "0.50",
     enable_partial_payments: true,
     partial_payment_min_percent: "0",
-    payment_terms_days: "0",
-    enable_dunning: true,
-    dunning_max_attempts: "3",
-    dunning_interval_days: "3",
-    dunning_escalation_days: "15",
+    auto_dunning: false,
+    dunning_level_count: "4",
+    dunning_wait_days: "3",
+    enable_escalation_to_collections: false,
+    collections_wait_days: "30",
     enable_collections: true,
     collections_auto_assign: false,
-    default_collection_priority: "normal",
-    require_credit_card: true,
-    payment_method_verification: true,
+    default_collection_priority: "",
     refund_policy: "anytime",
-    max_refund_days: "30",
     auto_refund_on_cancel: false,
     enable_receipts: true,
     receipt_email_subject: "Payment Receipt",
@@ -72,24 +65,19 @@ export default function PaymentSettingsPage() {
         default_payment_prefix: settings.default_payment_prefix || "PAY-",
         payment_number_format: settings.payment_number_format || "{PREFIX}{NUMBER}",
         auto_generate_payment_number: settings.auto_generate_payment_number ?? true,
-        default_payment_gateway: settings.default_payment_gateway || "stripe",
-        payment_currency: settings.payment_currency || settingsRes?.default_currency,
-        auto_reconcile: settings.auto_reconcile ?? true,
-        reconciliation_threshold: settings.reconciliation_threshold || "0.50",
         enable_partial_payments: enablePartialPayments ?? true,
         partial_payment_min_percent: settings.partial_payment_min_percent || "0",
-        payment_terms_days: settings.payment_terms_days || "0",
-        enable_dunning: settings.enable_dunning ?? true,
-        dunning_max_attempts: settings.dunning_max_attempts || "3",
-        dunning_interval_days: settings.dunning_interval_days || "3",
-        dunning_escalation_days: settings.dunning_escalation_days || "15",
+        // Dunning and escalation live in the billing configuration's own columns (the same ones the Dunning tab
+        // of Billing Configuration edits), so there is one value, not a copy.
+        auto_dunning: settingsRes?.auto_dunning ?? false,
+        dunning_level_count: String(settingsRes?.dunning_level_count ?? 4),
+        dunning_wait_days: String(settingsRes?.dunning_wait_days ?? 3),
+        enable_escalation_to_collections: settingsRes?.enable_escalation_to_collections ?? false,
+        collections_wait_days: String(settingsRes?.collections_wait_days ?? 30),
         enable_collections: settings.enable_collections ?? true,
         collections_auto_assign: settings.collections_auto_assign ?? false,
-        default_collection_priority: settings.default_collection_priority || "normal",
-        require_credit_card: settings.require_credit_card ?? true,
-        payment_method_verification: settings.payment_method_verification ?? true,
+        default_collection_priority: settings.default_collection_priority || "",
         refund_policy: settings.refund_policy || "anytime",
-        max_refund_days: settings.max_refund_days || "30",
         auto_refund_on_cancel: settings.auto_refund_on_cancel ?? false,
         enable_receipts: settings.enable_receipts ?? true,
         receipt_email_subject: settings.receipt_email_subject || "Payment Receipt",
@@ -111,8 +99,19 @@ export default function PaymentSettingsPage() {
       setSaving(true);
       setError(null);
       setSaved(false);
-      const { enable_partial_payments, ...extra } = form;
-      await settingsApi.update({ enable_partial_payments, payment_extra_settings: extra });
+      const {
+        enable_partial_payments, auto_dunning, dunning_level_count, dunning_wait_days,
+        enable_escalation_to_collections, collections_wait_days, ...extra
+      } = form;
+      await settingsApi.update({
+        enable_partial_payments,
+        auto_dunning,
+        dunning_level_count: Number(dunning_level_count),
+        dunning_wait_days: Number(dunning_wait_days),
+        enable_escalation_to_collections,
+        collections_wait_days: Number(collections_wait_days),
+        payment_extra_settings: { ...extra, default_collection_priority: extra.default_collection_priority || null },
+      });
       setOriginal({ ...form });
       setReviewNeeded(false);
       setSaved(true);
@@ -217,19 +216,64 @@ export default function PaymentSettingsPage() {
 
         <div className="border-t border-slate-200 pt-6">
           <h2 className="text-lg font-semibold text-slate-900 mb-1">Dunning Configuration</h2>
-          <p className="mb-4 text-xs text-slate-500">Today dunning runs from the rules on the Collections → Dunning page.</p>
+          <p className="mb-4 text-xs text-slate-500">The reminder levels themselves are set on the Collections → Dunning page. These switches drive the daily dunning job.</p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-
-
-
+            <SettingsField label="Enable Dunning" icon={Bell} description="Send reminders for overdue invoices automatically, once a day">
+              <select aria-label="Enable dunning" value={String(form.auto_dunning)} onChange={(e) => updateField("auto_dunning", e.target.value === "true")}
+                className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+                <option value="true">Enabled</option>
+                <option value="false">Disabled</option>
+              </select>
+            </SettingsField>
+            <SettingsField label="Max Dunning Attempts" icon={Repeat} description="How many reminder levels are used (1-10); the last one is the final notice">
+              <input aria-label="Max dunning attempts" type="number" min="1" max="10" value={form.dunning_level_count}
+                onChange={(e) => updateField("dunning_level_count", e.target.value)} className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+            </SettingsField>
+            <SettingsField label="Dunning Interval (Days)" icon={Clock} description="An invoice must be this many days overdue before dunning starts for it">
+              <input aria-label="Dunning interval" type="number" min="0" max="90" value={form.dunning_wait_days}
+                onChange={(e) => updateField("dunning_wait_days", e.target.value)} className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+            </SettingsField>
+            <SettingsField label="Escalate to Collections" icon={Ban} description="Open a collections case for a dunning case that is still unpaid after the escalation days">
+              <select aria-label="Escalate to collections" value={String(form.enable_escalation_to_collections)} onChange={(e) => updateField("enable_escalation_to_collections", e.target.value === "true")}
+                className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+                <option value="true">Enabled</option>
+                <option value="false">Disabled</option>
+              </select>
+            </SettingsField>
+            <SettingsField label="Escalation Days" icon={Clock} description="Days overdue after which an unpaid dunning case moves to collections">
+              <input aria-label="Escalation days" type="number" min="0" max="365" value={form.collections_wait_days}
+                onChange={(e) => updateField("collections_wait_days", e.target.value)} className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+            </SettingsField>
           </div>
         </div>
 
         <div className="border-t border-slate-200 pt-6">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">Collections Configuration</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-
-
+            <SettingsField label="Enable Collections" icon={Ban} description="When disabled, no collections case can be opened, by hand or by escalation">
+              <select aria-label="Enable collections" value={String(form.enable_collections)} onChange={(e) => updateField("enable_collections", e.target.value === "true")}
+                className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+                <option value="true">Enabled</option>
+                <option value="false">Disabled</option>
+              </select>
+            </SettingsField>
+            <SettingsField label="Auto-Assign Cases" icon={Repeat} description="A new case goes to the billing admin with the fewest open cases">
+              <select aria-label="Auto-assign cases" value={String(form.collections_auto_assign)} onChange={(e) => updateField("collections_auto_assign", e.target.value === "true")}
+                className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+                <option value="true">Enabled</option>
+                <option value="false">Disabled</option>
+              </select>
+            </SettingsField>
+            <SettingsField label="Default Collection Priority" icon={Percent} description="Priority of a new case when none is chosen (blank: Normal for manual cases, High for escalated ones)">
+              <select aria-label="Default collection priority" value={form.default_collection_priority} onChange={(e) => updateField("default_collection_priority", e.target.value)}
+                className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+                <option value="">Standard</option>
+                <option value="low">Low</option>
+                <option value="normal">Normal</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+            </SettingsField>
           </div>
         </div>
 
@@ -248,6 +292,13 @@ export default function PaymentSettingsPage() {
               </select>
             </SettingsField>
 
+            <SettingsField label="Auto-Refund on Cancel" icon={FileText} description="Cancelling a subscription right away prepares a refund (draft, for approval) for the unused part of the paid term">
+              <select aria-label="Auto-refund on cancel" value={String(form.auto_refund_on_cancel)} onChange={(e) => updateField("auto_refund_on_cancel", e.target.value === "true")}
+                className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+                <option value="true">Enabled</option>
+                <option value="false">Disabled</option>
+              </select>
+            </SettingsField>
 
             <SettingsField label="Enable Receipts" icon={FileText} description="Email a receipt when a payment is recorded (also needs Auto-send receipts in Billing Settings)">
               <select value={String(form.enable_receipts)} onChange={(e) => updateField("enable_receipts", e.target.value === "true")}
@@ -260,6 +311,11 @@ export default function PaymentSettingsPage() {
             <SettingsField label="Receipt Email Subject" icon={FileText} description="Subject line for payment receipt emails">
               <input type="text" value={form.receipt_email_subject} onChange={(e) => updateField("receipt_email_subject", e.target.value)}
                 className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+            </SettingsField>
+
+            <SettingsField label="Payment Notes" icon={FileText} description="Shown on payment receipts and under the invoice on its public page (e.g. bank details, how to pay)">
+              <textarea aria-label="Payment notes" rows={3} maxLength={1000} value={form.payment_notes} onChange={(e) => updateField("payment_notes", e.target.value)}
+                className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </SettingsField>
 
           </div>

@@ -1421,6 +1421,24 @@ class Quotation(Base):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+class QuotationVersion(Base):
+    """A saved earlier state of a quotation (Quotation Settings -> Version History). One row per edit."""
+    __tablename__ = "quotation_versions"
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
+    quotation_id    = Column(Integer, ForeignKey("quotations.id", ondelete="CASCADE"), nullable=False, index=True)
+    version_number  = Column(Integer, nullable=False)
+    snapshot        = Column(JSON, nullable=False)
+    reason          = Column(String(100), nullable=True)
+    created_by      = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("quotation_id", "version_number", name="uq_quotation_versions_number"),
+    )
+
+
 class QuotationItem(Base):
     __tablename__ = "quotation_items"
 
@@ -3215,7 +3233,6 @@ class BillingConfiguration(Base):
     enable_contracts                = Column(Boolean, default=True)
     enable_usage_billing            = Column(Boolean, default=True)
     enable_refunds                  = Column(Boolean, default=True)
-    enable_auto_taxes               = Column(Boolean, default=False)
     enable_audit_logs               = Column(Boolean, default=True)
     security_settings               = Column(JSON, default=lambda: {})
 
@@ -3246,7 +3263,6 @@ class BillingConfiguration(Base):
     # ── Product Settings ──
     product_numbering_prefix        = Column(String(20), default="PROD-")
     product_numbering_format        = Column(String(100), default="{PREFIX}{NUMBER}")
-    default_product_currency        = Column(String(3), default="USD")
     default_category_id             = Column(Integer, nullable=True)
     default_tax_rate                = Column(String(50), nullable=True)
     max_discount_percentage         = Column(Numeric(5, 2), nullable=True)

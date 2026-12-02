@@ -407,6 +407,8 @@ class DunningService:
         if level_count and int(level_count) > 0:
             levels = sorted(levels, key=lambda x: x.level_number)[: int(level_count)]
         auto_suspend = getattr(config, "auto_suspend_enabled", False) is True
+        from app.modules.billing.services import org_settings
+        grace_days = org_settings.grace_period_days(config)
         wait_days = getattr(config, "dunning_wait_days", 3) or 3
         settings = {
             "penalty_settings": getattr(config, "penalty_settings", None) or {},
@@ -446,6 +448,11 @@ class DunningService:
                     if level.min_days_overdue <= days_overdue and (level.max_days_overdue is None or days_overdue <= level.max_days_overdue):
                         applicable_level = level
                         break
+                if (applicable_level and not is_new_case and auto_suspend and days_overdue >= grace_days
+                        and applicable_level.level_number <= case.current_level
+                        and applicable_level.level_number >= highest_level):
+                    # Already at the final notice: the grace period has now run out, so suspend now.
+                    self._auto_suspend(organization_id, inv.customer_id)
                 if applicable_level and (is_new_case or applicable_level.level_number > case.current_level):
                     case.current_level = applicable_level.level_number
                     case.days_overdue = days_overdue
@@ -453,8 +460,10 @@ class DunningService:
                     case.last_action_type = applicable_level.action_type
                     fee = self.calculate_late_fee(case, settings=settings, days_overdue=days_overdue)
                     is_final_notice = applicable_level.level_number >= highest_level
+                    # Subscription grace period: a customer is only marked past due once the invoice has
+                    # been overdue for the grace days (0 = as soon as the final notice goes out).
                     suspended = self._auto_suspend(organization_id, inv.customer_id) \
-                        if (is_final_notice and auto_suspend) else 0
+                        if (is_final_notice and auto_suspend and days_overdue >= grace_days) else 0
                     results.append({
                         "case_id": case.id,
                         "invoice_id": inv.id,

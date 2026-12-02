@@ -26,14 +26,12 @@ export default function SubscriptionSettingsPage() {
     enable_trials: true,
     enable_auto_renewal: true,
     default_cancellation_policy: "immediate",
-    prorate_on_change: true,
-    prorate_on_cancel: true,
+    prorate_on_change: false,
+    prorate_on_cancel: false,
     default_terms_and_conditions: "",
-    subscription_logo_url: "",
     require_payment_method: false,
     grace_period_days: "0",
-    billing_cycle_alignment: "calendar",
-    enable_dunning: false,
+    billing_cycle_alignment: "anniversary",
   });
 
   const [original, setOriginal] = useState({});
@@ -71,16 +69,15 @@ export default function SubscriptionSettingsPage() {
         enable_auto_renewal: settings.enable_auto_renewal ?? true,
         // "notice_period" was offered but never defined; it behaves as immediate.
         default_cancellation_policy: settings.default_cancellation_policy === "end_of_period" ? "end_of_period" : "immediate",
-        prorate_on_change: settings.prorate_on_change ?? true,
-        prorate_on_cancel: settings.prorate_on_cancel ?? true,
+        prorate_on_change: settings.prorate_on_change ?? false,
+        prorate_on_cancel: settings.prorate_on_cancel ?? false,
         default_terms_and_conditions: settings.default_terms_and_conditions || "",
-        subscription_logo_url: settings.subscription_logo_url || "",
         // Off unless chosen: when on, a subscription cannot be created for a
         // customer with no payment method on file.
         require_payment_method: settings.require_payment_method ?? false,
-        grace_period_days: settings.grace_period_days || "0",
-        billing_cycle_alignment: settings.billing_cycle_alignment || "calendar",
-        enable_dunning: settings.enable_dunning ?? false,
+        // Grace period is the configuration's own column (also shown under Billing Configuration -> Payments).
+        grace_period_days: String(settingsRes?.grace_period_days ?? 0),
+        billing_cycle_alignment: settings.billing_cycle_alignment === "calendar_month" ? "calendar_month" : "anniversary",
       };
       setForm(values);
       setOriginal({ ...values });
@@ -98,7 +95,8 @@ export default function SubscriptionSettingsPage() {
       setSaving(true);
       setError(null);
       setSaved(false);
-      await settingsApi.update({ subscription_extra_settings: form });
+      const { grace_period_days, ...extra } = form;
+      await settingsApi.update({ grace_period_days: Number(grace_period_days) || 0, subscription_extra_settings: extra });
       setOriginal({ ...form });
       setReviewNeeded(false);
       setSaved(true);
@@ -173,6 +171,16 @@ export default function SubscriptionSettingsPage() {
         </SettingsField>
 
 
+        <SettingsField label="Default Billing Period" icon={Calendar} description="Billing period given to a new plan created here without one">
+          <select aria-label="Default billing period" value={form.default_billing_period} onChange={(e) => updateField("default_billing_period", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="monthly">Monthly</option>
+            <option value="quarterly">Quarterly</option>
+            <option value="semi_annual">Semi-annual</option>
+            <option value="annual">Annual</option>
+          </select>
+        </SettingsField>
+
         <SettingsField label="Enable Trials" icon={Clock} description="New subscriptions start with the plan's trial (or the default below); the first invoice is issued when the trial ends">
           <select value={String(form.enable_trials)} onChange={(e) => updateField("enable_trials", e.target.value === "true")}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
@@ -205,6 +213,35 @@ export default function SubscriptionSettingsPage() {
 
 
 
+
+        <SettingsField label="Prorate on Plan Change" icon={Percent} description="Changing plan mid-term charges the new plan for the rest of the term and credits the unused old plan: the difference becomes an adjustment invoice (draft) or a credit note (draft)">
+          <select aria-label="Prorate on plan change" value={String(form.prorate_on_change)} onChange={(e) => updateField("prorate_on_change", e.target.value === "true")}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="true">Enabled</option>
+            <option value="false">Disabled</option>
+          </select>
+        </SettingsField>
+
+        <SettingsField label="Prorate on Cancel" icon={Percent} description="Cancelling right away prepares a credit note (draft) for the unused part of the term already billed">
+          <select aria-label="Prorate on cancel" value={String(form.prorate_on_cancel)} onChange={(e) => updateField("prorate_on_cancel", e.target.value === "true")}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="true">Enabled</option>
+            <option value="false">Disabled</option>
+          </select>
+        </SettingsField>
+
+        <SettingsField label="Grace Period (Days)" icon={Clock} description="Days an overdue invoice is tolerated before the customer's subscriptions are marked past due (also the overdue grace under Billing Configuration)">
+          <input aria-label="Grace period" type="number" min="0" max="365" value={form.grace_period_days} onChange={(e) => updateField("grace_period_days", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+        </SettingsField>
+
+        <SettingsField label="Billing Cycle Alignment" icon={Calendar} description="Anniversary: each term starts on the subscription's start day. Calendar month: terms start on the 1st, and the first, shorter term is billed for the days it covers">
+          <select aria-label="Billing cycle alignment" value={form.billing_cycle_alignment} onChange={(e) => updateField("billing_cycle_alignment", e.target.value)}
+            className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+            <option value="anniversary">Anniversary (start day)</option>
+            <option value="calendar_month">Calendar month (1st)</option>
+          </select>
+        </SettingsField>
 
         <SettingsField label="Require Payment Method" icon={DollarSign} description="Block new subscriptions for customers with no payment method on file">
           <select value={String(form.require_payment_method)} onChange={(e) => updateField("require_payment_method", e.target.value === "true")}
