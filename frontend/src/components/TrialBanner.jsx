@@ -136,6 +136,19 @@ function describe(state, sub, days, dateLabel) {
         shortCta: "Pay",
         kind: "invoice",
       };
+    case "none_used":
+      return {
+        tone: "red",
+        icon: Lock,
+        shortTitle: "No active plan",
+        title: "Your free trial is over and there is no active plan",
+        badge: "Access blocked",
+        detail: "Choose a paid plan to keep using Zoiko Billing — your data is kept.",
+        cta: "Choose a plan",
+        shortCta: "Plans",
+        kind: "plans",
+        locked: true,
+      };
     case "none":
       return {
         tone: "blue",
@@ -203,7 +216,11 @@ export default function TrialBanner() {
   const eligible = role && TRIAL_ROLES.has(role);
   const subscription = payload?.subscription || null;
   const status = String(subscription?.status || "").toLowerCase();
-  const state = subscription ? status : payload?.account ? "none" : null;
+  const state = subscription
+    ? status
+    : payload?.account
+      ? (payload.account.trial_eligible === false ? "none_used" : "none")
+      : null;
   const dismissKey = state ? sessionDismissKey(state, subscription?.id ?? "none") : null;
 
   useEffect(() => {
@@ -261,6 +278,10 @@ export default function TrialBanner() {
     setActionError(null);
     setActionMsg(null);
 
+    if (kind === "plans") {
+      navigate(SUBSCRIPTION_PAGE);
+      return;
+    }
     if (kind === "invoice" || kind === "pay") {
       const inv = payableInvoice(payload?.invoices);
       if (inv) {
@@ -368,7 +389,7 @@ export default function TrialBanner() {
               <span className="hidden sm:inline">{view.cta}</span>
               <ArrowRight className="hidden h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 sm:block" />
             </button>
-            {view.kind !== "start" && (
+            {view.kind !== "start" && view.kind !== "plans" && (
               <button
                 type="button"
                 onClick={() => navigate(SUBSCRIPTION_PAGE)}

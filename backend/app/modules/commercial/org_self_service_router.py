@@ -245,7 +245,14 @@ def get_zoiko_subscription(
     )
 
     result = {
-        "account": {"id": account.id, "status": account.status.value, "intended_plan_code": account.intended_plan_code},
+        "account": {
+            "id": account.id,
+            "status": account.status.value,
+            "intended_plan_code": account.intended_plan_code,
+            # One standard trial per organization: the UI offers "start trial"
+            # only when this is true, otherwise "choose a plan".
+            "trial_eligible": CommercialSubscriptionService(db).is_trial_eligible(account.id),
+        },
         "subscription": _serialize_subscription(subscription, db),
         "pending_change": _serialize_pending_change(db, subscription),
         "invoices": [_serialize_invoice(i) for i in invoices],

@@ -544,8 +544,11 @@ export default function WorkspaceZoikoSubscriptionPage() {
               {account.intended_plan_code
                 ? `Your ${account.intended_plan_code} plan wasn't set up when you registered.`
                 : "Your organization doesn't have a subscription yet."}{" "}
-              Start your free 14-day Essentials trial now — no payment needed.
+              {account.trial_eligible === false
+                ? "Your organization has already used its free trial. Contact Zoiko to choose a paid plan."
+                : "Start your free 14-day Essentials trial now — no payment needed."}
             </p>
+            {account.trial_eligible !== false && (
             <button
               onClick={handleStartTrial}
               disabled={startingTrial}
@@ -554,6 +557,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
               <Rocket className="w-4 h-4" />
               <span>{startingTrial ? "Starting…" : "Start free 14-day trial"}</span>
             </button>
+            )}
           </div>
         ) : (
           <>

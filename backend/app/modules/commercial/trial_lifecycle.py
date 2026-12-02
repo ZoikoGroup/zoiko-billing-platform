@@ -58,6 +58,70 @@ def _notify(db: Session, organization_id: int, sender) -> None:
         logger.warning("Trial lifecycle email for org %s failed: %s", organization_id, exc)
 
 
+def _suspend_lapsed_trial_without_subscription(db, sub_svc, audit, account, organization_id, now) -> bool:
+    """Create a SUSPENDED subscription for an org whose (never-paid) trial
+    subscription was closed without a replacement. Only when its most recent
+    subscription was a trial that never activated -- an org that once paid and
+    then cancelled is a deliberate cancellation, left alone."""
+    from app.modules.commercial.enums import CommercialPlanStatus
+    from app.modules.commercial.enums import CommercialSubscriptionStatus as S
+    from app.modules.commercial.models import CommercialPlan, CommercialSubscription
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    last = (
+        db.query(CommercialSubscription)
+        .filter(CommercialSubscription.commercial_account_id == account.id)
+        .order_by(CommercialSubscription.id.desc())
+        .first()
+    )
+    if last is None or last.trial_ends_at is None:
+        return False
+    if last.current_period_start is not None or last.converted_at is not None:
+        return False  # it was a paid subscription once: a real cancellation
+
+    plan = last.plan
+    if plan is None or plan.status == CommercialPlanStatus.ARCHIVED:
+        plan = (
+            db.query(CommercialPlan)
+            .filter(CommercialPlan.plan_code == "essentials", CommercialPlan.status != CommercialPlanStatus.ARCHIVED)
+            .first()
+        )
+    if plan is None:
+        logger.warning("Org %s: lapsed trial has no plan to suspend onto; left as is.", organization_id)
+        return False
+
+    replacement = sub_svc.create_subscription(account.id, plan, status=S.PENDING)
+    replacement.trial_ends_at = last.trial_ends_at
+    replacement.recovery_ends_at = last.recovery_ends_at or now
+    for field in ("evaluation_payment_requirement", "evaluation_conversion_policy", "evaluation_expiry_action"):
+        if hasattr(last, field):
+            setattr(replacement, field, getattr(last, field))
+    sub_svc.transition(replacement, S.SUSPENDED)
+    audit.log_no_commit(
+        actor_id=None,
+        action=PlatformAuditAction.UPDATE,
+        entity_type="commercial_subscription",
+        entity_id=replacement.id,
+        new_values={
+            "status": "suspended",
+            "reason": "trial_used_no_open_subscription",
+            "previous_subscription_id": last.id,
+            "previous_status": last.status.value,
+            "enforced": "on_request",
+        },
+        reason="Free trial already used and no paid subscription; workspace suspended until a plan is paid for.",
+    )
+    db.commit()
+    logger.info(
+        "Org %s: trial used, last subscription %s %s and never paid -> SUSPENDED subscription %s (on request).",
+        organization_id, last.id, last.status.value, replacement.id,
+    )
+    from app.services.email_service import send_recovery_window_expired_email
+
+    _notify(db, organization_id, send_recovery_window_expired_email)
+    return True
+
+
 def enforce_trial_lifecycle_for_org(db: Session, organization_id: int) -> bool:
     """Apply any overdue trial-expiry / recovery-expiry transition for the
     org's open subscription. Returns True when a transition was committed."""
@@ -82,6 +146,21 @@ def enforce_trial_lifecycle_for_org(db: Session, organization_id: int) -> bool:
         if account is None:
             return False
 
+        sub_svc = CommercialSubscriptionService(db)
+        audit = PlatformAuditService(db)
+        changed = False
+
+        # Step 0 — the trial is over but the org has NO open subscription at
+        # all (its trial subscription was cancelled/expired before it ever
+        # paid). Without this the org is neither blocked nor able to pay: the
+        # access gate only blocks a SUSPENDED subscription, and start-trial
+        # refuses a second trial. Put it in the same state as any lapsed
+        # trial: a SUSPENDED subscription on its last plan, which blocks
+        # access and which a payment activates (trial_conversion_service).
+        if sub_svc.get_active_subscription(account.id) is None and not sub_svc.is_trial_eligible(account.id):
+            if _suspend_lapsed_trial_without_subscription(db, sub_svc, audit, account, organization_id, now):
+                changed = True
+
         sub = (
             db.query(CommercialSubscription)
             .filter(
@@ -92,11 +171,7 @@ def enforce_trial_lifecycle_for_org(db: Session, organization_id: int) -> bool:
             .first()
         )
         if sub is None:
-            return False
-
-        sub_svc = CommercialSubscriptionService(db)
-        audit = PlatformAuditService(db)
-        changed = False
+            return changed
 
         # Step 1 — trial ended unpaid: enter the read/export-only recovery window.
         if sub.status in (S.PENDING, S.TRIALING) and sub.trial_ends_at is not None and sub.trial_ends_at <= now:

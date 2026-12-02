@@ -194,3 +194,16 @@ describe("TrialBanner after the trial", () => {
     await waitFor(() => expect(screen.getByText("13 days left")).toBeInTheDocument());
   });
 });
+
+describe("TrialBanner when the trial was already used", () => {
+  it("never offers a second trial; it blocks and points to the plans", async () => {
+    useAuth.mockReturnValue({ role: "org_admin" });
+    platformSelfServiceApi.getZoikoSubscription.mockResolvedValue({ account: { id: 3, trial_eligible: false }, subscription: null });
+    render(<TrialBanner />);
+    await waitFor(() => expect(screen.getByText(/free trial is over/i)).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /start free trial/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /dismiss trial banner/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /choose a plan|plans/i }));
+    expect(mockNavigate).toHaveBeenCalledWith("/billing/workspace/zoiko-subscription");
+  });
+});

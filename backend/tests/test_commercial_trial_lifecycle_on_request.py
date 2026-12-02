@@ -165,3 +165,62 @@ def test_dunning_suspended_subscription_is_not_reconverted(db_session):
     assert not is_never_activated(sub)
     _, convertible = TrialConversionService(db_session).resolve_org_subscription(organization_id=org.id)
     assert convertible is None
+
+
+# ── Trial used, but its subscription was closed with no replacement ─────────
+
+def _close(db, sub, status):
+    """Point the trial at a real plan (the shared fixture uses a placeholder
+    plan id), then close it."""
+    from app.modules.commercial.models import CommercialPlan
+    from app.modules.commercial.service import CommercialPlanService, CommercialSubscriptionService
+
+    plan = db.query(CommercialPlan).filter(CommercialPlan.plan_code == "essentials").first()         or CommercialPlanService(db).create_plan(plan_code="essentials", plan_name="Essentials")
+    sub.commercial_plan_id = plan.id
+    db.commit()
+    CommercialSubscriptionService(db).transition(sub, status)
+    db.commit()
+
+
+def test_cancelled_trial_with_no_open_subscription_is_suspended_and_blocked(db_session, mails):
+    org, user, sub = _setup(db_session, code="LZC1", trial_ends_at=datetime.utcnow() - timedelta(days=36))
+    _close(db_session, sub, S.CANCELLED)
+    invalidate_org_gate(org.id)
+
+    gate = require_active_subscription("billing")
+    with pytest.raises(ForbiddenException):
+        asyncio.run(gate(current_user=user, db=db_session))
+
+    open_subs = db_session.query(CommercialSubscription).filter(
+        CommercialSubscription.commercial_account_id == sub.commercial_account_id,
+        CommercialSubscription.status == S.SUSPENDED,
+    ).all()
+    assert len(open_subs) == 1 and open_subs[0].commercial_plan_id == sub.commercial_plan_id
+
+    from app.modules.commercial.trial_conversion_service import TrialConversionService
+
+    _, convertible = TrialConversionService(db_session).resolve_org_subscription(organization_id=org.id)
+    assert convertible is not None and convertible.id == open_subs[0].id     # it can pay to reactivate
+    # Idempotent: a second read creates nothing more.
+    assert enforce_trial_lifecycle_for_org(db_session, org.id) is False
+
+
+def test_paid_then_cancelled_org_is_left_alone(db_session, mails):
+    org, _, sub = _setup(db_session, code="LZC2", trial_ends_at=datetime.utcnow() - timedelta(days=90))
+    sub.current_period_start = datetime.utcnow() - timedelta(days=60)          # it was paid for once
+    db_session.commit()
+    _close(db_session, sub, S.CANCELLED)
+    assert enforce_trial_lifecycle_for_org(db_session, org.id) is False
+    assert db_session.query(CommercialSubscription).filter(CommercialSubscription.status == S.SUSPENDED).count() == 0
+
+
+def test_payload_reports_trial_eligibility_and_suspension(db_session, mails):
+    from app.core import cache_service
+    from app.modules.commercial.org_self_service_router import get_zoiko_subscription
+
+    org, user, sub = _setup(db_session, code="LZC3", trial_ends_at=datetime.utcnow() - timedelta(days=36))
+    _close(db_session, sub, S.CANCELLED)
+    cache_service.cache_delete(f"org:zoiko_sub:{org.id}")
+    payload = get_zoiko_subscription(db=db_session, current_user=user)
+    assert payload["account"]["trial_eligible"] is False
+    assert payload["subscription"]["status"] == "suspended"
