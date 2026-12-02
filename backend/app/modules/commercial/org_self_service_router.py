@@ -183,6 +183,12 @@ def get_zoiko_subscription(
     from app.core import cache_service
 
     org_id = current_user.organization_id
+    # Apply an overdue trial expiry before reading (a transition invalidates
+    # the cache key below), so the page and TrialBanner never show a trial
+    # that has already ended.
+    from app.modules.commercial.trial_lifecycle import enforce_trial_lifecycle_for_org
+
+    enforce_trial_lifecycle_for_org(db, org_id)
     cache_key = "org:zoiko_sub:{org_id}".format(org_id=org_id)
     cached = cache_service.cache_get(cache_key)
     if cached is not None:
@@ -239,7 +245,14 @@ def get_zoiko_subscription(
     )
 
     result = {
-        "account": {"id": account.id, "status": account.status.value, "intended_plan_code": account.intended_plan_code},
+        "account": {
+            "id": account.id,
+            "status": account.status.value,
+            "intended_plan_code": account.intended_plan_code,
+            # One standard trial per organization: the UI offers "start trial"
+            # only when this is true, otherwise "choose a plan".
+            "trial_eligible": CommercialSubscriptionService(db).is_trial_eligible(account.id),
+        },
         "subscription": _serialize_subscription(subscription, db),
         "pending_change": _serialize_pending_change(db, subscription),
         "invoices": [_serialize_invoice(i) for i in invoices],
@@ -1147,9 +1160,34 @@ def convert_trial_to_paid(
     )
     if account is None:
         raise NotFoundException("Commercial Account", "organization_id")
+    if subscription is None and data.plan_id is not None:
+        # No subscription at all (never had one, or a trial that ended with
+        # nothing open): paying for a plan starts here. A PENDING subscription
+        # on the chosen plan is created and billed through the same first-
+        # invoice / Checkout path; the cleared payment activates it.
+        from app.modules.commercial.enums import CommercialPlanStatus
+        from app.modules.commercial.service import CommercialSubscriptionService
+
+        sub_svc = CommercialSubscriptionService(db)
+        if sub_svc.get_active_subscription(account.id) is None:
+            target_plan = db.query(CommercialPlan).filter(CommercialPlan.id == data.plan_id).first()
+            if target_plan is None:
+                raise NotFoundException("Commercial Plan", "id")
+            _assert_self_serve_target(target_plan)
+            if target_plan.status != CommercialPlanStatus.ACTIVE:
+                raise BadRequestException("This plan isn't available right now.")
+            if _resolve_target_plan_price(db, target_plan)[0] is None:
+                raise BadRequestException(
+                    "This plan is arranged directly with Zoiko. Please contact your Zoiko representative."
+                )
+            try:
+                subscription = sub_svc.create_subscription(account.id, target_plan, status=CommercialSubscriptionStatus.PENDING)
+            except ValueError as exc:
+                raise _self_service_error(exc, "plan purchase")
+            db.flush()
     if subscription is None:
         raise BadRequestException(
-            "Only a TRIALING or TRIAL_RECOVERY subscription can be converted to a paid plan."
+            "Only a free trial, a lapsed trial or a subscription awaiting its first payment can be converted to a paid plan."
         )
 
     if data.plan_id is not None and data.plan_id != subscription.commercial_plan_id:

@@ -1726,6 +1726,24 @@ class CommercialSubscriptionService:
             replacement.complimentary_reason = cancelled.complimentary_reason
             replacement.complimentary_set_by = cancelled.complimentary_set_by
             replacement.complimentary_set_at = cancelled.complimentary_set_at
+        # A trial / recovery window / suspension must survive a plan change:
+        # the replacement keeps the trial deadlines and evaluation terms and
+        # returns to the same lifecycle state, so changing a trialing org's
+        # plan neither ends its trial nor (for a suspended org) lifts the
+        # suspension without payment. PENDING -> each of these is a valid
+        # state-machine transition. Other non-ACTIVE sources stay PENDING.
+        for field in (
+            "trial_ends_at", "recovery_ends_at", "evaluation_payment_requirement",
+            "evaluation_conversion_policy", "evaluation_expiry_action",
+        ):
+            if hasattr(cancelled, field):
+                setattr(replacement, field, getattr(cancelled, field))
+        if old_status in (
+            CommercialSubscriptionStatus.TRIALING,
+            CommercialSubscriptionStatus.TRIAL_RECOVERY,
+            CommercialSubscriptionStatus.SUSPENDED,
+        ):
+            self.transition(replacement, old_status)
 
         # 4a: platform-plane audit with full provenance.
         from app.modules.super_admin.audit_service import PlatformAuditService

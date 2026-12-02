@@ -227,6 +227,11 @@ def _get_org_gate(db: Session, organization_id: int) -> dict:
     cached = cache_get(ORG_GATE_KEY.format(org_id=organization_id))
     if cached is not None:
         return cached
+    # Expire an overdue trial / recovery window before taking the snapshot, so
+    # access follows the trial deadline even when the scheduler is off.
+    from app.modules.commercial.trial_lifecycle import enforce_trial_lifecycle_for_org
+
+    enforce_trial_lifecycle_for_org(db, organization_id)
     snapshot = _org_gate_snapshot(db, organization_id)
     cache_set(
         ORG_GATE_KEY.format(org_id=organization_id),
