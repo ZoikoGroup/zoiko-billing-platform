@@ -318,7 +318,8 @@ class TaxContextBuilder:
             id_facts.append({"id": t.id, "value_masked": mask_from_last4(t.value_last4 or last4(t.value_normalized)),
                              "id_type": t.id_type,
                              "country_code": t.country_code, "verification_status": t.verification_status,
-                             "verified_at": t.verified_at, "expires_at": t.expires_at, "source": t.source})
+                             "verified_at": t.verified_at, "expires_at": t.expires_at, "source": t.source,
+                             "verification_method": t.verification_method})
             if t.verification_status == VerificationStatus.VERIFIED and not expired:
                 business_evidence.append(t.id)
             elif t.verification_status == VerificationStatus.VERIFIED and expired:

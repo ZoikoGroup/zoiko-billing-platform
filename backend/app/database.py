@@ -761,6 +761,7 @@ import app.modules.billing.debit_note_models  # noqa: F401,E402  P1-6: debit not
 import app.modules.billing.accounting_export_models  # noqa: F401,E402  P1-7: accounting export batches and records (tenant)
 import app.modules.billing.stripe_reconciliation_models  # noqa: F401,E402  P1-8: Account Links and payout reconciliation (tenant)
 import app.modules.tax.verification_models  # noqa: F401,E402  P1-9: authority lookup attempts (tenant rows, counts only to Super Admin)
+import app.modules.tax.source_licence_models  # noqa: F401,E402  P2-1: source licence records (platform, non-tenant)
 import app.modules.tax.fx_models  # noqa: F401,E402  P1-1: statutory FX policy and rates (platform, non-tenant)
 import app.modules.tax.provider_issuance  # noqa: F401,E402 — registers the locked-draft guard (issuing via provider)
 import app.modules.chatbot.models  # noqa: F401,E402 — 28-table AI assistant schema

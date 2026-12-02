@@ -18,6 +18,7 @@ import ShadowSelectionScreen from "./ShadowSelectionScreen";
 import RetroAnalysesScreen from "./RetroScreens";
 import SourceMonitoringScreen from "./SourceMonitoringScreen";
 import FxPolicyScreen from "./FxPolicyScreen";
+import SourceLicencesScreen from "./SourceLicencesScreen";
 import VerificationServicesScreen from "./VerificationServicesScreen";
 
 /* Tax Control Center (ZB-TAX-ARCH-001 Phase 5a): the platform tax-ops
@@ -39,6 +40,7 @@ export const TAX_SECTIONS = [
   // D6 tabs, empty-state stubs until P1-1 / P1-9 / P2-1 fill them.
   { key: "fx-policy", label: "Statutory FX policy", icon: Coins, element: FxPolicyScreen },
   { key: "verification", label: "Verification services", icon: BadgeCheck, element: VerificationServicesScreen },
+  { key: "licences", label: "Source licences", icon: FileStack, element: SourceLicencesScreen },
   { key: "findings", label: "Findings", icon: FileSearch, element: FindingsScreen },
   { key: "shadow", label: "Shadow compare", icon: Copy, element: ShadowSelectionScreen },
   { key: "retro", label: "Retroactive analyses", icon: History, element: RetroAnalysesScreen },

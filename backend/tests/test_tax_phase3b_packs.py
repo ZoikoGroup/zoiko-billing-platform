@@ -305,9 +305,10 @@ def au(w):
 
 def test_native_packs_are_uk_australia_and_india_only():   # P1-4 added India
     packs = registered_rule_packs()
-    assert set(packs) == {UkVatDomesticServices.code, AuGstDomesticServices.code, "IN-GST-DOMESTIC-SERVICES"}
+    assert set(packs) == {UkVatDomesticServices.code, AuGstDomesticServices.code, "IN-GST-DOMESTIC-SERVICES",
+                          "EU-OSS-B2C-DIGITAL", "EU-B2B-REVERSE-CHARGE"}       # P2-3 added the EU packs
     markets = {(m["jurisdiction_code"], m["tax_type"]) for p in packs.values() for m in p.markets()}
-    assert markets == {("GB", "VAT"), ("AU", "GST"), ("IN", "GST")}
+    assert {("GB", "VAT"), ("AU", "GST"), ("IN", "GST")} <= markets and all(t == "VAT" for j, t in markets if len(j) == 2 and j not in ("AU", "IN"))
     assert not any(code.startswith(("US", "CA")) for code, _ in markets)          # provider markets (Phase 4)
 
 
