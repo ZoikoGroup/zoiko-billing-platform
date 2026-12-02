@@ -85,8 +85,7 @@ def test_fiscal_year_bounds_and_the_fiscal_period_filter():
     assert fiscal_year_bounds(date(2026, 12, 2), "04-01", "03-31") == (date(2026, 4, 1), date(2027, 3, 31))
     assert fiscal_year_bounds(date(2026, 2, 10), "04-01", "03-31") == (date(2025, 4, 1), date(2026, 3, 31))
     assert fiscal_year_bounds(date(2026, 6, 1), "01-01", "12-31") == (date(2026, 1, 1), date(2026, 12, 31))
-    assert fiscal_year_bounds(date(2026, 6, 1), "07-01", None) == (date(2026, 7, 1) - timedelta(days=365), date(2026, 6, 30)) \
-        or fiscal_year_bounds(date(2026, 6, 1), "07-01", None)[0] == date(2025, 7, 1)
+    assert fiscal_year_bounds(date(2026, 6, 1), "07-01", None) == (date(2025, 7, 1), date(2026, 6, 30))   # no end saved: the day before the next start
     assert get_period_dates("fiscal_year", today=date(2026, 12, 2), fiscal=("04-01", "03-31")) == (date(2026, 4, 1), date(2026, 12, 2))
     assert get_period_dates("year", today=date(2026, 12, 2)) == (date(2026, 1, 1), date(2026, 12, 2))   # calendar year unchanged
     # the whole previous fiscal year uses both the start and the end
@@ -299,3 +298,15 @@ def test_every_scored_field_is_on_a_settings_page_the_user_can_edit():
     missing = sorted(f for f in SCORED_FIELDS - org_page_fields
                      if not re.search(rf'(update\w*|handle\w*|set\w*)\(\s*["\']{f}["\']|\bid="{f}"', pages))
     assert missing == [], f"scored but not editable on any settings page: {missing}"
+
+
+def test_a_fiscal_year_end_that_does_not_close_the_year_is_flagged(db_session):
+    from app.modules.billing.services.validation_service import BillingValidationService
+
+    org = make_organization(db_session, code="FYWARN")
+    _save(db_session, org.id, fiscal_year_start="04-01", fiscal_year_end="12-31")
+    result = BillingValidationService(db_session).validate(org.id)
+    assert any(w["field"] == "fiscal_year_end" and w["code"] == "FISCAL_YEAR_MISMATCH" and "03-31" in w["message"] for w in result["warnings"])
+    _save(db_session, org.id, fiscal_year_end="03-31")
+    result = BillingValidationService(db_session).validate(org.id)
+    assert not any(w["code"] == "FISCAL_YEAR_MISMATCH" for w in result["warnings"])

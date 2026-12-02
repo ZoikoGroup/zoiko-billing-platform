@@ -72,6 +72,7 @@ FIX_HINTS = {
     "INVALID_GSTIN": "A GSTIN is 2 digits (state), 5 letters, 4 digits, 1 letter, Z, then 1 letter or digit.",
     "INVALID_PAN": "A PAN is 5 letters, 4 digits, 1 letter.",
     "UNKNOWN_TIMEZONE": "Pick a timezone from the list on the General tab.",
+    "FISCAL_YEAR_MISMATCH": "On the General tab set Fiscal Year End to the day before the next fiscal year starts.",
 }
 
 
@@ -489,6 +490,25 @@ class BillingValidationService:
                     errors.append(ValidationItem(fy_field, f"Invalid fiscal year format: '{fy_val}'. Expected MM-DD.", "error", "INVALID_FY_FORMAT"))
                 else:
                     passed.append(ValidationItem(fy_field, f"{fy_field.replace('_', ' ').title()} is {fy_val}.", "passed"))
+
+        # A fiscal year is twelve months: its end is the day before the next one starts (start 04-01, end 03-31).
+        fy_start, fy_end = (data.get("fiscal_year_start") or "").strip(), (data.get("fiscal_year_end") or "").strip()
+        if FISCAL_MONTH_PATTERN.match(fy_start) and FISCAL_MONTH_PATTERN.match(fy_end):
+            from datetime import date as _date, timedelta as _td
+
+            sm, sd = (int(x) for x in fy_start.split("-"))
+            try:
+                expected = _date(2024, sm, sd) - _td(days=1)          # 2024: a leap year, so 03-01 expects 02-29
+                got = tuple(int(x) for x in fy_end.split("-"))
+                ok = got == (expected.month, expected.day) or (got == (2, 28) and (expected.month, expected.day) == (2, 29))
+                if not ok:
+                    warnings.append(ValidationItem(
+                        "fiscal_year_end",
+                        f"Fiscal year end {fy_end} does not match a year that starts on {fy_start} (expected {expected.month:02d}-{expected.day:02d}). "
+                        "The Last Financial Year filter uses the end date.",
+                        "warning", "FISCAL_YEAR_MISMATCH"))
+            except ValueError:
+                pass
 
         # Default due days
         due_days = data.get("default_due_days")

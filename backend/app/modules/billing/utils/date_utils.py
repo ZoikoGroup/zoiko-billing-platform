@@ -32,7 +32,8 @@ def fiscal_year_bounds(today: date, fiscal_start: Optional[str] = "01-01", fisca
     it ends on the configured end date, which falls in the following calendar year when the year does not
     begin on 1 January (start 04-01, end 03-31)."""
     sm, sd = _mmdd(fiscal_start, (1, 1))
-    em, ed = _mmdd(fiscal_end, (12, 31) if (sm, sd) == (1, 1) else (sm - 1 or 12, 28))
+    prev = date(2024, sm, sd) - timedelta(days=1)                 # the day before the start: the natural end
+    em, ed = _mmdd(fiscal_end, (prev.month, prev.day))
     start_year = today.year if (today.month, today.day) >= (sm, sd) else today.year - 1
     start = date(start_year, sm, min(sd, 28 if (sm == 2) else 31))
     end_year = start_year if (em, ed) >= (sm, sd) else start_year + 1
