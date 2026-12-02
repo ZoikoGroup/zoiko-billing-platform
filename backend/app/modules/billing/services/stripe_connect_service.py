@@ -26,9 +26,10 @@ import hashlib
 import hmac
 import json
 import logging
+import secrets
 import time
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -41,6 +42,7 @@ from app.modules.billing.models import (
     IntegrationConnectionStatus,
     IntegrationEnvironment,
     StripeConnectedAccount,
+    StripeOAuthState,
 )
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.models import BillingAuditAction
@@ -302,48 +304,90 @@ def resolve_connected_account_id(db: Session, organization_id: int) -> str:
     return resolve_connected_account(db, organization_id).connected_account_id
 
 
-# ── OAuth state signing (CON-2 CSRF remediation) ─────────────────────────────
+# Marker on a connection the tenant revoked from the Stripe dashboard.
+DEAUTHORIZED_REASON = "application_deauthorized"
+
+
+# ── OAuth state (CON-2 CSRF remediation, P0-5 one-time nonce) ────────────────
 #
-# The OAuth `state` parameter is issued server-side as an HMAC-signed,
-# organization-bound, time-limited token.  The callback endpoint refuses to
-# exchange an authorization_code unless the state verifies against the SAME
-# authenticated organization, which prevents forged callbacks, state
-# substitution, and cross-tenant account linking.
+# The OAuth `state` is a random nonce issued server-side. Only its HMAC is
+# stored (stripe_oauth_states), bound to the user, organization, optional
+# seller entity, environment and the exact redirect URI, with a short expiry.
+# The callback consumes it atomically: a replay, an expired nonce, or any
+# mismatch of the bound facts is refused, and nothing is exchanged with Stripe.
 
 _OAUTH_STATE_TTL_SECONDS = int(getattr(settings, "STRIPE_OAUTH_STATE_TTL_SECONDS", 600))
 
 
 def _oauth_state_secret() -> bytes:
-    raw = getattr(settings, "BILLING_SECRET_KEY", "") or ""
-    if not isinstance(raw, str):
-        raw = str(raw)
-    return (raw or "insecure-dev-secret").encode()
+    return signing_secret().encode()
 
 
-def issue_oauth_state(organization_id: int) -> str:
-    payload = base64.urlsafe_b64encode(
-        json.dumps({"org": int(organization_id), "iat": int(time.time())}).encode()
-    ).decode().rstrip("=")
-    sig = hmac.new(_oauth_state_secret(), payload.encode(), hashlib.sha256).hexdigest()
-    return f"{payload}.{sig}"
+def _state_hash(nonce: str) -> str:
+    return hmac.new(_oauth_state_secret(), nonce.encode(), hashlib.sha256).hexdigest()
 
 
-def verify_oauth_state(state: Optional[str], organization_id: int) -> bool:
-    if not state or "." not in state:
-        return False
-    payload, sig = state.rsplit(".", 1)
-    expected = hmac.new(_oauth_state_secret(), payload.encode(), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(sig, expected):
-        return False
-    try:
-        padded = payload + "=" * (-len(payload) % 4)
-        data = json.loads(base64.urlsafe_b64decode(padded.encode()))
-    except Exception:
-        return False
-    if int(data.get("org", -1)) != int(organization_id):
-        return False
-    issued_at = int(data.get("iat", 0))
-    return 0 < issued_at and (int(time.time()) - issued_at) <= _OAUTH_STATE_TTL_SECONDS
+def issue_oauth_state(
+    db: Session,
+    organization_id: int,
+    user_id: int,
+    redirect_uri: str,
+    seller_entity_id: Optional[int] = None,
+    env: Optional[IntegrationEnvironment] = None,
+) -> str:
+    nonce = secrets.token_urlsafe(32)
+    db.add(StripeOAuthState(
+        state_hash=_state_hash(nonce),
+        organization_id=int(organization_id),
+        user_id=int(user_id),
+        seller_entity_id=seller_entity_id,
+        environment=env or _resolve_environment(),
+        redirect_uri=redirect_uri,
+        expires_at=datetime.utcnow() + timedelta(seconds=_OAUTH_STATE_TTL_SECONDS),
+    ))
+    db.commit()
+    return nonce
+
+
+def consume_oauth_state(
+    db: Session,
+    state: Optional[str],
+    organization_id: int,
+    user_id: int,
+    redirect_uri: Optional[str],
+    env: Optional[IntegrationEnvironment] = None,
+) -> Optional[int]:
+    """Consume the nonce exactly once. Returns the bound seller_entity_id on
+    success (may be None) and raises BadRequestException on every failure."""
+    fail = BadRequestException(
+        "Invalid, expired, or already-used OAuth state parameter. Restart the "
+        "Connect onboarding flow."
+    )
+    if not state or not redirect_uri:
+        raise fail
+    row = db.query(StripeOAuthState).filter(StripeOAuthState.state_hash == _state_hash(state)).first()
+    if row is None:
+        raise fail
+    now = datetime.utcnow()
+    expires = row.expires_at.replace(tzinfo=None) if row.expires_at.tzinfo else row.expires_at
+    if (
+        row.organization_id != int(organization_id)
+        or row.user_id != int(user_id)
+        or row.environment != (env or _resolve_environment())
+        or not hmac.compare_digest(row.redirect_uri, redirect_uri)
+        or expires < now
+    ):
+        raise fail
+    # Atomic single-use: only one concurrent caller flips consumed_at.
+    claimed = (
+        db.query(StripeOAuthState)
+        .filter(StripeOAuthState.id == row.id, StripeOAuthState.consumed_at.is_(None))
+        .update({"consumed_at": now}, synchronize_session=False)
+    )
+    db.commit()
+    if claimed != 1:
+        raise fail
+    return row.seller_entity_id
 
 
 def _derive_status(acct: Dict[str, Any]) -> IntegrationConnectionStatus:
@@ -392,6 +436,8 @@ class StripeConnectService:
         self,
         organization_id: int,
         redirect_uri: str,
+        user_id: int = 0,
+        seller_entity_id: Optional[int] = None,
     ) -> Dict[str, Any]:
         """Return the Stripe Connect OAuth URL the tenant's browser should be
         directed to.  We do NOT create the Account object here — Stripe creates
@@ -404,6 +450,17 @@ class StripeConnectService:
 
         STRIPE_CONNECT_CLIENT_ID must be set to Zoiko's Connect Platform client_id.
         """
+        if seller_entity_id is not None:
+            from app.modules.tax.models import SellerLegalEntity  # noqa: PLC0415
+
+            owned = (
+                self.db.query(SellerLegalEntity.id)
+                .filter(SellerLegalEntity.id == seller_entity_id,
+                        SellerLegalEntity.organization_id == organization_id)
+                .first()
+            )
+            if owned is None:
+                raise NotFoundException("SellerLegalEntity", seller_entity_id)
         client_id = resolve_stripe_setting("STRIPE_CONNECT_CLIENT_ID")
         if not client_id:
             # The missing setting name is for operators (logs), not for end users.
@@ -417,7 +474,9 @@ class StripeConnectService:
             "scope": "read_write",
             "redirect_uri": redirect_uri,
             "stripe_user[business_type]": "company",
-            "state": issue_oauth_state(organization_id),
+            "state": issue_oauth_state(
+                self.db, organization_id, user_id, redirect_uri, seller_entity_id
+            ),
         }
         base = "https://connect.stripe.com/oauth/authorize"
         url = base + "?" + urllib.parse.urlencode(params)
@@ -431,6 +490,7 @@ class StripeConnectService:
         authorization_code: str,
         created_by: Optional[int] = None,
         state: Optional[str] = None,
+        redirect_uri: Optional[str] = None,
     ) -> StripeConnectedAccount:
         """Exchange an OAuth authorization_code for a Stripe connected_account_id
         and persist the StripeConnectedAccount row.
@@ -443,11 +503,7 @@ class StripeConnectService:
         Idempotent: if the organization already has a row for this environment,
         we sync the latest status from Stripe rather than creating a duplicate.
         """
-        if not verify_oauth_state(state, organization_id):
-            raise BadRequestException(
-                "Invalid, expired, or missing OAuth state parameter. Restart the "
-                "Connect onboarding flow."
-            )
+        seller_entity_id = consume_oauth_state(self.db, state, organization_id, created_by or 0, redirect_uri)
         stripe = _stripe_module()
         env = _resolve_environment()
 
@@ -494,7 +550,8 @@ class StripeConnectService:
             self.audit.log(
                 organization_id, created_by, BillingAuditAction.UPDATE,
                 "StripeConnectedAccount", existing.id,
-                new_values={"status": status.value, "connected_account_id": account_id},
+                new_values={"status": status.value, "connected_account_id": account_id,
+                            "seller_entity_id": seller_entity_id},
             )
             return existing
 

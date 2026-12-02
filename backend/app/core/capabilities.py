@@ -137,6 +137,11 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     "tax_registry.read": {PlatformRole.TAX_REVIEWER, PlatformRole.TAX_PUBLISHER},
     "tax_registry.write": {PlatformRole.TAX_REVIEWER},
     "tax_registry.approve": {PlatformRole.TAX_PUBLISHER},
+    # ── Webhook inbox (P0-6): the reliability operator reads inbox counts and
+    # metadata and replays failed / dead-letter events. Explicit-only: payload
+    # bodies are never exposed and a replay re-runs money-affecting handlers.
+    "webhook_inbox.read": {PlatformRole.RELIABILITY_OPERATOR},
+    "webhook_inbox.replay": {PlatformRole.RELIABILITY_OPERATOR},
 }
 
 CAPABILITIES = set(_CAPABILITY_ROLE_MAP.keys())
@@ -148,6 +153,8 @@ EXPLICIT_ONLY_CAPABILITIES: frozenset[str] = frozenset({
     "tax_registry.read",
     "tax_registry.write",
     "tax_registry.approve",
+    "webhook_inbox.read",
+    "webhook_inbox.replay",
 })
 
 

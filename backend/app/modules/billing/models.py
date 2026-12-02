@@ -3439,12 +3439,47 @@ class StripeEvent(Base):
     processing_attempts  = Column(Integer, nullable=False, default=1, server_default="1")
     correlation_id        = Column(String(100), nullable=True, index=True)
 
+    # Durable inbox (P0-6/P0-7). The same row is the webhook ledger and the
+    # inbox: status RECEIVED -> PROCESSING -> PROCESSED | FAILED (retry due at
+    # next_attempt_at) -> DEAD_LETTER. Stored lower-case like the legacy values.
+    # Uniqueness is provider + environment + account + event id; account_key is
+    # the Connect account id or "platform" (never NULL, so the key is enforceable).
+    provider             = Column(String(30), nullable=False, default="stripe", server_default="stripe")
+    account_key          = Column(String(255), nullable=False, default="platform", server_default="platform")
+    livemode             = Column(Boolean, nullable=True)
+    received_at          = Column(DateTime(timezone=True), server_default=func.now())
+    next_attempt_at      = Column(DateTime(timezone=True), nullable=True, index=True)
+    dead_lettered_at     = Column(DateTime(timezone=True), nullable=True)
+    replayed_by          = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    replayed_at          = Column(DateTime(timezone=True), nullable=True)
+
     __table_args__ = (
-        UniqueConstraint("event_id", name="uq_stripe_events_event_id"),
+        UniqueConstraint(
+            "provider", "environment", "account_key", "event_id",
+            name="uq_stripe_events_provider_env_account_event",
+        ),
     )
 
     def __repr__(self):
         return f"<StripeEvent id={self.id} event={self.event_id} type={self.event_type}>"
+
+
+class StripeOAuthState(Base):
+    """One-time OAuth `state` nonce (P0-5). Only an HMAC of the nonce is stored.
+    Bound to user, organization, optional seller entity, environment and the
+    exact redirect URI; consumed atomically on the callback."""
+    __tablename__ = "stripe_oauth_states"
+
+    id               = Column(Integer, primary_key=True, index=True)
+    state_hash       = Column(String(64), nullable=False, unique=True, index=True)
+    organization_id  = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id          = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    seller_entity_id = Column(Integer, ForeignKey("seller_legal_entities.id", ondelete="SET NULL"), nullable=True)
+    environment      = Column(CaseInsensitiveEnum(IntegrationEnvironment), nullable=False)
+    redirect_uri     = Column(String(1000), nullable=False)
+    created_at       = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at       = Column(DateTime(timezone=True), nullable=False)
+    consumed_at      = Column(DateTime(timezone=True), nullable=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

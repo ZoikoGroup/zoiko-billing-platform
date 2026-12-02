@@ -215,6 +215,13 @@ const SUPER_ADMIN_NAV_SECTIONS = [
       { label: "Organizations", href: "/super-admin/organizations", icon: Building2 },
       { label: "Users", href: "/super-admin/users", icon: UserCog },
       { label: "Support Access (JIT)", href: "/super-admin/support-access", icon: Shield },
+      // D6: platform operations; the backend (webhook_inbox.read) is the authority.
+      {
+        label: "Webhook Inbox",
+        href: "/super-admin/webhook-inbox",
+        icon: Link2,
+        visibleTo: (user) => user?.platform_role === "reliability_operator",
+      },
     ],
   },
   {

@@ -75,7 +75,7 @@ def test_stripe_connect_provider_errors_are_not_echoed():
     svc = scs.StripeConnectService(MagicMock())
     with (
         patch.object(scs, "_stripe_module", return_value=stripe),
-        patch.object(scs, "verify_oauth_state", return_value=True),
+        patch.object(scs, "consume_oauth_state", return_value=None),
     ):
         with pytest.raises(BadRequestException) as exc:
             svc.complete_oauth(1, "code", state="s")

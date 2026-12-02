@@ -153,6 +153,7 @@ const LifecycleOnboardingPage = lazyRoute(() => import("./modules/super-admin/Li
 const GovernancePage = lazyRoute(() => import("./modules/super-admin/GovernancePage"));
 const ConfigurationGovernancePage = lazyRoute(() => import("./modules/super-admin/ConfigurationGovernancePage"));
 const ReliabilityPage = lazyRoute(() => import("./modules/super-admin/ReliabilityPage"));
+const WebhookInboxPage = lazyRoute(() => import("./modules/super-admin/WebhookInboxPage"));
 const LaunchReadinessPage = lazyRoute(() => import("./modules/super-admin/LaunchReadinessPage"));
 const EmailDeliveryPage = lazyRoute(() => import("./modules/super-admin/EmailDeliveryPage"));
 const TriagePage = lazyRoute(() => import("./modules/super-admin/TriagePage"));
@@ -288,6 +289,7 @@ const SUPER_ADMIN_ROUTES = [
   { path: "/super-admin/governance/data", element: <GovernancePage /> },
   { path: "/super-admin/governance/configuration", element: <ConfigurationGovernancePage /> },
   { path: "/super-admin/reliability", element: <ReliabilityPage /> },
+  { path: "/super-admin/webhook-inbox", element: <WebhookInboxPage /> },
   { path: "/super-admin/email-delivery", element: <EmailDeliveryPage /> },
   { path: "/super-admin/reliability/incidents", element: <TriagePage /> },
   { path: "/super-admin/reliability/reprocessing", element: <TriagePage /> },

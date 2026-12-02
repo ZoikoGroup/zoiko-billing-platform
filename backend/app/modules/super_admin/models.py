@@ -88,6 +88,8 @@ class PlatformAuditAction(str, enum.Enum):
     BREAK_GLASS_OPENED = "break_glass_opened"
     BREAK_GLASS_REVIEWED = "break_glass_reviewed"
     PLATFORM_ACCESS_DENIED = "platform_access_denied"
+    # P0-6: a platform operator re-drove a failed/dead-letter webhook inbox row.
+    WEBHOOK_REPLAYED = "webhook_replayed"
     AUDIT_CHAIN_VERIFIED = "audit_chain_verified"
 
     # ── ZB-SA-CMD-003 §10/§11 — Attention Engine / incident lifecycle ────

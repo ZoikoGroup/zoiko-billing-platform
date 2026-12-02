@@ -177,30 +177,27 @@ class TestCorrelationId:
         result = StripeService(db)._finalize_event("evt_fail1", 1, "failed", None, "raw internal exception text", "payment_intent.succeeded", None)
         assert result["event_id"] == "evt_fail1"
 
-    def test_webhook_router_failure_response_exposes_event_id_not_raw_error(self, db):
-        """webhook_router.py must include event_id in the HTTP 500 detail
-        (SEC-3's operator-lookup requirement) while never leaking the raw
-        internal exception text onto the wire."""
+    def test_webhook_router_acknowledges_without_running_handlers(self, db):
+        """P0-6: the route stores the event and returns 2xx; a handler failure
+        is a worker concern and never leaks onto the wire or becomes a 5xx."""
         import asyncio
-        from fastapi import HTTPException
+        from fastapi import BackgroundTasks
         from app.modules.billing.routers.webhook_router import stripe_webhook
 
         class FakeRequest:
             async def body(self):
                 return b"{}"
 
+        bg = BackgroundTasks()
         with patch("app.modules.billing.routers.webhook_router.StripeService") as MockSvc:
-            MockSvc.return_value.handle_webhook.return_value = {
-                "received": True, "status": "failed", "type": "payment_intent.succeeded",
-                "result": None, "error": "super-secret internal traceback detail",
-                "event_id": "evt_wire_test",
+            MockSvc.return_value.receive_webhook.return_value = {
+                "received": True, "duplicate": False, "status": "received",
+                "type": "payment_intent.succeeded", "event_id": "evt_wire_test", "inbox_id": 7,
             }
-            with pytest.raises(HTTPException) as exc_info:
-                asyncio.run(stripe_webhook(FakeRequest(), stripe_signature="t=1,v1=sig", db=db))
-        assert exc_info.value.status_code == 500
-        detail = exc_info.value.detail
-        assert detail["event_id"] == "evt_wire_test"
-        assert "super-secret" not in str(detail)
+            out = asyncio.run(stripe_webhook(FakeRequest(), bg, stripe_signature="t=1,v1=sig", db=db))
+        assert out == {"received": True, "duplicate": False, "event_id": "evt_wire_test"}
+        assert len(bg.tasks) == 1  # processing is deferred
+        MockSvc.return_value.handle_webhook.assert_not_called()
 
 
 # ═══ WEB-4 — invoice.paid dedup guard with no PaymentIntent ═══════════════

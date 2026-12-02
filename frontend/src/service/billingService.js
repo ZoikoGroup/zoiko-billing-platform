@@ -543,8 +543,10 @@ export const stripeConnectApi = {
   getPaymentReadiness: () => api.get(ENDPOINTS.STRIPE_CONNECT_PAYMENT_READINESS),
   getOnboardingUrl: (redirectUri) =>
     api.post(ENDPOINTS.STRIPE_CONNECT_ONBOARDING_URL, { redirect_uri: redirectUri }),
-  completeOAuth: (code, state) =>
-    api.post(ENDPOINTS.STRIPE_CONNECT_CALLBACK, { code, state }),
+  // The server binds the one-time state to the exact redirect URI it was issued
+  // for, so the callback sends it back. Both callers run on the redirect page.
+  completeOAuth: (code, state, redirectUri = `${window.location.origin}${window.location.pathname}`) =>
+    api.post(ENDPOINTS.STRIPE_CONNECT_CALLBACK, { code, state, redirect_uri: redirectUri }),
   sync: () => api.post(ENDPOINTS.STRIPE_CONNECT_SYNC),
   disconnect: () => api.post(ENDPOINTS.STRIPE_CONNECT_DISCONNECT),
 };

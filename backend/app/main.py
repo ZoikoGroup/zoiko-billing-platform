@@ -252,6 +252,8 @@ app.include_router(auth_user_router, prefix="/api")
 app.include_router(organizations_router, prefix="/api")
 app.include_router(in_app_notifications_router, prefix="/api")
 app.include_router(super_admin_router, prefix="/api")
+from app.modules.super_admin.webhook_inbox_router import router as webhook_inbox_router
+app.include_router(webhook_inbox_router, prefix="/api")
 app.include_router(commercial_billing_router, prefix="/api")
 app.include_router(commercial_entitlement_router, prefix="/api")
 app.include_router(chatbot_router, prefix="/api")
