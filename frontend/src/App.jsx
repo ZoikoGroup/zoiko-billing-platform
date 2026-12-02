@@ -131,6 +131,7 @@ const TaxExceptionsPage = lazyRoute(() => import("./modules/billing/tax/exceptio
 const TaxGovernancePage = lazyRoute(() => import("./modules/tax-governance/TaxGovernancePage"));
 
 const CommercialOrganizationsPage = lazyRoute(() => import("./modules/super-admin/OrganizationsPage"));
+const PlanManagementPage = lazyRoute(() => import("./modules/super-admin/PlanManagementPage"));
 const CommercialOrganizationDetailPage = lazyRoute(() => import("./modules/super-admin/OrganizationDetailPage"));
 const CommercialPlansPage = lazyRoute(() => import("./modules/super-admin/PlansPage"));
 const CommercialSubscriptionsPage = lazyRoute(() => import("./modules/super-admin/SubscriptionsPage"));
@@ -269,6 +270,7 @@ const SUPER_ADMIN_ROUTES = [
   { path: "/super-admin/command-center", element: <CommandCenterHubPage /> },
   { path: "/super-admin/dashboard", element: <PlatformDashboardPage /> },
   { path: "/super-admin/organizations", element: <CommercialOrganizationsPage /> },
+  { path: "/super-admin/plan-management", element: <PlanManagementPage /> },
   { path: "/super-admin/organizations/:organizationId", element: <CommercialOrganizationDetailPage /> },
   { path: "/super-admin/users", element: <UsersPage /> },
   { path: "/super-admin/platform/lifecycle", element: <LifecycleOnboardingPage /> },

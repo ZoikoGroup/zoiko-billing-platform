@@ -224,6 +224,7 @@ from app.modules.auth.router import user_router as auth_user_router
 from app.modules.organizations.router import router as organizations_router
 from app.modules.notifications.router import router as in_app_notifications_router
 from app.modules.super_admin.router import router as super_admin_router
+from app.modules.super_admin.plan_management_router import router as super_admin_plan_management_router
 from app.modules.chatbot.router import router as chatbot_router
 from app.modules.chatbot.public_router import router as public_assistant_router
 from app.modules.billing.router import billing_router
@@ -254,6 +255,7 @@ app.include_router(in_app_notifications_router, prefix="/api")
 app.include_router(super_admin_router, prefix="/api")
 from app.modules.super_admin.webhook_inbox_router import router as webhook_inbox_router
 app.include_router(webhook_inbox_router, prefix="/api")
+app.include_router(super_admin_plan_management_router, prefix="/api")
 app.include_router(commercial_billing_router, prefix="/api")
 app.include_router(commercial_entitlement_router, prefix="/api")
 app.include_router(chatbot_router, prefix="/api")

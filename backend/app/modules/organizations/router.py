@@ -533,6 +533,7 @@ def get_my_organization_detail(
         registration_number=org.registration_number,
         billing_classification=org.billing_classification,
         billing_source=org.billing_source,
+        require_tenant_approval_for_support_access=bool(org.require_tenant_approval_for_support_access),
         total_customers=total_customers,
         active_customers=active_customers,
         billing_admins=billing_admins,

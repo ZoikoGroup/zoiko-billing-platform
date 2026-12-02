@@ -47,6 +47,19 @@ from app.modules.commercial.enums import CommercialPlanStatus, CommercialSubscri
 logger = logging.getLogger("zoiko_billing.commercial.trial_conversion")
 
 
+def is_never_activated(subscription) -> bool:
+    """PENDING, or SUSPENDED without ever having been ACTIVE (a lapsed trial):
+    no billing period was ever started and it was never converted."""
+    if subscription is None:
+        return False
+    if subscription.status not in (
+        CommercialSubscriptionStatus.PENDING,
+        CommercialSubscriptionStatus.SUSPENDED,
+    ):
+        return False
+    return subscription.current_period_start is None and subscription.converted_at is None
+
+
 class TrialConversionService:
     """Orchestrates the trial->paid conversion sequence (ZB-COM §5.2).
 
@@ -75,12 +88,23 @@ class TrialConversionService:
             return None, None
 
         subscription = CommercialSubscriptionService(self.db).get_active_subscription(account.id)
-        if subscription is None or subscription.status not in (
+        if subscription is None:
+            return account, None
+        if subscription.status in (
             CommercialSubscriptionStatus.TRIALING,
             CommercialSubscriptionStatus.TRIAL_RECOVERY,
         ):
-            return account, None
-        return account, subscription
+            return account, subscription
+        # A subscription that was NEVER activated -- a free trial that lapsed
+        # all the way to SUSPENDED, or a PENDING one awaiting its first payment
+        # -- has no other way to pay: the same first-period invoice/checkout
+        # applies, and the cleared payment activates it (platform_stripe_
+        # service: PENDING/SUSPENDED -> ACTIVE + first billing period).
+        # A subscription suspended by dunning after being ACTIVE is excluded:
+        # it already has an invoice to settle.
+        if is_never_activated(subscription):
+            return account, subscription
+        return account, None
 
     # ── Step 1-5: prepare (quote -> invoice -> payment route) ───────────────
 

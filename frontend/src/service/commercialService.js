@@ -264,3 +264,16 @@ export const getWebhookInboxEvents = (status) =>
   api.get("/api/super-admin/webhook-inbox/events", { params: status ? { status } : {} });
 export const replayWebhookInboxEvent = (id) =>
   api.post(`/api/super-admin/webhook-inbox/events/${id}/replay`);
+
+// ── Plan Management (Super Admin) ────────────────────────────────────────
+// Every organization next to its current Zoiko plan, and a single audited
+// action to set any organization's plan (reason mandatory).
+export const listPlanManagementOrganizations = (params = {}) =>
+  api.get("/api/super-admin/plan-management/organizations", { params });
+
+export const assignOrganizationPlan = (organizationId, { planId, reason, activation = "pending" }) =>
+  api.post(`/api/super-admin/plan-management/organizations/${organizationId}/plan`, {
+    plan_id: planId,
+    reason,
+    activation,
+  });

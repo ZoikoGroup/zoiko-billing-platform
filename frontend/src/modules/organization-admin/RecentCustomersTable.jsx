@@ -22,6 +22,16 @@ const COLUMNS = [
   { label: "Status", sort: "status" },
 ];
 
+const STATUS_STYLES = {
+  active: { bg: "#ECFDF5", fg: "#047857", dot: "#10B981" },
+  inactive: { bg: "#F1F5F9", fg: "#475569", dot: "#94A3B8" },
+  suspended: { bg: "#FFF1F2", fg: "#BE123C", dot: "#F43F5E" },
+  pending: { bg: "#FFFBEB", fg: "#B45309", dot: "#F59E0B" },
+};
+const AVATAR_COLORS = ["#2563EB", "#7C3AED", "#059669", "#D97706", "#DB2777", "#0891B2", "#4F46E5"];
+const avatarColor = (id) => AVATAR_COLORS[Math.abs(Number(id) || 0) % AVATAR_COLORS.length];
+const initialsOf = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+
 const nameOf = (c) => (c.display_name || c.company_name || [c.first_name, c.last_name].filter(Boolean).join(" ") || "Unnamed Customer").trim();
 const dash = "—";
 
@@ -73,16 +83,19 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
 
   return (
     <section aria-label="Recent customers" data-testid="recent-customers">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[14px] font-bold tracking-tight" style={{ color: INK }}>Recent Customers</h2>
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="text-[15px] font-bold tracking-tight" style={{ color: INK }}>Recent Customers</h2>
+          <p className="mt-0.5 text-[12px]" style={{ color: "#94A3B8" }}>Newest active customers first. Sort by any column or search.</p>
+        </div>
         <div className="flex items-center gap-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2" style={{ color: INK_FAINT }} />
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search customers"
-              placeholder="Search name, company or email" className="w-56 rounded-lg border bg-white py-2 pl-8 pr-3 text-xs" style={{ borderColor: LINE }} />
+              placeholder="Search name, company or email" className="w-64 rounded-lg border bg-white py-2 pl-8 pr-3 text-xs shadow-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100" style={{ borderColor: LINE }} />
           </div>
           {totalCustomers > 0 && (
-            <button type="button" onClick={() => navigate("/billing/customers")} className="inline-flex items-center gap-1 text-[12px] font-semibold text-blue-600 hover:underline">
+            <button type="button" onClick={() => navigate("/billing/customers")} className="inline-flex items-center gap-1 rounded-lg border bg-white px-3 py-2 text-[12px] font-semibold text-blue-600 shadow-sm transition hover:bg-blue-50" style={{ borderColor: LINE }}>
               View all {totalCustomers}<ArrowRight className="h-3.5 w-3.5" />
             </button>
           )}
@@ -95,7 +108,7 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border bg-white shadow-sm" style={{ borderColor: LINE }}>
+      <div className="overflow-hidden rounded-2xl border bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]" style={{ borderColor: LINE }}>
         {!loading && rows.length === 0 && !error ? (
           <div className="px-5 py-14 text-center">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50"><Users className="h-6 w-6 text-blue-600" /></div>
@@ -117,16 +130,16 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
                 <tr>
                   {COLUMNS.map((c) => (
                     <th key={c.label} scope="col" aria-sort={c.sort && sort.field === c.sort ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
-                      className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider" style={{ color: INK_SOFT, borderBottom: `2px solid ${LINE}` }}>
+                      className="bg-slate-50/80 px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider" style={{ color: INK_SOFT, borderBottom: `1px solid ${LINE}` }}>
                       {c.sort ? (
-                        <button type="button" onClick={() => toggleSort(c.sort)} className="inline-flex items-center gap-1 uppercase tracking-wider">
+                        <button type="button" onClick={() => toggleSort(c.sort)} className="inline-flex items-center gap-1 uppercase tracking-wider transition hover:text-blue-600">
                           {c.label}
                           {sort.field === c.sort && (sort.dir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
                         </button>
                       ) : c.label}
                     </th>
                   ))}
-                  <th scope="col" className="px-4 py-3 text-right text-[11px] font-bold uppercase tracking-wider" style={{ color: INK_SOFT, borderBottom: `2px solid ${LINE}` }}>Actions</th>
+                  <th scope="col" className="bg-slate-50/80 px-4 py-3 text-right text-[11px] font-bold uppercase tracking-wider" style={{ color: INK_SOFT, borderBottom: `1px solid ${LINE}` }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -134,17 +147,38 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
                   <tr key={`sk${i}`}><td colSpan={COLUMNS.length + 1} className="px-4 py-3"><div className="h-5 animate-pulse rounded bg-slate-100" /></td></tr>
                 ))}
                 {rows.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-50/60" data-testid={`customer-row-${c.id}`}>
-                    <td className="px-4 py-3 text-sm font-semibold" style={{ borderBottom: `1px solid ${LINE}`, color: INK }}>{nameOf(c)}</td>
+                  <tr key={c.id} className="cursor-pointer transition-colors hover:bg-blue-50/40" data-testid={`customer-row-${c.id}`}
+                    onClick={(e) => { if (!e.target.closest("button")) navigate(`/billing/customers/${c.id}`); }}>
+                    <td className="px-4 py-3 text-sm font-semibold" style={{ borderBottom: `1px solid ${LINE}`, color: INK }}>
+                      <span className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white" style={{ background: avatarColor(c.id) }} aria-hidden="true">
+                          {initialsOf(nameOf(c))}
+                        </span>
+                        <span className="truncate">{nameOf(c)}</span>
+                      </span>
+                    </td>
                     <td className="px-4 py-3 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{c.company_name || dash}</td>
                     <td className="px-4 py-3 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{c.email || dash}</td>
-                    <td className="px-4 py-3 text-sm capitalize" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{String(c.customer_type || "").replace(/_/g, " ") || dash}</td>
+                    <td className="px-4 py-3 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>
+                      {c.customer_type ? (
+                        <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-[11.5px] font-medium capitalize" style={{ color: INK_SOFT }}>{String(c.customer_type).replace(/_/g, " ")}</span>
+                      ) : dash}
+                    </td>
                     <td className="px-4 py-3 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{c.billing_country || dash}</td>
                     <td className="px-4 py-3 text-sm" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{c.created_at ? String(c.created_at).slice(0, 10) : dash}</td>
-                    <td className="px-4 py-3 text-xs font-semibold capitalize" style={{ borderBottom: `1px solid ${LINE}`, color: INK_SOFT }}>{c.status || dash}</td>
+                    <td className="px-4 py-3" style={{ borderBottom: `1px solid ${LINE}` }}>
+                      {c.status ? (() => {
+                        const st = STATUS_STYLES[String(c.status).toLowerCase()] || STATUS_STYLES.inactive;
+                        return (
+                          <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold capitalize" style={{ background: st.bg, color: st.fg }}>
+                            <span className="h-1.5 w-1.5 rounded-full" style={{ background: st.dot }} />{c.status}
+                          </span>
+                        );
+                      })() : <span className="text-sm" style={{ color: INK_SOFT }}>{dash}</span>}
+                    </td>
                     <td className="px-4 py-3 text-right" style={{ borderBottom: `1px solid ${LINE}` }}>
                       <button type="button" onClick={() => navigate(`/billing/customers/${c.id}`)} aria-label={`View ${nameOf(c)}`}
-                        className="text-xs font-semibold text-blue-700 hover:underline">View</button>
+                        className="rounded-lg border px-2.5 py-1 text-xs font-semibold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50" style={{ borderColor: LINE }}>View</button>
                     </td>
                   </tr>
                 ))}

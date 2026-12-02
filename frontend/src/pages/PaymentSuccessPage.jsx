@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { publicPlatformInvoiceApi } from "../service/platformPublicService";
+import { invalidateZoikoSubscriptionCache } from "../service/platformSelfServiceApi";
 
 function fmtCcy(v, currency) {
   const num = Number(v ?? 0);
@@ -33,6 +34,9 @@ export default function PaymentSuccessPage() {
       setInvoice(data);
       const isPaid = (data.status || "").toLowerCase() === "paid" || Number(data.balance_due) <= 0.005;
       if (isPaid) {
+        // The webhook has activated the plan; drop any cached trial/suspended
+        // state so the workspace shows the paid plan on the next screen.
+        invalidateZoikoSubscriptionCache();
         setConfirmed(true);
         return;
       }
@@ -72,7 +76,13 @@ export default function PaymentSuccessPage() {
                 <p className="psp-amount-value">{fmtCcy(invoice.total_amount, invoice.currency)}</p>
               </div>
             )}
-            <p className="psp-hint">A receipt has been (or will shortly be) emailed to your organization's admin.</p>
+            <p className="psp-hint">
+              Your Zoiko plan is now active — every billing feature is unlocked. A receipt has been (or will
+              shortly be) emailed to your organization's admin.
+            </p>
+            <Link to="/billing/workspace/zoiko-subscription" className="psp-cta">
+              Continue to your workspace →
+            </Link>
           </>
         ) : (
           <>
@@ -114,6 +124,8 @@ const STYLES = `
   .psp-amount-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em; color: #94a3b8; margin: 0 0 0.35rem; }
   .psp-amount-value { font-size: 1.9rem; font-weight: 800; color: #34d399; margin: 0; }
   .psp-hint { font-size: 0.8rem; color: #94a3b8; line-height: 1.6; margin: 0 0 1.5rem; }
+  .psp-cta { display: block; margin: 0 0 1rem; padding: 0.8rem 1rem; border-radius: 0.75rem; background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff; font-weight: 700; font-size: 0.9rem; text-decoration: none; box-shadow: 0 8px 20px rgba(37,99,235,0.35); }
+  .psp-cta:hover { filter: brightness(1.08); }
   .psp-link { display: inline-block; margin-top: 0.5rem; font-size: 0.85rem; font-weight: 600; color: #60a5fa; text-decoration: none; }
   .psp-link:hover { text-decoration: underline; }
 `;

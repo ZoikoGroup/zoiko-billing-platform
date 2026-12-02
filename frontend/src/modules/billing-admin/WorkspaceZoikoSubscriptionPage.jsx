@@ -28,6 +28,7 @@ import {
 } from "../../service/platformSelfServiceApi";
 import { formatOrgMoney } from "./workspace-format";
 import PlanChangePanel from "./PlanChangePanel";
+import ComparePlansTable from "./ComparePlansTable";
 import {
   PLAN_ORDER,
   PLAN_CATALOG,
@@ -300,6 +301,19 @@ export default function WorkspaceZoikoSubscriptionPage() {
   const isSuspended = status === "suspended";
   const isPastDue = status === "past_due";
   const isPending = status === "pending";
+  // Never activated (a lapsed trial that reached SUSPENDED, or PENDING awaiting
+  // its first payment): the plan picker works in pay-to-activate mode and the
+  // cleared payment activates the subscription on the chosen plan.
+  const neverActivated = (isSuspended || isPending) && !subscription?.current_period_start && !subscription?.converted_at;
+  const canPickPlan = isActive || isTrial || neverActivated;
+  // Why the plan cards can't be bought right now (shown above them instead).
+  const plansNote = !subscription
+    ? account?.trial_eligible === false
+      ? "Your free trial has already been used. Contact Zoiko support to activate a paid plan for your organization."
+      : "Start your free trial above — you can choose a paid plan at any time during it."
+    : isPastDue || status === "restricted"
+      ? "Settle your outstanding Zoiko invoice to change plans."
+      : "Plan changes aren't available in your subscription's current state. Contact Zoiko support.";
 
   const trialDaysRemaining = isTrialRecovery
     ? daysUntil(subscription?.recovery_ends_at)
@@ -539,8 +553,11 @@ export default function WorkspaceZoikoSubscriptionPage() {
               {account.intended_plan_code
                 ? `Your ${account.intended_plan_code} plan wasn't set up when you registered.`
                 : "Your organization doesn't have a subscription yet."}{" "}
-              Start your free 14-day Essentials trial now — no payment needed.
+              {account.trial_eligible === false
+                ? "Your organization has already used its free trial. Contact Zoiko to choose a paid plan."
+                : "Start your free 14-day Essentials trial now — no payment needed."}
             </p>
+            {account.trial_eligible !== false && (
             <button
               onClick={handleStartTrial}
               disabled={startingTrial}
@@ -549,8 +566,28 @@ export default function WorkspaceZoikoSubscriptionPage() {
               <Rocket className="w-4 h-4" />
               <span>{startingTrial ? "Starting…" : "Start free 14-day trial"}</span>
             </button>
+            )}
           </div>
-        ) : (
+        ) : null}
+
+        {account && !subscription && (
+          <>
+            <div id="zoiko-plans" className="scroll-mt-24">
+              {/* No subscription: every plan can be paid for directly. */}
+              <PlanChangePanel
+                trial
+                subscription={null}
+                pendingChange={null}
+                navigate={navigate}
+                onChanged={() => load(true)}
+                title="Choose a Plan & Pay"
+              />
+            </div>
+            <ComparePlansTable currentKey={null} />
+          </>
+        )}
+
+        {account && subscription && (
           <>
             {/* Current plan hero */}
             <section className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-6">
@@ -663,11 +700,29 @@ export default function WorkspaceZoikoSubscriptionPage() {
 
               {/* Suspended Warning */}
               {isSuspended && (
-                <div className="rounded-xl p-4 bg-red-50 border border-red-200 flex items-center gap-3">
-                  <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
-                  <div className="flex-1 text-sm text-red-800">
-                    <strong>Billing access suspended:</strong> Settle the outstanding subscription invoice to immediately reinstate workspace features.
+                <div role="alert" className="rounded-xl border-2 border-red-200 bg-red-50 p-5 flex flex-col md:flex-row md:items-center gap-4">
+                  <div className="flex items-start gap-3.5 flex-1">
+                    <div className="p-2 rounded-xl bg-red-100 text-red-700 shrink-0">
+                      <AlertTriangle className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold text-red-900">Your account is suspended</h4>
+                      <p className="text-xs text-red-800 mt-1 leading-5">
+                        {neverActivated
+                          ? "Your free trial ended without payment, so customers, invoices and every other billing feature are blocked. Choose a plan below and pay — your account is reactivated on that plan the moment the payment clears. Nothing has been deleted."
+                          : "A subscription invoice went unpaid, so billing features are blocked. Pay the outstanding invoice to reactivate immediately. Nothing has been deleted."}
+                      </p>
+                    </div>
                   </div>
+                  {neverActivated && (
+                    <button
+                      type="button"
+                      onClick={() => document.getElementById("zoiko-plans")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                      className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl shadow-sm cursor-pointer"
+                    >
+                      Choose a plan <ArrowRight className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -755,16 +810,22 @@ export default function WorkspaceZoikoSubscriptionPage() {
               </div>
             </section>
 
-            {/* Upgrade / downgrade */}
-            {(isActive || isTrial) && (
+            {/* Plans: upgrade / downgrade, or pay to activate — always shown */}
+            <div id="zoiko-plans" className="scroll-mt-24">
               <PlanChangePanel
-                trial={isTrial}
+                trial={isTrial || neverActivated}
                 subscription={subscription}
                 pendingChange={pendingChange}
                 navigate={navigate}
                 onChanged={() => load(true)}
+                unavailableNote={canPickPlan ? null : plansNote}
               />
-            )}
+            </div>
+
+            {/* Compare plans */}
+            <SectionCard icon={Layers} title="Compare Plans" subtitle="Every plan's limits and features side by side">
+              <ComparePlansTable currentKey={currentCatalogKey} />
+            </SectionCard>
 
             {/* Plan limits */}
             <SectionCard
@@ -853,61 +914,6 @@ export default function WorkspaceZoikoSubscriptionPage() {
                 </div>
               </SectionCard>
             )}
-
-            {/* Compare plans */}
-            <SectionCard icon={Layers} title="Compare Plans" subtitle="Standard plan limits at a glance">
-              <div className="overflow-x-auto -mx-2">
-                <table className="w-full text-left border-collapse min-w-[640px]">
-                  <thead>
-                    <tr className="text-[11px] uppercase tracking-wider font-bold text-slate-500 border-b border-slate-100">
-                      <th className="py-3 px-2 w-1/3">Limit</th>
-                      {PLAN_ORDER.map((k) => (
-                        <th
-                          key={k}
-                          className={`py-3 px-2 ${k === currentCatalogKey ? "text-[#1A56DB]" : ""}`}
-                        >
-                          {PLAN_CATALOG[k].name}
-                          {k === currentCatalogKey && (
-                            <span className="ml-1.5 normal-case tracking-normal text-[10px] font-semibold bg-blue-50 text-[#1A56DB] border border-blue-100 rounded-full px-1.5 py-0.5">
-                              Your plan
-                            </span>
-                          )}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
-                    <tr>
-                      <td className="py-3 px-2 font-semibold text-slate-700">Price</td>
-                      {PLAN_ORDER.map((k) => (
-                        <td key={k} className={`py-3 px-2 ${k === currentCatalogKey ? "bg-blue-50/50 font-semibold" : ""}`}>
-                          {PLAN_CATALOG[k].price != null ? `$${PLAN_CATALOG[k].price} / mo` : "Custom"}
-                        </td>
-                      ))}
-                    </tr>
-                    {LIMIT_META.map((m) => (
-                      <tr key={m.key}>
-                        <td className="py-3 px-2 font-semibold text-slate-700">
-                          {m.key === "users" ? "Team members" : m.label}
-                        </td>
-                        {PLAN_ORDER.map((k) => {
-                          const p = PLAN_CATALOG[k];
-                          const v = m.key === "users" ? p.maxUsers : p.limits[m.key];
-                          return (
-                            <td key={k} className={`py-3 px-2 ${k === currentCatalogKey ? "bg-blue-50/50 font-semibold" : ""}`}>
-                              {v != null ? num(v) : "Per contract"}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Prices are shown in USD.
-              </p>
-            </SectionCard>
 
             {/* Open Quote Alert */}
             {openQuote && (
