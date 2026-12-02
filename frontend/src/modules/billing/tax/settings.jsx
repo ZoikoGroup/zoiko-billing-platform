@@ -1,27 +1,9 @@
 import { useState, useEffect } from "react";
-import { Save, RefreshCw, AlertCircle, CheckCircle, Percent, DollarSign, Globe, Receipt, Calendar, ToggleLeft, Hash } from "lucide-react";
+import { Save, RefreshCw, AlertCircle, Percent } from "lucide-react";
 import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard, SettingsField } from "../../../components/billing-ui";
 import { settingsApi, taxApi } from "../../../service/billingService";
 import { extractArray, formatTaxRatePercent } from "../../../utils/billing-helpers";
 import { ErrorState } from "../../../components/billing-shared";
-
-// Must match the backend TaxRoundingMethod enum (models.py) exactly, and the
-// labels used for the same field on the main Billing Settings page
-// (dashboard/settings.jsx). This setting controls WHERE tax is rounded, not
-// the rounding mode -- an earlier version of this page offered "nearest" /
-// "up" / "down" / "half_up" / "half_down" here, none of which the API
-// accepts, so every save 422'd.
-const TAX_ROUNDING_METHOD_OPTIONS = [
-  { value: "per_line", label: "Per Line" },
-  { value: "per_invoice", label: "Per Invoice" },
-  { value: "per_line_item", label: "Per Line Item" },
-];
-const DEFAULT_TAX_ROUNDING_METHOD = "per_line";
-
-function normalizeTaxRoundingMethod(value) {
-  const v = String(value || "").toLowerCase();
-  return TAX_ROUNDING_METHOD_OPTIONS.some((o) => o.value === v) ? v : DEFAULT_TAX_ROUNDING_METHOD;
-}
 
 export default function TaxSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -34,17 +16,6 @@ export default function TaxSettingsPage() {
   const [form, setForm] = useState({
     default_tax_rate_id: "",
     default_tax_rate_value: "",
-    auto_calculation: "enabled",
-    rounding_rule: DEFAULT_TAX_ROUNDING_METHOD,
-    default_jurisdiction: "",
-    tax_number: "",
-    fiscal_year_start: "",
-    filing_frequency: "quarterly",
-    late_filing_penalty: "",
-    tax_inclusive_pricing: "exclusive",
-    requires_tax_id: "no",
-    exemption_certificate_required: "no",
-    tax_on_shipping: "no",
   });
 
   const [original, setOriginal] = useState({});
@@ -76,29 +47,11 @@ export default function TaxSettingsPage() {
         setTaxRates(extractArray(taxRes.value));
       }
 
-      // Extract unmapped preference fields from the tax_profiles JSON sentinel entry.
-      const profiles = settings.tax_profiles || [];
-      const savedPrefs = profiles.find((p) => p?.type === "preferences")?.data || {};
-
-      // Map backend fields to form fields.
-      // Direct columns: default_tax_rate_id, tax_number, fiscal_year_start
-      // Enum columns: tax_rounding_method → rounding_rule, is_tax_inclusive_default → tax_inclusive_pricing
-      // JSON column (preferences): auto_calculation, filing_frequency, late_filing_penalty,
-      //                            requires_tax_id, exemption_certificate_required, tax_on_shipping
+      // This page edits the default tax rate only. Tax inclusive, tax rounding, auto-calculation and the tax number
+      // are single settings on Billing Configuration -> Tax; they are not repeated here.
       const values = {
         default_tax_rate_id: settings.default_tax_rate_id || "",
         default_tax_rate_value: "",
-        auto_calculation: savedPrefs.auto_calculation || "enabled",
-        rounding_rule: normalizeTaxRoundingMethod(settings.tax_rounding_method),
-        default_jurisdiction: savedPrefs.default_jurisdiction || "",
-        tax_number: settings.tax_number || "",
-        fiscal_year_start: settings.fiscal_year_start || "",
-        filing_frequency: savedPrefs.filing_frequency || "quarterly",
-        late_filing_penalty: savedPrefs.late_filing_penalty || "",
-        tax_inclusive_pricing: settings.is_tax_inclusive_default ? "inclusive" : (savedPrefs.tax_inclusive_pricing || "exclusive"),
-        requires_tax_id: savedPrefs.requires_tax_id || "no",
-        exemption_certificate_required: savedPrefs.exemption_certificate_required || "no",
-        tax_on_shipping: savedPrefs.tax_on_shipping || "no",
       };
       setForm(values);
       setOriginal({ ...values });
@@ -115,24 +68,8 @@ export default function TaxSettingsPage() {
       setError(null);
       setSaved(false);
 
-      // Map form fields to the correct BillingConfigurationUpdate schema fields.
-      // Fields with direct DB columns go as top-level keys.
-      // Unmapped frontend-only toggles go into tax_preferences (merged server-side into tax_profiles JSON).
       await settingsApi.update({
         default_tax_rate_id: form.default_tax_rate_id ? Number(form.default_tax_rate_id) : null,
-        tax_rounding_method: form.rounding_rule || null,
-        is_tax_inclusive_default: form.tax_inclusive_pricing === "inclusive",
-        tax_number: form.tax_number || null,
-        fiscal_year_start: form.fiscal_year_start || null,
-        tax_preferences: {
-          auto_calculation: form.auto_calculation,
-          default_jurisdiction: form.default_jurisdiction,
-          filing_frequency: form.filing_frequency,
-          late_filing_penalty: form.late_filing_penalty,
-          requires_tax_id: form.requires_tax_id,
-          exemption_certificate_required: form.exemption_certificate_required,
-          tax_on_shipping: form.tax_on_shipping,
-        },
       });
 
       setOriginal({ ...form });
@@ -198,16 +135,6 @@ export default function TaxSettingsPage() {
             <p className="mt-1 text-xs text-slate-500">Rate: {formatTaxRatePercent(selectedRate.rate)} — {selectedRate.jurisdiction || "No jurisdiction"}</p>
           )}
         </SettingsField>
-
-
-
-
-
-
-
-
-
-
 
       </div>
       <SettingsSaveBar hasChanges={hasChanges} saved={saved}>

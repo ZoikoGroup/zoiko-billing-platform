@@ -63,15 +63,31 @@ describe("Billing Configuration audit", () => {
     expect(screen.queryByText(/Planned|not available yet|not applied/i)).toBeNull();
   });
 
-  it("General tab keeps the regional settings that work and hides the ones that do not", async () => {
+  it("General tab shows the regional settings that work and hides the ones that do not", async () => {
     render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
     await screen.findByDisplayValue("Acme");
-    for (const label of ["Base Currency", "Currency Precision", "Currency Symbol Position", "Date Format", "Fiscal Year Start"]) {
+    for (const label of ["Base Currency", "Default Currency", "Timezone", "Currency Precision", "Currency Symbol Position", "Date Format",
+      "Fiscal Year Start", "Fiscal Year End"]) {
       expect(screen.getAllByRole("group", { name: label }).length).toBeGreaterThan(0);
     }
-    for (const label of ["Default Currency", "Home Currency", "Fiscal Year End", "Timezone", "Language", "Short Name"]) {
+    for (const label of ["Home Currency", "Language", "Short Name"]) {         // home = base; language/short name do nothing yet
       expect(screen.queryByRole("group", { name: label })).toBeNull();
     }
+  });
+
+  it("saves Timezone, Default Currency, Fiscal Year End and Require Tax ID", async () => {
+    render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
+    await screen.findByDisplayValue("Acme");
+    const control = (label) => screen.getAllByLabelText(label).find((el) => ["SELECT", "INPUT"].includes(el.tagName));
+    fireEvent.change(control("Timezone"), { target: { value: "Asia/Kolkata" } });
+    fireEvent.change(control("Fiscal Year End"), { target: { value: "03-31" } });
+    await openTab("Tax");
+    fireEvent.click(screen.getByRole("switch", { name: "Require tax ID" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /save changes/i })[0]);
+    await waitFor(() => expect(m.updateConfig).toHaveBeenCalled());
+    const sent = m.updateConfig.mock.calls.at(-1)[0];
+    expect(sent).toMatchObject({ timezone: "Asia/Kolkata", fiscal_year_end: "03-31" });
+    expect(sent.customer_extra_settings).toMatchObject({ require_tax_id_on_invoices: true });
   });
 
   it("has no Revenue tab, and no revenue-recognition, multi-currency, SMS, WhatsApp or auto-capture switches", async () => {

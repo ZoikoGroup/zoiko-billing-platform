@@ -16,10 +16,36 @@ def _parse_iso_date(value: Optional[str]) -> Optional[date]:
         return None
 
 
+def _mmdd(value: Optional[str], default: Tuple[int, int]) -> Tuple[int, int]:
+    try:
+        month, day = (int(x) for x in str(value).split("-"))
+        date(2001, month, day)
+        return month, day
+    except Exception:  # noqa: BLE001
+        return default
+
+
+def fiscal_year_bounds(today: date, fiscal_start: Optional[str] = "01-01", fiscal_end: Optional[str] = None) -> Tuple[date, date]:
+    """(first day, last day) of the fiscal year that contains `today`.
+
+    Billing Configuration -> Fiscal Year Start / Fiscal Year End (MM-DD). The year starts on the start date;
+    it ends on the configured end date, which falls in the following calendar year when the year does not
+    begin on 1 January (start 04-01, end 03-31)."""
+    sm, sd = _mmdd(fiscal_start, (1, 1))
+    em, ed = _mmdd(fiscal_end, (12, 31) if (sm, sd) == (1, 1) else (sm - 1 or 12, 28))
+    start_year = today.year if (today.month, today.day) >= (sm, sd) else today.year - 1
+    start = date(start_year, sm, min(sd, 28 if (sm == 2) else 31))
+    end_year = start_year if (em, ed) >= (sm, sd) else start_year + 1
+    last_day = [31, 29 if end_year % 4 == 0 and (end_year % 100 or end_year % 400 == 0) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][em - 1]
+    return start, date(end_year, em, min(ed, last_day))
+
+
 def get_period_dates(
     period: Optional[str],
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
+    today: Optional[date] = None,
+    fiscal: Optional[Tuple[Optional[str], Optional[str]]] = None,
 ) -> Tuple[date, date]:
     """Convert a period string (or an explicit custom range) to (start_date, end_date).
 
@@ -36,7 +62,7 @@ def get_period_dates(
     YEAR    = current calendar year (Jan 1 → today)
     None    = all-time (1970-01-01 → today) — no filtering
     """
-    today = date.today()
+    today = today or date.today()      # the organization's today when the caller passes it (Timezone setting)
 
     if date_from or date_to:
         start = _parse_iso_date(date_from) or date(1970, 1, 1)
@@ -56,6 +82,13 @@ def get_period_dates(
         start = today.replace(month=quarter_month, day=1)
     elif period == "year":
         start = today.replace(month=1, day=1)
+    elif period == "fiscal_year":
+        # Fiscal year to date (Billing Configuration -> Fiscal Year Start / End).
+        start = fiscal_year_bounds(today, *(fiscal or ("01-01", None)))[0]
+    elif period == "last_fiscal_year":
+        # The whole previous fiscal year: it starts on the Fiscal Year Start and ends on the Fiscal Year End.
+        this_start = fiscal_year_bounds(today, *(fiscal or ("01-01", None)))[0]
+        return fiscal_year_bounds(this_start - timedelta(days=1), *(fiscal or ("01-01", None)))
     else:
         start = date(1970, 1, 1)
     return start, today
@@ -63,7 +96,7 @@ def get_period_dates(
 
 def period_to_months(period: Optional[str]) -> int:
     """Return the number of months for revenue bulk queries based on period."""
-    mapping = {"today": 1, "week": 1, "month": 1, "quarter": 3, "year": 12}
+    mapping = {"today": 1, "week": 1, "month": 1, "quarter": 3, "year": 12, "fiscal_year": 12, "last_fiscal_year": 12}
     return mapping.get(period, 12)
 
 

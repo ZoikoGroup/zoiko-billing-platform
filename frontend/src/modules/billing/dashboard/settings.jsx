@@ -8,6 +8,7 @@ import { Save, RefreshCw, AlertCircle, CheckCircle, Check, Settings2,
   Thermometer, FileJson } from "lucide-react"
 import { settingsApi } from "../../../service/billingService";
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
+import { setOrgClock } from "../utils/DateRangeContext";
 import {
   CURRENCY_MASTER, getCurrencySymbol, formatCurrency, getCurrencySelectOptions,
 } from "../../../utils/currency";
@@ -42,6 +43,10 @@ const TAB_ACTIVE_CLASSES = {
 };
 
 const CURRENCY_OPTIONS_WITH_INFO = getCurrencySelectOptions();
+// The timezones System Health accepts (the same list the validator checks against).
+const TIMEZONE_OPTIONS = ["UTC", "US/Eastern", "US/Central", "US/Pacific", "America/New_York", "America/Chicago", "America/Denver",
+  "America/Los_Angeles", "America/Sao_Paulo", "Europe/London", "Europe/Paris", "Europe/Berlin", "Africa/Cairo", "Africa/Johannesburg",
+  "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland"];
 
 const FIELD_STATUS = {
   AUTO_CONFIGURED: "auto",
@@ -124,7 +129,7 @@ const defaultForm = {
   enable_auto_apply_credits: true,
   enable_quotes: true, enable_contracts: true,
   enable_usage_billing: false, enable_refunds: true,
-  enable_auto_taxes: false, enable_audit_logs: true,
+  enable_audit_logs: true,
   security_settings: {},
 };
 
@@ -828,7 +833,7 @@ export default function BillingSettingsPage() {
       enable_approval_workflow: "advanced", enable_credit_notes: "advanced", enable_discounts: "advanced",
       enable_retainers: "advanced", enable_schedule_invoicing: "advanced", enable_partial_payments: "advanced",
       enable_auto_apply_credits: "advanced", enable_quotes: "advanced", enable_contracts: "advanced",
-      enable_usage_billing: "advanced", enable_refunds: "advanced", enable_auto_taxes: "advanced",
+      enable_usage_billing: "advanced", enable_refunds: "advanced",
       enable_audit_logs: "advanced", security_settings: "advanced"
     };
 
@@ -1174,6 +1179,7 @@ export default function BillingSettingsPage() {
       // consumer of loadGlobalBillingConfig()) must pick up this save on its
       // very next read instead of showing a stale snapshot until reload.
       invalidateGlobalBillingConfig();
+      setOrgClock({ timezone: form.timezone, fiscalStart: form.fiscal_year_start, fiscalEnd: form.fiscal_year_end });
       setSaved(true);
       setLastSavedTimestamp(new Date());
       setOriginal(JSON.parse(JSON.stringify(form)));
@@ -1721,6 +1727,16 @@ export default function BillingSettingsPage() {
                   options={CURRENCY_OPTIONS_WITH_INFO}
                   placeholder="Search currency..." />
               </Field>
+              <Field label="Default Currency" description="The one default for new products, pricing and plans (also edited under Products and Pricing settings). The Home Currency is always the Base Currency." tooltip="Default currency for new products and pricing">
+                <SearchableSelect value={form.default_currency}
+                  onChange={(v) => update("default_currency", v)}
+                  options={CURRENCY_OPTIONS_WITH_INFO}
+                  placeholder="Search currency..." />
+              </Field>
+              <Field label="Timezone" description="Decides today's date for documents, overdue checks, report periods, scheduled jobs and the System Health time." error={fieldErrors.timezone}>
+                <Select value={form.timezone} onChange={(e) => update("timezone", e.target.value)} ariaLabel="Timezone"
+                  options={[...new Set([form.timezone, ...TIMEZONE_OPTIONS].filter(Boolean))]} />
+              </Field>
               <Field label="Currency Precision" tooltip="Number of decimal places for currency">
                 <Input ariaLabel="Currency Precision" type="number" value={form.currency_precision} min={0} max={10}
                   onChange={(e) => { const n = parseInt(e.target.value, 10); update("currency_precision", Number.isNaN(n) ? 2 : Math.max(0, Math.min(n, 4))); }} />
@@ -1745,13 +1761,16 @@ export default function BillingSettingsPage() {
                   </div>
                 </div>
               </Field>
-              <Field label="Fiscal Year Start" description="Shown as your fiscal year in the billing workspace." tooltip="Month and day when fiscal year starts (MM-DD)" error={fieldErrors.fiscal_year_start}>
+              <Field label="Fiscal Year Start" description='Your fiscal year for the Financial Year period filter on every dashboard and report.' tooltip="Month and day when fiscal year starts (MM-DD)" error={fieldErrors.fiscal_year_start}>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-48 flex-1">
                     <Input ariaLabel="Fiscal Year Start" value={form.fiscal_year_start} onChange={(e) => update("fiscal_year_start", e.target.value)} placeholder="MM-DD" />
                   </div>
                   <div className="shrink-0"><StatusBadge status={fieldStatus.fiscal_year_start} /></div>
                 </div>
+              </Field>
+              <Field label="Fiscal Year End" description="Last day of the fiscal year (MM-DD), e.g. 03-31 for a year starting 04-01." tooltip="Month and day when fiscal year ends (MM-DD)" error={fieldErrors.fiscal_year_end}>
+                <Input ariaLabel="Fiscal Year End" value={form.fiscal_year_end} onChange={(e) => update("fiscal_year_end", e.target.value)} placeholder="MM-DD" />
               </Field>
             </div>
             <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2229,6 +2248,9 @@ export default function BillingSettingsPage() {
                 checked={form.show_tax_on_invoice} onChange={() => updateToggle("show_tax_on_invoice")} />
               <Toggle id="enable_auto_tax_calculation" label="Auto-calculate tax" description="Automatically calculate tax based on tax rates"
                 checked={form.enable_auto_tax_calculation} onChange={() => updateToggle("enable_auto_tax_calculation")} />
+              <Toggle id="require_tax_id_on_invoices" label="Require tax ID" description="An invoice cannot be issued to a customer who has no tax ID (tax ID, GST, VAT or PAN)"
+                checked={form.customer_extra_settings?.require_tax_id_on_invoices === true}
+                onChange={() => update("customer_extra_settings", { ...(form.customer_extra_settings || {}), require_tax_id_on_invoices: form.customer_extra_settings?.require_tax_id_on_invoices !== true })} />
             </div>
           </Card>
 
@@ -2770,7 +2792,7 @@ function AdministrationPanel({ onFix }) {
                 </div>
               );
             })()}
-            <p className="text-xs text-slate-500">Checked at: {health.checked_at ? formatDisplayDateTime(health.checked_at) : "—"}</p>
+            <p className="text-xs text-slate-500">Checked at: {health.checked_at_local ? health.checked_at_local : health.checked_at ? formatDisplayDateTime(health.checked_at) : "—"}</p>
           </div>
         ) : (
           <div className="flex items-center gap-2 p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-500">

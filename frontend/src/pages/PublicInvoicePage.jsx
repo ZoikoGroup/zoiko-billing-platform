@@ -719,6 +719,12 @@ export default function PublicInvoicePage() {
           </SectionCard>
         )}
 
+        {invoice.payment_notes && (
+          <SectionCard title="Payment notes" icon="💳">
+            <p className="pub-notes" data-testid="payment-notes">{invoice.payment_notes}</p>
+          </SectionCard>
+        )}
+
         {/* ─── footer ─── */}
         <div className="pub-page-footer">
           <p>Invoice issued by <strong>{company?.name || "Zoiko Billing Platform"}</strong></p>

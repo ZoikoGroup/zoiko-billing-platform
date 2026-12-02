@@ -75,6 +75,21 @@ FIX_HINTS = {
 }
 
 
+# System Health / the readiness score look at the settings a user can see AND edit, nothing else: a field
+# that is hidden, derived or read-only never costs points and never raises a finding. A test keeps this list
+# equal to what the settings pages actually offer (tests/test_health_scores_visible_settings.py).
+SCORED_FIELDS = frozenset({
+    "company_name", "billing_email", "billing_phone", "website", "logo_url", "country", "postal_code",
+    "gst_number", "pan_number", "vat_number", "tin_number", "tax_number", "business_registration_number",
+    "default_currency", "base_currency", "timezone", "date_format", "currency_precision",
+    "fiscal_year_start", "fiscal_year_end",
+    "invoice_prefix", "quote_prefix", "credit_note_prefix", "refund_prefix", "default_due_days",
+    "tax_calculation_method", "tax_label", "tax_rounding_method",
+    "rounding_method", "rounding_precision", "grace_period_days", "late_payment_fee_percentage",
+    "exchange_rate_provider",
+})
+
+
 class ValidationItem:
     """A single validation result item."""
     __slots__ = ("field", "message", "severity", "code", "section")
@@ -164,6 +179,11 @@ class BillingValidationService:
                     severity="error",
                     code="VALIDATOR_INTERNAL_ERROR",
                 ))
+
+        # Only settings the user can see and edit are scored.
+        passed = [i for i in passed if i.field in SCORED_FIELDS]
+        warnings = [i for i in warnings if i.field in SCORED_FIELDS or i.field == "system"]
+        errors = [i for i in errors if i.field in SCORED_FIELDS or i.field == "system"]
 
         # Calculate overall readiness score
         readiness_score = self._calculate_score(section_scores, errors, warnings)
@@ -400,7 +420,7 @@ class BillingValidationService:
             passed.append(ValidationItem("language", f"Language is set to {lang}.", "passed"))
 
         # Score
-        key_fields = ["default_currency", "home_currency", "base_currency", "timezone"]
+        key_fields = ["default_currency", "base_currency", "timezone"]
         filled = sum(1 for f in key_fields if (data.get(f) or "").strip())
         score = (filled / len(key_fields)) * 100
 
@@ -620,11 +640,9 @@ class BillingValidationService:
             warnings.append(ValidationItem("payment_gateways", "No payment gateways are enabled.", "warning", "NO_GATEWAYS"))
 
         # Score
-        key_fields = ["default_payment_terms", "rounding_method", "rounding_precision"]
+        key_fields = ["rounding_method", "rounding_precision"]
         filled = sum(1 for f in key_fields if ((data.get(f) or "").strip() if isinstance(data.get(f), str) else data.get(f) is not None))
         score = min(((filled / len(key_fields)) * 100), 100)
-        if any_gateway:
-            score = max(score, 60)
 
         return passed, warnings, errors, "payment", score
 
@@ -677,11 +695,9 @@ class BillingValidationService:
         elif provider and provider != "manual":
             warnings.append(ValidationItem("exchange_rates", "No cached exchange rates. Click 'Refresh Now' to fetch live rates.", "warning", "NO_CACHED_RATES"))
 
-        # Score
-        if provider and provider != "manual" and cached_rates and isinstance(cached_rates, dict) and len(cached_rates) > 0:
+        # Score: the provider is the setting; whether rates were fetched is status, not a setting.
+        if provider and provider != "manual":
             score = 100
-        elif provider and provider != "manual":
-            score = 60
         elif provider == "manual":
             score = 50
         else:

@@ -89,9 +89,9 @@ class BillingDashboardService:
             hit = cache_service.cache_get(cache_key)
             if hit is not None:
                 return hit
-        today = date.today()
+        today, fiscal = self._org_clock(organization_id)
         month_start = today.replace(day=1)
-        period_start, period_end = get_period_dates(period, date_from, date_to)
+        period_start, period_end = get_period_dates(period, date_from, date_to, today=today, fiscal=fiscal)
         is_filtered = bool(period or date_from or date_to)
 
         # currency_rates is expensive (distinct-currency queries plus the
@@ -159,7 +159,7 @@ class BillingDashboardService:
     ) -> Dict[str, Any]:
         """Revenue Trend: billed revenue per point (same definition as the
         Total Revenue card) plus a `collected` line."""
-        start, end, granularity = self._series_window(months, period, date_from, date_to)
+        start, end, granularity = self._series_window(months, period, date_from, date_to, organization_id)
         m = BillingMetrics(self.db, organization_id, currency_rates)
         return {"monthly_revenue": m.revenue_series(start, end, granularity)}
 
@@ -171,22 +171,38 @@ class BillingDashboardService:
         date_to: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Payment Trend: collected revenue (cleared payments) per point."""
-        start, end, granularity = self._series_window(12, period, date_from, date_to)
+        start, end, granularity = self._series_window(12, period, date_from, date_to, organization_id)
         m = BillingMetrics(self.db, organization_id)
         return {"payment_trend": m.collected_series(start, end, granularity)}
 
-    @staticmethod
-    def _series_window(months: int, period: Optional[str], date_from: Optional[str], date_to: Optional[str]):
+    def _org_clock(self, organization_id: Optional[int]):
+        """(today in the organization's timezone, (fiscal year start, fiscal year end)) for report periods."""
+        from app.modules.billing.utils.org_time import org_today
+
+        fiscal = ("01-01", None)
+        try:
+            from app.modules.billing.repositories.settings import BillingConfigurationRepository
+
+            config = BillingConfigurationRepository(self.db).get_by_organization(organization_id) if organization_id else None
+            if config is not None:
+                fiscal = (config.fiscal_year_start or "01-01", config.fiscal_year_end)
+        except Exception:  # noqa: BLE001 - reports never fail over a settings read
+            pass
+        return org_today(self.db, organization_id), fiscal
+
+    def _series_window(self, months: int, period: Optional[str], date_from: Optional[str], date_to: Optional[str],
+                       organization_id: Optional[int] = None):
         """(start, end, granularity) for a trend chart. A named period or a
         custom range uses exactly the KPI's period bounds, so the chart sums
         to the card. With no filter the chart shows the last `months`
         calendar months."""
         if period or date_from or date_to:
-            start, end = get_period_dates(period, date_from, date_to)
+            today, fiscal = self._org_clock(organization_id)
+            start, end = get_period_dates(period, date_from, date_to, today=today, fiscal=fiscal)
             if start == date(1970, 1, 1):
-                start = date.today().replace(day=1)
+                start = today.replace(day=1)
             return start, end, ("day" if is_daily_granularity(start, end) else "month")
-        today = date.today()
+        today, _ = self._org_clock(organization_id)
         first = today.replace(day=1)
         for _ in range(max(months, 1) - 1):
             first = (first - timedelta(days=1)).replace(day=1)

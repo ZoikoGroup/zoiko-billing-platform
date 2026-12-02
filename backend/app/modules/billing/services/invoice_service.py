@@ -506,7 +506,8 @@ class InvoiceService:
         if not (data.get("notes") or "").strip() and (getattr(inv_config, "invoice_notes", None) or "").strip():
             data["notes"] = inv_config.invoice_notes
         if not data.get("due_date"):
-            issue = data.get("issue_date") or datetime.utcnow().date()
+            from app.modules.billing.utils.org_time import org_today
+            issue = data.get("issue_date") or org_today(self.db, organization_id)
             data.setdefault("issue_date", issue)
             terms = (data.get("payment_terms") or getattr(customer, "payment_terms", None) or "")
             terms = getattr(terms, "value", terms)
@@ -1017,6 +1018,7 @@ class InvoiceService:
         inv = self.repo.get_by_id(invoice_id, organization_id)
         self._validate_status_transition(inv.status, InvoiceStatus.SENT)
         self._require_line_items(invoice_id, organization_id)
+        self._require_customer_tax_id(inv, organization_id)
         old_status = inv.status.value
         if self._is_governed(inv):
             # Tax comes from the committed governed quote, never from the
@@ -1041,6 +1043,22 @@ class InvoiceService:
         self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
         self._after_issue(inv, updated_by, emailed=False)
         return self.repo.get_by_id(invoice_id, organization_id)
+
+    def _require_customer_tax_id(self, inv: Invoice, organization_id: int) -> None:
+        """Billing Configuration -> Require Tax ID: with it on, an invoice is not issued to a customer who has
+        no tax ID (tax id, GST, VAT or PAN). Off by default."""
+        extra = getattr(self.config_service.get_configuration(organization_id), "customer_extra_settings", None) or {}
+        if extra.get("require_tax_id_on_invoices") is not True:
+            return
+        customer = inv.customer
+        if customer is not None and all(
+            not str(getattr(customer, f, "") or "").strip() for f in ("tax_id", "gst_number", "vat_number", "pan")
+        ):
+            name = getattr(customer, "display_name", None) or getattr(customer, "company_name", None) or f"#{customer.id}"
+            raise BadRequestException(
+                f"Customer {name} has no tax ID, and the organization requires one on every invoice. "
+                "Add a tax ID to the customer, or turn off \"Require tax ID\" in Billing Configuration."
+            )
 
     def _notify_invoice_event(self, inv: Invoice, kind: str, title: str, body: str) -> None:
         """Bell notification for the org's admins, committed on its own
@@ -1719,6 +1737,8 @@ class InvoiceService:
             "paid_amount": _money(paid),
             "balance_due": _money(balance),
             "notes": inv.notes,
+            # Payment Settings -> Payment notes (e.g. bank details, how to pay), shown under the invoice.
+            "payment_notes": (getattr(config, "payment_extra_settings", None) or {}).get("payment_notes") or "",
             # Billing Configuration -> Invoicing display switches and currency
             # symbol position, applied by the public invoice page.
             "display": {
@@ -2045,7 +2065,8 @@ class InvoiceService:
         Each invoice is processed independently; one failure never aborts
         the rest of the batch, matching the scheduled job's behavior.
         """
-        today = date.today()
+        from app.modules.billing.utils.org_time import org_today
+        today = org_today(self.db, organization_id)
         candidates = (
             self.db.query(Invoice)
             .filter(

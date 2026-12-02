@@ -57,8 +57,7 @@ def find_candidates(db, organization_id: Optional[int] = None) -> List[Dict[str,
             continue
         cfg_currencies = {getattr(getattr(config, f), "value", getattr(config, f))
                           for f in ("default_currency", "home_currency", "base_currency")}
-        on_usd_default = (cfg_currencies == {"USD"} and (org.currency or "USD").upper() == "USD"
-                          and (config.default_product_currency or "USD").upper() == "USD")
+        on_usd_default = cfg_currencies == {"USD"} and (org.currency or "USD").upper() == "USD"
         if not on_usd_default:
             continue
         issued = db.query(func.count(Invoice.id)).filter(
@@ -91,7 +90,6 @@ def apply_change(db, organization_id: int, target: str) -> None:
     config.default_currency = currency
     config.home_currency = currency
     config.base_currency = currency
-    config.default_product_currency = target
     supported = list(config.supported_currencies or [])
     if target not in supported:
         supported.append(target)

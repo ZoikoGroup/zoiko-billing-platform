@@ -330,6 +330,7 @@ const DASHBOARD_DATE_RANGE_OPTIONS_DEFAULT = [
   { value: "last_month", label: "Last Month" },
   { value: "this_quarter", label: "This Quarter" },
   { value: "financial_year", label: "Financial Year" },
+  { value: "last_financial_year", label: "Last Financial Year" },
   { value: "custom", label: "Custom Range" },
 ];
 

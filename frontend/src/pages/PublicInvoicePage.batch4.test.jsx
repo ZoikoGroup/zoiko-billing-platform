@@ -75,3 +75,17 @@ describe("B4-07 public invoice payment availability", () => {
     expect(screen.queryByRole("button", { name: /with stripe/i })).toBeNull();
   });
 });
+
+describe("Payment notes on the public invoice", () => {
+  it("shows the organization's payment notes when set, and nothing when not", async () => {
+    m.getView.mockResolvedValue(view(true, true, {}));
+    const { unmount } = renderPage();
+    await screen.findAllByText(/INV-46/);
+    expect(screen.queryByTestId("payment-notes")).toBeNull();
+    unmount();
+
+    m.getView.mockResolvedValue({ ...view(true), payment_notes: "Bank transfer to IBAN GB00 TEST" });
+    renderPage();
+    expect(await screen.findByTestId("payment-notes")).toHaveTextContent("Bank transfer to IBAN GB00 TEST");
+  });
+});

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { settingsApi } from "../../../service/billingService";
 
 const STORAGE_KEY = "zoiko_billing_date_range";
 // Exported so pages can tell "still on the page's default range" apart from
@@ -16,6 +17,7 @@ export const DASHBOARD_DATE_RANGE_OPTIONS = [
   { value: "last_month", label: "Last Month" },
   { value: "this_quarter", label: "This Quarter" },
   { value: "financial_year", label: "Financial Year" },
+  { value: "last_financial_year", label: "Last Financial Year" },
   { value: "custom", label: "Custom Range" },
 ];
 
@@ -32,6 +34,41 @@ export function toIso(d) {
   return `${y}-${m}-${day}`;
 }
 
+// The organization's clock (Billing Configuration: Timezone, Fiscal Year Start). "Today" is the organization's
+// today, not the browser's, and "Financial Year" starts on the configured fiscal start. Until the settings
+// load (or when they are missing) the browser's day and a 1 January fiscal year are used.
+let orgClock = { timezone: null, fiscalStart: "01-01", fiscalEnd: null };
+let orgClockLoaded = false;
+const clockListeners = new Set();
+
+export function setOrgClock(next) {
+  const mmdd = (v) => /^\d{2}-\d{2}$/.test(v || "");
+  orgClock = { timezone: next?.timezone || null, fiscalStart: mmdd(next?.fiscalStart) ? next.fiscalStart : "01-01", fiscalEnd: mmdd(next?.fiscalEnd) ? next.fiscalEnd : null };
+  orgClockLoaded = true;
+  clockListeners.forEach((fn) => fn());
+}
+
+function loadOrgClock() {
+  if (orgClockLoaded) return;
+  let api = null;
+  try { api = settingsApi; } catch { return; }          // a partial test mock may not provide it
+  if (typeof api?.get !== "function") return;
+  orgClockLoaded = true;
+  Promise.resolve(api.get())
+    .then((cfg) => setOrgClock({ timezone: cfg?.timezone, fiscalStart: cfg?.fiscal_year_start, fiscalEnd: cfg?.fiscal_year_end }))
+    .catch(() => { orgClockLoaded = false; });
+}
+
+export function orgToday() {
+  const now = new Date();
+  if (!orgClock.timezone) return now;
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: orgClock.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+    const [y, m, d] = parts.split("-").map(Number);
+    return new Date(y, m - 1, d, 12);
+  } catch { return now; }
+}
+
 /**
  * Resolve a preset (or custom) date-range bucket into concrete ISO
  * date_from/date_to bounds, computed purely client-side so the same
@@ -39,7 +76,7 @@ export function toIso(d) {
  * date_from/date_to (they all take precedence over any period enum).
  */
 export function resolveDateRange(range, customStart, customEnd) {
-  const today = new Date();
+  const today = orgToday();
   const todayIso = toIso(today);
 
   switch (range) {
@@ -76,10 +113,26 @@ export function resolveDateRange(range, customStart, customEnd) {
       return { date_from: toIso(start), date_to: todayIso };
     }
     case "financial_year": {
-      // Organization fiscal window (April 1 - today, Indian convention).
-      const fyStartYear = today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
-      const start = new Date(fyStartYear, 3, 1);
+      // The organization's fiscal year to date (Fiscal Year Start in Billing Configuration).
+      const [sm, sd] = orgClock.fiscalStart.split("-").map(Number);
+      const started = today.getMonth() + 1 > sm || (today.getMonth() + 1 === sm && today.getDate() >= sd);
+      const start = new Date(started ? today.getFullYear() : today.getFullYear() - 1, sm - 1, sd);
       return { date_from: toIso(start), date_to: todayIso };
+    }
+    case "last_financial_year": {
+      // The whole previous fiscal year, Fiscal Year Start to Fiscal Year End.
+      const [sm, sd] = orgClock.fiscalStart.split("-").map(Number);
+      const started = today.getMonth() + 1 > sm || (today.getMonth() + 1 === sm && today.getDate() >= sd);
+      const thisStartYear = started ? today.getFullYear() : today.getFullYear() - 1;
+      const start = new Date(thisStartYear - 1, sm - 1, sd);
+      let end;
+      if (orgClock.fiscalEnd) {
+        const [em, ed] = orgClock.fiscalEnd.split("-").map(Number);
+        end = new Date(em > sm || (em === sm && ed >= sd) ? thisStartYear - 1 : thisStartYear, em - 1, ed);
+      } else {
+        end = new Date(thisStartYear, sm - 1, sd - 1);                     // the day before the next year starts
+      }
+      return { date_from: toIso(start), date_to: toIso(end) };
     }
     case "this_year": {
       const start = new Date(today.getFullYear(), 0, 1);
@@ -117,11 +170,15 @@ function persist(next) {
  */
 export function useBillingDateRange() {
   const [state, setState] = useState(globalState);
+  const [, setClockTick] = useState(0);
 
   useEffect(() => {
     const handler = (next) => setState(next);
+    const clockHandler = () => setClockTick((n) => n + 1);
     listeners.add(handler);
-    return () => { listeners.delete(handler); };
+    clockListeners.add(clockHandler);
+    loadOrgClock();
+    return () => { listeners.delete(handler); clockListeners.delete(clockHandler); };
   }, []);
 
   const setRange = useCallback((range) => {
