@@ -1,0 +1,7 @@
+import { api } from "./api";
+
+/** P1-7 accounting export (Org Admin). Own organization only; the backend enforces it. */
+const B = "/billing/accounting-export";
+export const listExportTargets = () => api.get(`${B}/targets`);
+export const listExportBatches = (limit = 50) => api.get(`${B}/batches`, { params: { limit } });
+export const runExport = (body) => api.post(`${B}/batches`, body);

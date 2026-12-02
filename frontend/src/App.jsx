@@ -164,6 +164,7 @@ const CommandCenterHubPage = lazyRoute(() => import("./modules/super-admin/Comma
 const FinancialOperationsPage = lazyRoute(() => import("./modules/super-admin/FinancialOperationsPage"));
 // ZB-TAX-ARCH-001 Phase 5a: platform tax registry sign-off console (tax roles only).
 const TaxControlCenterPage = lazyRoute(() => import("./modules/tax-control-center/TaxControlCenterPage"));
+const OrgAdminAccountingExportPage = lazyRoute(() => import("./modules/organization-admin/AccountingExportPage"));
 const OrgAdminPrivilegedAccessLogPage = lazyRoute(() => import("./modules/organization-admin/PrivilegedAccessLogPage"));
 const OrgAdminNotificationsPage = lazyRoute(() => import("./modules/organization-admin/NotificationsPage"));
 
@@ -373,6 +374,7 @@ registerRoutePreloads([
   ...BILLING_ROUTES,
   ...SUPER_ADMIN_ROUTES,
   { path: "/organization-admin/privileged-access-log", element: <OrgAdminPrivilegedAccessLogPage /> },
+  { path: "/organization-admin/accounting-export", element: <OrgAdminAccountingExportPage /> },
   { path: "/organization-admin/notifications", element: <OrgAdminNotificationsPage /> },
   { path: "/billing/workspace/dashboard", element: <BillingAdminWorkspaceDashboard /> },
   { path: "/billing/workspace/organization", element: <BillingAdminWorkspaceOrganization /> },
@@ -515,6 +517,14 @@ export default function App() {
             element={
               <BillingShell>
                 <OrgAdminUserManagementPage />
+              </BillingShell>
+            }
+          />
+          <Route
+            path="/organization-admin/accounting-export"
+            element={
+              <BillingShell>
+                <OrgAdminAccountingExportPage />
               </BillingShell>
             }
           />

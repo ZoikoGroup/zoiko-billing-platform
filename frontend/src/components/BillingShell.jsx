@@ -289,6 +289,7 @@ const WORKSPACE_NAV_ITEMS = [
 
 const FOOTER_NAV_ITEMS = [
   { label: "User Management", href: "/organization-admin/users", icon: UserCog },
+  { label: "Accounting Export", href: "/organization-admin/accounting-export", icon: FileText },
   { label: "Platform Support Access", href: "/organization-admin/privileged-access-log", icon: Shield },
 ];
 

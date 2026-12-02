@@ -44,3 +44,6 @@ export const listFxRates = (sourceCode) => api.get(`${FX}/rates${sourceCode ? `?
 export const loadFxRate = (body) => api.post(`${FX}/rates`, body);
 export const getFxStatus = () => api.get(`${FX}/status`);
 
+// ── Verification services (P1-9): on/off state and counts only ──────────
+export const getVerificationStatus = () => api.get(`${SA}/tax-verification/status`);
+

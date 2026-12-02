@@ -901,6 +901,15 @@ def record_tax_id_verification(tax_id_id: int, data: TaxIdVerification, db: Sess
         organization_id, current_user.id, tax_id_id, **data.model_dump()))
 
 
+@router.post("/tax-ids/{tax_id_id}/verify", summary="Look the tax ID up with the authority (HMRC VAT / ABN Lookup; flags default OFF)",
+             dependencies=[Depends(get_current_billing_admin)])
+def verify_tax_id_with_authority(tax_id_id: int, db: Session = Depends(get_db),
+                                 organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.tax.verification_runner import verify_tax_id
+
+    return verify_tax_id(db, organization_id, current_user.id, tax_id_id)
+
+
 @router.post("/tax-ids/{tax_id_id}/retire", summary="Retire a buyer tax ID",
              dependencies=[Depends(get_current_billing_admin)])
 def retire_tax_id(tax_id_id: int, db: Session = Depends(get_db),
