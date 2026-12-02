@@ -10,7 +10,7 @@ import {
   DecisionBar, EntitySelect, EvidenceUpload, SectionTitle, TenantEvidenceExport, canPropose, useLegalEntities, useTenantNames,
 } from "./common";
 import {
-  createRegistration, decideActivation, decideLegalBasis, getActivationEffective, listActivations, listCoverage,
+  createRegistration, decideLegalBasis, getActivationEffective, listActivations, listCoverage,
   listJurisdictions, listLegalBases, listProviderConnections, listRegistrations, listTaxTypes, proposeActivation,
   proposeLegalBasis, withdrawActivation, withdrawLegalBasis,
 } from "./governanceService";
@@ -211,8 +211,8 @@ export function ActivationsScreen({ user }) {
   return (
     <section className={PANEL} aria-labelledby="t4-title">
       <SectionTitle id="t4-title" title="Activations">
-        Turn on calculation for a market the platform offers. Needs a registration or approved legal basis, and a
-        different finance approver.
+        Turn on calculation for a market the platform offers. Needs a registration or approved legal basis, and
+        approval by Zoiko's tax approver.
       </SectionTitle>
       <div className="mb-3 flex flex-wrap items-end gap-2">
         <div className="w-72"><EntitySelect entities={entities} value={entityId} onChange={setEntityId} /></div>
@@ -230,12 +230,12 @@ export function ActivationsScreen({ user }) {
               {humanize(a.mode)} from {a.effective_from}{a.effective_to ? ` to ${a.effective_to}` : ""}
               {a.provider_connection_id ? ` · provider connection #${a.provider_connection_id}` : ""}
               {a.registration_id ? ` · registration #${a.registration_id}` : a.legal_basis_id ? ` · legal basis #${a.legal_basis_id}` : ""}
-              {" "}· proposed by {nameOf(a.proposed_by)}{a.approved_by ? ` · decided by ${nameOf(a.approved_by)}` : ""}
+              {" "}· proposed by {nameOf(a.proposed_by)}{a.approved_by ? " · decided by Zoiko tax approval" : ""}{a.decision_reason ? ` · decision: ${a.decision_reason}` : ""}
             </p>
             {a.verification_label && <p className="text-xs text-amber-900 dark:text-amber-200">{a.verification_label}</p>}
             {a.status === "APPROVED" && <Effective activation={a} />}
-            <DecisionBar user={user} record={a} proposerId={a.proposed_by} noun="activation"
-                         decide={decideActivation} withdraw={withdrawActivation} onDone={() => setReload((n) => n + 1)} />
+            <DecisionBar user={user} record={a} proposerId={a.proposed_by} noun="activation" zoikoApproval
+                         withdraw={withdrawActivation} onDone={() => setReload((n) => n + 1)} />
             <TenantEvidenceExport user={user} kind="activation" id={a.id} />
           </li>
         ))}

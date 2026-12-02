@@ -267,6 +267,10 @@ app.include_router(tax_domain_router)
 # ZB-TAX-ARCH-001 Phase 1 global reference registry: non-tenant reads + role-gated pipeline.
 app.include_router(tax_registry_reference_router)
 app.include_router(tax_registry_admin_router)
+from app.modules.tax.tenant_approvals_router import router as tenant_tax_approvals_router
+app.include_router(tenant_tax_approvals_router)
+from app.modules.tax.certification_router import router as tax_certification_router
+app.include_router(tax_certification_router)
 # Public estimate links live OUTSIDE billing_router (which is gated by
 # require_active_subscription) — the HMAC-signed token is the authentication.
 app.include_router(public_quote_router, prefix="/billing")

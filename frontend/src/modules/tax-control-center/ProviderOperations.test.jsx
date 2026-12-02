@@ -96,7 +96,7 @@ describe("P9 provider operations", () => {
     expect(screen.getByText(/TAX_PUBLISHER only/)).toBeInTheDocument();
   });
 
-  it("is closed to non-tax platform roles (T13)", () => {
+  it("is closed to non-tax platform roles (ARCH-T13)", () => {
     current.user = { id: 1, role: "super_admin", platform_role: "platform_administrator" };
     renderAt("/super-admin/tax/providers");
     expect(screen.getByRole("alert")).toHaveTextContent("No access to the Tax Control Center");

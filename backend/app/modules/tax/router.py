@@ -15,6 +15,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.core.capabilities import get_current_tenant_tax_approver
 from app.core.dependencies import (
     get_current_billing_admin,
     get_current_finance_approver,
@@ -174,8 +175,9 @@ def deactivate_legal_entity(
 # Phase 2 — obligations, activation, classification, buyer evidence, context
 # All tenant-scoped through get_organization_id (refuses super-admin tokens;
 # support staff reach tenant data only through an approved JIT grant).
-# Maker-checker: org_admin/billing_admin propose, a different
-# finance_approver decides.
+# Maker-checker: org_admin/billing_admin propose; activations and regime
+# changes are decided by Zoiko's tenant_tax_approver (Super Admin, P0-9, org
+# taken from the proposal record); other approvals by a different finance_approver.
 # ═════════════════════════════════════════════════════════════════════════
 
 # ── Regime (GOVERNED stays refused until Phase 3) ───────────────────────
@@ -191,7 +193,7 @@ def regime_eligibility(
 
 
 @router.post("/legal-entities/{entity_id}/regime", status_code=status.HTTP_201_CREATED,
-             summary="Propose a tax regime change (a different finance approver decides)",
+             summary="Propose a tax regime change (Zoiko's tax approver decides)",
              dependencies=[Depends(get_current_org_admin)])
 def request_regime(
     entity_id: int,
@@ -215,24 +217,32 @@ def list_regime_changes(seller_entity_id: Optional[int] = Query(None), page: Pag
     return {"items": [view_regime_change(r) for r in rows], "next_cursor": next_cursor}
 
 
+def _decide_as_tenant_tax_approver(db, approver, kind: str, proposal_id: int, approve: bool, data):
+    """Shared by the four activation / regime-change decision routes (P0-9)."""
+    from app.modules.tax import tenant_approvals
+    from app.modules.tax.registry_router import require_tax_step_up
+    from app.modules.tax.registry_schemas import StepUpRequest
+
+    def step_up():
+        require_tax_step_up(db, approver, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
+
+    return tenant_approvals.decide(db, approver, kind, proposal_id, approve=approve, reason=data.reason,
+                                   before_change=step_up)
+
+
 def _decide_regime(approve: bool):
     def handler(change_id: int, data: DecisionRequest, db: Session = Depends(get_db),
-                organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
-        from app.modules.tax.tenant_step_up import require_tenant_tax_step_up
-        from app.modules.tax.tenant_tax_service import view_regime_change
-
-        if approve:                                     # Phase 5d: tenant MFA step-up
-            require_tenant_tax_step_up(db, current_user, data.code, data.recovery_code)
-        return view_regime_change(TenantTaxService(db).decide_regime_change(
-            organization_id, current_user.id, change_id, approve=approve, reason=data.reason))
+                approver=Depends(get_current_tenant_tax_approver)):
+        # P0-9: decided by Zoiko's tenant tax approver (Super Admin); the
+        # organization comes from the proposal record, not from the login.
+        return _decide_as_tenant_tax_approver(db, approver, "regime_change", change_id, approve, data)
     return handler
 
 
 router.add_api_route("/regime-changes/{change_id}/approve", _decide_regime(True), methods=["POST"],
-                     dependencies=[Depends(get_current_finance_approver)],
-                     summary="Approve a regime change (different user)")
+                     summary="Approve a regime change (Zoiko tenant tax approver, MFA)")
 router.add_api_route("/regime-changes/{change_id}/reject", _decide_regime(False), methods=["POST"],
-                     dependencies=[Depends(get_current_finance_approver)], summary="Reject a regime change")
+                     summary="Reject a regime change (Zoiko tenant tax approver, MFA)")
 
 
 # ── Pseudonymous customer reference key (Phase 4c) ──────────────────────
@@ -467,27 +477,18 @@ def propose_activation(
     return view_activation(TenantTaxService(db).propose_activation(organization_id, current_user.id, **data.model_dump()))
 
 
-@router.post("/activations/{activation_id}/approve", summary="Approve a tax activation (different user)",
-             dependencies=[Depends(get_current_finance_approver)])
+@router.post("/activations/{activation_id}/approve",
+             summary="Approve a tax activation (Zoiko tenant tax approver, MFA)")
 def approve_activation(activation_id: int, data: DecisionRequest, db: Session = Depends(get_db),
-                       organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
-    from app.modules.tax.tenant_step_up import require_tenant_tax_step_up
-
-    activation = db.query(EntityTaxActivation).filter(EntityTaxActivation.id == activation_id,
-                                                      EntityTaxActivation.organization_id == organization_id).first()
-    if activation is not None and activation.provider_connection_id is not None:
-        # Phase 5d: a provider activation sends invoices to a provider: tenant MFA step-up.
-        require_tenant_tax_step_up(db, current_user, data.code, data.recovery_code)
-    return view_activation(TenantTaxService(db).decide_activation(
-        organization_id, current_user.id, activation_id, approve=True, reason=data.reason))
+                       approver=Depends(get_current_tenant_tax_approver)):
+    return _decide_as_tenant_tax_approver(db, approver, "activation", activation_id, True, data)
 
 
-@router.post("/activations/{activation_id}/reject", summary="Reject a tax activation",
-             dependencies=[Depends(get_current_finance_approver)])
+@router.post("/activations/{activation_id}/reject",
+             summary="Reject a tax activation (Zoiko tenant tax approver, MFA)")
 def reject_activation(activation_id: int, data: DecisionRequest, db: Session = Depends(get_db),
-                      organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
-    return view_activation(TenantTaxService(db).decide_activation(
-        organization_id, current_user.id, activation_id, approve=False, reason=data.reason))
+                      approver=Depends(get_current_tenant_tax_approver)):
+    return _decide_as_tenant_tax_approver(db, approver, "activation", activation_id, False, data)
 
 
 @router.post("/activations/{activation_id}/withdraw", summary="Withdraw a proposed activation",

@@ -69,6 +69,12 @@ class PlatformRole(str, enum.Enum):
     # (see EXPLICIT_ONLY_CAPABILITIES).
     TAX_REVIEWER = "tax_reviewer"
     TAX_PUBLISHER = "tax_publisher"
+    # P0-9: Zoiko-side approver of tenant tax activations and regime changes
+    # (replaces the tenant Finance Approver for those two actions). Explicit-only.
+    TENANT_TAX_APPROVER = "tenant_tax_approver"
+    # P0-10: signs the certification gates (G1-G8) assigned to that user only.
+    # Explicit-only; the per-user gate list lives in tax_release_signatory_gates.
+    RELEASE_SIGNATORY = "release_signatory"
 
 
 class User(Base):

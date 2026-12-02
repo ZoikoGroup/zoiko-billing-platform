@@ -11,7 +11,7 @@ import {
 
 /* Shadow compare, platform side (Phase 7 PR 1): which rule pack (active or
  * draft) shadows use, the tax lead's advisory exit threshold, and the
- * cross-tenant aggregate (counts only, T13). */
+ * cross-tenant aggregate (counts only, ARCH-T13). */
 
 function ChooseModal({ open, onClose, onDone }) {
   const base = useId();

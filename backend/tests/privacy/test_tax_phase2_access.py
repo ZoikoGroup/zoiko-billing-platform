@@ -1,4 +1,4 @@
-"""ZB-TAX-ARCH-001 Phase 2 — T13 and tenant scoping of the new tax routes.
+"""ZB-TAX-ARCH-001 Phase 2 — ARCH-T13 and tenant scoping of the new tax routes.
 
 Platform staff without a JIT grant cannot read tenant tax IDs, registrations,
 activations, review items or the tax context — whatever their platform role,
@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
+from app.core.capabilities import get_current_tenant_tax_approver
 from app.core.dependencies import get_organization_id
 from app.core.security import create_access_token
 from app.modules.auth.models import PlatformRole, User, UserRole
@@ -66,7 +67,7 @@ def test_tenant_user_reads_own_tax_evidence(db_session, client_for, tenant):
 
 
 @pytest.mark.parametrize("role", list(PlatformRole))
-def test_t13_platform_staff_without_a_grant_are_refused(db_session, client_for, tenant, role):
+def test_arch_t13_platform_staff_without_a_grant_are_refused(db_session, client_for, tenant, role):
     staff = make_super_admin(db_session, f"{role.value}@t13.example", role)
     client = client_for(staff)
     for url in _urls(tenant):
@@ -98,7 +99,7 @@ def _real_auth_client(db_session):
     return TestClient(app, raise_server_exceptions=False)
 
 
-def test_t13_support_access_works_only_while_the_grant_account_is_live(db_session, tenant):
+def test_arch_t13_support_access_works_only_while_the_grant_account_is_live(db_session, tenant):
     from app.database import get_db
     from app.main import app
 
@@ -124,5 +125,16 @@ def test_every_phase2_tenant_route_resolves_the_tenant_scope():
 
     routes = [r for r in router.routes if hasattr(r, "dependant")]
     assert len(routes) > 30
+    # P0-9: activation / regime-change decisions are platform-role routes (Zoiko
+    # tenant_tax_approver). They take the organization from the proposal record,
+    # so they must NOT use the login's tenant scope; every other route must.
+    approver_routes = [r for r in routes if depends_on(r.dependant, get_current_tenant_tax_approver)]
+    assert {r.path for r in approver_routes} == {
+        "/api/v1/tax/activations/{activation_id}/approve", "/api/v1/tax/activations/{activation_id}/reject",
+        "/api/v1/tax/regime-changes/{change_id}/approve", "/api/v1/tax/regime-changes/{change_id}/reject",
+    }
     for route in routes:
+        if route in approver_routes:
+            assert not depends_on(route.dependant, get_organization_id), route.path
+            continue
         assert depends_on(route.dependant, get_organization_id), route.path

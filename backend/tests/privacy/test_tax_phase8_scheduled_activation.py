@@ -1,7 +1,7 @@
 """ZB-TAX-ARCH-001 Phase 8 PR 2: scheduled activation (step 07).
 
 Decision (approved with the plan): rule packs are effective-dated, so the
-quote's tax date picks the version in force (T03/T17); market availability
+quote's tax date picks the version in force (ARCH-T03/ARCH-T17); market availability
 switches at activate_at regardless of tax date.
 """
 from datetime import date, datetime, timezone
@@ -84,7 +84,7 @@ def item(db, key):
         AttentionItem.status.in_([AttentionStatus.OPEN, AttentionStatus.ACKNOWLEDGED])).first()
 
 
-# ── local time -> UTC (T17) ─────────────────────────────────────────────
+# ── local time -> UTC (ARCH-T17) ─────────────────────────────────────────────
 
 def test_local_time_conversion_handles_dst_gaps_and_overlaps():
     assert local_to_utc("2030-06-01T09:00", "Europe/London") == datetime(2030, 6, 1, 8, 0, tzinfo=UTC)       # BST
@@ -100,9 +100,9 @@ def test_local_time_conversion_handles_dst_gaps_and_overlaps():
         local_to_utc("2030-01-01T00:00", "Mars/Olympus")
 
 
-# ── effective-dated packs (T03) ─────────────────────────────────────────
+# ── effective-dated packs (ARCH-T03) ─────────────────────────────────────────
 
-def test_t03_the_tax_date_picks_the_pack_version(w, v2):
+def test_arch_t03_the_tax_date_picks_the_pack_version(w, v2):
     db = w["db"]
     v1 = published_pack(w, version="1")
     govern(w, w["uk"])
@@ -128,7 +128,7 @@ def test_t03_the_tax_date_picks_the_pack_version(w, v2):
     assert view["valid_to"] == BOUNDARY and view["integrity"] == rpi.MATCH
 
 
-def test_t17_a_version_can_start_on_a_leap_day(w, v2):
+def test_arch_t17_a_version_can_start_on_a_leap_day(w, v2):
     published_pack(w, version="1")
     leap = published_pack(w, valid_from=date(2032, 2, 29))
     govern(w, w["uk"])

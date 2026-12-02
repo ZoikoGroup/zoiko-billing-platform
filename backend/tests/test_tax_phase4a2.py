@@ -3,7 +3,7 @@ tests/test_tax_phase4a2.py
 --------------------------
 ZB-TAX-ARCH-001 Phase 4a-2: provider connections and credentials, provider
 activations through approved connections, nexus in the payload, exemption
-certificate evidence, corrections by reference (T15/T18), the regime
+certificate evidence, corrections by reference (ARCH-T15/ARCH-T18), the regime
 switch-back (product question 6) and the stuck-transaction actions. All
 against the fake provider; the world is the Phase 3a one.
 """
@@ -100,7 +100,7 @@ def test_test_connection_calls_only_the_allowlisted_endpoint(w):
     assert c.health_ok is True and "fake-sandbox-credential" not in (c.health_detail or "")
 
 
-# ── credentials: write-only, masked, audited; revocation freezes (T16) ──
+# ── credentials: write-only, masked, audited; revocation freezes (ARCH-T16) ──
 
 def test_credentials_are_write_only_and_masked(w):
     c = w["connection"]
@@ -124,7 +124,7 @@ def test_rotation_replaces_the_secret_and_is_audited(w):
                               "previous_version_pending": None}
 
 
-def test_revoking_credentials_freezes_the_connection_t16(w):
+def test_revoking_credentials_freezes_the_connection_arch_t16(w):
     inv, q = provider_invoice(w)
     assert q.status == TaxQuoteStatus.QUOTED and q.provider_connection_id == w["connection"].id
     c = conns(w).revoke_credentials(w["org"].id, w["maker"].id, w["connection"].id, "credential leaked")
@@ -253,7 +253,7 @@ def test_certificate_evidence_size_limit(w, monkeypatch):
             w["org"].id, w["maker"].id, _certificate(w).id, content=PDF, media_type="application/pdf")
 
 
-# ── corrections by reference (T15 / T18) ────────────────────────────────
+# ── corrections by reference (ARCH-T15 / ARCH-T18) ────────────────────────────────
 
 def _issued(w, price=100):
     inv, q = provider_invoice(w, price)
@@ -263,7 +263,7 @@ def _issued(w, price=100):
     return inv, q
 
 
-def test_t15_credit_adjusts_the_original_provider_transaction_by_reference(w):
+def test_arch_t15_credit_adjusts_the_original_provider_transaction_by_reference(w):
     inv, q = _issued(w)
     note = GovernedCreditService(w["db"]).create(w["org"].id, w["maker"].id, inv.id,
                                                  lines=[{"invoice_item_id": inv.items[0].id, "fraction": "0.25"}])
@@ -279,7 +279,7 @@ def test_t15_credit_adjusts_the_original_provider_transaction_by_reference(w):
     assert Decimal(adj["totals"]["tax"]) == Decimal("-2.50")         # signed reversal of a quarter of 10.00
 
 
-def test_t18_full_credit_nets_the_provider_record_to_zero(w):
+def test_arch_t18_full_credit_nets_the_provider_record_to_zero(w):
     inv, q = _issued(w)
     GovernedCreditService(w["db"]).create(w["org"].id, w["maker"].id, inv.id,
                                           lines=[{"invoice_item_id": inv.items[0].id, "fraction": "1"}])

@@ -4,10 +4,10 @@ ZB-TAX-ARCH-001 Phase 2: policy, activation and tax context (SQLite, service
 level). Postgres-only guarantees (triggers, erasure flag, concurrent version
 bumps) are in test_tax_phase2_pg.py.
 
-Handoff QA references: T08 (unverified tax ID is not B2B evidence), T12 (no
+Handoff QA references: ARCH-T08 (unverified tax ID is not B2B evidence), ARCH-T12 (no
 activation via toggle, plan or currency; no tenant activation of a market the
-platform hasn't made available), T13 (no tenant tax data without a JIT grant —
-also tests/privacy/test_tax_phase2_access.py), T14 (expiring/expired evidence
+platform hasn't made available), ARCH-T13 (no tenant tax data without a JIT grant —
+also tests/privacy/test_tax_phase2_access.py), ARCH-T14 (expiring/expired evidence
 raises review items), plus maker-checker at both levels, use-time effective
 state, the context builder and its fingerprint, and cross-tenant isolation.
 """
@@ -243,9 +243,9 @@ def test_tax_code_set_is_versioned_and_frozen_after_submission(w):
     assert v1.status == PlatformVersionStatus.SUPERSEDED and active_code_set(w["db"]).id == v2.id
 
 
-# ── T12: tenant activation only within platform availability ────────────
+# ── ARCH-T12: tenant activation only within platform availability ────────────
 
-def test_t12_tenant_cannot_activate_a_market_the_platform_has_not_made_available(w):
+def test_arch_t12_tenant_cannot_activate_a_market_the_platform_has_not_made_available(w):
     act = propose(w)
     with pytest.raises(BadRequestException, match="not made this market available"):
         approve(w, act)
@@ -257,13 +257,13 @@ def test_t12_tenant_cannot_activate_a_market_the_platform_has_not_made_available
     assert approved.status == TenantApprovalStatus.APPROVED and approved.availability_version_id is not None
 
 
-def test_t12_reference_only_and_suspended_are_not_activatable_modes(w):
+def test_arch_t12_reference_only_and_suspended_are_not_activatable_modes(w):
     for mode in (TaxOperatingMode.REFERENCE_ONLY, TaxOperatingMode.SUSPENDED, TaxOperatingMode.UNSUPPORTED):
         with pytest.raises(BadRequestException, match="not an activatable mode"):
             propose(w, mode=mode)
 
 
-def test_t12_no_activation_through_settings_toggle_currency_or_country(w):
+def test_arch_t12_no_activation_through_settings_toggle_currency_or_country(w):
     org, entity, db = w["org"], w["entity"], w["db"]
     org.currency = "GBP"
     org.country = "United Kingdom"
@@ -363,7 +363,7 @@ def test_platform_suspension_takes_effect_immediately(w):
     assert act.status == TenantApprovalStatus.APPROVED                 # nothing rewritten; computed at use
 
 
-def test_expired_registration_takes_effect_without_the_t14_job(w):
+def test_expired_registration_takes_effect_without_the_arch_t14_job(w):
     publish_availability(w)
     reg = registration(w)
     act = approve(w, propose(w, reg=reg))
@@ -566,7 +566,7 @@ def test_context_builder_reports_each_missing_fact(w):
         "PRODUCT_CLASSIFICATION_MISSING": "MISSING",
         "BUYER_COUNTRY_MISSING": "MISSING",
         "TAX_ID_UNVERIFIED": "UNVERIFIED",
-        "BUYER_STATUS_UNRESOLVED": "AMBIGUOUS",                      # T08
+        "BUYER_STATUS_UNRESOLVED": "AMBIGUOUS",                      # ARCH-T08
     }
 
 
@@ -656,9 +656,9 @@ def test_fingerprint_is_deterministic_and_changes_with_every_input(w):
     changed("pricing mode", lambda: setattr(line, "is_tax_inclusive", True))
 
 
-# ── T14: review sweep ───────────────────────────────────────────────────
+# ── ARCH-T14: review sweep ───────────────────────────────────────────────────
 
-def test_t14_sweep_flags_expiring_and_expired_evidence_privately(w):
+def test_arch_t14_sweep_flags_expiring_and_expired_evidence_privately(w):
     db, org = w["db"], w["org"]
     now = datetime(2026, 6, 1, tzinfo=timezone.utc)
     reg = registration(w, valid_to=date(2026, 6, 20))
@@ -687,7 +687,7 @@ def test_t14_sweep_flags_expiring_and_expired_evidence_privately(w):
     assert cert.id and all(i.organization_id == org.id for i in db.query(TaxReviewItem))
 
 
-def test_t14_job_is_registered_with_the_scheduler():
+def test_arch_t14_job_is_registered_with_the_scheduler():
     from app.core.scheduler import get_job_definitions
 
     jobs = {d[2]: d for d in get_job_definitions()}

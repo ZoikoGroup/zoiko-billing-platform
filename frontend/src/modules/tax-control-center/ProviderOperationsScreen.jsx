@@ -9,7 +9,7 @@ import {
 } from "./taxRegistryService";
 
 /* P9 Provider operations and P10 Findings (Phase 5c PR 2). Aggregate only
- * (T13): counts, ages and totals; never an organization, invoice or
+ * (ARCH-T13): counts, ages and totals; never an organization, invoice or
  * customer. Suspend and resume need TAX_PUBLISHER and MFA step-up. */
 
 const STALE_HEARTBEAT_SECONDS = 15 * 60;

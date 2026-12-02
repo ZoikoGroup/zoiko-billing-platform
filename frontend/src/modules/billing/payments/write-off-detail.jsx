@@ -10,13 +10,13 @@ import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing
 import { useTerminology } from "../utils/TerminologyContext";
 import { useAuth } from "../../../context/AuthContext";
 
-// Approval is restricted to Finance Approver (or Super Admin) by design --
+// Approval is restricted to Finance Approver only (P0-9: Super Admins no longer approve tenant finance actions) by design --
 // maker-checker separation of duties, enforced authoritatively by the
 // backend's get_current_finance_approver dependency. This must match that
 // dependency's allowed roles exactly; it only controls whether the UI shows
 // an actionable button vs. an honest explanation, never the actual
 // authorization decision.
-const CAN_APPROVE_WRITE_OFF_ROLES = ["finance_approver", "super_admin"];
+const CAN_APPROVE_WRITE_OFF_ROLES = ["finance_approver"];
 
 // pdfmake + vfs_fonts are lazy-loaded inside buildWriteOffPdf() so the
 // ~1.74 MB font bundle is only fetched when the user clicks "Download".

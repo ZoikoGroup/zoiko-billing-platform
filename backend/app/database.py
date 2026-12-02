@@ -754,6 +754,7 @@ import app.modules.tax.anomaly_models  # noqa: F401,E402
 import app.modules.tax.remediation_models  # noqa: F401,E402 — ZB-TAX-ARCH-001 Phase 7 remediation (tenant) — ZB-TAX-ARCH-001 Phase 7 anomaly runs (aggregate) — ZB-TAX-ARCH-001 Phase 7 regression reports — ZB-TAX-ARCH-001 Phase 7 shadow compare
 import app.modules.tax.retro_models  # noqa: F401,E402  Phase 8 PR 4: retroactive analysis
 import app.modules.tax.source_monitor_models  # noqa: F401,E402  Phase 8 PR 5: source monitoring
+import app.modules.tax.certification_models  # noqa: F401,E402  P0-10: certification register (platform, non-tenant)
 import app.modules.tax.provider_issuance  # noqa: F401,E402 — registers the locked-draft guard (issuing via provider)
 import app.modules.chatbot.models  # noqa: F401,E402 — 28-table AI assistant schema
 import app.modules.notifications.models  # noqa: F401,E402 — ZB-* email pipeline foundation

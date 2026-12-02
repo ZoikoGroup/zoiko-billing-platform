@@ -1,5 +1,5 @@
 """
-Fake tax provider for ZB-TAX-ARCH-001 tests (Phase 3a T10, Phase 4a-1
+Fake tax provider for ZB-TAX-ARCH-001 tests (Phase 3a ARCH-T10, Phase 4a-1
 outbox, reconciliation and conformance). Never registered in
 app.modules.tax.engines.PROVIDERS.
 

@@ -1,12 +1,12 @@
 """
 tests/test_tax_phase4b_canada.py
 --------------------------------
-ZB-TAX-ARCH-001 Phase 4b: Canada through a specialist provider. T06 here is
+ZB-TAX-ARCH-001 Phase 4b: Canada through a specialist provider. ARCH-T06 here is
 **plumbing only**.
 
 The rates and the "HST replaces GST" behaviour are fake-provider fixtures
 that exercise routing, components, place of supply, nexus and blocking. They
-are not legal answers. T06 counts as passed for the gate only in 4d, run
+are not legal answers. ARCH-T06 counts as passed for the gate only in 4d, run
 against a provider sandbox with golden expected values from the tax lead.
 
 There is no native Canada pack: Canadian tax is decided by the provider, and
@@ -189,9 +189,9 @@ def components(q):
     return sorted((c.component_code, c.rate_percent, c.tax_amount) for line in q.lines for c in line.components)
 
 
-# ── T06 (plumbing): GST vs HST vs PST vs QST, by place of supply ────────
+# ── ARCH-T06 (plumbing): GST vs HST vs PST vs QST, by place of supply ────────
 
-def test_t06_plumbing_ontario_is_one_hst_component(w):
+def test_arch_t06_plumbing_ontario_is_one_hst_component(w):
     inv, q = quote_for(w, "ON")
     assert q.status == TaxQuoteStatus.QUOTED, (q.refusal_code, q.refusal_reason)
     (comp,) = [c for line in q.lines for c in line.components]
@@ -199,7 +199,7 @@ def test_t06_plumbing_ontario_is_one_hst_component(w):
     assert q.tax_amount == Decimal("13.00") and q.supply_address["subdivision_code"] == "ON"
 
 
-def test_t06_plumbing_british_columbia_is_gst_plus_pst(w):
+def test_arch_t06_plumbing_british_columbia_is_gst_plus_pst(w):
     inv, q = quote_for(w, "BC")
     assert q.status == TaxQuoteStatus.QUOTED
     jurisdictions = sorted(c.jurisdiction_id for line in q.lines for c in line.components)
@@ -207,7 +207,7 @@ def test_t06_plumbing_british_columbia_is_gst_plus_pst(w):
     assert q.tax_amount == Decimal("12.00")
 
 
-def test_t06_plumbing_qst_without_a_qst_registration_is_review_required(w):
+def test_arch_t06_plumbing_qst_without_a_qst_registration_is_review_required(w):
     inv, q = quote_for(w, "QC")
     assert q.status == TaxQuoteStatus.REVIEW_REQUIRED and q.refusal_code == "PROVIDER_CONTRADICTS_CONTEXT"
     assert "no recorded registration" in q.refusal_reason and q.tax_amount is None

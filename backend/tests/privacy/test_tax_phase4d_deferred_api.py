@@ -1,5 +1,5 @@
 """ZB-TAX-ARCH-001 Phase 4d over HTTP: manual address resolution (two
-people, evidence, T13) and the pseudonym remap export (CSV, no key material)."""
+people, evidence, ARCH-T13) and the pseudonym remap export (CSV, no key material)."""
 import hashlib
 
 import pytest

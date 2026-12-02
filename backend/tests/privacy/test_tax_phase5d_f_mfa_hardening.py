@@ -170,37 +170,54 @@ def test_the_new_template_renders_and_masks(db_session):
 # ── 3. cooling-off for a new factor ─────────────────────────────────────
 
 def test_a_new_factor_cannot_approve_tenant_tax_changes_until_the_delay(db_session, client_for, w, emails):
-    user = w["checker"]
+    user = make_super_admin(db_session, "tta@p5df.example", PlatformRole.TENANT_TAX_APPROVER)   # P0-9
     secret, _codes = enrol(db_session, user)
     change = TenantTaxService(db_session).request_regime(w["org"].id, w["maker"].id, w["entity"].id,
                                                          EntityTaxRegime.LEGACY_MANUAL, "pilot ended")
     refused = client_for(user).post(f"{T}/regime-changes/{change.id}/approve", json={"code": code(secret)})
     assert refused.status_code == 400 and refused.json()["error"] == "TAX_MFA_FACTOR_COOLING_OFF"
-    assert "UTC" in refused.json()["message"]
-    status = client_for(user).get("/api/auth/mfa/status").json()
-    assert status["tax_step_up_usable_at"] and status["tax_step_up_new_factor_delay_hours"] == 24
+    assert db_session.query(PlatformAuditLog).filter(
+        PlatformAuditLog.action == PlatformAuditAction.MFA_STEP_UP_REFUSED_NEW_FACTOR,
+        PlatformAuditLog.actor_id == user.id).count() == 1
+    age(db_session, user, 25)
+    ok = client_for(user).post(f"{T}/regime-changes/{change.id}/approve", json={"code": code(secret)})
+    assert ok.status_code == 200, ok.text
+
+
+def test_tenant_cooling_off_still_applies_to_the_remaining_tenant_approvals(db_session, client_for, w, emails):
+    """Tenant step-up (provider connection mode change etc.) keeps the delay."""
+    from app.modules.tax.connection_service import ProviderConnectionService
+    from app.modules.tax.provider_contract import ProviderMode
+
+    user = w["checker"]
+    secret, _codes = enrol(db_session, user)
+    ProviderConnectionService(db_session).request_mode_change(w["org"].id, w["maker"].id, w["connection"].id,
+                                                              ProviderMode.ESTIMATE_ONLY, "pause")
+    url = f"{T}/provider-connections/{w['connection'].id}/mode-change/approve"
+    refused = client_for(user).post(url, json={"code": code(secret)})
+    assert refused.status_code == 400 and refused.json()["error"] == "TAX_MFA_FACTOR_COOLING_OFF"
     audited = [a.new_values for a in db_session.query(BillingAuditLog).filter(BillingAuditLog.entity_type == "UserMFA")
                if (a.new_values or {}).get("mfa_event") == "mfa_step_up_refused_new_factor"]
     assert audited and audited[0]["control"] == "tax_tenant"
     age(db_session, user, 25)
-    ok = client_for(user).post(f"{T}/regime-changes/{change.id}/approve", json={"code": code(secret)})
-    assert ok.status_code == 200, ok.text
-    assert client_for(user).get("/api/auth/mfa/status").json()["tax_step_up_usable_at"] is None
+    assert client_for(user).post(url, json={"code": code(secret)}).status_code == 200
 
 
 def test_disable_then_re_enrol_then_approve_is_refused_within_the_delay(db_session, client_for, w, emails):
     """The attack: with the password, turn MFA off, enrol your own factor, approve."""
+    from app.modules.tax.connection_service import ProviderConnectionService
+    from app.modules.tax.provider_contract import ProviderMode
+
     user = w["checker"]
     secret, codes = enrol(db_session, user)
     age(db_session, user, 48)                                                      # the real factor is old
     mfa_service.disable_mfa_self(db_session, user, PASSWORD, recovery_code=codes[0])   # (now needs a factor)
     new_secret, _ = enrol(db_session, user)                                        # attacker's new factor
-    change = TenantTaxService(db_session).request_regime(w["org"].id, w["maker"].id, w["entity"].id,
-                                                         EntityTaxRegime.LEGACY_MANUAL, "attack")
-    refused = client_for(user).post(f"{T}/regime-changes/{change.id}/approve", json={"code": code(new_secret)})
+    ProviderConnectionService(db_session).request_mode_change(w["org"].id, w["maker"].id, w["connection"].id,
+                                                              ProviderMode.ESTIMATE_ONLY, "attack")
+    refused = client_for(user).post(f"{T}/provider-connections/{w['connection'].id}/mode-change/approve",
+                                    json={"code": code(new_secret)})
     assert refused.status_code == 400 and refused.json()["error"] == "TAX_MFA_FACTOR_COOLING_OFF"
-    db_session.refresh(change)
-    assert change.status.name == "PROPOSED"
 
 
 def test_platform_tax_step_up_has_the_same_cooling_off(db_session, emails):

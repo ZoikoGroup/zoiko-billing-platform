@@ -96,9 +96,9 @@ def q(w, day, price=100):
     return quote(w, draft(w, [(w["svc"], price, 1)], tax_date=day))
 
 
-# ── T03 / T04: the rolled-back range fails closed; nothing issued changes ──
+# ── ARCH-T03 / ARCH-T04: the rolled-back range fails closed; nothing issued changes ──
 
-def test_t03_t04_rollback_restores_p_from_today_and_fails_closed_before(w, monkeypatch, emails):
+def test_arch_t03_arch_t04_rollback_restores_p_from_today_and_fails_closed_before(w, monkeypatch, emails):
     db, v, p = w["db"], w["v"], w["p"]
     committed_inv = draft(w, [(w["svc"], 100, 1)], tax_date=date(2031, 2, 1))
     committed = quote(w, committed_inv)
@@ -136,14 +136,14 @@ def test_t03_t04_rollback_restores_p_from_today_and_fails_closed_before(w, monke
     assert (request.result["open_quotes_stale"], request.result["open_quotes_not_determined"]) == (1, 1)
     assert request.result["committed_quotes_for_analysis"] == 1                                 # for PR 4
 
-    db.refresh(committed)                                                                        # T04
+    db.refresh(committed)                                                                        # ARCH-T04
     assert committed.status == TaxQuoteStatus.COMMITTED
     assert [(l.tax_amount, l.effective_rate) for l in committed.lines] == lines_before
     inv = db.get(Invoice, committed_inv.id)
     assert inv.tax_amount == Decimal("20.00") and inv.tax_quote_id == committed.id
 
 
-def test_t03_boundary_at_local_midnight(w, monkeypatch):
+def test_arch_t03_boundary_at_local_midnight(w, monkeypatch):
     request = propose(w, severity="SEV2")
     approve(w, request, when=datetime(2031, 6, 1, 23, 30, tzinfo=UTC), monkeypatch=monkeypatch)   # 00:30 BST, 2 June
     r = w["db"].get(TaxRulePackVersion, request.result["rollback_version_id"])
