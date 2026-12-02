@@ -47,7 +47,7 @@ Test files are under `backend/tests/` or next to the frontend component.
 | Base currency | `get_default_currency`; `PS._document_currency`; `XS`; `metrics.build_currency_rates` | wired | existing |
 | Currency precision | `utils/money_display.py` → `PS._fmt_money` / `_fmt_inr`, `document_lines._money`, `IS.get_public_invoice` | **wired (new)**. Shows at least the currency's own number of decimals. | `test_invoicing_display_settings.py` |
 | Currency symbol position | `money_display.with_currency` (PDF); public page `display.currency_position` | **wired (new)** | `test_invoicing_display_settings.py` |
-| Date format, Timezone, Language | nothing | planned | `settings.config-audit.test.jsx` |
+| Date format, Timezone, Language | nothing | planned (history: Date format and Timezone work as of 2026-12-02, Language is roadmap) | `settings.config-audit.test.jsx` |
 | Fiscal year start / end | nothing (also on the Invoicing and Tax module pages) | planned | `settings.planned.test.jsx` |
 
 ## Invoicing
@@ -210,92 +210,75 @@ Gate: new organizations apply the document/calculation settings from day one. **
 | Invoice Template (Invoicing) | Standard and **Compact** (new): Compact drops the Code/HSN columns in the PDF, the SKU/description lines in the email and the Type column on the public page | `test_compact_template_changes_the_pdf` |
 | Default Payment Terms, Credit Limit (Payments) | duplicates removed: payment terms and the default credit limit are owned by Customer Settings; the due date uses Invoicing "Default Due Days" | settings suites |
 
-### Hidden (removed from the UI) and why
+### Wired in the settings phase (2026-12-02)
 
-| setting | page | reason |
+Each of these was saved-but-ignored; each is now saved, read by the logic, and visible in the result, with a test. Every default reproduces the behaviour an organization had before, so an organization that never touches them is unaffected. Typed reads: `services/org_settings.py`.
+
+| setting (page) | stored in | what it does | test |
+|---|---|---|---|
+| Enable Dunning, Max Dunning Attempts, Dunning Interval, Escalation Days, Escalate to Collections (Payments) | `auto_dunning`, `dunning_level_count`, `dunning_wait_days`, `collections_wait_days`, `enable_escalation_to_collections` (the same columns the Dunning tab edits: one value) | the daily dunning job runs per organization; only the first N levels are used; an invoice must be overdue for the interval before a case opens; an unpaid case moves to collections after the escalation days | `test_dunning_settings_gate_the_cases_and_the_levels` |
+| Enable Collections, Auto-Assign Cases, Default Collection Priority (Payments) | `payment_extra_settings` | off = no case can be opened (by hand or by escalation); a new case goes to the billing admin with the fewest open cases; a case with no priority gets the default (escalated cases stay High unless a default is set) | `test_collections_*`, `test_default_priority_and_auto_assign` |
+| Prorate on Plan Change (Subscriptions) | `subscription_extra_settings` | a mid-term plan change credits the unused old plan and charges the new plan for the rest of the term; the difference becomes a draft adjustment invoice or a draft credit note (`subscription_proration.py`) | `test_prorate_on_plan_change_*` |
+| Prorate on Cancel (Subscriptions), Auto-Refund on Cancel (Payments) | `subscription_extra_settings`, `payment_extra_settings` | immediate cancellation prepares a draft credit note, or (auto-refund) a draft refund, for the unused days of the term already billed; never both; nothing moves money until approved | `test_prorate_on_cancel_*`, `test_auto_refund_on_cancel_*` |
+| Grace Period (Subscriptions) | `grace_period_days` (one column, also under Billing Configuration -> Payments) | overdue invoices are tolerated for the days, and the dunning auto-suspend marks a customer's subscriptions past due only once the invoice has been overdue that long | `test_grace_period_delays_marking_a_subscription_past_due` |
+| Billing Cycle Alignment (Subscriptions) | `subscription_extra_settings` | calendar month: terms end on the 1st; the first, shorter term is billed pro rata for its days | `test_calendar_month_alignment_*` |
+| Default Billing Period (Subscriptions); Default Billing Frequency, Default Trial Days (Pricing) | `subscription_extra_settings`; `default_billing_frequency`, `default_trial_days` columns | a new subscription plan / pricing plan created without a period or trial length takes the default | `test_default_billing_period_*`, `test_pricing_defaults_*` |
+| Price Precision (Pricing) | `pricing_extra_settings` | decimal places kept on a unit price by the pricing engine (blank = the standard 4) | `test_price_precision_rounds_unit_prices` |
+| Default Currency, Version History (Quotations) | `quotation_extra_settings`, table `quotation_versions` | a new quotation takes the customer's currency, else this one, else the organization's; with history on, every edit of a draft saves the state before it as a numbered version, listed on the quotation page | `test_quotation_default_currency`, `test_quotation_version_history` |
+| Timezone (General) | `timezone`, mirrored to the organization record | "today" for new documents, the overdue sweep, dashboard and report periods, the "Today / Financial Year" filters, scheduled jobs, and the System Health check time | `test_organization_clock_*`, `DateRangeContext.orgclock.test.js` |
+| Default Currency (General, Products, Pricing, Invoicing) | `default_currency` | the one currency setting; new products take it. Home Currency is always the Base Currency (kept in step, not edited) | `test_default_currency_is_the_one_currency_*` |
+| Fiscal Year Start / End (General) | `fiscal_year_start`, `fiscal_year_end` | the "Financial Year" period filter on every dashboard and report (fiscal year to date) | `test_fiscal_year_*` |
+| Require Tax ID (Tax) | `customer_extra_settings.require_tax_id_on_invoices` | an invoice cannot be issued to a customer with no tax ID, GST, VAT or PAN | `test_require_tax_id_blocks_issuing_*` |
+| Payment Notes (Payments) | `payment_extra_settings` | printed on the payment receipt email and under the invoice on its public page | `test_payment_notes_appear_*` |
+
+### Duplicates deleted (data and UI), one source of truth each
+
+Migration `c4d5e6f7a8b9` moves any saved value into the kept field first, then removes the copy.
+
+| deleted | kept | what the migration does |
 |---|---|---|
-| PDF Template | Invoicing | duplicate of Invoice Template (one template now drives PDF, email and public page) |
-| Draft Behaviour "Send for Approval" option | Invoicing | no approval workflow exists |
-| Tax Rounding "Per Line Item" option | Tax | same as Per line |
-| Short Name, Default Currency, Home Currency | General | billing and reports use Base Currency; the extra two never changed anything |
-| Date Format, Timezone, Language, Fiscal Year Start/End | General | stored for the organization record only; no document or report reads them |
-| Auto-capture payments | Payments | needs a payment gateway capture flow |
-| SMS Reminders, WhatsApp Reminders | Collections | need an external messaging provider |
-| Withholding Tax, Reverse Charge, Compound Tax | Tax Types | need the on-hold global tax engine |
-| Revenue tab (Recognition Method, Deferral Days, Revenue Method, Frequency, Enable revenue recognition) | Revenue | the revenue module creates no schedules from invoices and reads none of these |
-| Enable multi-currency | Advanced | documents in other currencies are always allowed |
-| Approval workflow | Advanced | no approval module |
-| Audit logs | Advanced | the audit trail is always on |
-| Auto-tax calculation (Advanced) | Advanced | duplicate of Auto-calculate tax (Tax tab) |
-| Default Payment Gateway, Payment Currency, Payment Terms (Days), Auto-Reconcile, Reconciliation Threshold, Enable Dunning, Max Dunning Attempts, Dunning Interval, Escalation Days, Enable Collections, Auto-Assign Cases, Default Collection Priority, Auto-Refund on Cancel, Require Credit Card, Payment Notes | Payment Settings | not read by any payment, dunning or collections code; dunning and collections are configured in their own pages |
-| Default Jurisdiction, Auto Calculation, Tax Rounding, Tax Inclusive Pricing, Tax on Shipping, Tax Number / VAT ID, Fiscal Year Start, Filing Frequency, Late Filing Penalty, Require Tax ID, Exemption Certificate Required | Tax Settings (module page) | duplicates of the Billing Configuration Tax tab, or need the on-hold global tax engine |
-| Default Billing Period, Prorate on Plan Change, Prorate on Cancel, Grace Period, Billing Cycle Alignment, Enable Dunning, Subscription Logo URL | Subscription Settings | no subscription code reads them |
-| Default Billing Frequency, Default Trial Days (plans), Price Precision, Tax Inclusive Pricing, Default Pricing Strategy, Rounding Rule | Pricing Settings | not applied by the pricing engine |
-| Default Currency, "Planned Quotation Controls" list | Quotation Settings | quotes use the customer's, else the organization's currency; the list was only a note |
-| Fiscal Year Start, Enable Revenue Recognition | Invoicing Settings | same as General / Revenue above |
+| Payment Terms (Days) (Payments page, `payment_extra_settings.payment_terms_days`) | Default Due Days (`default_due_days`) | a value above zero moves into Default Due Days when that is still at its default of 30 (a value the user chose there is never overwritten) |
+| Tax Inclusive Pricing on the Pricing page and on the Tax Settings page (`pricing_extra_settings.tax_inclusive`, tax-preferences `tax_inclusive_pricing`) | Tax tab "Tax inclusive by default" (`is_tax_inclusive_default`) | "inclusive" moves into the kept flag when it is off |
+| Rounding Rule on the Pricing page (`pricing_extra_settings.rounding_rule`), Tax Rounding on the Tax Settings page | Rounding Method (Payments tab) and Tax Rounding Method (Tax tab) | up / down / half-down / half-even move into Rounding Method while it is half-up ("none" was only the page default and is not migrated) |
+| Tax Number / VAT ID on the Tax Settings page | Tax Registration Number (`tax_number`) | same column, so no data to move; the page no longer shows or writes it |
+| Advanced "auto taxes" (`enable_auto_taxes` column) and tax-preferences "auto_calculation" | Auto-calculate tax (`enable_auto_tax_calculation`) | "auto taxes" on moves into the kept flag; the column is dropped |
+| Product Settings' own "Default product currency" (`default_product_currency` column) | Default Currency (`default_currency`) | the product currency becomes the Default Currency, so new products keep the currency they had; the column is dropped |
+| Tax page "Require Tax ID on Invoices" (tax preferences) | Require Tax ID | "yes" turns the kept setting on |
+| Configuration timezone vs organization timezone | Timezone | the configuration takes the organization's value (what the scheduler already used) |
+
+### Removed, not on the roadmap
+
+Hidden fields that are not on the roadmap below are not planned: Payment Currency, Auto-Reconcile Payments, Reconciliation Threshold, Require Credit Card, Default Jurisdiction, Tax on Shipping, Exemption Certificate Required, Subscription Logo URL, Quotation auto-approval workflow, Default Pricing Strategy, Short Name, the Audit logs switch and the Enable multi-currency switch (documents in other currencies always work). They were saved and read by nothing.
 
 ## Settings rule and roadmap (current)
 
 **Rule (set by the product owner; do not change without explicit approval):** a setting is shown only if it actually works. A setting that does nothing yet is hidden and listed below as roadmap. There are no "Planned" labels, no "Coming soon" tags, no disabled placeholders and no "not implemented" options anywhere in the UI. A guard test (`frontend/src/components/noPlannedLabels.guard.test.js`) fails if the label, the badge or a `planned` prop returns.
 
-History: the shared Planned state came in with 69904d5 / 812583d; bfe235e removed it; 856444a / 379054a reintroduced it; 3e299ed restored the fix; the rule above then removed every remaining "saved but does nothing" field.
+History: the shared Planned state came in with 69904d5 / 812583d; bfe235e removed it; 856444a / 379054a reintroduced it; 3e299ed restored the fix; the rule above then removed every "saved but does nothing" field; the 2026-12-02 phase then made the ones whose feature exists work (above).
 
-Fields that work stay (Date Format, Fiscal Year Start, tax label / number, show tax, inclusive tax, tax rounding, rounding method / precision, auto-calculate tax, GST / Sales Tax-VAT / Service Tax, draft behaviour, watermark, template, manual exchange-rate fallback rates, and the rest of the Wired table above).
+### Roadmap (hidden until built), with what each depends on
 
-### Hidden settings: roadmap (one line each)
+- **SMS / WhatsApp reminders:** an external messaging provider (a sending account, templates, delivery status).
+- **Gateway (default payment gateway):** payment-gateway selection logic and a second gateway; today only Stripe Connect is wired.
+- **Auto-capture payments:** a gateway capture flow (authorize, then capture), so it depends on Gateway.
+- **Withholding tax, Reverse charge, Compound tax:** the global tax engine (the work on hold since 2026-11-30).
+- **Filing frequency / late filing penalty:** the global tax engine plus tax returns / filing.
+- **Revenue recognition (enable, method, deferral, frequency):** a revenue-schedule engine that builds schedules from invoices (the Revenue module creates none today).
+- **Approval workflow (and the "Send for approval" draft option):** an approval module (approvers, steps, states) across invoices and quotes.
+- **Language:** translated documents and UI strings, plus locale-aware formatting; today documents are English only.
 
-Billing Configuration, General
-- Short Name: stored on the profile; no document or screen reads it.
-- Default Currency, Home Currency: billing and reports use Base Currency; these two change nothing.
-- Fiscal Year End: the workspace fiscal-year label uses only the start month.
-- Timezone, Language: stored only; documents and reports do not use them yet.
+Found but not a setting (left unchanged): the super-admin Financial Summary card notes that detection of rated-but-uninvoiced usage is not implemented yet. Super-admin evaluation programs: Auto-charge on expiry and Downgrade on expiry are not offered (the API refuses them); older programs saved with them still display their stored value.
 
-Billing Configuration, Advanced / Collections / Tax Types
-- Auto-capture payments: needs a gateway capture flow.
-- SMS Reminders, WhatsApp Reminders: need an external messaging provider.
-- Enable multi-currency: the flag is read nowhere (documents in other currencies always work; manual rates now always show on Invoice Settings).
-- Approval workflow, and the "Send for approval" draft option: there is no approval step.
-- Audit logs switch: the audit trail is always on.
-- Auto-tax calculation (Advanced): duplicate of Auto-calculate tax (Tax tab), which works.
-- Withholding tax, Reverse charge, Compound tax: need the on-hold global tax engine.
+## Readiness score (System Health), audited 2026-12-01, scope fixed 2026-12-02
 
-Billing Configuration, Revenue tab (whole tab)
-- Enable revenue recognition, Recognition method, Deferral days, Revenue method, Recognition frequency: Revenue creates no schedules from invoices and reads none of these.
+**The score counts only settings a user can see and edit.** `validation_service.SCORED_FIELDS` is the list (company profile, registration numbers, Default and Base Currency, Timezone, fiscal year, prefixes, due days, grace days, tax label / method / rounding, rounding, late fee, exchange-rate provider). Hidden or read-only fields (Language, Home Currency, write-off prefix, credit limit, default payment terms, payment gateways, cached exchange rates and their age) no longer raise findings or cost points. `test_health_scores_only_visible_editable_settings` checks it, and `test_every_scored_field_is_on_a_settings_page_the_user_can_edit` fails if a scored field is not on a settings page.
 
-Invoice Settings
-- Enable Revenue Recognition: same as above.
-- Enable Multi-Currency switch: read nowhere (the manual fallback rates it used to reveal now always show).
+The score is real: `BillingValidationService.validate` scores seven sections 0-100, weights them (company profile 20, currency 15, invoicing 15, tax 15, payments 15, exchange rates 10, tax registration 10), then subtracts 5 points per error (max 40) and 1 point per warning (max 15). The Billing Configuration → Administration card itemises it (`score_breakdown`), and every finding says where and how to fix it. The check time is shown on the organization's clock (Timezone setting).
 
-Payment Settings
-- Default Payment Gateway, Payment Currency, Payment Terms (Days): not read by payment logic; terms live in Customer Settings.
-- Auto-Reconcile Payments, Reconciliation Threshold: no reconciliation job reads them.
-- Enable Dunning, Max Dunning Attempts, Dunning Interval, Escalation Days: dunning is configured in its own pages.
-- Enable Collections, Auto-Assign Cases, Default Collection Priority: configured in Collections.
-- Auto-Refund on Cancel, Require Credit Card, Payment Notes: nothing reads them.
-
-Tax Settings (module page)
-- Default Jurisdiction, Auto Calculation, Tax Rounding, Tax Inclusive Pricing, Tax on Shipping, Tax Number / VAT ID: duplicates of the Billing Configuration Tax tab, or need the on-hold tax engine.
-- Fiscal Year Start, Filing Frequency, Late Filing Penalty, Require Tax ID, Exemption Certificate Required: need the on-hold tax engine.
-
-Subscription Settings
-- Default Billing Period, Prorate on Plan Change, Prorate on Cancel, Grace Period, Billing Cycle Alignment, Enable Dunning, Subscription Logo URL: no subscription code reads them.
-
-Pricing Settings
-- Default Billing Frequency, Default Trial Days (plans), Price Precision, Tax Inclusive Pricing, Default Pricing Strategy, Rounding Rule: the pricing engine does not apply them.
-
-Quotation Settings
-- Default Currency: quotes use the customer's, else the organization's currency.
-- Auto-Approval Workflow, Version History: not built.
-
-Super Admin (evaluation programs)
-- Auto-charge on expiry, Downgrade on expiry: not built; new programs are limited to manual conversion and suspension (the API now refuses the others). Older programs saved with them still display their stored value.
-
-Found but not a setting (left unchanged): the super-admin Financial Summary card notes that detection of rated-but-uninvoiced usage is not implemented yet.
-
-## Readiness score (System Health), audited 2026-12-01
-
-The score is real: `BillingValidationService.validate` scores seven sections 0-100, weights them (company profile 20, currency 15, invoicing 15, tax 15, payments 15, exchange rates 10, tax registration 10), then subtracts 5 points per error (max 40) and 1 point per warning (max 15). The Billing Configuration → Administration card now itemises it (`score_breakdown`), and every finding says where and how to fix it.
-
-For organization 27 (the audited account) the 87% is: sections 90 (tax registration scored 0 of 10, because a GSTIN and a PAN are missing) minus 3 warnings (GSTIN missing, PAN missing, phone format) = 87. Those two registration warnings are asked only because the stored country is **India** (the database holds India / INR in both the organization record and the billing configuration, not the UK / GBP that was chosen in the UI, so that change was never saved, or belongs to another environment).
+For organization 27 (the audited account) the 87% on 2026-12-01 was: sections 90 (tax registration scored 0 of 10, because a GSTIN and a PAN are missing) minus 3 warnings (GSTIN missing, PAN missing, phone format) = 87. Those two registration warnings are asked only because the stored country is **India** (the database holds India / INR in both the organization record and the billing configuration, not the UK / GBP that was chosen in the UI, so that change was never saved, or belongs to another environment).
 
 Defects found and fixed in the audit: the Timezone dropdown offered values the validator rejected (each cost a point); the dashboard's score bar turned amber at 50 while the health check treats 40 as the Warning threshold. Statuses are now labelled Healthy / Warning / Failed.
+
+## Audit coverage of settings writes (2026-12-02)
+
+Every configuration or settings write now leaves an audit row: configuration save and reset, the organization profile save (country, currency, timezone), the country and currency mirrors into the billing configuration, every exchange-rate refresh (manual, scheduled, and the automatic live-rate cache; the 2026-12-01 07:35 UTC write on organization 27 was that last, unaudited, path), and the timezone mirror. Tests: `test_settings_writes_are_audited.py`, `test_saving_the_new_settings_writes_an_audit_entry_each_time`.
