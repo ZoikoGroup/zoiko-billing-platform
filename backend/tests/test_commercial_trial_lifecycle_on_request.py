@@ -255,3 +255,22 @@ def test_paying_without_choosing_a_plan_still_needs_a_subscription(db_session):
     db_session.commit()
     with pytest.raises(BadRequestException):
         convert_trial_to_paid(TrialConvertRequest(), db=db_session, current_user=_fake_billing_admin(org.id))
+
+
+def test_lapsed_trial_on_an_archived_plan_is_suspended_onto_the_cheapest_active_plan(db_session, mails):
+    from app.modules.commercial.enums import CommercialPlanStatus
+    from app.modules.commercial.service import CommercialPlanService
+    from tests.test_plan_change_orchestration import _plan_with_published_version
+
+    org, user, sub = _setup(db_session, code="LZA1", trial_ends_at=datetime.utcnow() - timedelta(days=36))
+    _close(db_session, sub, S.CANCELLED)                         # trial on "essentials"
+    CommercialPlanService(db_session).set_status(sub.plan, CommercialPlanStatus.ARCHIVED)
+    pro, _ = _plan_with_published_version(db_session, "professional", price_amount=149)
+    biz, _ = _plan_with_published_version(db_session, "business", price_amount=399)
+    for p in (pro, biz):
+        p.status = CommercialPlanStatus.ACTIVE
+    db_session.commit()
+
+    assert enforce_trial_lifecycle_for_org(db_session, org.id) is True
+    suspended = db_session.query(CommercialSubscription).filter(CommercialSubscription.status == S.SUSPENDED).one()
+    assert suspended.commercial_plan_id == pro.id

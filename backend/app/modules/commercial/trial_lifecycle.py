@@ -81,11 +81,21 @@ def _suspend_lapsed_trial_without_subscription(db, sub_svc, audit, account, orga
 
     plan = last.plan
     if plan is None or plan.status == CommercialPlanStatus.ARCHIVED:
-        plan = (
+        # The trial's plan can no longer take subscriptions (archived): use the
+        # cheapest ACTIVE self-serve plan with a real price, so the org is still
+        # suspended and can pay to reactivate.
+        from app.modules.commercial.org_self_service_router import _resolve_target_plan_price
+
+        candidates = []
+        for p in (
             db.query(CommercialPlan)
-            .filter(CommercialPlan.plan_code == "essentials", CommercialPlan.status != CommercialPlanStatus.ARCHIVED)
-            .first()
-        )
+            .filter(CommercialPlan.status == CommercialPlanStatus.ACTIVE, CommercialPlan.is_quote_only.is_(False))
+            .all()
+        ):
+            price = _resolve_target_plan_price(db, p)[0]
+            if price is not None:
+                candidates.append((price, p.id, p))
+        plan = min(candidates)[2] if candidates else None
     if plan is None:
         logger.warning("Org %s: lapsed trial has no plan to suspend onto; left as is.", organization_id)
         return False
