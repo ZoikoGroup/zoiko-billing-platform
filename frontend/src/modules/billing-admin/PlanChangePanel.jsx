@@ -49,7 +49,7 @@ const money = (amount, currency) => formatOrgMoney(amount, { default_currency: c
  * Downgrade-> scheduled for the next renewal by default; immediate only when the
  *             server's compatibility checklist has no blockers.
  */
-export default function PlanChangePanel({ subscription, pendingChange, onChanged, navigate, trial = false }) {
+export default function PlanChangePanel({ subscription, pendingChange, onChanged, navigate, trial = false, title = null, unavailableNote = null }) {
   const [plans, setPlans] = useState(null); // null = loading/unavailable
   const [plansLoading, setPlansLoading] = useState(true);
   const [selected, setSelected] = useState(null);
@@ -194,9 +194,9 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
     <section className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-5" aria-label="Change plan">
       <div className="flex items-center gap-2.5">
         <ArrowUpRight className="w-5 h-5 text-[#1A56DB]" />
-        <h3 className="font-bold text-slate-900 text-base">{trial ? "Choose a Plan & Pay" : "Change Plan"}</h3>
+        <h3 className="font-bold text-slate-900 text-base">{title || (trial ? "Choose a Plan & Pay" : "Change Plan")}</h3>
         <span className="ml-auto hidden text-xs font-medium text-slate-400 sm:inline">
-          {trial ? "Pick a plan — it activates as soon as the payment clears" : "Compare plans and switch any time"}
+          {!canChoose ? "Every Zoiko Billing plan at a glance" : trial ? "Pick a plan — it activates as soon as the payment clears" : "Compare plans and switch any time"}
         </span>
       </div>
 
@@ -268,7 +268,10 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
       {!plansLoading && cards.length > 0 && (
         <>
           {!canChoose && (
-            <p className="text-xs text-slate-500">Plan changes are available while your subscription is active.</p>
+            <p role="note" className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-medium text-slate-600">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+              {unavailableNote || "Plan changes are available while your subscription is active."}
+            </p>
           )}
           {plansFailed && (
             <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
@@ -373,7 +376,9 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
                           disabled={!purchasable || isCurrent || isScheduledTarget || !canChoose}
                           onClick={() => openPlan(plan)}
                           aria-label={
-                            trial
+                            !canChoose && !isCurrent
+                              ? `Choose ${plan.plan_name} (not available right now)`
+                              : trial
                               ? `Pay for ${plan.plan_name}`
                               : isScheduledTarget
                               ? `${plan.plan_name} is already scheduled`
@@ -388,6 +393,8 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
                             <>
                               <Check className="w-3.5 h-3.5" /> Current plan
                             </>
+                          ) : !canChoose ? (
+                            <>Choose {plan.plan_name}</>
                           ) : isScheduledTarget ? (
                             <>
                               <CalendarClock className="w-3.5 h-3.5" /> Scheduled for {fmtDate(pendingChange.effective_at)}
@@ -398,7 +405,7 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
                             </>
                           ) : isUpgrade ? (
                             <>
-                              <ArrowUpRight className="w-3.5 h-3.5" /> Upgrade
+                              <ArrowUpRight className="w-3.5 h-3.5" /> Upgrade &amp; pay
                             </>
                           ) : (
                             <>
@@ -478,7 +485,9 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
                     Pay {money(selected.price_amount, selected.currency)} today
                   </p>
                   <p className="text-xs text-blue-700">
-                    That's the first {selected.billing_interval === "annual" ? "year" : "month"} of {selected.plan_name}. Your free trial keeps running until the payment clears, then {selected.plan_name} starts straight away with its full limits and renews at {money(selected.price_amount, selected.currency)}.
+                    That's the first {selected.billing_interval === "annual" ? "year" : "month"} of {selected.plan_name}. {subscription?.status === "trialing"
+                      ? "Your free trial keeps running until the payment clears, then "
+                      : "As soon as the payment clears, "}{selected.plan_name} starts straight away with its full limits and renews at {money(selected.price_amount, selected.currency)}.
                   </p>
                 </div>
               ) : null}

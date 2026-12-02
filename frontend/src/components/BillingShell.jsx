@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { prefetchHandlers } from "../routePrefetch";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Navigate, useLocation, useNavigate } from "react-router-dom";
 import {
   X,
   ChevronDown,
@@ -59,6 +59,7 @@ import PrivilegedSessionBanner from "./PrivilegedSessionBanner";
 import TriageStrip from "./TriageStrip";
 import CommandPalette from "./CommandPalette";
 import TrialBanner from "./TrialBanner";
+import useSubscriptionLock, { SUBSCRIPTION_PAGE } from "./useSubscriptionLock";
 import { PageHeaderAccentContext } from "./billing-ui";
 import { displayNameOf, initialsOf, labelOf } from "../utils/userIdentity";
 
@@ -581,7 +582,7 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
 // Accordion sidebar for org_admin / billing_admin — unchanged by the
 // super_admin flat-sidebar redesign (see SuperAdminSidebarContent below,
 // which super_admin renders instead of this component entirely).
-export function SidebarContent({ onNavigate, role }) {
+export function SidebarContent({ onNavigate, role, locked = false }) {
   const { pathname, search } = useLocation();
 
   // NAV_SECTIONS no longer carries any superAdminOnly entries — those moved
@@ -613,6 +614,35 @@ export function SidebarContent({ onNavigate, role }) {
 
   function toggleSection(section) {
     setSectionChoice((prev) => toggleSectionIn(prev, section, pathname, search, visibleSections));
+  }
+
+  // Trial over, nothing paid: the workspace is closed and only the Zoiko
+  // Subscription page (to pay) is reachable — the navigation says so.
+  if (locked) {
+    return (
+      <div className="flex h-full min-h-0 flex-col" data-testid="locked-sidebar">
+        <div className="mb-6 flex shrink-0 flex-col gap-2">
+          <span className="inline-flex w-fit items-center rounded-xl bg-white px-4 py-2.5 shadow-sm">
+            <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40" className="h-10 w-auto" />
+          </span>
+          {ROLE_LABELS[role] ? (
+            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#94A3B8]">{ROLE_LABELS[role]}</p>
+          ) : null}
+        </div>
+        <div className="mb-4 rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-sm text-red-100">
+          <p className="flex items-center gap-2 font-semibold text-white">
+            <Shield className="h-4 w-4 text-red-300" /> Account locked
+          </p>
+          <p className="mt-1.5 text-xs leading-5 text-red-100/80">
+            Your free trial is over. Pay for a plan to unlock every feature — your data is kept.
+          </p>
+        </div>
+        <nav className="min-h-0 flex-1" aria-label="Locked account">
+          <FlatNavItem href={SUBSCRIPTION_PAGE} icon={CreditCard} label="Zoiko Subscription" pathname={pathname} search={search} onNavigate={onNavigate} />
+        </nav>
+        <SidebarFooter onNavigate={onNavigate} />
+      </div>
+    );
   }
 
   return (
@@ -857,6 +887,8 @@ export default function BillingShell({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const { role } = useAuth();
+  const { pathname: shellPath } = useLocation();
+  const lock = useSubscriptionLock(role);
   const cockpit = useCockpitStatus(role === "super_admin");
   const [collapsed, setCollapsed] = useState(readStoredCollapsed);
 
@@ -937,7 +969,7 @@ export default function BillingShell({ children }) {
                 onToggleCollapsed={toggleCollapsed}
               />
             ) : (
-              <SidebarContent onNavigate={() => setSidebarOpen(false)} role={role} />
+              <SidebarContent onNavigate={() => setSidebarOpen(false)} role={role} locked={lock.locked} />
             )}
           </div>
         </aside>
@@ -963,7 +995,13 @@ export default function BillingShell({ children }) {
             {/* Super-admin page headers all take the sidebar's navy. */}
             <PageHeaderAccentContext.Provider value={isSuperAdmin ? "navy" : null}>
               <Suspense fallback={<ContentSkeleton />}>
-                {children}
+                {lock.checking ? (
+                  <ContentSkeleton />
+                ) : lock.locked && shellPath !== SUBSCRIPTION_PAGE ? (
+                  <Navigate to={SUBSCRIPTION_PAGE} replace />
+                ) : (
+                  children
+                )}
               </Suspense>
             </PageHeaderAccentContext.Provider>
           </div>

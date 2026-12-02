@@ -28,6 +28,7 @@ import {
 } from "../../service/platformSelfServiceApi";
 import { formatOrgMoney } from "./workspace-format";
 import PlanChangePanel from "./PlanChangePanel";
+import ComparePlansTable from "./ComparePlansTable";
 import {
   PLAN_ORDER,
   PLAN_CATALOG,
@@ -305,6 +306,14 @@ export default function WorkspaceZoikoSubscriptionPage() {
   // cleared payment activates the subscription on the chosen plan.
   const neverActivated = (isSuspended || isPending) && !subscription?.current_period_start && !subscription?.converted_at;
   const canPickPlan = isActive || isTrial || neverActivated;
+  // Why the plan cards can't be bought right now (shown above them instead).
+  const plansNote = !subscription
+    ? account?.trial_eligible === false
+      ? "Your free trial has already been used. Contact Zoiko support to activate a paid plan for your organization."
+      : "Start your free trial above — you can choose a paid plan at any time during it."
+    : isPastDue || status === "restricted"
+      ? "Settle your outstanding Zoiko invoice to change plans."
+      : "Plan changes aren't available in your subscription's current state. Contact Zoiko support.";
 
   const trialDaysRemaining = isTrialRecovery
     ? daysUntil(subscription?.recovery_ends_at)
@@ -559,7 +568,26 @@ export default function WorkspaceZoikoSubscriptionPage() {
             </button>
             )}
           </div>
-        ) : (
+        ) : null}
+
+        {account && !subscription && (
+          <>
+            <div id="zoiko-plans" className="scroll-mt-24">
+              {/* No subscription: every plan can be paid for directly. */}
+              <PlanChangePanel
+                trial
+                subscription={null}
+                pendingChange={null}
+                navigate={navigate}
+                onChanged={() => load(true)}
+                title="Choose a Plan & Pay"
+              />
+            </div>
+            <ComparePlansTable currentKey={null} />
+          </>
+        )}
+
+        {account && subscription && (
           <>
             {/* Current plan hero */}
             <section className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-6">
@@ -782,18 +810,22 @@ export default function WorkspaceZoikoSubscriptionPage() {
               </div>
             </section>
 
-            {/* Plans: upgrade / downgrade, or pay to activate */}
-            {canPickPlan && (
-              <div id="zoiko-plans" className="scroll-mt-24">
+            {/* Plans: upgrade / downgrade, or pay to activate — always shown */}
+            <div id="zoiko-plans" className="scroll-mt-24">
               <PlanChangePanel
                 trial={isTrial || neverActivated}
                 subscription={subscription}
                 pendingChange={pendingChange}
                 navigate={navigate}
                 onChanged={() => load(true)}
+                unavailableNote={canPickPlan ? null : plansNote}
               />
-              </div>
-            )}
+            </div>
+
+            {/* Compare plans */}
+            <SectionCard icon={Layers} title="Compare Plans" subtitle="Every plan's limits and features side by side">
+              <ComparePlansTable currentKey={currentCatalogKey} />
+            </SectionCard>
 
             {/* Plan limits */}
             <SectionCard
@@ -882,61 +914,6 @@ export default function WorkspaceZoikoSubscriptionPage() {
                 </div>
               </SectionCard>
             )}
-
-            {/* Compare plans */}
-            <SectionCard icon={Layers} title="Compare Plans" subtitle="Standard plan limits at a glance">
-              <div className="overflow-x-auto -mx-2">
-                <table className="w-full text-left border-collapse min-w-[640px]">
-                  <thead>
-                    <tr className="text-[11px] uppercase tracking-wider font-bold text-slate-500 border-b border-slate-100">
-                      <th className="py-3 px-2 w-1/3">Limit</th>
-                      {PLAN_ORDER.map((k) => (
-                        <th
-                          key={k}
-                          className={`py-3 px-2 ${k === currentCatalogKey ? "text-[#1A56DB]" : ""}`}
-                        >
-                          {PLAN_CATALOG[k].name}
-                          {k === currentCatalogKey && (
-                            <span className="ml-1.5 normal-case tracking-normal text-[10px] font-semibold bg-blue-50 text-[#1A56DB] border border-blue-100 rounded-full px-1.5 py-0.5">
-                              Your plan
-                            </span>
-                          )}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
-                    <tr>
-                      <td className="py-3 px-2 font-semibold text-slate-700">Price</td>
-                      {PLAN_ORDER.map((k) => (
-                        <td key={k} className={`py-3 px-2 ${k === currentCatalogKey ? "bg-blue-50/50 font-semibold" : ""}`}>
-                          {PLAN_CATALOG[k].price != null ? `$${PLAN_CATALOG[k].price} / mo` : "Custom"}
-                        </td>
-                      ))}
-                    </tr>
-                    {LIMIT_META.map((m) => (
-                      <tr key={m.key}>
-                        <td className="py-3 px-2 font-semibold text-slate-700">
-                          {m.key === "users" ? "Team members" : m.label}
-                        </td>
-                        {PLAN_ORDER.map((k) => {
-                          const p = PLAN_CATALOG[k];
-                          const v = m.key === "users" ? p.maxUsers : p.limits[m.key];
-                          return (
-                            <td key={k} className={`py-3 px-2 ${k === currentCatalogKey ? "bg-blue-50/50 font-semibold" : ""}`}>
-                              {v != null ? num(v) : "Per contract"}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Prices are shown in USD.
-              </p>
-            </SectionCard>
 
             {/* Open Quote Alert */}
             {openQuote && (

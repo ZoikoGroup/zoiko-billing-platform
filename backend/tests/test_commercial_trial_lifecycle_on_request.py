@@ -224,3 +224,34 @@ def test_payload_reports_trial_eligibility_and_suspension(db_session, mails):
     payload = get_zoiko_subscription(db=db_session, current_user=user)
     assert payload["account"]["trial_eligible"] is False
     assert payload["subscription"]["status"] == "suspended"
+
+
+# ── Pay for any plan with no subscription at all ────────────────────────────
+
+def test_org_without_a_subscription_can_pay_for_any_plan(db_session, monkeypatch):
+    from app.modules.commercial.org_self_service_router import TrialConvertRequest, convert_trial_to_paid
+    from tests.test_plan_change_orchestration import _fake_billing_admin, _plan_with_published_version, _stub_checkout
+
+    _stub_checkout(monkeypatch)
+    pro, _ = _plan_with_published_version(db_session, "professional", price_amount=149)
+    org = make_organization(db_session, code="LZP1", name="Pay Direct Co")
+    db_session.add(CommercialAccount(organization_id=org.id))
+    db_session.commit()
+
+    route = convert_trial_to_paid(TrialConvertRequest(plan_id=pro.id), db=db_session, current_user=_fake_billing_admin(org.id))
+
+    assert route["mode"] in ("checkout", "invoice_due")
+    sub = db_session.query(CommercialSubscription).one()
+    assert sub.status == S.PENDING and sub.commercial_plan_id == pro.id        # activates when the payment clears
+
+
+def test_paying_without_choosing_a_plan_still_needs_a_subscription(db_session):
+    from app.core.exceptions import BadRequestException
+    from app.modules.commercial.org_self_service_router import TrialConvertRequest, convert_trial_to_paid
+    from tests.test_plan_change_orchestration import _fake_billing_admin
+
+    org = make_organization(db_session, code="LZP2", name="No Plan Co")
+    db_session.add(CommercialAccount(organization_id=org.id))
+    db_session.commit()
+    with pytest.raises(BadRequestException):
+        convert_trial_to_paid(TrialConvertRequest(), db=db_session, current_user=_fake_billing_admin(org.id))

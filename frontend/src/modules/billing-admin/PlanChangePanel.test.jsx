@@ -300,3 +300,20 @@ describe("PlanChangePanel", () => {
     });
   });
 });
+
+describe("PlanChangePanel without a subscription", () => {
+  it("still shows every plan, explains why it can't be bought, and offers no misleading Downgrade", async () => {
+    platformSelfServiceApi.getAvailablePlans.mockResolvedValue({ plans: [
+      { id: 1, plan_code: "essentials", plan_name: "Essentials", price_amount: "49.00", currency: "USD", billing_interval: "monthly", max_users: 5, is_current: false },
+      { id: 2, plan_code: "professional", plan_name: "Professional", price_amount: "149.00", currency: "USD", billing_interval: "monthly", max_users: 25, is_current: false },
+    ] });
+    render(<PlanChangePanel subscription={null} pendingChange={null} navigate={vi.fn()} title="Plans & Pricing"
+      unavailableNote="Your free trial has already been used." />);
+    expect(await screen.findByText("Plans & Pricing")).toBeInTheDocument();
+    expect(screen.getByText("Your free trial has already been used.")).toBeInTheDocument();
+    expect(screen.getByTestId("plan-card-professional")).toHaveTextContent("$149");
+    const btn = screen.getByRole("button", { name: /choose professional/i });
+    expect(btn).toBeDisabled();
+    expect(screen.queryByText(/downgrade/i)).toBeNull();
+  });
+});
