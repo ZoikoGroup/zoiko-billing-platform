@@ -47,6 +47,7 @@ import {
   LogOut,
   Link2,
   Shield,
+  Repeat,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { loadGlobalBillingConfig, subscribeBillingConfigInvalidation } from "../service/billingConfigCache";
@@ -213,6 +214,7 @@ const SUPER_ADMIN_NAV_SECTIONS = [
     label: "Platform",
     items: [
       { label: "Organizations", href: "/super-admin/organizations", icon: Building2 },
+      { label: "Plan Management", href: "/super-admin/plan-management", icon: Repeat },
       { label: "Users", href: "/super-admin/users", icon: UserCog },
       { label: "Support Access (JIT)", href: "/super-admin/support-access", icon: Shield },
     ],
