@@ -159,7 +159,7 @@ class BillingDashboardService:
     ) -> Dict[str, Any]:
         """Revenue Trend: billed revenue per point (same definition as the
         Total Revenue card) plus a `collected` line."""
-        start, end, granularity = self._series_window(months, period, date_from, date_to, organization_id)
+        start, end, granularity = self._series_window(months, period, date_from, date_to, organization_id, self.db)
         m = BillingMetrics(self.db, organization_id, currency_rates)
         return {"monthly_revenue": m.revenue_series(start, end, granularity)}
 
@@ -171,38 +171,45 @@ class BillingDashboardService:
         date_to: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Payment Trend: collected revenue (cleared payments) per point."""
-        start, end, granularity = self._series_window(12, period, date_from, date_to, organization_id)
+        start, end, granularity = self._series_window(12, period, date_from, date_to, organization_id, self.db)
         m = BillingMetrics(self.db, organization_id)
         return {"payment_trend": m.collected_series(start, end, granularity)}
 
-    def _org_clock(self, organization_id: Optional[int]):
+    @staticmethod
+    def _clock_for(db, organization_id: Optional[int]):
         """(today in the organization's timezone, (fiscal year start, fiscal year end)) for report periods."""
         from app.modules.billing.utils.org_time import org_today
 
+        if db is None or organization_id is None:
+            return date.today(), ("01-01", None)
         fiscal = ("01-01", None)
         try:
             from app.modules.billing.repositories.settings import BillingConfigurationRepository
 
-            config = BillingConfigurationRepository(self.db).get_by_organization(organization_id) if organization_id else None
+            config = BillingConfigurationRepository(db).get_by_organization(organization_id)
             if config is not None:
                 fiscal = (config.fiscal_year_start or "01-01", config.fiscal_year_end)
         except Exception:  # noqa: BLE001 - reports never fail over a settings read
             pass
-        return org_today(self.db, organization_id), fiscal
+        return org_today(db, organization_id), fiscal
 
-    def _series_window(self, months: int, period: Optional[str], date_from: Optional[str], date_to: Optional[str],
-                       organization_id: Optional[int] = None):
+    def _org_clock(self, organization_id: Optional[int]):
+        return self._clock_for(self.db, organization_id)
+
+    @staticmethod
+    def _series_window(months: int, period: Optional[str], date_from: Optional[str], date_to: Optional[str],
+                       organization_id: Optional[int] = None, db=None):
         """(start, end, granularity) for a trend chart. A named period or a
         custom range uses exactly the KPI's period bounds, so the chart sums
         to the card. With no filter the chart shows the last `months`
         calendar months."""
         if period or date_from or date_to:
-            today, fiscal = self._org_clock(organization_id)
+            today, fiscal = BillingDashboardService._clock_for(db, organization_id)
             start, end = get_period_dates(period, date_from, date_to, today=today, fiscal=fiscal)
             if start == date(1970, 1, 1):
                 start = today.replace(day=1)
             return start, end, ("day" if is_daily_granularity(start, end) else "month")
-        today, _ = self._org_clock(organization_id)
+        today, _ = BillingDashboardService._clock_for(db, organization_id)
         first = today.replace(day=1)
         for _ in range(max(months, 1) - 1):
             first = (first - timedelta(days=1)).replace(day=1)

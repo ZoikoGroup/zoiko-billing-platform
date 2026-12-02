@@ -120,7 +120,7 @@ def update_my_organization(
         from app.modules.billing.services.audit_service import BillingAuditService
 
         BillingAuditService(db).log(
-            org_id, current_user.id, BillingAuditAction.UPDATE, "Organization", org.id,
+            org_id, getattr(current_user, "id", None), BillingAuditAction.UPDATE, "Organization", org.id,
             old_values={f: (str(before[f]) if before[f] is not None else None) for f in changed},
             new_values={f: (str(v) if v is not None else None) for f, v in changed.items()},
         )
@@ -136,10 +136,10 @@ def update_my_organization(
             if cfg is not None and cfg.country != org.country:
                 old_country = cfg.country
                 cfg.country = org.country
-                cfg.updated_by = current_user.id
+                cfg.updated_by = getattr(current_user, "id", None)
                 db.commit()
                 BillingAuditService(db).log(
-                    org_id, current_user.id, BillingAuditAction.UPDATE, "BillingConfiguration", cfg.id,
+                    org_id, getattr(current_user, "id", None), BillingAuditAction.UPDATE, "BillingConfiguration", cfg.id,
                     old_values={"country": old_country}, new_values={"country": org.country},
                 )
         except Exception as e:  # noqa: BLE001 - never fail the organization save over the mirror
@@ -181,13 +181,13 @@ def update_my_organization(
                         supported.append(new_currency)
                         config.supported_currencies = supported
                     cfg_changed = {"base_currency": new_currency, "default_currency": new_currency, "home_currency": new_currency}
-                    config.updated_by = current_user.id
+                    config.updated_by = getattr(current_user, "id", None)
                     db.commit()
                     from app.modules.billing.models import BillingAuditAction
                     from app.modules.billing.services.audit_service import BillingAuditService
 
                     BillingAuditService(db).log(
-                        org_id, current_user.id, BillingAuditAction.UPDATE, "BillingConfiguration", config.id,
+                        org_id, getattr(current_user, "id", None), BillingAuditAction.UPDATE, "BillingConfiguration", config.id,
                         new_values={**cfg_changed, "reason": "organization currency changed"},
                     )
                     logger.info(
