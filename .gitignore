@@ -51,6 +51,8 @@ frontend/test-results/
 COUNTRY_CURRENCY_IMPLEMENTATION_REPORT.md
 ZOIKO_BILLING_ORGANIZATION_INITIALIZATION_AUDIT.md
 docs/*
+!docs/tax-implementation/
+docs/tax-implementation/specs/originals/
 !docs/SUPER_ADMIN_FULL_AUTHENTICATED_QA_REPORT.md
 !docs/SUPER_ADMIN_PHASE3_FULL_SYSTEM_QA_REPORT.md
 !docs/MOBILE_UI_AUDIT.md
@@ -96,3 +98,8 @@ frontend/tests/.local-credentials.json
 
 # ZB-TAX-ARCH-001 handoff pack: confidential, never commit.
 /global tax/
+
+# CI logs must never be committed (P0-4)
+ci_log*.txt
+*_ci_log*.txt
+ci-logs/
