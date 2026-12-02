@@ -756,11 +756,12 @@ class BillingConfigurationService:
 
     def refresh_exchange_rates(
         self, organization_id: int, base_currency: Optional[str] = None,
+        actor_id: Optional[int] = None, trigger: str = "manual",
     ) -> Dict[str, Any]:
-        """Refresh exchange rates from the live API."""
+        """Refresh exchange rates from the live API (audited)."""
         from app.modules.billing.services.exchange_rate_service import ExchangeRateService
         svc = ExchangeRateService(self.db)
-        return svc.refresh_rates(organization_id, base_currency)
+        return svc.refresh_rates(organization_id, base_currency, actor_id=actor_id, trigger=trigger)
 
     def get_cached_exchange_rates(self, organization_id: int) -> Dict[str, Any]:
         """Get all cached exchange rates for an organization."""

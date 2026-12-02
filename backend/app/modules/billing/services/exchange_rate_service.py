@@ -136,7 +136,19 @@ class ExchangeRateService:
             "Please refresh exchange rates in Billing Settings or configure manual rates."
         )
 
-    def refresh_rates(self, organization_id: int, base_currency: Optional[str] = None) -> Dict[str, Any]:
+    def _audit_rate_write(self, config: BillingConfiguration, actor_id: Optional[int], trigger: str, **details: Any) -> None:
+        """An exchange-rate refresh changes the configuration row (cached rates, legacy rate fields, version).
+        That is a settings write, so it leaves an audit entry; flush-only, the caller's commit persists it."""
+        from app.modules.billing.models import BillingAuditAction
+        from app.modules.billing.services.audit_service import BillingAuditService
+
+        BillingAuditService(self.db).log_no_commit(
+            config.organization_id, actor_id, BillingAuditAction.UPDATE, "BillingConfiguration", config.id,
+            new_values={"exchange_rate_refresh": {"trigger": trigger, **details}},
+        )
+
+    def refresh_rates(self, organization_id: int, base_currency: Optional[str] = None,
+                      actor_id: Optional[int] = None, trigger: str = "manual") -> Dict[str, Any]:
         """
         Fetch latest rates from the live API and cache them.
         Returns dict with the fetched rates and metadata.
@@ -174,6 +186,9 @@ class ExchangeRateService:
             # stale invoice_draft preview (which pins config.version) is
             # invalidated by an automatic FX refresh — not just a human edit.
             config.version = (config.version or 1) + 1
+            if actor_id is not None:
+                config.updated_by = actor_id
+            self._audit_rate_write(config, actor_id, trigger, base_currency=base, currencies=len(rates))
         self.db.refresh(config)
 
         return {
@@ -322,6 +337,7 @@ class ExchangeRateService:
                 # Update legacy fields
                 self._update_legacy_fields(config, api_rates)
                 config.version = (config.version or 1) + 1
+                self._audit_rate_write(config, None, "live_lookup", base_currency=base, pair=f"{from_currency}->{to_currency}")
 
             logger.info(
                 "Live rate fetched: %s→%s = %s (base=%s)",
