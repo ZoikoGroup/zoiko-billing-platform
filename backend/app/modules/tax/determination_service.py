@@ -470,6 +470,13 @@ class TaxDeterminationService:
                            f"Engine {engine.name} {engine.version} does not declare a rounding mode.",
                            warnings=warnings)
         _apply_rates(lines, decimals, engine.rounding_rule, engine.rounding_mode)
+        # P1-1: tax reported in another currency needs an approved statutory FX policy and rate, or the
+        # quote is held for Tax review. The commercial display rate is never consulted.
+        # Tenant-config engines keep their existing behaviour (the tenant's own configured rates, in the
+        # document currency); the statutory conversion applies to native packs and providers (decision D-P1-1d).
+        if engine.kind != EngineKind.TENANT_CONFIG:
+            quote.fx_snapshot = self._statutory_fx(lines, doc.currency, tax_date, facts, decimals,
+                                                   engine.rounding_mode, warnings)
         # Phase 8 PR 4: the facts the pack read, for retroactive analysis.
         quote.decision_facts = {
             "seller_country": (facts.get("seller_entity") or {}).get("country_code"),
@@ -525,6 +532,52 @@ class TaxDeterminationService:
             EntityTaxActivation.status == TenantApprovalStatus.APPROVED,
         ).order_by(EntityTaxActivation.id).all()
         return [a for a in candidates if self.tenant.effective_state(a, tax_date)["effective"]]
+
+    def _statutory_fx(self, lines: list, currency: str, tax_date, facts: dict, decimals: int, mode, warnings):
+        """FX snapshot per reporting country whose currency differs from the document's, or None.
+        Raises a REVIEW_REQUIRED refusal (a hold) when the policy or the rate is missing, stale or ambiguous."""
+        from app.modules.tax import fx_service
+        from app.modules.tax.registry_models import TaxJurisdiction
+
+        if tax_date is None:
+            return None
+        seller_country = ((facts.get("seller_entity") or {}).get("country_code") or "").upper() or None
+        country_of: dict = {}
+
+        def country(jurisdiction_id):
+            if jurisdiction_id is None:
+                return seller_country
+            if jurisdiction_id not in country_of:
+                j = self.db.get(TaxJurisdiction, jurisdiction_id)
+                country_of[jurisdiction_id] = ((j.country_code if j else None) or "").upper() or None
+            return country_of[jurisdiction_id]
+
+        groups: dict = {}
+        for line in lines:
+            seen = set()
+            for comp, tax_rounded in zip(line.result.components, line.component_rounded):
+                c = country(comp.jurisdiction_id)
+                to_currency = fx_service.reporting_currency(c)
+                if not c or not to_currency or to_currency == (currency or "").upper():
+                    continue
+                key = (c, line.input.transaction_class, line.input.supply_category)
+                g = groups.setdefault(key, {"to_currency": to_currency, "taxable": Decimal("0"), "tax": Decimal("0")})
+                g["tax"] += tax_rounded
+                if (key, id(line)) not in seen:
+                    seen.add((key, id(line)))
+                    g["taxable"] += _round(line.base, decimals, mode)
+        if not groups:
+            return None
+        items = []
+        for (c, cls, category), g in sorted(groups.items(), key=lambda kv: kv[0][0]):
+            resolved = fx_service.resolve_statutory_rate(
+                self.db, country_code=c, from_currency=currency, to_currency=g["to_currency"], tax_date=tax_date,
+                transaction_class=cls, supply_category=category, now=self.now())
+            if isinstance(resolved, fx_service.FxHold):
+                raise _Refusal(TaxQuoteStatus.REVIEW_REQUIRED, resolved.code, resolved.reason, warnings=warnings)
+            items.append(fx_service.snapshot(resolved, country_code=c, original_taxable=g["taxable"],
+                                             original_tax=g["tax"], mode=mode))
+        return {"items": items}
 
     def _persist(self, quote: TaxQuote, organization_id: int, engine, lines: list, decimals: int, warnings) -> None:
         """Compute every rounded figure first, then insert the quote once —
@@ -711,6 +764,7 @@ def view_quote(quote: TaxQuote) -> dict:
                    "tax_amount": quote.tax_amount, "total_amount": quote.total_amount},
         "totals_unrounded": {"subtotal": quote.subtotal_unrounded, "discount_amount": quote.discount_unrounded,
                              "tax_amount": quote.tax_unrounded, "total_amount": quote.total_unrounded},
+        "fx_snapshot": quote.fx_snapshot,
         "issues": quote.issues or [], "warnings": quote.warnings or [],
         "refusal": None if not quote.refusal_code else {"code": quote.refusal_code, "reason": quote.refusal_reason},
         "remote_commit_state": quote.remote_commit_state.name,

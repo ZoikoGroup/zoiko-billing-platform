@@ -154,6 +154,9 @@ class InvoiceService:
                                          changed_by=actor_id, reason=reason))
         self.audit.log_no_commit(inv.organization_id, actor_id, BillingAuditAction.SEND, "Invoice", inv.id,
                                  new_values={"tax_quote_id": quote.id})
+        from app.modules.tax.operation_service import OperationService
+
+        OperationService(self.db).record_issued(inv.organization_id, "invoice", inv.id, quote.id)
         if commit:
             safe_commit_and_refresh(self.db, inv)
             self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
@@ -1024,13 +1027,25 @@ class InvoiceService:
         if self._is_governed(inv):
             # Tax comes from the committed governed quote, never from the
             # client-sent percentages the legacy recalculation would use.
+            # P1-3: the operation exists (committed) before any check or provider call; a refusal leaves it HELD.
+            from app.modules.tax.operation_service import OperationService
+
+            operations = OperationService(self.db)
+            operations.begin(organization_id, "invoice", invoice_id, updated_by)
             gate = self._governed_gate()
-            quote = gate.prepare(inv)
-            if gate.is_remote(quote):
-                # Provider tax: transactional outbox (Phase 4a-1). Returns SENT,
-                # or a locked DRAFT that reconciliation finishes.
-                return gate.provider_issuance().issue(inv, quote, updated_by)
-            return self.complete_governed_issue(inv, quote, updated_by)
+            try:
+                quote = gate.prepare(inv)
+                if gate.is_remote(quote):
+                    # Provider tax: transactional outbox (Phase 4a-1). Returns SENT,
+                    # or a locked DRAFT that reconciliation finishes.
+                    return gate.provider_issuance().issue(inv, quote, updated_by)
+                return self.complete_governed_issue(inv, quote, updated_by)
+            except BadRequestException as exc:
+                self.db.rollback()
+                operations.record_hold(organization_id, "invoice", invoice_id,
+                                       getattr(exc, "code", None) or type(exc).__name__.upper()[:60],
+                                       str(getattr(exc, "message", exc)))
+                raise
         self.recalculate_invoice(invoice_id, organization_id)
         if enforce_credit_limit:
             self._enforce_credit_limit(inv)

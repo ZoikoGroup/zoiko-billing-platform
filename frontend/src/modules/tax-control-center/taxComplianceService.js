@@ -34,3 +34,13 @@ export const reopenCertificationScope = (scopeId, body) => api.post(`${CERT}/sco
 export const listReleaseSignatories = () => api.get(`${CERT}/signatories`);
 export const assignSignatoryGates = (userId, gates) => api.put(`${CERT}/signatories/${userId}/gates`, { gates });
 
+// ── Statutory FX policy (P1-1) ──────────────────────────────────────────
+const FX = `${SA}/tax-fx`;
+export const listFxPolicies = () => api.get(`${FX}/policies`);
+export const createFxPolicy = (body) => api.post(`${FX}/policies`, body);
+export const approveFxPolicy = (id, body = {}) => api.post(`${FX}/policies/${id}/approve`, body);
+export const retireFxPolicy = (id, reason) => api.post(`${FX}/policies/${id}/retire`, { reason });
+export const listFxRates = (sourceCode) => api.get(`${FX}/rates${sourceCode ? `?source_code=${encodeURIComponent(sourceCode)}` : ""}`);
+export const loadFxRate = (body) => api.post(`${FX}/rates`, body);
+export const getFxStatus = () => api.get(`${FX}/status`);
+

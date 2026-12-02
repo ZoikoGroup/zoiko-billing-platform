@@ -94,6 +94,8 @@ class PlatformAuditAction(str, enum.Enum):
     TENANT_TAX_DECISION = "tenant_tax_decision"
     # P0-10: certification register change (scope, gate signature, flag, state).
     TAX_CERTIFICATION_CHANGE = "tax_certification_change"
+    # P1-1: statutory FX policy drafted, approved, retired, or a rate loaded.
+    TAX_FX_POLICY_CHANGE = "tax_fx_policy_change"
     AUDIT_CHAIN_VERIFIED = "audit_chain_verified"
 
     # ── ZB-SA-CMD-003 §10/§11 — Attention Engine / incident lifecycle ────

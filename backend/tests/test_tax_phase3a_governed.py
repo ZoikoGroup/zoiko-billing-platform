@@ -421,8 +421,24 @@ def test_currency_allowlist_unit():
     assert set(ISO_4217_MINOR_UNITS.values()) <= {0, 2, 3, 4}
 
 
+def _approved_fx_jpy_to_gbp(db, currency="JPY", rate="190"):
+    from datetime import datetime, timezone
+    from app.modules.tax.fx_models import (FxDateRule, FxPolicyStatus, FxSourceKind, FxWeekendRule, TaxFxPolicy,
+                                           TaxFxRate)
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    db.add(TaxFxPolicy(version=1, status=FxPolicyStatus.APPROVED, country_code="GB", from_currency=currency,
+                       to_currency="GBP", source_kind=FxSourceKind.AUTHORITY_FEED, source_code=f"FIXTURE-{currency}",
+                       source_name="Fixture", legal_basis="Fixture", date_rule=FxDateRule.TAX_POINT_DATE,
+                       weekend_rule=FxWeekendRule.NONE, rate_base="GBP", rate_quote=currency, valid_from=date(2020, 1, 1),
+                       created_at=now))
+    db.add(TaxFxRate(source_code=f"FIXTURE-{currency}", base_currency="GBP", quote_currency=currency, rate_date=TAX_DATE,
+                     rate=Decimal(rate), retrieved_at=now, source_hash="c" * 64, created_at=now))
+    db.commit()
+
+
 def test_zero_decimal_currency_rounds_to_whole_units(w):
     unverified = buyer(w, verified=False, code="JPY")
+    _approved_fx_jpy_to_gbp(w["db"])          # P1-1: tax reported in GBP needs an approved statutory policy and rate
     q = quote(w, draft(w, [(w["svc_product"], 1003, 1, False)], customer=unverified, currency="JPY"))
     assert q.status == TaxQuoteStatus.QUOTED and q.currency_decimals == 0
     assert q.tax_amount == Decimal("201") and q.tax_unrounded == Decimal("200.600000")

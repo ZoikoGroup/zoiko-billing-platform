@@ -122,6 +122,10 @@ class TaxQuote(Base):
     # billing country, buyer status, each line's registry product scope), so
     # a retroactive comparison uses commit-time values, never today's.
     decision_facts          = Column(JSON, nullable=True)
+    # P1-1: the statutory FX evidence (policy version, rate id, date, source hash,
+    # original and converted amounts) when the document currency differs from a
+    # reporting jurisdiction's currency. Null when no conversion was needed.
+    fx_snapshot             = Column(JSON, nullable=True)
 
     provider_name           = Column(String(100), nullable=True)
     provider_response_hash  = Column(String(64), nullable=True)

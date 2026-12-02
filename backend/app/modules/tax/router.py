@@ -88,6 +88,27 @@ router = APIRouter(
 )
 
 
+@router.get("/operations/{operation_id}", summary="State of a fiscal finalize operation (own organization only)")
+def get_operation(operation_id: str, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    """Scoped state, safe error, next action and correlation id. Never a provider payload or credential;
+    an id from another organization is 404."""
+    from app.modules.tax.operation_service import OperationService, view_operation
+
+    return view_operation(OperationService(db).get(organization_id, operation_id))
+
+
+@router.get("/operations", summary="The latest finalize operation of a document (own organization only)")
+def latest_operation(document_id: int = Query(..., ge=1), document_type: str = Query("invoice", max_length=20),
+                     db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.core.exceptions import NotFoundException
+    from app.modules.tax.operation_service import OperationService, view_operation
+
+    row = OperationService(db).latest_for(organization_id, document_type, document_id)
+    if row is None:
+        raise NotFoundException("Operation")
+    return view_operation(row)
+
+
 @router.get("/legal-entities", response_model=SellerLegalEntityListResponse, summary="List seller legal entities")
 def list_legal_entities(
     include_inactive: bool = Query(False),

@@ -271,6 +271,8 @@ from app.modules.tax.tenant_approvals_router import router as tenant_tax_approva
 app.include_router(tenant_tax_approvals_router)
 from app.modules.tax.certification_router import router as tax_certification_router
 app.include_router(tax_certification_router)
+from app.modules.tax.fx_router import router as tax_fx_router
+app.include_router(tax_fx_router)
 # Public estimate links live OUTSIDE billing_router (which is gated by
 # require_active_subscription) — the HMAC-signed token is the authentication.
 app.include_router(public_quote_router, prefix="/billing")
