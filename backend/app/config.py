@@ -492,6 +492,13 @@ class Settings(BaseSettings):
     TAX_PROVIDER_PSEUDONYM_KEY_PREVIOUS: str = ""
     TAX_PROVIDER_PSEUDONYM_KEY_PREVIOUS_SECRET: str = ""
     TAX_PROVIDER_ENCRYPTION_KEY_SECRET: str = ""
+    # P0-2: tax identifiers at rest (customer tax IDs, seller registration
+    # numbers). A dedicated Fernet key plus a dedicated HMAC key for the
+    # lookup hash; required in production (boot refuses without them).
+    # *_PREVIOUS is set only while rotating the encryption key.
+    TAX_IDENTIFIER_ENCRYPTION_KEY: str = ""
+    TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS: str = ""
+    TAX_IDENTIFIER_HASH_KEY: str = ""
     TAX_SECRET_CACHE_TTL_SECONDS: int = 300
     # Disabled (rotated-out) credential versions are destroyed by
     # reconciliation after this many days; re-enabling stays possible until then.

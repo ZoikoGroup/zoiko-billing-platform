@@ -35,6 +35,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import Settings, settings
+from app.core.security import signing_secret
 from app.core.exceptions import BadRequestException, NotFoundException
 from app.modules.billing.models import (
     IntegrationConnectionStatus,

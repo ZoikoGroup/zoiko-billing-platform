@@ -46,6 +46,7 @@ from app.modules.tax.models import (
     EntityTaxRegistration,
     SellerLegalEntity,
 )
+from app.modules.tax.identifier_crypto import last4, mask_from_last4
 from app.modules.tax.registry_models import TaxJurisdiction
 from app.modules.tax.tenant_tax_service import TenantTaxService
 
@@ -311,7 +312,9 @@ class TaxContextBuilder:
         id_facts, business_evidence = [], []
         for t in tax_ids:
             expired = t.expires_at is not None and _aware(t.expires_at) <= now
-            id_facts.append({"id": t.id, "value_normalized": t.value_normalized, "id_type": t.id_type,
+            # The identifier itself is never copied into a stored context: masked form only.
+            id_facts.append({"id": t.id, "value_masked": mask_from_last4(t.value_last4 or last4(t.value_normalized)),
+                             "id_type": t.id_type,
                              "country_code": t.country_code, "verification_status": t.verification_status,
                              "verified_at": t.verified_at, "expires_at": t.expires_at, "source": t.source})
             if t.verification_status == VerificationStatus.VERIFIED and not expired:

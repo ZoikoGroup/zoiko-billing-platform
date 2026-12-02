@@ -38,6 +38,15 @@ if _unset(_settings.TAX_PROVIDER_ENCRYPTION_KEY):
     from cryptography.fernet import Fernet as _Fernet
 
     _settings.TAX_PROVIDER_ENCRYPTION_KEY = _Fernet.generate_key().decode()   # test-only, per session
+
+if _unset(_settings.TAX_IDENTIFIER_ENCRYPTION_KEY):
+    from cryptography.fernet import Fernet as _Fernet2
+
+    _settings.TAX_IDENTIFIER_ENCRYPTION_KEY = _Fernet2.generate_key().decode()   # test-only, per session
+if _unset(_settings.TAX_IDENTIFIER_HASH_KEY):
+    import secrets as _secrets
+
+    _settings.TAX_IDENTIFIER_HASH_KEY = _secrets.token_urlsafe(32)               # test-only, per session
 if _unset(_settings.TAX_PROVIDER_PSEUDONYM_KEY):
     _settings.TAX_PROVIDER_PSEUDONYM_KEY = "test-pseudonym-key-per-session"     # test-only
 from app.modules.organizations.models import Organization

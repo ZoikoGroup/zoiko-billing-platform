@@ -31,6 +31,7 @@ from app.modules.tax.enums import (
     EvidenceSource,
     VerificationStatus,
 )
+from app.modules.tax.identifier_crypto import last4, mask_from_last4
 from app.modules.tax.models import CustomerExemptionCertificate, CustomerTaxAddress, CustomerTaxId, TaxEvidenceFile
 from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
 
@@ -308,7 +309,9 @@ def view_address(a: CustomerTaxAddress) -> dict:
 
 
 def view_tax_id(t: CustomerTaxId) -> dict:
-    return {"id": t.id, "value": t.value_raw, "value_normalized": t.value_normalized, "id_type": t.id_type,
+    # The identifier is encrypted at rest and never leaves the server in clear:
+    # responses carry the masked form only (P0-2).
+    return {"id": t.id, "value": mask_from_last4(t.value_last4 or last4(t.value_raw)), "id_type": t.id_type,
             "country_code": t.country_code, "source": t.source.name, "source_field": t.source_field,
             "verification_status": t.verification_status.name, "verification_method": t.verification_method,
             "verification_response": t.verification_response, "verified_at": t.verified_at,

@@ -97,17 +97,8 @@ warnings.filterwarnings(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    _SECRET_PLACEHOLDERS = frozenset({
-        "change-me-billing-platform-secret",
-        "change-me-to-a-long-random-string",
-    })
-    if not settings.DEBUG and settings.BILLING_SECRET_KEY in _SECRET_PLACEHOLDERS:
-        logger.critical(
-            "BILLING_SECRET_KEY is still a default placeholder (%r). "
-            "Set a unique secret in .env before running in production.",
-            settings.BILLING_SECRET_KEY,
-        )
-        raise SystemExit("BILLING_SECRET_KEY must be overridden in production.")
+    from app.core.startup_guards import validate_production_secrets
+    validate_production_secrets(settings)
     if not settings.DEBUG:
         mfa_key = (settings.MFA_ENCRYPTION_KEY or "").strip()
         if not mfa_key:

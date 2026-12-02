@@ -12,6 +12,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
+from app.core.security import signing_secret
 from app.core.exceptions import (
     AlreadyExistsException,
     BadRequestException,
@@ -1531,7 +1532,7 @@ class InvoiceService:
         ttl_days = getattr(settings, "PUBLIC_INVOICE_LINK_TTL_DAYS", 90) or 90
         now_utc = datetime.now(timezone.utc)
         expires_ts = int((now_utc + timedelta(days=ttl_days)).timestamp())
-        secret = settings.BILLING_SECRET_KEY or "change-me-billing-platform-secret"
+        secret = signing_secret()
 
         # HMAC over "v2|id|version|expires_ts" as specified by ZB-SEC-PRIV-001
         payload = f"v2|{inv_id}|{version}|{expires_ts}"
@@ -1542,7 +1543,7 @@ class InvoiceService:
     def _resolve_public_invoice(self, token: str) -> Invoice:
         if not token:
             raise NotFoundException("Invoice", 0)
-        secret = settings.BILLING_SECRET_KEY or "change-me-billing-platform-secret"
+        secret = signing_secret()
         now_ts = int(datetime.now(timezone.utc).timestamp())
 
         try:

@@ -60,7 +60,9 @@ def test_tenant_user_reads_own_tax_evidence(db_session, client_for, tenant):
     client = client_for(tenant["admin"])
     for url in _urls(tenant):
         assert client.get(url).status_code == 200, url
-    assert SECRET_TAX_ID in client.get(_urls(tenant)[0]).text
+    body = client.get(_urls(tenant)[0]).text
+    # P0-2: the tenant sees the masked identifier (last 4), never the stored plaintext.
+    assert SECRET_TAX_ID not in body and "T777" in body
 
 
 @pytest.mark.parametrize("role", list(PlatformRole))
