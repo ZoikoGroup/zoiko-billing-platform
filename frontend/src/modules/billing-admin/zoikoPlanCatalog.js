@@ -115,3 +115,18 @@ export function pricingModelLabels(models) {
 }
 
 export const PRICING_MODEL_KEY = "billing.pricing_model_set";
+
+// plan_code may carry a suffix (e.g. "professional_annual"); match on prefix.
+export function catalogKeyFor(planCode) {
+  const code = String(planCode || "").toLowerCase();
+  return PLAN_ORDER.find((k) => code === k || code.startsWith(`${k}_`) || code.startsWith(`${k}-`)) || null;
+}
+
+// Card accents per tier, so the plans read apart at a glance.
+export const PLAN_ACCENTS = {
+  essentials: { from: "#0284C7", to: "#38BDF8", soft: "#F0F9FF", ink: "#0369A1" },
+  professional: { from: "#4F46E5", to: "#818CF8", soft: "#EEF2FF", ink: "#4338CA" },
+  business: { from: "#7C3AED", to: "#A78BFA", soft: "#F5F3FF", ink: "#6D28D9" },
+  enterprise: { from: "#0F172A", to: "#475569", soft: "#F8FAFC", ink: "#0F172A" },
+};
+export const POPULAR_PLAN = "professional";

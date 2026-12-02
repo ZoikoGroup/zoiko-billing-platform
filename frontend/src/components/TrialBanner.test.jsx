@@ -154,3 +154,43 @@ describe("TrialBanner CTA", () => {
     expect(screen.getByText(/carry a .Free trial. banner/)).toBeInTheDocument();
   });
 });
+
+describe("TrialBanner after the trial", () => {
+  const SUSPENDED_SUB = { id: 11, status: "suspended", trial_ends_at: inDays(-30), current_period_start: null };
+
+  it("shows a non-dismissible suspension warning that converts to a paid plan", async () => {
+    setup({ subscription: SUSPENDED_SUB });
+    await waitFor(() => expect(screen.getByRole("status")).toBeInTheDocument());
+    expect(screen.getByText("Your account is suspended")).toBeInTheDocument();
+    expect(screen.getByText(/free trial ended without payment/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /dismiss trial banner/i })).not.toBeInTheDocument();
+    platformSelfServiceApi.convertTrialToPaid.mockResolvedValue({ mode: "checkout", checkout_url: "https://checkout.stripe.com/c/pay/cs_x" });
+    fireEvent.click(screen.getByRole("button", { name: /reactivate/i }));
+    await waitFor(() => expect(window.location.href).toBe("https://checkout.stripe.com/c/pay/cs_x"));
+  });
+
+  it("pays an existing open invoice directly instead of creating a new one", async () => {
+    useAuth.mockReturnValue({ role: "org_admin" });
+    platformSelfServiceApi.getZoikoSubscription.mockResolvedValue({
+      subscription: { id: 12, status: "pending" },
+      invoices: [{ id: 1, status: "issued", balance_due: "49.00", public_token: "TOK1" }],
+    });
+    render(<TrialBanner />);
+    await waitFor(() => expect(screen.getByText(/waiting for its first payment/i)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /complete payment|^pay$/i }));
+    expect(mockNavigate).toHaveBeenCalledWith("/platform-invoice/TOK1/checkout");
+    expect(platformSelfServiceApi.convertTrialToPaid).not.toHaveBeenCalled();
+  });
+
+  it("offers to start a trial when the organization has no subscription", async () => {
+    platformSelfServiceApi.startTrial = vi.fn().mockResolvedValue({});
+    useAuth.mockReturnValue({ role: "org_admin" });
+    platformSelfServiceApi.getZoikoSubscription.mockResolvedValue({ account: { id: 3 }, subscription: null });
+    render(<TrialBanner />);
+    await waitFor(() => expect(screen.getByText(/doesn't have a Zoiko plan yet/i)).toBeInTheDocument());
+    platformSelfServiceApi.getZoikoSubscription.mockResolvedValue({ account: { id: 3 }, subscription: TRIALING_SUB });
+    fireEvent.click(screen.getByRole("button", { name: /start free trial|start trial/i }));
+    await waitFor(() => expect(platformSelfServiceApi.startTrial).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText("13 days left")).toBeInTheDocument());
+  });
+});

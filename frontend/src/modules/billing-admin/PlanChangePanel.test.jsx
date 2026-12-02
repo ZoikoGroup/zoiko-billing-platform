@@ -247,11 +247,22 @@ describe("PlanChangePanel", () => {
     expect(navigate).toHaveBeenCalledWith("/platform-invoice/tok_pay/checkout");
   });
 
-  it("renders nothing when plans can't be loaded and nothing is pending", async () => {
+  it("still shows the standard plans when live prices can't be loaded, without letting them be bought", async () => {
     platformSelfServiceApi.getAvailablePlans.mockRejectedValue(new Error("nope"));
     renderPanel();
-    await waitFor(() => expect(platformSelfServiceApi.getAvailablePlans).toHaveBeenCalled());
-    expect(screen.queryByText("Change Plan")).toBeNull();
+    expect(await screen.findByText(/Live prices couldn't be loaded/)).toBeInTheDocument();
+    for (const name of ["Essentials", "Professional", "Business", "Enterprise"]) {
+      expect(screen.getByTestId(`plan-card-${name.toLowerCase()}`)).toHaveTextContent(name);
+    }
+    for (const btn of screen.getAllByRole("button", { name: /(upgrade|downgrade) to/i })) expect(btn).toBeDisabled();
+  });
+
+  it("each plan card lists its limits and included features", async () => {
+    renderPanel();
+    const business = await screen.findByTestId("plan-card-business");
+    expect(business).toHaveTextContent("10,000 invoices / month");
+    expect(business).toHaveTextContent("Dunning & collections");
+    expect(screen.getByTestId("plan-card-enterprise")).toHaveTextContent("Custom");
   });
 
   describe("during a free trial", () => {

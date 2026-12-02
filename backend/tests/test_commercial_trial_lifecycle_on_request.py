@@ -1,0 +1,167 @@
+"""
+On-request trial lifecycle enforcement (commercial/trial_lifecycle.py).
+
+The scheduled sweeps only run when the APScheduler is enabled; these tests
+prove an org's overdue trial is expired the moment its subscription is read
+or its access gate is evaluated, with the same transitions and emails:
+
+  1. trial ended, recovery window still open -> TRIAL_RECOVERY + trial-expired email
+  2. trial ended long ago (recovery window over too) -> SUSPENDED in one call,
+     both emails
+  3. a live trial is left untouched
+  4. the ENABLE_COMMERCIAL_TRIAL_ENFORCEMENT switch is respected
+  5. the /billing access gate blocks an org whose trial ended long ago,
+     without any scheduler run
+  6. the Zoiko Subscription payload reports the enforced status
+"""
+import asyncio
+from datetime import datetime, timedelta
+from unittest.mock import patch
+
+import pytest
+
+from app.core.dependencies import invalidate_org_gate, require_active_subscription
+from app.core.exceptions import ForbiddenException
+from app.modules.auth.models import User, UserRole
+from app.modules.commercial.enums import CommercialSubscriptionStatus as S
+from app.modules.commercial.models import CommercialAccount, CommercialSubscription
+from app.modules.commercial.trial_lifecycle import enforce_trial_lifecycle_for_org
+from tests.conftest import make_organization
+
+
+def _setup(db, *, code, trial_ends_at, recovery_ends_at=None, status=S.TRIALING):
+    org = make_organization(db, code=code, name=f"{code} Co")
+    user = User(
+        email=f"owner@{code.lower()}.co", hashed_password="x", role=UserRole.ORG_ADMIN,
+        organization_id=org.id, first_name="Ada", last_name="Admin", phone="",
+        is_active=True, is_verified=True,
+    )
+    db.add(user)
+    acct = CommercialAccount(organization_id=org.id)
+    db.add(acct)
+    db.flush()
+    sub = CommercialSubscription(
+        commercial_account_id=acct.id, commercial_plan_id=1, status=status,
+        trial_ends_at=trial_ends_at, recovery_ends_at=recovery_ends_at,
+    )
+    db.add(sub)
+    db.commit()
+    invalidate_org_gate(org.id)
+    return org, user, sub
+
+
+@pytest.fixture
+def mails():
+    with patch("app.services.email_service.send_trial_expired_email") as expired, \
+         patch("app.services.email_service.send_recovery_window_expired_email") as recovery, \
+         patch("app.config.settings.ENABLE_COMMERCIAL_TRIAL_ENFORCEMENT", True):
+        expired.return_value = True
+        recovery.return_value = True
+        yield expired, recovery
+
+
+def test_ended_trial_enters_recovery_window(db_session, mails):
+    expired, recovery = mails
+    org, _, sub = _setup(db_session, code="LZR1", trial_ends_at=datetime.utcnow() - timedelta(hours=1))
+
+    assert enforce_trial_lifecycle_for_org(db_session, org.id) is True
+
+    db_session.refresh(sub)
+    assert sub.status == S.TRIAL_RECOVERY
+    assert sub.recovery_ends_at is not None and sub.recovery_ends_at > datetime.utcnow()
+    assert expired.call_count == 1 and expired.call_args[1]["email"] == "owner@lzr1.co"
+    assert recovery.call_count == 0
+
+
+def test_long_ended_trial_is_suspended_in_one_call(db_session, mails):
+    expired, recovery = mails
+    org, _, sub = _setup(db_session, code="LZR2", trial_ends_at=datetime.utcnow() - timedelta(days=40))
+
+    assert enforce_trial_lifecycle_for_org(db_session, org.id) is True
+
+    db_session.refresh(sub)
+    assert sub.status == S.SUSPENDED
+    assert expired.call_count == 1 and recovery.call_count == 1
+    # Idempotent: nothing further to do on the next read.
+    assert enforce_trial_lifecycle_for_org(db_session, org.id) is False
+
+
+def test_overdue_recovery_window_is_suspended(db_session, mails):
+    _, recovery = mails
+    org, _, sub = _setup(
+        db_session, code="LZR3", status=S.TRIAL_RECOVERY,
+        trial_ends_at=datetime.utcnow() - timedelta(days=20),
+        recovery_ends_at=datetime.utcnow() - timedelta(days=6),
+    )
+    assert enforce_trial_lifecycle_for_org(db_session, org.id) is True
+    db_session.refresh(sub)
+    assert sub.status == S.SUSPENDED
+    assert recovery.call_count == 1
+
+
+def test_live_trial_is_untouched(db_session, mails):
+    expired, recovery = mails
+    org, _, sub = _setup(db_session, code="LZR4", trial_ends_at=datetime.utcnow() + timedelta(days=5))
+    assert enforce_trial_lifecycle_for_org(db_session, org.id) is False
+    db_session.refresh(sub)
+    assert sub.status == S.TRIALING
+    assert expired.call_count == 0 and recovery.call_count == 0
+
+
+def test_enforcement_switch_is_respected(db_session):
+    org, _, sub = _setup(db_session, code="LZR5", trial_ends_at=datetime.utcnow() - timedelta(days=40))
+    with patch("app.config.settings.ENABLE_COMMERCIAL_TRIAL_ENFORCEMENT", False):
+        assert enforce_trial_lifecycle_for_org(db_session, org.id) is False
+    db_session.refresh(sub)
+    assert sub.status == S.TRIALING
+
+
+def test_access_gate_blocks_long_expired_trial_without_scheduler(db_session, mails):
+    org, user, _ = _setup(db_session, code="LZR6", trial_ends_at=datetime.utcnow() - timedelta(days=40))
+    gate = require_active_subscription("billing")
+    with pytest.raises(ForbiddenException) as exc:
+        asyncio.run(gate(current_user=user, db=db_session))
+    assert "suspended" in str(exc.value.detail if hasattr(exc.value, "detail") else exc.value).lower()
+
+
+def test_access_gate_keeps_read_access_during_recovery_window(db_session, mails):
+    org, user, sub = _setup(db_session, code="LZR7", trial_ends_at=datetime.utcnow() - timedelta(hours=3))
+    gate = require_active_subscription("billing")
+    assert asyncio.run(gate(current_user=user, db=db_session)) is user
+    db_session.refresh(sub)
+    assert sub.status == S.TRIAL_RECOVERY
+
+
+def test_zoiko_subscription_payload_reports_enforced_status(db_session, mails):
+    from app.core import cache_service
+    from app.modules.commercial.org_self_service_router import get_zoiko_subscription
+
+    org, user, _ = _setup(db_session, code="LZR8", trial_ends_at=datetime.utcnow() - timedelta(days=40))
+    cache_service.cache_delete(f"org:zoiko_sub:{org.id}")
+    payload = get_zoiko_subscription(db=db_session, current_user=user)
+    assert payload["subscription"] is None or payload["subscription"]["status"] == "suspended"
+
+
+# ── Paying after the trial: a lapsed trial can still convert ────────────────
+
+def test_lapsed_trial_suspended_can_be_converted(db_session, mails):
+    from app.modules.commercial.trial_conversion_service import TrialConversionService, is_never_activated
+
+    org, _, sub = _setup(db_session, code="LZR9", trial_ends_at=datetime.utcnow() - timedelta(days=40))
+    enforce_trial_lifecycle_for_org(db_session, org.id)
+    db_session.refresh(sub)
+    assert sub.status == S.SUSPENDED and is_never_activated(sub)
+
+    account, convertible = TrialConversionService(db_session).resolve_org_subscription(organization_id=org.id)
+    assert account is not None and convertible is not None and convertible.id == sub.id
+
+
+def test_dunning_suspended_subscription_is_not_reconverted(db_session):
+    from app.modules.commercial.trial_conversion_service import TrialConversionService, is_never_activated
+
+    org, _, sub = _setup(db_session, code="LZR10", status=S.SUSPENDED, trial_ends_at=None)
+    sub.current_period_start = datetime.utcnow() - timedelta(days=60)   # it was ACTIVE once
+    db_session.commit()
+    assert not is_never_activated(sub)
+    _, convertible = TrialConversionService(db_session).resolve_org_subscription(organization_id=org.id)
+    assert convertible is None

@@ -300,6 +300,11 @@ export default function WorkspaceZoikoSubscriptionPage() {
   const isSuspended = status === "suspended";
   const isPastDue = status === "past_due";
   const isPending = status === "pending";
+  // Never activated (a lapsed trial that reached SUSPENDED, or PENDING awaiting
+  // its first payment): the plan picker works in pay-to-activate mode and the
+  // cleared payment activates the subscription on the chosen plan.
+  const neverActivated = (isSuspended || isPending) && !subscription?.current_period_start && !subscription?.converted_at;
+  const canPickPlan = isActive || isTrial || neverActivated;
 
   const trialDaysRemaining = isTrialRecovery
     ? daysUntil(subscription?.recovery_ends_at)
@@ -663,11 +668,29 @@ export default function WorkspaceZoikoSubscriptionPage() {
 
               {/* Suspended Warning */}
               {isSuspended && (
-                <div className="rounded-xl p-4 bg-red-50 border border-red-200 flex items-center gap-3">
-                  <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
-                  <div className="flex-1 text-sm text-red-800">
-                    <strong>Billing access suspended:</strong> Settle the outstanding subscription invoice to immediately reinstate workspace features.
+                <div role="alert" className="rounded-xl border-2 border-red-200 bg-red-50 p-5 flex flex-col md:flex-row md:items-center gap-4">
+                  <div className="flex items-start gap-3.5 flex-1">
+                    <div className="p-2 rounded-xl bg-red-100 text-red-700 shrink-0">
+                      <AlertTriangle className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold text-red-900">Your account is suspended</h4>
+                      <p className="text-xs text-red-800 mt-1 leading-5">
+                        {neverActivated
+                          ? "Your free trial ended without payment, so customers, invoices and every other billing feature are blocked. Choose a plan below and pay — your account is reactivated on that plan the moment the payment clears. Nothing has been deleted."
+                          : "A subscription invoice went unpaid, so billing features are blocked. Pay the outstanding invoice to reactivate immediately. Nothing has been deleted."}
+                      </p>
+                    </div>
                   </div>
+                  {neverActivated && (
+                    <button
+                      type="button"
+                      onClick={() => document.getElementById("zoiko-plans")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                      className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl shadow-sm cursor-pointer"
+                    >
+                      Choose a plan <ArrowRight className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -755,15 +778,17 @@ export default function WorkspaceZoikoSubscriptionPage() {
               </div>
             </section>
 
-            {/* Upgrade / downgrade */}
-            {(isActive || isTrial) && (
+            {/* Plans: upgrade / downgrade, or pay to activate */}
+            {canPickPlan && (
+              <div id="zoiko-plans" className="scroll-mt-24">
               <PlanChangePanel
-                trial={isTrial}
+                trial={isTrial || neverActivated}
                 subscription={subscription}
                 pendingChange={pendingChange}
                 navigate={navigate}
                 onChanged={() => load(true)}
               />
+              </div>
             )}
 
             {/* Plan limits */}

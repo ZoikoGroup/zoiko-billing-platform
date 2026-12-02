@@ -1,0 +1,154 @@
+"""
+commercial/trial_lifecycle.py
+-----------------------------
+Plane 1 — on-request enforcement of the free-trial lifecycle for ONE org.
+
+The scheduled sweeps (tasks/trial_expiry.py, tasks/recovery_window_expiry.py)
+only run when the APScheduler is enabled (ENABLE_RECURRING_BILLING_SCHEDULER,
+default False) and only once an hour. Without them an org whose trial has
+ended keeps working indefinitely. This module applies the SAME transitions,
+audit rows and emails lazily, the moment the org's subscription is read
+(the Zoiko Subscription payload and the /billing access gate), so expiry is
+enforced regardless of the scheduler:
+
+  PENDING/TRIALING with trial_ends_at passed  -> TRIAL_RECOVERY (read/export
+                                                 only, 14-day recovery window)
+  TRIAL_RECOVERY with recovery_ends_at passed -> SUSPENDED (blocked until paid)
+
+Both steps can happen in one call (a trial that ended long ago goes straight
+through to SUSPENDED). The same ENABLE_COMMERCIAL_TRIAL_ENFORCEMENT switch
+and the same unimplemented-policy skips as the sweeps apply. Never raises:
+a failure is logged and rolled back so the calling request still proceeds.
+"""
+
+import logging
+from datetime import datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+logger = logging.getLogger("zoiko_billing.commercial.trial_lifecycle")
+
+
+def _org_admin_recipient(db: Session, organization_id: int):
+    from app.modules.auth.models import User, UserRole
+
+    q = db.query(User).filter(User.organization_id == organization_id, User.is_active == True)  # noqa: E712
+    return q.filter(User.role == UserRole.ORG_ADMIN).order_by(User.created_at.asc()).first() or q.first()
+
+
+def _org_name(db: Session, organization_id: int) -> str:
+    from app.modules.organizations.models import Organization
+
+    org = db.query(Organization).filter(Organization.id == organization_id).first()
+    return getattr(org, "organization_name", None) or "Your Organization"
+
+
+def _notify(db: Session, organization_id: int, sender) -> None:
+    try:
+        admin = _org_admin_recipient(db, organization_id)
+        if admin and admin.email:
+            sender(
+                email=admin.email,
+                recipient_first_name=admin.first_name or "there",
+                organization_name=_org_name(db, organization_id),
+                organization_id=organization_id,
+                db=db,
+            )
+    except Exception as exc:  # noqa: BLE001 - email must never undo the transition
+        logger.warning("Trial lifecycle email for org %s failed: %s", organization_id, exc)
+
+
+def enforce_trial_lifecycle_for_org(db: Session, organization_id: int) -> bool:
+    """Apply any overdue trial-expiry / recovery-expiry transition for the
+    org's open subscription. Returns True when a transition was committed."""
+    from app.config import settings
+
+    if not organization_id or not getattr(settings, "ENABLE_COMMERCIAL_TRIAL_ENFORCEMENT", False):
+        return False
+
+    try:
+        from app.modules.commercial.enums import (
+            CommercialEvaluationConversionPolicy,
+            CommercialEvaluationExpiryAction,
+            CommercialSubscriptionStatus as S,
+        )
+        from app.modules.commercial.models import CommercialAccount, CommercialSubscription
+        from app.modules.commercial.service import CommercialSubscriptionService
+        from app.modules.super_admin.audit_service import PlatformAuditService
+        from app.modules.super_admin.models import PlatformAuditAction
+
+        now = datetime.utcnow()
+        account = db.query(CommercialAccount).filter(CommercialAccount.organization_id == organization_id).first()
+        if account is None:
+            return False
+
+        sub = (
+            db.query(CommercialSubscription)
+            .filter(
+                CommercialSubscription.commercial_account_id == account.id,
+                CommercialSubscription.status.in_([S.PENDING, S.TRIALING, S.TRIAL_RECOVERY]),
+            )
+            .order_by(CommercialSubscription.id.desc())
+            .first()
+        )
+        if sub is None:
+            return False
+
+        sub_svc = CommercialSubscriptionService(db)
+        audit = PlatformAuditService(db)
+        changed = False
+
+        # Step 1 — trial ended unpaid: enter the read/export-only recovery window.
+        if sub.status in (S.PENDING, S.TRIALING) and sub.trial_ends_at is not None and sub.trial_ends_at <= now:
+            if sub.evaluation_conversion_policy == CommercialEvaluationConversionPolicy.AUTO_CHARGE_ON_EXPIRY:
+                return False  # not implemented by the sweep either; never silently suspend
+            if (sub.evaluation_expiry_action or CommercialEvaluationExpiryAction.SUSPEND) == CommercialEvaluationExpiryAction.DOWNGRADE:
+                return False
+            if sub.recovery_ends_at is None:
+                sub.recovery_ends_at = sub.trial_ends_at + timedelta(
+                    days=getattr(settings, "COMMERCIAL_RECOVERY_WINDOW_DAYS", 14)
+                )
+            sub_svc.transition(sub, S.TRIAL_RECOVERY)
+            audit.log_no_commit(
+                actor_id=None,
+                action=PlatformAuditAction.UPDATE,
+                entity_type="commercial_subscription",
+                entity_id=sub.id,
+                new_values={
+                    "status": "trial_recovery",
+                    "reason": "trial_expired",
+                    "recovery_ends_at": sub.recovery_ends_at.isoformat() if sub.recovery_ends_at else None,
+                    "enforced": "on_request",
+                },
+                reason="Free-trial period ended with no payment; entering 14-day §5 recovery window.",
+            )
+            db.commit()
+            changed = True
+            logger.info("Org %s: subscription %s trial expired -> TRIAL_RECOVERY (on request).", organization_id, sub.id)
+            from app.services.email_service import send_trial_expired_email
+
+            _notify(db, organization_id, send_trial_expired_email)
+
+        # Step 2 — recovery window over with no conversion: suspend.
+        if sub.status == S.TRIAL_RECOVERY and sub.recovery_ends_at is not None and sub.recovery_ends_at <= now:
+            sub_svc.transition(sub, S.SUSPENDED)
+            audit.log_no_commit(
+                actor_id=None,
+                action=PlatformAuditAction.UPDATE,
+                entity_type="commercial_subscription",
+                entity_id=sub.id,
+                new_values={"status": "suspended", "reason": "recovery_window_expired", "enforced": "on_request"},
+                reason="§5 recovery window ended with no conversion; workspace suspended from active use.",
+            )
+            db.commit()
+            changed = True
+            logger.info("Org %s: subscription %s recovery window over -> SUSPENDED (on request).", organization_id, sub.id)
+            from app.services.email_service import send_recovery_window_expired_email
+
+            _notify(db, organization_id, send_recovery_window_expired_email)
+
+        return changed
+    except Exception as exc:  # noqa: BLE001 - enforcement must never break the request
+        db.rollback()
+        logger.error("Trial lifecycle enforcement failed for org %s: %s", organization_id, exc, exc_info=True)
+        return False

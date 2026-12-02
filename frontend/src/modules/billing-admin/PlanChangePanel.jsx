@@ -10,11 +10,29 @@ import {
   CheckCircle2,
   Loader2,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import { platformSelfServiceApi, invalidateZoikoSubscriptionCache } from "../../service/platformSelfServiceApi";
 import { formatOrgMoney } from "./workspace-format";
 import { Button, Modal } from "../../components/billing-ui";
 import { formatDisplayDate } from "../../utils/billing-helpers";
+import { PLAN_ORDER, PLAN_CATALOG, PLAN_ACCENTS, POPULAR_PLAN, FEATURE_META, catalogKeyFor } from "./zoikoPlanCatalog";
+
+const num = (n) => Number(n).toLocaleString("en-US");
+
+// The standard plans, for display when live prices can't be loaded. Never
+// purchasable (no plan id / no real price) — the CTA stays disabled.
+const CATALOG_CARDS = PLAN_ORDER.filter((k) => k !== "enterprise").map((k) => ({
+  id: null,
+  plan_code: k,
+  plan_name: PLAN_CATALOG[k].name,
+  price_amount: String(PLAN_CATALOG[k].price),
+  currency: "USD",
+  billing_interval: "monthly",
+  max_users: PLAN_CATALOG[k].maxUsers,
+  fromCatalog: true,
+}));
+const ENTERPRISE_CARD = { id: null, plan_code: "enterprise", plan_name: "Enterprise", enterprise: true };
 
 function fmtDate(iso) {
   return formatDisplayDate(iso);
@@ -33,6 +51,7 @@ const money = (amount, currency) => formatOrgMoney(amount, { default_currency: c
  */
 export default function PlanChangePanel({ subscription, pendingChange, onChanged, navigate, trial = false }) {
   const [plans, setPlans] = useState(null); // null = loading/unavailable
+  const [plansLoading, setPlansLoading] = useState(true);
   const [selected, setSelected] = useState(null);
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState(null);
@@ -45,6 +64,7 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
 
   useEffect(() => {
     let cancelled = false;
+    setPlansLoading(true);
     Promise.resolve()
       .then(() => platformSelfServiceApi.getAvailablePlans())
       .then((res) => {
@@ -52,6 +72,9 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
       })
       .catch(() => {
         if (!cancelled) setPlans(null);
+      })
+      .finally(() => {
+        if (!cancelled) setPlansLoading(false);
       });
     return () => {
       cancelled = true;
@@ -152,7 +175,8 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
     }
   }, [pendingChange, onChanged]);
 
-  if (plans === null && !pendingChange) return null;
+  const plansFailed = !plansLoading && !(plans && plans.length > 0);
+  const cards = [...(plansFailed ? CATALOG_CARDS : plans || []), ...(plansLoading ? [] : [ENTERPRISE_CARD])];
 
   const isScheduled = pendingChange?.status === "scheduled";
   const isAwaitingPayment = pendingChange?.status === "pending";
@@ -171,6 +195,9 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
       <div className="flex items-center gap-2.5">
         <ArrowUpRight className="w-5 h-5 text-[#1A56DB]" />
         <h3 className="font-bold text-slate-900 text-base">{trial ? "Choose a Plan & Pay" : "Change Plan"}</h3>
+        <span className="ml-auto hidden text-xs font-medium text-slate-400 sm:inline">
+          {trial ? "Pick a plan — it activates as soon as the payment clears" : "Compare plans and switch any time"}
+        </span>
       </div>
 
       {notice && (
@@ -232,88 +259,162 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
         </div>
       )}
 
-      {plans && plans.length > 0 && (
+      {plansLoading && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
+          {[0, 1, 2, 3].map((i) => <div key={i} className="h-80 animate-pulse rounded-2xl bg-slate-100" />)}
+        </div>
+      )}
+
+      {!plansLoading && cards.length > 0 && (
         <>
           {!canChoose && (
             <p className="text-xs text-slate-500">Plan changes are available while your subscription is active.</p>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {plans.map((plan) => {
+          {plansFailed && (
+            <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+              Live prices couldn't be loaded, so these are the standard plans. Refresh the page to choose one.
+            </p>
+          )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {cards.map((plan) => {
+              const key = catalogKeyFor(plan.plan_code);
+              const cat = key ? PLAN_CATALOG[key] : null;
+              const accent = PLAN_ACCENTS[key] || PLAN_ACCENTS.essentials;
+              const isEnterprise = plan.enterprise;
+              const purchasable = !isEnterprise && !plan.fromCatalog;
               const price = Number(plan.price_amount);
               const isUpgrade = currentPrice != null && price > currentPrice;
               const isCurrent = plan.is_current && !trial;
               const isScheduledTarget = scheduledPlanId != null && plan.id === scheduledPlanId;
+              const popular = key === POPULAR_PLAN && !isCurrent;
+              const users = plan.max_users ?? cat?.maxUsers;
+              const limits = [
+                users != null && `${num(users)} team members`,
+                cat?.limits?.["billing.customer.max"] != null && `${num(cat.limits["billing.customer.max"])} customers`,
+                cat?.limits?.["billing.invoice.monthly_limit"] != null && `${num(cat.limits["billing.invoice.monthly_limit"])} invoices / month`,
+                cat?.limits?.["currency.enabled.max"] != null && `${num(cat.limits["currency.enabled.max"])} ${cat.limits["currency.enabled.max"] === 1 ? "currency" : "currencies"}`,
+              ].filter(Boolean);
               return (
                 <div
-                  key={plan.id}
-                  className={`rounded-xl border p-4 flex flex-col justify-between gap-4 ${isCurrent ? "border-[#1A56DB] bg-blue-50/40" : "border-slate-200/80 bg-slate-50/50"}`}
+                  key={plan.id ?? plan.plan_code}
+                  data-testid={`plan-card-${key || plan.plan_code}`}
+                  className={`relative flex flex-col overflow-hidden rounded-2xl border bg-white transition hover:-translate-y-0.5 hover:shadow-lg ${
+                    isCurrent ? "ring-2 ring-offset-2" : ""
+                  }`}
+                  style={{ borderColor: isCurrent || popular ? accent.from : "#E2E8F0", "--tw-ring-color": accent.from }}
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-sm font-bold text-slate-900">{plan.plan_name}</h4>
-                      {isCurrent && (
-                        <span className="text-[10px] font-semibold bg-blue-50 text-[#1A56DB] border border-blue-100 rounded-full px-1.5 py-0.5">
-                          Current plan
-                        </span>
-                      )}
-                      {isScheduledTarget && (
-                        <span className="text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-100 rounded-full px-1.5 py-0.5">
-                          Scheduled
-                        </span>
+                  <div className="h-1.5" style={{ background: `linear-gradient(90deg, ${accent.from}, ${accent.to})` }} />
+                  {popular && (
+                    <span className="absolute right-3 top-4 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white" style={{ background: accent.from }}>
+                      Most popular
+                    </span>
+                  )}
+                  <div className="flex flex-1 flex-col gap-4 p-5" style={{ background: `linear-gradient(180deg, ${accent.soft} 0%, #fff 38%)` }}>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-base font-bold text-slate-900">{plan.plan_name}</h4>
+                        {isCurrent && (
+                          <span className="text-[10px] font-semibold bg-blue-50 text-[#1A56DB] border border-blue-100 rounded-full px-1.5 py-0.5">
+                            Current plan
+                          </span>
+                        )}
+                        {isScheduledTarget && (
+                          <span className="text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-100 rounded-full px-1.5 py-0.5">
+                            Scheduled
+                          </span>
+                        )}
+                      </div>
+                      {(plan.description || cat?.tagline) && (
+                        <p className="mt-1 text-xs text-slate-500">{plan.description || cat.tagline}</p>
                       )}
                     </div>
-                    <p className="mt-2 text-2xl font-extrabold text-[#0B192C]">
-                      {money(plan.price_amount, plan.currency)}
-                      <span className="text-xs font-medium text-slate-400"> / {plan.billing_interval === "annual" ? "year" : "month"}</span>
+
+                    <p className="text-3xl font-extrabold tracking-tight text-[#0B192C]">
+                      {isEnterprise ? "Custom" : money(plan.price_amount, plan.currency)}
+                      {!isEnterprise && (
+                        <span className="text-xs font-medium text-slate-400"> / {plan.billing_interval === "annual" ? "year" : "month"}</span>
+                      )}
                     </p>
-                    {plan.max_users != null && (
-                      <p className="text-xs text-slate-500 mt-1.5">Up to {plan.max_users.toLocaleString("en-US")} team members</p>
+
+                    {limits.length > 0 && (
+                      <ul className="space-y-1.5 text-xs text-slate-700">
+                        {limits.map((l) => (
+                          <li key={l} className="flex items-center gap-2">
+                            <span className="h-1.5 w-1.5 rounded-full" style={{ background: accent.from }} />
+                            {l}
+                          </li>
+                        ))}
+                      </ul>
                     )}
+                    {isEnterprise && (
+                      <p className="text-xs text-slate-600">Limits, pricing and support terms are set in your order form.</p>
+                    )}
+
+                    {cat && Object.keys(cat.features).length > 0 && (
+                      <ul className="space-y-1.5 border-t border-slate-100 pt-3 text-xs">
+                        {FEATURE_META.filter((f) => f.key in cat.features).map((f) => (
+                          <li key={f.key} className={`flex items-center gap-2 ${cat.features[f.key] ? "text-slate-700" : "text-slate-400"}`}>
+                            {cat.features[f.key]
+                              ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                              : <X className="h-3.5 w-3.5 shrink-0 text-slate-300" />}
+                            {f.label}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    <div className="mt-auto pt-1">
+                      {isEnterprise ? (
+                        <p className="rounded-xl border border-dashed border-slate-300 bg-white px-3.5 py-2.5 text-center text-xs font-semibold text-slate-700">
+                          Contact your Zoiko representative
+                        </p>
+                      ) : (
+                        <button
+                          disabled={!purchasable || isCurrent || isScheduledTarget || !canChoose}
+                          onClick={() => openPlan(plan)}
+                          aria-label={
+                            trial
+                              ? `Pay for ${plan.plan_name}`
+                              : isScheduledTarget
+                              ? `${plan.plan_name} is already scheduled`
+                              : `${isUpgrade ? "Upgrade" : "Downgrade"} to ${plan.plan_name}`
+                          }
+                          className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer ${
+                            isUpgrade || trial ? "text-white shadow-sm hover:brightness-110" : "text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+                          }`}
+                          style={isUpgrade || trial ? { background: `linear-gradient(135deg, ${accent.from}, ${accent.to})` } : undefined}
+                        >
+                          {isCurrent ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" /> Current plan
+                            </>
+                          ) : isScheduledTarget ? (
+                            <>
+                              <CalendarClock className="w-3.5 h-3.5" /> Scheduled for {fmtDate(pendingChange.effective_at)}
+                            </>
+                          ) : trial ? (
+                            <>
+                              <ShieldCheck className="w-3.5 h-3.5" /> Pay &amp; activate
+                            </>
+                          ) : isUpgrade ? (
+                            <>
+                              <ArrowUpRight className="w-3.5 h-3.5" /> Upgrade
+                            </>
+                          ) : (
+                            <>
+                              <ArrowDownRight className="w-3.5 h-3.5" /> Downgrade
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <button
-                    disabled={isCurrent || isScheduledTarget || !canChoose}
-                    onClick={() => openPlan(plan)}
-                    aria-label={
-                      trial
-                        ? `Pay for ${plan.plan_name}`
-                        : isScheduledTarget
-                        ? `${plan.plan_name} is already scheduled`
-                        : `${isUpgrade ? "Upgrade" : "Downgrade"} to ${plan.plan_name}`
-                    }
-                    className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
-                      isUpgrade || trial
-                        ? "text-white bg-[#1A56DB] hover:bg-[#1546B0]"
-                        : "text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
-                    }`}
-                  >
-                    {isCurrent ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" /> Current plan
-                      </>
-                    ) : isScheduledTarget ? (
-                      <>
-                        <CalendarClock className="w-3.5 h-3.5" /> Scheduled for {fmtDate(pendingChange.effective_at)}
-                      </>
-                    ) : trial ? (
-                      <>
-                        <ShieldCheck className="w-3.5 h-3.5" /> Pay &amp; activate
-                      </>
-                    ) : isUpgrade ? (
-                      <>
-                        <ArrowUpRight className="w-3.5 h-3.5" /> Upgrade
-                      </>
-                    ) : (
-                      <>
-                        <ArrowDownRight className="w-3.5 h-3.5" /> Downgrade
-                      </>
-                    )}
-                  </button>
                 </div>
               );
             })}
           </div>
           <p className="text-[11px] text-slate-400">
-            Looking for Enterprise or custom terms? Contact your Zoiko representative.
+            Payments are processed securely by Stripe. Your plan switches the moment the payment clears.
           </p>
         </>
       )}

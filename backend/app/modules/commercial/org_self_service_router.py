@@ -183,6 +183,12 @@ def get_zoiko_subscription(
     from app.core import cache_service
 
     org_id = current_user.organization_id
+    # Apply an overdue trial expiry before reading (a transition invalidates
+    # the cache key below), so the page and TrialBanner never show a trial
+    # that has already ended.
+    from app.modules.commercial.trial_lifecycle import enforce_trial_lifecycle_for_org
+
+    enforce_trial_lifecycle_for_org(db, org_id)
     cache_key = "org:zoiko_sub:{org_id}".format(org_id=org_id)
     cached = cache_service.cache_get(cache_key)
     if cached is not None:
@@ -1149,7 +1155,7 @@ def convert_trial_to_paid(
         raise NotFoundException("Commercial Account", "organization_id")
     if subscription is None:
         raise BadRequestException(
-            "Only a TRIALING or TRIAL_RECOVERY subscription can be converted to a paid plan."
+            "Only a free trial, a lapsed trial or a subscription awaiting its first payment can be converted to a paid plan."
         )
 
     if data.plan_id is not None and data.plan_id != subscription.commercial_plan_id:
