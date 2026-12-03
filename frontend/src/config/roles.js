@@ -131,3 +131,30 @@ export function canReviewBreakGlass(platformRole) {
   return ["platform_administrator", "security_operator", "auditor"].includes(platformRole);
 }
 
+// R2-1: plain-language description of every platform role, shown on the Platform
+// Roles screen. Client-side copy only; capabilities.py is the authority.
+export const PLATFORM_ROLE_DESCRIPTIONS = {
+  platform_administrator: "Runs the platform: users, organizations, plans and configuration. Is the only role that assigns platform roles. Holds no tax approval or release powers.",
+  support_operator: "Helps customers: support access sessions and commercial quotes. No financial or tax approvals.",
+  security_operator: "Security and payment controls: payment writes, financial writes and security settings.",
+  reliability_operator: "Keeps the platform healthy: reliability telemetry, configuration reads and the webhook inbox with replay.",
+  auditor: "Read-only oversight: audit logs, evidence and commercial approvals. Can read the tax compliance dashboard and the certification register, never change them.",
+  finance_readonly: "Read-only view of platform financial data. Cannot change anything.",
+  tax_reviewer: "Tax maker: drafts and submits changes to the global tax registry (rates, rules, market availability). Cannot approve their own work.",
+  tax_publisher: "Tax checker: approves and publishes tax registry changes, and reads the compliance dashboard and certification register. Cannot author the changes they approve.",
+  tenant_tax_approver: "Approves or rejects organizations' tax activations and regime changes from a redacted view. Needs MFA for every decision. Cannot be assigned to yourself.",
+  release_signatory: "Signs the release gates (G1 to G8) assigned to them in Certification & Release, registers release scopes and switches capability flags. Signs only the gates ticked for them below.",
+};
+
+export const SENSITIVE_PLATFORM_ROLES = ["tenant_tax_approver", "tax_publisher", "release_signatory"];
+
+export const RELEASE_GATES = [
+  ["G1", "Legal"], ["G2", "Finance"], ["G3", "Tax Lead"], ["G4", "Engineering + QA"],
+  ["G5", "Security"], ["G6", "Operations"], ["G7", "Procurement"], ["G8", "CTO + Release Manager"],
+];
+
+// platform_role.manage has an empty role set on the backend: only an explicit
+// platform_administrator holds it (convenience gate; the backend decides).
+export function canManagePlatformRoles(platformRole) {
+  return platformRole === "platform_administrator";
+}
