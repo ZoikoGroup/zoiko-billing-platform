@@ -34,7 +34,7 @@ from app.modules.billing.models import (
     QuoteStatus,
 )
 from app.modules.billing.services.audit_service import BillingAuditService
-from app.modules.tax.enums import PlatformVersionStatus, TaxContextStatus, TenantApprovalStatus
+from app.modules.tax.enums import PlatformVersionStatus, SupplyCategory, TaxContextStatus, TenantApprovalStatus
 from app.modules.tax.models import ProductTaxClassification, TaxClassificationCounter
 from app.modules.tax.policy_models import TaxCode
 
@@ -108,13 +108,21 @@ class ClassificationService:
         return q.order_by(ProductTaxClassification.id).all()
 
     def propose(self, organization_id: int, actor_id: int, *, product_id: int, tax_code_id: int,
-                reason: Optional[str] = None) -> ProductTaxClassification:
+                reason: Optional[str] = None, hsn_sac_code: Optional[str] = None) -> ProductTaxClassification:
         self._product(product_id, organization_id)
         code = self.db.get(TaxCode, tax_code_id)
         if code is None or code.code_set_version.status != PlatformVersionStatus.ACTIVE:
             raise BadRequestException("Choose a tax code from the currently published tax-code set.")
+        hsn_sac_code = (hsn_sac_code or "").strip() or None
+        if hsn_sac_code is not None:
+            from app.modules.tax.india_gst import check_hsn_sac
+
+            problem = check_hsn_sac(hsn_sac_code, code.supply_category == SupplyCategory.SERVICES)
+            if problem:
+                raise BadRequestException(f"The HSN/SAC code is not well-formed for this supply ({problem}).")
         row = ProductTaxClassification(
             organization_id=organization_id, product_id=product_id, tax_code_id=tax_code_id, reason=reason,
+            hsn_sac_code=hsn_sac_code,
             status=TenantApprovalStatus.PROPOSED, proposed_by=actor_id, created_at=_now(),
         )
         self.db.add(row)
@@ -208,7 +216,7 @@ def view_classification(row: ProductTaxClassification) -> dict:
         "id": row.id, "product_id": row.product_id, "tax_code_id": row.tax_code_id,
         "tax_code": row.tax_code.code if row.tax_code else None,
         "supply_category": row.tax_code.supply_category.name if row.tax_code else None,
-        "reason": row.reason, "status": row.status.name, "proposed_by": row.proposed_by,
+        "reason": row.reason, "hsn_sac_code": row.hsn_sac_code, "status": row.status.name, "proposed_by": row.proposed_by,
         "approved_by": row.approved_by, "approved_at": row.approved_at, "decision_reason": row.decision_reason,
         "classification_version": row.classification_version, "predecessor_id": row.predecessor_id,
         "created_at": row.created_at, "superseded_at": row.superseded_at,

@@ -43,6 +43,9 @@ export const PLATFORM_ROLE_LABELS = {
   // implied by platform_administrator on the backend.
   tax_reviewer: "Tax Reviewer",
   tax_publisher: "Tax Publisher",
+  // P0-9 / P0-10: explicit-only platform roles.
+  tenant_tax_approver: "Tenant Tax Approver",
+  release_signatory: "Release Signatory",
 };
 
 const RELIABILITY_READ_ROLES = ["reliability_operator", "security_operator", "auditor", "support_operator"];

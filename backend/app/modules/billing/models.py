@@ -21,6 +21,7 @@ Tables (23):
 
 import enum
 
+from app.core.money_type import Money
 from sqlalchemy import (
     Column, Integer, String, Numeric, Boolean, Date, DateTime,
     Text, ForeignKey, JSON, Time, UniqueConstraint,
@@ -1668,15 +1669,15 @@ class Invoice(Base):
     # ZB-TAX-ARCH-001 Phase 3a: the committed governed tax quote (the
     # invoice's immutable tax snapshot). NULL for LEGACY_MANUAL invoices.
     tax_quote_id        = Column(Integer, ForeignKey("tax_quotes.id", ondelete="RESTRICT"), nullable=True, index=True)
-    subtotal            = Column(Numeric(14, 2), default=0)
+    subtotal            = Column(Money(15, 3), default=0)
     discount_percentage = Column(Numeric(5, 2), default=0)
-    discount_amount     = Column(Numeric(14, 2), default=0)
-    tax_amount          = Column(Numeric(14, 2), default=0)
-    shipping_amount     = Column(Numeric(14, 2), default=0)
-    round_off           = Column(Numeric(14, 2), default=0)
-    total_amount        = Column(Numeric(14, 2), default=0)
-    paid_amount         = Column(Numeric(14, 2), default=0)
-    balance_due         = Column(Numeric(14, 2), default=0)
+    discount_amount     = Column(Money(15, 3), default=0)
+    tax_amount          = Column(Money(15, 3), default=0)
+    shipping_amount     = Column(Money(15, 3), default=0)
+    round_off           = Column(Money(15, 3), default=0)
+    total_amount        = Column(Money(15, 3), default=0)
+    paid_amount         = Column(Money(15, 3), default=0)
+    balance_due         = Column(Money(15, 3), default=0)
     currency            = Column(String(3), default="USD")
     exchange_rate       = Column(Numeric(12, 6), default=1)
     notes               = Column(Text, nullable=True)
@@ -1839,18 +1840,18 @@ class InvoiceItem(Base):
     quantity            = Column(Numeric(12, 2), nullable=False, default=1)
     unit_price          = Column(Numeric(16, 4), nullable=False)
     discount_percentage = Column(Numeric(5, 2), default=0)
-    discount_amount     = Column(Numeric(14, 2), default=0)
+    discount_amount     = Column(Money(15, 3), default=0)
     tax_percentage      = Column(TAX_RATE_NUMERIC, default=0)
-    tax_amount          = Column(Numeric(14, 2), default=0)
-    total               = Column(Numeric(14, 2), nullable=False)
+    tax_amount          = Column(Money(15, 3), default=0)
+    total               = Column(Money(15, 3), nullable=False)
     is_tax_inclusive    = Column(Boolean, default=False)
     sort_order          = Column(Integer, default=0)
     exchange_rate       = Column(Numeric(12, 6), nullable=True)
     exchange_rate_timestamp = Column(DateTime(timezone=True), nullable=True)
     original_currency   = Column(String(3), nullable=True)
-    original_amount     = Column(Numeric(14, 2), nullable=True)
+    original_amount     = Column(Money(15, 3), nullable=True)
     invoice_currency    = Column(String(3), nullable=True)
-    converted_amount    = Column(Numeric(14, 2), nullable=True)
+    converted_amount    = Column(Money(15, 3), nullable=True)
     price_source        = Column(CaseInsensitiveEnum(PriceSource), nullable=True)
     # Pricing engine provenance: list / plan used, currency pricing, FX,
     # rules and discounts applied (ids and effect). See pricing_engine.py.
@@ -2004,15 +2005,15 @@ class Payment(Base):
     payment_method_id   = Column(Integer, ForeignKey("payment_methods.id", ondelete="SET NULL"), nullable=True)
     payment_type        = Column(CaseInsensitiveEnum(PaymentType), nullable=False, index=True)
     status              = Column(CaseInsensitiveEnum(PaymentStatus), default=PaymentStatus.PENDING, nullable=False, index=True)
-    amount              = Column(Numeric(14, 2), nullable=False)
+    amount              = Column(Money(15, 3), nullable=False)
     currency            = Column(String(3), default="USD")
     exchange_rate       = Column(Numeric(12, 6), default=1)
     gateway             = Column(CaseInsensitiveEnum(PaymentGatewayType), nullable=True)
     gateway_charge_id   = Column(String(255), nullable=True)
     stripe_payment_intent_id = Column(String(255), nullable=True, index=True)
     stripe_checkout_session_id = Column(String(255), nullable=True)
-    gateway_fee         = Column(Numeric(14, 2), default=0)
-    net_amount          = Column(Numeric(14, 2), default=0)
+    gateway_fee         = Column(Money(15, 3), default=0)
+    net_amount          = Column(Money(15, 3), default=0)
     payment_date        = Column(Date, nullable=False, index=True)
     cleared_at          = Column(DateTime, nullable=True)
     failure_reason      = Column(Text, nullable=True)
@@ -2053,7 +2054,7 @@ class PaymentAllocation(Base):
     organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
     payment_id      = Column(Integer, ForeignKey("payments.id", ondelete="CASCADE"), nullable=False, index=True)
     invoice_id      = Column(Integer, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
-    amount          = Column(Numeric(14, 2), nullable=False)
+    amount          = Column(Money(15, 3), nullable=False)
     created_by      = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at      = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -2108,11 +2109,11 @@ class CreditNote(Base):
     credit_note_type    = Column(CaseInsensitiveEnum(CreditNoteType), nullable=False)
     reason              = Column(Text, nullable=True)
     status              = Column(CaseInsensitiveEnum(CreditNoteStatus), default=CreditNoteStatus.DRAFT, nullable=False, index=True)
-    subtotal            = Column(Numeric(14, 2), default=0)
-    discount_amount     = Column(Numeric(14, 2), default=0)
-    tax_amount          = Column(Numeric(14, 2), default=0)
-    total_amount        = Column(Numeric(14, 2), nullable=False)
-    remaining_amount    = Column(Numeric(14, 2), nullable=False)
+    subtotal            = Column(Money(15, 3), default=0)
+    discount_amount     = Column(Money(15, 3), default=0)
+    tax_amount          = Column(Money(15, 3), default=0)
+    total_amount        = Column(Money(15, 3), nullable=False)
+    remaining_amount    = Column(Money(15, 3), nullable=False)
     currency            = Column(String(3), default="USD")
     exchange_rate       = Column(Numeric(12, 6), nullable=True)
     issue_date          = Column(Date, nullable=False, index=True)
@@ -2236,7 +2237,7 @@ class CreditNoteApplication(Base):
     organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
     credit_note_id  = Column(Integer, ForeignKey("credit_notes.id", ondelete="CASCADE"), nullable=False, index=True)
     invoice_id      = Column(Integer, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
-    amount          = Column(Numeric(14, 2), nullable=False)
+    amount          = Column(Money(15, 3), nullable=False)
     created_by      = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at      = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -2266,7 +2267,7 @@ class Refund(Base):
     refund_source   = Column(CaseInsensitiveEnum(RefundSource), nullable=False, default=RefundSource.PAYMENT)
     refund_method   = Column(CaseInsensitiveEnum(RefundMethod), nullable=True)
     status          = Column(CaseInsensitiveEnum(RefundStatus), default=RefundStatus.DRAFT, nullable=False, index=True)
-    amount          = Column(Numeric(14, 2), nullable=False)
+    amount          = Column(Money(15, 3), nullable=False)
     currency        = Column(String(3), default="USD")
     exchange_rate   = Column(Numeric(12, 6), nullable=True)
     gateway         = Column(CaseInsensitiveEnum(PaymentGatewayType), nullable=True)
@@ -2398,7 +2399,7 @@ class WriteOff(Base):
     adjustment_type   = Column(CaseInsensitiveEnum(AdjustmentType), nullable=True)
     write_off_source  = Column(CaseInsensitiveEnum(WriteOffSource), nullable=False, default=WriteOffSource.INVOICE)
     status            = Column(CaseInsensitiveEnum(WriteOffStatus), default=WriteOffStatus.DRAFT, nullable=False, index=True)
-    amount            = Column(Numeric(14, 2), nullable=False)
+    amount            = Column(Money(15, 3), nullable=False)
     currency          = Column(String(3), default="USD")
     exchange_rate     = Column(Numeric(12, 6), nullable=True)
     reason            = Column(Text, nullable=True)
@@ -2546,8 +2547,8 @@ class Tax(Base):
     invoice_id      = Column(Integer, ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True)
     credit_note_id  = Column(Integer, ForeignKey("credit_notes.id", ondelete="SET NULL"), nullable=True)
     tax_rate_id     = Column(Integer, ForeignKey("tax_rates.id", ondelete="SET NULL"), nullable=True)
-    taxable_amount  = Column(Numeric(14, 2), nullable=False)
-    tax_amount      = Column(Numeric(14, 2), nullable=False)
+    taxable_amount  = Column(Money(15, 3), nullable=False)
+    tax_amount      = Column(Money(15, 3), nullable=False)
     tax_percentage  = Column(TAX_RATE_NUMERIC, nullable=False)
     jurisdiction    = Column(String(255), nullable=True)
     tax_type        = Column(CaseInsensitiveEnum(TaxType), nullable=True)
@@ -3439,12 +3440,47 @@ class StripeEvent(Base):
     processing_attempts  = Column(Integer, nullable=False, default=1, server_default="1")
     correlation_id        = Column(String(100), nullable=True, index=True)
 
+    # Durable inbox (P0-6/P0-7). The same row is the webhook ledger and the
+    # inbox: status RECEIVED -> PROCESSING -> PROCESSED | FAILED (retry due at
+    # next_attempt_at) -> DEAD_LETTER. Stored lower-case like the legacy values.
+    # Uniqueness is provider + environment + account + event id; account_key is
+    # the Connect account id or "platform" (never NULL, so the key is enforceable).
+    provider             = Column(String(30), nullable=False, default="stripe", server_default="stripe")
+    account_key          = Column(String(255), nullable=False, default="platform", server_default="platform")
+    livemode             = Column(Boolean, nullable=True)
+    received_at          = Column(DateTime(timezone=True), server_default=func.now())
+    next_attempt_at      = Column(DateTime(timezone=True), nullable=True, index=True)
+    dead_lettered_at     = Column(DateTime(timezone=True), nullable=True)
+    replayed_by          = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    replayed_at          = Column(DateTime(timezone=True), nullable=True)
+
     __table_args__ = (
-        UniqueConstraint("event_id", name="uq_stripe_events_event_id"),
+        UniqueConstraint(
+            "provider", "environment", "account_key", "event_id",
+            name="uq_stripe_events_provider_env_account_event",
+        ),
     )
 
     def __repr__(self):
         return f"<StripeEvent id={self.id} event={self.event_id} type={self.event_type}>"
+
+
+class StripeOAuthState(Base):
+    """One-time OAuth `state` nonce (P0-5). Only an HMAC of the nonce is stored.
+    Bound to user, organization, optional seller entity, environment and the
+    exact redirect URI; consumed atomically on the callback."""
+    __tablename__ = "stripe_oauth_states"
+
+    id               = Column(Integer, primary_key=True, index=True)
+    state_hash       = Column(String(64), nullable=False, unique=True, index=True)
+    organization_id  = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id          = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    seller_entity_id = Column(Integer, ForeignKey("seller_legal_entities.id", ondelete="SET NULL"), nullable=True)
+    environment      = Column(CaseInsensitiveEnum(IntegrationEnvironment), nullable=False)
+    redirect_uri     = Column(String(1000), nullable=False)
+    created_at       = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at       = Column(DateTime(timezone=True), nullable=False)
+    consumed_at      = Column(DateTime(timezone=True), nullable=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -3522,7 +3558,7 @@ class Dispute(Base):
     connected_account_id  = Column(String(255), nullable=True, index=True)
     gateway_dispute_id    = Column(String(255), nullable=False, index=True)
     gateway_charge_id     = Column(String(255), nullable=True)
-    amount                = Column(Numeric(14, 2), nullable=False)
+    amount                = Column(Money(15, 3), nullable=False)
     currency              = Column(String(3), nullable=False)
     status                = Column(CaseInsensitiveEnum(DisputeStatus), nullable=False)
     reason                = Column(String(100), nullable=True)

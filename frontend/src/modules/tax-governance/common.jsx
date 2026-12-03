@@ -170,7 +170,7 @@ export function EvidenceUpload({ kind, id, onDone, label = "Evidence document" }
  * step-up is handled the same way as the platform console if the backend
  * ever asks for it.
  */
-export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone, withdrawRoles = ["org_admin", "billing_admin"], noun = "proposal" }) {
+export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone, withdrawRoles = ["org_admin", "billing_admin"], noun = "proposal", zoikoApproval = false }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const [rejecting, setRejecting] = useState(false);
@@ -189,6 +189,20 @@ export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone
       setBusy(null);
     }
   };
+  if (zoikoApproval) {
+    // P0-9: activations and regime changes are decided by Zoiko's tax approver
+    // (a Super Admin); the tenant can only wait or withdraw.
+    return (
+      <div className="mt-2">
+        <InlineError message={error} />
+        <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">Waiting for Zoiko tax approval</p>
+        <ActionBar busyKey={busy} actions={[
+          { key: `withdraw-${record.id}`, label: "Withdraw", hidden: !withdraw || !withdrawRoles.includes(user?.role),
+            onClick: () => act(`withdraw-${record.id}`, () => withdraw(record.id)) },
+        ]} />
+      </div>
+    );
+  }
   return (
     <div className="mt-2">
       <InlineError message={error} />

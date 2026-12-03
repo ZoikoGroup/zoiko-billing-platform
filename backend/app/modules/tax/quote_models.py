@@ -18,6 +18,7 @@ NUMERIC(14,2), matching the invoice money columns.
 Tenant-private: organization_id on every row; retained like the Phase 2
 records (key fields frozen, deletes only inside the erasure purge).
 """
+from app.core.money_type import Money
 from sqlalchemy import (
     DDL,
     JSON,
@@ -52,7 +53,7 @@ from app.modules.tax.enums import (
 from app.modules.tax.models import register_tenant_record_guard
 
 PRECISE = Numeric(18, 6)
-MONEY = Numeric(14, 2)
+MONEY = Money(15, 3)
 RATE = Numeric(9, 6)
 
 
@@ -122,6 +123,10 @@ class TaxQuote(Base):
     # billing country, buyer status, each line's registry product scope), so
     # a retroactive comparison uses commit-time values, never today's.
     decision_facts          = Column(JSON, nullable=True)
+    # P1-1: the statutory FX evidence (policy version, rate id, date, source hash,
+    # original and converted amounts) when the document currency differs from a
+    # reporting jurisdiction's currency. Null when no conversion was needed.
+    fx_snapshot             = Column(JSON, nullable=True)
 
     provider_name           = Column(String(100), nullable=True)
     provider_response_hash  = Column(String(64), nullable=True)

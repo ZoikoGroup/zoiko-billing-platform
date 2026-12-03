@@ -88,6 +88,14 @@ class PlatformAuditAction(str, enum.Enum):
     BREAK_GLASS_OPENED = "break_glass_opened"
     BREAK_GLASS_REVIEWED = "break_glass_reviewed"
     PLATFORM_ACCESS_DENIED = "platform_access_denied"
+    # P0-6: a platform operator re-drove a failed/dead-letter webhook inbox row.
+    WEBHOOK_REPLAYED = "webhook_replayed"
+    # P0-9: tenant tax approver approved/rejected a tenant tax proposal.
+    TENANT_TAX_DECISION = "tenant_tax_decision"
+    # P0-10: certification register change (scope, gate signature, flag, state).
+    TAX_CERTIFICATION_CHANGE = "tax_certification_change"
+    # P1-1: statutory FX policy drafted, approved, retired, or a rate loaded.
+    TAX_FX_POLICY_CHANGE = "tax_fx_policy_change"
     AUDIT_CHAIN_VERIFIED = "audit_chain_verified"
 
     # ── ZB-SA-CMD-003 §10/§11 — Attention Engine / incident lifecycle ────

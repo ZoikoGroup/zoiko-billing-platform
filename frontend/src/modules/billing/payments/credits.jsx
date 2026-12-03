@@ -52,10 +52,10 @@ function getStatusStyle(status) {
   return map[status] || "bg-slate-100 text-slate-600";
 }
 
-// Credit-note approval is Finance Approver (or Super Admin) only -- maker-
+// Credit-note approval is Finance Approver only (P0-9: Super Admins no longer approve tenant finance actions) only -- maker-
 // checker, enforced by the backend's get_current_finance_approver. Other
 // roles are not offered an Approve button that would only 403.
-const CAN_APPROVE_CREDIT_NOTE_ROLES = ["finance_approver", "super_admin"];
+const CAN_APPROVE_CREDIT_NOTE_ROLES = ["finance_approver"];
 
 export default function CreditsPage() {
   const navigate = useNavigate();

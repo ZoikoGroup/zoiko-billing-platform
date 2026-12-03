@@ -154,6 +154,10 @@ const LifecycleOnboardingPage = lazyRoute(() => import("./modules/super-admin/Li
 const GovernancePage = lazyRoute(() => import("./modules/super-admin/GovernancePage"));
 const ConfigurationGovernancePage = lazyRoute(() => import("./modules/super-admin/ConfigurationGovernancePage"));
 const ReliabilityPage = lazyRoute(() => import("./modules/super-admin/ReliabilityPage"));
+const WebhookInboxPage = lazyRoute(() => import("./modules/super-admin/WebhookInboxPage"));
+const TenantApprovalsPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.TenantApprovalsPage })));
+const ComplianceDashboardPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.ComplianceDashboardPage })));
+const CertificationPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.CertificationPage })));
 const LaunchReadinessPage = lazyRoute(() => import("./modules/super-admin/LaunchReadinessPage"));
 const EmailDeliveryPage = lazyRoute(() => import("./modules/super-admin/EmailDeliveryPage"));
 const TriagePage = lazyRoute(() => import("./modules/super-admin/TriagePage"));
@@ -161,6 +165,7 @@ const CommandCenterHubPage = lazyRoute(() => import("./modules/super-admin/Comma
 const FinancialOperationsPage = lazyRoute(() => import("./modules/super-admin/FinancialOperationsPage"));
 // ZB-TAX-ARCH-001 Phase 5a: platform tax registry sign-off console (tax roles only).
 const TaxControlCenterPage = lazyRoute(() => import("./modules/tax-control-center/TaxControlCenterPage"));
+const OrgAdminAccountingExportPage = lazyRoute(() => import("./modules/organization-admin/AccountingExportPage"));
 const OrgAdminPrivilegedAccessLogPage = lazyRoute(() => import("./modules/organization-admin/PrivilegedAccessLogPage"));
 const OrgAdminNotificationsPage = lazyRoute(() => import("./modules/organization-admin/NotificationsPage"));
 
@@ -290,6 +295,10 @@ const SUPER_ADMIN_ROUTES = [
   { path: "/super-admin/governance/data", element: <GovernancePage /> },
   { path: "/super-admin/governance/configuration", element: <ConfigurationGovernancePage /> },
   { path: "/super-admin/reliability", element: <ReliabilityPage /> },
+  { path: "/super-admin/webhook-inbox", element: <WebhookInboxPage /> },
+  { path: "/super-admin/tax-approvals", element: <TenantApprovalsPage /> },
+  { path: "/super-admin/tax-compliance", element: <ComplianceDashboardPage /> },
+  { path: "/super-admin/tax-certification", element: <CertificationPage /> },
   { path: "/super-admin/email-delivery", element: <EmailDeliveryPage /> },
   { path: "/super-admin/reliability/incidents", element: <TriagePage /> },
   { path: "/super-admin/reliability/reprocessing", element: <TriagePage /> },
@@ -367,6 +376,7 @@ registerRoutePreloads([
   ...BILLING_ROUTES,
   ...SUPER_ADMIN_ROUTES,
   { path: "/organization-admin/privileged-access-log", element: <OrgAdminPrivilegedAccessLogPage /> },
+  { path: "/organization-admin/accounting-export", element: <OrgAdminAccountingExportPage /> },
   { path: "/organization-admin/notifications", element: <OrgAdminNotificationsPage /> },
   { path: "/billing/workspace/dashboard", element: <BillingAdminWorkspaceDashboard /> },
   { path: "/billing/workspace/organization", element: <BillingAdminWorkspaceOrganization /> },
@@ -509,6 +519,14 @@ export default function App() {
             element={
               <BillingShell>
                 <OrgAdminUserManagementPage />
+              </BillingShell>
+            }
+          />
+          <Route
+            path="/organization-admin/accounting-export"
+            element={
+              <BillingShell>
+                <OrgAdminAccountingExportPage />
               </BillingShell>
             }
           />

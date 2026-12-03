@@ -380,6 +380,13 @@ class ProviderIssuanceService:
         row.review_kind = kind.name
         row.review_reason = reason[:4000]
         row.updated_at = self.now()
+        if getattr(row, "invoice_id", None) is not None:             # P1-3: the finalize operation is HELD
+            from app.modules.tax.operation_service import OperationService
+
+            OperationService(self.db).record_hold(row.organization_id, "invoice", row.invoice_id,
+                                                  "PROVIDER_REVIEW_REQUIRED",
+                                                  "The tax provider's outcome needs review before this invoice can be issued.",
+                                                  commit=False)
 
     def _cancel(self, row: TaxProviderOutbox, quote: TaxQuote, reason: str) -> None:
         """Never committed and too late to commit: release the invoice as a

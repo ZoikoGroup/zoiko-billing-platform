@@ -2,7 +2,7 @@
 
 Each alert fires at its configurable threshold and clears when the
 condition clears, through the platform's Attention Engine; metrics and
-alert texts are aggregate only (no tenant identifiers, T13)."""
+alert texts are aggregate only (no tenant identifiers, ARCH-T13)."""
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -178,7 +178,7 @@ def test_the_endpoint_is_platform_ops_only_and_aggregate(db_session, client_for,
     reliability = client_for(make_super_admin(db_session, "ro@p6m.example", PlatformRole.RELIABILITY_OPERATOR))
     assert reliability.get(URL).status_code == 200                                # same roles as provider health
     # Platform administrators hold reliability.read implicitly (as for provider health); the data is
-    # aggregate, so that is fine. Tenant users are refused (T13).
+    # aggregate, so that is fine. Tenant users are refused (ARCH-T13).
     admin = client_for(make_super_admin(db_session, "pa@p6m.example", PlatformRole.PLATFORM_ADMINISTRATOR))
     seen = admin.get(URL)
     assert seen.status_code == 200 and SECRET_ORG not in seen.text

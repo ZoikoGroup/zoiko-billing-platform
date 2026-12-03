@@ -1,4 +1,4 @@
-"""ZB-TAX-ARCH-001 Phase 4a-2 over HTTP: who sees what (T13), no SSRF,
+"""ZB-TAX-ARCH-001 Phase 4a-2 over HTTP: who sees what (ARCH-T13), no SSRF,
 write-only credentials, certificate evidence, the B3 pagination contract on
 every new list, and the regime-change routes."""
 import hashlib
@@ -79,7 +79,7 @@ def test_connection_approval_is_two_person_over_http(db_session, client_for, wor
     assert approved.status_code == 200 and approved.json()["status"] == "APPROVED"
 
 
-# ── T13: platform roles see none of it ──────────────────────────────────
+# ── ARCH-T13: platform roles see none of it ──────────────────────────────────
 
 @pytest.mark.parametrize("role", [PlatformRole.PLATFORM_ADMINISTRATOR, PlatformRole.TAX_PUBLISHER,
                                   PlatformRole.SUPPORT_OPERATOR])
@@ -163,15 +163,21 @@ def test_regime_change_routes_are_two_person(db_session, client_for, world, monk
 
     # Two-person rule only; tenant MFA step-up on this route: test_tax_phase5d2_tenant_mfa.py.
     monkeypatch.setattr(settings, "TAX_TENANT_STEP_UP_REQUIRED", False)
+    monkeypatch.setattr(settings, "TAX_REGISTRY_STEP_UP_REQUIRED", False)   # P0-9: decided by the Zoiko approver
+    from tests.privacy.conftest import make_super_admin
     from tests.privacy.test_tax_phase3a_reports_access import _tenant_user
 
-    admin = client_for(_tenant_user(db_session, world["org"], UserRole.ORG_ADMIN, "admin@p4a2api.example"))
+    admin_user = _tenant_user(db_session, world["org"], UserRole.ORG_ADMIN, "admin@p4a2api.example")
+    admin = client_for(admin_user)
     proposed = admin.post(f"/api/v1/tax/legal-entities/{world['entity'].id}/regime",
                           json={"tax_regime": "legacy_manual", "reason": "pilot ended"})
     assert proposed.status_code == 201 and proposed.json()["status"] == "PROPOSED"
     change_id = proposed.json()["id"]
     assert admin.post(f"/api/v1/tax/regime-changes/{change_id}/approve", json={}).status_code == 403
-    decided = client_for(world["checker"]).post(f"/api/v1/tax/regime-changes/{change_id}/approve", json={})
+    # P0-9: the tenant Finance Approver no longer decides regime changes; Zoiko's tax approver does.
+    assert client_for(world["checker"]).post(f"/api/v1/tax/regime-changes/{change_id}/approve", json={}).status_code == 403
+    approver = make_super_admin(db_session, "tta@p4a2api.example", PlatformRole.TENANT_TAX_APPROVER)
+    decided = client_for(approver).post(f"/api/v1/tax/regime-changes/{change_id}/approve", json={})
     assert decided.status_code == 200 and decided.json()["status"] == "APPROVED"
-    listed = admin.get("/api/v1/tax/regime-changes").json()
+    listed = client_for(admin_user).get("/api/v1/tax/regime-changes").json()
     assert [c["id"] for c in listed["items"]] == [change_id]

@@ -16,7 +16,7 @@ suite) never fails to import this module when the package is missing.
 
 import logging
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
@@ -32,6 +32,7 @@ from app.modules.billing.models import (
     Dispute,
     DisputeStatus,
     IntegrationConnectionStatus,
+    IntegrationEnvironment,
     Invoice,
     InvoiceStatus,
     NumberFormat,
@@ -59,6 +60,7 @@ from app.modules.billing.services.invoice_service import InvoiceService
 from app.modules.billing.services.payment_service import PaymentService
 from app.modules.billing.services.refund_service import RefundService
 from app.modules.billing.services.stripe_connect_service import (
+    DEAUTHORIZED_REASON,
     _derive_status,
     _resolve_environment,
     configure_stripe_runtime,
@@ -662,9 +664,24 @@ class StripeService:
             "amount": str(refund.amount),
         }
 
-    # ── Webhooks ───────────────────────────────────────────────────────────
+    # ── Webhooks: durable inbox ────────────────────────────────────────────
+    #
+    # stripe_events is the inbox. A delivery is verified (signature, livemode),
+    # stored (status "received") and acknowledged; processing happens in a
+    # worker (run_inbox_worker, scheduled, plus an immediate background kick
+    # from the router). States: received -> processing -> processed | failed
+    # (retry at next_attempt_at with backoff) -> dead_letter after
+    # INBOX_MAX_ATTEMPTS. Ordering is never assumed: handlers act on the
+    # object's current state and never move a payment/refund backwards.
 
-    def handle_webhook(self, payload: bytes, signature: str) -> Dict[str, Any]:
+    INBOX_MAX_ATTEMPTS = 5
+    INBOX_LEASE_SECONDS = 600
+
+    @staticmethod
+    def _backoff_seconds(attempts: int) -> int:
+        return min(3600, 30 * (2 ** max(0, attempts - 1)))
+
+    def _verify_event(self, payload: bytes, signature: str) -> Dict[str, Any]:
         webhook_secret = resolve_stripe_setting("STRIPE_WEBHOOK_SECRET", settings)
         if not webhook_secret:
             raise BadRequestException("Stripe webhooks are not configured (STRIPE_WEBHOOK_SECRET)")
@@ -682,71 +699,30 @@ class StripeService:
         # version (Phase 4.1 remediation: this crashed with AttributeError
         # on every real webhook call before test coverage caught it).
         event = event.to_dict() if hasattr(event, "to_dict") else event
-        return self._process_verified_event(event)
+        # P04: a test-mode event must never act in live and vice versa. Stripe
+        # always sends livemode on a real event; an event that states a mode
+        # different from this environment is refused (and not stored).
+        if event.get("livemode") is not None:
+            if bool(event["livemode"]) != (_resolve_environment() == IntegrationEnvironment.LIVE):
+                logger.warning("[stripe] Rejected event %s: livemode does not match environment", event.get("id"))
+                raise BadRequestException("Stripe event livemode does not match this environment")
+        return event
 
-    def replay_failed_event(self, event_id: str, organization_id: int) -> Dict[str, Any]:
-        """Operator-triggered replay of ONE specific `stripe_events` row
-        (completes WEB-2: automatic Stripe-driven redelivery already works,
-        but an operator sometimes needs to re-drive a row RIGHT NOW rather
-        than wait for Stripe's own retry window, or the event is one Stripe
-        considers already delivered and will never redeliver).
+    def _inbox_lookup(self, event_id: str, event_account: Optional[str], environment):
+        return self.db.query(StripeEvent).filter(
+            StripeEvent.provider == "stripe",
+            (StripeEvent.environment == environment) | (StripeEvent.environment.is_(None)),  # NULL: pre-inbox rows
+            StripeEvent.account_key == (event_account or "platform"),
+            StripeEvent.event_id == event_id,
+        ).first()
 
-        This reuses the exact same dedup/reset + handler-dispatch +
-        _finalize_event path as a real Stripe redelivery
-        (_process_verified_event), replayed from the ALREADY
-        signature-verified payload this row stored at original receipt time
-        — no fresh signature is available or required here.
-
-        Deliberately conservative: only a row currently in `failed` status
-        may be replayed. The handlers are individually idempotent (each
-        re-checks its own dedup state before mutating anything — see e.g.
-        _find_payment_by_intent / the existing-Refund lookups), but a
-        `processed` row's side effects were not designed to be re-entered
-        from an out-of-band admin action, so this refuses anything that
-        isn't `failed` rather than assuming that's safe.
-
-        Tenant isolation: organization_id must come from the AUTHENTICATED
-        caller (the router passes current_user.organization_id), never from
-        request input, and must match the stored row's own organization_id
-        — one organization can never replay another organization's event.
-        """
-        row = self.db.query(StripeEvent).filter(StripeEvent.event_id == event_id).first()
-        if row is None:
-            raise BadRequestException(f"Stripe event {event_id} not found")
-        if row.organization_id != organization_id:
-            raise BadRequestException("Stripe event does not belong to this organization")
-        if row.status != "failed":
-            raise BadRequestException(
-                f"Only a 'failed' event can be replayed (current status: {row.status})"
-            )
-        if not row.payload:
-            raise BadRequestException("Stored event payload is missing; cannot replay")
-        # Ensures Stripe is configured (raises a clear error otherwise) even
-        # though replay itself makes no outbound Stripe call.
-        _stripe_module()
-        return self._process_verified_event(row.payload)
-
-    def _process_verified_event(self, event: Dict[str, Any]) -> Dict[str, Any]:
-        """Dedup/reset + handler dispatch + finalize for an event whose
-        signature has ALREADY been verified — either just now (handle_webhook)
-        or previously, at original receipt time, and now replayed from its
-        stored payload (replay_failed_event). Extracted as its own method so
-        both entrypoints share one implementation (no second copy of the
-        dedup/retry semantics to keep in sync)."""
-        event_id = event.get("id")
-        event_type = event.get("type")
+    def _resolve_event_org(self, event: Dict[str, Any], environment) -> Optional[int]:
         data_object = (event.get("data") or {}).get("object") or {}
-        # WEB-1: the event envelope's top-level `account` field is how Stripe
-        # scopes Connect events.  Present ⇒ the event was emitted against a
-        # CONNECTED account; absent ⇒ platform-scope event on our own account.
         event_account = event.get("account") or None
-        environment = _resolve_environment()
-
-        # Trusted tenant resolution order:
-        #   1. Connect envelope: event.account → stripe_connected_accounts row
-        #      (same environment) → organization_id  [authoritative]
-        #   2. Event metadata organization_id                     [legacy signal]
         org_id = None
+        # Connect envelope: event.account -> stripe_connected_accounts row
+        # (same environment) -> organization_id [authoritative]; else the
+        # event metadata organization_id [legacy signal].
         if event_account:
             mapped = (
                 self.db.query(StripeConnectedAccount)
@@ -760,55 +736,215 @@ class StripeService:
                 org_id = mapped.organization_id
         if org_id is None:
             org_id = self._extract_org_id(data_object)
+        return org_id
 
-        existing = self.db.query(StripeEvent).filter(StripeEvent.event_id == event_id).first()
-        if existing:
-            if existing.status == "failed":
-                # WEB-2 remediation: previously a failed handler was pinned in
-                # the ledger forever, so Stripe's retry got a short-circuit and
-                # the event was never actually reprocessed.  Reset the row so
-                # this delivery genuinely retries the handler (attempts count
-                # is preserved + incremented for observability).
-                existing.status = "processing"
-                existing.processing_attempts = (existing.processing_attempts or 0) + 1
-                existing.error = None
+    def _store_event(self, event: Dict[str, Any]):
+        """Insert the inbox row. Returns (row, created). A duplicate delivery
+        (same provider, environment, account, event id) returns the existing row."""
+        event_id = event.get("id")
+        event_account = event.get("account") or None
+        environment = _resolve_environment()
+        existing = self._inbox_lookup(event_id, event_account, environment)
+        if existing is not None:
+            return existing, False
+        row = StripeEvent(
+            provider="stripe",
+            event_id=event_id,
+            event_type=event.get("type"),
+            organization_id=self._resolve_event_org(event, environment),
+            status="received",
+            payload=event,
+            connected_account_id=event_account,
+            account_key=event_account or "platform",
+            environment=environment,
+            livemode=event.get("livemode"),
+            processing_attempts=1,
+            # SEC-3: correlation_id == event_id (an operator's lookup key).
+            correlation_id=event_id,
+        )
+        self.db.add(row)
+        try:
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            return self._inbox_lookup(event_id, event_account, environment), False
+        return row, True
+
+    def receive_webhook(self, payload: bytes, signature: str) -> Dict[str, Any]:
+        """Verify, persist, acknowledge. Never runs a handler."""
+        event = self._verify_event(payload, signature)
+        row, created = self._store_event(event)
+        return {
+            "received": True,
+            "duplicate": not created,
+            "type": event.get("type"),
+            "status": row.status,
+            "event_id": row.event_id,
+            "inbox_id": row.id,
+        }
+
+    def handle_webhook(self, payload: bytes, signature: str) -> Dict[str, Any]:
+        """Synchronous receive + process (kept for callers/tests that want the
+        handler outcome inline). The HTTP route uses receive_webhook."""
+        return self._process_verified_event(self._verify_event(payload, signature))
+
+    def replay_failed_event(self, event_id: str, organization_id: int) -> Dict[str, Any]:
+        """Tenant-triggered re-drive of ONE `failed` row of the caller's own
+        organization (organization_id comes from the authenticated caller).
+        Dead-lettered rows are replayed only by the platform (replay_inbox_event)."""
+        candidates = self.db.query(StripeEvent).filter(StripeEvent.event_id == event_id).all()
+        if not candidates:
+            raise BadRequestException(f"Stripe event {event_id} not found")
+        row = next((r for r in candidates if r.organization_id == organization_id), None)
+        if row is None:
+            raise BadRequestException("Stripe event does not belong to this organization")
+        if row.status != "failed":
+            raise BadRequestException(
+                f"Only a 'failed' event can be replayed (current status: {row.status})"
+            )
+        if not row.payload:
+            raise BadRequestException("Stored event payload is missing; cannot replay")
+        _stripe_module()
+        return self._process_verified_event(row.payload)
+
+    def replay_inbox_event(self, inbox_id: int, actor_id: int) -> Dict[str, Any]:
+        """Platform replay of a failed / dead-letter row (the caller's
+        capability is checked by the router). Audit entry written."""
+        from app.modules.super_admin.audit_service import PlatformAuditService
+        from app.modules.super_admin.models import PlatformAuditAction
+
+        row = self.db.query(StripeEvent).filter(StripeEvent.id == inbox_id).first()
+        if row is None:
+            raise BadRequestException("Webhook inbox event not found")
+        if row.status not in ("failed", "dead_letter"):
+            raise BadRequestException(
+                f"Only a failed or dead-letter event can be replayed (current status: {row.status})"
+            )
+        if not row.payload:
+            raise BadRequestException("Stored event payload is missing; cannot replay")
+        previous = row.status
+        row.status = "received"
+        row.next_attempt_at = None
+        row.dead_lettered_at = None
+        row.processing_attempts = 1
+        row.error = None
+        row.replayed_by = actor_id
+        row.replayed_at = datetime.utcnow()
+        PlatformAuditService(self.db).log_no_commit(
+            actor_id=actor_id,
+            action=PlatformAuditAction.WEBHOOK_REPLAYED,
+            entity_type="stripe_event",
+            entity_id=row.id,
+            metadata={"event_id": row.event_id, "event_type": row.event_type, "previous_status": previous},
+        )
+        self.db.commit()
+        return self.process_inbox_row(row.id) or {"status": row.status}
+
+    def _claim_row(self, row_id: int) -> Optional[StripeEvent]:
+        """Atomically move a due row to `processing` with a lease; None if
+        another worker claimed it or it is not due."""
+        now = datetime.utcnow()
+        row = self.db.query(StripeEvent).filter(StripeEvent.id == row_id).first()
+        if row is None:
+            return None
+        prior = row.status
+        due = prior in ("received", "failed") or (prior == "processing" and row.next_attempt_at is not None)
+        if not due:
+            return None
+        attempts = row.processing_attempts or 1
+        claimed = (
+            self.db.query(StripeEvent)
+            .filter(
+                StripeEvent.id == row_id,
+                StripeEvent.status == prior,
+                StripeEvent.processing_attempts == attempts,
+            )
+            .update(
+                {
+                    "status": "processing",
+                    "next_attempt_at": now + timedelta(seconds=self.INBOX_LEASE_SECONDS),
+                    "processing_attempts": attempts + (1 if prior != "received" else 0),
+                },
+                synchronize_session=False,
+            )
+        )
+        self.db.commit()
+        if claimed != 1:
+            return None
+        self.db.expire_all()
+        return self.db.query(StripeEvent).filter(StripeEvent.id == row_id).first()
+
+    def process_inbox_row(self, row_id: int) -> Optional[Dict[str, Any]]:
+        """Claim and run one inbox row. Returns the outcome, or None when the
+        row was not claimable (already processed / owned by another worker)."""
+        row = self._claim_row(row_id)
+        if row is None:
+            return None
+        return self._run_row(row)
+
+    def run_inbox_worker(self, limit: int = 50) -> Dict[str, int]:
+        """Process due rows: received, failed with next_attempt_at reached, and
+        processing rows whose lease expired (a crashed worker)."""
+        now = datetime.utcnow()
+        ids = [
+            r.id for r in self.db.query(StripeEvent.id)
+            .filter(
+                (StripeEvent.status == "received")
+                | (
+                    StripeEvent.status.in_(("failed", "processing"))
+                    & (StripeEvent.next_attempt_at <= now)
+                )
+            )
+            .order_by(StripeEvent.id)
+            .limit(limit)
+            .all()
+        ]
+        counts = {"claimed": 0, "processed": 0, "failed": 0, "dead_letter": 0}
+        for rid in ids:
+            out = self.process_inbox_row(rid)
+            if out is None:
+                continue
+            counts["claimed"] += 1
+            if out["status"] in counts:
+                counts[out["status"]] += 1
+        return counts
+
+    def _process_verified_event(self, event: Dict[str, Any]) -> Dict[str, Any]:
+        """Store (or find) + process inline for an already-verified event.
+        A redelivery of a `failed` row genuinely re-runs the handler (WEB-2);
+        any other existing row is an idempotent duplicate."""
+        event_type = event.get("type")
+        row, created = self._store_event(event)
+        if not created:
+            if row.status in ("failed", "received"):
+                if row.status == "failed":
+                    row.processing_attempts = (row.processing_attempts or 0) + 1
+                row.status = "processing"
+                row.error = None
                 self.db.commit()
             else:
                 return {
                     "received": True,
                     "idempotent": True,
                     "type": event_type,
-                    "status": existing.status,
-                    "processing_attempts": existing.processing_attempts,
+                    "status": row.status,
+                    "processing_attempts": row.processing_attempts,
                 }
         else:
-            ledger = StripeEvent(
-                event_id=event_id,
-                event_type=event_type,
-                organization_id=org_id,
-                status="processing",
-                payload=event,
-                connected_account_id=event_account,
-                environment=environment,
-                processing_attempts=1,
-                # SEC-3: correlation_id == event_id (Stripe's own event id is
-                # already the natural, already-unique lookup key into this
-                # table — no separate generated id is needed). Populated here
-                # AND backfilled in _finalize_event so a legacy pre-fix row
-                # self-heals the next time it's (re)processed.
-                correlation_id=event_id,
-            )
-            self.db.add(ledger)
-            try:
-                self.db.commit()
-            except IntegrityError:
-                self.db.rollback()
-                return {"received": True, "idempotent": True, "type": event_type, "status": "processing"}
+            row.status = "processing"
+            self.db.commit()
+        return self._run_row(row)
 
+    def _run_row(self, row: StripeEvent) -> Dict[str, Any]:
+        event = row.payload or {}
+        event_id = row.event_id
+        event_type = row.event_type
+        event_account = row.connected_account_id
+        org_id = row.organization_id
+        data_object = (event.get("data") or {}).get("object") or {}
         handler = self._handlers().get(event_type)
         if handler is None:
             return self._finalize_event(event_id, org_id, "processed", None, None, event_type, event_account)
-
         try:
             result = handler(data_object, org_id, event_account)
         except Exception as e:
@@ -827,13 +963,33 @@ class StripeService:
         event_type: Optional[str] = None,
         event_account: Optional[str] = None,
     ) -> Dict[str, Any]:
-        row = self.db.query(StripeEvent).filter(StripeEvent.event_id == event_id).first()
+        env = _resolve_environment()
+        row = (
+            self.db.query(StripeEvent)
+            .filter(
+                StripeEvent.event_id == event_id,
+                StripeEvent.account_key == (event_account or "platform"),
+                (StripeEvent.environment == env) | (StripeEvent.environment.is_(None)),
+            )
+            .first()
+        )
         if row:
+            if status == "failed":
+                if (row.processing_attempts or 1) >= self.INBOX_MAX_ATTEMPTS:
+                    status = "dead_letter"
+                    row.dead_lettered_at = datetime.utcnow()
+                    row.next_attempt_at = None
+                else:
+                    row.next_attempt_at = datetime.utcnow() + timedelta(
+                        seconds=self._backoff_seconds(row.processing_attempts or 1)
+                    )
+            else:
+                row.next_attempt_at = None
             row.status = status
             row.organization_id = organization_id or row.organization_id
             row.error = error
             row.connected_account_id = event_account or row.connected_account_id
-            row.environment = _resolve_environment()
+            row.environment = env
             # SEC-3 backfill: legacy rows created before correlation_id existed
             # (or any row that somehow still lacks it) get it set here too, so
             # every row this code touches ends up with a lookup key.
@@ -848,8 +1004,7 @@ class StripeService:
             "status": status,
             "result": result,
             "error": error,
-            # SEC-3: an operator can grep `stripe_events` by this even when the
-            # HTTP response body is otherwise generic (webhook_router.py).
+            # SEC-3: an operator can grep `stripe_events` by this.
             "event_id": event_id,
         }
 
@@ -873,6 +1028,12 @@ class StripeService:
             "payment_intent.succeeded": self._handle_payment_intent_succeeded,
             "payment_intent.payment_failed": self._handle_payment_intent_payment_failed,
             "payment_intent.canceled": self._noop_handler,
+            "payment_intent.processing": self._handle_payment_intent_processing,
+            "checkout.session.async_payment_succeeded": self._handle_checkout_session_completed,
+            "checkout.session.async_payment_failed": self._handle_checkout_async_payment_failed,
+            "refund.created": self._handle_refund_created,
+            "refund.failed": self._handle_refund_failed,
+            "account.application.deauthorized": self._handle_application_deauthorized,
             "invoice.paid": self._handle_invoice_paid,
             "invoice.payment_failed": self._handle_invoice_payment_failed,
             "customer.subscription.created": self._handle_customer_subscription_updated,
@@ -923,6 +1084,10 @@ class StripeService:
             # Not a tenant connection we track (e.g. the platform account's own
             # account.updated) — nothing local to update.
             return {"action": "ignored", "reason": "no matching local connection"}
+        if row.status == IntegrationConnectionStatus.DISCONNECTED and row.disabled_reason == DEAUTHORIZED_REASON:
+            # An older account.updated arriving after the deauthorization must
+            # not re-enable payments; only a fresh OAuth connection does.
+            return {"action": "ignored", "reason": "connection deauthorized"}
         status = _derive_status(data_object)
         now = datetime.utcnow()
         row.charges_enabled = bool(data_object.get("charges_enabled"))
@@ -948,6 +1113,114 @@ class StripeService:
             acct_id, status.value,
         )
         return {"action": "connection_synced", "connection_id": row.id, "status": status.value}
+
+    # ── P0-8 handlers ──────────────────────────────────────────────────────
+
+    def _handle_application_deauthorized(
+        self,
+        data_object: Dict[str, Any],
+        organization_id: Optional[int],
+        event_account: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """The tenant revoked Zoiko's access from the Stripe dashboard. Stop new
+        online payments for that tenant at once: the connection becomes
+        DISCONNECTED with charges disabled, so resolve_connected_account (used
+        by every payment path) refuses before any Stripe call."""
+        if not event_account:
+            return {"action": "ignored", "reason": "no connected account on event"}
+        row = (
+            self.db.query(StripeConnectedAccount)
+            .filter(
+                StripeConnectedAccount.connected_account_id == event_account,
+                StripeConnectedAccount.environment == _resolve_environment(),
+            )
+            .first()
+        )
+        if row is None:
+            return {"action": "ignored", "reason": "no matching local connection"}
+        row.status = IntegrationConnectionStatus.DISCONNECTED
+        row.charges_enabled = False
+        row.payouts_enabled = False
+        row.disabled_reason = DEAUTHORIZED_REASON
+        row.disconnected_at = datetime.utcnow()
+        self.db.commit()
+        logger.warning("[stripe] application deauthorized for connection %s (org %s)", row.id, row.organization_id)
+        return {"action": "connection_deauthorized", "connection_id": row.id}
+
+    def _handle_payment_intent_processing(
+        self, data_object: Dict[str, Any], organization_id: Optional[int], event_account: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Async methods (ACH, SEPA): money is in flight. Only a PENDING payment
+        moves to PROCESSING; a later state (cleared/failed) is never walked back,
+        so an out-of-order delivery is harmless."""
+        payment = self._find_payment_by_intent(organization_id, data_object.get("id"))
+        if payment is None:
+            return {"action": "ignored", "reason": "no matching local payment"}
+        if payment.status != PaymentStatus.PENDING:
+            return {"action": "skipped", "reason": f"status={payment.status.value}"}
+        self.payment_service.update_payment_status(
+            payment.id, payment.organization_id, PaymentStatus.PROCESSING, SYSTEM_ACTOR,
+        )
+        return {"action": "payment_processing", "payment_id": payment.id}
+
+    def _handle_checkout_async_payment_failed(
+        self, data_object: Dict[str, Any], organization_id: Optional[int], event_account: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        payment = self._find_payment_by_intent(organization_id, data_object.get("payment_intent"))
+        if payment is None:
+            return {"action": "ignored", "reason": "no matching local payment"}
+        if payment.status in (PaymentStatus.CLEARED, PaymentStatus.REFUNDED, PaymentStatus.FAILED):
+            return {"action": "skipped", "reason": f"status={payment.status.value}"}
+        try:
+            self.payment_service.update_payment_status(
+                payment.id, payment.organization_id, PaymentStatus.FAILED, SYSTEM_ACTOR,
+                failure_reason="Asynchronous payment failed", failure_code="async_payment_failed",
+            )
+        except BadRequestException:
+            return {"action": "skipped", "reason": f"status={payment.status.value}"}
+        return {"action": "payment_failed", "payment_id": payment.id}
+
+    def _handle_refund_created(
+        self, data_object: Dict[str, Any], organization_id: Optional[int], event_account: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """refund.created: a succeeded refund is recorded exactly like
+        refund.updated; a pending one is only acknowledged (the final state
+        arrives on refund.updated / refund.failed)."""
+        if data_object.get("status") == "succeeded":
+            return self._handle_refund_updated(data_object, organization_id, event_account)
+        return {"action": "acknowledged", "refund_id": data_object.get("id"), "status": data_object.get("status")}
+
+    def _handle_refund_failed(
+        self, data_object: Dict[str, Any], organization_id: Optional[int], event_account: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        refund_id = data_object.get("id")
+        if not refund_id or organization_id is None:
+            return {"action": "ignored", "reason": "no refund id or tenant"}
+        refund = self.db.query(Refund).filter(
+            Refund.gateway_refund_id == refund_id,
+            Refund.organization_id == organization_id,
+        ).first()
+        if refund is None:
+            return {"action": "ignored", "reason": "no matching local refund"}
+        if refund.status == RefundStatus.FAILED:
+            return {"action": "already_recorded", "refund_id": refund_id}
+        if refund.status == RefundStatus.COMPLETED:
+            # Money already reversed locally; moving it backwards automatically
+            # is a financial decision. Leave the row and surface it.
+            logger.error("[stripe] refund %s failed AFTER local completion (refund row %s); needs review", refund_id, refund.id)
+            return {"action": "needs_review", "reason": "refund failed after local completion", "refund_id": refund_id}
+        previous = refund.status
+        refund.status = RefundStatus.FAILED
+        self.db.add(RefundStatusHistory(
+            organization_id=refund.organization_id,
+            refund_id=refund.id,
+            from_status=previous,
+            to_status=RefundStatus.FAILED,
+            reason=f"Stripe refund failed: {data_object.get('failure_reason') or 'unspecified'}",
+        ))
+        self.db.commit()
+        return {"action": "refund_failed", "refund_id": refund_id}
+
 
     # ── Payment recording shared by the money-movement handlers ────────────
 

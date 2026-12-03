@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Union
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.security import signing_secret
 from app.core.exceptions import (
     AlreadyExistsException,
     BadRequestException,
@@ -853,7 +854,7 @@ class QuoteService:
         ttl_days = getattr(settings, "PUBLIC_INVOICE_LINK_TTL_DAYS", 90) or 90
         now_utc = datetime.now(timezone.utc)
         expires_ts = int((now_utc + timedelta(days=ttl_days)).timestamp())
-        secret = settings.BILLING_SECRET_KEY or "change-me-billing-platform-secret"
+        secret = signing_secret()
 
         payload = f"v2|quote|{q_id}|{version}|{expires_ts}"
         sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
@@ -863,7 +864,7 @@ class QuoteService:
     def _resolve_public_quote(self, token: str) -> Quotation:
         if not token:
             raise NotFoundException("Quotation", 0)
-        secret = settings.BILLING_SECRET_KEY or "change-me-billing-platform-secret"
+        secret = signing_secret()
         now_ts = int(datetime.now(timezone.utc).timestamp())
 
         try:

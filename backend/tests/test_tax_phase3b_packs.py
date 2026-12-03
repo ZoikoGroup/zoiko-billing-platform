@@ -2,7 +2,7 @@
 tests/test_tax_phase3b_packs.py
 -------------------------------
 ZB-TAX-ARCH-001 Phase 3b: the UK and Australia native rule packs, their
-two-person approval, GOVERNED enablement (T12), the T05 UK golden case, T14
+two-person approval, GOVERNED enablement (ARCH-T12), the ARCH-T05 UK golden case, ARCH-T14
 expiry blocking, and the invoice-editor / Exceptions read models (§11).
 
 The packs read published registry rates only; the rates and sources here are
@@ -303,11 +303,12 @@ def au(w):
 
 # ── §14 scope: native packs are UK and Australia only ───────────────────
 
-def test_native_packs_are_uk_and_australia_only():
+def test_native_packs_are_uk_australia_and_india_only():   # P1-4 added India
     packs = registered_rule_packs()
-    assert set(packs) == {UkVatDomesticServices.code, AuGstDomesticServices.code}
+    assert set(packs) == {UkVatDomesticServices.code, AuGstDomesticServices.code, "IN-GST-DOMESTIC-SERVICES",
+                          "EU-OSS-B2C-DIGITAL", "EU-B2B-REVERSE-CHARGE"}       # P2-3 added the EU packs
     markets = {(m["jurisdiction_code"], m["tax_type"]) for p in packs.values() for m in p.markets()}
-    assert markets == {("GB", "VAT"), ("AU", "GST")}
+    assert {("GB", "VAT"), ("AU", "GST"), ("IN", "GST")} <= markets and all(t == "VAT" for j, t in markets if len(j) == 2 and j not in ("AU", "IN"))
     assert not any(code.startswith(("US", "CA")) for code, _ in markets)          # provider markets (Phase 4)
 
 
@@ -390,9 +391,9 @@ def test_draft_pack_is_never_used_and_never_backs_governed(w):
     assert w["uk"].tax_regime == EntityTaxRegime.LEGACY_MANUAL
 
 
-# ── T12: GOVERNED only via POST /regime with a backed activation ────────
+# ── ARCH-T12: GOVERNED only via POST /regime with a backed activation ────────
 
-def test_t12_no_governed_via_toggle_currency_or_plan(w):
+def test_arch_t12_no_governed_via_toggle_currency_or_plan(w):
     db, org, entity = w["db"], w["org"], w["uk"]
     with pytest.raises(BadRequestException, match="cannot be enabled from settings"):
         LegalEntityService(db).update_entity(entity.id, org.id, w["admin"].id, tax_regime=EntityTaxRegime.GOVERNED)
@@ -413,7 +414,7 @@ def test_t12_no_governed_via_toggle_currency_or_plan(w):
         govern(w, entity)
 
 
-def test_t12_governed_accepted_once_a_published_pack_backs_an_activation(w):
+def test_arch_t12_governed_accepted_once_a_published_pack_backs_an_activation(w):
     db, entity = w["db"], w["uk"]
     version = entity.version
     publish_pack(w, UkVatDomesticServices.code)
@@ -428,9 +429,9 @@ def test_t12_governed_accepted_once_a_published_pack_backs_an_activation(w):
         govern(w, w["au"])
 
 
-# ── T05: UK standard-rated service ──────────────────────────────────────
+# ── ARCH-T05: UK standard-rated service ──────────────────────────────────────
 
-def test_t05_uk_standard_rate_preserves_rate_and_source_version(uk):
+def test_arch_t05_uk_standard_rate_preserves_rate_and_source_version(uk):
     w, db = uk, uk["db"]
     inv = draft(w, [(w["svc"], 100, 1)])
     q = quote(w, inv)
@@ -459,7 +460,7 @@ def test_t05_uk_standard_rate_preserves_rate_and_source_version(uk):
     assert later.tax_amount == Decimal("22.00") and later.lines[0].components[0].rate_version_id == newer.id
 
 
-def test_t05_business_and_consumer_buyers_are_both_standard_rated(uk):
+def test_arch_t05_business_and_consumer_buyers_are_both_standard_rated(uk):
     for buyer in (uk["gb_business"], uk["gb_consumer"]):
         q = quote(uk, draft(uk, [(uk["svc"], 100, 1)], buyer=buyer))
         assert q.status == TaxQuoteStatus.QUOTED and q.tax_amount == Decimal("20.00")
@@ -499,9 +500,9 @@ def test_au_outside_coverage_is_not_determined(au):
     assert q.status == TaxQuoteStatus.NEEDS_EVIDENCE and q.refusal_code == "OUTSIDE_PACK_COVERAGE"
 
 
-# ── T14: expiry triggers review and blocks issue ────────────────────────
+# ── ARCH-T14: expiry triggers review and blocks issue ────────────────────────
 
-def test_t14_expired_registration_blocks_issue_and_raises_an_exception(uk):
+def test_arch_t14_expired_registration_blocks_issue_and_raises_an_exception(uk):
     w, db = uk, uk["db"]
     inv = draft(w, [(w["svc"], 100, 1)])
     assert quote(w, inv).status == TaxQuoteStatus.QUOTED
@@ -527,7 +528,7 @@ def test_t14_expired_registration_blocks_issue_and_raises_an_exception(uk):
     assert inv.status == InvoiceStatus.DRAFT
 
 
-def test_t14_expired_quote_blocks_and_is_listed(uk):
+def test_arch_t14_expired_quote_blocks_and_is_listed(uk):
     w, db = uk, uk["db"]
     inv = draft(w, [(w["svc"], 100, 1)])
     quote(w, inv)

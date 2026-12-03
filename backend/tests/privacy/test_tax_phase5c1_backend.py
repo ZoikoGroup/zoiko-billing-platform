@@ -141,7 +141,7 @@ def test_tenant_bundles_refuse_basic_roles_platform_and_other_tenants(db_session
     url = f"/api/v1/tax/evidence-bundles/registration/{world['registration'].id}"
     assert client_for(world["auditor"]).get(url).status_code == 403
     staff = client_for(make_super_admin(db_session, "tax@p5c1.example", PlatformRole.TAX_PUBLISHER))
-    assert staff.get(url).status_code == 403                                          # T13
+    assert staff.get(url).status_code == 403                                          # ARCH-T13
     other = make_organization(db_session, code="P5C1Y", name="Other")
     assert client_for(_tenant_user(db_session, other, UserRole.ORG_ADMIN, "b@p5c1y.example")).get(url).status_code == 404
 

@@ -144,7 +144,7 @@ def test_changed_pack_code_fails_closed_with_a_p1_alert(uk, monkeypatch):
     q = quote(uk, inv)
     assert q.status == TaxQuoteStatus.UNSUPPORTED and q.refusal_code == rpi.INTEGRITY_FAILED
     assert q.tax_amount is None and not q.lines and q.engine_kind is None              # no tax, no fallback
-    assert "hash" not in q.refusal_reason.lower() and UkVatDomesticServices.code not in q.refusal_reason  # T13
+    assert "hash" not in q.refusal_reason.lower() and UkVatDomesticServices.code not in q.refusal_reason  # ARCH-T13
     item = alert(db)
     assert item is not None and item.severity == AttentionSeverity.P1
     assert UkVatDomesticServices.code in item.description and "MISMATCH" in item.description

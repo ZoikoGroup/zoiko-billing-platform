@@ -95,7 +95,7 @@ def test_same_permissions_as_the_credit_note_flow(db_session, client_for, w):
     stranger = client_for(_tenant_user(db_session, other, UserRole.BILLING_ADMIN, "b@p5d1x.example"))
     assert stranger.get(urls[0][1]).status_code == 404
     staff = client_for(make_super_admin(db_session, "tp@p5d1.example", PlatformRole.TAX_PUBLISHER))
-    assert staff.get(urls[0][1]).status_code == 403                                 # T13
+    assert staff.get(urls[0][1]).status_code == 403                                 # ARCH-T13
 
 
 def test_a_legacy_invoice_is_sent_to_the_standard_flow(client_for, w):

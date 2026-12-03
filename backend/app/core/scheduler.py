@@ -154,6 +154,12 @@ def get_job_definitions() -> list[tuple[str, int, str, str]]:
 
     return [
         (
+            "app.modules.billing.tasks.webhook_inbox:run_webhook_inbox_job",
+            5,
+            "webhook_inbox_job",
+            "Stripe Webhook Inbox Worker (retries and dead-letter)",
+        ),
+        (
             "app.modules.billing.tasks.recurring_billing:run_recurring_billing_job",
             settings.RECURRING_BILLING_INTERVAL_MINUTES,
             "recurring_billing_job",

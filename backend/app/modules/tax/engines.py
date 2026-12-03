@@ -239,9 +239,13 @@ def _version_key(version) -> tuple:
     return tuple((0, int(p)) if p.isdigit() else (1, p) for p in str(version).split("."))
 
 
-def register_rule_pack(cls) -> None:
+def register_rule_pack(cls, catalogue_default: bool = True) -> None:
+    """catalogue_default=False (P2-4): registrable by its exact version, but the catalogue default for the
+    code stays the version already there until a reviewed change promotes it."""
     RULE_PACK_VERSIONS[(cls.code, cls.version)] = cls
     newest = RULE_PACKS.get(cls.code)
+    if not catalogue_default and newest is not None:
+        return
     if newest is None or _version_key(cls.version) >= _version_key(newest.version):
         RULE_PACKS[cls.code] = cls
 
@@ -358,6 +362,10 @@ class EngineResolver:
             if state["integrity"] != MATCH or pack_cls is None:
                 failure = failure or RulePackIntegrityError(row.code, row.version,
                                                             state["integrity"] if pack_cls else CODE_MISSING)
+                continue
+            # P2-3: several packs may cover one market for different transaction classes (EU OSS vs reverse
+            # charge): a pack that declares route_by_class is chosen only for its own classes.
+            if getattr(pack_cls, "route_by_class", False) and                     getattr(activation, "transaction_class", None) not in pack_cls.transaction_classes:
                 continue
             # The published declaration must still match the code (no drift).
             declared_mode = pack_cls.rounding_mode.name if pack_cls.rounding_mode else None

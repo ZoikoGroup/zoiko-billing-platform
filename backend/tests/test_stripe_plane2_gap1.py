@@ -48,7 +48,6 @@ from app.modules.billing.models import (
 from app.modules.billing.services.stripe_connect_service import (
     issue_oauth_state,
     resolve_connected_account_id,
-    verify_oauth_state,
 )
 from app.modules.billing.services.stripe_service import StripeService
 
@@ -484,21 +483,24 @@ class TestConnectWebhookRouting:
 # ═══ 16. OAuth state security (CON-2) ═════════════════════════════════════
 
 class TestOAuthStateSecurity:
+    """Basic contract; the full nonce matrix is in test_stripe_oauth_state.py."""
+
     def test_complete_oauth_rejects_missing_state(self, db):
         _org(db, 1)
         with patch(f"{MODULE}._stripe_module") as mm:  # must never be reached
             with pytest.raises(BadRequestException, match="[Ss]tate"):
-                StripeConnectServiceWithRealModule(db).complete_oauth(1, "code_x", state=None)
+                StripeConnectServiceWithRealModule(db).complete_oauth(
+                    1, "code_x", created_by=5, state=None, redirect_uri="https://x/cb")
         mm.assert_not_called()
 
-    def test_complete_oauth_rejects_forged_or_cross_tenant_state(self, db):
+    def test_complete_oauth_rejects_garbage_and_cross_tenant_state(self, db):
         _org(db, 1); _org(db, 2, "B")
-        forged = issue_oauth_state(1)[:-4] + "0000"      # tampered signature
-        foreign = issue_oauth_state(2)                    # right sig, wrong org
+        foreign = issue_oauth_state(db, 2, 9, "https://x/cb")   # real nonce, other org
         with patch(f"{MODULE}._stripe_module") as mm:
-            for bad in ("garbage", forged, foreign):
+            for bad in ("garbage", foreign):
                 with pytest.raises(BadRequestException):
-                    StripeConnectServiceWithRealModule(db).complete_oauth(1, "code_x", state=bad)
+                    StripeConnectServiceWithRealModule(db).complete_oauth(
+                        1, "code_x", created_by=5, state=bad, redirect_uri="https://x/cb")
         mm.assert_not_called()
 
     def test_valid_state_completes_oauth_flow(self, db):
@@ -513,23 +515,17 @@ class TestOAuthStateSecurity:
         }
         with patch("app.modules.billing.services.stripe_connect_service.settings") as s:
             s.STRIPE_CONNECT_CLIENT_ID = "ca_x"; s.STRIPE_SECRET_KEY = "sk_test_x"
-            # State must be issued under the SAME settings context the
-            # verification will run in (same signing secret).
-            state = issue_oauth_state(1)
+            s.BILLING_SECRET_KEY = "unit-test-signing-secret"
+            state = issue_oauth_state(db, 1, 5, "https://x/cb")
             ms = MagicMock()
             ms.OAuth.token.return_value = token_resp
             ms.Account.retrieve.return_value = acct_obj
             with patch("app.modules.billing.services.stripe_connect_service._stripe_module",
                        return_value=ms):
-                row = StripeConnectService(db).complete_oauth(1, "code_ok", state=state)
+                row = StripeConnectService(db).complete_oauth(
+                    1, "code_ok", created_by=5, state=state, redirect_uri="https://x/cb")
         assert row.connected_account_id == "acct_oauth"
         assert row.status == IntegrationConnectionStatus.ACTIVE
-
-    def test_state_round_trip_and_expiry_window(self, db):
-        assert verify_oauth_state(issue_oauth_state(7), 7) is True
-        assert verify_oauth_state(issue_oauth_state(7), 8) is False
-        assert verify_oauth_state(None, 7) is False
-        assert verify_oauth_state("", 7) is False
 
 
 # Helper: real service class under its canonical import path (kept separate so

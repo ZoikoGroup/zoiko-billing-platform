@@ -4,12 +4,13 @@ import { canApproveTaxRegistry, ROLE_REASON } from "./access";
 import {
   ActionBar, InlineError, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatAge, humanize, useStepUp,
 } from "./shared";
+import { getProviderAdapterStatus } from "./taxComplianceService";
 import {
   getPlatformDuplicates, getPlatformOvercollection, getProviderHealth, listAnomalyRuns, providerHealthAction,
 } from "./taxRegistryService";
 
 /* P9 Provider operations and P10 Findings (Phase 5c PR 2). Aggregate only
- * (T13): counts, ages and totals; never an organization, invoice or
+ * (ARCH-T13): counts, ages and totals; never an organization, invoice or
  * customer. Suspend and resume need TAX_PUBLISHER and MFA step-up. */
 
 const STALE_HEARTBEAT_SECONDS = 15 * 60;
@@ -72,6 +73,50 @@ function ProviderRow({ p, user, onChanged }) {
   );
 }
 
+const COMPARATOR_LABELS = { MATCH: "Match", DIFFERENT: "Different", UNAVAILABLE: "Unavailable", NOT_COMPARABLE: "Not comparable" };
+const DIFFERENCE_LABELS = { TOTAL_TAX_DIFFERS: "Total tax differs", LINE_TAX_DIFFERS: "Line tax differs", RATE_SET_DIFFERS: "Rate set differs" };
+
+/** P2-6: which adapters exist (AvaTax, Vertex) with their live switch, and the Stripe Tax comparator. Metadata and
+ * counts only; the comparator is never a source of truth. */
+function AdapterAndComparatorPanel() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    getProviderAdapterStatus().then((d) => alive && setData(d)).catch((e) => alive && setError(e?.message || "Couldn't load adapter status."));
+    return () => { alive = false; };
+  }, []);
+  if (error) return <InlineError message={error} />;
+  if (!data) return null;
+  const c = data.comparator;
+  return (
+    <div aria-labelledby="adapters-title" role="group">
+      <h3 id="adapters-title" className={`mb-1 text-sm font-bold ${STRONG}`}>Provider adapters</h3>
+      <ul className={`text-sm ${STRONG}`}>
+        {(data.adapters || []).map((a) => (
+          <li key={a.provider}>
+            {a.label}: {a.live_transport_enabled ? "live connection on" : "live connection off"} · {a.environments.join(", ").toLowerCase()} · {a.adapter_version}
+          </li>
+        ))}
+      </ul>
+      {c && (
+        <div className="mt-3">
+          <h4 className={`text-sm font-bold ${STRONG}`}>Stripe Tax comparison</h4>
+          <p className={`text-xs ${MUTED}`}>
+            Compares Stripe Tax with our result and records differences. It is never used to set tax. {c.enabled ? "Switched on" : "Switched off"} · last {c.window_days} days · {c.compared} compared.
+          </p>
+          <ul className={`mt-1 text-sm ${STRONG}`} aria-label="Comparison results">
+            {Object.entries(c.by_status || {}).map(([k, n]) => <li key={k}>{COMPARATOR_LABELS[k] || humanize(k)}: {n}</li>)}
+          </ul>
+          <ul className={`mt-1 text-sm ${STRONG}`} aria-label="Differences by kind">
+            {Object.entries(c.by_difference_code || {}).map(([k, n]) => <li key={k}>{DIFFERENCE_LABELS[k] || humanize(k)}: {n}</li>)}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ProviderOperationsScreen({ user }) {
   const [health, setHealth] = useState(null);
   const [error, setError] = useState(null);
@@ -98,6 +143,7 @@ export default function ProviderOperationsScreen({ user }) {
           </ul>
         </>
       )}
+      <AdapterAndComparatorPanel />
     </section>
   );
 }

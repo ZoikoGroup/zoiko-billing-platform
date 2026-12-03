@@ -343,7 +343,7 @@ def test_research_only_jurisdictions_are_labelled(w, web, client_for):
 
 def test_a_parser_stages_official_feed_drafts_only(w, web, monkeypatch):
     db = w["db"]
-    assert source_parsers.SOURCE_PARSERS == {}                                    # none registered
+    assert set(source_parsers.SOURCE_PARSERS) == {"S11", "S16", "S12"}            # P2-1 parsers
 
     class Fixture(source_parsers.SourceParser):
         def parse(self, monitor, text):

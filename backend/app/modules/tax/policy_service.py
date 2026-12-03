@@ -567,6 +567,12 @@ def source_dependency_status(db: Session, handoff_ref: str) -> dict:
                 and source.reviewer_user_id is not None and source.reviewed_at is not None)
     reason = None if approved else ("usage rights revoked (redistribution DENIED)" if revoked
                                     else "evidence not captured and reviewed")
+    # P2-2: a recorded licence that is suspended, revoked or expired freezes the source (fail closed).
+    from app.modules.tax.source_licence_service import licence_problem
+
+    licence = licence_problem(db, handoff_ref)
+    if licence is not None:
+        approved, reason = False, licence
     return {"handoff_ref": handoff_ref, "source_id": source.id, "title": source.title, "approved": approved,
             "reason": reason}
 

@@ -1,0 +1,2 @@
+{"status": 200, "headers": {}, "body": {"id": 1002, "code": "ESTIMATE", "type": "SalesOrder", "status": "Temporary", "date": "2026-06-01", "currencyCode": "CAD", "totalAmount": 100.0, "totalTax": 13.0,
+ "lines": [{"lineNumber": "1", "taxableAmount": 100.0, "tax": 13.0, "details": [{"country": "CA", "region": "ON", "jurisCode": "CA-ON", "jurisName": "ONTARIO", "jurisType": "State", "taxType": "HST", "taxName": "ON HST", "rate": 0.13, "tax": 13.0, "taxableAmount": 100.0}]}]}}

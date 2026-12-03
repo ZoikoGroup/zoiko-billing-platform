@@ -99,7 +99,7 @@ def test_roles_over_http(db_session, client_for, w):
     client_for(w["maker"]).post(f"{BASE}/{conn.id}/mode-change", json={"mode": "ESTIMATE_ONLY", "reason": "x"})
     assert client_for(w["maker"]).post(f"{BASE}/{conn.id}/mode-change/approve", json={}).status_code == 403
     staff = client_for(make_super_admin(db_session, "tp@p5c3.example", PlatformRole.TAX_PUBLISHER))
-    assert staff.post(f"{BASE}/{conn.id}/mode-change/approve", json={}).status_code == 403          # T13
+    assert staff.post(f"{BASE}/{conn.id}/mode-change/approve", json={}).status_code == 403          # ARCH-T13
     assert client_for(w["maker"]).post(f"{BASE}/{conn.id}/mode-change",
                                        json={"mode": "COMMIT", "reason": "x", "base_url": "https://evil"}).status_code == 422
 

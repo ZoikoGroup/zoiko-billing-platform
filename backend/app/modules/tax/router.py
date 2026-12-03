@@ -15,6 +15,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.core.capabilities import get_current_tenant_tax_approver
 from app.core.dependencies import (
     get_current_billing_admin,
     get_current_finance_approver,
@@ -45,7 +46,11 @@ from app.modules.tax.policy_schemas import (
     CertificateCreate,
     ClassificationCreate,
     DecisionRequest,
+    DebitNoteVoid,
+    EInvoiceCancel,
+    EInvoiceObligationCreate,
     GovernedCreditCreate,
+    GovernedDebitCreate,
     ImpactPreviewRequest,
     QuoteCreate,
     LegalBasisCreate,
@@ -85,6 +90,27 @@ router = APIRouter(
     tags=["🧾 Tax Domain"],
     dependencies=[Depends(require_active_subscription("billing"))],
 )
+
+
+@router.get("/operations/{operation_id}", summary="State of a fiscal finalize operation (own organization only)")
+def get_operation(operation_id: str, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    """Scoped state, safe error, next action and correlation id. Never a provider payload or credential;
+    an id from another organization is 404."""
+    from app.modules.tax.operation_service import OperationService, view_operation
+
+    return view_operation(OperationService(db).get(organization_id, operation_id))
+
+
+@router.get("/operations", summary="The latest finalize operation of a document (own organization only)")
+def latest_operation(document_id: int = Query(..., ge=1), document_type: str = Query("invoice", max_length=20),
+                     db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.core.exceptions import NotFoundException
+    from app.modules.tax.operation_service import OperationService, view_operation
+
+    row = OperationService(db).latest_for(organization_id, document_type, document_id)
+    if row is None:
+        raise NotFoundException("Operation")
+    return view_operation(row)
 
 
 @router.get("/legal-entities", response_model=SellerLegalEntityListResponse, summary="List seller legal entities")
@@ -174,8 +200,9 @@ def deactivate_legal_entity(
 # Phase 2 — obligations, activation, classification, buyer evidence, context
 # All tenant-scoped through get_organization_id (refuses super-admin tokens;
 # support staff reach tenant data only through an approved JIT grant).
-# Maker-checker: org_admin/billing_admin propose, a different
-# finance_approver decides.
+# Maker-checker: org_admin/billing_admin propose; activations and regime
+# changes are decided by Zoiko's tenant_tax_approver (Super Admin, P0-9, org
+# taken from the proposal record); other approvals by a different finance_approver.
 # ═════════════════════════════════════════════════════════════════════════
 
 # ── Regime (GOVERNED stays refused until Phase 3) ───────────────────────
@@ -191,7 +218,7 @@ def regime_eligibility(
 
 
 @router.post("/legal-entities/{entity_id}/regime", status_code=status.HTTP_201_CREATED,
-             summary="Propose a tax regime change (a different finance approver decides)",
+             summary="Propose a tax regime change (Zoiko's tax approver decides)",
              dependencies=[Depends(get_current_org_admin)])
 def request_regime(
     entity_id: int,
@@ -215,24 +242,32 @@ def list_regime_changes(seller_entity_id: Optional[int] = Query(None), page: Pag
     return {"items": [view_regime_change(r) for r in rows], "next_cursor": next_cursor}
 
 
+def _decide_as_tenant_tax_approver(db, approver, kind: str, proposal_id: int, approve: bool, data):
+    """Shared by the four activation / regime-change decision routes (P0-9)."""
+    from app.modules.tax import tenant_approvals
+    from app.modules.tax.registry_router import require_tax_step_up
+    from app.modules.tax.registry_schemas import StepUpRequest
+
+    def step_up():
+        require_tax_step_up(db, approver, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
+
+    return tenant_approvals.decide(db, approver, kind, proposal_id, approve=approve, reason=data.reason,
+                                   before_change=step_up)
+
+
 def _decide_regime(approve: bool):
     def handler(change_id: int, data: DecisionRequest, db: Session = Depends(get_db),
-                organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
-        from app.modules.tax.tenant_step_up import require_tenant_tax_step_up
-        from app.modules.tax.tenant_tax_service import view_regime_change
-
-        if approve:                                     # Phase 5d: tenant MFA step-up
-            require_tenant_tax_step_up(db, current_user, data.code, data.recovery_code)
-        return view_regime_change(TenantTaxService(db).decide_regime_change(
-            organization_id, current_user.id, change_id, approve=approve, reason=data.reason))
+                approver=Depends(get_current_tenant_tax_approver)):
+        # P0-9: decided by Zoiko's tenant tax approver (Super Admin); the
+        # organization comes from the proposal record, not from the login.
+        return _decide_as_tenant_tax_approver(db, approver, "regime_change", change_id, approve, data)
     return handler
 
 
 router.add_api_route("/regime-changes/{change_id}/approve", _decide_regime(True), methods=["POST"],
-                     dependencies=[Depends(get_current_finance_approver)],
-                     summary="Approve a regime change (different user)")
+                     summary="Approve a regime change (Zoiko tenant tax approver, MFA)")
 router.add_api_route("/regime-changes/{change_id}/reject", _decide_regime(False), methods=["POST"],
-                     dependencies=[Depends(get_current_finance_approver)], summary="Reject a regime change")
+                     summary="Reject a regime change (Zoiko tenant tax approver, MFA)")
 
 
 # ── Pseudonymous customer reference key (Phase 4c) ──────────────────────
@@ -467,27 +502,18 @@ def propose_activation(
     return view_activation(TenantTaxService(db).propose_activation(organization_id, current_user.id, **data.model_dump()))
 
 
-@router.post("/activations/{activation_id}/approve", summary="Approve a tax activation (different user)",
-             dependencies=[Depends(get_current_finance_approver)])
+@router.post("/activations/{activation_id}/approve",
+             summary="Approve a tax activation (Zoiko tenant tax approver, MFA)")
 def approve_activation(activation_id: int, data: DecisionRequest, db: Session = Depends(get_db),
-                       organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
-    from app.modules.tax.tenant_step_up import require_tenant_tax_step_up
-
-    activation = db.query(EntityTaxActivation).filter(EntityTaxActivation.id == activation_id,
-                                                      EntityTaxActivation.organization_id == organization_id).first()
-    if activation is not None and activation.provider_connection_id is not None:
-        # Phase 5d: a provider activation sends invoices to a provider: tenant MFA step-up.
-        require_tenant_tax_step_up(db, current_user, data.code, data.recovery_code)
-    return view_activation(TenantTaxService(db).decide_activation(
-        organization_id, current_user.id, activation_id, approve=True, reason=data.reason))
+                       approver=Depends(get_current_tenant_tax_approver)):
+    return _decide_as_tenant_tax_approver(db, approver, "activation", activation_id, True, data)
 
 
-@router.post("/activations/{activation_id}/reject", summary="Reject a tax activation",
-             dependencies=[Depends(get_current_finance_approver)])
+@router.post("/activations/{activation_id}/reject",
+             summary="Reject a tax activation (Zoiko tenant tax approver, MFA)")
 def reject_activation(activation_id: int, data: DecisionRequest, db: Session = Depends(get_db),
-                      organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
-    return view_activation(TenantTaxService(db).decide_activation(
-        organization_id, current_user.id, activation_id, approve=False, reason=data.reason))
+                      approver=Depends(get_current_tenant_tax_approver)):
+    return _decide_as_tenant_tax_approver(db, approver, "activation", activation_id, False, data)
 
 
 @router.post("/activations/{activation_id}/withdraw", summary="Withdraw a proposed activation",
@@ -873,6 +899,15 @@ def record_tax_id_verification(tax_id_id: int, data: TaxIdVerification, db: Sess
                                organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     return view_tax_id(BuyerEvidenceService(db).record_verification(
         organization_id, current_user.id, tax_id_id, **data.model_dump()))
+
+
+@router.post("/tax-ids/{tax_id_id}/verify", summary="Look the tax ID up with the authority (HMRC VAT / ABN Lookup; flags default OFF)",
+             dependencies=[Depends(get_current_billing_admin)])
+def verify_tax_id_with_authority(tax_id_id: int, db: Session = Depends(get_db),
+                                 organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.tax.verification_runner import verify_tax_id
+
+    return verify_tax_id(db, organization_id, current_user.id, tax_id_id)
 
 
 @router.post("/tax-ids/{tax_id_id}/retire", summary="Retire a buyer tax ID",
@@ -1558,3 +1593,97 @@ for _action, _dep, _summary in (
 ):
     router.add_api_route(f"/provider-transactions/{{row_id}}/{_action}", _transaction_action(_action),
                          methods=["POST"], dependencies=[Depends(_dep)], summary=_summary)
+
+
+# ── P1-6 debit notes (governed invoices; numbering per seller, series and period) ──
+
+@router.post("/invoices/{invoice_id}/debit-notes/preview",
+             summary="Preview a governed debit note from the original snapshot (nothing is written)",
+             dependencies=[Depends(get_current_billing_admin)])
+def preview_governed_debit_note(invoice_id: int, data: GovernedDebitCreate, db: Session = Depends(get_db),
+                                organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.governed_debit_service import GovernedDebitService
+
+    return GovernedDebitService(db).preview(organization_id, invoice_id, lines=[l.model_dump() for l in data.lines])
+
+
+@router.post("/invoices/{invoice_id}/debit-notes", status_code=status.HTTP_201_CREATED,
+             summary="Debit a governed invoice (tax from its snapshot; numbered gap-free per seller, series, period)",
+             dependencies=[Depends(get_current_billing_admin)])
+def create_governed_debit_note(invoice_id: int, data: GovernedDebitCreate, db: Session = Depends(get_db),
+                               organization_id: int = Depends(get_organization_id),
+                               current_user=Depends(get_current_user)):
+    from app.modules.tax.governed_debit_service import GovernedDebitService, view_debit_note
+
+    svc = GovernedDebitService(db)
+    note = svc.create(organization_id, current_user.id, invoice_id, lines=[l.model_dump() for l in data.lines],
+                      reason=data.reason, issue_date=data.issue_date)
+    return view_debit_note(db, note)
+
+
+@router.get("/invoices/{invoice_id}/debit-notes", summary="Debit notes of an invoice",
+            dependencies=[Depends(get_current_billing_admin)])
+def list_governed_debit_notes(invoice_id: int, db: Session = Depends(get_db),
+                              organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.governed_debit_service import GovernedDebitService, view_debit_note
+
+    return {"items": [view_debit_note(db, n) for n in GovernedDebitService(db).list_for_invoice(organization_id, invoice_id)]}
+
+
+@router.post("/debit-notes/{debit_note_id}/void", summary="Void a debit note (its number is never reused)",
+             dependencies=[Depends(get_current_finance_approver)])
+def void_governed_debit_note(debit_note_id: int, data: DebitNoteVoid, db: Session = Depends(get_db),
+                             organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.tax.governed_debit_service import GovernedDebitService, view_debit_note
+
+    svc = GovernedDebitService(db)
+    return view_debit_note(db, svc.void(organization_id, current_user.id, debit_note_id, data.reason))
+
+
+# ── P1-5 India e-invoice (IRP): obligations, record, cancel ──
+
+@router.get("/einvoices", summary="The e-invoice (IRP) record of a document (own organization only)",
+            dependencies=[Depends(get_current_billing_admin)])
+def get_einvoice(document_id: int = Query(..., ge=1), document_type: str = Query("invoice", max_length=20),
+                 db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.einvoice_service import EInvoiceService, view_record
+
+    row = EInvoiceService(db).record_for(organization_id, document_type, document_id)
+    if row is None:
+        raise NotFoundException("E-invoice record")
+    return view_record(row)
+
+
+@router.post("/einvoices/{document_type}/{document_id}/cancel",
+             summary="Cancel an IRN inside the authority's 24-hour window",
+             dependencies=[Depends(get_current_finance_approver)])
+def cancel_einvoice(document_type: str, document_id: int, data: EInvoiceCancel, db: Session = Depends(get_db),
+                    organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.einvoice_service import EInvoiceService, view_record
+
+    return view_record(EInvoiceService(db).cancel(organization_id, document_type, document_id,
+                                                  reason_code=data.reason_code, remarks=data.remarks))
+
+
+@router.post("/einvoice-obligations", status_code=status.HTTP_201_CREATED,
+             summary="Propose an effective-dated e-invoice obligation for a seller entity",
+             dependencies=[Depends(get_current_billing_admin)])
+def propose_einvoice_obligation(data: EInvoiceObligationCreate, db: Session = Depends(get_db),
+                                organization_id: int = Depends(get_organization_id),
+                                current_user=Depends(get_current_user)):
+    from app.modules.tax.einvoice_service import EInvoiceService
+
+    row = EInvoiceService(db).propose_obligation(organization_id, current_user.id, **data.model_dump())
+    return {"id": row.id, "status": row.status.name}
+
+
+@router.post("/einvoice-obligations/{obligation_id}/approve", summary="Approve an e-invoice obligation (different user)",
+             dependencies=[Depends(get_current_finance_approver)])
+def approve_einvoice_obligation(obligation_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+                                organization_id: int = Depends(get_organization_id),
+                                current_user=Depends(get_current_user)):
+    from app.modules.tax.einvoice_service import EInvoiceService
+
+    row = EInvoiceService(db).decide_obligation(organization_id, current_user.id, obligation_id, approve=True,
+                                                reason=data.reason)
+    return {"id": row.id, "status": row.status.name}

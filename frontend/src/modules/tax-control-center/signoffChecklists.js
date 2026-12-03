@@ -13,7 +13,7 @@ export const SIGNOFF_CHECKLISTS = {
     "Treatment confirmed: domestic B2B and B2C charged identically; an unresolved buyer treated as a consumer.",
     "Rounding confirmed: PER_LINE + HALF_UP against HMRC rounding guidance (otherwise a new pack version declares the approved mode).",
     "Market availability: GB · VAT · B2B_SERVICES and B2C_SERVICES as NATIVE_RULEPACK_APPROVED, all mandatory gates PASSED.",
-    "Golden tests reviewed: T05 (£100 net → £20 VAT → £120 gross, rate and source version preserved), B2B/B2C, outside coverage, T14; the CI run attached as the golden-test report (commit, passed, failed = 0, run URL).",
+    "Golden tests reviewed: ARCH-T05 (£100 net → £20 VAT → £120 gross, rate and source version preserved), B2B/B2C, outside coverage, ARCH-T14; the CI run attached as the golden-test report (commit, passed, failed = 0, run URL).",
     "Two-person flow: a TAX_REVIEWER registers and submits; the tax lead (TAX_PUBLISHER) approves and publishes with MFA step-up.",
   ],
   "AU-GST-DOMESTIC-SERVICES": [

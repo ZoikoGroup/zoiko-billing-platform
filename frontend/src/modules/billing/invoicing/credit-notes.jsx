@@ -44,12 +44,12 @@ const TYPE_OPTIONS = [
 
 const inputClass = "block w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 placeholder:text-slate-500 transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30";
 
-// Approval is restricted to Finance Approver (or Super Admin) by design --
+// Approval is restricted to Finance Approver only (P0-9: Super Admins no longer approve tenant finance actions) by design --
 // maker-checker separation of duties, enforced by the backend's
 // get_current_finance_approver dependency (same roles as refund approval).
 // This only decides between the button and an explanation; it is never the
 // authorization decision itself.
-const CAN_APPROVE_CREDIT_NOTE_ROLES = ["finance_approver", "super_admin"];
+const CAN_APPROVE_CREDIT_NOTE_ROLES = ["finance_approver"];
 
 export default function CreditNotesPage() {
   const { singular, plural, getLabel } = useTerminology();

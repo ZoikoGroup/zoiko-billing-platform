@@ -17,13 +17,14 @@ The analysis is read-only for every issued record; these tables are the only
 thing it writes. Tenant rows are retained tax records under the tenant
 record guard (erasure purge only).
 """
+from app.core.money_type import Money
 from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 
 from app.database import Base
 from app.modules.tax.models import register_tenant_record_guard
 
 TRIGGER_KINDS = ("rollback", "rate", "rule_pack")
-MONEY = Numeric(14, 2)
+MONEY = Money(15, 3)
 
 
 class TaxRetroAnalysis(Base):

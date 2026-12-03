@@ -132,6 +132,12 @@ jobs:
     env:
       BILLING_DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci?sslmode=disable"
       MFA_ENCRYPTION_KEY: "_Ihi7doCMnJ1O5YmFODJluXhQiSsHgcPhHpXSt8peoo="
+      # CI-only placeholders for the tax-identifier keys (P0-2). Throwaway values
+      # generated for this workflow; they protect nothing real. Production and
+      # staging use their own keys from the secret manager (see FINAL_REPORT.md
+      # "Before merge"). The encryption key must differ from MFA_ENCRYPTION_KEY.
+      TAX_IDENTIFIER_ENCRYPTION_KEY: "vc_0059JX2PDGTSiZl2Z8zDFR4-GJfHEtw6gIOW10NM="
+      TAX_IDENTIFIER_HASH_KEY: "dfT5WvX1B6jQldevURrhXUJKEL18iTvEIRzcK4W4dl0"
       STRIPE_SECRET_KEY: "sk_test_ci_placeholder"
       STRIPE_PUBLISHABLE_KEY: "pk_test_ci_placeholder"
     defaults:

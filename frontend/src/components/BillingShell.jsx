@@ -47,6 +47,7 @@ import {
   LogOut,
   Link2,
   Shield,
+  BadgeCheck,
   Repeat,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -204,7 +205,7 @@ const NAV_SECTIONS = [
 // reviewed Section 0 plan — everything else moved into in-page tabs of
 // the hub page it conceptually belongs to (routes were never deleted from
 // App.jsx, only demoted from a direct sidebar link to a tab).
-const SUPER_ADMIN_NAV_SECTIONS = [
+export const SUPER_ADMIN_NAV_SECTIONS = [
   {
     label: "Command Center",
     items: [
@@ -218,6 +219,13 @@ const SUPER_ADMIN_NAV_SECTIONS = [
       { label: "Plan Management", href: "/super-admin/plan-management", icon: Repeat },
       { label: "Users", href: "/super-admin/users", icon: UserCog },
       { label: "Support Access (JIT)", href: "/super-admin/support-access", icon: Shield },
+      // D6: platform operations; the backend (webhook_inbox.read) is the authority.
+      {
+        label: "Webhook Inbox",
+        href: "/super-admin/webhook-inbox",
+        icon: Link2,
+        visibleTo: (user) => user?.platform_role === "reliability_operator",
+      },
     ],
   },
   {
@@ -231,10 +239,28 @@ const SUPER_ADMIN_NAV_SECTIONS = [
     // ZB-TAX-ARCH-001 Phase 5a: only Zoiko tax staff (TAX_REVIEWER /
     // TAX_PUBLISHER) see it; platform administrators have no tax access by
     // default (the backend's tax_registry.* capabilities are explicit-only).
-    label: "Tax",
-    visibleTo: (user) => ["tax_reviewer", "tax_publisher"].includes(user?.platform_role),
+    // D6 (renamed from "Tax"): each entry is visible only to its own roles; the
+    // backend capabilities remain the authority.
+    label: "Tax & Compliance",
+    visibleTo: (user) => ["tax_reviewer", "tax_publisher", "tenant_tax_approver", "release_signatory", "auditor"]
+      .includes(user?.platform_role),
     items: [
-      { label: "Tax Control Center", href: "/super-admin/tax/inbox", icon: Landmark },
+      {
+        label: "Tax Control Center", href: "/super-admin/tax/inbox", icon: Landmark,
+        visibleTo: (user) => ["tax_reviewer", "tax_publisher"].includes(user?.platform_role),
+      },
+      {
+        label: "Tenant Approvals", href: "/super-admin/tax-approvals", icon: UserCheck,
+        visibleTo: (user) => user?.platform_role === "tenant_tax_approver",
+      },
+      {
+        label: "Compliance Dashboard", href: "/super-admin/tax-compliance", icon: ClipboardCheck,
+        visibleTo: (user) => ["tenant_tax_approver", "tax_publisher", "auditor"].includes(user?.platform_role),
+      },
+      {
+        label: "Certification & Release", href: "/super-admin/tax-certification", icon: BadgeCheck,
+        visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
+      },
     ],
   },
   {
@@ -266,6 +292,7 @@ const WORKSPACE_NAV_ITEMS = [
 
 const FOOTER_NAV_ITEMS = [
   { label: "User Management", href: "/organization-admin/users", icon: UserCog },
+  { label: "Accounting Export", href: "/organization-admin/accounting-export", icon: FileText },
   { label: "Platform Support Access", href: "/organization-admin/privileged-access-log", icon: Shield },
 ];
 
@@ -805,7 +832,7 @@ function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleColl
           <div key={section.label}>
             {collapsed ? null : <FlatSectionLabel label={section.label} />}
             <div className="space-y-1">
-              {section.items.map((item) => (
+              {section.items.filter((item) => !item.visibleTo || item.visibleTo(user)).map((item) => (
                 <FlatNavItem
                   key={item.href}
                   href={item.href}

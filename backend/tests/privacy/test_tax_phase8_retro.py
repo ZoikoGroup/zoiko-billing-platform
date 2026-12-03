@@ -1,4 +1,4 @@
-"""ZB-TAX-ARCH-001 Phase 8 PR 4: retroactive change analysis (handoff §10.3, T04)."""
+"""ZB-TAX-ARCH-001 Phase 8 PR 4: retroactive change analysis (handoff §10.3, ARCH-T04)."""
 import dataclasses
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -93,7 +93,7 @@ def issued(w, day=date(2026, 6, 1), price=100):
 
 
 def snapshot(db) -> dict:
-    """Every issued-record row, byte for byte (T04)."""
+    """Every issued-record row, byte for byte (ARCH-T04)."""
     return {t: [tuple(r) for r in db.execute(text(f"SELECT * FROM {t} ORDER BY id")).fetchall()] for t in TABLES}
 
 
@@ -127,7 +127,7 @@ def full(db, kind, trigger_id=None):
     return q.one()
 
 
-# ── (b) a retroactive rate correction: gate, analysis, T04 ──────────────
+# ── (b) a retroactive rate correction: gate, analysis, ARCH-T04 ──────────────
 
 def test_rate_correction_needs_a_current_preview_then_is_analysed_read_only(w, gate_on, emails):
     db = w["db"]
@@ -150,7 +150,7 @@ def test_rate_correction_needs_a_current_preview_then_is_analysed_read_only(w, g
     assert analysis.status == "PENDING" and analysis.basis == "rate_in_force"
     run_job(db)
     db.expire_all()
-    assert snapshot(db) == before                                                     # T04: byte-identical
+    assert snapshot(db) == before                                                     # ARCH-T04: byte-identical
     analysis = db.get(TaxRetroAnalysis, analysis.id)
     assert analysis.status == "DONE"
     result = db.query(TaxRetroResult).filter(TaxRetroResult.analysis_id == analysis.id).one()
@@ -273,7 +273,7 @@ def test_rollback_with_restore_compares_against_restored_logic(w, v2, monkeypatc
     emails.clear()
     before = snapshot(db)
     run_job(db)
-    assert snapshot(db) == before                                                      # T04
+    assert snapshot(db) == before                                                      # ARCH-T04
     analysis = full(db, "rollback", req.id)
     assert analysis.status == "DONE" and analysis.basis == "restored" and analysis.severity == "SEV1"
     r = db.query(TaxRetroResult).filter(TaxRetroResult.analysis_id == analysis.id).one()
@@ -359,7 +359,7 @@ def test_tenant_report_is_private_and_platform_sees_banded_aggregates(w, client_
     stranger = client_for(_tenant_user(db, other, UserRole.ORG_ADMIN, "x@p8ax.example"))
     assert stranger.get(f"/api/v1/tax/retro-analyses/{analysis.id}/documents").status_code == 404
     assert stranger.get("/api/v1/tax/retro-analyses").json()["items"] == []
-    assert client_for(w["publisher"]).get("/api/v1/tax/retro-analyses").status_code == 403         # T13
+    assert client_for(w["publisher"]).get("/api/v1/tax/retro-analyses").status_code == 403         # ARCH-T13
 
     platform = client_for(w["publisher"]).get("/api/v1/super-admin/tax-registry/retro-analyses").json()["items"][0]
     assert platform["aggregates"]["organizations_affected"] == 1

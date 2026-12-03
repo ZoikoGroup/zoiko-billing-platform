@@ -1,6 +1,6 @@
 import { NavLink, Navigate, useParams } from "react-router-dom";
 import {
-  Activity, BookOpenCheck, Copy, FileSearch, FileStack, Globe2, History, Inbox, Landmark, LayoutDashboard, ListTree, Map, Percent, Radar,
+  Activity, BadgeCheck, BookOpenCheck, Coins, Copy, FileSearch, FileStack, Globe2, History, Inbox, Landmark, LayoutDashboard, ListTree, Map, Percent, Radar,
 } from "lucide-react";
 
 import { getStoredUser } from "../../api/client";
@@ -17,6 +17,9 @@ import { ExplorerScreen, OverviewScreen, TaxCodeCatalogueScreen } from "./ReadOn
 import ShadowSelectionScreen from "./ShadowSelectionScreen";
 import RetroAnalysesScreen from "./RetroScreens";
 import SourceMonitoringScreen from "./SourceMonitoringScreen";
+import FxPolicyScreen from "./FxPolicyScreen";
+import SourceLicencesScreen from "./SourceLicencesScreen";
+import VerificationServicesScreen from "./VerificationServicesScreen";
 
 /* Tax Control Center (ZB-TAX-ARCH-001 Phase 5a): the platform tax-ops
  * console's sign-off screens. Zoiko tax staff only (TAX_REVIEWER,
@@ -34,6 +37,10 @@ export const TAX_SECTIONS = [
   { key: "explorer", label: "Jurisdictions & rates", icon: Globe2, element: ExplorerScreen },
   { key: "tax-codes", label: "Tax codes", icon: ListTree, element: TaxCodeCatalogueScreen },
   { key: "providers", label: "Provider operations", icon: Activity, element: ProviderOperationsScreen },
+  // D6 tabs, empty-state stubs until P1-1 / P1-9 / P2-1 fill them.
+  { key: "fx-policy", label: "Statutory FX policy", icon: Coins, element: FxPolicyScreen },
+  { key: "verification", label: "Verification services", icon: BadgeCheck, element: VerificationServicesScreen },
+  { key: "licences", label: "Source licences", icon: FileStack, element: SourceLicencesScreen },
   { key: "findings", label: "Findings", icon: FileSearch, element: FindingsScreen },
   { key: "shadow", label: "Shadow compare", icon: Copy, element: ShadowSelectionScreen },
   { key: "retro", label: "Retroactive analyses", icon: History, element: RetroAnalysesScreen },

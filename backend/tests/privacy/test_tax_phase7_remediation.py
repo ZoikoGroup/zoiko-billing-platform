@@ -154,7 +154,7 @@ def test_http_roles_and_tenancy(db_session, client_for, t, on):
     done = client_for(t["finance"]).post(f"{T}/batches/{bid}/approve", json={})
     assert done.status_code == 200 and done.json()["state"] == "EXECUTED" and done.json()["evidence_sha256"]
     staff = client_for(make_super_admin(db_session, "tp@p7r.example", PlatformRole.TAX_PUBLISHER))
-    assert staff.get(f"{T}/batches").status_code == 403                                          # T13
+    assert staff.get(f"{T}/batches").status_code == 403                                          # ARCH-T13
     other = make_organization(db_session, code="P7RY", name="Other")
     stranger = client_for(_tenant_user(db_session, other, UserRole.ORG_ADMIN, "a@p7ry.example"))
     assert stranger.post(f"{T}/batches/{bid}/withdraw").status_code == 404

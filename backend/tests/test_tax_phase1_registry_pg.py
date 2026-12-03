@@ -3,7 +3,7 @@
 ZB-TAX-ARCH-001 Phase 1 guarantees that only PostgreSQL can provide:
 immutability triggers (catching query().update() and raw SQL, not just ORM
 writes), the btree_gist EXCLUDE constraint against overlapping ACTIVE
-intervals (T02), and its DEFERRABLE behaviour for corrections (T04).
+intervals (ARCH-T02), and its DEFERRABLE behaviour for corrections (ARCH-T04).
 
 Runs only when TAX_PG_TEST_URL points at a PostgreSQL database already
 migrated to head (CI sets it to the workflow's Postgres service after an
@@ -176,7 +176,7 @@ def test_guard_triggers_are_installed(pg):
             "trg_tax_source_artifacts_guard"} <= names
 
 
-# ── T04: tax_rate_versions immutability at the database ─────────────────
+# ── ARCH-T04: tax_rate_versions immutability at the database ─────────────────
 
 @pytest.mark.parametrize("assignment", [
     "rate_percent = 25", "valid_from = DATE '2000-01-01'", "valid_to = DATE '2030-01-01'",
@@ -209,7 +209,7 @@ def test_only_active_to_superseded_is_allowed(pg, world):
                      {"id": version.id})
 
 
-# ── T02: EXCLUDE constraint ─────────────────────────────────────────────
+# ── ARCH-T02: EXCLUDE constraint ─────────────────────────────────────────────
 
 def test_overlapping_active_versions_are_rejected(pg, world):
     _raw_version(pg, world, valid_from=date(2020, 1, 1))

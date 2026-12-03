@@ -3,8 +3,8 @@
 ZB-TAX-ARCH-001 Phase 0: taxonomy, seller legal entities, invoice tax
 context (seller_entity_id + tax_date) and tax-rate precision.
 
-Handoff QA references: T01 (taxonomy groundwork), T12 (no activation via UI
-toggle), T13 (no default super-admin access), §02/§07 (entity-owned
+Handoff QA references: ARCH-T01 (taxonomy groundwork), ARCH-T12 (no activation via UI
+toggle), ARCH-T13 (no default super-admin access), §02/§07 (entity-owned
 obligations), §07 (decimal fixed-point precision).
 """
 from datetime import date, timedelta
@@ -135,7 +135,7 @@ def test_invalid_country_rejected_on_write(db_session):
 
 
 def test_governed_regime_cannot_be_enabled_by_toggle(db_session):
-    """T12: activation cannot come from a settings toggle."""
+    """ARCH-T12: activation cannot come from a settings toggle."""
     org = _org(db_session)
     svc = LegalEntityService(db_session)
     entity = svc.ensure_default_entity(org.id)
@@ -205,7 +205,7 @@ def test_entity_changes_are_audited(db_session):
     assert len(rows) >= 3  # bootstrap default + create + update
 
 
-# ── Tenant isolation (§12.1, T13) ────────────────────────────────────────
+# ── Tenant isolation (§12.1, ARCH-T13) ────────────────────────────────────────
 
 def test_other_tenants_entity_is_indistinguishable_from_missing(db_session):
     org_a = _org(db_session, code="ORGA")
@@ -225,10 +225,12 @@ def test_other_tenants_entity_is_indistinguishable_from_missing(db_session):
 
 
 def test_every_tax_route_requires_a_tenant_scoped_identity():
-    """T13: each tax-domain route resolves the tenant via get_organization_id,
+    """ARCH-T13: each tax-domain route resolves the tenant via get_organization_id,
     which refuses super-admin tokens."""
+    from app.core.capabilities import get_current_tenant_tax_approver
     from app.modules.tax.router import router
 
+    approver_paths = []
     for route in router.routes:
         flat = []
 
@@ -237,7 +239,17 @@ def test_every_tax_route_requires_a_tenant_scoped_identity():
                 flat.append(d.call)
                 walk(d)
         walk(route.dependant)
+        # P0-9: the four activation / regime-change decisions are Zoiko tenant_tax_approver
+        # (platform-role) routes that take the organization from the proposal record.
+        if get_current_tenant_tax_approver in flat:
+            assert get_organization_id not in flat, route.path
+            approver_paths.append(route.path)
+            continue
         assert get_organization_id in flat, f"{route.path} is not tenant-scoped"
+    assert sorted(approver_paths) == sorted([
+        "/api/v1/tax/activations/{activation_id}/approve", "/api/v1/tax/activations/{activation_id}/reject",
+        "/api/v1/tax/regime-changes/{change_id}/approve", "/api/v1/tax/regime-changes/{change_id}/reject",
+    ])
 
 
 def test_super_admin_token_is_refused_tenant_scope():

@@ -258,6 +258,13 @@ export const getCommercialEntitlementDrift = (deep = false) =>
 export const getCommercialFailedPlanTransitions = () =>
   api.get("/api/super-admin/commercial-analytics/failed-plan-transitions");
 
+// ── Webhook inbox (P0-6; counts and metadata only) ─────────────────────
+export const getWebhookInboxSummary = () => api.get("/api/super-admin/webhook-inbox/summary");
+export const getWebhookInboxEvents = (status) =>
+  api.get("/api/super-admin/webhook-inbox/events", { params: status ? { status } : {} });
+export const replayWebhookInboxEvent = (id) =>
+  api.post(`/api/super-admin/webhook-inbox/events/${id}/replay`);
+
 // ── Plan Management (Super Admin) ────────────────────────────────────────
 // Every organization next to its current Zoiko plan, and a single audited
 // action to set any organization's plan (reason mandatory).

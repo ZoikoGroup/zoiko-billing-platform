@@ -97,17 +97,8 @@ warnings.filterwarnings(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    _SECRET_PLACEHOLDERS = frozenset({
-        "change-me-billing-platform-secret",
-        "change-me-to-a-long-random-string",
-    })
-    if not settings.DEBUG and settings.BILLING_SECRET_KEY in _SECRET_PLACEHOLDERS:
-        logger.critical(
-            "BILLING_SECRET_KEY is still a default placeholder (%r). "
-            "Set a unique secret in .env before running in production.",
-            settings.BILLING_SECRET_KEY,
-        )
-        raise SystemExit("BILLING_SECRET_KEY must be overridden in production.")
+    from app.core.startup_guards import validate_production_secrets
+    validate_production_secrets(settings)
     if not settings.DEBUG:
         mfa_key = (settings.MFA_ENCRYPTION_KEY or "").strip()
         if not mfa_key:
@@ -262,6 +253,8 @@ app.include_router(auth_user_router, prefix="/api")
 app.include_router(organizations_router, prefix="/api")
 app.include_router(in_app_notifications_router, prefix="/api")
 app.include_router(super_admin_router, prefix="/api")
+from app.modules.super_admin.webhook_inbox_router import router as webhook_inbox_router
+app.include_router(webhook_inbox_router, prefix="/api")
 app.include_router(super_admin_plan_management_router, prefix="/api")
 app.include_router(commercial_billing_router, prefix="/api")
 app.include_router(commercial_entitlement_router, prefix="/api")
@@ -276,6 +269,16 @@ app.include_router(tax_domain_router)
 # ZB-TAX-ARCH-001 Phase 1 global reference registry: non-tenant reads + role-gated pipeline.
 app.include_router(tax_registry_reference_router)
 app.include_router(tax_registry_admin_router)
+from app.modules.tax.tenant_approvals_router import router as tenant_tax_approvals_router
+app.include_router(tenant_tax_approvals_router)
+from app.modules.tax.certification_router import router as tax_certification_router
+app.include_router(tax_certification_router)
+from app.modules.tax.fx_router import router as tax_fx_router
+app.include_router(tax_fx_router)
+from app.modules.tax.verification_router import router as tax_verification_router
+app.include_router(tax_verification_router)
+from app.modules.tax.provider_status_router import router as tax_provider_status_router  # noqa: E402  P2-6
+app.include_router(tax_provider_status_router)
 # Public estimate links live OUTSIDE billing_router (which is gated by
 # require_active_subscription) — the HMAC-signed token is the authentication.
 app.include_router(public_quote_router, prefix="/billing")

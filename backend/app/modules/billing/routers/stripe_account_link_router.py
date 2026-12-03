@@ -1,0 +1,61 @@
+"""modules/billing/routers/stripe_account_link_router.py
+
+P1-8 (billing admin, own organization only):
+POST /stripe/connect/account-link          start hosted onboarding for a seller legal entity
+POST /stripe/connect/account-link/return   the return page calls this with its one-time link_state
+POST /stripe/connect/reconciliation/run    reconcile Stripe payouts and fees against Billing payments
+GET  /stripe/connect/reconciliation        payouts with counts, amounts and flagged mismatches
+"""
+from typing import Optional
+
+from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.core.dependencies import get_current_billing_admin, get_current_user, get_organization_id
+from app.database import get_db
+from app.modules.billing.services.stripe_account_link_service import StripeAccountLinkService
+
+router = APIRouter(prefix="/stripe/connect", tags=["Stripe Connect"], dependencies=[Depends(get_current_billing_admin)])
+
+
+def get_account_client():
+    return None          # None = the live client, built lazily by the service; tests override this dependency
+
+
+class AccountLinkStart(BaseModel):
+    seller_entity_id: int
+    return_url: str
+    refresh_url: str
+
+
+class AccountLinkReturn(BaseModel):
+    link_state: str
+
+
+class ReconcileRun(BaseModel):
+    created_gte: Optional[int] = None
+    created_lte: Optional[int] = None
+
+
+@router.post("/account-link", status_code=status.HTTP_201_CREATED)
+def start_account_link(data: AccountLinkStart, db: Session = Depends(get_db), org: int = Depends(get_organization_id),
+                       user=Depends(get_current_user), client=Depends(get_account_client)):
+    return StripeAccountLinkService(db, client).start(org, user.id, data.seller_entity_id, data.return_url, data.refresh_url)
+
+
+@router.post("/account-link/return")
+def account_link_return(data: AccountLinkReturn, db: Session = Depends(get_db), org: int = Depends(get_organization_id),
+                        user=Depends(get_current_user), client=Depends(get_account_client)):
+    return StripeAccountLinkService(db, client).complete_return(org, user.id, data.link_state)
+
+
+@router.post("/reconciliation/run")
+def run_reconciliation(data: ReconcileRun, db: Session = Depends(get_db), org: int = Depends(get_organization_id),
+                       client=Depends(get_account_client)):
+    return StripeAccountLinkService(db, client).reconcile_payouts(org, data.created_gte, data.created_lte)
+
+
+@router.get("/reconciliation")
+def get_reconciliation(db: Session = Depends(get_db), org: int = Depends(get_organization_id)):
+    return StripeAccountLinkService(db).summary(org)
