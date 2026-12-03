@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.modules.tax.enums import EntityTaxRegime
 
@@ -50,7 +50,7 @@ class SellerLegalEntityResponse(BaseModel):
     city: Optional[str] = None
     postal_code: Optional[str] = None
     timezone: Optional[str] = None
-    primary_tax_id: Optional[str] = None
+    primary_tax_id: Optional[str] = Field(None, description="Masked (last 4 only); the full value is never returned")
     primary_tax_id_type: Optional[str] = None
     registration_number: Optional[str] = None
     is_merchant_of_record: bool
@@ -60,6 +60,12 @@ class SellerLegalEntityResponse(BaseModel):
     version: int
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
+    @field_validator("primary_tax_id", mode="before")
+    @classmethod
+    def _mask_primary_tax_id(cls, value):
+        from app.modules.tax.identifier_crypto import mask_identifier
+        return mask_identifier(value) if value else None
 
 
 class SellerLegalEntityListResponse(BaseModel):
