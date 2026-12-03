@@ -195,9 +195,11 @@ class StripeAccountLinkService:
                 continue
             matched += 1
             if (pay.currency or "").upper() != tcur or Decimal(str(pay.amount)) != amt:
-                mism.append({"code": "AMOUNT_MISMATCH", "balance_transaction_id": t.get("id")})
+                mism.append({"code": "AMOUNT_MISMATCH", "balance_transaction_id": t.get("id"), "payment_id": pay.id,
+                             "billing_amount": str(pay.amount), "stripe_amount": str(amt)})
             if Decimal(str(pay.gateway_fee or 0)) > 0 and Decimal(str(pay.gateway_fee)) != f:
-                mism.append({"code": "FEE_MISMATCH", "balance_transaction_id": t.get("id")})
+                mism.append({"code": "FEE_MISMATCH", "balance_transaction_id": t.get("id"), "payment_id": pay.id,
+                             "billing_fee": str(pay.gateway_fee), "stripe_fee": str(f)})
         payout_amount = _major(po.get("amount"), cur)
         if payout_amount != net:
             mism.append({"code": "PAYOUT_TOTAL_MISMATCH"})
@@ -217,6 +219,110 @@ class StripeAccountLinkService:
         row.mismatches = mism
         row.reconciled_at = _now()
         return row
+
+    # ── payout webhooks (R2-5) ─────────────────────────────────────────
+
+    def apply_payout_event(self, event_account: Optional[str], payout: Dict, failed: bool,
+                           env: Optional[IntegrationEnvironment] = None) -> Dict:
+        """payout.paid / payout.failed from the webhook inbox. The tenant comes from the connected account
+        row (never from the event body); a payout of an untracked account is ignored. Re-applying the same
+        payout state changes nothing (upsert on organization + account + payout id)."""
+        env = env or _resolve_environment()
+        pid = payout.get("id")
+        if not event_account or not pid:
+            return {"action": "ignored", "reason": "no connected account or payout id"}
+        acct = (self.db.query(StripeConnectedAccount).filter(StripeConnectedAccount.connected_account_id == event_account,
+                                                             StripeConnectedAccount.environment == env).first())
+        if acct is None:
+            return {"action": "ignored", "reason": "no matching local connection"}
+        org = acct.organization_id
+        if not failed:
+            row = self._reconcile_one(org, event_account, {**payout, "status": payout.get("status") or "paid"})
+            self.db.commit()
+            return {"action": "payout_reconciled", "payout_id": pid, "state": row.state}
+        # failed: flag for review without a Stripe call; amounts of an earlier reconciliation are kept
+        cur = (payout.get("currency") or "").upper()
+        row = (self.db.query(StripePayoutRecon).filter_by(organization_id=org, connected_account_id=event_account,
+                                                          payout_id=pid).first())
+        if row is None:
+            row = StripePayoutRecon(organization_id=org, connected_account_id=event_account, payout_id=pid,
+                                    currency=cur, payout_amount=_major(payout.get("amount"), cur), txn_count=0,
+                                    gross_amount=0, fee_amount=0, net_amount=0, matched_payments=0,
+                                    state="MISMATCH", mismatches=[], reconciled_at=_now())
+            self.db.add(row)
+        codes = [m.get("code") for m in (row.mismatches or [])]
+        if row.payout_status == "failed" and "PAYOUT_FAILED" in codes:
+            return {"action": "already_recorded", "payout_id": pid}
+        row.payout_status = "failed"
+        row.state = "MISMATCH"
+        row.mismatches = [m for m in (row.mismatches or []) if m.get("code") != "PAYOUT_FAILED"] + [
+            {"code": "PAYOUT_FAILED", "failure_code": payout.get("failure_code")}]
+        row.reconciled_at = _now()
+        self.db.commit()
+        return {"action": "payout_flagged_for_review", "payout_id": pid}
+
+    # ── onboarding status (fresh from Stripe) ──────────────────────────
+
+    def onboarding_status(self, organization_id: int, env: Optional[IntegrationEnvironment] = None) -> Dict:
+        """Requirements status for the settings screen. Always a fresh account fetch (never the return URL);
+        the local row is synced from it. No row = not connected, and no Stripe call is made."""
+        env = env or _resolve_environment()
+        empty = {"missing": [], "past_due": [], "eventually_due": [], "pending_verification": [], "disabled_reason": None}
+        row = (self.db.query(StripeConnectedAccount).filter(StripeConnectedAccount.organization_id == organization_id,
+                                                            StripeConnectedAccount.environment == env).first())
+        if row is None:
+            return {"state": "NOT_CONNECTED", "connected_account_id": None, **empty}
+        if row.status == IntegrationConnectionStatus.DISCONNECTED:
+            return {"state": "DISCONNECTED", "connected_account_id": row.connected_account_id, **empty,
+                    "disabled_reason": row.disabled_reason}
+        acct = self.client.retrieve_account(row.connected_account_id)
+        if acct.get("id") != row.connected_account_id:
+            raise BadRequestException("Stripe returned a different account. Nothing was changed.")
+        derived = _derive_status(acct)
+        StripeConnectService(self.db)._sync_account_fields(row, acct, derived, datetime.utcnow())
+        self.db.commit()
+        reqs = acct.get("requirements") or {}
+        state = {IntegrationConnectionStatus.ACTIVE: "COMPLETE",
+                 IntegrationConnectionStatus.ACTION_REQUIRED: "ACTION_REQUIRED",
+                 IntegrationConnectionStatus.ONBOARDING_INCOMPLETE: "ONBOARDING_INCOMPLETE"}.get(derived, "RESTRICTED")
+        return {"state": state, "connected_account_id": row.connected_account_id,
+                "charges_enabled": bool(acct.get("charges_enabled")), "payouts_enabled": bool(acct.get("payouts_enabled")),
+                "details_submitted": bool(acct.get("details_submitted")),
+                "missing": list(reqs.get("currently_due") or []), "past_due": list(reqs.get("past_due") or []),
+                "eventually_due": list(reqs.get("eventually_due") or []),
+                "pending_verification": list(reqs.get("pending_verification") or []),
+                "disabled_reason": reqs.get("disabled_reason")}
+
+    # ── mismatches only ────────────────────────────────────────────────
+
+    def mismatches(self, organization_id: int, limit: int = 200) -> Dict:
+        """Payouts in MISMATCH, organization scoped, ids/amounts/codes only. An item that names a Billing
+        payment carries the invoices that payment was allocated to (same organization)."""
+        from app.modules.billing.models import Invoice, PaymentAllocation
+
+        rows = (self.db.query(StripePayoutRecon).filter(StripePayoutRecon.organization_id == organization_id,
+                                                        StripePayoutRecon.state == "MISMATCH")
+                .order_by(StripePayoutRecon.id.desc()).limit(limit).all())
+        pay_ids = {m.get("payment_id") for r in rows for m in (r.mismatches or []) if m.get("payment_id")}
+        inv_by_pay: Dict[int, list] = defaultdict(list)
+        if pay_ids:
+            q = (self.db.query(PaymentAllocation.payment_id, Invoice.id, Invoice.invoice_number)
+                 .join(Invoice, Invoice.id == PaymentAllocation.invoice_id)
+                 .filter(PaymentAllocation.organization_id == organization_id, Invoice.organization_id == organization_id,
+                         PaymentAllocation.payment_id.in_(pay_ids)))
+            for pid, iid, num in q.all():
+                inv_by_pay[pid].append({"invoice_id": iid, "invoice_number": num})
+        items = []
+        for r in rows:
+            ms = []
+            for m in (r.mismatches or []):
+                item = dict(m)
+                item["invoices"] = inv_by_pay.get(m.get("payment_id"), []) if m.get("payment_id") else []
+                ms.append(item)
+            items.append({"payout_id": r.payout_id, "currency": r.currency, "payout_amount": str(r.payout_amount),
+                          "status": r.payout_status, "net": str(r.net_amount), "fees": str(r.fee_amount),
+                          "reconciled_at": r.reconciled_at.isoformat() if r.reconciled_at else None, "mismatches": ms})
+        return {"count": len(items), "items": items}
 
     # ── reads ──────────────────────────────────────────────────────────────
 
