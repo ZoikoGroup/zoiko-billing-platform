@@ -50,7 +50,11 @@ def test_tax_id_is_ciphertext_in_the_database_and_plaintext_through_the_orm(w):
     db = w["db"]
     for column in ("value_raw", "value_normalized"):
         stored = _stored(db, "customer_tax_ids", column, row.id)
-        assert stored.startswith(ic.PREFIX) and "123" not in stored and "GB" not in stored
+        expected = {"value_raw": RAW, "value_normalized": "GB123-456.789"}[column]
+        # Checks that cannot fail by chance: envelope prefix, not the plaintext, the whole plaintext is
+        # absent, and it decrypts back. (Short fragments such as "GB" or "123" can occur in random base64.)
+        assert stored.startswith(ic.PREFIX) and stored != expected and expected not in stored
+        assert ic.decrypt_identifier(stored) == expected
     db.expire_all()
     again = db.get(CustomerTaxId, row.id)
     assert again.value_raw == RAW and again.value_normalized == "GB123-456.789"
@@ -204,7 +208,8 @@ def test_migration_encrypts_existing_rows_and_downgrade_restores_them():
             "SELECT registration_number, registration_number_hash, registration_number_last4 "
             "FROM entity_tax_registrations")).one()
     assert raw.startswith(ic.PREFIX) and norm.startswith(ic.PREFIX) and reg.startswith(ic.PREFIX)
-    assert "999888" not in reg and "123" not in raw
+    assert reg != "GB999888777" and "GB999888777" not in reg
+    assert raw != " gb 123 " and " gb 123 " not in raw
     assert ic.decrypt_identifier(raw) == " gb 123 " and ic.decrypt_identifier(reg) == "GB999888777"
     assert h == ic.identifier_hash(7, "CUSTOMER_TAX_ID", "GB123") and l4 == "B123"
     assert rh == ic.identifier_hash(7, "REGISTRATION", "GB999888777") and rl4 == "8777"
