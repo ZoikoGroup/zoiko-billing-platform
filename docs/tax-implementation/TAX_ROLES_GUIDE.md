@@ -12,9 +12,9 @@ Five roles handle tax: three Super Admin roles and two Organization roles. No pe
 | --- | --- | --- | --- |
 | Tax Reviewer (`tax_reviewer`) | Super Admin | Tax Control Center | Enters official rates with their government source; drafts rule packs and market settings. The "maker". |
 | Tax Publisher (`tax_publisher`) | Super Admin | Tax Control Center | Approves and publishes what the Tax Reviewer prepared, with MFA. Never their own work. Usually the Tax Lead. |
-| Tenant Tax Approver (new) | Super Admin | Tax Control Center → Tenant approvals | Approves or rejects an organization's tax activation or regime change, with MFA. Replaces the Finance Approver for tax. |
+| Tenant Tax Approver (new) | Super Admin | Tax Control Center → Tenant approvals | Approves or rejects an organization's tax activation, regime change, legal basis or e-invoice obligation, with MFA. Replaces the Finance Approver for these. |
 | Org Admin | Organization | Tax Governance | Registers the company's seller legal entities; proposes switching an entity to GOVERNED tax. |
-| Billing Admin | Organization | Tax Governance, invoice editor | Records registrations, customer tax addresses, buyer tax IDs and exemption certificates; proposes tax activations; issues invoices and credit notes. |
+| Billing Admin | Organization | Tax Governance, invoice editor | Records registrations, customer tax addresses, buyer tax IDs and exemption certificates; proposes tax activations and legal bases; issues invoices and credit notes. |
 
 A normal Super Admin (`platform_administrator`) gets none of the three tax roles automatically; each must be assigned on purpose.
 
@@ -34,6 +34,8 @@ An organization gets automatic tax on an invoice only after nine steps, passing 
 
 If any step is missing, the invoice shows "tax not determined" and cannot be issued. It never charges 0% as a guess.
 
+A legal basis (the recorded reason for charging tax without a registration, used by step 6 instead of a registration) is decided the same way as an activation: the tenant proposes it, the Tenant Tax Approver approves or rejects it with MFA, the organization is taken from the legal-basis record, and the approver cannot be the proposer. A legal basis that was already waiting under the old flow (decided by the organization's Finance Approver) is decided by the Tenant Tax Approver now; nothing needs to be re-entered.
+
 A rejected proposal returns to the Billing Admin or Org Admin with the approver's reason; they fix it and propose again.
 
 ## What the Tenant Tax Approver can and cannot see
@@ -44,6 +46,9 @@ The approver sees only what is needed to decide one proposal, and nothing about 
 | --- | --- |
 | Organization name and the seller entity's legal name and country | Invoices, invoice lines, amounts |
 | The proposed market, tax type, transaction class and start date | Customers, customer addresses, buyer tax IDs |
+| For a legal basis: the market, validity dates, the basis text, whether a document is attached | Anything about the organization's evidence once the proposal is decided |
+| While a legal basis, activation or e-invoice obligation is PENDING: the evidence reference and the supporting document, through a view-only "View evidence" action (every view is audited, nothing is shown after the decision) | |
+| For an e-invoice obligation: the entity, effective dates, covered document types | |
 | Registration status, validity dates and verification result | The full registration number (shown masked, e.g. `GB•••••789`) |
 | Who proposed it and when | Exemption certificates and their files |
 | Whether the market is published and its gates passed | Payments, Stripe data, reports |
@@ -73,7 +78,7 @@ The specs are explicit on this:
 | Market availability (which countries Zoiko supports) | Tax Publisher | Super Admin → Tax Control Center |
 | Certification register, G1–G8 gates, capability flags | Release signatories | Super Admin → Tax Control Center |
 | Provider catalogue and health | Tax Publisher / Ops | Super Admin → Tax Control Center |
-| Approval of tenant activations and regime changes | Tenant Tax Approver | Super Admin → Tenant approvals (redacted view) |
+| Approval of tenant activations, regime changes and legal bases | Tenant Tax Approver | Super Admin → Tenant approvals (redacted view) |
 | Compliance monitoring across tenants | Tenant Tax Approver / Ops | Super Admin → compliance dashboard with counts only: pending approvals, registrations expiring, blocked invoices per tenant, no raw IDs |
 | Seller legal entities | Org Admin | Org Admin → Tax governance → Legal entities |
 | Tax registrations and legal bases | Org Admin / Billing Admin | Org Admin → Tax governance → Registrations |
@@ -112,7 +117,7 @@ Tax approvals move from the organization's Finance Approver to a Super Admin Ten
 
 The narrow view in the section above keeps the change close to the spec's intent. Management should still record it as an approved amendment in the close-out register (Engineering Close-out §14), owner Mr Lennox.
 
-Scope of the change: only tax activations and tax regime changes. Refunds, discounts, write-offs and billing credit notes keep their current approval flow.
+Scope of the change: tax activations, tax regime changes and (R2-3) legal bases. Refunds, discounts, write-offs and billing credit notes keep their current approval flow. Still with the organization's Finance Approver: product classifications, provider connection mode changes, voids, manual resolutions, shadowing and pseudonym acknowledgements. (R2-14) E-invoice obligations (P1-5) moved to the Tenant Tax Approver too; a platform administrator alone changes the certification flag modes (Super Admin, Platform, Certification modes), shown read-only to release signatories, the Tax Publisher and the Auditor.
 
 Code changes needed:
 
@@ -125,3 +130,6 @@ Code changes needed:
 - [x] "Tenant Approvals" screen in `frontend/src/modules/tax-control-center/TenantApprovalsScreen.jsx` (own route /super-admin/tax-approvals per D6; reuses the shared inbox components, not `ApprovalsInboxScreen.jsx` itself, because the data and actions differ).
 - [x] Org-side screens show "Waiting for Zoiko tax approval" and the decision with its reason.
 - [x] Tests: approver cannot read invoices, customers or tax IDs; cannot approve own proposal; general Super Admin is refused; audit entry written.
+- [x] R2-3: `POST /api/v1/tax/legal-bases/{id}/approve` and `/reject` use `get_current_tenant_tax_approver` (MFA step-up, organization from the record, approver is not the proposer); the legal basis appears in the Tenant Approvals inbox (`kind: legal_basis`) and in the Compliance Dashboard pending count; Tax governance shows "Waiting for Zoiko tax approval" for a proposed legal basis. Tests: `tests/privacy/test_legal_basis_approver.py`.
+
+- [x] R2-14: `POST /api/v1/tax/einvoice-obligations/{id}/approve` and `/reject` use `get_current_tenant_tax_approver` (eight approver routes in total); evidence view endpoints under `/api/v1/super-admin/tenant-tax-approvals/{kind}/{id}/evidence`; Certification modes screen `/super-admin/certification-modes`; `organizations.tax_no` encrypted and masked. Tests: `tests/privacy/test_einvoice_obligation_approver.py`, `test_approver_evidence_view.py`, `test_cert_modes_panel_r214.py`, `tests/test_org_tax_no_encrypted.py`.

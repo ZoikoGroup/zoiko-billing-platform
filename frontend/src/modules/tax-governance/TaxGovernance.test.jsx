@@ -12,7 +12,7 @@ const { svc, current } = vi.hoisted(() => ({
     "listJurisdictions", "listTaxTypes", "listPeople", "listCoverage", "listTaxCodes", "listLegalEntities",
     "createLegalEntity", "updateLegalEntity", "setDefaultLegalEntity", "getRegimeEligibility", "proposeRegimeChange",
     "listRegimeChanges", "withdrawRegimeChange", "listRegistrations", "createRegistration",
-    "listLegalBases", "proposeLegalBasis", "decideLegalBasis", "withdrawLegalBasis", "uploadEvidence",
+    "listLegalBases", "proposeLegalBasis", "withdrawLegalBasis", "uploadEvidence",
     "listActivations", "proposeActivation", "withdrawActivation", "getActivationEffective",
     "listProviderConnections", "listClassifications", "proposeClassification", "previewClassificationImpact",
     "decideClassification", "withdrawClassification", "searchProducts", "searchCustomers", "getCustomerTaxEvidence",
@@ -161,14 +161,17 @@ describe("registrations and legal bases (T3)", () => {
     expect(evidenceProblem(new File(["x"], "a.gif", { type: "image/gif" }))).toMatch(/PDF, PNG or JPEG/);
   });
 
-  it("disables approve for the proposer, with the reason as text", async () => {
-    current.user = { id: 3, role: "finance_approver" };
-    svc.listLegalBases.mockImplementation(() => page([{ id: 40, seller_entity_id: 10, jurisdiction_id: 1, tax_type_id: 4,
-      legal_basis: "Sch 1A", evidence_ref: "cab", valid_from: "2025-01-01", status: "PROPOSED", recorded_by: 3 }]));
-    renderAt("registrations");
-    const approve = await screen.findByRole("button", { name: "Approve" });
-    expect(approve).toBeDisabled();
-    expect(screen.getAllByText(/You proposed this; a different finance approver must decide it./).length).toBeGreaterThan(0);
+  it("waits for Zoiko's tax approver for a legal basis, no approve or reject for any tenant role (R2-3)", async () => {
+    for (const user of [APPROVER, ADMIN, { id: 3, role: "finance_approver" }]) {
+      current.user = user;
+      svc.listLegalBases.mockImplementation(() => page([{ id: 40, seller_entity_id: 10, jurisdiction_id: 1, tax_type_id: 4,
+        legal_basis: "Sch 1A", evidence_ref: "cab", valid_from: "2025-01-01", status: "PROPOSED", recorded_by: 3 }]));
+      const { unmount } = renderAt("registrations");
+      expect(await screen.findByText("Waiting for Zoiko tax approval")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+      unmount();
+    }
   });
 
   it("shows proposers by name, not user id", async () => {
