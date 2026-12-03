@@ -143,6 +143,11 @@ class GovernedDebitService:
         return (self.db.query(DebitNote).filter(DebitNote.organization_id == organization_id,
                                                 DebitNote.invoice_id == invoice_id).order_by(DebitNote.id).all())
 
+    def list_all(self, organization_id: int) -> list:
+        """Every debit note of the organization, newest first (the debit note list screen)."""
+        return (self.db.query(DebitNote).filter(DebitNote.organization_id == organization_id)
+                .order_by(DebitNote.id.desc()).all())
+
     def void(self, organization_id: int, actor_id: int, debit_note_id: int, reason: str) -> DebitNote:
         """VOIDED keeps its number; the number is never reused."""
         row = self.get(organization_id, debit_note_id)
@@ -162,6 +167,7 @@ def view_debit_note(db: Session, row: DebitNote) -> dict:
                                                DebitNoteTaxLine.organization_id == row.organization_id)
              .order_by(DebitNoteTaxLine.id).all())
     return {"id": row.id, "debit_note_number": row.debit_note_number, "invoice_id": row.invoice_id,
+            "customer_id": row.customer_id,
             "status": row.status.name, "series_code": row.series_code, "period_key": row.period_key,
             "currency": row.currency, "subtotal": row.subtotal, "tax_amount": row.tax_amount,
             "total_amount": row.total_amount, "issue_date": row.issue_date, "reason": row.reason,

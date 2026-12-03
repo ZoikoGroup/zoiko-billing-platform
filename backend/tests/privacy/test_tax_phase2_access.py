@@ -132,6 +132,10 @@ def test_every_phase2_tenant_route_resolves_the_tenant_scope():
     assert {r.path for r in approver_routes} == {
         "/api/v1/tax/activations/{activation_id}/approve", "/api/v1/tax/activations/{activation_id}/reject",
         "/api/v1/tax/regime-changes/{change_id}/approve", "/api/v1/tax/regime-changes/{change_id}/reject",
+        # R2-3: legal-basis decisions moved to the same approver, deliberately.
+        "/api/v1/tax/legal-bases/{basis_id}/approve", "/api/v1/tax/legal-bases/{basis_id}/reject",
+        # R2-14 (D-R2-a): e-invoice obligation decisions moved to the same approver, deliberately.
+        "/api/v1/tax/einvoice-obligations/{obligation_id}/approve", "/api/v1/tax/einvoice-obligations/{obligation_id}/reject",
     }
     for route in routes:
         if route in approver_routes:

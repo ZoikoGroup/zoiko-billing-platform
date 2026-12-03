@@ -212,6 +212,67 @@ def _fetch_logo_flowable(logo_url: Optional[str], max_width_mm: float = 35, max_
         return None
 
 
+def _split_rows(tax_split, currency: str) -> List[tuple]:
+    """(label, amount text) per India GST component for the totals block: 'CGST 9%', 'SGST 9%' or 'IGST 18%'."""
+    rows = []
+    for e in tax_split or []:
+        rate = e["rate_percent"].normalize()
+        rate_text = format(rate, "f")
+        rows.append((f'{e["label"]} {rate_text}%', _fmt_inr(e["tax_amount"], currency)))
+    return rows
+
+
+def _irp_flowables(einvoice: Optional[dict], width: float) -> list:
+    """The IRP block of a printed document: IRN, acknowledgement and the authority-signed QR when registered; a
+    plain 'registration pending' note while the authority has not answered. Nothing for a document that is not an
+    IRN document (no record). The signed QR is the authority's signed payload, drawn as a QR code unchanged."""
+    if not einvoice:
+        return []
+    from reportlab.graphics.barcode.qr import QrCodeWidget
+    from reportlab.graphics.shapes import Drawing
+    from reportlab.lib import colors
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
+
+    base = getSampleStyleSheet()["Normal"]
+    title = ParagraphStyle("IrpTitle", parent=base, fontSize=9.5, leading=12, fontName="Helvetica-Bold")
+    text = ParagraphStyle("IrpText", parent=base, fontSize=8.5, leading=11.5, textColor=colors.HexColor("#4B5563"))
+    state = einvoice.get("state")
+    lines = [Paragraph("e-Invoice (IRP)", title)]
+    if state == "REGISTERED" and einvoice.get("irn"):
+        lines.append(Paragraph(f'<b>IRN</b>: {einvoice["irn"]}', text))
+        if einvoice.get("ack_no"):
+            lines.append(Paragraph(f'<b>Ack No</b>: {einvoice["ack_no"]}', text))
+        if einvoice.get("ack_date"):
+            lines.append(Paragraph(f'<b>Ack Date</b>: {_fmt_date(einvoice["ack_date"])}', text))
+    elif state == "CANCELLED":
+        lines.append(Paragraph("The IRN of this document has been cancelled.", text))
+        if einvoice.get("irn"):
+            lines.append(Paragraph(f'<b>IRN</b>: {einvoice["irn"]}', text))
+    else:
+        lines.append(Paragraph("Registration with the invoice registration portal is pending. "
+                               "The IRN and signed QR code are added once it is registered.", text))
+    cells = [lines]
+    widths = [width]
+    if state == "REGISTERED" and einvoice.get("signed_qr"):
+        qr = QrCodeWidget(einvoice["signed_qr"])
+        x1, y1, x2, y2 = qr.getBounds()
+        size = 32 * mm
+        drawing = Drawing(size, size, transform=[size / (x2 - x1), 0, 0, size / (y2 - y1), 0, 0])
+        drawing.add(qr)
+        cells = [lines, drawing]
+        widths = [width - 38 * mm, 36 * mm]
+    block = Table([cells], colWidths=widths)
+    block.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#E5E7EB")),
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F9FAFB")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    return [Spacer(1, 3 * mm), block]
+
+
 def _build_document(
     title: str,
     document_number: str,
@@ -235,6 +296,8 @@ def _build_document(
     item_headers: Optional[List[str]] = None,
     item_widths: Optional[List[float]] = None,
     footer_lines: Optional[List[str]] = None,
+    tax_split: Optional[list] = None,
+    einvoice: Optional[dict] = None,
 ) -> bytes:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -341,6 +404,8 @@ def _build_document(
         ["Discount", _fmt_money(discount_amount, currency)],
         [_tax_label(), _fmt_money(tax_amount, currency)],
     ]
+    for label, amount in _split_rows(tax_split, currency):          # India GST: CGST / SGST (UTGST) / IGST
+        totals_data.append([f"   {label}", amount])
     if shipping_amount:
         totals_data.append(["Shipping", _fmt_money(shipping_amount, currency)])
     if round_off:
@@ -356,6 +421,7 @@ def _build_document(
         ("TOPPADDING", (0, -1), (-1, -1), 6),
     ]))
     elements.append(totals_table)
+    elements.extend(_irp_flowables(einvoice, doc.width))
 
     if notes:
         elements.append(Spacer(1, 8 * mm))
@@ -583,6 +649,8 @@ def _build_invoice_document(
     trial: bool = False,
     shipping: Any = None,
     watermark: Optional[str] = None,
+    tax_split: Optional[list] = None,
+    einvoice: Optional[dict] = None,
 ) -> bytes:
     """Render an invoice PDF matching the on-screen React preview design:
     purple accent, status pill, Code/HSN item table, Indian amount-in-words,
@@ -832,6 +900,8 @@ def _build_invoice_document(
         totals_rows.append([p("Discount", total_row_style), p(_fmt_inr(discount, currency), total_row_style)])
     if show["show_tax_breakdown"]:
         totals_rows.append([p(_tax_label(), total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
+        for label, amount in _split_rows(tax_split, currency):      # India GST: CGST / SGST (UTGST) / IGST
+            totals_rows.append([p(label, total_row_style), p(amount, total_row_style)])
     if show["show_shipping"] and shipping and float(shipping or 0) != 0:
         totals_rows.append([p("Shipping", total_row_style), p(_fmt_inr(shipping, currency), total_row_style)])
     totals_rows.append([p("Total", total_bold_style), p(_fmt_inr(total, currency), total_bold_style)])
@@ -860,6 +930,7 @@ def _build_invoice_document(
         ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
     elements.append(words_total)
+    elements.extend(_irp_flowables(einvoice, doc.width))
     elements.append(Spacer(1, 4 * mm))
 
     # ---- Payment Details + Terms (render only when data present) ----
@@ -1431,6 +1502,16 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None) -> 
         getattr(org_config, "billing_phone", None) or getattr(org_config, "phone", None),
     ]
 
+    # R2-12: India GST split from the governed snapshot and the IRP facts of this invoice (none for a legacy or
+    # non-IRN invoice: the PDF is then exactly what it was).
+    tax_split, einvoice = [], None
+    organization_id = getattr(invoice, "organization_id", None)
+    if db is not None and organization_id:
+        from app.modules.tax import document_statutory as statutory
+
+        tax_split = statutory.invoice_tax_split(db, organization_id, getattr(invoice, "tax_quote_id", None))
+        einvoice = statutory.einvoice_facts(db, organization_id, "invoice", invoice.id)
+
     from app.modules.billing.utils.money_display import money_display
 
     with money_display(org_config):
@@ -1466,6 +1547,8 @@ def _build_invoice_pdf_with_prefs(v: dict) -> bytes:
         trial=_org_on_trial(db, getattr(invoice, "organization_id", None)),
         shipping=getattr(invoice, "shipping_amount", None),
         watermark=invoice_watermark_text(prefs_from_config(org_config), getattr(invoice, "status", None)),
+        tax_split=v["tax_split"],
+        einvoice=v["einvoice"],
     )
 
 
@@ -1519,6 +1602,64 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None) -> bytes:
         total_amount=credit_note.total_amount,
         notes=getattr(credit_note, "reason", None),
         footer_text=getattr(org_config, "invoice_footer", None),
+    )
+
+
+def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invoice_number: Optional[str] = None) -> bytes:
+    """Render a governed debit note PDF (P1-6): one row per debited line, the India GST split when the snapshot
+    has it, and the IRN/signed QR when the note has an IRP record. All amounts come from the stored note."""
+    org_name = getattr(org_config, "company_name", None) or "Zoiko Billing"
+    currency = _document_currency(debit_note.currency, org_config)
+    status = debit_note.status
+    status_label = (status.value if hasattr(status, "value") else str(status)).replace("_", " ").title()
+    detail_rows = [
+        ("Issue Date", _fmt_date(debit_note.issue_date)),
+        ("Status", status_label),
+        ("Against Invoice", invoice_number or f"#{debit_note.invoice_id}"),
+    ]
+    tax_split, einvoice, item_rows = [], None, []
+    if db is not None:
+        from app.modules.billing.debit_note_models import DebitNoteTaxLine
+        from app.modules.tax import document_statutory as statutory
+
+        org_id = debit_note.organization_id
+        lines = (db.query(DebitNoteTaxLine).filter(DebitNoteTaxLine.debit_note_id == debit_note.id,
+                                                   DebitNoteTaxLine.organization_id == org_id)
+                 .order_by(DebitNoteTaxLine.id).all())
+        seen = set()
+        for l in lines:                                    # one row per debited line: its net and its tax
+            if l.tax_quote_line_id in seen:
+                continue
+            seen.add(l.tax_quote_line_id)
+            same = [x for x in lines if x.tax_quote_line_id == l.tax_quote_line_id]
+            tax = sum((x.tax_amount for x in same), type(l.tax_amount)(0))
+            item_rows.append((l.description or "Additional charge", "1", l.taxable_base, tax, l.taxable_base + tax))
+        tax_split = statutory.debit_note_tax_split(db, org_id, debit_note.id)
+        einvoice = statutory.einvoice_facts(db, org_id, "debit_note", debit_note.id)
+    if not item_rows:
+        item_rows = [(debit_note.reason or "Debit note", "1", debit_note.subtotal, debit_note.tax_amount, debit_note.total_amount)]
+
+    return _build_document(
+        title="Debit Note",
+        document_number=debit_note.debit_note_number,
+        accent_color="#B45309",
+        org_name=org_name,
+        org_address_lines=_org_address_lines(org_config),
+        org_logo_url=getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None),
+        customer_name=getattr(customer, "display_name", None) or getattr(customer, "company_name", ""),
+        customer_address_lines=[getattr(customer, "billing_address", None), getattr(customer, "billing_country", None),
+                                getattr(customer, "email", None)],
+        detail_rows=detail_rows,
+        item_rows=item_rows,
+        currency=currency,
+        subtotal=debit_note.subtotal,
+        discount_amount=None,
+        tax_amount=debit_note.tax_amount,
+        total_amount=debit_note.total_amount,
+        notes=getattr(debit_note, "reason", None),
+        footer_text=getattr(org_config, "invoice_footer", None),
+        tax_split=tax_split,
+        einvoice=einvoice,
     )
 
 

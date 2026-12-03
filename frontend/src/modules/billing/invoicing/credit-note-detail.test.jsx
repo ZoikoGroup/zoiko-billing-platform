@@ -139,6 +139,14 @@ describe("CreditNoteDetailPage — happy path", () => {
 });
 
 describe("CreditNoteDetailPage — apply-to-invoice validation", () => {
+  it.each([["KWD", "0.001"], ["JPY", "1"], ["GBP", "0.01"]])(
+    "the apply-amount input step follows the currency decimals (%s -> %s)", async (currency, step) => {
+      await loadPage({ status: "issued", remaining_amount: 110, currency });
+      fireEvent.click(screen.getByRole("button", { name: "Apply to Invoice" }));
+      const [, amountInput] = await waitFor(() => screen.getAllByRole("spinbutton"));
+      expect(amountInput.getAttribute("step")).toBe(step);
+    });
+
   it("blocks the API call and shows an error when amount is zero", async () => {
     await loadPage({ status: "issued", remaining_amount: 110 });
 
