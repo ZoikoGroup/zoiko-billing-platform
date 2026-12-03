@@ -1020,6 +1020,11 @@ def _serialize_public_invoice(invoice: PlatformInvoice) -> dict:
     }
 
 
+def _masked_identifier(value):
+    from app.modules.tax.identifier_crypto import mask_or_none
+    return mask_or_none(value)
+
+
 def _serialize_organization_summary(invoice: PlatformInvoice) -> dict:
     organization = invoice.account.organization if invoice.account else None
     if not organization:
@@ -1037,7 +1042,7 @@ def _serialize_organization_summary(invoice: PlatformInvoice) -> dict:
         "state": organization.state,
         "country": organization.country,
         "postal_code": organization.postal_code,
-        "tax_no": organization.tax_no,
+        "tax_no": _masked_identifier(organization.tax_no),
         "registration_number": organization.registration_number,
     }
 
