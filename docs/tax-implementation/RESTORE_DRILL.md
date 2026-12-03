@@ -62,3 +62,11 @@ The SQLite drill cannot prove any of these. The CI job (Postgres service, same m
 - It restores into an empty database; it does not test restoring over existing data or a partial restore of one tenant.
 - Timestamps and numeric values are compared as stored by SQLite; Postgres types (`numeric`, `timestamptz`, `jsonb`)
   need the CI run.
+
+## Restore note: invoice revision triggers (R2-17, found 2026-12-03)
+
+`invoices.revision` is owned by database triggers (Postgres migration f7a9c1e3b5d0; the SQLite twin is created with the tables). A data-only restore inserts `invoice_items` rows, which fires the item triggers and raises the parent invoice's revision. Restored invoices would then carry a different revision from the backup, and a client holding the old `expected_revision` would get 409 REVISION_CONFLICT on finalize.
+
+- Postgres: load the data with triggers off, for example `pg_restore --disable-triggers` (needs a superuser) or `SET session_replication_role = replica` for the load session, then verify that `revision` equals the backup for every invoice.
+- The SQLite drill (`tests/restore_drill`, `restore_dump`) drops the five revision triggers while the rows load and recreates them afterwards. `test_the_drill_passes_end_to_end` failed with `restore_row_counts_and_content` before this change, which is how the problem was found.
+- Add the revision check to the Postgres/CI half of the drill.
