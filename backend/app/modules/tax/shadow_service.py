@@ -257,6 +257,11 @@ def _shadow_determination(db: Session, selections: list):
         def resolver(self, organization_id):
             return _ShadowResolver()
 
+        def _certification_gate(self, *args, **kwargs):
+            # R2-2: a shadow run only compares; it never issues, so it must not consult or log certification
+            # flags (its stand-in activations are not real rows either).
+            return None
+
         def _effective_activations(self, organization_id, seller_entity_id, jurisdiction_ids, cls, tax_date):
             out = []
             jurisdictions = {j.code: j for j in db.query(TaxJurisdiction).filter(TaxJurisdiction.id.in_(jurisdiction_ids))}

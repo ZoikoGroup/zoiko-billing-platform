@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import BadRequestException
 from app.modules.billing.models import (
     BillingAuditAction,
+    Invoice,
     RecognitionMethod,
     RecognitionStatus,
     RevenueRecognitionEntry,
@@ -19,7 +20,7 @@ from app.modules.billing.repositories.revenue import (
 )
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import filter_allowed, safe_commit, safe_commit_and_refresh
-from app.modules.billing.utils.currency_utils import round_money
+from app.modules.billing.utils.currency_utils import money_json, round_money, split_amount
 
 logger = logging.getLogger("zoiko_billing")
 
@@ -43,6 +44,10 @@ class RevenueRecognitionService:
         start_date: date, end_date: date, **data: Any,
     ) -> RevenueRecognitionSchedule:
         data = filter_allowed(data, SCHEDULE_ALLOWED_FIELDS)
+        currency = self._invoice_currency(organization_id, invoice_id)
+        total_amount = round_money(total_amount, currency)
+        data.pop("recognized_amount", None)
+        data.pop("deferred_amount", None)
         sched = self.sched_repo.create(
             organization_id, invoice_id=invoice_id,
             recognition_method=recognition_method,
@@ -61,6 +66,13 @@ class RevenueRecognitionService:
             self._release_prorated(sched, recognition_method)
         self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "RevenueRecognitionSchedule", sched.id)
         return sched
+
+    def _invoice_currency(self, organization_id: int, invoice_id: int):
+        return self.db.query(Invoice.currency).filter(
+            Invoice.id == invoice_id, Invoice.organization_id == organization_id).scalar()
+
+    def _currency_of(self, sched: RevenueRecognitionSchedule):
+        return self._invoice_currency(sched.organization_id, sched.invoice_id)
 
     def _release_immediate(self, sched: RevenueRecognitionSchedule) -> None:
         self.entry_repo.create(
@@ -117,13 +129,8 @@ class RevenueRecognitionService:
         if count == 0:
             self.sched_repo.update(sched.id, sched.organization_id, status=RecognitionStatus.COMPLETED)
             return
-        total_amount = Decimal(str(sched.total_amount))
-        per_period = round_money(total_amount / Decimal(str(count)))
-        running_total = Decimal("0")
-        for i, entry_date in enumerate(dates):
-            is_last = (i == count - 1)
-            amount = (total_amount - running_total) if is_last else per_period
-            running_total += amount
+        parts = split_amount(sched.total_amount, count, self._currency_of(sched))
+        for entry_date, amount in zip(dates, parts):
             self.entry_repo.create(
                 sched.organization_id,
                 schedule_id=sched.id, entry_date=entry_date,
@@ -165,6 +172,7 @@ class RevenueRecognitionService:
             return {"schedule_id": sched_id, "recognized": 0, "remaining": 0, "status": "completed"}
         as_of = as_of_date or date.today()
         entries = self.entry_repo.list_unreleased(organization_id, sched_id)
+        currency = self._currency_of(sched)
         recognized = Decimal("0")
         for entry in entries:
             if entry.entry_date <= as_of:
@@ -181,8 +189,8 @@ class RevenueRecognitionService:
             safe_commit_and_refresh(self.db, sched)
         return {
             "schedule_id": sched_id,
-            "recognized": float(recognized),
-            "remaining": float(sched.deferred_amount) if sched.deferred_amount else 0,
+            "recognized": money_json(recognized, currency),
+            "remaining": money_json(sched.deferred_amount, currency) if sched.deferred_amount else 0,
             "status": sched.status.value,
         }
 
@@ -202,13 +210,20 @@ class RevenueRecognitionService:
 
     def recognize_all_pending(self, organization_id: int, as_of_date: Optional[date] = None) -> Dict[str, Any]:
         pending = self.sched_repo.list_pending(organization_id)
-        total_recognized = Decimal("0")
+        by_currency: Dict[Any, Decimal] = {}
         schedules_processed = 0
         for sched in pending:
+            currency = self._currency_of(sched)
             result = self.recognize_revenue(sched.id, organization_id, as_of_date)
-            total_recognized += Decimal(str(result["recognized"]))
+            by_currency[currency] = by_currency.get(currency, Decimal("0")) + Decimal(str(result["recognized"]))
             schedules_processed += 1
+        # total_recognized keeps its old shape (a number); it is a plain sum, meaningful for one currency only,
+        # so the per-currency figures are returned next to it.
+        grand = sum(by_currency.values(), Decimal("0"))
         return {
             "schedules_processed": schedules_processed,
-            "total_recognized": float(total_recognized),
+            "total_recognized": float(grand),
+            "recognized_by_currency": [
+                {"currency": c, "total_recognized": money_json(v, c)} for c, v in by_currency.items()
+            ],
         }

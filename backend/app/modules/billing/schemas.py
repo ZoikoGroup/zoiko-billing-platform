@@ -1913,9 +1913,13 @@ class QuotationCreate(BaseModel):
     valid_until: Optional[date] = None
     notes: Optional[str] = None
     terms: Optional[str] = None
+    # Optional issuing seller entity; validated by the service (own org,
+    # active). Omitted -> the organization's default entity.
+    seller_entity_id: Optional[int] = None
 
 
 class QuotationUpdate(BaseModel):
+    seller_entity_id: Optional[int] = None
     subject: Optional[str] = None
     discount_percentage: Optional[Decimal] = None
     currency: Optional[str] = None
@@ -1932,6 +1936,7 @@ class QuotationResponse(BaseModel):
     quote_number: str
     quote_version: int
     status: QuoteStatus
+    seller_entity_id: Optional[int] = None
     subject: Optional[str]
     subtotal: Decimal
     discount_percentage: Decimal
@@ -2383,6 +2388,7 @@ class InvoiceResponse(BaseModel):
     quotation_id: Optional[int]
     contract_id: Optional[int]
     seller_entity_id: Optional[int] = None
+    revision: Optional[int] = None           # R2-4: send it back as expected_revision on finalize
     invoice_number: str
     invoice_type: InvoiceType
     status: InvoiceStatus
@@ -4144,7 +4150,7 @@ class BillingConfigurationResponse(BaseModel):
     default_tax_rate_id: Optional[int]
     tax_label: str
     tax_id_label: Optional[str] = None
-    tax_number: Optional[str]
+    tax_number: Optional[str] = Field(None, description="Masked (last 4 only); the full value is never returned")
     tax_profiles: List[Dict[str, Any]]
     is_tax_inclusive_default: bool
     show_tax_on_invoice: bool
@@ -4281,6 +4287,12 @@ class BillingConfigurationResponse(BaseModel):
     updated_at: Optional[datetime]
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("tax_number", mode="before")
+    @classmethod
+    def _mask_tax_number(cls, value):
+        from app.modules.tax.identifier_crypto import mask_or_none
+        return mask_or_none(value)
 
 
 class BillingConfigurationResetResponse(BaseModel):

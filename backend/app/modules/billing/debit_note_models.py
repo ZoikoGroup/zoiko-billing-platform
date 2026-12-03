@@ -98,3 +98,9 @@ class DebitNoteTaxLine(Base):
     taxable_base           = Column(Money(15, 3), nullable=False)
     tax_amount             = Column(Money(15, 3), nullable=False)
     created_at             = Column(DateTime(timezone=True), nullable=False)
+
+
+# R2-15: new debit notes only in fully covered currencies.
+from app.modules.billing.utils.currency_guard import register_currency_guard  # noqa: E402
+
+register_currency_guard((DebitNote, "debit notes"))

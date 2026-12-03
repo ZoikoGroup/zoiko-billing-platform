@@ -82,7 +82,10 @@ class SellerLegalEntity(Base):
     # Primary identifiers. Per-jurisdiction registrations with effective
     # dates arrive in Phase 2 (entity_tax_registrations); this is the
     # entity's headline identifier only. Tenant-private (§12.1).
-    primary_tax_id       = Column(String(100), nullable=True)
+    # Encrypted at rest (identifier_crypto); hash/last-4 serve lookup and masked display (R2-9).
+    primary_tax_id       = Column(EncryptedIdentifier, nullable=True)
+    primary_tax_id_hash  = Column(String(64), nullable=True, index=True)
+    primary_tax_id_last4 = Column(String(4), nullable=True)
     primary_tax_id_type  = Column(String(50), nullable=True)
     registration_number  = Column(String(100), nullable=True)
 
@@ -711,6 +714,14 @@ def _guard_manual_resolution_evidence_write_once(session, flush_context, instanc
 def _registration_lookup_columns(mapper, connection, target):
     target.registration_number_hash = identifier_hash(target.organization_id, "REGISTRATION", target.registration_number)
     target.registration_number_last4 = last4(target.registration_number)
+
+
+@event.listens_for(SellerLegalEntity, "before_insert")
+@event.listens_for(SellerLegalEntity, "before_update")
+def _seller_entity_lookup_columns(mapper, connection, target):
+    plain = target.primary_tax_id
+    target.primary_tax_id_hash = identifier_hash(target.organization_id, "SELLER_PRIMARY_TAX_ID", plain) if plain else None
+    target.primary_tax_id_last4 = last4(plain) if plain else None
 
 
 @event.listens_for(CustomerTaxId, "before_insert")

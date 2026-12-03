@@ -56,8 +56,8 @@ OWNERS = {
     "NO_LINES": ("billing_admin", "Add at least one line."),
     "PRICING_MODE_MIXED": ("billing_admin", "Use either tax-inclusive or tax-exclusive prices on every line."),
     "NOT_DETERMINED": ("org_admin", "Check the entity's registrations and activations for this market; a "
-                                    "finance approver approves changes."),
-    "NO_EFFECTIVE_ACTIVATION": ("org_admin", "Propose a tax activation for this market; a finance approver approves it."),
+                                    "Zoiko tax approver approves changes."),
+    "NO_EFFECTIVE_ACTIVATION": ("org_admin", "Propose a tax activation for this market; a Zoiko tax approver approves it."),
     "NO_APPROVED_RATE": ("zoiko_tax_team", "No published rate covers the tax date; Zoiko's tax team must publish one."),
     "OUTSIDE_PACK_COVERAGE": ("zoiko_tax_team", "This supply is outside governed coverage; it cannot be issued in "
                                                 "governed mode yet."),

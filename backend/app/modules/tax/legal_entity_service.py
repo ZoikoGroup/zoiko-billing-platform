@@ -31,6 +31,7 @@ from app.modules.billing.models import BillingAuditAction, Invoice, InvoiceStatu
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.utils.country_tax_profiles import get_country_tax_profile
 from app.modules.tax.enums import EntityTaxRegime
+from app.modules.tax.identifier_crypto import MASK_CHAR, mask_identifier
 from app.modules.tax.models import SellerLegalEntity
 
 logger = logging.getLogger("zoiko_billing")
@@ -50,11 +51,20 @@ ENTITY_WRITABLE_FIELDS = {
 JURISDICTION_LOCKED_FIELDS = {"country_code", "subdivision_code"}
 
 
+def _audit_value(key, value):
+    """Audit-safe value: enums as text, the primary tax id masked."""
+    if key == "primary_tax_id":
+        return mask_identifier(value) if value else None
+    return value.value if hasattr(value, "value") else value
+
+
 def _normalize(data: Dict[str, Any]) -> Dict[str, Any]:
     out = {k: v for k, v in data.items() if k in ENTITY_WRITABLE_FIELDS}
     for key in ("entity_code", "legal_name", "display_name", "primary_tax_id", "registration_number"):
         if isinstance(out.get(key), str):
             out[key] = out[key].strip() or None
+    if isinstance(out.get("primary_tax_id"), str) and out["primary_tax_id"].startswith(MASK_CHAR):
+        out.pop("primary_tax_id")  # a masked value echoed back by a form is never a new identifier
     if out.get("entity_code"):
         out["entity_code"] = out["entity_code"].upper()
     if "country_code" in out and out["country_code"] is not None:
@@ -213,7 +223,7 @@ class LegalEntityService:
         self.db.flush()
         self.audit.log_no_commit(
             organization_id, created_by, BillingAuditAction.CREATE, "SellerLegalEntity", entity.id,
-            new_values={k: (v.value if hasattr(v, "value") else v) for k, v in data.items()},
+            new_values={k: _audit_value(k, v) for k, v in data.items()},
         )
         self.db.commit()
         self.db.refresh(entity)
@@ -231,7 +241,7 @@ class LegalEntityService:
                 and entity.tax_regime == EntityTaxRegime.GOVERNED:
             raise BadRequestException(
                 "The governed tax regime cannot be left from settings: propose the change with "
-                "POST /api/v1/tax/legal-entities/{id}/regime; a different finance approver decides it.")
+                "POST /api/v1/tax/legal-entities/{id}/regime; Zoiko's tax approver decides it.")
         if expected_version is not None and entity.version != expected_version:
             raise BadRequestException("This legal entity was modified by someone else. Reload and try again.")
 
@@ -256,8 +266,8 @@ class LegalEntityService:
         entity.version = (entity.version or 1) + 1
         self.audit.log_no_commit(
             organization_id, updated_by, BillingAuditAction.UPDATE, "SellerLegalEntity", entity_id,
-            old_values={k: (v.value if hasattr(v, "value") else v) for k, v in old.items()},
-            new_values={k: (v.value if hasattr(v, "value") else v) for k, v in changed.items()},
+            old_values={k: _audit_value(k, v) for k, v in old.items()},
+            new_values={k: _audit_value(k, v) for k, v in changed.items()},
         )
         self.db.commit()
         self.db.refresh(entity)

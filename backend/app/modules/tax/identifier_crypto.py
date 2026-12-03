@@ -130,6 +130,16 @@ def mask_from_last4(tail: Optional[str]) -> str:
     return MASK_CHAR * 4 + (tail or "")
 
 
+def is_masked(value: Optional[str]) -> bool:
+    """True for a masked display value a form echoed back (never a new identifier)."""
+    return isinstance(value, str) and value.startswith(MASK_CHAR)
+
+
+def mask_or_none(value: Optional[str]) -> Optional[str]:
+    """Pydantic-validator helper: masked form of a stored identifier, None when empty."""
+    return mask_identifier(value) if value else None
+
+
 def mask_identifier(value: Optional[str]) -> str:
     """Masked form of a plaintext identifier, for responses, UI text and logs."""
     return mask_from_last4(last4(value))

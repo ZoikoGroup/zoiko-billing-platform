@@ -549,6 +549,9 @@ class BillingAdminService:
                 except (ValueError, TypeError):
                     warnings.append(f"Default tax rate ID '{val}' is not a valid integer")
 
+            if field == "tax_number" and val:
+                from app.modules.tax.identifier_crypto import mask_identifier
+                val = mask_identifier(val)      # R2-14: the diagnostics never echo the identifier itself
             items.append(TaxDiagnosticsItem(
                 field=field,
                 # str(SomeEnum) yields "TaxCalculationMethod.EXCLUSIVE"; show the

@@ -9,6 +9,7 @@ import { StatusBadge as SharedStatusBadge, Spinner } from "../../../components/b
 import { paymentApi, invoiceApi, customerApi, auditApi, refundApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate, extractArray } from "../../../utils/billing-helpers";
 
+import { currencyStep, currencyMin, roundToCurrency } from "../../../utils/currency";
 function StatusBadge({ status }) {
   const icons = { cleared: CheckCircle, pending: Clock, processing: Clock, failed: XCircle, refunded: RefreshCw, cancelled: Ban };
   return <SharedStatusBadge status={status} icon={icons[status] || Clock} />;
@@ -244,7 +245,8 @@ export default function PaymentDetailPage() {
   const btnClass = "inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-brand/30";
   const isActing = (a) => actionLoading === a;
   const allocatedTotal = allocations.reduce((s, a) => s + parseFloat(a.amount || 0), 0);
-  const remaining = parseFloat(payment.amount || 0) - allocatedTotal;
+  // Rounded to the currency's own decimals (JPY 0, GBP 2, KWD 3) so float noise never shows up as a limit.
+  const remaining = Number(roundToCurrency(parseFloat(payment.amount || 0) - allocatedTotal, payment.currency) || 0);
 
   const renderOverview = () => (
     <div className="space-y-6">
@@ -513,7 +515,7 @@ export default function PaymentDetailPage() {
         </div>
       </div>
 
-      {remaining > 0.005 && payment.status === "cleared" && (
+      {remaining > 0 && payment.status === "cleared" && (
         <div className="mt-4 p-4 bg-brand-50/50 border border-brand-200 rounded-xl">
           <h4 className="text-sm font-semibold text-slate-900 mb-3 flex items-center gap-2"><Plus size={15} className="text-brand-600" /> Allocate Unallocated ({formatDisplayCurrency(remaining)})</h4>
           {openInvoices.length === 0 ? (
@@ -535,7 +537,7 @@ export default function PaymentDetailPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">Amount ({payment.currency})</label>
-                  <input type="number" min="0.01" step="0.01" max={remaining.toFixed(2)} value={allocateForm.amount}
+                  <input type="number" min={currencyMin(payment.currency)} step={currencyStep(payment.currency)} max={roundToCurrency(remaining, payment.currency)} value={allocateForm.amount}
                     onChange={(e) => setAllocateForm((p) => ({ ...p, amount: e.target.value }))}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:border-brand-300 focus:outline-none focus:ring-1 focus:ring-brand/30" />
                 </div>
@@ -862,7 +864,7 @@ export default function PaymentDetailPage() {
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">Refund Amount ({payment.currency}) *</label>
-              <input type="number" min="0.01" step="0.01" max={parseFloat(payment.amount || 0)} value={refundAmount}
+              <input type="number" min={currencyMin(payment.currency)} step={currencyStep(payment.currency)} max={parseFloat(payment.amount || 0)} value={refundAmount}
                 onChange={(e) => setRefundAmount(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
               <p className="text-xs text-slate-500 mt-1">Max: {formatDisplayCurrency(payment.amount, payment.currency)}</p>

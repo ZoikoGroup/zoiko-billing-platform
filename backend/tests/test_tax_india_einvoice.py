@@ -39,6 +39,13 @@ SELLER = _gstin("27", "AAPFU0939F")
 BUYER = _gstin("29", "ABCDE1234F")
 
 
+@pytest.fixture(autouse=True)
+def _cert_flags_off(monkeypatch):
+    """R2-2: these tests exercise the IRP flow itself; the E_INVOICE certification flag has its own tests
+    (test_cert_flag_enforcement.py). E_INVOICE defaults to enforce, so switch it off here."""
+    monkeypatch.setenv("TAX_CERT_ENFORCE_E_INVOICE", "off")
+
+
 @pytest.fixture()
 def fake():
     gateway = FakeIrpGateway()

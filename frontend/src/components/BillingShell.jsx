@@ -46,6 +46,7 @@ import {
   ChevronsRight,
   LogOut,
   Link2,
+  Scale,
   Shield,
   BadgeCheck,
   Repeat,
@@ -159,6 +160,7 @@ const NAV_SECTIONS = [
       { label: "Invoice Schedule", href: "/billing/invoice-schedules", icon: Calendar },
       { label: "Credit Notes", href: "/billing/credit-notes", icon: ClipboardCheck },
       { label: "Credit Note Dashboard", href: "/billing/credit-notes/dashboard", icon: LayoutDashboard },
+      { label: "Debit Notes", href: "/billing/debit-notes", icon: ClipboardCheck },
       { label: "Reports", href: "/billing/invoicing/reports", icon: FileText },
       { label: "Settings", href: "/billing/invoices/settings", icon: SlidersHorizontal },
     ],
@@ -218,6 +220,20 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
       { label: "Organizations", href: "/super-admin/organizations", icon: Building2 },
       { label: "Plan Management", href: "/super-admin/plan-management", icon: Repeat },
       { label: "Users", href: "/super-admin/users", icon: UserCog },
+      // R2-1: platform_role.manage (platform_administrator); the backend is the authority.
+      {
+        label: "Platform Roles",
+        href: "/super-admin/platform-roles",
+        icon: ShieldCheck,
+        visibleTo: (user) => user?.platform_role === "platform_administrator",
+      },
+      // R2-14 (D-R2-c): tax_certification.mode (platform_administrator); the backend is the authority.
+      {
+        label: "Certification modes",
+        href: "/super-admin/certification-modes",
+        icon: BadgeCheck,
+        visibleTo: (user) => user?.platform_role === "platform_administrator",
+      },
       { label: "Support Access (JIT)", href: "/super-admin/support-access", icon: Shield },
       // D6: platform operations; the backend (webhook_inbox.read) is the authority.
       {
@@ -290,9 +306,11 @@ const WORKSPACE_NAV_ITEMS = [
   { label: "Help & Documentation", href: "/billing/workspace/help", icon: HelpCircle },
 ];
 
-const FOOTER_NAV_ITEMS = [
+export const FOOTER_NAV_ITEMS = [
   { label: "User Management", href: "/organization-admin/users", icon: UserCog },
   { label: "Accounting Export", href: "/organization-admin/accounting-export", icon: FileText },
+  { label: "Stripe Onboarding", href: "/organization-admin/stripe-onboarding", icon: Link2 },
+  { label: "Payout Reconciliation", href: "/organization-admin/payout-reconciliation", icon: Scale },
   { label: "Platform Support Access", href: "/organization-admin/privileged-access-log", icon: Shield },
 ];
 
@@ -699,7 +717,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
         </button>
       </div>
 
-      <div className="sidebar-nav flex-1 min-h-0 space-y-3 overflow-y-auto overscroll-contain pb-4 pr-1">
+      <nav aria-label="Main navigation" className="sidebar-nav flex-1 min-h-0 space-y-3 overflow-y-auto overscroll-contain pb-4 pr-1">
         {showOrgNav && visibleTop.length > 0 ? (
           <div className="mb-6 space-y-3 border-b border-white/10 pb-6">
             {visibleTop.map((item) => (
@@ -764,7 +782,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
             ))}
           </div>
         ) : null}
-      </div>
+      </nav>
 
       <SidebarFooter onNavigate={onNavigate} />
     </div>
@@ -815,7 +833,7 @@ function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleColl
         </button>
       </div>
 
-      <div className="sidebar-nav flex-1 min-h-0 space-y-1 overflow-y-auto overscroll-contain pr-1">
+      <nav aria-label="Super Admin navigation" className="sidebar-nav flex-1 min-h-0 space-y-1 overflow-y-auto overscroll-contain pr-1">
         <div className="cockpit-strip mb-3 space-y-1 border-b border-white/10 pb-4">
           <CockpitLink
             to="/super-admin/dashboard"
@@ -875,7 +893,7 @@ function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleColl
             />
           </div>
         </div>
-      </div>
+      </nav>
 
       <SidebarFooter collapsed={collapsed} onNavigate={onNavigate} />
     </div>

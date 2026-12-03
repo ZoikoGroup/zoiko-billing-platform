@@ -4,7 +4,10 @@ app/modules/tax/tenant_approvals.py
 Tenant tax approvals by Zoiko's Tenant Tax Approver (P0-9, TAX_ROLES_GUIDE.md
 "Design change from the spec").
 
-Scope: tax activations and tax regime changes only. The approver is a Super
+Scope: tax activations, tax regime changes, legal bases for collecting
+without a registration (R2-3; before that the tenant Finance Approver decided
+legal bases) and e-invoice obligations (R2-14, D-R2-a; before that a tenant
+maker-checker). The approver is a Super
 Admin with the explicit tenant_tax_approver platform role. They see a REDACTED
 view of one proposal at a time (organization name, seller entity legal name and
 country, proposed market, registration status/dates/verification with the
@@ -27,14 +30,17 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ForbiddenException, NotFoundException
 from app.modules.organizations.models import Organization
+from app.modules.tax.einvoice_models import EInvoiceObligation
 from app.modules.tax.enums import RegistrationStatus, TaxQuoteStatus, TenantApprovalStatus
 from app.modules.tax.identifier_crypto import last4, mask_from_last4
-from app.modules.tax.models import EntityTaxActivation, EntityTaxRegistration, SellerLegalEntity, TaxRegimeChange
+from app.modules.tax.models import (
+    EntityTaxActivation, EntityTaxLegalBasis, EntityTaxRegistration, SellerLegalEntity, TaxRegimeChange,
+)
 from app.modules.tax.policy_service import current_availability
 from app.modules.tax.quote_models import TaxQuote
 from app.modules.tax.tenant_tax_service import TenantTaxService
 
-KINDS = ("activation", "regime_change")
+KINDS = ("activation", "regime_change", "legal_basis", "einvoice_obligation")
 BLOCKING_QUOTE_STATUSES = (
     TaxQuoteStatus.NEEDS_EVIDENCE, TaxQuoteStatus.UNSUPPORTED, TaxQuoteStatus.STALE,
     TaxQuoteStatus.PROVIDER_UNAVAILABLE, TaxQuoteStatus.REVIEW_REQUIRED,
@@ -109,11 +115,57 @@ def regime_view(db: Session, row: TaxRegimeChange) -> dict:
     }
 
 
+def legal_basis_view(db: Session, row: EntityTaxLegalBasis) -> dict:
+    """The redacted legal basis (R2-3): who, where, the basis text the approver
+    has to judge, dates, who proposed. The evidence reference and the attached
+    evidence file stay with the tenant (only whether a document is attached is
+    shown); no registration data, customers or invoices."""
+    entity = db.get(SellerLegalEntity, row.seller_entity_id)
+    from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
+
+    jurisdiction = db.get(TaxJurisdiction, row.jurisdiction_id)
+    tax_type = db.get(TaxTypeDefinition, row.tax_type_id)
+    return {
+        "kind": "legal_basis", "id": row.id, "status": row.status.name,
+        "organization_name": _org_name(db, row.organization_id),
+        "seller_entity": _entity_view(entity),
+        "market": {"jurisdiction_code": jurisdiction.code if jurisdiction else None,
+                   "tax_type": tax_type.code if tax_type else None,
+                   "effective_from": _iso(row.valid_from), "effective_to": _iso(row.valid_to)},
+        "legal_basis": row.legal_basis,
+        "evidence_attached": row.evidence_file_id is not None,
+        "replaces_id": row.predecessor_id,
+        "proposed_by": row.recorded_by, "proposed_at": _iso(row.created_at),
+        "decision_reason": row.decision_reason, "decided_at": _iso(row.approved_at),
+    }
+
+
+def einvoice_obligation_view(db: Session, row: EInvoiceObligation) -> dict:
+    """Redacted e-invoice obligation (R2-14): who, which entity, dates, covered
+    document types, who proposed. The turnover evidence reference is not shown
+    here; the approver fetches it through the audited evidence view (D-R2-b)."""
+    entity = db.get(SellerLegalEntity, row.seller_entity_id)
+    return {
+        "kind": "einvoice_obligation", "id": row.id, "status": row.status.name,
+        "organization_name": _org_name(db, row.organization_id),
+        "seller_entity": _entity_view(entity),
+        "effective_from": _iso(row.effective_from), "effective_to": _iso(row.effective_to),
+        "document_types": list(row.document_types or []),
+        "evidence_attached": bool((row.turnover_evidence_ref or "").strip()),
+        "proposed_by": row.proposed_by, "proposed_at": _iso(row.created_at),
+        "decision_reason": row.decision_reason, "decided_at": _iso(row.approved_at),
+    }
+
+
 def _model(kind: str):
+    if kind == "einvoice_obligation":
+        return EInvoiceObligation
     if kind == "activation":
         return EntityTaxActivation
     if kind == "regime_change":
         return TaxRegimeChange
+    if kind == "legal_basis":
+        return EntityTaxLegalBasis
     raise NotFoundException("Approval kind", kind)
 
 
@@ -126,8 +178,18 @@ def load_proposal(db: Session, kind: str, proposal_id: int):
     return row
 
 
+def _proposer(row) -> Optional[int]:
+    return row.recorded_by if isinstance(row, EntityTaxLegalBasis) else row.proposed_by
+
+
 def _view(db, kind, row):
-    return activation_view(db, row) if kind == "activation" else regime_view(db, row)
+    if kind == "activation":
+        return activation_view(db, row)
+    if kind == "legal_basis":
+        return legal_basis_view(db, row)
+    if kind == "einvoice_obligation":
+        return einvoice_obligation_view(db, row)
+    return regime_view(db, row)
 
 
 def list_pending(db: Session, user) -> list:
@@ -137,7 +199,7 @@ def list_pending(db: Session, user) -> list:
         for row in db.query(model).filter(model.status == TenantApprovalStatus.PROPOSED).order_by(model.id):
             view = _view(db, kind, row)
             blocked = market_conflict(db, kind, row, user) or (
-                "You proposed this change." if row.proposed_by == user.id else None)
+                "You proposed this change." if _proposer(row) == user.id else None)
             view["can_decide"] = blocked is None
             view["reason_if_not"] = blocked
             items.append(view)
@@ -172,13 +234,25 @@ def decide(db: Session, user, kind: str, proposal_id: int, *, approve: bool, rea
     conflict = market_conflict(db, kind, row, user)
     if conflict:
         raise ForbiddenException(conflict)
-    if row.proposed_by is not None and row.proposed_by == user.id:
+    if _proposer(row) is not None and _proposer(row) == user.id:
         raise ForbiddenException("You proposed this change; a different user must approve or reject it.")
     if before_change is not None:
         before_change()
     svc = TenantTaxService(db)
     if kind == "activation":
         decided = svc.decide_activation(organization_id, user.id, proposal_id, approve=approve, reason=reason)
+    elif kind == "legal_basis":
+        decided = svc.decide_legal_basis(organization_id, user.id, proposal_id, approve=approve, reason=reason)
+    elif kind == "einvoice_obligation":
+        from app.modules.billing.models import BillingAuditAction
+        from app.modules.billing.services.audit_service import BillingAuditService
+        from app.modules.tax.einvoice_service import EInvoiceService
+
+        decided = EInvoiceService(db).decide_obligation(organization_id, user.id, proposal_id, approve=approve,
+                                                        reason=reason)
+        BillingAuditService(db).log(      # tenant-visible log: the organization's admins see who decided
+            organization_id, user.id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
+            "EInvoiceObligation", decided.id, new_values={"status": decided.status.name})
     else:
         decided = svc.decide_regime_change(organization_id, user.id, proposal_id, approve=approve, reason=reason)
     _platform_audit(db, user, kind, decided, organization_id, approve, reason)
@@ -211,7 +285,7 @@ def compliance_counts(db: Session, today: Optional[date] = None) -> dict:
     def bucket(org_id):
         return rows.setdefault(org_id, {"pending_approvals": 0, "registrations_expiring": 0, "invoices_blocked": 0})
 
-    for model in (EntityTaxActivation, TaxRegimeChange):
+    for model in (EntityTaxActivation, TaxRegimeChange, EntityTaxLegalBasis, EInvoiceObligation):
         for org_id, n in db.query(model.organization_id, func.count(model.id)).filter(
                 model.status == TenantApprovalStatus.PROPOSED).group_by(model.organization_id):
             bucket(org_id)["pending_approvals"] += n
@@ -229,4 +303,72 @@ def compliance_counts(db: Session, today: Optional[date] = None) -> dict:
     items = [{"organization_id": org_id, "organization_name": _org_name(db, org_id), **counts}
              for org_id, counts in sorted(rows.items())]
     totals = {k: sum(i[k] for i in items) for k in ("pending_approvals", "registrations_expiring", "invoices_blocked")}
-    return {"as_of": today.isoformat(), "expiry_window_days": EXPIRY_WINDOW_DAYS, "totals": totals, "items": items}
+    from app.modules.tax.certification_service import grandfather_counts
+
+    return {"as_of": today.isoformat(), "expiry_window_days": EXPIRY_WINDOW_DAYS, "totals": totals, "items": items,
+            "grandfathered": grandfather_counts(db)}     # R2-2: platform-level counts of signed exceptions
+
+
+# -- D-R2-b: audited, view-only evidence while a proposal is pending ----------
+
+EVIDENCE_KINDS = ("activation", "legal_basis", "einvoice_obligation")
+
+
+def _evidence_sources(db: Session, kind: str, row) -> list:
+    """(label, evidence_ref, evidence_file_id) for what backs this proposal."""
+    if kind == "legal_basis":
+        return [("legal_basis", row.evidence_ref, row.evidence_file_id)]
+    if kind == "einvoice_obligation":
+        return [("turnover_evidence", row.turnover_evidence_ref, None)]
+    sources = []
+    if row.registration_id and row.registration is not None:
+        sources.append(("registration", row.registration.evidence_ref, row.registration.evidence_file_id))
+    if row.legal_basis_id and row.legal_basis is not None:
+        sources.append(("legal_basis", row.legal_basis.evidence_ref, row.legal_basis.evidence_file_id))
+    return sources
+
+
+def _pending_for_evidence(db: Session, kind: str, proposal_id: int):
+    """Evidence is visible only while the proposal is PROPOSED; afterwards (or for a
+    kind without evidence) the answer is the same 404 as an unknown id."""
+    if kind not in EVIDENCE_KINDS:
+        raise NotFoundException("Evidence", proposal_id)
+    row = load_proposal(db, kind, proposal_id)
+    if row.status != TenantApprovalStatus.PROPOSED:
+        raise NotFoundException("Evidence", proposal_id)
+    return row
+
+
+def _audit_evidence_view(db: Session, user, kind: str, row, what: str) -> None:
+    """One platform audit entry per view: who, what, when (the entry's timestamp).
+    No evidence content or reference text is written."""
+    from app.modules.super_admin.audit_service import PlatformAuditService
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    PlatformAuditService(db).log_no_commit(
+        actor_id=user.id, action=PlatformAuditAction.TENANT_TAX_DECISION, entity_type=f"tax_{kind}_evidence_view",
+        entity_id=row.id, organization_id=row.organization_id, metadata={"viewed": what},
+        actor_role=user.platform_role.value if user.platform_role else None)
+    db.commit()
+
+
+def evidence_reference_view(db: Session, user, kind: str, proposal_id: int) -> dict:
+    row = _pending_for_evidence(db, kind, proposal_id)
+    sources = [{"source": label, "evidence_ref": ref, "document_attached": file_id is not None}
+               for label, ref, file_id in _evidence_sources(db, kind, row)]
+    _audit_evidence_view(db, user, kind, row, "evidence_reference")
+    return {"kind": kind, "id": row.id, "status": row.status.name, "sources": sources}
+
+
+def evidence_document(db: Session, user, kind: str, proposal_id: int, source: Optional[str] = None):
+    """The stored supporting document (first source that has one, or the named one)."""
+    from app.modules.tax.models import TaxEvidenceFile
+
+    row = _pending_for_evidence(db, kind, proposal_id)
+    for label, _ref, file_id in _evidence_sources(db, kind, row):
+        if file_id is not None and (source is None or source == label):
+            stored = db.get(TaxEvidenceFile, file_id)
+            if stored is not None and stored.organization_id == row.organization_id:
+                _audit_evidence_view(db, user, kind, row, f"document:{label}")
+                return stored
+    raise NotFoundException("Evidence", proposal_id)

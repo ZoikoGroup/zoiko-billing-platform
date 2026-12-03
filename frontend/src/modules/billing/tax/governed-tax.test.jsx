@@ -146,6 +146,24 @@ describe("Taxes -> Exceptions", () => {
     expect(await screen.findByText("No governed draft invoices are blocked.")).toBeInTheDocument();
   });
 
+  it("names Zoiko's tax approver as the owner of activation and regime decisions (R2-11)", async () => {
+    m.exceptions.mockResolvedValue({ items: [
+      { ...ITEM, invoice_id: 31, invoice_number: "INV-31", code: "NO_EFFECTIVE_ACTIVATION", missing: [],
+        owner: "tenant_tax_approver",
+        resolution: "Propose a tax activation for this market; a Zoiko tax approver approves it." },
+      { ...ITEM, invoice_id: 32, invoice_number: "INV-32", code: "PRODUCT_CLASSIFICATION_MISSING", missing: [],
+        owner: "finance_approver", resolution: "Propose a tax code for the product; a finance approver approves it." },
+    ] });
+    render(<MemoryRouter><TaxExceptionsPage /></MemoryRouter>);
+    const tax = (await screen.findByRole("link", { name: "INV-31" })).closest("tr");
+    expect(within(tax).getByText("Zoiko tax approver")).toBeInTheDocument();
+    expect(within(tax).getByText(/a Zoiko tax approver approves it/)).toBeInTheDocument();
+    expect(within(tax).queryByText(/Finance approver/i)).not.toBeInTheDocument();
+    // The Finance Approver still decides product classifications.
+    const cls = screen.getByRole("link", { name: "INV-32" }).closest("tr");
+    expect(within(cls).getByText("Finance approver")).toBeInTheDocument();
+  });
+
   it("shows an error instead of an empty list when loading fails", async () => {
     m.exceptions.mockRejectedValue(new Error("boom"));
     render(<MemoryRouter><TaxExceptionsPage /></MemoryRouter>);

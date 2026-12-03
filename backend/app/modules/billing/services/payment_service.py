@@ -24,7 +24,7 @@ from app.modules.billing.models import (
     Refund,
     RefundStatus,
 )
-from app.modules.billing.utils.currency_utils import VALID_CURRENCY_CODES
+from app.modules.billing.utils.currency_utils import VALID_CURRENCY_CODES, format_amount, get_currency_decimal_digits
 from app.modules.billing.repositories.payment import (
     PaymentAllocationRepository,
     PaymentAttemptRepository,
@@ -306,7 +306,7 @@ class PaymentService:
             reason = getattr(payment, "failure_reason", None) or "no reason given"
             in_app.notify_and_commit(
                 self.db, organization_id, in_app.PAYMENT_FAILED, f"Payment {payment.payment_number} failed",
-                f"{payment.currency} {float(payment.amount or 0):,.2f}: {reason}.",
+                f"{payment.currency} {format_amount(payment.amount or 0, payment.currency)}: {reason}.",
                 link=f"/billing/payments/{payment.id}", entity_type="payment", entity_id=payment.id,
             )
         return payment
@@ -447,7 +447,7 @@ class PaymentService:
         except Exception:
             min_pct = Decimal("0")
         if min_pct > 0:
-            minimum = (Decimal(str(invoice.total_amount or 0)) * min_pct / 100).quantize(Decimal("0.01"))
+            minimum = (Decimal(str(invoice.total_amount or 0)) * min_pct / 100).quantize(Decimal(1).scaleb(-get_currency_decimal_digits(invoice.currency)))
             if amount < minimum:
                 raise BadRequestException(
                     f"A partial payment must be at least {min_pct}% of the invoice total ({minimum})."
@@ -724,6 +724,23 @@ class PaymentService:
 
     # ── Payment Attempts ───────────────────────────────────────────────────
 
+    def _require_payment_certification(self, payment, organization_id: int) -> None:
+        """R2-2: the PAYMENTS certification flag for the seller of the invoice this payment settles. Audit
+        mode logs and allows; enforce mode refuses to record a NEW attempt."""
+        from app.modules.billing.models import Invoice
+        from app.modules.tax import certification_enforcement as cert
+
+        allocation = (self.db.query(PaymentAllocation).filter(
+            PaymentAllocation.organization_id == organization_id, PaymentAllocation.payment_id == payment.id)
+            .order_by(PaymentAllocation.id).first())
+        invoice = self.db.get(Invoice, allocation.invoice_id) if allocation is not None else None
+        parts = cert.payment_parts(self.db, invoice) if invoice is not None else [
+            dict(seller_entity_id=None, jurisdiction_code=None, scenario="payment_collection", tax_route="none")]
+        outcome = cert.evaluate(self.db, "PAYMENTS", "payment.record_attempt", parts, organization_id=organization_id,
+                                commit_on_block=True)
+        if outcome.blocked:
+            raise BadRequestException(outcome.message)
+
     def record_attempt(self, payment_id: int, organization_id: int, attempt_number: int, status: str, **data: Any) -> PaymentAttempt:
         # ZB-SA-CMD-003 §9.2 — "Pause automatic payment attempts" breaker:
         # recording a NEW capture attempt is platform-initiated payment
@@ -741,7 +758,8 @@ class PaymentService:
             BillingKillSwitchService(self.db).require_enabled(TENANT_PAYMENT_ATTEMPTS)
         except BillingBlockedError as exc:
             raise BadRequestException(str(exc))
-        self.repo.get_by_id(payment_id, organization_id)
+        payment = self.repo.get_by_id(payment_id, organization_id)
+        self._require_payment_certification(payment, organization_id)
         attempt = self.attempt_repo.create(organization_id, payment_id=payment_id, attempt_number=attempt_number, status=status, **data)
         return attempt
 

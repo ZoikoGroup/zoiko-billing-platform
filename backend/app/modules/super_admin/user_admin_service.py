@@ -325,6 +325,10 @@ class UserAdminService:
                 f"User is already {'active' if is_active else 'inactive'}."
             )
 
+        if not is_active:
+            from app.modules.super_admin.platform_role_service import guard_last_holder
+
+            guard_last_holder(self.db, target)          # R2-8: never strand a pending proposal or sign-off
         target.is_active = is_active
         self._audit.log_no_commit(
             actor_id=getattr(actor, "id", None),

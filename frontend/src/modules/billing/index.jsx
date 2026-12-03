@@ -55,6 +55,8 @@ export { default as InvoiceDetailPage } from "./invoicing/invoice-detail";
 export { default as CreditNotesPage } from "./invoicing/credit-notes";
 export { default as CreditNoteDashboardPage } from "./invoicing/credit-note-dashboard";
 export { default as CreditNoteDetailPage } from "./invoicing/credit-note-detail";
+export { default as DebitNotesPage } from "./invoicing/debit-notes";
+export { default as DebitNoteDetailPage } from "./invoicing/debit-note-detail";
 export { default as InvoiceReportsPage } from "./invoicing/reports";
 export { default as MoneyInPage } from "./payments/payment-list";
 export { default as PaymentDetailPage } from "./payments/payment-detail";

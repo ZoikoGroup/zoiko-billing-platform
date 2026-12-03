@@ -15,6 +15,7 @@ from app.modules.billing.models import (
     DunningCaseStatusHistory,
     DunningLevel,
     DunningStatus,
+    Invoice,
     InvoiceStatus,
 )
 from app.modules.super_admin.kill_switch_service import (
@@ -28,7 +29,7 @@ from app.modules.billing.repositories.collection import (
 )
 from app.modules.billing.repositories.promise_to_pay import PromiseToPayRepository
 from app.modules.billing.repositories.settings import BillingConfigurationRepository
-from app.modules.billing.utils.currency_utils import percentage_of
+from app.modules.billing.utils.currency_utils import money_json, percentage_of, round_money
 from app.modules.billing.utils.date_utils import days_overdue as compute_days_overdue
 from app.modules.billing.repositories.invoice import InvoiceCommunicationRepository, InvoiceRepository
 from app.modules.billing.services.audit_service import BillingAuditService
@@ -125,8 +126,14 @@ class DunningService:
 
     # ── Dunning Levels (Configuration) ────────────────────────────────────
 
+    def _round_level_fee(self, organization_id: int, data: Dict[str, Any]) -> None:
+        """A level's flat fee is in the org's base currency: store it at that currency's minor units."""
+        if data.get("fee_amount") is not None:
+            data["fee_amount"] = round_money(data["fee_amount"], self._org_currency(organization_id))
+
     def create_level(self, organization_id: int, created_by: int, **data: Any) -> DunningLevel:
         data = filter_allowed(data, LEVEL_ALLOWED_FIELDS)
+        self._round_level_fee(organization_id, data)
         level = self.level_repo.create(organization_id, **data)
         self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "DunningLevel", level.id, new_values=data)
         return level
@@ -141,6 +148,7 @@ class DunningService:
         data = filter_allowed(data, LEVEL_ALLOWED_FIELDS)
         if clear_max:
             data["max_days_overdue"] = None
+        self._round_level_fee(organization_id, data)
         self.level_repo.get_by_id(level_id, organization_id)
         updated = self.level_repo.update(level_id, organization_id, **data)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "DunningLevel", level_id)
@@ -174,7 +182,8 @@ class DunningService:
             raise BadRequestException("Invoice is not eligible for dunning")
         computed_days_overdue = compute_days_overdue(invoice.due_date)
         data = {
-            "total_overdue_amount": overrides.get("total_overdue_amount", invoice.balance_due or 0),
+            "total_overdue_amount": round_money(
+                overrides.get("total_overdue_amount", invoice.balance_due or 0), invoice.currency),
             "days_overdue": overrides.get("days_overdue", computed_days_overdue),
             "current_level": overrides.get("current_level", 1),
             "status": overrides.get("status", DunningStatus.ACTIVE),
@@ -252,6 +261,11 @@ class DunningService:
 
     # ── Late Fee ──────────────────────────────────────────────────────────
 
+    def _case_currency(self, case: DunningCase):
+        """The currency of a dunning case = its invoice's (the case itself carries none)."""
+        return self.db.query(Invoice.currency).filter(
+            Invoice.id == case.invoice_id, Invoice.organization_id == case.organization_id).scalar()
+
     def calculate_late_fee(self, case: DunningCase, settings: Optional[Dict] = None, days_overdue: Optional[int] = None) -> Dict[str, Decimal]:
         """Level fee + optional org-level penalty and interest.
 
@@ -269,10 +283,12 @@ class DunningService:
         """
         level = self.level_repo.get_by_level(case.organization_id, case.current_level)
         if not level:
-            return {"fee_amount": Decimal("0"), "fee_percentage": Decimal("0")}
+            return {"fee_amount": Decimal("0"), "fee_percentage": Decimal("0"), "penalty": Decimal("0"),
+                    "interest": Decimal("0"), "total_fee": Decimal("0")}
+        currency = self._case_currency(case)
         fee_flat = level.fee_amount or Decimal("0")
         fee_pct = level.fee_percentage or Decimal("0")
-        base_fee = level_fee(level, case.total_overdue_amount)
+        base_fee = round_money(level_fee(level, case.total_overdue_amount), currency)
 
         days = days_overdue if days_overdue is not None else (case.days_overdue or 0)
 
@@ -285,6 +301,7 @@ class DunningService:
             max_cap = penalty_settings.get("max_cap")
             if max_cap is not None:
                 penalty = min(penalty, Decimal(str(max_cap)))
+            penalty = round_money(penalty, currency)
 
         interest = Decimal("0")
         interest_settings = (settings or {}).get("interest_settings") or {}
@@ -292,6 +309,7 @@ class DunningService:
         waive = int(interest_settings.get("waive_first_x_days") or 0)
         if annual_rate and days > waive:
             interest = percentage_of(case.total_overdue_amount, annual_rate) * Decimal(max(days - waive, 0)) / Decimal("365")
+            interest = round_money(interest, currency)
 
         total_fee = base_fee + penalty + interest
         return {
@@ -313,7 +331,7 @@ class DunningService:
                 "trigger_after_days": l.min_days_overdue,
                 "action_type": l.action_type,
                 "action_template": l.action_template,
-                "fee_amount": float(l.fee_amount or 0),
+                "fee_amount": money_json(l.fee_amount, self._org_currency(organization_id)),
                 "fee_percentage": float(l.fee_percentage or 0),
             }
             for l in sorted(levels, key=lambda x: x.level_number)
@@ -470,7 +488,7 @@ class DunningService:
                         "invoice_number": inv.invoice_number,
                         "current_level": case.current_level,
                         "action_type": applicable_level.action_type,
-                        "late_fee": float(fee["total_fee"]),
+                        "late_fee": money_json(fee["total_fee"], self._case_currency(case)),
                         "days_overdue": days_overdue,
                         "final_notice": is_final_notice,
                         "subscriptions_suspended": suspended,
@@ -722,9 +740,9 @@ class DunningService:
             "level_name": level.name if level else None,
             "action_type": level.action_type.value if level and level.action_type else None,
             "days_overdue": case.days_overdue or 0,
-            "overdue_amount": float(invoice.balance_due or 0),
+            "overdue_amount": money_json(invoice.balance_due, invoice.currency),
             "currency": invoice.currency or self._org_currency(organization_id),
-            "late_fee": float(fee["total_fee"]),
+            "late_fee": money_json(fee["total_fee"], invoice.currency),
             "subject": f"Payment Reminder — Invoice {invoice.invoice_number} | Zoiko Billing",
             "channels": {
                 "email": True,

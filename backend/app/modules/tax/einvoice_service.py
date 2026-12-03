@@ -251,6 +251,35 @@ class EInvoiceService:
             EInvoiceRecord.organization_id == organization_id, EInvoiceRecord.document_type == document_type,
             EInvoiceRecord.document_id == document_id).first()
 
+    PARK_ALERT_KEY = "cert.parked_einvoice"
+
+    def _certification_gate(self, record: Optional[EInvoiceRecord], quote) -> None:
+        """R2-2: the E_INVOICE certification flag, checked before a record is created or anything is sent.
+        Lookups and cancellation of an already registered IRN are never gated (they do not come through here).
+        A job already in flight (a record exists but is not registered) is PARKED with an alert, untouched; it
+        resumes on the next finalize once the flag is restored. A new registration is refused."""
+        from app.modules.tax import certification_enforcement as cert
+        from app.modules.tax.certification_models import CapabilityFlag
+        from app.modules.tax.certification_resolver import DOC_E_INVOICE
+
+        outcome = cert.check_quote(self.db, quote, "tax.einvoice.register", document_capability=DOC_E_INVOICE,
+                                   flag=CapabilityFlag.E_INVOICE, commit_on_block=True)
+        if outcome is None:                                   # no governed engine: nothing to certify here
+            outcome = cert.evaluate(self.db, CapabilityFlag.E_INVOICE, "tax.einvoice.register", [dict()],
+                                    commit_on_block=True)
+        if not outcome.blocked:
+            if record is not None:
+                cert.clear_parked_alert(self.db, self.PARK_ALERT_KEY)
+            return
+        if record is not None:
+            cert.raise_parked_alert(self.db, self.PARK_ALERT_KEY, "Tax: e-invoice registration is parked by certification",
+                                    "One or more e-invoice registrations are parked because the E_INVOICE "
+                                    "certification flag is off. Nothing is cancelled; they resume when it is restored.")
+            self.db.commit()
+            raise StatutoryPending(outcome.message + " The registration is parked and resumes when the flag is "
+                                   "restored.", "CERT_E_INVOICE_PARKED")
+        raise StatutoryRejected(outcome.message, "CERT_E_INVOICE_OFF")
+
     def register(self, organization_id: int, actor_id: Optional[int], invoice, quote, *,
                  document_type: str = "invoice", operation_id: Optional[str] = None) -> EInvoiceRecord:
         """Register (or recover) the IRN. Returns a REGISTERED record, or raises StatutoryPending /
@@ -261,6 +290,7 @@ class EInvoiceService:
         if record is not None and record.state == EInvoiceState.CANCELLED:
             raise StatutoryRejected("This document's IRN was cancelled and its number cannot be reused; issue a new "
                                     "document.", "IRN_CANCELLED_IDENTITY")
+        self._certification_gate(record, quote)
         try:
             gateway = self.gateway()
         except IrpUnavailable as exc:

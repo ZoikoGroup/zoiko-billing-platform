@@ -201,7 +201,7 @@ def deactivate_legal_entity(
 # All tenant-scoped through get_organization_id (refuses super-admin tokens;
 # support staff reach tenant data only through an approved JIT grant).
 # Maker-checker: org_admin/billing_admin propose; activations and regime
-# changes are decided by Zoiko's tenant_tax_approver (Super Admin, P0-9, org
+# changes and legal bases are decided by Zoiko's tenant_tax_approver (Super Admin, P0-9/R2-3, org
 # taken from the proposal record); other approvals by a different finance_approver.
 # ═════════════════════════════════════════════════════════════════════════
 
@@ -454,20 +454,19 @@ def propose_legal_basis(
     return view_legal_basis(TenantTaxService(db).propose_legal_basis(organization_id, current_user.id, **data.model_dump()))
 
 
-@router.post("/legal-bases/{basis_id}/approve", summary="Approve a legal basis (different user)",
-             dependencies=[Depends(get_current_finance_approver)])
-def approve_legal_basis(basis_id: int, data: DecisionRequest, db: Session = Depends(get_db),
-                        organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
-    return view_legal_basis(TenantTaxService(db).decide_legal_basis(
-        organization_id, current_user.id, basis_id, approve=True, reason=data.reason))
+def _decide_legal_basis(approve: bool):
+    def handler(basis_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+                approver=Depends(get_current_tenant_tax_approver)):
+        # R2-3: decided by Zoiko's tenant tax approver (Super Admin, MFA); the
+        # organization comes from the legal-basis record, not from the login.
+        return _decide_as_tenant_tax_approver(db, approver, "legal_basis", basis_id, approve, data)
+    return handler
 
 
-@router.post("/legal-bases/{basis_id}/reject", summary="Reject a legal basis",
-             dependencies=[Depends(get_current_finance_approver)])
-def reject_legal_basis(basis_id: int, data: DecisionRequest, db: Session = Depends(get_db),
-                       organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
-    return view_legal_basis(TenantTaxService(db).decide_legal_basis(
-        organization_id, current_user.id, basis_id, approve=False, reason=data.reason))
+router.add_api_route("/legal-bases/{basis_id}/approve", _decide_legal_basis(True), methods=["POST"],
+                     summary="Approve a legal basis (Zoiko tenant tax approver, MFA)")
+router.add_api_route("/legal-bases/{basis_id}/reject", _decide_legal_basis(False), methods=["POST"],
+                     summary="Reject a legal basis (Zoiko tenant tax approver, MFA)")
 
 
 @router.post("/legal-bases/{basis_id}/withdraw", summary="Withdraw a proposed legal basis",
@@ -1640,6 +1639,87 @@ def void_governed_debit_note(debit_note_id: int, data: DebitNoteVoid, db: Sessio
     return view_debit_note(db, svc.void(organization_id, current_user.id, debit_note_id, data.reason))
 
 
+@router.get("/debit-notes", summary="Debit notes of the organization, newest first",
+            dependencies=[Depends(get_tax_evidence_reader)])
+def list_all_governed_debit_notes(page: PageParams = Depends(), db: Session = Depends(get_db),
+                                  organization_id: int = Depends(get_organization_id)):
+    from app.modules.billing.models import BillingCustomer, Invoice
+    from app.modules.tax.governed_debit_service import GovernedDebitService, view_debit_note
+
+    rows, next_cursor = paginate(GovernedDebitService(db).list_all(organization_id), page)
+    invoices = {i.id: i.invoice_number for i in db.query(Invoice.id, Invoice.invoice_number).filter(
+        Invoice.organization_id == organization_id, Invoice.id.in_([r.invoice_id for r in rows] or [-1]))}
+    customers = {c.id: (c.display_name or c.company_name) for c in db.query(
+        BillingCustomer.id, BillingCustomer.display_name, BillingCustomer.company_name).filter(
+        BillingCustomer.organization_id == organization_id, BillingCustomer.id.in_([r.customer_id for r in rows] or [-1]))}
+    return {"items": [{**view_debit_note(db, n), "invoice_number": invoices.get(n.invoice_id),
+                       "customer_name": customers.get(n.customer_id)} for n in rows],
+            "next_cursor": next_cursor}
+
+
+@router.get("/debit-notes/{debit_note_id}", summary="One debit note with its tax lines and e-invoice (IRP) facts",
+            dependencies=[Depends(get_tax_evidence_reader)])
+def get_governed_debit_note(debit_note_id: int, db: Session = Depends(get_db),
+                            organization_id: int = Depends(get_organization_id)):
+    from app.modules.billing.models import BillingCustomer, Invoice
+    from app.modules.tax import document_statutory as statutory
+    from app.modules.tax.governed_debit_service import GovernedDebitService, view_debit_note
+
+    note = GovernedDebitService(db).get(organization_id, debit_note_id)
+    invoice = db.query(Invoice).filter(Invoice.id == note.invoice_id, Invoice.organization_id == organization_id).first()
+    customer = db.query(BillingCustomer).filter(BillingCustomer.id == note.customer_id,
+                                                BillingCustomer.organization_id == organization_id).first()
+    return {**view_debit_note(db, note), "invoice_number": invoice.invoice_number if invoice else None,
+            "customer_name": (customer.display_name or customer.company_name) if customer else None,
+            "tax_split": statutory.debit_note_tax_split(db, organization_id, note.id),
+            "einvoice": statutory.einvoice_facts(db, organization_id, "debit_note", note.id)}
+
+
+def _pdf_response(content: bytes, filename: str):
+    from fastapi.responses import Response
+
+    return Response(content=content, media_type="application/pdf",
+                    headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@router.get("/debit-notes/{debit_note_id}/pdf", summary="The debit note as a PDF (tax split and IRN/QR when present)",
+            dependencies=[Depends(get_tax_evidence_reader)])
+def governed_debit_note_pdf(debit_note_id: int, db: Session = Depends(get_db),
+                            organization_id: int = Depends(get_organization_id)):
+    from app.modules.billing.models import BillingCustomer, Invoice
+    from app.modules.billing.services.pdf_service import generate_debit_note_pdf
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+    from app.modules.tax.governed_debit_service import GovernedDebitService
+
+    note = GovernedDebitService(db).get(organization_id, debit_note_id)
+    customer = db.query(BillingCustomer).filter(BillingCustomer.id == note.customer_id,
+                                                BillingCustomer.organization_id == organization_id).first()
+    invoice = db.query(Invoice).filter(Invoice.id == note.invoice_id, Invoice.organization_id == organization_id).first()
+    org_config = BillingConfigurationService(db).get_configuration(organization_id)
+    pdf = generate_debit_note_pdf(note, customer, org_config, db=db, invoice_number=invoice.invoice_number if invoice else None)
+    return _pdf_response(pdf, f"debit-note-{note.debit_note_number.replace('/', '-')}.pdf")
+
+
+@router.get("/invoices/{invoice_id}/pdf", summary="The invoice as a PDF (India GST split and IRN/QR when present)",
+            dependencies=[Depends(get_tax_evidence_reader)])
+def governed_invoice_pdf(invoice_id: int, db: Session = Depends(get_db),
+                         organization_id: int = Depends(get_organization_id)):
+    from app.modules.billing.models import BillingCustomer, Invoice, InvoiceItem
+    from app.modules.billing.services.pdf_service import generate_invoice_pdf
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+
+    invoice = db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id).first()
+    if invoice is None:
+        raise NotFoundException("Invoice", invoice_id)
+    customer = db.query(BillingCustomer).filter(BillingCustomer.id == invoice.customer_id,
+                                                BillingCustomer.organization_id == organization_id).first()
+    items = (db.query(InvoiceItem).filter(InvoiceItem.invoice_id == invoice.id, InvoiceItem.organization_id == organization_id)
+             .order_by(InvoiceItem.id).all())
+    org_config = BillingConfigurationService(db).get_configuration(organization_id)
+    pdf = generate_invoice_pdf(invoice, customer, items, org_config, db=db)
+    return _pdf_response(pdf, f"invoice-{(invoice.invoice_number or invoice.id)}".replace("/", "-") + ".pdf")
+
+
 # ── P1-5 India e-invoice (IRP): obligations, record, cancel ──
 
 @router.get("/einvoices", summary="The e-invoice (IRP) record of a document (own organization only)",
@@ -1677,13 +1757,17 @@ def propose_einvoice_obligation(data: EInvoiceObligationCreate, db: Session = De
     return {"id": row.id, "status": row.status.name}
 
 
-@router.post("/einvoice-obligations/{obligation_id}/approve", summary="Approve an e-invoice obligation (different user)",
-             dependencies=[Depends(get_current_finance_approver)])
-def approve_einvoice_obligation(obligation_id: int, data: DecisionRequest, db: Session = Depends(get_db),
-                                organization_id: int = Depends(get_organization_id),
-                                current_user=Depends(get_current_user)):
-    from app.modules.tax.einvoice_service import EInvoiceService
+def _decide_einvoice_obligation(approve: bool):
+    def handler(obligation_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+                approver=Depends(get_current_tenant_tax_approver)):
+        # R2-14 (D-R2-a): decided by Zoiko's tenant tax approver (Super Admin, MFA); the
+        # organization comes from the obligation record, not from the login.
+        out = _decide_as_tenant_tax_approver(db, approver, "einvoice_obligation", obligation_id, approve, data)
+        return {"id": out["id"], "status": out["status"]}
+    return handler
 
-    row = EInvoiceService(db).decide_obligation(organization_id, current_user.id, obligation_id, approve=True,
-                                                reason=data.reason)
-    return {"id": row.id, "status": row.status.name}
+
+router.add_api_route("/einvoice-obligations/{obligation_id}/approve", _decide_einvoice_obligation(True),
+                     methods=["POST"], summary="Approve an e-invoice obligation (Zoiko tenant tax approver, MFA)")
+router.add_api_route("/einvoice-obligations/{obligation_id}/reject", _decide_einvoice_obligation(False),
+                     methods=["POST"], summary="Reject an e-invoice obligation (Zoiko tenant tax approver, MFA)")

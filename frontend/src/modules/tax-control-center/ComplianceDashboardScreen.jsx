@@ -40,6 +40,12 @@ export default function ComplianceDashboardScreen() {
           ))}
         </dl>
       )}
+      {data?.grandfathered && (
+        <p className={`mb-4 text-sm ${MUTED}`} data-testid="grandfathered-counts">
+          Grandfathered scopes (signed exceptions): {data.grandfathered.active} active, {data.grandfathered.expiring_30_days} expiring
+          within 30 days, {data.grandfathered.awaiting_signature} awaiting a signature, {data.grandfathered.expired} expired.
+        </p>
+      )}
       <TaxTable caption="Tax compliance counts per organization" columns={COLUMNS}
                 rows={(data?.items || []).map((r) => ({ ...r, id: r.organization_id }))}
                 empty="No organization has anything pending." />

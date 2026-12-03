@@ -53,6 +53,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
+from app.modules.billing.utils.currency_utils import money_json, round_money
 
 from app.modules.billing.models import (
     CurrencyPricing, Discount, DiscountStatus, PriceList, PriceListItem, PriceListStatus,
@@ -282,6 +283,7 @@ class PricingEngine:
         from app.modules.billing.models import Invoice, InvoiceItem
         from app.modules.billing.services.metrics import billed_invoice_clause, build_currency_rates
 
+        from app.modules.billing.services.settings_service import BillingConfigurationService
         rates = build_currency_rates(self.db, organization_id)
         q = (self.db.query(InvoiceItem, Invoice.currency)
              .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
@@ -315,8 +317,11 @@ class PricingEngine:
                 row["lines"] += 1
                 row["amount"] += _d(d.get("amount_per_unit")) * qty * rate
 
+        base = BillingConfigurationService(self.db).get_default_currency(organization_id)
+
         def money(v):
-            return float(Decimal(v).quantize(Decimal("0.01")))
+            # R2-15: Decimal quantized to the base currency's minor units (JPY 0, GBP 2, KWD 3), then a number
+            return money_json(Decimal(v), base)
 
         engine_discount = sum((row["amount"] for row in discounts.values()), Decimal("0"))
         return {
@@ -357,8 +362,8 @@ class PricingEngine:
                 continue
             self.db.add(DiscountUsage(
                 organization_id=invoice.organization_id, discount_id=discount_id, customer_id=invoice.customer_id,
-                invoice_id=invoice.id, order_amount=order_amount.quantize(Decimal("0.01")),
-                discount_amount=amount.quantize(Decimal("0.01")),
+                invoice_id=invoice.id, order_amount=round_money(order_amount, invoice.currency),
+                discount_amount=round_money(amount, invoice.currency),
             ))
             discount = self.db.get(Discount, discount_id)
             if discount is not None:
@@ -505,7 +510,7 @@ class PricingEngine:
         from app.modules.billing.repositories.catalog import DiscountRepository
 
         found = DiscountRepository(self.db).list_valid_for_order(
-            organization_id, order_amount=float(line_amount), customer_id=getattr(customer, "id", None),
+            organization_id, order_amount=line_amount, customer_id=getattr(customer, "id", None),
             product_ids=[product.id], category_ids=[product.category_id] if product.category_id else None,
         )
         wanted = {c.strip().upper() for c in (codes or []) if c and c.strip()}

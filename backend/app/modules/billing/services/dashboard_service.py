@@ -115,7 +115,8 @@ class BillingDashboardService:
         )
         if is_filtered:
             paid_q = paid_q.filter(Invoice.issue_date >= period_start, Invoice.issue_date <= period_end)
-        paid_revenue = float(paid_q.scalar() or 0)
+        from app.modules.billing.services.metrics import base_money
+        paid_revenue = base_money(self.db, organization_id)(paid_q.scalar())
 
         pending_payments = int(self.db.query(func.count(Payment.id)).filter(
             Payment.organization_id == organization_id,

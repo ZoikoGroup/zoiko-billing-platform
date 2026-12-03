@@ -36,7 +36,7 @@ from app.modules.billing.models import CreditNote as CreditNoteModel
 from app.modules.billing.models import NumberFormat, SequenceReset
 from app.modules.billing.services.customer_service import CustomerService
 from app.modules.billing.services.invoice_service import InvoiceService
-from app.modules.billing.utils.currency_utils import round_money
+from app.modules.billing.utils.currency_utils import format_amount, round_money
 from app.services.email_service import send_credit_note_email
 
 logger = logging.getLogger("zoiko_billing")
@@ -156,6 +156,9 @@ class CreditNoteService:
         if not data.get("currency"):
             config_svc = BillingConfigurationService(self.db)
             data["currency"] = config_svc.get_default_currency(organization_id)
+
+        from app.modules.billing.utils.currency_guard import assert_currency_supported
+        assert_currency_supported(data.get("currency"), "credit notes")
 
         # Resolve exchange rate if not provided
         if not data.get("exchange_rate") and data.get("currency"):
@@ -339,7 +342,7 @@ class CreditNoteService:
                 customer_name=customer.display_name or customer.company_name,
                 credit_note_number=cn.credit_note_number,
                 issue_date=str(cn.issue_date) if cn.issue_date else "",
-                total_amount=f"{round_money(cn.total_amount or 0, cn.currency):,.2f}",
+                total_amount=format_amount(cn.total_amount or 0, cn.currency),
                 currency=cn.currency or "USD",
                 reason=cn.reason or "",
                 organization_id=organization_id,

@@ -32,7 +32,10 @@ def test_d03_t18_three_decimal_quote_keeps_exact_amounts(w):
     assert q.lines[0].taxable_base == Decimal("1003.337")
 
 
-def test_four_decimal_currency_still_unsupported(w):
+def test_four_decimal_currency_still_unsupported(w, monkeypatch):
+    # R2-15: the new-document guard would refuse the CLF draft at creation; open it here to test the tax engine's own refusal
+    from app.modules.billing.utils import currency_guard
+    monkeypatch.setattr(currency_guard, "is_currency_open_for_new_documents", lambda _c: True)
     q = quote(w, draft(w, [(w["svc_product"], 100, 1, False)], currency="CLF"))
     assert q.status == TaxQuoteStatus.UNSUPPORTED and q.refusal_code == "CURRENCY_MINOR_UNITS_UNSUPPORTED"
 
@@ -54,7 +57,18 @@ def test_money_columns_are_wide_enough_and_match_the_migration():
     assert mig.down_revision == "d3f5a7b9c1e4"
     declared = {(t.name, c.name) for t in Base.metadata.sorted_tables for c in t.columns
                 if type(c.type).__name__ == "Money" and t.name != "tax_comparator_results"}   # created later (f6b8d0e2a4c7) already 15,3
-    assert declared == {(t, c) for t, c, _n, _w in mig.COLUMNS}
+    # R2-6 (d0f2b4c6e8a1) widened the remaining quotation / contract / subscription / price columns the same way
+    later = next(pathlib.Path(__file__).parent.parent.glob("alembic/versions/d0f2b4c6e8a1_*.py"))
+    spec2 = importlib.util.spec_from_file_location("m_d0f2", later)
+    mig2 = importlib.util.module_from_spec(spec2)
+    spec2.loader.exec_module(mig2)
+    # R2-15 (f1a3c5e7b9d2) widened customer / dunning / collections / promise / revenue recognition columns
+    last = next(pathlib.Path(__file__).parent.parent.glob("alembic/versions/f1a3c5e7b9d2_*.py"))
+    spec3 = importlib.util.spec_from_file_location("m_f1a3", last)
+    mig3 = importlib.util.module_from_spec(spec3)
+    spec3.loader.exec_module(mig3)
+    assert declared == ({(t, c) for t, c, _n, _w in mig.COLUMNS} | {(t, c) for t, c, _n in mig2.COLUMNS}
+                        | {(t, c) for t, c, _n in mig3.COLUMNS})
 
 
 def test_invoice_and_payment_store_three_decimals(w):

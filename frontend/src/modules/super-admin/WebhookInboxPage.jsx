@@ -69,7 +69,7 @@ export default function WebhookInboxPage() {
         ))}
       </div>
       {loading ? <Spinner /> : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} role="region" aria-label="Received webhook events (scrollable)">
           <table className="min-w-full text-sm">
             <caption className="sr-only">Received webhook events (metadata only)</caption>
             <thead className="text-left text-xs uppercase text-slate-500">
@@ -92,7 +92,7 @@ export default function WebhookInboxPage() {
                   <td className="p-3">{formatDateTime(r.received_at)}</td>
                   <td className="p-3">
                     {REPLAYABLE.includes(r.status) ? (
-                      <Button size="sm" variant="secondary" disabled={busyId === r.id} aria-label={`Replay event ${r.event_id}`} onClick={() => replay(r.id)}>
+                      <Button size="sm" variant="secondary" disabled={busyId === r.id} aria-label={`Replay event ${r.event_id}`} className="min-h-6 min-w-6" onClick={() => replay(r.id)}>
                         <RefreshCw className="mr-1 h-3.5 w-3.5" />Replay
                       </Button>
                     ) : null}

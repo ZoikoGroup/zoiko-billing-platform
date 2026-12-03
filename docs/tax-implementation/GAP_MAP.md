@@ -4,7 +4,7 @@ Dec 1, 2026 · repo commit `8f15a36` (main)
 
 ## Summary
 
-Of about 150 traced requirements, roughly 83 are done, 24 partial and 40 missing; the core governed tax engine matches the handoff spec, while India/IRP, statutory FX, real provider adapters and Doc 03's certification register are the large gaps.
+Of about 150 traced requirements, roughly 83 are done, 24 partial and 40 missing; the core governed tax engine matches the handoff spec, while India/IRP, statutory FX, real provider adapters and Doc 03's certification register are the large gaps. (These counts are the 2026-12-02 baseline. After Round 1 and Round 2 the rows below carry the current Done / Partial markers; the baseline counts were not recomputed.)
 
 | Area | Done | Partial | Missing |
 | --- | --- | --- | --- |
@@ -79,7 +79,7 @@ The registry and bitemporal model are essentially done; no official-source parse
 | GET jurisdictions and rates as reference only | `registry_router.py` | Done |
 | POST quotes with Idempotency-Key | `tax/router.py` `/quotes` | Done |
 | Explicit `/quotes/{id}/commit`, `/documents/{id}/void`, `/adjust` | Commit inside invoice issue; void via outbox | Partial |
-| `POST /invoices/{id}/finalize` with `expected_revision`, 202 + operation ID (Doc 02 §04) | Not found | **Missing** |
+| `POST /invoices/{id}/finalize` with `expected_revision`, 202 + operation ID (Doc 02 §04) | `billing/routers/invoice_router.py` + `InvoiceService.finalize_with_operation`; `invoices.revision` (R2-4). Opt-in by sending expected_revision; callers without it unchanged. quote_id and Idempotency-Key not yet used | Done (opt-in) |
 | Shared error envelope; 409/422/503 mapping (Doc 02 §04) | `correlation_id` used; no envelope | Partial |
 | Recurring invoices re-resolve facts at each tax point | Not confirmed | Needs check |
 
@@ -94,9 +94,9 @@ The registry and bitemporal model are essentially done; no official-source parse
 | Credit note references original; capped at 100% (T15) | `governed_credit_service.py` | Done |
 | Named rounding policies | `RoundingMode` | Done |
 | FINALIZING → STATUTORY_PENDING → ISSUED, HELD (Doc 02 §07) | `tax_operations` + GET /operations/{id} | **Done** (STATUTORY_PENDING not yet set by any flow) |
-| Debit notes | `governed_debit_service.py`, tax from original snapshot (P1-6) | **Done** |
+| Debit notes | `governed_debit_service.py`, tax from original snapshot (P1-6); list/detail/create/PDF screens and routes (R2-12) | **Done** |
 | Invoice number unique per seller/series/period | Debit notes: per seller/series/period gap-free (P1-6); invoices and credit notes still per organization | Partial |
-| 0- and 3-decimal currencies | `Money(15,3)` columns (P2-5), ISO 4217 table in tax/currencies.py; CLF/UYW (4) refused | Done |
+| 0- and 3-decimal currencies | `Money(15,3)` columns (P2-5 documents/tax/payments; R2-6 quotation, contract, subscription, discount and price columns, migration d0f2b4c6e8a1; R2-15 customer, dunning, collections, promise, revenue recognition, migration f1a3c5e7b9d2; new-document guard billing/utils/currency_guard.py), ISO 4217 table in tax/currencies.py; CLF/UYW (4) refused; write-time rounding per row currency (core/money_type.register_money_rounding) | Done |
 | Accounting export (replaces ledger; decision 3) | `accounting_export_*`, ZoikoSuite sink contract + file sink (P1-7) | **Done** (no live ZoikoSuite transport) |
 | India split-GST money fixture | `test_tax_india_gst.py` (90.00 + 90.00; IGST 180.00) | Done |
 
@@ -146,13 +146,13 @@ Contract, secrets, circuit breaker and conformance kit exist; `PROVIDER_REGISTRY
 | `livemode` validation | rejected 400 on mismatch | Done |
 | Main event handlers | present | Done |
 | deauthorized, processing, async checkout, refund.created/failed | `stripe_service.py` handlers (P0-8) | Done |
-| Payout, balance transaction, fee reconciliation | `stripe_account_link_service.py` (P1-8) | **Done** (no UI, no webhook trigger) |
+| Payout, balance transaction, fee reconciliation | `stripe_account_link_service.py` (P1-8) | **Done** (R2-5: Org Admin screens for onboarding status and mismatches; payout.paid/failed webhooks) |
 | Daily reconciliation queue | tax only | Partial |
 | Refund separate from credit note | yes | Done |
 
 ## India GST and IRP
 
-Built in P1-4/P1-5 (fakes, live OFF): GST pack with SAC, GSTIN checksum, IRP contract + fake, IRN/QR/ack, cancel window, STATUTORY_PENDING, obligations. Still missing: real GSP adapter, B2C QR, IRN for credit/debit notes, e-way bill, deadline alerts, UI. Original list: e-invoice applicability from PAN turnover; CGST/SGST/UTGST/IGST place-of-supply; HSN/SAC; GSTIN checksum + lookup; IRP generate / get-by-document / signed QR; STATUTORY_PENDING; IRN cancel window; sandbox failure tests; INR fixture (1,000.00 → 90.00 + 90.00 or IGST 180.00). Build the IRP gateway against a contract with a fake until ClearTax / Masters India is chosen.
+Built in P1-4/P1-5 (fakes, live OFF): GST pack with SAC, GSTIN checksum, IRP contract + fake, IRN/QR/ack, cancel window, STATUTORY_PENDING, obligations. UI built in R2-12 (GSTIN checksum feedback, HSN/SAC, CGST/SGST/IGST split on the invoice panel and PDFs, IRP status/IRN/ack/signed QR, debit notes list/detail/create/PDF). Still missing: real GSP adapter, B2C QR, IRN for credit/debit notes, e-way bill, deadline alerts. Original list: e-invoice applicability from PAN turnover; CGST/SGST/UTGST/IGST place-of-supply; HSN/SAC; GSTIN checksum + lookup; IRP generate / get-by-document / signed QR; STATUTORY_PENDING; IRN cancel window; sandbox failure tests; INR fixture (1,000.00 → 90.00 + 90.00 or IGST 180.00). Build the IRP gateway against a contract with a fake until ClearTax / Masters India is chosen.
 
 ## Statutory FX and authority verification
 
@@ -164,7 +164,7 @@ Done: detect/stage, diff/review, golden/shadow, scheduled activation, aggregate 
 
 ## Frontend and Tax Control Center
 
-All ARCH §11 screens exist. Missing: certification register / G1–G8 sign-off screen; India GSTIN, IRN status and QR; FX policy editor and FX evidence; Stripe Account Link onboarding. WCAG 2.2 AA audit: internal axe scan and manual review done (P2-7), fixes made, open items in WCAG_AUDIT.md.
+All ARCH §11 screens exist; India GSTIN, HSN/SAC, GST split, IRN status and QR, and debit notes were added in R2-12. Certification register / G1–G8 sign-off screen (P0-10), Platform Roles (R2-1) and Certification modes (R2-14) screens exist. Check the FX policy editor and FX evidence rows below for their current status. (Stripe Account Link onboarding and payout mismatches: built in R2-5.) WCAG 2.2 AA audit: internal axe scan and manual review done (P2-7), fixes made, open items in WCAG_AUDIT.md.
 
 ## Security and tenant isolation
 
@@ -176,7 +176,7 @@ All 20 referenced in tests, now prefixed `ARCH-Txx` (P0-11; Doc 03 tests will be
 
 ## Certification register, gates and acceptance matrices (Doc 03)
 
-Done: 7 technical market gates (`GateStatus`, `gates.js`); signed N/A. **Done (P0-10):** register states INVENTORY → BUILD_READY → TESTED → CERTIFIED → PILOT_LIVE → LIVE (+ BLOCKED, SUSPENDED); six capability flags (PAYMENTS, TAX_NATIVE, TAX_PROVIDER, TENANT_MANAGED, E_INVOICE, REPORTING) default OFF and effective only for a GO scope; signatory gates G1–G8 with evidence, signed N/A and expiry; release_signatory role with per-user gate list; Certification & Release screen. Partial: build/config hashes are recorded, not verified against CI; flags are not yet read by the payment, tax-provider, e-invoice and reporting code paths (`certification_service.flag_enabled` is the hook).
+Done: 7 technical market gates (`GateStatus`, `gates.js`); signed N/A. **Done (P0-10):** register states INVENTORY → BUILD_READY → TESTED → CERTIFIED → PILOT_LIVE → LIVE (+ BLOCKED, SUSPENDED); six capability flags (PAYMENTS, TAX_NATIVE, TAX_PROVIDER, TENANT_MANAGED, E_INVOICE, REPORTING) default OFF and effective only for a GO scope; signatory gates G1–G8 with evidence, signed N/A and expiry; release_signatory role with per-user gate list; Certification & Release screen. Partial: build/config hashes are recorded, not verified against CI; **Done (R2-2):** the flags are read by the payment, tax (native, provider, tenant-config), e-invoice and accounting-export paths through `certification_resolver.resolve_scope` with per-flag off / audit / enforce modes (all audit except E_INVOICE), GRANDFATHERED signed exceptions and a read-only inventory script; **Done (R2-16):** seller_entity_id is required on a new scope, the request's internal registration id is matched exactly (`registration_entity_id`), old scopes are fixed by an audited MFA backfill (`/unmatched-scopes/identity`), and no flag can move to enforce while a scope lacks its seller; build/config hashes are recorded, not verified against CI.
 
 | Matrix | Covered | Main gaps |
 | --- | --- | --- |
@@ -207,6 +207,7 @@ Plus: approval of the Tenant Tax Approver amendment (see `TAX_ROLES_GUIDE.md`) a
 
 - [x] Fence `exchange_rate_service.py` out of every tax path; test that a tax quote never calls it.
 - [x] DONE (P0-2) Encrypt `CustomerTaxId.value_raw` and `EntityTaxRegistration.registration_number`; mask in UI and logs.
+- [x] DONE (R2-9) `SellerLegalEntity.primary_tax_id` encrypted (enc:v1:), org-scoped hash + last-4 columns, masked in API/audit/UI; migration c9e1a3b5d7f0 backfills in batches (idempotent, downgrade decrypts).
 - [x] DONE (P0-3) Refuse to boot in production when `BILLING_SECRET_KEY` is empty.
 - [x] DONE (P0-4, uncommitted) Secret-scan, then remove `ci_log.txt` and `ci_log2.txt` (S03).
 - [x] OAuth state: one-time nonce bound to user, org, seller, environment and redirect (P01).
@@ -214,6 +215,9 @@ Plus: approval of the Tenant Tax Approver amendment (see `TAX_ROLES_GUIDE.md`) a
 - [x] Webhooks: unique key on provider + env + account + event ID; check `livemode` (P04).
 - [x] Handle `account.application.deauthorized`, `payment_intent.processing`, `checkout.session.async_payment_*`, `refund.created/failed`.
 - [x] DONE (P0-9) Tenant Tax Approver role (replaces Finance Approver for tax; see roles guide).
+- [x] DONE (R2-1) Platform Roles screen (Super Admin > Platform > Platform Roles): all roles with descriptions, G1-G8 checklist for release_signatory, MFA step-up, no self-assignment of tax roles, last tenant_tax_approver protection, audit entry; go-live runbook in FINAL_REPORT.md.
+- [x] DONE (R2-3) Legal-basis approval moves to the Tenant Tax Approver: `/tax/legal-bases/{id}/approve|reject` (MFA, org from the record, not the proposer), Tenant Approvals inbox kind `legal_basis`, dashboard count, tenant text "Waiting for Zoiko tax approval". Pending bases stay decidable (same PROPOSED status). E-invoice obligations left with the tenant maker-checker.
+- [x] DONE (R2-4) Finalize returns an operation: expected_revision (409 REVISION_CONFLICT), 202 + operation for STATUTORY_PENDING / provider in flight, `invoices.revision` (migration b8d0f2a4c6e1), UI sends the loaded revision.
 - [x] DONE (P0-10) Certification register, six capability flags default OFF, G1–G8 gates with evidence and expiry, register screen.
 - [x] DONE (P0-11) Prefix test IDs (`ARCH-T`, `D03-T`).
 
@@ -236,5 +240,9 @@ Plus: approval of the Tenant Tax Approver amendment (see `TAX_ROLES_GUIDE.md`) a
 - [x] EU: VIES, OSS pack, B2B reverse charge (P2-3).
 - [x] UK reduced/zero/exempt; AU GST-free/input-taxed (P2-4, pack v2).
 - [x] 0- and 3-decimal currency money columns (P2-5).
+- [x] Remaining money columns (quotation, contract, subscription, discount, price) to the 0/3-decimal model (R2-6).
+- [x] Customer balances, dunning, collections, promise and revenue-recognition columns to 3 decimals, Decimal analytics, currency-aware frontend inputs, and the new-document currency guard CURRENCY_NOT_SUPPORTED_YET (R2-15; JPY and KWD open, other 0/3/4-decimal currencies blocked).
 - [x] Vertex adapter; Stripe Tax comparator (P2-6).
 - [x] Backup-restore and replay drill (SQLite done; Postgres/CI half in RESTORE_DRILL.md); WCAG 2.2 AA audit (internal, partial; open items in WCAG_AUDIT.md; no conformance claimed) (P2-7).
+
+- [x] DONE (R2-14) E-invoice obligation approval moves to tenant_tax_approver; audited evidence view for the approver; Certification modes panel for platform_administrator; organizations.tax_no (and the billing-config copy printed on the PDF) encrypted and masked. See PROGRESS.md "Item R2-14 detail".

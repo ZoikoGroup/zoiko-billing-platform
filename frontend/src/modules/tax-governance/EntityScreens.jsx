@@ -90,7 +90,7 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   useEffect(() => {
-    if (open) { setError(null); setForm(Object.fromEntries(ENTITY_FIELDS.map((f) => [f, existing?.[f] ?? ""]))); }
+    if (open) { setError(null); setForm(Object.fromEntries(ENTITY_FIELDS.map((f) => [f, f === "primary_tax_id" ? "" : (existing?.[f] ?? "")]))); }
   }, [open, existing]);
   const submit = async () => {
     setBusy(true);
@@ -117,6 +117,7 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
         {ENTITY_FIELDS.map((f) => (
           <Field key={f} label={labels[f]} htmlFor={`${base}-${f}`} required={!existing && (f === "entity_code" || f === "legal_name")}>
             <input id={`${base}-${f}`} className={FORM_CONTROL_CLASS} value={form[f] ?? ""}
+                   placeholder={f === "primary_tax_id" && existing?.primary_tax_id ? `${existing.primary_tax_id} (leave blank to keep)` : undefined}
                    required={!existing && (f === "entity_code" || f === "legal_name")}
                    maxLength={f === "country_code" ? 2 : undefined}
                    onChange={(e) => setForm((v) => ({ ...v, [f]: e.target.value }))} />
