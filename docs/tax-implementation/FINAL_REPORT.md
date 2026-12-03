@@ -35,7 +35,8 @@ All 27 backlog items are implemented: P0 (11), P1 (9, with "Ledger decision" rep
 - [ ] Confirm BILLING_SECRET_KEY is set in the production and staging environments; production boot now refuses without it.
 - [ ] Vendor switches stay OFF and new packs stay unpublished at merge; enabling any of them is a separate, approved step.
 
-### Secrets the deploy workflows will need (names only; deploy.yml and deploy-staging.yml are NOT changed in this PR)
+### Secrets the deploy workflows need (names only)
+Update 2026-12-03: after the first production deploy failed at migration e1a7c3d9b5f2 (keys missing on the VM), deploy.yml and deploy-staging.yml were changed to inject these secrets into backend/.env, stop with a clear error if a key is missing, and validate the keys before `alembic upgrade head`.
 - deploy.yml (production): TAX_IDENTIFIER_ENCRYPTION_KEY, TAX_IDENTIFIER_HASH_KEY. Check that BILLING_SECRET_KEY reaches the production environment too (it is not in this workflow's secret list; the server environment may supply it).
 - deploy-staging.yml: STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY, STAGING_TAX_IDENTIFIER_HASH_KEY (to be passed into its envs list and set_env block, like the existing STAGING_MFA_ENCRYPTION_KEY).
 - Optional, only when the matching feature is turned on: ACCOUNTING_EXPORT_DIR (a path, not a secret). The HMRC, ABN, VIES, IRP and Stripe Tax comparator switches stay off and need no secret yet; real vendor credentials will each need their own secret name when contracts exist.
@@ -80,3 +81,16 @@ TAX_IDENTIFIER_ENCRYPTION_KEY and TAX_IDENTIFIER_HASH_KEY (required in productio
 10. P2 drills: restore drill, WCAG audit and tests.
 
 Files are interleaved across items (shared routers, models, navigation), so per-area staging may need `git add -p`; migrations must keep chain order.
+
+## Runbook: create and install the tax identifier keys (one time per environment)
+Do this before deploying migration e1a7c3d9b5f2. The migration encrypts existing tax IDs; if the keys are lost afterwards those IDs cannot be recovered.
+1. Generate two values on a trusted machine (never in chat or CI logs):
+   - encryption key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+   - hash key: `python -c "import secrets; print(secrets.token_urlsafe(32))"`
+   The encryption key must differ from MFA_ENCRYPTION_KEY. Use different values for production and staging.
+2. Store both in the vault and take a second approved backup.
+3. Install them, either way (the deploy now accepts both):
+   - GitHub secrets: production `TAX_IDENTIFIER_ENCRYPTION_KEY`, `TAX_IDENTIFIER_HASH_KEY`; staging (environment "staging") `STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY`, `STAGING_TAX_IDENTIFIER_HASH_KEY`; or
+   - directly in the VM's `backend/.env` as `TAX_IDENTIFIER_ENCRYPTION_KEY=...` and `TAX_IDENTIFIER_HASH_KEY=...` (the deploy keeps an existing value when the secret is empty).
+4. Re-run the deploy. The workflow now fails before migrations, with a message naming the missing key, if either is absent or invalid.
+5. Never change either value afterwards without the rotation procedure (TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS for the encryption key). The hash key has no re-hash job yet, so changing it breaks duplicate detection until one exists.

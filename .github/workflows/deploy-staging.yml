@@ -59,6 +59,9 @@ jobs:
           STAGING_MFA_ENCRYPTION_KEY: ${{ secrets.STAGING_MFA_ENCRYPTION_KEY }}
           STAGING_TAX_PROVIDER_ENCRYPTION_KEY: ${{ secrets.STAGING_TAX_PROVIDER_ENCRYPTION_KEY }}
           STAGING_TAX_PROVIDER_PSEUDONYM_KEY: ${{ secrets.STAGING_TAX_PROVIDER_PSEUDONYM_KEY }}
+          # Tax identifier keys (P0-2); required before migration e1a7c3d9b5f2. Distinct from production keys.
+          STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY: ${{ secrets.STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY }}
+          STAGING_TAX_IDENTIFIER_HASH_KEY: ${{ secrets.STAGING_TAX_IDENTIFIER_HASH_KEY }}
           STAGING_STRIPE_SECRET_KEY: ${{ secrets.STAGING_STRIPE_SECRET_KEY }}
           STAGING_STRIPE_PUBLISHABLE_KEY: ${{ secrets.STAGING_STRIPE_PUBLISHABLE_KEY }}
           STAGING_SECURITY_CONTACT_EMAIL: ${{ vars.STAGING_SECURITY_CONTACT_EMAIL }}
@@ -69,7 +72,7 @@ jobs:
           host: ${{ secrets.STAGING_SSH_HOST }}
           username: ${{ secrets.STAGING_SSH_USER }}
           key: ${{ secrets.STAGING_SSH_KEY }}
-          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,DEPLOY_REF,SEED_REHEARSAL,STAGING_BILLING_DATABASE_URL,STAGING_BILLING_SECRET_KEY,STAGING_MFA_ENCRYPTION_KEY,STAGING_TAX_PROVIDER_ENCRYPTION_KEY,STAGING_TAX_PROVIDER_PSEUDONYM_KEY,STAGING_STRIPE_SECRET_KEY,STAGING_STRIPE_PUBLISHABLE_KEY,STAGING_SECURITY_CONTACT_EMAIL,STAGING_TAX_PROVIDER_SECRET_STORE,STAGING_FRONTEND_URL,STAGING_API_BASE_URL
+          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,DEPLOY_REF,SEED_REHEARSAL,STAGING_BILLING_DATABASE_URL,STAGING_BILLING_SECRET_KEY,STAGING_MFA_ENCRYPTION_KEY,STAGING_TAX_PROVIDER_ENCRYPTION_KEY,STAGING_TAX_PROVIDER_PSEUDONYM_KEY,STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY,STAGING_TAX_IDENTIFIER_HASH_KEY,STAGING_STRIPE_SECRET_KEY,STAGING_STRIPE_PUBLISHABLE_KEY,STAGING_SECURITY_CONTACT_EMAIL,STAGING_TAX_PROVIDER_SECRET_STORE,STAGING_FRONTEND_URL,STAGING_API_BASE_URL
           script: |
             set -euo pipefail
             BASE=/var/www/zoiko-billing-staging
@@ -116,6 +119,12 @@ jobs:
             set_env MFA_STEP_UP_BYPASS false
             [ -n "${STAGING_TAX_PROVIDER_ENCRYPTION_KEY:-}" ] && set_env TAX_PROVIDER_ENCRYPTION_KEY "$STAGING_TAX_PROVIDER_ENCRYPTION_KEY"
             [ -n "${STAGING_TAX_PROVIDER_PSEUDONYM_KEY:-}" ] && set_env TAX_PROVIDER_PSEUDONYM_KEY "$STAGING_TAX_PROVIDER_PSEUDONYM_KEY"
+            # Tax identifier keys (P0-2): from secrets, else keep what is already in backend/.env; stop if missing.
+            [ -n "${STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY:-}" ] && set_env TAX_IDENTIFIER_ENCRYPTION_KEY "$STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY"
+            [ -n "${STAGING_TAX_IDENTIFIER_HASH_KEY:-}" ] && set_env TAX_IDENTIFIER_HASH_KEY "$STAGING_TAX_IDENTIFIER_HASH_KEY"
+            for KEY in TAX_IDENTIFIER_ENCRYPTION_KEY TAX_IDENTIFIER_HASH_KEY; do
+              grep -q "^${KEY}=." "$ENV_FILE" || { echo "::error::${KEY} is not set (STAGING_${KEY} secret or backend/.env). Create it before deploying migration e1a7c3d9b5f2."; exit 1; }
+            done
             [ -n "${STAGING_SECURITY_CONTACT_EMAIL:-}" ] && set_env SECURITY_CONTACT_EMAIL "$STAGING_SECURITY_CONTACT_EMAIL"
             # Stripe test-mode keys only.
             if [ -n "${STAGING_STRIPE_SECRET_KEY:-}" ]; then
@@ -128,6 +137,7 @@ jobs:
             [ -d venv ] || python3 -m venv venv
             source venv/bin/activate
             pip install -q -r requirements.txt
+            python -c "from app.modules.tax.identifier_crypto import validate_keys_at_startup as v; v()" || { echo "::error::Tax identifier keys are missing or invalid (the exception above names which; key values are never printed)."; exit 1; }
             alembic upgrade head
             python -m scripts.seed_commercial_plans
             python -m scripts.seed_entitlement_definitions
