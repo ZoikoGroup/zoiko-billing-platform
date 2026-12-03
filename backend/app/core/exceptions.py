@@ -89,6 +89,12 @@ class AlreadyExistsException(ZoikoException):
         super().__init__(status_code=409, error_code="ALREADY_EXISTS", message=msg)
 
 
+class ConflictException(ZoikoException):
+    """Use when the request is well formed but the resource has moved on, for example a stale revision (409)."""
+    def __init__(self, message: str, error_code: str = "CONFLICT", extra: dict | None = None):
+        super().__init__(status_code=409, error_code=error_code, message=message, extra=extra)
+
+
 class UnauthorizedException(ZoikoException):
     """Use when user is not logged in or token is invalid (401)."""
     def __init__(self, message: str = "Authentication required. Please log in."):
