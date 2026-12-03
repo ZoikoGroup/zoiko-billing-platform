@@ -13,6 +13,9 @@ vi.mock("./taxComplianceService", () => ({
   signCertificationGate: vi.fn(),
   transitionCertificationScope: vi.fn(),
   setCertificationFlag: vi.fn(),
+  getEnforcementModes: vi.fn(),
+  listGrandfathers: vi.fn(),
+  signGrandfather: vi.fn(),
 }));
 
 import * as svc from "./taxComplianceService";
@@ -92,6 +95,21 @@ describe("Tenant approvals", () => {
     expect(screen.getAllByText(/You proposed this change\./).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
   });
+
+  it("lists a legal basis proposal (R2-3) and sends the decision to the legal-bases route", async () => {
+    current.user = { id: 9, platform_role: "tenant_tax_approver" };
+    svc.listTenantApprovals.mockResolvedValue({ items: [{
+      kind: "legal_basis", id: 7, status: "PROPOSED", organization_name: "Acme Ltd",
+      seller_entity: { legal_name: "Acme UK Ltd", country_code: "GB" },
+      market: { jurisdiction_code: "GB", tax_type: "VAT", effective_from: "2027-01-01", effective_to: null },
+      legal_basis: "Non-established taxable person, VATA 1994 Sch 1A", evidence_attached: true,
+      proposed_by: 3, proposed_at: "2026-12-01T10:00:00Z", can_decide: true, reason_if_not: null,
+    }] });
+    wrap(<TenantApprovalsPage />);
+    expect(await screen.findByText("Acme Ltd")).toBeInTheDocument();
+    expect(screen.getByText(/Non-established taxable person/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
 });
 
 describe("Certification & Release roles", () => {
@@ -123,5 +141,72 @@ describe("Certification & Release roles", () => {
     expect(screen.queryByRole("button", { name: /Sign|Turn|Register|Move/ })).toBeNull();
     expect(screen.getAllByText(/NO-GO/).length).toBeGreaterThan(0);
     await waitFor(() => expect(svc.listCertificationScopes).toHaveBeenCalled());
+  });
+});
+
+describe("R2-2 enforcement modes and grandfathered scopes", () => {
+  const modes = [
+    { flag: "PAYMENTS", mode: "audit", source: "default" }, { flag: "TAX_NATIVE", mode: "audit", source: "default" },
+    { flag: "TAX_PROVIDER", mode: "audit", source: "default" }, { flag: "TENANT_MANAGED", mode: "audit", source: "default" },
+    { flag: "E_INVOICE", mode: "enforce", source: "default" }, { flag: "REPORTING", mode: "off", source: "env" },
+  ];
+  const exception = (extra = {}) => ({
+    id: 5, scope_id: 1, scope_title: "UK card payments", jurisdiction_code: "GB", flags: ["PAYMENTS"], status: "ACTIVE",
+    days_left: 42, publisher_signed: true, signatory_signed: true, ...extra,
+  });
+
+  it("shows the current mode of every flag, including an emergency override", async () => {
+    current.user = { id: 2, platform_role: "auditor" };
+    svc.listCertificationScopes.mockResolvedValue({ items: [scope([])], my_gates: [] });
+    svc.getEnforcementModes.mockResolvedValue({ items: modes });
+    svc.listGrandfathers.mockResolvedValue({ items: [] });
+    wrap(<CertificationPage />);
+    await screen.findByText("UK VAT B2B");
+    expect(await screen.findByText("Enforcement mode per capability flag")).toBeInTheDocument();
+    expect(screen.getByText(/Payments: Audit only/)).toBeInTheDocument();
+    expect(screen.getByText(/E invoice: Enforced/)).toBeInTheDocument();
+    expect(screen.getByText(/Reporting: Off/)).toBeInTheDocument();
+    expect(screen.getByText(/emergency override/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /mode/i })).toBeNull();            // read-only here: the change is the administrator's
+  });
+
+  it("lists grandfathered scopes with days left, never as certified, and a scope shows GRANDFATHERED", async () => {
+    current.user = { id: 2, platform_role: "auditor" };
+    svc.listCertificationScopes.mockResolvedValue({ items: [{ ...scope([]), display_status: "GRANDFATHERED", grandfathered: true }], my_gates: [] });
+    svc.getEnforcementModes.mockResolvedValue({ items: modes });
+    svc.listGrandfathers.mockResolvedValue({ items: [exception()] });
+    wrap(<CertificationPage />);
+    expect(await screen.findByText("Grandfathered scopes")).toBeInTheDocument();
+    expect(screen.getByText(/42 days left/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Grandfathered \(not certified\)/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^Certified$/)).toBeNull();
+  });
+
+  it("only the Tax Lead sees the first signature and only a G8 signatory the second", async () => {
+    const pending = exception({ status: "AWAITING_SIGNATURE", publisher_signed: false, signatory_signed: false });
+    svc.getEnforcementModes.mockResolvedValue({ items: modes });
+    svc.listGrandfathers.mockResolvedValue({ items: [pending] });
+    current.user = { id: 4, platform_role: "tax_publisher" };
+    svc.listCertificationScopes.mockResolvedValue({ items: [scope([])], my_gates: [] });
+    const first = wrap(<CertificationPage />);
+    expect(await screen.findByRole("button", { name: /as Tax Lead/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /as G8/ })).toBeNull();
+    first.unmount();
+    current.user = { id: 3, platform_role: "release_signatory" };
+    svc.listCertificationScopes.mockResolvedValue({ items: [scope(["G8"])], my_gates: ["G8"] });
+    wrap(<CertificationPage />);
+    expect(await screen.findByRole("button", { name: /as G8 signatory/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /as Tax Lead/ })).toBeNull();
+  });
+
+  it("the Compliance Dashboard counts grandfathered scopes (counts only)", async () => {
+    current.user = { id: 4, platform_role: "tax_publisher" };
+    svc.getComplianceDashboard.mockResolvedValue({
+      totals: { pending_approvals: 0, registrations_expiring: 0, invoices_blocked: 0 }, expiry_window_days: 30, items: [],
+      grandfathered: { active: 3, expiring_30_days: 1, awaiting_signature: 2, expired: 0 },
+    });
+    wrap(<ComplianceDashboardPage />);
+    const counts = await screen.findByTestId("grandfathered-counts");
+    expect(counts).toHaveTextContent("3 active, 1 expiring within 30 days, 2 awaiting a signature, 0 expired");
   });
 });
