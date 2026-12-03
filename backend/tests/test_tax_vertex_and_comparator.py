@@ -63,7 +63,10 @@ def test_outage_is_unavailable_never_match_and_default_client_refuses(w):
     assert row.status == cmp.UNAVAILABLE and row.reason_code == "COMPARATOR_UNAVAILABLE"
 
 
-def test_a_quote_with_no_engine_result_is_not_comparable(w):
+def test_a_quote_with_no_engine_result_is_not_comparable(w, monkeypatch):
+    # R2-15: the document-creation currency guard blocks CLF before tax is asked; open it to test the tax refusal.
+    from app.modules.billing.utils import currency_guard
+    monkeypatch.setattr(currency_guard, "is_currency_open_for_new_documents", lambda _c: True)
     q = quote(w, draft(w, [(w["svc_product"], 100, 1, False)], currency="CLF"))
     assert q.status == TaxQuoteStatus.UNSUPPORTED
     client = FakeStripeTaxClient()

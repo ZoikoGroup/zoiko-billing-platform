@@ -14,6 +14,7 @@ import { useAuth } from "../../../context/AuthContext";
 import useLatestRequest from "../utils/useLatestRequest";
 import { PageHeader, Button, DataTable, SearchInput, Select, Modal } from "../../../components/billing-ui";
 
+import { currencyStep } from "../../../utils/currency";
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
@@ -568,20 +569,20 @@ export default function CreditNotesPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Total Amount *</label>
-              <input type="number" min="0" step="0.01" value={createForm.total_amount} onChange={(e) => setCreateForm((p) => ({ ...p, total_amount: e.target.value }))} placeholder="0.00" className={inputClass} />
+              <input type="number" min="0" step={currencyStep(createForm.currency)} value={createForm.total_amount} onChange={(e) => setCreateForm((p) => ({ ...p, total_amount: e.target.value }))} placeholder="0.00" className={inputClass} />
             </div>
             <div className="grid grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Subtotal</label>
-                <input type="number" min="0" step="0.01" value={createForm.subtotal} onChange={(e) => setCreateForm((p) => ({ ...p, subtotal: e.target.value }))} placeholder="0.00" className={inputClass} />
+                <input type="number" min="0" step={currencyStep(createForm.currency)} value={createForm.subtotal} onChange={(e) => setCreateForm((p) => ({ ...p, subtotal: e.target.value }))} placeholder="0.00" className={inputClass} />
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Discount</label>
-                <input type="number" min="0" step="0.01" value={createForm.discount_amount} onChange={(e) => setCreateForm((p) => ({ ...p, discount_amount: e.target.value }))} placeholder="0.00" className={inputClass} />
+                <input type="number" min="0" step={currencyStep(createForm.currency)} value={createForm.discount_amount} onChange={(e) => setCreateForm((p) => ({ ...p, discount_amount: e.target.value }))} placeholder="0.00" className={inputClass} />
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Tax Amount</label>
-                <input type="number" min="0" step="0.01" value={createForm.tax_amount} onChange={(e) => setCreateForm((p) => ({ ...p, tax_amount: e.target.value }))} placeholder="0.00" className={inputClass} />
+                <input type="number" min="0" step={currencyStep(createForm.currency)} value={createForm.tax_amount} onChange={(e) => setCreateForm((p) => ({ ...p, tax_amount: e.target.value }))} placeholder="0.00" className={inputClass} />
               </div>
             </div>
             <p className="text-xs text-slate-500">If Subtotal, Discount, or Tax are set, Total Amount must equal Subtotal − Discount + Tax.</p>
@@ -608,20 +609,20 @@ export default function CreditNotesPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Total Amount</label>
-              <input type="number" min="0" step="0.01" value={editForm.total_amount} onChange={(e) => setEditForm((p) => ({ ...p, total_amount: e.target.value }))} className={inputClass} />
+              <input type="number" min="0" step={currencyStep(editForm.currency)} value={editForm.total_amount} onChange={(e) => setEditForm((p) => ({ ...p, total_amount: e.target.value }))} className={inputClass} />
             </div>
             <div className="grid grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Subtotal</label>
-                <input type="number" min="0" step="0.01" value={editForm.subtotal} onChange={(e) => setEditForm((p) => ({ ...p, subtotal: e.target.value }))} className={inputClass} />
+                <input type="number" min="0" step={currencyStep(editForm.currency)} value={editForm.subtotal} onChange={(e) => setEditForm((p) => ({ ...p, subtotal: e.target.value }))} className={inputClass} />
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Discount</label>
-                <input type="number" min="0" step="0.01" value={editForm.discount_amount} onChange={(e) => setEditForm((p) => ({ ...p, discount_amount: e.target.value }))} className={inputClass} />
+                <input type="number" min="0" step={currencyStep(editForm.currency)} value={editForm.discount_amount} onChange={(e) => setEditForm((p) => ({ ...p, discount_amount: e.target.value }))} className={inputClass} />
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Tax Amount</label>
-                <input type="number" min="0" step="0.01" value={editForm.tax_amount} onChange={(e) => setEditForm((p) => ({ ...p, tax_amount: e.target.value }))} className={inputClass} />
+                <input type="number" min="0" step={currencyStep(editForm.currency)} value={editForm.tax_amount} onChange={(e) => setEditForm((p) => ({ ...p, tax_amount: e.target.value }))} className={inputClass} />
               </div>
             </div>
             <div>

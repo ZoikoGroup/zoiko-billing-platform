@@ -404,7 +404,11 @@ def test_arch_t08_engine_without_consumer_rule_refuses_unresolved_buyer(w):
 # ── Plan changes B, D, E ────────────────────────────────────────────────
 
 @pytest.mark.parametrize("currency", ["CLF", "UYW", "ZZZ", "XAU", "XDR", "HRK", "US"])
-def test_unknown_invalid_or_over_three_decimal_currencies_are_unsupported(w, currency):
+def test_unknown_invalid_or_over_three_decimal_currencies_are_unsupported(w, currency, monkeypatch):
+    # R2-15: the document-creation currency guard (CURRENCY_NOT_SUPPORTED_YET) blocks CLF/UYW before tax is
+    # ever asked, so it is opened here to keep testing the TAX engine's own refusal of 4-decimal currencies.
+    from app.modules.billing.utils import currency_guard
+    monkeypatch.setattr(currency_guard, "is_currency_open_for_new_documents", lambda _c: True)
     # F1: an ISO 4217 allowlist. Unknown (ZZZ), withdrawn (HRK), no minor units
     # (XAU, XDR), malformed (US) and 4-decimal codes are all UNSUPPORTED (3-decimal codes are supported since P2-5).
     q = quote(w, draft(w, [(w["svc_product"], 100, 1, False)], currency=currency))

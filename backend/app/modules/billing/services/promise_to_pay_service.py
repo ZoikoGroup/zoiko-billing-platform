@@ -21,6 +21,7 @@ from app.modules.billing.repositories.promise_to_pay import PromiseToPayReposito
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import filter_allowed, safe_commit_and_refresh
 from app.modules.billing.services.customer_service import CustomerService
+from app.modules.billing.utils.currency_utils import round_money
 
 logger = logging.getLogger("zoiko_billing")
 
@@ -47,13 +48,17 @@ class PromiseToPayService:
 
     def create_promise(self, organization_id: int, created_by: int, customer_id: int, **data: Any) -> PromiseToPay:
         data = filter_allowed(data, PROMISE_ALLOWED_FIELDS)
-        self.customer_service.get_customer(customer_id, organization_id)
+        customer = self.customer_service.get_customer(customer_id, organization_id)
+        currency = customer.currency
 
         invoice_id = data.get("invoice_id")
         if invoice_id:
             invoice = self.invoice_repo.get_by_id(invoice_id, organization_id)
             if invoice.customer_id != customer_id:
                 raise BadRequestException("Invoice does not belong to this customer")
+            currency = invoice.currency or currency
+        if data.get("promise_amount") is not None:
+            data["promise_amount"] = round_money(data["promise_amount"], currency)   # R2-15: currency's decimals
 
         dunning_case_id = data.get("dunning_case_id")
         if dunning_case_id:
@@ -74,11 +79,24 @@ class PromiseToPayService:
         self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "PromiseToPay", promise.id, new_values=data)
         return promise
 
+    def _promise_currency(self, promise: PromiseToPay):
+        from app.modules.billing.models import BillingCustomer, Invoice
+        if promise.invoice_id:
+            cur = self.db.query(Invoice.currency).filter(
+                Invoice.id == promise.invoice_id, Invoice.organization_id == promise.organization_id).scalar()
+            if cur:
+                return cur
+        return self.db.query(BillingCustomer.currency).filter(
+            BillingCustomer.id == promise.customer_id,
+            BillingCustomer.organization_id == promise.organization_id).scalar()
+
     def update_promise(self, promise_id: int, organization_id: int, updated_by: int, **data: Any) -> PromiseToPay:
         data = filter_allowed(data, {"promise_amount", "promise_date", "notes", "is_active"})
         promise = self.repo.get_by_id(promise_id, organization_id)
         if promise.status in _TERMINAL_STATUSES:
             raise BadRequestException(f"Cannot edit a promise in '{promise.status.value}' status")
+        if data.get("promise_amount") is not None:
+            data["promise_amount"] = round_money(data["promise_amount"], self._promise_currency(promise))
         updated = self.repo.update(promise_id, organization_id, **data)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "PromiseToPay", promise_id)
         return updated

@@ -15,6 +15,7 @@ import {
 } from "../../../components/billing-ui";
 import { useDropUrlParam } from "../utils/useListUrlFilters";
 
+import { currencyStep, currencyPlaceholder } from "../../../utils/currency";
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
@@ -445,7 +446,7 @@ export default function WriteOffsPage() {
 
         <div className="grid grid-cols-2 gap-4">
           <Field label="Amount" htmlFor="wo-amount" required>
-            <input id="wo-amount" type="number" min="0" step="0.01" placeholder="0.00"
+            <input id="wo-amount" type="number" min="0" step={currencyStep(createForm.currency)} placeholder={currencyPlaceholder(createForm.currency)}
               value={createForm.amount}
               onChange={(e) => setCreateForm((p) => ({ ...p, amount: e.target.value }))}
               className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />

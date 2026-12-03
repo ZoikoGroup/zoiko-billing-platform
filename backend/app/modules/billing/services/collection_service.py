@@ -35,6 +35,7 @@ from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import safe_commit_and_refresh, filter_allowed
 from app.modules.billing.services.customer_service import CustomerService
 from app.modules.billing.services.settings_service import BillingConfigurationService
+from app.modules.billing.utils.currency_utils import money_json, round_money
 from app.modules.billing.utils.date_utils import days_overdue as compute_days_overdue
 from app.services.email_service import send_collections_notice_email
 
@@ -103,7 +104,7 @@ class CollectionService:
         case = self.repo.create(
             organization_id, customer_id=customer_id,
             invoice_id=invoice_id, case_number=case_number,
-            total_outstanding=invoice.balance_due,
+            total_outstanding=round_money(invoice.balance_due or 0, invoice.currency),
             days_overdue=compute_days_overdue(invoice.due_date),
             status=CollectionsStatus.OPEN,
             **data,
@@ -166,6 +167,11 @@ class CollectionService:
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "CollectionsCase", case_id)
         return case
 
+    def _invoice_currency(self, case: CollectionsCase):
+        from app.modules.billing.models import Invoice
+        return self.db.query(Invoice.currency).filter(
+            Invoice.id == case.invoice_id, Invoice.organization_id == case.organization_id).scalar()
+
     def resolve_case(
         self, case_id: int, organization_id: int, resolution: str, updated_by: int,
         amount_collected: Optional[Decimal] = None,
@@ -176,7 +182,9 @@ class CollectionService:
         case.resolution = resolution
         case.resolved_at = datetime.utcnow()
         if amount_collected is not None:
-            case.amount_collected = (case.amount_collected or 0) + amount_collected
+            cur = self._invoice_currency(case)
+            case.amount_collected = round_money(
+                Decimal(str(case.amount_collected or 0)) + Decimal(str(amount_collected)), cur)
         safe_commit_and_refresh(self.db, case)
         self._record_status_history(organization_id, case_id, old_status, CollectionsStatus.RESOLVED.value, updated_by, resolution)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "CollectionsCase", case_id)
@@ -330,7 +338,7 @@ class CollectionService:
                 "invoice_number": inv.invoice_number,
                 "customer_id": inv.customer_id,
                 "customer_name": inv.customer.company_name if inv.customer else None,
-                "balance_due": float(inv.balance_due or 0),
+                "balance_due": money_json(inv.balance_due, inv.currency),
                 "due_date": inv.due_date,
                 "days_overdue": compute_days_overdue(inv.due_date),
                 "has_open_case": existing_case is not None,
@@ -515,6 +523,8 @@ class CollectionService:
             if inv.status in (InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.PARTIALLY_PAID) and inv.due_date and inv.due_date < date.today()
         ]
         total_overdue = sum((inv.balance_due or Decimal("0")) for inv in overdue_invoices)
+        currencies = {inv.currency for inv in overdue_invoices if inv.currency}
+        amount_currency = next(iter(currencies)) if len(currencies) == 1 else None
         oldest = min(overdue_invoices, key=lambda i: i.due_date) if overdue_invoices else None
 
         dunning_cases = self.dunning_case_repo.list_by_customer(organization_id, customer_id)
@@ -538,7 +548,7 @@ class CollectionService:
 
         return {
             "customer_id": customer_id,
-            "total_overdue": float(total_overdue),
+            "total_overdue": money_json(total_overdue, amount_currency),
             "overdue_invoice_count": len(overdue_invoices),
             "oldest_due_date": oldest.due_date.isoformat() if oldest and oldest.due_date else None,
             "oldest_days_overdue": compute_days_overdue(oldest.due_date) if oldest else 0,
@@ -547,6 +557,6 @@ class CollectionService:
             "dunning_case_status": top_dunning.status.value if top_dunning else None,
             "collections_case_status": top_collections.status.value if top_collections else None,
             "promise_to_pay_status": latest_promise.status.value if latest_promise else None,
-            "promise_to_pay_amount": float(latest_promise.promise_amount) if latest_promise else None,
+            "promise_to_pay_amount": money_json(latest_promise.promise_amount, amount_currency) if latest_promise else None,
             "promise_to_pay_date": latest_promise.promise_date.isoformat() if latest_promise else None,
         }

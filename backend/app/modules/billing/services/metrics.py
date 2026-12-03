@@ -37,6 +37,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from decimal import Decimal
+
+from app.modules.billing.utils.currency_utils import money_json, round_money
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import and_, case, extract, func, or_
@@ -140,6 +142,19 @@ def build_currency_rates(db: Session, organization_id: int, base_currency: Optio
     return rates
 
 
+def base_money(db: Session, organization_id: int):
+    """R2-15: returns f(value) -> JSON number quantized (Decimal, half-up) to the org base currency's minor units.
+    For analytics queries that sum amounts converted with the cached rates: the SQL sum is exact, the rate
+    product can carry extra digits, and this is the single place they are cut to the currency's decimals."""
+    base = None
+    try:
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+        base = BillingConfigurationService(db).get_default_currency(organization_id)
+    except Exception:  # noqa: BLE001
+        base = None
+    return lambda value: money_json(Decimal(str(value or 0)), base)
+
+
 def _month_iter(start: date, end: date):
     current = start.replace(day=1)
     last = end.replace(day=1)
@@ -149,7 +164,7 @@ def _month_iter(start: date, end: date):
 
 
 def monthly_totals(db: Session, date_col, amount_expr, filters, months: int = 12,
-                   today: Optional[date] = None) -> List[Dict[str, Any]]:
+                   today: Optional[date] = None, currency: Optional[str] = None) -> List[Dict[str, Any]]:
     """[{month: "YYYY-MM", count, total_amount}] for the last `months`
     calendar months up to today, oldest first, empty months included.
     Grouped with EXTRACT (works on Postgres and SQLite, unlike date_trunc);
@@ -166,11 +181,12 @@ def monthly_totals(db: Session, date_col, amount_expr, filters, months: int = 12
         .filter(*filters, date_col >= start)
         .group_by(yr, mo).all()
     )
-    found = {(int(r[0]), int(r[1])): (float(r[2]), int(r[3])) for r in rows if r[0] is not None}
+    found = {(int(r[0]), int(r[1])): (Decimal(str(r[2])), int(r[3])) for r in rows if r[0] is not None}
     points = []
     for month in _month_iter(start, today):
-        total, count = found.get((month.year, month.month), (0.0, 0))
-        points.append({"month": f"{month.year}-{month.month:02d}", "count": count, "total_amount": round(total, 2)})
+        total, count = found.get((month.year, month.month), (Decimal("0"), 0))
+        points.append({"month": f"{month.year}-{month.month:02d}", "count": count,
+                       "total_amount": money_json(total, currency)})
     return points
 
 
@@ -194,6 +210,21 @@ class BillingMetrics:
         return self._rates
 
     # ── helpers ──────────────────────────────────────────────────────────
+
+    @property
+    def base_currency(self) -> Optional[str]:
+        """The org's base currency: every figure here is converted to it, so it sets the decimals (R2-15)."""
+        if not hasattr(self, "_base"):
+            try:
+                from app.modules.billing.services.settings_service import BillingConfigurationService
+                self._base = BillingConfigurationService(self.db).get_default_currency(self.organization_id)
+            except Exception:  # noqa: BLE001  (no config yet: 2 decimals, the old behaviour)
+                self._base = None
+        return self._base
+
+    def _m(self, value) -> float:
+        """Decimal-quantized number at the base currency's minor units (no binary float noise)."""
+        return money_json(Decimal(str(value or 0)), self.base_currency)
 
     def _inv_rate(self):
         return rate_case(Invoice.currency, self.currency_rates)
@@ -228,7 +259,7 @@ class BillingMetrics:
         value = self.db.query(func.coalesce(func.sum(Invoice.total_amount * self._inv_rate()), 0)).filter(
             *self._invoice_filters(billed_invoice_clause(), customer_id, start, end)
         ).scalar()
-        return float(value or 0)
+        return self._m(value)
 
     def billed_count(self, start: Optional[date] = None, end: Optional[date] = None, customer_id: Optional[int] = None) -> int:
         return int(self.db.query(func.count(Invoice.id)).filter(
@@ -239,19 +270,19 @@ class BillingMetrics:
         value = self.db.query(func.coalesce(func.sum(Payment.amount * self._pmt_rate()), 0)).filter(
             *self._payment_filters(customer_id, start, end)
         ).scalar()
-        return float(value or 0)
+        return self._m(value)
 
     def outstanding(self, customer_id: Optional[int] = None) -> float:
         value = self.db.query(func.coalesce(func.sum(Invoice.balance_due * self._inv_rate()), 0)).filter(
             *self._invoice_filters(open_invoice_clause(), customer_id)
         ).scalar()
-        return float(value or 0)
+        return self._m(value)
 
     def overdue(self, customer_id: Optional[int] = None) -> float:
         value = self.db.query(func.coalesce(func.sum(Invoice.balance_due * self._inv_rate()), 0)).filter(
             *self._invoice_filters(overdue_invoice_clause(), customer_id)
         ).scalar()
-        return float(value or 0)
+        return self._m(value)
 
     def overdue_count(self, customer_id: Optional[int] = None) -> int:
         return int(self.db.query(func.count(Invoice.id)).filter(
@@ -269,7 +300,7 @@ class BillingMetrics:
             *self._invoice_filters(open_invoice_clause()),
             Invoice.balance_due > 0,
         ).group_by(Invoice.customer_id).all()
-        return [{"customer_id": r[0], "outstanding": float(r[1])} for r in rows]
+        return [{"customer_id": r[0], "outstanding": self._m(r[1])} for r in rows]
 
     def billed_by_customer(
         self, start: Optional[date] = None, end: Optional[date] = None, limit: Optional[int] = None,
@@ -302,7 +333,7 @@ class BillingMetrics:
                 "customer_id": cid,
                 "customer_name": display or company or f"Customer #{cid}",
                 "customer_status": getattr(status, "value", status),
-                "revenue": float(amount),
+                "revenue": self._m(amount),
                 "invoice_count": count,
             }
             for cid, display, company, status, amount, count in query.all()
@@ -346,14 +377,14 @@ class BillingMetrics:
                 self.db.query(date_col.label("d"), func.coalesce(func.sum(amount_expr), 0), func.count())
                 .filter(*filters).group_by(date_col).all()
             )
-            return {r[0]: (float(r[1]), int(r[2])) for r in rows}
+            return {r[0]: (self._m(r[1]), int(r[2])) for r in rows}
         yr = extract("year", date_col).label("yr")
         mo = extract("month", date_col).label("mo")
         rows = (
             self.db.query(yr, mo, func.coalesce(func.sum(amount_expr), 0), func.count())
             .filter(*filters).group_by(yr, mo).all()
         )
-        return {(int(r[0]), int(r[1])): (float(r[2]), int(r[3])) for r in rows}
+        return {(int(r[0]), int(r[1])): (self._m(r[2]), int(r[3])) for r in rows}
 
     @staticmethod
     def _buckets(start: date, end: date, granularity: str):
@@ -397,7 +428,7 @@ class BillingMetrics:
             query = query.limit(limit)
         return [
             {"product_id": pid, "product_name": name, "code": code, "is_active": bool(active),
-             "revenue": float(rev), "line_count": int(lines), "quantity": float(qty)}
+             "revenue": self._m(rev), "line_count": int(lines), "quantity": float(qty)}
             for pid, name, code, active, rev, lines, qty in query.all()
         ]
 
@@ -411,7 +442,7 @@ class BillingMetrics:
         value = self.db.query(func.coalesce(func.sum(Invoice.tax_amount * self._inv_rate()), 0)).filter(
             *self._invoice_filters(billed_invoice_clause(), None, start, end)
         ).scalar()
-        return float(value or 0)
+        return self._m(value)
 
     def billed_tax_breakdown(self, start: Optional[date] = None, end: Optional[date] = None) -> Dict[str, Any]:
         """billed_tax split by tax type (from the per-invoice Tax snapshot
@@ -427,10 +458,11 @@ class BillingMetrics:
             .group_by(Tax.tax_type)
             .all()
         )
-        by_type = {getattr(t, "value", t) or "unclassified": float(v) for t, v in rows}
-        remainder = round(total - sum(by_type.values()), 2)
-        if abs(remainder) >= 0.01:
-            by_type["unclassified"] = by_type.get("unclassified", 0.0) + remainder
+        by_dec = {getattr(t, "value", t) or "unclassified": round_money(Decimal(str(v)), self.base_currency) for t, v in rows}
+        remainder = round_money(Decimal(str(total)) - sum(by_dec.values(), Decimal("0")), self.base_currency)
+        if remainder != 0:
+            by_dec["unclassified"] = by_dec.get("unclassified", Decimal("0")) + remainder
+        by_type = {k: money_json(v, self.base_currency) for k, v in by_dec.items()}
         taxed_invoices = int(self.db.query(func.count(Invoice.id)).filter(
             *self._invoice_filters(billed_invoice_clause(), None, start, end), Invoice.tax_amount > 0,
         ).scalar() or 0)
@@ -487,7 +519,7 @@ class BillingMetrics:
             .group_by(Invoice.customer_id)
             .all()
         )
-        cost_map = {cid: (float(cost), float(rev)) for cid, cost, rev in costed}
+        cost_map = {cid: (round_money(Decimal(str(cost)), self.base_currency), round_money(Decimal(str(rev)), self.base_currency)) for cid, cost, rev in costed}
         names = {
             cid: (display or company or f"Customer #{cid}", getattr(status, "value", status))
             for cid, display, company, status in self.db.query(
@@ -497,8 +529,9 @@ class BillingMetrics:
         }
         rows = []
         for cid, revenue, net_revenue, count in head:
-            revenue, net_revenue = float(revenue), float(net_revenue)
-            cost, costed_revenue = cost_map.get(cid, (0.0, 0.0))
+            revenue = round_money(Decimal(str(revenue)), self.base_currency)
+            net_revenue = round_money(Decimal(str(net_revenue)), self.base_currency)
+            cost, costed_revenue = cost_map.get(cid, (Decimal("0"), Decimal("0")))
             has_cost = costed_revenue > 0
             gross_profit = costed_revenue - cost if has_cost else None
             name, status = names.get(cid, (f"Customer #{cid}", None))
@@ -507,13 +540,13 @@ class BillingMetrics:
                 "customer_name": name,
                 "customer_status": status,
                 "invoice_count": int(count),
-                "revenue": revenue,
-                "net_revenue": net_revenue,
-                "cost": cost if has_cost else None,
-                "costed_revenue": costed_revenue,
-                "gross_profit": gross_profit,
-                "margin_pct": round(gross_profit / costed_revenue * 100, 2) if has_cost else None,
-                "cost_coverage_pct": round(costed_revenue / net_revenue * 100, 1) if net_revenue > 0 else 0.0,
+                "revenue": float(revenue),
+                "net_revenue": float(net_revenue),
+                "cost": float(cost) if has_cost else None,
+                "costed_revenue": float(costed_revenue),
+                "gross_profit": float(gross_profit) if has_cost else None,
+                "margin_pct": round(float(gross_profit / costed_revenue * 100), 2) if has_cost else None,
+                "cost_coverage_pct": round(float(costed_revenue / net_revenue * 100), 1) if net_revenue > 0 else 0.0,
             })
         rows.sort(key=lambda r: r["revenue"], reverse=True)
         return rows
@@ -552,7 +585,7 @@ class BillingMetrics:
         buckets = []
         for key, label, _, _ in AGING_BUCKETS:
             count, total = found.get(key, (0, Decimal("0")))
-            amount = float(total)
+            amount = self._m(total)
             result[key] = {"count": count, "total": amount}
             buckets.append({
                 "key": key,
@@ -564,7 +597,7 @@ class BillingMetrics:
                 "percentage": round(float(total / total_outstanding * 100), 2) if total_outstanding else 0.0,
             })
         result["buckets"] = buckets
-        result["total_outstanding"] = float(total_outstanding)
-        result["overdue_total"] = float(total_outstanding - found.get("current", (0, Decimal("0")))[1])
+        result["total_outstanding"] = self._m(total_outstanding)
+        result["overdue_total"] = self._m(total_outstanding - found.get("current", (0, Decimal("0")))[1])
         return result
 
