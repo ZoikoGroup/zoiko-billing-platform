@@ -157,6 +157,11 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     "tax_certification.manage": {PlatformRole.RELEASE_SIGNATORY},
     # Assigning gates to signatories is a platform-administration decision.
     "tax_certification.assign": set(),
+    # R2-2: change a flag's enforcement mode (off | audit | enforce). Platform administrator (implicit), with
+    # MFA step-up, a reason and an audit entry. Not explicit-only.
+    "tax_certification.mode": set(),
+    # R2-2: the tax publisher's (Tax Lead) signature on a grandfather exception. Explicit-only.
+    "tax_certification.grandfather_publish": {PlatformRole.TAX_PUBLISHER},
 }
 
 CAPABILITIES = set(_CAPABILITY_ROLE_MAP.keys())
@@ -176,6 +181,7 @@ EXPLICIT_ONLY_CAPABILITIES: frozenset[str] = frozenset({
     "tax_certification.read",
     "tax_certification.sign",
     "tax_certification.manage",
+    "tax_certification.grandfather_publish",
 })
 
 

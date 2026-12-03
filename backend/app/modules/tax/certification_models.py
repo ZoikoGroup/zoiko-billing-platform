@@ -94,6 +94,16 @@ class TaxCertificationScope(Base):
     # references: the register never holds raw tenant tax identifiers.
     seller_ref            = Column(String(120), nullable=False)
     registration_ref      = Column(String(60), nullable=True)
+    # Internal key used by enforcement (R2-2). NEVER shown on the screen (the UI shows only the masked
+    # seller_ref) and never resolved from the masked value. Nullable: scopes registered before R2-2 have none
+    # and therefore never match a request until one is set.
+    seller_entity_id      = Column(Integer, ForeignKey("seller_legal_entities.id", ondelete="SET NULL"),
+                                   nullable=True, index=True)
+    # R2-16: internal id of the EntityTaxRegistration this scope is certified for (never the masked value).
+    # NULL = a scope for requests that carry no registration (payment_collection, accounting_export, or a tax
+    # request resting on a legal basis). Matching is exact on this column; see certification_resolver.
+    registration_entity_id = Column(Integer, ForeignKey("entity_tax_registrations.id", ondelete="SET NULL"),
+                                    nullable=True, index=True)
     jurisdiction_code     = Column(String(20), nullable=False, index=True)
     scenario              = Column(String(120), nullable=False)       # supply and buyer scenario
     tax_route             = Column(String(60), nullable=False)        # native | provider | tenant-managed ...
@@ -177,3 +187,32 @@ class TaxCertificationEvent(Base):
     created_at = Column(DateTime(timezone=True), nullable=False)
 
     __table_args__ = (Index("ix_tax_certification_events_scope_time", "scope_id", "created_at"),)
+
+
+class TaxCertificationGrandfather(Base):
+    """A signed exception that lets ONE scope's flags work for a bounded time without G1-G8 (R2-2, Q4).
+
+    Active only when BOTH signatures are present (a tax publisher and a release signatory holding G8, two
+    different people) and it has not expired (at most 90 days). Renewal is a new row needing both signatures
+    again. The scope is shown as GRANDFATHERED, never CERTIFIED."""
+    __tablename__ = "tax_certification_grandfathers"
+
+    id                  = Column(Integer, primary_key=True, index=True)
+    scope_id            = Column(Integer, ForeignKey("tax_certification_scopes.id", ondelete="CASCADE"),
+                                 nullable=False, index=True)
+    flags               = Column(JSON, nullable=False)                  # capability flag names covered
+    reason              = Column(Text, nullable=False)
+    expires_at          = Column(DateTime(timezone=True), nullable=False)
+    created_by          = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at          = Column(DateTime(timezone=True), nullable=False)
+    publisher_signed_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    publisher_signed_at = Column(DateTime(timezone=True), nullable=True)
+    signatory_signed_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    signatory_signed_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at          = Column(DateTime(timezone=True), nullable=True)
+    revoked_by          = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    revoke_reason       = Column(Text, nullable=True)
+
+    scope = relationship("TaxCertificationScope")
+
+    __table_args__ = (Index("ix_tax_cert_grandfathers_scope_expiry", "scope_id", "expires_at"),)

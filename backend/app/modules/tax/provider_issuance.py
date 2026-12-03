@@ -388,6 +388,43 @@ class ProviderIssuanceService:
                                                   "The tax provider's outcome needs review before this invoice can be issued.",
                                                   commit=False)
 
+    PARK_ALERT_KEY = "cert.parked_outbox"
+
+    def _park(self, row: TaxProviderOutbox, message: str) -> None:
+        """R2-2: the certification flag is off mid-flight. The row is held for review, with an alert; nothing is
+        cancelled or dropped, and reconciliation resumes it when the flag is restored."""
+        row.state = OutboxState.REVIEW_REQUIRED
+        row.review_kind = OutboxReviewKind.CERT_PARKED.name
+        row.review_reason = f"Parked: {message} It resumes by itself when the flag is restored."[:4000]
+        row.updated_at = self.now()
+        from app.modules.tax import certification_enforcement as cert
+        from app.modules.tax.operation_service import OperationService
+
+        OperationService(self.db).record_hold(row.organization_id, "invoice", row.invoice_id, "CERT_PARKED",
+                                              "Issuing is parked: the certification flag for this scope is off.",
+                                              commit=False)
+        cert.raise_parked_alert(self.db, self.PARK_ALERT_KEY, "Tax: provider issuing is parked by certification",
+                                "One or more provider transactions are parked because a certification flag went "
+                                "off. Nothing is cancelled; they resume when the flag is restored.")
+
+    def resume_parked(self, row_id: int) -> Optional[TaxProviderOutbox]:
+        """Resume a COMMIT row parked by R2-2 once its flag allows it again (a restored flag, or audit mode)."""
+        row = self._lock(row_id)
+        if row is None or row.state != OutboxState.REVIEW_REQUIRED                 or row.review_kind != OutboxReviewKind.CERT_PARKED.name:
+            return row
+        from app.modules.tax import certification_enforcement as cert
+
+        quote = self.db.get(TaxQuote, row.tax_quote_id)
+        outcome = cert.check_quote(self.db, quote, "tax.provider.resume")
+        if outcome is not None and outcome.blocked:
+            return row
+        # An attempt may already have reached the provider: such a row is looked up before anything is resent.
+        row.state = OutboxState.UNCERTAIN if row.attempts else OutboxState.PENDING
+        row.review_kind = row.review_reason = None
+        row.next_attempt_at, row.updated_at = None, self.now()            # due on this very pass
+        self.db.commit()
+        return row
+
     def _cancel(self, row: TaxProviderOutbox, quote: TaxQuote, reason: str) -> None:
         """Never committed and too late to commit: release the invoice as a
         DRAFT and send the user back to re-quote (Exceptions shows it)."""
@@ -409,6 +446,11 @@ class ProviderIssuanceService:
                     "This invoice's provider transaction needs review before it can be issued "
                     f"({existing.review_reason or existing.review_kind}).")
             return existing
+        from app.modules.tax import certification_enforcement as cert
+
+        outcome = cert.check_quote(self.db, quote, "tax.provider.begin", commit_on_block=True)
+        if outcome is not None and outcome.blocked:             # R2-2 second line: nothing is sent, the quote is untouched
+            raise ProviderIssuanceBlocked(outcome.message)
         adapter = self._adapter(quote)
         if adapter is None:
             self._refuse(quote, f"Tax provider {quote.provider_name!r} is not available "
@@ -460,6 +502,13 @@ class ProviderIssuanceService:
         if row is None or row.state not in (OutboxState.PENDING, OutboxState.UNCERTAIN):
             return row
         quote = self.db.get(TaxQuote, row.tax_quote_id)
+        from app.modules.tax import certification_enforcement as cert
+
+        outcome = cert.check_quote(self.db, quote, "tax.provider.deliver")
+        if outcome is not None and outcome.blocked:             # R2-2: park, never cancel or drop
+            self._park(row, outcome.message)
+            self.db.commit()
+            return row
         adapter = self._adapter(row)
         now = self.now()
         row.updated_at = now
@@ -970,6 +1019,15 @@ class ProviderIssuanceService:
         ok = True
         try:
             commit = TaxProviderOutbox.operation == OutboxOperation.COMMIT
+            for row_id in self._ids(commit, TaxProviderOutbox.state == OutboxState.REVIEW_REQUIRED,
+                                    TaxProviderOutbox.review_kind == OutboxReviewKind.CERT_PARKED.name):
+                self._safely(self.resume_parked, row_id, stats)
+            if not self._ids(commit, TaxProviderOutbox.state == OutboxState.REVIEW_REQUIRED,
+                             TaxProviderOutbox.review_kind == OutboxReviewKind.CERT_PARKED.name):
+                from app.modules.tax import certification_enforcement as cert
+
+                cert.clear_parked_alert(self.db, self.PARK_ALERT_KEY)
+                self.db.commit()
             due = self._ids(commit, TaxProviderOutbox.state.in_([OutboxState.PENDING, OutboxState.UNCERTAIN]),
                             (TaxProviderOutbox.next_attempt_at.is_(None)) | (TaxProviderOutbox.next_attempt_at <= now))
             for row_id in due:

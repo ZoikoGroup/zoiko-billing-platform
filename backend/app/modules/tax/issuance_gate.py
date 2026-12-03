@@ -116,6 +116,11 @@ class GovernedIssuanceGate:
                                                       "changed since the quote; re-quote.")
         if quote.rule_pack_version_id is not None and not self._rule_pack_current(quote):
             self._refuse(quote, TaxQuoteStatus.STALE, "The tax rule pack changed since the quote; re-quote.")
+        from app.modules.tax import certification_enforcement as cert
+
+        outcome = cert.check_quote(self.db, quote, "tax.issuance.prepare", commit_on_block=True)
+        if outcome is not None and outcome.blocked:
+            self._refuse(None, None, outcome.message)           # the quote is untouched: it resumes when the flag is restored
         if not self.is_remote(quote):
             quote.status = TaxQuoteStatus.VALIDATED
             quote.validated_at = self.now()
