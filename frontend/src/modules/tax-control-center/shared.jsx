@@ -262,7 +262,6 @@ function StepUpModal({ open, onCancel, onSubmit, busy, error }) {
   const [value, setValue] = useState("");
   const inputId = useId();
   const errorId = `${inputId}-error`;
-  useEffect(() => { if (open) { setValue(""); setUseRecovery(false); } }, [open]);
   return (
     <FormModal
       open={open}
@@ -313,6 +312,7 @@ export function useStepUp() {
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const promptSeq = useRef(0);
 
   const run = useCallback(async (action, body = {}) => {
     try {
@@ -321,7 +321,8 @@ export function useStepUp() {
       if (err?.code !== STEP_UP_ERROR) throw err;
       return new Promise((resolve, reject) => {
         setError(null);
-        setPending({ action, body, resolve, reject });
+        promptSeq.current += 1;
+        setPending({ id: promptSeq.current, action, body, resolve, reject });
       });
     }
   }, []);
@@ -348,7 +349,9 @@ export function useStepUp() {
     setPending(null);
   };
 
-  const modal = <StepUpModal open={Boolean(pending)} onCancel={cancel} onSubmit={submit} busy={busy} error={error} />;
+  // A new key per prompt gives the modal fresh state each time it opens (no reset-on-open effect that could
+  // run after the user has typed and leave the required input empty).
+  const modal = <StepUpModal key={pending ? pending.id : "closed"} open={Boolean(pending)} onCancel={cancel} onSubmit={submit} busy={busy} error={error} />;
   return { run, modal };
 }
 

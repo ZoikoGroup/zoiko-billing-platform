@@ -57,9 +57,9 @@ def upgrade() -> None:
     for flag, mode in MODES.items():
         bind.execute(sa.text(
             "INSERT INTO platform_settings (key, value, description, category, is_public, created_at, updated_at) "
-            "SELECT :key, :value, :description, 'tax_certification', false, now(), now() "
-            "WHERE NOT EXISTS (SELECT 1 FROM platform_settings WHERE key = :key)"),
-            {"key": f"tax_cert_enforce_{flag}", "value": mode,
+            "SELECT CAST(:key AS VARCHAR), CAST(:value AS TEXT), CAST(:description AS TEXT), 'tax_certification', false, now(), now() "
+            "WHERE NOT EXISTS (SELECT 1 FROM platform_settings WHERE key = CAST(:key_chk AS VARCHAR))"),
+            {"key": f"tax_cert_enforce_{flag}", "key_chk": f"tax_cert_enforce_{flag}", "value": mode,
              "description": f"Certification enforcement mode for {flag.upper()} (off | audit | enforce)."})
 
 

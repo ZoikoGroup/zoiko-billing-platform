@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -75,8 +76,11 @@ describe("PlatformRolesPage (R2-1)", () => {
     await open();
     fireEvent.click(screen.getByRole("radio", { name: /Tenant Tax Approver/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save platform role" }));
-    fireEvent.change(await screen.findByLabelText(/Authenticator code/), { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    const user = userEvent.setup();
+    const code = await screen.findByLabelText(/Authenticator code/);
+    await user.type(code, "123456");
+    await waitFor(() => expect(code).toHaveValue("123456"));
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(svc.setPlatformRole).toHaveBeenCalledTimes(2));
     expect(svc.setPlatformRole.mock.calls[1][2]).toMatchObject({ code: "123456" });
   });
