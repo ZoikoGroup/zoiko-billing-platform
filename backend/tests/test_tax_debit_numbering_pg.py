@@ -19,17 +19,17 @@ from app.modules.billing.services import document_numbering as numbering  # noqa
 
 def test_concurrent_allocations_are_distinct_and_consecutive():
     from app.database import Base
-    from app.modules.auth.models import Organization
+    from app.modules.organizations.models import Organization
     from app.modules.tax.models import SellerLegalEntity
 
     engine = create_engine(PG_URL, pool_size=8)
     assert engine.dialect.name == "postgresql"
     Base.metadata.create_all(engine)
     with Session(engine) as s:
-        org = Organization(name="Race Org", code="RACEDN")
+        org = Organization(organization_name="Race Org", organization_code="RACEDN")
         s.add(org)
         s.flush()
-        entity = SellerLegalEntity(organization_id=org.id, legal_name="Race Ltd", country_code="GB")
+        entity = SellerLegalEntity(organization_id=org.id, entity_code="RACE1", legal_name="Race Ltd", country_code="GB")
         s.add(entity)
         s.commit()
         org_id, entity_id = org.id, entity.id
