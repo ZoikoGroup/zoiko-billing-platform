@@ -1,6 +1,38 @@
-# Global Tax & Payments: final report (refreshed 2026-12-03)
+# Global Tax & Payments: final report (refreshed 2026-12-04, Round 3)
 
 Two rounds of work. **Round 1** (27 backlog items) is merged: PR #172, origin/main 463de5f, 14 migrations. **Round 2** (NEXT_PROMPT_P0_GAPS.md items 1-7 and the extras R2-8 to R2-18) is on branch tax/p0-gaps, 0 commits ahead of origin/main, all changes UNCOMMITTED in the working tree (see the commit plan below). Nothing from Round 2 is pushed. A separate branch tax/deploy-keys holds one commit (8531976, workflows pass and pre-check the tax identifier keys); it needs its own PR first (decision D-R2-e). Detail per item is in PROGRESS.md; decisions are there too.
+
+## Round 3 (tax/p0-gaps, 2026-12-04): 20 items (18 commits plus the conditional R3-4, not needed, and R3-5 renumbered to R3-19); pushed, no PR
+Base origin/main f2f6b52 (Rounds 1 and 2 merged; PR #172, PR #174). The earlier Release 1 and Release 2 are ONE combined release (RELEASE_RUNBOOK.md, STAGING_REHEARSAL.md on tax/deploy-keys). The production deploy result has not been reported to this work; nothing here assumes it.
+
+| Item | What | Status |
+| --- | --- | --- |
+| R3-1 | Unmatched-scopes panel and backfill on the Certification modes screen | DONE |
+| R3-2 | Billing-configuration typed numbers encrypted and masked (migration b5d7f9a1c3e6) | DONE (not run on Postgres) |
+| R3-3 | Currency-aware input steps (discount, pricing, product, dunning fee) | DONE; about 15 other forms still use step 0.01 |
+| R3-4 | Categories flake fix | NOT NEEDED (conditional item; did not fail in CI) |
+| R3-5 | Renumbered to R3-19 in the plan (legacy phase-out proposal) | see R3-19 |
+| R3-6 | Accounting Export screen (ZoikoSuite disabled until connected, tenant JSON download) | DONE |
+| R3-7 | One merged Stripe screen, menu group Payments & Integrations | DONE (drops OAuth Connect button and extra detail rows) |
+| R3-8 | Org Admin navigation group Payments and Integrations | DONE |
+| R3-9 | Local demo seed script (refuses non-local databases) | DONE |
+| R3-10 | Identifier hash-key rotation: re-hash job and dual-key window | DONE (Postgres and staging rehearsal still to do) |
+| R3-11 | Stripe overpayment recorded as the amount actually paid; automatic_tax disabled | DONE (changes payment behaviour) |
+| R3-12 | Recurring invoices re-resolve tax at each tax point (tests) | DONE |
+| R3-13 | Matrix C evidence: India fake IRP, FX hold, 3-decimal currency | DONE |
+| R3-14 | Matrix D: scope suspension, cross-tenant (IDOR) tests; debit-notes list now 404 for another tenant's invoice | PARTIAL (non-tax billing ids not enumerated; stripe payment-methods answers 400 not 404, no data leaked) |
+| R3-15 | Error envelope {code, message, correlation_id, retryable} | DONE (REVISION_CONFLICT stays retryable: true, decision needed) |
+| R3-16 | Acceptance matrix: PROVEN 40, PARTIAL 19, NOT PROVEN 1, NEEDS VENDOR 1, NEEDS PEOPLE 1 | DONE |
+| R3-17 | Tenant tax guide | DONE |
+| R3-18 | Super Admin tax guide | DONE |
+| R3-19 | Legacy manual tax phase-out proposal | DONE |
+| R3-20 | Playwright and axe checks (local only) | DONE |
+
+Round 3 migration: b5d7f9a1c3e6 (single head now). High risk: encrypts five billing_configurations columns in place; keys required at migration time; downgrade decrypts.
+
+Round 3 test results (evidence/full-suite-2026-12-04.md): backend chunked run 3660 tests, 3575 passed, 4 failed (the baseline four), 81 skipped; frontend CI command 260 files, 1837 tests, all passed.
+
+Open items for the user: REVISION_CONFLICT retryable flag; seeded quote on DEMO-GBP-0001 has no rounding_mode so a governed credit note on it is refused; T12 (SEZ/export relief) NOT PROVEN because no such logic exists; draft invoice PDF in the browser shows masked registration numbers; billing_admin has no menu entry for the merged Stripe screen.
 
 ## Status
 "DONE" means built and tested locally on SQLite with fakes. It does not mean certified or live: every external vendor switch is OFF, every new rule pack is unpublished pending Tax Lead approval, every certification flag is in audit mode (E_INVOICE enforces), and no migration has been run on Postgres.
