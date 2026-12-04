@@ -4,7 +4,7 @@ import {
   ArrowLeft, RefreshCw, AlertCircle, Loader2, Send, CheckCircle,
   Ban, Printer, Download, Mail, X, Receipt, Wallet,
 } from "lucide-react";
-import { creditNoteApi } from "../../../service/billingService";
+import { creditNoteApi, governedTaxApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
 import { useAuth } from "../../../context/AuthContext";
@@ -12,9 +12,6 @@ import { StatusBadge } from "../../../components/billing-shared";
 import { PageHeader, Button, Modal, ActivityTimeline, CommunicationHistory } from "../../../components/billing-ui";
 
 import { currencyStep } from "../../../utils/currency";
-// pdfmake + vfs_fonts are lazy-loaded inside buildCreditNotePdf() so the
-// ~1.74 MB font bundle is only fetched when the user clicks "Download".
-
 const STATUS_OPTIONS = [
   { value: "draft", label: "Draft", color: "bg-slate-100 text-slate-700" },
   { value: "approved", label: "Approved", color: "bg-indigo-100 text-indigo-700" },
@@ -27,74 +24,6 @@ const STATUS_OPTIONS = [
 const inputClass = "block w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 placeholder:text-slate-500 transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30";
 const cardClass = "rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]";
 const labelClass = "text-xs font-medium uppercase tracking-wider text-slate-600";
-
-async function buildCreditNotePdf(cn, orgSettings = {}) {
-  const pdfMakeModule = await import("pdfmake/build/pdfmake");
-  const pdfFontsModule = await import("pdfmake/build/vfs_fonts");
-  const pdfMake = pdfMakeModule.default;
-  const pdfFonts = pdfFontsModule.default;
-  pdfMake.vfs = pdfFonts.pdfMake ? pdfFonts.pdfMake.vfs : pdfFonts;
-
-  const currency = cn.currency;
-  const fmt = (v) => {
-    if (v == null || v === "") return "—";
-    const num = Number(v);
-    if (Number.isNaN(num)) return "—";
-    return `${currency} ${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  };
-  const orgName = orgSettings.company_name || "Your Company";
-
-  const totalsBody = [
-    [{ text: "Subtotal", style: "totalsLabel" }, { text: fmt(cn.subtotal || 0), style: "totalsValue" }],
-  ];
-  if (Number(cn.discount_amount || 0) > 0) {
-    totalsBody.push([{ text: "Discount", style: "totalsLabel" }, { text: "-" + fmt(cn.discount_amount), style: "totalsValueRed" }]);
-  }
-  totalsBody.push([{ text: "Tax", style: "totalsLabel" }, { text: fmt(cn.tax_amount || 0), style: "totalsValue" }]);
-  totalsBody.push([{ text: "Total", style: "totalsGrandLabel" }, { text: fmt(cn.total_amount || 0), style: "totalsGrandValue" }]);
-  totalsBody.push([{ text: "Remaining", style: "totalsLabel" }, { text: fmt(cn.remaining_amount || 0), style: "totalsValue" }]);
-
-  const docDefinition = {
-    content: [
-      { text: "CREDIT NOTE", style: "title" },
-      { text: cn.credit_note_number || `#${cn.id}`, style: "subtitle", margin: [0, 2, 0, 10] },
-      {
-        columns: [
-          { text: orgName, style: "companyName" },
-          { text: [
-            { text: `Issue Date: ${cn.issue_date ? formatDisplayDate(cn.issue_date) : "—"}\n`, style: "dateLabel" },
-            { text: `Status: ${(cn.status || "").replace(/_/g, " ")}\n`, style: "dateLabel" },
-            cn.invoice_id ? { text: `Against Invoice: #${cn.invoice_id}\n`, style: "dateLabel" } : "",
-          ], alignment: "right" },
-        ],
-        margin: [0, 10, 0, 10],
-      },
-      { text: "Credited To", style: "sectionLabel", margin: [0, 0, 0, 4] },
-      { text: cn.customer_name || `#${cn.customer_id}`, style: "customerName" },
-      cn.customer_email ? { text: cn.customer_email, style: "addressDetail" } : "",
-      { text: "Reason", style: "sectionLabel", margin: [0, 10, 0, 4] },
-      { text: cn.reason || "—", style: "bodyText" },
-      { columns: [{ width: "*", text: "" }, { width: 220, table: { body: totalsBody, widths: [120, "*"] }, layout: "noBorders" }], margin: [0, 14, 0, 0] },
-    ],
-    styles: {
-      title: { fontSize: 20, bold: true, color: "#DC2626" },
-      subtitle: { fontSize: 11, color: "#6b7280" },
-      companyName: { fontSize: 13, bold: true, color: "#1e293b" },
-      dateLabel: { fontSize: 9, color: "#6b7280" },
-      sectionLabel: { fontSize: 9, bold: true, color: "#6b7280" },
-      customerName: { fontSize: 11, bold: true, color: "#1e293b" },
-      addressDetail: { fontSize: 9, color: "#6b7280" },
-      bodyText: { fontSize: 9, color: "#374151" },
-      totalsLabel: { fontSize: 9, color: "#6b7280" },
-      totalsValue: { fontSize: 9, bold: true, color: "#1e293b", alignment: "right" },
-      totalsValueRed: { fontSize: 9, bold: true, color: "#dc2626", alignment: "right" },
-      totalsGrandLabel: { fontSize: 11, bold: true, color: "#1e293b" },
-      totalsGrandValue: { fontSize: 13, bold: true, color: "#DC2626", alignment: "right" },
-    },
-    defaultStyle: { font: "Roboto" },
-  };
-  return pdfMake.createPdf(docDefinition);
-}
 
 // Approval is restricted to Finance Approver only (P0-9: Super Admins no longer approve tenant finance actions) by design --
 // maker-checker separation of duties, enforced by the backend's
@@ -202,10 +131,15 @@ export default function CreditNoteDetailPage() {
     }
   };
 
+  // The PDF is made by the server, which prints the seller's and the buyer's FULL tax numbers (the browser only
+  // ever holds masked values, so a document built here would carry masked numbers).
   const handleDownloadPdf = async () => {
     if (!cn) return;
-    const pdf = await buildCreditNotePdf(cn, {});
-    pdf.download(`${(cn.credit_note_number || `credit-note-${cn.id}`).replace(/[^a-zA-Z0-9-_]/g, "_")}.pdf`);
+    try {
+      await governedTaxApi.downloadCreditNotePdf(cn.id, `${(cn.credit_note_number || `credit-note-${cn.id}`).replace(/[^a-zA-Z0-9-_]/g, "_")}.pdf`);
+    } catch (err) {
+      setFormError(err?.message || "The PDF could not be downloaded.");
+    }
   };
 
   if (loading) {

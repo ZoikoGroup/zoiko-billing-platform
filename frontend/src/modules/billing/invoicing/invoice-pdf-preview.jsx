@@ -1,11 +1,5 @@
-import { Printer, Download } from "lucide-react";
-import { Button } from "../../../components/billing-ui";
 import { formatDisplayCurrency, formatDisplayDate, formatDisplayDateTime } from "../../../utils/billing-helpers";
 import React from "react";
-
-// pdfmake + vfs_fonts are lazy-loaded inside generatePDF() so the ~1.74 MB
-// font bundle is only fetched when the user actually clicks "Download PDF",
-// not when they navigate to this page.
 
 // Single source of truth for reading organization branding out of the
 // BillingConfiguration API response — the org's own address/contact fields
@@ -28,167 +22,6 @@ function getOrgBranding(orgSettings = {}) {
   return { name, address, email, phone, website, taxRegistration, logo };
 }
 
-async function generatePDF({ form, lineItems, totals, orgSettings, customerName, billingAddress, shippingAddress }) {
-  const pdfMakeModule = await import("pdfmake/build/pdfmake");
-  const pdfFontsModule = await import("pdfmake/build/vfs_fonts");
-  const pdfMake = pdfMakeModule.default;
-  const pdfFonts = pdfFontsModule.default;
-  pdfMake.vfs = pdfFonts.pdfMake ? pdfFonts.pdfMake.vfs : pdfFonts;
-
-  const { name: orgName, address: orgAddress, email: orgEmail, phone: orgPhone, website: orgWebsite, taxRegistration: orgTaxRegistration } = getOrgBranding(orgSettings);
-  const currency = form.currency || orgSettings.default_currency;
-  const invoiceNumber = form.invoice_number || (orgSettings?.auto_generate_invoice_number ? "Auto-generated on save" : "Draft Invoice");
-  const showTaxBreakdown = orgSettings.show_tax_breakdown !== false;
-  const showDiscount = orgSettings.show_discount !== false;
-  const invoiceFooter = orgSettings.invoice_footer || "";
-  const invoiceTerms = orgSettings.invoice_terms_and_conditions || "";
-  const invoiceNotes = form.notes || orgSettings.invoice_notes || "";
-
-  const fmt = (v) => {
-    if (v == null || v === "") return "—";
-    const num = Number(v);
-    if (Number.isNaN(num)) return "—";
-    return `${currency} ${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  };
-
-  const headerSection = [
-    { text: "INVOICE", style: "title" },
-    { text: invoiceNumber, style: "subtitle", margin: [0, 2, 0, 10] },
-  ];
-
-  const companyInfo = [
-    { text: orgName, style: "companyName" },
-    orgAddress ? { text: orgAddress, style: "companyDetail" } : null,
-    orgEmail ? { text: orgEmail, style: "companyDetail" } : null,
-    orgPhone ? { text: orgPhone, style: "companyDetail" } : null,
-    orgWebsite ? { text: orgWebsite, style: "companyDetail" } : null,
-    orgTaxRegistration ? { text: orgTaxRegistration, style: "companyDetail" } : null,
-  ].filter(Boolean);
-
-  const datesInfo = [
-    { text: `Invoice Date: ${form.issue_date ? formatDisplayDate(form.issue_date) : "—" }`, style: "dateLabel" },
-    { text: `Due Date: ${form.due_date ? formatDisplayDate(form.due_date) : "—" }`, style: "dateLabel" },
-    form.payment_terms ? { text: `Terms: ${form.payment_terms.replace(/_/g, " ")}`, style: "dateLabel" } : null,
-    form.po_number ? { text: `PO Number: ${form.po_number}`, style: "dateLabel" } : null,
-  ].filter(Boolean);
-
-  const billToSection = [
-    { text: "Bill To", style: "sectionLabel" },
-    { text: customerName || "—", style: "customerName" },
-    billingAddress ? { text: billingAddress, style: "addressDetail" } : null,
-  ].filter(Boolean);
-
-  const lineItemHeader = [
-    { text: "#", style: "tableHeader" },
-    { text: "Description", style: "tableHeader" },
-    { text: "Qty", style: "tableHeaderRight" },
-    { text: "Rate", style: "tableHeaderRight" },
-  ];
-  if (showTaxBreakdown) lineItemHeader.push({ text: "Tax %", style: "tableHeaderRight" });
-  lineItemHeader.push({ text: "Amount", style: "tableHeaderRight" });
-
-  const lineItemRows = lineItems.map((item, idx) => {
-    const qty = Number(item.quantity) || 0;
-    const rate = Number(item.unit_price) || 0;
-    const taxPct = Number(item.tax_percentage) || 0;
-    const lineTotal = Number(item.total) || 0;
-    const row = [
-      { text: String(idx + 1), style: "tableCell" },
-      { text: [item.description || `Item ${idx + 1}`, item.sku ? { text: `SKU: ${item.sku}`, style: "skuText" } : ""], style: "tableCell" },
-      { text: String(qty), style: "tableCellRight" },
-      { text: fmt(rate), style: "tableCellRight" },
-    ];
-    if (showTaxBreakdown) row.push({ text: taxPct > 0 ? `${taxPct}%` : "—", style: "tableCellRight" });
-    row.push({ text: fmt(lineTotal), style: "tableCellRight" });
-    return row;
-  });
-
-  const tableBody = [lineItemHeader, ...lineItemRows];
-
-  const totalsBody = [];
-  totalsBody.push([{ text: "Subtotal", style: "totalsLabel" }, { text: fmt(totals.subtotal || 0), style: "totalsValue" }]);
-  if (totals.discount > 0 && showDiscount) {
-    totalsBody.push([{ text: "Discount", style: "totalsLabel" }, { text: "-" + fmt(totals.discount), style: "totalsValueRed" }]);
-  }
-  if (totals.tax > 0 && showTaxBreakdown) {
-    totalsBody.push([{ text: "Tax", style: "totalsLabel" }, { text: fmt(totals.tax), style: "totalsValue" }]);
-  }
-  if (totals.shipping > 0) {
-    totalsBody.push([{ text: "Shipping", style: "totalsLabel" }, { text: fmt(totals.shipping), style: "totalsValue" }]);
-  }
-  if (totals.roundOff !== 0) {
-    totalsBody.push([{ text: "Round Off", style: "totalsLabel" }, { text: fmt(totals.roundOff), style: "totalsValue" }]);
-  }
-  totalsBody.push([{ text: "Total", style: "totalsGrandLabel" }, { text: fmt(totals.grandTotal || 0), style: "totalsGrandValue" }]);
-
-  var taxColWidth = showTaxBreakdown ? ["auto"] : [];
-  var lineTableWidths = ["auto", "*", "auto", "auto"].concat(taxColWidth).concat(["auto"]);
-  var lineTableBlock = lineItems.length > 0 ? {
-    table: { body: tableBody, widths: lineTableWidths },
-    layout: "lightHorizontalLines",
-    margin: [0, 0, 0, 10],
-  } : { text: "No line items", style: "noData", margin: [0, 10, 0, 10] };
-
-  var totalsTable = {
-    body: totalsBody,
-    widths: [100, "*"],
-  };
-
-  var totalsColBlock = { width: "*", text: "" };
-  var totalsRightBlock = { width: 200, table: totalsTable, layout: "noBorders" };
-  var totalsSection = [{ columns: [totalsColBlock, totalsRightBlock], margin: [0, 10, 0, 10] }];
-
-  var content = [];
-  content.push(headerSection);
-  content.push({ columns: [companyInfo, { text: datesInfo, alignment: "right" }], columnGap: 20, margin: [0, 10, 0, 10] });
-  content.push({ columns: [billToSection, ""], columnGap: 20, margin: [0, 0, 0, 10] });
-  content.push(lineTableBlock);
-  content.push(totalsSection);
-
-  if (invoiceNotes) {
-    content.push({ text: [{ text: "Notes\n", style: "sectionLabel" }, { text: invoiceNotes, style: "bodyText" }], margin: [0, 10, 0, 5] });
-  }
-  if (invoiceTerms) {
-    content.push({ text: [{ text: "Terms & Conditions\n", style: "sectionLabel" }, { text: invoiceTerms, style: "bodyText" }], margin: [0, 5, 0, 5] });
-  }
-
-  const docDefinition = {
-    content,
-    styles: {
-      title: { fontSize: 22, bold: true, color: "#FF5500", margin: [0, 0, 0, 2] },
-      subtitle: { fontSize: 11, color: "#6b7280" },
-      companyName: { fontSize: 14, bold: true, color: "#1e293b" },
-      companyDetail: { fontSize: 9, color: "#6b7280", margin: [0, 1, 0, 0] },
-      dateLabel: { fontSize: 9, color: "#6b7280", alignment: "right", margin: [0, 1, 0, 0] },
-      sectionLabel: { fontSize: 9, bold: true, color: "#6b7280", margin: [0, 0, 0, 4] },
-      customerName: { fontSize: 11, bold: true, color: "#1e293b" },
-      addressDetail: { fontSize: 9, color: "#6b7280", margin: [0, 2, 0, 0] },
-      tableHeader: { fontSize: 8, bold: true, color: "#6b7280", margin: [0, 4, 0, 4] },
-      tableHeaderRight: { fontSize: 8, bold: true, color: "#6b7280", alignment: "right", margin: [0, 4, 0, 4] },
-      tableCell: { fontSize: 9, color: "#1e293b", margin: [0, 3, 0, 3] },
-      tableCellRight: { fontSize: 9, color: "#1e293b", alignment: "right", margin: [0, 3, 0, 3] },
-      skuText: { fontSize: 7, color: "#9ca3af" },
-      totalsLabel: { fontSize: 9, color: "#6b7280", margin: [0, 2, 0, 2] },
-      totalsValue: { fontSize: 9, bold: true, color: "#1e293b", alignment: "right", margin: [0, 2, 0, 2] },
-      totalsValueRed: { fontSize: 9, bold: true, color: "#dc2626", alignment: "right", margin: [0, 2, 0, 2] },
-      totalsGrandLabel: { fontSize: 11, bold: true, color: "#1e293b", margin: [0, 4, 0, 4] },
-      totalsGrandValue: { fontSize: 13, bold: true, color: "#FF7A00", alignment: "right", margin: [0, 4, 0, 4] },
-      bodyText: { fontSize: 9, color: "#6b7280", margin: [0, 2, 0, 0] },
-      noData: { fontSize: 9, color: "#9ca3af", italics: true },
-    },
-    defaultStyle: { font: "Roboto" },
-    footer: (currentPage, pageCount) => ({
-      columns: [
-        { text: invoiceFooter || `Generated by ${orgName} — Zoiko Billing`, fontSize: 7, color: "#9ca3af", margin: [40, 0, 0, 0] },
-        { text: `Page ${currentPage} of ${pageCount}`, fontSize: 7, color: "#9ca3af", alignment: "right", margin: [0, 0, 40, 0] },
-      ],
-      margin: [0, 10, 0, 10],
-    }),
-  };
-
-  pdfMake.createPdf(docDefinition).download(`${invoiceNumber.replace(/[^a-zA-Z0-9-_]/g, "_") || "invoice"}.pdf`);
-}
-
 export default function InvoicePDFPreview({
   form,
   lineItems = [],
@@ -206,46 +39,15 @@ export default function InvoicePDFPreview({
   const invoiceFooter = orgSettings.invoice_footer || "";
   const invoiceTerms = orgSettings.invoice_terms_and_conditions || "";
   const invoiceNotes = form.notes || orgSettings.invoice_notes || "";
-  const [downloading, setDownloading] = React.useState(false);
-  const [downloadError, setDownloadError] = React.useState(null);
-
-  const handleDownloadPDF = async () => {
-    if (downloading) return;
-    setDownloading(true);
-    setDownloadError(null);
-    try {
-      await generatePDF({ form, lineItems, totals, orgSettings, customerName, billingAddress, shippingAddress });
-    } catch (err) {
-      setDownloadError(err?.message || "Failed to generate PDF");
-    } finally {
-      setDownloading(false);
-    }
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-slate-700">Invoice Preview</h3>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="primary"
-            size="sm"
-            icon={Download}
-            onClick={handleDownloadPDF}
-            loading={downloading}
-          >
-            {downloading ? "Generating…" : "Download PDF"}
-          </Button>
-          <Button variant="secondary" size="sm" icon={Printer} onClick={() => window.print()}>
-            Print
-          </Button>
-        </div>
       </div>
-      {downloadError && (
-        <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
-          {downloadError}
-        </div>
-      )}
+      <div role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        Preview — tax numbers are shown in full on the issued invoice. Registration and tax numbers appear masked here
+        and are never printed from this screen: save the invoice, then download its PDF, which the server builds.
+      </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print:shadow-none print:border-none">
         <div className="bg-gradient-to-r from-brand to-brand-hover px-8 py-6">

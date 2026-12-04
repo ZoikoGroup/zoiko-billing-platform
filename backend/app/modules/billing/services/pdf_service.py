@@ -460,6 +460,22 @@ def _org_legal_entity(org_config, company_name: str = "") -> str:
     return company_name
 
 
+def _config_numbers(org_config) -> list:
+    return [getattr(org_config, f, None) for f in ("business_registration_number", "gst_number", "vat_number",
+                                                   "pan_number", "tin_number")]
+
+
+def _identifier_lines(db, document, customer, org_config):
+    """R3 follow-up 2: the seller's and the buyer's FULL tax numbers for a legal document (never masked here)."""
+    from app.modules.billing.services import document_identifiers as ids
+
+    organization_id = getattr(document, "organization_id", None) or getattr(org_config, "organization_id", None)
+    seller = ids.seller_tax_lines(db, organization_id, document, _config_numbers(org_config))
+    buyer = ids.buyer_tax_lines(db, organization_id, customer,
+                                [getattr(customer, "gst_number", None), getattr(customer, "vat_number", None)])
+    return seller, buyer
+
+
 def _org_billing_address(org_config) -> str:
     if not org_config:
         return ""
@@ -1428,6 +1444,9 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None) -> 
         customer_lines.append(customer_email or customer_phone)
     if customer_gstin:
         customer_lines.append(f"GSTIN: {customer_gstin}")
+    seller_ids, buyer_ids = _identifier_lines(db, invoice, customer, org_config)
+    org_lines.extend(seller_ids)
+    customer_lines.extend(buyer_ids)
 
     currency = _document_currency(invoice.currency, org_config)
     invoice_label = "Invoice"
@@ -1552,7 +1571,7 @@ def _build_invoice_pdf_with_prefs(v: dict) -> bytes:
     )
 
 
-def generate_credit_note_pdf(credit_note, customer, org_config=None) -> bytes:
+def generate_credit_note_pdf(credit_note, customer, org_config=None, db=None) -> bytes:
     """Render a simple, clean credit note PDF. Credit notes have no line
     items (a single lump-sum amount, unlike invoices/quotes) so the "items"
     table gets one synthetic row summarizing the credit."""
@@ -1565,6 +1584,9 @@ def generate_credit_note_pdf(credit_note, customer, org_config=None) -> bytes:
         getattr(customer, "billing_country", None),
         getattr(customer, "email", None),
     ]
+    seller_ids, buyer_ids = _identifier_lines(db, credit_note, customer, org_config)
+    org_address_lines = list(org_address_lines) + seller_ids
+    customer_address_lines = customer_address_lines + buyer_ids
 
     currency = _document_currency(credit_note.currency, org_config)
     credit_note_type = credit_note.credit_note_type
@@ -1636,6 +1658,7 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
             item_rows.append((l.description or "Additional charge", "1", l.taxable_base, tax, l.taxable_base + tax))
         tax_split = statutory.debit_note_tax_split(db, org_id, debit_note.id)
         einvoice = statutory.einvoice_facts(db, org_id, "debit_note", debit_note.id)
+    seller_ids, buyer_ids = _identifier_lines(db, debit_note, customer, org_config)
     if not item_rows:
         item_rows = [(debit_note.reason or "Debit note", "1", debit_note.subtotal, debit_note.tax_amount, debit_note.total_amount)]
 
@@ -1644,11 +1667,11 @@ def generate_debit_note_pdf(debit_note, customer, org_config=None, db=None, invo
         document_number=debit_note.debit_note_number,
         accent_color="#B45309",
         org_name=org_name,
-        org_address_lines=_org_address_lines(org_config),
+        org_address_lines=_org_address_lines(org_config) + seller_ids,
         org_logo_url=getattr(org_config, "invoice_logo_url", None) or getattr(org_config, "logo_url", None),
         customer_name=getattr(customer, "display_name", None) or getattr(customer, "company_name", ""),
         customer_address_lines=[getattr(customer, "billing_address", None), getattr(customer, "billing_country", None),
-                                getattr(customer, "email", None)],
+                                getattr(customer, "email", None)] + buyer_ids,
         detail_rows=detail_rows,
         item_rows=item_rows,
         currency=currency,
