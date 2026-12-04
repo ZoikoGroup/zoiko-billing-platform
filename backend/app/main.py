@@ -39,6 +39,8 @@ from app.core.exceptions import (
     ZoikoException,
     zoiko_exception_handler,
     generic_exception_handler,
+    validation_exception_handler,
+    http_exception_handler,
 )
 from app.core.rate_limiter import limiter
 from app.database import initialize_database, verify_critical_columns_present
@@ -180,6 +182,12 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_exception_handler(ZoikoException, zoiko_exception_handler)
+# R3-15: shared error envelope on framework errors (tax + finalize paths only; others keep FastAPI's default body).
+from fastapi.exceptions import RequestValidationError as _RVE
+from starlette.exceptions import HTTPException as _StarletteHTTPException
+
+app.add_exception_handler(_RVE, validation_exception_handler)
+app.add_exception_handler(_StarletteHTTPException, http_exception_handler)
 app.add_exception_handler(Exception, generic_exception_handler)
 
 

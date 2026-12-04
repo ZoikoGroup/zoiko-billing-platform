@@ -1,6 +1,7 @@
 import { Component, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, AlertTriangle, Check, CheckCircle, Minus, RefreshCw, Search, Star, Clock, X, ChevronDown, Calendar, Download, ChevronRight, ChevronLeft, TrendingUp, TrendingDown, FileText, Sparkles, Lock } from "lucide-react";
+import { errorReferenceFor, formatReference } from "../service/errorReference";
 import { formatCompactMoney, formatCompactNumber } from "../utils/billing-helpers";
 // ZB-SA-CMD-003 §17 — Domain B containment: shared export entry points are
 // gated on the privileged-session suppression flag owned by
@@ -67,12 +68,15 @@ export function SuccessMessage({ message, onDismiss }) {
 // treatment consistent with SectionCard's "quiet" tier, in billing-ui.jsx.
 // Neither's structure (message/onRetry/title, or icon/title/message/
 // actionLabel/onAction) changed — only the presentational classes did.
-export function ErrorState({ message, onRetry, title }) {
+export function ErrorState({ message, onRetry, title, reference }) {
+  // R3-15: show the request's correlation id when the server sent one.
+  const ref = reference || errorReferenceFor(message);
   const content = (
     <div className="flex flex-col items-center justify-center py-12 text-center">
       <div className="h-14 w-14 rounded-full bg-red-50 text-red-500 flex items-center justify-center mb-4"><AlertCircle size={28} /></div>
       {title && <h3 className="text-base font-bold text-slate-800 mb-1.5">{title}</h3>}
       <p className="text-sm text-slate-500 mb-6 max-w-md">{message}</p>
+      {ref && <p className="text-xs text-slate-400 mb-6 -mt-4" data-testid="error-reference">{formatReference(ref)}</p>}
       {onRetry && (
         <button type="button" onClick={onRetry} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50">
           <RefreshCw size={16} /> Try Again

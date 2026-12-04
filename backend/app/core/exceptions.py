@@ -15,8 +15,13 @@ Standard error response format we use everywhere:
   }
 """
 
+import re
+import uuid
+
 from fastapi import HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.cors import is_origin_allowed
 
@@ -54,6 +59,95 @@ def _request_id(request: Request):
     operator find the full server-side log line (which DOES capture
     exc_info=True) without exposing internals to the client."""
     return getattr(request.state, "request_id", None)
+
+
+# ── Shared error envelope (R3-15, Doc 02 section 04) ─────────────────────────
+# Every error body carries, ALONGSIDE the long-standing success/error/message/
+# detail/request_id keys (kept so existing clients keep working):
+#   code            machine-readable error code (same value as "error")
+#   message         safe, human-readable text (never a stack trace, SQL,
+#                   internal identifier or secret)
+#   correlation_id  the request's X-Request-ID, also returned as a header
+#   retryable       true when repeating the SAME request may succeed
+#                   (503/502/504/429 and transient faults). 409/422 are false
+#                   unless the raising code says otherwise: a ConflictException
+#                   may pass extra={"retryable": True}; REVISION_CONFLICT does
+#                   (retry only AFTER reloading the invoice and re-checking it).
+# Successful responses are never touched.
+
+_GENERIC_BY_STATUS = {
+    400: "The request could not be processed.",
+    401: "Authentication required.",
+    403: "You do not have permission to perform this action.",
+    404: "The requested item was not found.",
+    405: "This action is not supported.",
+    409: "The request conflicts with the current state. Reload and try again.",
+    422: "The request contains invalid or missing fields.",
+    429: "Too many requests. Please slow down and try again shortly.",
+    500: "Something went wrong on the server. Please try again later.",
+    502: "A dependent service is temporarily unavailable. Please try again shortly.",
+    503: "Service temporarily unavailable. Please try again shortly.",
+    504: "A dependent service timed out. Please try again shortly.",
+}
+_RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
+_UNSAFE_RE = re.compile(
+    r"traceback|sqlalchemy|psycopg|\[sql:|\bselect\s+(?:\*|[\w.,\s]{1,120}?)\s+from\s+[\w.]+\s+(?:where|join|limit|order|group)\b|\bselect\s+\*|\binsert\s+into\b|\bupdate\s+[\w.]+\s+set\s+\w+\s*=|\bdelete\s+from\b"
+    r"|file \"|[/\\]app[/\\]|\b[a-z]:\\|\bbearer\s+\S{8,}|\b(?:sk|rk|pk|whsec)_[A-Za-z0-9_]{8,}|\bapi[_-]?key\s*[:=]",
+    re.IGNORECASE | re.DOTALL)
+_UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+_ID_RE = re.compile(r"\s+with (?:id|identifier|key) '[^']*'")
+
+_ENVELOPE_PREFIXES = ("/api/v1/tax", "/api/v1/super-admin/tax-", "/api/v1/super-admin/tenant-tax-approvals")
+_FINALIZE_RE = re.compile(r"^/billing/invoices/[^/]+/finalize/?$")
+
+
+def is_enveloped_path(path: str) -> bool:
+    """The tax routers (reference, registry, tenant approvals, certification, FX, verification, provider status,
+    governed debit notes, operations) and the invoice finalize endpoint get the safe-message treatment and the
+    envelope on framework errors (422 / bare HTTPException). Zoiko errors and 500s carry the envelope everywhere."""
+    return path.startswith(_ENVELOPE_PREFIXES) or bool(_FINALIZE_RE.match(path))
+
+
+def safe_message(message, status_code: int) -> str:
+    """A message safe to show: identifiers redacted; anything that smells like internals replaced by a generic text."""
+    generic = _GENERIC_BY_STATUS.get(status_code, "The request could not be completed.")
+    if not isinstance(message, str) or not message.strip():
+        return generic
+    if _UNSAFE_RE.search(message):
+        return generic
+    out = _UUID_RE.sub("[id]", _ID_RE.sub("", message))
+    return out[:500]
+
+
+def _correlation_id(request: Request) -> str:
+    cid = _request_id(request)
+    if not cid:
+        cid = str(uuid.uuid4())
+        try:
+            request.state.request_id = cid
+        except Exception:  # noqa: BLE001
+            pass
+    return cid
+
+
+def _is_retryable(status_code: int, override=None) -> bool:
+    if isinstance(override, bool):
+        return override
+    return status_code in _RETRYABLE_STATUSES
+
+
+def _envelope_response(request: Request, status_code: int, code: str, message: str, base: dict | None = None,
+                       retryable=None, headers: dict | None = None) -> JSONResponse:
+    cid = _correlation_id(request)
+    content = {"success": False, "error": code, "message": message, "detail": message, "request_id": cid}
+    if base:
+        content.update(base)
+    content.update({"code": code, "message": message, "correlation_id": cid,
+                    "retryable": _is_retryable(status_code, retryable)})
+    h = _cors_headers(request)
+    h["X-Request-ID"] = cid
+    h.update(headers or {})
+    return JSONResponse(status_code=status_code, content=content, headers=h)
 
 
 # ── Custom Exception Classes ──────────────────────────────────────────────────
@@ -127,19 +221,40 @@ class ServiceUnavailableException(ZoikoException):
 
 async def zoiko_exception_handler(request: Request, exc: ZoikoException):
     """Handles all our custom ZoikoException errors."""
-    content = {
-        "success": False,
-        "error": exc.error_code,
-        "message": exc.message,
-        "detail": exc.message,
-        "request_id": _request_id(request),
-    }
-    content.update(getattr(exc, "extra", None) or {})
-    return JSONResponse(
-        status_code=exc.status_code,
-        content=content,
-        headers=_cors_headers(request),
-    )
+    extra = dict(getattr(exc, "extra", None) or {})
+    message = exc.message
+    if is_enveloped_path(request.url.path):
+        message = safe_message(message, exc.status_code)
+    return _envelope_response(request, exc.status_code, exc.error_code, message, base=extra,
+                              retryable=extra.get("retryable"))
+
+
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """422: default FastAPI body ({"detail": [...]}) plus the envelope, on the tax / finalize endpoints only."""
+    if not is_enveloped_path(request.url.path):
+        from fastapi.exception_handlers import request_validation_exception_handler
+
+        return await request_validation_exception_handler(request, exc)
+    from fastapi.encoders import jsonable_encoder
+
+    # Field locations and rules only; the submitted values (input/ctx) are not echoed back.
+    detail = [{"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")} for e in jsonable_encoder(exc.errors())]
+    return _envelope_response(request, 422, "VALIDATION_ERROR", _GENERIC_BY_STATUS[422], base={"detail": detail})
+
+
+async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+    """Bare HTTPException (auth dependencies, 404/405 routing): default body plus the envelope on enveloped paths."""
+    if not is_enveloped_path(request.url.path):
+        from fastapi.exception_handlers import http_exception_handler as _default
+
+        return await _default(request, exc)
+    status = exc.status_code
+    code = {400: "BAD_REQUEST", 401: "UNAUTHORIZED", 403: "FORBIDDEN", 404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED",
+            409: "CONFLICT", 422: "VALIDATION_ERROR", 429: "RATE_LIMITED", 503: "SERVICE_UNAVAILABLE"}.get(
+        status, "HTTP_ERROR")
+    message = safe_message(exc.detail if isinstance(exc.detail, str) else None, status)
+    return _envelope_response(request, status, code, message, base={"detail": exc.detail},
+                              headers=dict(getattr(exc, "headers", None) or {}))
 
 
 async def generic_exception_handler(request: Request, exc: Exception):
@@ -147,24 +262,16 @@ async def generic_exception_handler(request: Request, exc: Exception):
     import logging
     from app.config import settings as _settings
 
-    request_id = _request_id(request)
+    request_id = _correlation_id(request)
     logging.getLogger("zoiko_billing").error(
         f"Unhandled error on {request.method} {request.url.path} [request_id={request_id}]: {exc}",
         exc_info=True,
     )
-    body: dict = {
-        "success": False,
-        "error": "INTERNAL_SERVER_ERROR",
-        "message": "Something went wrong on the server. Please try again later.",
-        "request_id": request_id,
-    }
+    body: dict = {}
     # DEVELOPMENT diagnostics only: surface the real exception so the browser
     # Network tab / console shows exactly what failed. Never leaked outside
     # DEBUG (production keeps the generic message).
     if bool(getattr(_settings, "DEBUG", False)):
         body["detail"] = f"{type(exc).__name__}: {exc}"
-    return JSONResponse(
-        status_code=500,
-        content=body,
-        headers=_cors_headers(request),
-    )
+    # Unknown exceptions: 500, generic safe message, never retryable by default (a bug, not a blip).
+    return _envelope_response(request, 500, "INTERNAL_SERVER_ERROR", _GENERIC_BY_STATUS[500], base=body)

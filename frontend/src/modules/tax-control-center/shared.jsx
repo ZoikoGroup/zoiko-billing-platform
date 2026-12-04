@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, FormModal, Modal } from "../../components/billing-ui";
+import { errorReferenceFor, formatReference } from "../../service/errorReference";
 import { fetchAllPages, listApprovalsInbox, listTaxPeople } from "./taxRegistryService";
 
 /* Shared foundations of the Tax Control Center (Phase 5a): cursor lists,
@@ -243,12 +244,17 @@ export function LoadMore({ list, noun = "items" }) {
   );
 }
 
-export function InlineError({ message }) {
+export function InlineError({ message, reference }) {
   if (!message) return null;
+  // R3-15: the safe message plus the request's correlation id ("Reference: <id>") when the server sent one.
+  const ref = reference || errorReferenceFor(message);
   return (
     <div role="alert" className="mb-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <span>{message}</span>
+      <span>
+        {message}
+        {ref && <span className="mt-1 block text-xs opacity-80" data-testid="error-reference">{formatReference(ref)}</span>}
+      </span>
     </div>
   );
 }
