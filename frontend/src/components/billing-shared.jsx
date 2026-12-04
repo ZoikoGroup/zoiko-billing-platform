@@ -92,7 +92,7 @@ export function EmptyState({ icon: Icon, title, message, actionLabel, onAction }
     <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/40 px-6 py-12 text-center">
       {Icon && <Icon className="mb-3 h-9 w-9 text-slate-300" />}
       <p className="mb-1 text-sm font-semibold text-slate-600">{title}</p>
-      {message && <p className="max-w-sm text-xs text-slate-500">{message}</p>}
+      {message && <p className="max-w-sm text-xs text-slate-600">{message}</p>}
       {actionLabel && onAction && (
         <button type="button" onClick={onAction} className="mt-4 inline-flex items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-hover focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2">
           {actionLabel}
