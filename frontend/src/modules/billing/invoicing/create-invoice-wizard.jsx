@@ -8,7 +8,7 @@ import { invoiceApi, customerApi, productApi, settingsApi, taxApi, pricingApi } 
 import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { isEntitlementLimitError } from "../../../service/api";
 import { formatDisplayCurrency as fmtCurrency, parseTaxRatePercent, formatTaxRatePercent } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions, normalizeCountryCode } from "../../../utils/currency";
+import { getCurrencySelectOptions, normalizeCountryCode, UNIT_RATE_STEP } from "../../../utils/currency";
 import { CalculationEngine, calcItemNet, calcItemTotal, calcItemDiscount } from "../utils/calculation-engine";
 import InvoicePDFPreview from "./invoice-pdf-preview";
 import { useTerminology } from "../utils/TerminologyContext";
@@ -1459,7 +1459,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-amber-700 mb-1">Overage Rate</label>
-                      <input type="number" min="0" step="0.01" value={item.overage_rate || ""} onChange={(e) => updateLineItem(idx, "overage_rate", e.target.value)} aria-label={`Overage rate for item ${idx + 1}`}
+                      <input type="number" min="0" step={UNIT_RATE_STEP} value={item.overage_rate || ""} onChange={(e) => updateLineItem(idx, "overage_rate", e.target.value)} aria-label={`Overage rate for item ${idx + 1}`}
                         className="block w-full rounded-lg border border-amber-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 bg-white" placeholder="Per hour" />
                     </div>
                   </div>
@@ -1568,7 +1568,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Round Off</label>
-              <input type="number" step="0.01" value={roundOff}
+              <input type="number" step={currencyStep(form.currency || orgSettings?.base_currency || orgSettings?.default_currency)} value={roundOff}
                 onChange={(e) => setRoundOff(Number(e.target.value))}
                 aria-label="Round off"
                 className="block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />

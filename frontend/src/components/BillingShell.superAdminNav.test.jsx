@@ -78,11 +78,11 @@ describe("Super Admin nav: Certification modes (R2-14)", () => {
 describe("Tenant Stripe screens (R2-5) stay in the Org Admin area", () => {
   it("are Org Admin footer entries and appear in no Super Admin section", async () => {
     const { FOOTER_NAV_ITEMS } = await import("./BillingShell");
-    const hrefs = FOOTER_NAV_ITEMS.map((i) => i.href);
+    const hrefs = FOOTER_NAV_ITEMS.flatMap((i) => (i.children ? i.children : [i])).map((i) => i.href);
     expect(hrefs).toContain("/organization-admin/stripe-onboarding");
     expect(hrefs).toContain("/organization-admin/payout-reconciliation");
     const superLabels = SUPER_ADMIN_NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.label));
-    expect(superLabels).not.toContain("Stripe Onboarding");
+    expect(superLabels).not.toContain("Stripe");
     expect(superLabels).not.toContain("Payout Reconciliation");
   });
 });

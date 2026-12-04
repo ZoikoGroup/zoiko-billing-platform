@@ -9,6 +9,7 @@ import { useCurrency } from "../utils/CurrencyContext";
 import { useTerminology } from "../utils/TerminologyContext";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import { useConfirmationDialog } from "../../../components/billing-shared";
+import { currencyStep } from "../../../utils/currency";
 
 const WIZARD_STEPS = [
   { id: 1, label: "Source / Customer", icon: User, description: "Select customer or contract" },
@@ -613,7 +614,7 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
                       className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>
                   <div><span className="text-xs text-slate-500">Setup Fee</span>
-                    <input type="number" min="0" step="0.01" value={wizardData.setup_fee}
+                    <input type="number" min="0" step={currencyStep(wizardData.customer_currency || orgCurrency)} value={wizardData.setup_fee}
                       onChange={(e) => setWizardData((p) => ({ ...p, setup_fee: parseFloat(e.target.value) || 0 }))}
                       className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>

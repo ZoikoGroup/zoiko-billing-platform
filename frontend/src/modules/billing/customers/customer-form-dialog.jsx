@@ -31,7 +31,7 @@ import {
   useUnsavedChangesGuard,
 } from "../../../components/billing-ui";
 import { SubscriptionLimitReached } from "../../../components/billing-shared";
-import { getCurrencySelectOptions, getCountrySelectOptions } from "../../../utils/currency";
+import { getCurrencySelectOptions, getCountrySelectOptions, currencyStep} from "../../../utils/currency";
 import { getCustomerTaxFields } from "../utils/countryIntelligence";
 
 const CUSTOMER_TYPES = [
@@ -246,7 +246,7 @@ export default function CustomerFormDialog({
                 id={`${idp}-credit_limit`}
                 type="number"
                 min="0"
-                step="0.01"
+                step={currencyStep(values.currency)}
                 inputMode="decimal"
                 value={values.credit_limit ?? ""}
                 onChange={set("credit_limit")}

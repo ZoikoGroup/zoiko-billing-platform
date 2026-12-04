@@ -52,6 +52,11 @@ def validate_website(website: Optional[str]) -> Optional[str]:
     return None
 
 
+# R3-2: identifiers stored as enc:v1 envelopes (tax_number since R2-14, the typed registration numbers since R3-2).
+ENCRYPTED_NUMBER_FIELDS = ("tax_number", "business_registration_number", "gst_number", "vat_number", "pan_number",
+                           "tin_number")
+
+
 def validate_gst(gst: Optional[str]) -> Optional[str]:
     if not gst:
         return None
@@ -546,10 +551,11 @@ class BillingConfigurationService:
         logger.info("Updating billing configuration for organization_id=%s by user_id=%s, fields=%s", organization_id, updated_by, list(data.keys()))
         from app.modules.tax.identifier_crypto import is_masked, mask_or_none
 
-        if is_masked(data.get("tax_number")):
-            data.pop("tax_number")      # a masked value echoed back by a form is never a new identifier
-        elif isinstance(data.get("tax_number"), str):
-            data["tax_number"] = data["tax_number"].strip() or None
+        for _field in ENCRYPTED_NUMBER_FIELDS:
+            if is_masked(data.get(_field)):
+                data.pop(_field)      # a masked value echoed back by a form is never a new identifier
+            elif isinstance(data.get(_field), str):
+                data[_field] = data[_field].strip() or None
         errors = self._validate_config_data(data)
         if errors:
             logger.warning("Validation failed for organization_id=%s: %s", organization_id, errors)
@@ -647,7 +653,7 @@ class BillingConfigurationService:
             self.audit.log(
                 organization_id, updated_by, BillingAuditAction.UPDATE,
                 "BillingConfiguration", config.id,
-                new_values=({**data, "tax_number": mask_or_none(data["tax_number"])} if data.get("tax_number") else data),
+                new_values={k: (mask_or_none(v) if k in ENCRYPTED_NUMBER_FIELDS else v) for k, v in data.items()},
             )
             if data.get("timezone"):
                 self._mirror_timezone(organization_id, updated_by, data["timezone"])

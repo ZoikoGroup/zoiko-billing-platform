@@ -655,6 +655,7 @@ export const governedTaxApi = {
   createDebit: (invoiceId, body) => api.post(`/api/v1/tax/invoices/${invoiceId}/debit-notes`, body),
   voidDebit: (id, reason) => api.post(`/api/v1/tax/debit-notes/${id}/void`, { reason }),
   downloadDebitNotePdf: (id, filename) => downloadPdf(`/api/v1/tax/debit-notes/${id}/pdf`, filename || `debit-note-${id}.pdf`),
+  downloadCreditNotePdf: (id, filename) => downloadPdf(`/api/v1/tax/credit-notes/${id}/pdf`, filename || `credit-note-${id}.pdf`),
   downloadInvoicePdf: (id, filename) => downloadPdf(`/api/v1/tax/invoices/${id}/pdf`, filename || `invoice-${id}.pdf`),
 };
 

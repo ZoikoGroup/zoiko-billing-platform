@@ -6,6 +6,7 @@ import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import { pricingApi, productApi } from "../../../service/billingService";
 import { formatDisplayDate, extractArray } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
+import { amountInputProps, unitRateInputProps, amountDecimalsError, unitRateDecimalsError } from "../../../utils/currency";
 import useLatestRequest from "../utils/useLatestRequest";
 import { Spinner, ErrorState, useConfirmationDialog, Pagination, ProductSelector, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 
@@ -163,6 +164,10 @@ export default function ProductPricingPlansPage() {
 
   const addTier = async () => {
     if (!tierPlanId || !tierFormData.from || !tierFormData.price) return;
+    // R3-3: the tier price is a rate (4 decimals); the flat fee is money in the plan's currency.
+    const tierAmountError = unitRateDecimalsError(tierFormData.price, "Tier price")
+      || amountDecimalsError(tierFormData.flat_fee, getPlanCurrency(plans.find((p) => p.id === tierPlanId)), "Tier flat fee");
+    if (tierAmountError) { setTierError(tierAmountError); return; }
     setTierFormLoading(true);
     setTierError(null);
     try {
@@ -217,6 +222,12 @@ export default function ProductPricingPlansPage() {
       }
       if (formData.effective_to && formData.effective_from && formData.effective_to < formData.effective_from) {
         setFormError("Effective To must be on or after Effective From.");
+        return;
+      }
+      const amountError = unitRateDecimalsError(formData.price, "Price")
+        || amountDecimalsError(formData.setup_fee, getPlanCurrency({ product_id: formData.product_id }), "Setup fee");
+      if (amountError) {
+        setFormError(amountError);
         return;
       }
       const payload = {
@@ -582,12 +593,12 @@ export default function ProductPricingPlansPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Price *</label>
-                <input type="number" step="0.01" min="0" value={formData.price} onChange={(e) => setFormData((p) => ({ ...p, price: e.target.value }))}
+                <input type="number" {...unitRateInputProps()} value={formData.price} onChange={(e) => setFormData((p) => ({ ...p, price: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Setup Fee</label>
-                <input type="number" step="0.01" min="0" value={formData.setup_fee} onChange={(e) => setFormData((p) => ({ ...p, setup_fee: e.target.value }))}
+                <input type="number" {...amountInputProps(getPlanCurrency({ product_id: formData.product_id }))} value={formData.setup_fee} onChange={(e) => setFormData((p) => ({ ...p, setup_fee: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
             </div>
@@ -637,9 +648,9 @@ export default function ProductPricingPlansPage() {
               className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
             <input type="number" placeholder="To" value={tierFormData.to} onChange={(e) => setTierFormData((p) => ({ ...p, to: e.target.value }))}
               className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-            <input type="number" step="0.01" placeholder="Price" value={tierFormData.price} onChange={(e) => setTierFormData((p) => ({ ...p, price: e.target.value }))}
+            <input type="number" {...unitRateInputProps()} placeholder="Price" value={tierFormData.price} onChange={(e) => setTierFormData((p) => ({ ...p, price: e.target.value }))}
               className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-            <input type="number" step="0.01" min="0" placeholder="Flat fee" value={tierFormData.flat_fee} onChange={(e) => setTierFormData((p) => ({ ...p, flat_fee: e.target.value }))}
+            <input type="number" {...amountInputProps(getPlanCurrency(plans.find((p) => p.id === tierPlanId)))} placeholder="Flat fee" value={tierFormData.flat_fee} onChange={(e) => setTierFormData((p) => ({ ...p, flat_fee: e.target.value }))}
               className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
             <button onClick={addTier} disabled={tierFormLoading || !tierFormData.from || !tierFormData.price}
               className="col-span-2 px-3 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 disabled:opacity-50 max-sm:min-h-11 sm:col-span-1">

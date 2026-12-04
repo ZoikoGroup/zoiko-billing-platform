@@ -7,10 +7,12 @@ import PayoutReconciliationPage from "./PayoutReconciliationPage";
 vi.mock("../../service/stripeReconciliationService", () => ({
   getOnboardingStatus: vi.fn(), startAccountLink: vi.fn(), completeAccountLinkReturn: vi.fn(), listReconciliationMismatches: vi.fn(),
 }));
+vi.mock("../../service/billingService", () => ({ stripeConnectApi: { disconnect: vi.fn() } }));
 vi.mock("../tax-governance/common", () => ({
   useLegalEntities: () => ({ entities: [{ id: 7, legal_name: "Acme Ltd", entity_code: "MAIN" }], error: null }),
 }));
 import * as svc from "../../service/stripeReconciliationService";
+import { stripeConnectApi } from "../../service/billingService";
 
 const base = { missing: [], past_due: [], eventually_due: [], pending_verification: [], disabled_reason: null };
 
@@ -66,6 +68,49 @@ describe("StripeOnboardingPage", () => {
     render(<StripeOnboardingPage />);
     expect(await screen.findByText("individual.id_number")).toBeInTheDocument();
     expect(svc.completeAccountLinkReturn).toHaveBeenCalledWith("abc");
+  });
+});
+
+describe("StripeOnboardingPage: the one merged Stripe screen (R3-7)", () => {
+  beforeEach(() => { vi.clearAllMocks(); window.history.replaceState({}, "", "/organization-admin/stripe-onboarding"); });
+
+  it("is titled Stripe and shows the requirements, seller picker, refresh and disconnect for a connected account", async () => {
+    svc.getOnboardingStatus.mockResolvedValue({ state: "ACTION_REQUIRED", ...base, missing: ["individual.id_number"], charges_enabled: true, payouts_enabled: false });
+    render(<StripeOnboardingPage />);
+    expect(await screen.findByRole("heading", { name: "Stripe" })).toBeInTheDocument();
+    expect(screen.getByText("individual.id_number")).toBeInTheDocument();
+    expect(screen.getByLabelText("Seller legal entity")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh status from Stripe" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disconnect Stripe account" })).toBeEnabled();
+  });
+
+  it("not connected or disconnected: no disconnect button", async () => {
+    svc.getOnboardingStatus.mockResolvedValue({ state: "DISCONNECTED", ...base });
+    render(<StripeOnboardingPage />);
+    await screen.findByRole("heading", { name: "Disconnected" });
+    expect(screen.queryByRole("button", { name: /disconnect stripe/i })).toBeNull();
+  });
+
+  it("refresh fetches a fresh status from Stripe", async () => {
+    svc.getOnboardingStatus.mockResolvedValue({ state: "ONBOARDING_INCOMPLETE", ...base });
+    render(<StripeOnboardingPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh status from Stripe" }));
+    await waitFor(() => expect(svc.getOnboardingStatus).toHaveBeenCalledTimes(2));
+  });
+
+  it("disconnect asks first, then disconnects and reloads the status", async () => {
+    svc.getOnboardingStatus.mockResolvedValueOnce({ state: "COMPLETE", ...base, charges_enabled: true, payouts_enabled: true })
+      .mockResolvedValueOnce({ state: "DISCONNECTED", ...base });
+    stripeConnectApi.disconnect.mockResolvedValue({});
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    render(<StripeOnboardingPage />);
+    const btn = await screen.findByRole("button", { name: "Disconnect Stripe account" });
+    fireEvent.click(btn);
+    expect(stripeConnectApi.disconnect).not.toHaveBeenCalled();
+    fireEvent.click(btn);
+    await waitFor(() => expect(stripeConnectApi.disconnect).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("heading", { name: "Disconnected" })).toBeInTheDocument();
+    confirm.mockRestore();
   });
 });
 

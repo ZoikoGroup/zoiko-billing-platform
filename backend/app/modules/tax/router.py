@@ -1700,6 +1700,26 @@ def governed_debit_note_pdf(debit_note_id: int, db: Session = Depends(get_db),
     return _pdf_response(pdf, f"debit-note-{note.debit_note_number.replace('/', '-')}.pdf")
 
 
+@router.get("/credit-notes/{credit_note_id}/pdf",
+            summary="The credit note as a PDF with the seller's and buyer's full tax numbers (own organization only)",
+            dependencies=[Depends(get_tax_evidence_reader)])
+def governed_credit_note_pdf(credit_note_id: int, db: Session = Depends(get_db),
+                             organization_id: int = Depends(get_organization_id)):
+    from app.modules.billing.models import BillingCustomer, CreditNote
+    from app.modules.billing.services.pdf_service import generate_credit_note_pdf
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+
+    note = db.query(CreditNote).filter(CreditNote.id == credit_note_id,
+                                       CreditNote.organization_id == organization_id).first()
+    if note is None:
+        raise NotFoundException("Credit note", credit_note_id)
+    customer = db.query(BillingCustomer).filter(BillingCustomer.id == note.customer_id,
+                                                BillingCustomer.organization_id == organization_id).first()
+    org_config = BillingConfigurationService(db).get_configuration(organization_id)
+    pdf = generate_credit_note_pdf(note, customer, org_config, db=db)
+    return _pdf_response(pdf, f"credit-note-{(note.credit_note_number or note.id)}".replace("/", "-") + ".pdf")
+
+
 @router.get("/invoices/{invoice_id}/pdf", summary="The invoice as a PDF (India GST split and IRN/QR when present)",
             dependencies=[Depends(get_tax_evidence_reader)])
 def governed_invoice_pdf(invoice_id: int, db: Session = Depends(get_db),

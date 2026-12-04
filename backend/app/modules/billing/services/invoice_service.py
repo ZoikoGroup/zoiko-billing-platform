@@ -1055,7 +1055,7 @@ class InvoiceService:
             raise ConflictException(
                 "The invoice changed since you loaded it. Reload it, check the lines and totals, and finalize again.",
                 error_code="REVISION_CONFLICT",
-                extra={"current_revision": stored_revision, "expected_revision": expected_revision, "retryable": True},
+                extra={"current_revision": stored_revision, "expected_revision": expected_revision, "retryable": False},
             )
         self._validate_status_transition(inv.status, InvoiceStatus.SENT)
         self._require_line_items(invoice_id, organization_id)

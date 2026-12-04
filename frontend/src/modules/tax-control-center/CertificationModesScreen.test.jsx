@@ -8,6 +8,8 @@ vi.mock("../../api/client", () => ({ getStoredUser: () => current.user }));
 vi.mock("./taxComplianceService", () => ({
   getEnforcementModes: vi.fn(),
   setEnforcementMode: vi.fn(),
+  listUnmatchedCertificationScopes: vi.fn(),
+  backfillCertificationIdentity: vi.fn(),
 }));
 
 import * as svc from "./taxComplianceService";
@@ -21,7 +23,11 @@ const payload = (over = {}) => ({
 });
 const wrap = () => render(<MemoryRouter><CertificationModesPage /></MemoryRouter>);
 
-beforeEach(() => { vi.clearAllMocks(); current.user = { id: 1, platform_role: "platform_administrator" }; });
+beforeEach(() => {
+  vi.clearAllMocks();
+  svc.listUnmatchedCertificationScopes.mockResolvedValue({ items: [], count: 0, without_seller: 0, without_registration: 0 });
+  current.user = { id: 1, platform_role: "platform_administrator" };
+});
 
 describe("Certification modes page (D-R2-c)", () => {
   it("only platform_administrator may open it", () => {
@@ -33,6 +39,7 @@ describe("Certification modes page (D-R2-c)", () => {
     wrap();
     expect(screen.getByRole("alert")).toHaveTextContent(/No access to Certification modes/);
     expect(svc.getEnforcementModes).not.toHaveBeenCalled();
+    expect(svc.listUnmatchedCertificationScopes).not.toHaveBeenCalled();
   });
 
   it("lists the six flags with their current mode", async () => {

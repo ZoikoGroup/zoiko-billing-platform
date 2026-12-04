@@ -52,6 +52,7 @@ import SubscriptionsPage from "./SubscriptionsPage";
 import OverridesPage from "./OverridesPage";
 import UsageDiagnosticsPage from "./UsageDiagnosticsPage";
 import PlanChangesPage from "./PlanChangesPage";
+import { currencyStep } from "../../utils/currency";
 
 // The hub's own name, matching its sidebar label (BillingShell.jsx). The old
 // header read "Commercial Plans" unconditionally — wrong for the sidebar
@@ -294,7 +295,7 @@ function PlanForm({ form, setForm, submitting, error, onCancel, onSubmit, editin
         <input id="pp-currency" value={form.currency} onChange={set("currency")} maxLength={3} placeholder="USD" className={`${FORM_CONTROL_CLASS} uppercase`} />
       </Field>
       <Field label="Price" htmlFor="pp-price" hint="Leave blank until an approved catalogue supplies a price.">
-        <input id="pp-price" type="number" min="0" step="0.01" value={form.price_amount} onChange={set("price_amount")} className={FORM_CONTROL_CLASS} />
+        <input id="pp-price" type="number" min="0" step={currencyStep(form.currency)} value={form.price_amount} onChange={set("price_amount")} className={FORM_CONTROL_CLASS} />
       </Field>
       <Field label="Max users" htmlFor="pp-users" hint="Blank means not set.">
         <input id="pp-users" type="number" min="0" step="1" value={form.max_users} onChange={set("max_users")} className={FORM_CONTROL_CLASS} />

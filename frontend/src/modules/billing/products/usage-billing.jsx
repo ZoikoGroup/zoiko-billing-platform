@@ -6,6 +6,7 @@ import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import { productApi } from "../../../service/billingService";
 import { formatDisplayDate, formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
+import { amountInputProps, amountDecimalsError } from "../../../utils/currency";
 import { ErrorState, EmptyState, SuccessMessage, useConfirmationDialog } from "../../../components/billing-shared";
 import { downloadCSV } from "../../../utils/export-helpers";
 
@@ -154,6 +155,9 @@ export default function UsageBillingPage() {
     const price = parseFloat(createForm.unit_price || 0);
     if (!createForm.name) { setFormError("Meter name is required."); setFormLoading(false); return; }
     if (price < 0) { setFormError("Unit price cannot be negative."); setFormLoading(false); return; }
+    // R3-3: the meter's price is stored as the product's default price (money in the meter's currency).
+    const priceError = amountDecimalsError(createForm.unit_price, createForm.currency, "Unit price");
+    if (priceError) { setFormError(priceError); setFormLoading(false); return; }
     try {
       await productApi.create({
         name: createForm.name,
@@ -451,7 +455,7 @@ export default function UsageBillingPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Unit Price *</label>
-                <input type="number" step="0.01" min="0" value={createForm.unit_price} placeholder="0.00"
+                <input type="number" {...amountInputProps(createForm.currency)} value={createForm.unit_price}
                   onChange={(e) => setCreateForm((p) => ({ ...p, unit_price: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
@@ -459,7 +463,7 @@ export default function UsageBillingPage() {
                 <label className="block text-sm font-medium text-slate-700 mb-1">Currency</label>
                 <select value={createForm.currency} onChange={(e) => setCreateForm((p) => ({ ...p, currency: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
-                  {["USD", "EUR", "GBP", "INR", "AUD", "CAD", "SGD"].map((c) => <option key={c} value={c}>{c}</option>)}
+                  {["USD", "EUR", "GBP", "INR", "AUD", "CAD", "SGD", "JPY", "KWD"].map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
             </div>

@@ -5,3 +5,5 @@ const B = "/billing/accounting-export";
 export const listExportTargets = () => api.get(`${B}/targets`);
 export const listExportBatches = (limit = 50) => api.get(`${B}/batches`, { params: { limit } });
 export const runExport = (body) => api.post(`${B}/batches`, body);
+/** Tenant JSON file download: the body is the document (audit-logged server side); nothing is written on the server. */
+export const downloadExportJson = (body) => api.post(`${B}/download`, body);

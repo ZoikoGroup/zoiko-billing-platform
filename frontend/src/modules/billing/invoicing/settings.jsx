@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { PageHeader, Button, SettingsSaveBar, useUnsavedChangesGuard, SettingsField } from "../../../components/billing-ui";
 import { settingsApi, taxApi, invoiceApi } from "../../../service/billingService";
-import { getCurrencySelectOptions } from "../../../utils/currency";
+import { getCurrencySelectOptions, currencyStep} from "../../../utils/currency";
 import { extractArray, formatTaxRatePercent } from "../../../utils/billing-helpers";
 import { ErrorState } from "../../../components/billing-shared";
 import { useTerminology } from "../utils/TerminologyContext";
@@ -463,7 +463,7 @@ export default function InvoiceSettingsPage() {
               <input aria-label="Late Payment Fee (%)" type="number" min="0" step="0.01" value={form.late_payment_fee_percentage} onChange={(e) => updateField("late_payment_fee_percentage", e.target.value)} className={inputClass} />
             </SettingsField>
             <SettingsField label="Late Payment Flat Fee" icon={DollarSign} description="Flat fee applied to overdue invoices">
-              <input aria-label="Late Payment Flat Fee" type="number" min="0" step="0.01" value={form.late_payment_fee_flat} onChange={(e) => updateField("late_payment_fee_flat", e.target.value)} className={inputClass} />
+              <input aria-label="Late Payment Flat Fee" type="number" min="0" step={currencyStep(form.default_currency)} value={form.late_payment_fee_flat} onChange={(e) => updateField("late_payment_fee_flat", e.target.value)} className={inputClass} />
             </SettingsField>
           </Section>
 

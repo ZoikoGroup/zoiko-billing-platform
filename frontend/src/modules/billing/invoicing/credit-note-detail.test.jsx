@@ -21,6 +21,7 @@ const mockVoid = vi.fn();
 const mockApplyToInvoice = vi.fn();
 const mockSendEmail = vi.fn();
 const mockGetConfig = vi.fn();
+const mockDownloadCreditNotePdf = vi.fn();
 
 vi.mock("../../../service/billingService", () => ({
   creditNoteApi: {
@@ -34,6 +35,9 @@ vi.mock("../../../service/billingService", () => ({
     void: (...args) => mockVoid(...args),
     applyToInvoice: (...args) => mockApplyToInvoice(...args),
     sendEmail: (...args) => mockSendEmail(...args),
+  },
+  governedTaxApi: {
+    downloadCreditNotePdf: (...args) => mockDownloadCreditNotePdf(...args),
   },
   settingsApi: {
     getConfig: (...args) => mockGetConfig(...args),
@@ -205,5 +209,17 @@ describe("CreditNoteDetailPage — void has no confirmation gate", () => {
 
     await waitFor(() => expect(mockVoid).toHaveBeenCalledTimes(1));
     expect(mockVoid).toHaveBeenCalledWith(77, undefined);
+  });
+});
+
+describe("CreditNoteDetailPage — the PDF is the server's (full tax numbers)", () => {
+  it("Download asks the server for the credit note PDF instead of building one in the browser", async () => {
+    mockDownloadCreditNotePdf.mockResolvedValue(undefined);
+    await loadPage({ status: "issued" });
+
+    fireEvent.click((await screen.findAllByRole("button", { name: "Download" }))[0]);
+
+    await waitFor(() => expect(mockDownloadCreditNotePdf).toHaveBeenCalledTimes(1));
+    expect(mockDownloadCreditNotePdf).toHaveBeenCalledWith(77, "CN-0077.pdf");
   });
 });

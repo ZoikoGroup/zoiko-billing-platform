@@ -124,6 +124,31 @@ def backfill_identity(data: IdentityBackfill, db: Session = Depends(get_db),
     return {"updated": [s.id for s in done], "remaining_unmatched": len(svc.unmatched_scopes(db))}
 
 
+class AdminIdentityMapping(IdentityMapping):
+    organization_id: int = Field(..., ge=1)
+
+
+class AdminIdentityBackfill(_Strict):
+    mappings: list[AdminIdentityMapping] = Field(..., min_length=1, max_length=200)
+    reason: str = Field(..., min_length=10, max_length=2000)
+    code: Optional[str] = Field(None, min_length=6, max_length=8)
+    recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+
+
+@router.get("/backfill/unmatched", summary="Platform administrator: scopes still lacking a seller or registration key")
+def admin_unmatched_scopes(db: Session = Depends(get_db), _user=Depends(require_capability("tax_certification.backfill"))):
+    return svc.unmatched_scopes_summary(db)
+
+
+@router.post("/backfill/identity", summary="Platform administrator: set the seller / registration of old scopes "
+                                           "(organization named, MFA, reason, audited)")
+def admin_backfill_identity(data: AdminIdentityBackfill, db: Session = Depends(get_db),
+                            user=Depends(require_capability("tax_certification.backfill"))):
+    done = svc.backfill_scope_identity_for_admin(db, user, [m.model_dump() for m in data.mappings], data.reason,
+                                                 before_change=_step_up(db, user, data))
+    return {"updated": [s.id for s in done], "remaining_unmatched": len(svc.unmatched_scopes(db))}
+
+
 @router.get("/scopes", summary="Certification register: every scope with its gates, decision and flags")
 def list_scopes(db: Session = Depends(get_db), user=Depends(require_capability("tax_certification.read"))):
     scopes = svc.list_scopes(db)

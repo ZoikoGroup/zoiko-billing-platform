@@ -7,7 +7,7 @@ import { useConfirmationDialog } from "../../../components/billing-shared";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import { contractApi, productApi, pricingApi, settingsApi } from "../../../service/billingService";
 import { formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions } from "../../../utils/currency";
+import { getCurrencySelectOptions, currencyStep} from "../../../utils/currency";
 
 const BILLING_PERIODS = [
   { value: "monthly", label: "Monthly" },
@@ -598,7 +598,7 @@ export default function ContractEditPage() {
                       </label>
                       <label className="block">
                         <span className="block text-xs text-slate-500 mb-1">Unit Price</span>
-                        <input type="number" value={item.unit_price} onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)} className={`${inputClass} text-right`} min="0" step="0.01" />
+                        <input type="number" value={item.unit_price} onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)} className={`${inputClass} text-right`} min="0" step={currencyStep(form.currency)} />
                       </label>
                       <label className="block">
                         <span className="block text-xs text-slate-500 mb-1">Disc %</span>
@@ -673,7 +673,7 @@ export default function ContractEditPage() {
                           <input type="number" value={item.quantity} onChange={(e) => updateLineItem(item.id, "quantity", e.target.value)} className="w-full px-2 py-1 border border-slate-200 rounded text-sm text-right focus:outline-none focus:ring-1 focus:ring-brand/30" min="0" step="0.01" />
                         </td>
                         <td className="py-2 px-3">
-                          <input type="number" value={item.unit_price} onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)} className="w-full px-2 py-1 border border-slate-200 rounded text-sm text-right focus:outline-none focus:ring-1 focus:ring-brand/30" min="0" step="0.01" />
+                          <input type="number" value={item.unit_price} onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)} className="w-full px-2 py-1 border border-slate-200 rounded text-sm text-right focus:outline-none focus:ring-1 focus:ring-brand/30" min="0" step={currencyStep(form.currency)} />
                         </td>
                         <td className="py-2 px-3">
                           <input type="number" value={item.discount_percentage} onChange={(e) => updateLineItem(item.id, "discount_percentage", e.target.value)} className="w-full px-2 py-1 border border-slate-200 rounded text-sm text-right focus:outline-none focus:ring-1 focus:ring-brand/30" min="0" max="100" step="0.01" />

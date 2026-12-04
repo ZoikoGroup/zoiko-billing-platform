@@ -171,6 +171,9 @@ const NAV_SECTIONS = [
     children: [
       { label: "Payment List", href: "/billing/payments", icon: Receipt },
       { label: "Payment Dashboard", href: "/billing/payments/dashboard", icon: LayoutDashboard },
+      // R3 follow-up 3: org_admin reaches the merged Stripe screen from the Payments & Integrations footer group;
+      // billing_admin has no footer group, so the same screen is listed here for that role only.
+      { label: "Stripe", href: "/organization-admin/stripe-onboarding", icon: Link2, billingAdminOnly: true },
       { label: "Receivables & Collections", href: "/billing/collections-receivables", icon: WalletCards },
       { label: "Credits", href: "/billing/credits", icon: CircleDollarSign },
       { label: "Refunds", href: "/billing/refunds", icon: Undo2 },
@@ -182,7 +185,6 @@ const NAV_SECTIONS = [
       { label: "Promise to Pay", href: "/billing/promise-to-pay", icon: HandCoins },
       { label: "Collections Dashboard", href: "/billing/collections/dashboard", icon: LayoutDashboard },
       { label: "Reports", href: "/billing/payments/reports", icon: FileText },
-      { label: "Stripe Connect", href: "/billing/payments/stripe-connect", icon: Link2 },
       { label: "Settings", href: "/billing/payments/settings", icon: SlidersHorizontal },
     ],
   },
@@ -308,9 +310,15 @@ const WORKSPACE_NAV_ITEMS = [
 
 export const FOOTER_NAV_ITEMS = [
   { label: "User Management", href: "/organization-admin/users", icon: UserCog },
-  { label: "Accounting Export", href: "/organization-admin/accounting-export", icon: FileText },
-  { label: "Stripe Onboarding", href: "/organization-admin/stripe-onboarding", icon: Link2 },
-  { label: "Payout Reconciliation", href: "/organization-admin/payout-reconciliation", icon: Scale },
+  {
+    label: "Payments & Integrations",
+    icon: Landmark,
+    children: [
+      { label: "Accounting Export", href: "/organization-admin/accounting-export", icon: FileText },
+      { label: "Stripe", href: "/organization-admin/stripe-onboarding", icon: Link2 },
+      { label: "Payout Reconciliation", href: "/organization-admin/payout-reconciliation", icon: Scale },
+    ],
+  },
   { label: "Platform Support Access", href: "/organization-admin/privileged-access-log", icon: Shield },
 ];
 
@@ -634,7 +642,9 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   // to SUPER_ADMIN_NAV_SECTIONS entirely, so every remaining section here
   // applies to org_admin/billing_admin.
   const featureConfig = useBillingFeatureConfig();
-  const visibleSections = filterNavByFeatures(NAV_SECTIONS, featureConfig);
+  const visibleSections = filterNavByFeatures(NAV_SECTIONS, featureConfig).map((section) => (section.children
+    ? { ...section, children: section.children.filter((c) => !c.billingAdminOnly || role === "billing_admin") }
+    : section));
 
   const visibleTop = TOP_NAV_ITEMS.filter((item) => !item.orgAdminOnly || role !== "billing_admin");
 
@@ -642,6 +652,8 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   const showOrgNav = role === "org_admin";
 
   const visibleFooter = role === "org_admin" ? FOOTER_NAV_ITEMS : [];
+  // Footer groups (Payments & Integrations) take part in the same single-expand accordion as the sections.
+  const accordionSections = [...visibleSections, ...visibleFooter.filter((item) => item.children)];
 
   // Single-expand: opening a section closes the previously open one. With no
   // explicit toggle on the current route, the section containing the route
@@ -654,11 +666,11 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   useEffect(() => { setSectionChoice(null); }, [currentRoute]);
 
   function isSectionExpanded(section) {
-    return sectionExpandedIn(sectionChoice, section, pathname, search, visibleSections);
+    return sectionExpandedIn(sectionChoice, section, pathname, search, accordionSections);
   }
 
   function toggleSection(section) {
-    setSectionChoice((prev) => toggleSectionIn(prev, section, pathname, search, visibleSections));
+    setSectionChoice((prev) => toggleSectionIn(prev, section, pathname, search, accordionSections));
   }
 
   // Trial over, nothing paid: the workspace is closed and only the Zoiko
@@ -778,6 +790,8 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
                 search={search}
                 onNavigate={onNavigate}
                 sectionStyle
+                expanded={item.children ? isSectionExpanded(item) : undefined}
+                onToggle={item.children ? () => toggleSection(item) : undefined}
               />
             ))}
           </div>

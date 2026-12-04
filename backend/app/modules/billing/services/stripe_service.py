@@ -374,6 +374,9 @@ class StripeService:
             billing_address_collection=settings.STRIPE_BILLING_ADDRESS_COLLECTION,
             metadata=metadata,
             payment_intent_data={"metadata": metadata},
+            # P14: the invoice balance already carries the tax Zoiko resolved. Never
+            # let Stripe add a second tax on top of it.
+            automatic_tax={"enabled": False},
             # Idempotency policy: a fresh key per logical creation (uuid) so a
             # transport-level retry inside the SDK reuses it (no duplicate
             # sessions from network blips), while a deliberate user retry
@@ -455,9 +458,11 @@ class StripeService:
         }
 
     def list_payment_methods(self, organization_id: int, customer_id: int) -> Dict[str, Any]:
+        # R3 follow-up 3: the customer is looked up (organization-scoped, 404 when it is another tenant's or does
+        # not exist) BEFORE anything about the Stripe connection is checked, so a foreign id is never a 400.
+        customer = self.customer_service.get_customer(customer_id, organization_id)
         connected_account_id = self._connected_account_id(organization_id)
         stripe = _stripe_module()
-        customer = self.customer_service.get_customer(customer_id, organization_id)
         if not customer.stripe_customer_id:
             return {"customer_id": customer_id, "stripe_customer_id": None, "payment_methods": []}
         try:
@@ -1409,11 +1414,22 @@ class StripeService:
         invoice.stripe_checkout_session_id = data_object.get("id")
         if data_object.get("invoice"):
             invoice.stripe_invoice_id = data_object.get("invoice")
+        # P11: record what the customer actually paid (amount_total), not the
+        # invoice balance at webhook time. If it exceeds the balance (credit note
+        # applied after the session was created, or PSP tax added by Stripe), the
+        # excess stays as an unapplied payment (never dropped, never auto-refunded).
+        # Only trusted when the session currency matches the invoice currency.
+        paid_amount = None
+        session_total = data_object.get("amount_total")
+        session_currency = str(data_object.get("currency") or "").upper()
+        if session_total and session_currency == str(invoice.currency or "").upper():
+            paid_amount = _from_cents(session_total, invoice.currency)
         payment = self._record_cleared_payment(
             organization_id=invoice.organization_id,
             invoice=invoice,
             payment_intent_id=payment_intent_id,
             charge_id=charge_id,
+            amount=paid_amount,
             payment_method_id=(data_object.get("payment_method") or {}).get("card") if isinstance(data_object.get("payment_method"), dict) else data_object.get("payment_method"),
             notes=f"Stripe Checkout session {data_object.get('id')}",
         )
