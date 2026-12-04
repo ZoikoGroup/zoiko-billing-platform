@@ -18,6 +18,7 @@ from app.modules.billing.models import (
 )
 from app.modules.billing.repositories.settings import BillingConfigurationRepository
 from app.modules.billing.utils.currency_utils import VALID_CURRENCY_CODES
+from app.modules.tax.identifier_crypto import mask_identifier
 
 logger = logging.getLogger("zoiko_billing")
 
@@ -300,7 +301,7 @@ class BillingValidationService:
         gst_number = (data.get("gst_number") or "").strip().upper()
         if gst_number:
             if not GSTIN_PATTERN.match(gst_number):
-                errors.append(ValidationItem("gst_number", f"Invalid GSTIN format: {gst_number}. Expected: 2 digits + 5 letters + 4 digits + 1 letter + Z + 1 alphanumeric.", "error", "INVALID_GSTIN"))
+                errors.append(ValidationItem("gst_number", f"Invalid GSTIN format: {mask_identifier(gst_number)}. Expected: 2 digits + 5 letters + 4 digits + 1 letter + Z + 1 alphanumeric.", "error", "INVALID_GSTIN"))
             else:
                 state_code = gst_number[:2]
                 if state_code not in GST_STATE_CODES:
@@ -319,7 +320,7 @@ class BillingValidationService:
         pan_number = (data.get("pan_number") or "").strip().upper()
         if pan_number:
             if not PAN_PATTERN.match(pan_number):
-                errors.append(ValidationItem("pan_number", f"Invalid PAN format: {pan_number}. Expected: 5 letters + 4 digits + 1 letter.", "error", "INVALID_PAN"))
+                errors.append(ValidationItem("pan_number", f"Invalid PAN format: {mask_identifier(pan_number)}. Expected: 5 letters + 4 digits + 1 letter.", "error", "INVALID_PAN"))
             else:
                 # Entity type check (4th char)
                 entity_char = pan_number[3]

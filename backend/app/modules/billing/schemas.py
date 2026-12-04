@@ -4288,9 +4288,11 @@ class BillingConfigurationResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    @field_validator("tax_number", mode="before")
+    @field_validator("tax_number", "business_registration_number", "gst_number", "vat_number", "pan_number",
+                     "tin_number", mode="before")
     @classmethod
     def _mask_tax_number(cls, value):
+        # R3-2: the typed registration numbers are masked like tax_number (last 4 only).
         from app.modules.tax.identifier_crypto import mask_or_none
         return mask_or_none(value)
 
