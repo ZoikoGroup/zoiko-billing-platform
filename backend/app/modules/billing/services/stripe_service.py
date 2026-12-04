@@ -458,9 +458,11 @@ class StripeService:
         }
 
     def list_payment_methods(self, organization_id: int, customer_id: int) -> Dict[str, Any]:
+        # R3 follow-up 3: the customer is looked up (organization-scoped, 404 when it is another tenant's or does
+        # not exist) BEFORE anything about the Stripe connection is checked, so a foreign id is never a 400.
+        customer = self.customer_service.get_customer(customer_id, organization_id)
         connected_account_id = self._connected_account_id(organization_id)
         stripe = _stripe_module()
-        customer = self.customer_service.get_customer(customer_id, organization_id)
         if not customer.stripe_customer_id:
             return {"customer_id": customer_id, "stripe_customer_id": None, "payment_methods": []}
         try:

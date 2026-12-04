@@ -64,9 +64,9 @@ def test_409_revision_conflict_has_the_envelope_and_keeps_its_old_keys(db_sessio
     item.description = "Edited by someone else"
     db_session.commit()
     r = client_for(ca["maker"]).post(F.format(inv.id), json={"expected_revision": seen})
-    # documented decision: REVISION_CONFLICT says retryable=true because repeating is safe AFTER the caller has
-    # reloaded the invoice and re-checked it (nothing was done); it existed before R3-15 and clients read it.
-    body = _check(r, 409, "REVISION_CONFLICT", True)
+    # decision (2026-12-04): REVISION_CONFLICT is retryable=false; the SAME request (old expected_revision) can
+    # never succeed, the caller must reload, re-check and send a new one.
+    body = _check(r, 409, "REVISION_CONFLICT", False)
     assert body["current_revision"] == seen + 1 and body["expected_revision"] == seen
 
 

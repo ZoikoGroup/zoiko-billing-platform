@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.modules.auth.models import PlatformRole, User, UserRole
 from app.modules.billing.debit_note_models import DebitNote, DebitNoteTaxLine
-from app.modules.billing.models import BillingCustomer, CreditNote, Invoice, Payment
+from app.modules.billing.models import BillingCustomer, CreditNote, Invoice, InvoiceItem, Payment
 from app.modules.super_admin.models import PlatformSetting
 from app.modules.tax.certification_models import ReleaseGate, TaxReleaseSignatoryGate
 from app.modules.tax.models import (
@@ -105,3 +105,48 @@ def test_the_seeded_accounts_can_log_in_with_the_documented_local_password(db_se
     demo.seed(db_session)
     user = db_session.query(User).filter(User.email == "tax-reviewer@zoikolocal.com").one()
     assert verify_password(demo.LOCAL_DEMO_PASSWORD, user.hashed_password)
+
+
+def test_the_seeded_gbp_quote_has_a_rounding_mode_so_governed_credit_and_debit_notes_are_not_refused(tmp_sqlite_url):
+    """R3 follow-up 3: DEMO-GBP-0001's committed quote records half_up, and a database seeded before the fix is
+    repaired on the next run (nothing else is touched)."""
+    from app.modules.tax.enums import RoundingMode
+    from app.modules.tax.governed_credit_service import GovernedCreditService
+    from app.modules.tax.governed_debit_service import GovernedDebitService
+    from app.modules.tax.quote_models import TaxQuote
+    from app.core.exceptions import BadRequestException
+
+    first = demo.run_seed(tmp_sqlite_url)
+    org = first["organization_id"]
+    engine = create_engine(tmp_sqlite_url)
+    db = sessionmaker(bind=engine)()
+    try:
+        inv = db.query(Invoice).filter_by(organization_id=org, invoice_number="DEMO-GBP-0001").one()
+        quote = db.get(TaxQuote, inv.tax_quote_id)
+        assert quote.rounding_mode == RoundingMode.HALF_UP
+        item = db.query(InvoiceItem).filter_by(invoice_id=inv.id).first()
+        # a credit plan is computed (it used to stop at "does not record a rounding mode")
+        GovernedCreditService(db)._plan(org, inv.id, [{"invoice_item_id": item.id, "fraction": 1}])
+        # an old seed (no rounding mode): both services refuse, and the next seed run repairs it
+        db.execute(TaxQuote.__table__.update().where(TaxQuote.id == quote.id).values(rounding_mode=None))
+        db.commit()
+        db.expire_all()
+        for call in (lambda: GovernedCreditService(db)._plan(org, inv.id, [{"invoice_item_id": item.id, "fraction": 1}]),
+                     lambda: GovernedDebitService(db)._plan(org, inv.id, [{"invoice_item_id": item.id, "net_amount": "10.00"}])):
+            try:
+                call()
+                raise AssertionError("expected a refusal about rounding")
+            except BadRequestException as exc:
+                assert "rounding" in exc.message.lower()
+    finally:
+        db.close()
+    again = demo.run_seed(tmp_sqlite_url)
+    assert again["created"] == ["rounding mode on the DEMO-GBP-0001 tax quote"]
+    db = sessionmaker(bind=engine)()
+    try:
+        inv = db.query(Invoice).filter_by(organization_id=org, invoice_number="DEMO-GBP-0001").one()
+        assert db.get(TaxQuote, inv.tax_quote_id).rounding_mode == RoundingMode.HALF_UP
+        assert demo.run_seed(tmp_sqlite_url)["created"] == []
+    finally:
+        db.close()
+        engine.dispose()

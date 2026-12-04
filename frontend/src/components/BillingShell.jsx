@@ -171,6 +171,9 @@ const NAV_SECTIONS = [
     children: [
       { label: "Payment List", href: "/billing/payments", icon: Receipt },
       { label: "Payment Dashboard", href: "/billing/payments/dashboard", icon: LayoutDashboard },
+      // R3 follow-up 3: org_admin reaches the merged Stripe screen from the Payments & Integrations footer group;
+      // billing_admin has no footer group, so the same screen is listed here for that role only.
+      { label: "Stripe", href: "/organization-admin/stripe-onboarding", icon: Link2, billingAdminOnly: true },
       { label: "Receivables & Collections", href: "/billing/collections-receivables", icon: WalletCards },
       { label: "Credits", href: "/billing/credits", icon: CircleDollarSign },
       { label: "Refunds", href: "/billing/refunds", icon: Undo2 },
@@ -639,7 +642,9 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   // to SUPER_ADMIN_NAV_SECTIONS entirely, so every remaining section here
   // applies to org_admin/billing_admin.
   const featureConfig = useBillingFeatureConfig();
-  const visibleSections = filterNavByFeatures(NAV_SECTIONS, featureConfig);
+  const visibleSections = filterNavByFeatures(NAV_SECTIONS, featureConfig).map((section) => (section.children
+    ? { ...section, children: section.children.filter((c) => !c.billingAdminOnly || role === "billing_admin") }
+    : section));
 
   const visibleTop = TOP_NAV_ITEMS.filter((item) => !item.orgAdminOnly || role !== "billing_admin");
 

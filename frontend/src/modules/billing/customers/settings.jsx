@@ -5,6 +5,7 @@ import { settingsApi, invalidateConfigCache } from "../../../service/billingServ
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { ErrorState } from "../../../components/billing-shared";
 import ConfirmDialog from "../../../components/ConfirmDialog";
+import { currencyStep } from "../../../utils/currency";
 
 const FRONTEND_TO_BACKEND = {
   default_customer_type: "default_customer_type",
@@ -292,7 +293,7 @@ export default function CustomerSettingsPage() {
         </SettingsField>
 
         <SettingsField label="Default Credit Limit" icon={CreditCard} description="Default credit limit assigned to new customers (leave empty for no limit)">
-          <input type="number" aria-label="Default credit limit" min="0" step="0.01" value={form.credit_limit} onChange={(e) => updateField("credit_limit", e.target.value)}
+          <input type="number" aria-label="Default credit limit" min="0" step={currencyStep(orgCurrency)} value={form.credit_limit} onChange={(e) => updateField("credit_limit", e.target.value)}
             className="block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </SettingsField>
 

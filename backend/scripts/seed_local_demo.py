@@ -124,7 +124,7 @@ def seed(db, *, domain: str = DEMO_DOMAIN, password: str = LOCAL_DEMO_PASSWORD) 
     from app.modules.tax.buyer_evidence_service import BuyerEvidenceService
     from app.modules.tax.certification_models import ReleaseGate, TaxReleaseSignatoryGate
     from app.modules.tax.enums import (
-        AddressRole, EntityTaxRegime, TaxOperatingMode, TaxOutcome, TaxQuoteStatus, TransactionClass,
+        AddressRole, EntityTaxRegime, TaxOperatingMode, TaxOutcome, RoundingMode, TaxQuoteStatus, TransactionClass,
     )
     from app.modules.tax.legal_entity_service import LegalEntityService
     from app.modules.tax.models import (
@@ -261,7 +261,7 @@ def seed(db, *, domain: str = DEMO_DOMAIN, password: str = LOCAL_DEMO_PASSWORD) 
                          pricing_mode="exclusive", context_fingerprint="demo" * 16, document_hash="demo" * 16,
                          request_hash="demo" * 16, subtotal=Decimal("100.00"), discount_amount=Decimal("0"),
                          tax_amount=Decimal("20.00"), total_amount=Decimal("120.00"), created_by=maker.id,
-                         created_at=now, committed_at=now)
+                         rounding_mode=RoundingMode.HALF_UP, created_at=now, committed_at=now)
         db.add(quote)
         db.flush()
         line = TaxQuoteLine(organization_id=oid, tax_quote_id=quote.id, document_line_id=item.id, line_number=1,
@@ -285,6 +285,15 @@ def seed(db, *, domain: str = DEMO_DOMAIN, password: str = LOCAL_DEMO_PASSWORD) 
         created.append("tax quote on DEMO-GBP-0001")
     else:
         existing.append("tax quote on DEMO-GBP-0001")
+        # R3 follow-up 3: a database seeded before this fix has no rounding mode on the quote, which makes a
+        # governed credit or debit note on the invoice refuse. Fill it in (only when it is empty).
+        # (a committed quote is frozen against ORM edits, so this one local-demo repair is a Core UPDATE.)
+        old_quote = db.get(TaxQuote, inv_gb.tax_quote_id)
+        if old_quote is not None and old_quote.rounding_mode is None:
+            db.execute(TaxQuote.__table__.update().where(TaxQuote.id == old_quote.id).values(rounding_mode=RoundingMode.HALF_UP))
+            db.commit()
+            db.expire_all()
+            created.append("rounding mode on the DEMO-GBP-0001 tax quote")
 
     # payment (cleared) against the INR invoice
     pay = db.query(Payment).filter(Payment.organization_id == oid, Payment.payment_number == "DEMO-PAY-0001").first()

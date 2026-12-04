@@ -71,8 +71,9 @@ def _request_id(request: Request):
 #   retryable       true when repeating the SAME request may succeed
 #                   (503/502/504/429 and transient faults). 409/422 are false
 #                   unless the raising code says otherwise: a ConflictException
-#                   may pass extra={"retryable": True}; REVISION_CONFLICT does
-#                   (retry only AFTER reloading the invoice and re-checking it).
+#                   may pass extra={"retryable": True}; REVISION_CONFLICT does NOT
+#                   (decided 2026-12-04: repeating the same request with the old expected_revision always fails
+#                   again; the caller must reload the invoice, re-check it, and send a NEW request).
 # Successful responses are never touched.
 
 _GENERIC_BY_STATUS = {

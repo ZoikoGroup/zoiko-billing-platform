@@ -15,6 +15,7 @@ import { getCustomerTaxFields } from '../utils/countryIntelligence';
 import { useCurrency } from '../utils/CurrencyContext';
 import { useTerminology } from '../utils/TerminologyContext';
 import { Spinner, ErrorState, EmptyState, StatusBadge as SharedStatusBadge } from '../../../components/billing-shared';
+import { currencyStep } from "../../../utils/currency";
 
 
 
@@ -1371,7 +1372,7 @@ export default function CustomerProfilePage() {
                     </div>
                     <div>
                       <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Credit Limit</label>
-                      <input type="number" min="0" step="0.01" value={editForm.credit_limit}
+                      <input type="number" min="0" step={currencyStep(editForm.currency || baseCurrency)} value={editForm.credit_limit}
                         onChange={(v) => setEditForm({ ...editForm, credit_limit: v.target.value })}
                         className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                     </div>

@@ -96,7 +96,7 @@ def world(db_session):
 
     op = first(TaxOperation)
     ids = {
-        "invoice_id": inv.id, "customer_id": cust.id, "quote_id": q.id, "debit_note_id": debit.id,
+        "invoice_id": inv.id, "customer_id": cust.id, "quote_id": q.id, "debit_note_id": debit.id, "credit_note_id": credit.id,
         "tax_id_id": tid.id, "certificate_id": cert.id, "basis_id": basis.id, "obligation_id": obligation.id,
         "change_id": regime.id, "entity_id": w["entity"].id, "registration_id": first(EntityTaxRegistration).id,
         "activation_id": first(EntityTaxActivation).id, "connection_id": first(TaxProviderConnection).id,
@@ -130,6 +130,7 @@ ENDPOINTS = [
     ("debit create", "POST", T + "/invoices/{invoice_id}/debit-notes", DLINE),
     ("debit detail", "GET", T + "/debit-notes/{debit_note_id}", None),
     ("debit pdf", "GET", T + "/debit-notes/{debit_note_id}/pdf", None),
+    ("credit pdf", "GET", T + "/credit-notes/{credit_note_id}/pdf", None),
     ("debit void", "POST", T + "/debit-notes/{debit_note_id}/void", {"reason": "x"}),
     ("einvoice cancel", "POST", T + "/einvoices/invoice/{invoice_id}/cancel", {"reason_code": "1", "remarks": "x"}),
     ("evidence bundle", "GET", T + "/evidence-bundles/registration/{registration_id}", None),
@@ -173,7 +174,7 @@ ENDPOINTS = [
     ("provider connection revoke", "POST", T + "/provider-connections/{connection_id}/credentials/revoke", None),
     ("provider connection approve", "POST", T + "/provider-connections/{connection_id}/approve", {}),
     ("accounting batch get", "GET", B + "/accounting-export/batches/{batch_id}", None),
-    ("customer payment methods (400 = refused, no data)", "GET", B + "/stripe/customers/{customer_id}/payment-methods", None),
+    ("customer payment methods", "GET", B + "/stripe/customers/{customer_id}/payment-methods", None),
     ("payment reconcile", "POST", B + "/payments/{payment_id}/reconcile", None),
 ]
 
@@ -225,6 +226,16 @@ def test_tenant_b_lists_and_downloads_hold_none_of_tenant_a(client_for, world, n
         assert r.status_code < 500, f"{name} as {user.role.value}: {r.status_code}"
         for marker in _markers(world):
             assert marker not in r.text, f"{name} as {user.role.value} returned tenant A data ({marker})"
+
+
+def test_payment_methods_of_another_tenants_customer_is_404_not_400(client_for, world):
+    """R3 follow-up 3: the customer lookup comes before the Stripe connection check, so tenant B always gets 404."""
+    url = B + "/stripe/customers/{customer_id}/payment-methods".format(**world["ids"])
+    for user in world["b_users"]:
+        r = _call(client_for(user), "GET", url, None)
+        assert r.status_code == 404, f"{user.role.value}: {r.status_code} {r.text[:150]}"
+    mine = _call(client_for(world["a_users"][0]), "GET", url, None)
+    assert mine.status_code == 400                    # control: A's own customer is found (A has no Stripe connection)
 
 
 def test_a_positive_control_for_the_download_and_the_batch_list(client_for, world):

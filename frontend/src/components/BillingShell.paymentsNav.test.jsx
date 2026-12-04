@@ -60,6 +60,22 @@ describe("Org Admin sidebar: Payments & Integrations (R3-8)", () => {
     expect(screen.queryByRole("link", { name: /Stripe Connect/ })).toBeNull();
   });
 
+  it("billing_admin gets one Stripe entry under Payments (same screen); org_admin does not get a second one", () => {
+    const openPayments = () => {
+      const b = screen.getByRole("button", { name: /^Payments$/ });
+      if (b.getAttribute("aria-expanded") !== "true") fireEvent.click(b);
+      expect(screen.getByRole("button", { name: /^Payments$/ })).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("link", { name: /Payment List/ })).toBeInTheDocument();
+    };
+    side("billing_admin", "/billing/payments");
+    openPayments();
+    expect(screen.getByRole("link", { name: /^Stripe$/ })).toHaveAttribute("href", "/organization-admin/stripe-onboarding");
+    cleanup();
+    side("org_admin", "/billing/payments");
+    openPayments();
+    expect(screen.queryByRole("link", { name: /^Stripe$/ })).toBeNull();
+  });
+
   it("billing_admin sees none of the Org Admin entries, as before", () => {
     side("billing_admin", "/billing/payments");
     expect(screen.queryByRole("button", { name: /Payments & Integrations/ })).toBeNull();

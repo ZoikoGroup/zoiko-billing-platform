@@ -14,7 +14,7 @@ function jsonResponse(status, body) {
 }
 const futureJwt = () => `${btoa('{"alg":"HS256"}')}.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }))}.sig`;
 const conflict = {
-  success: false, error: "REVISION_CONFLICT", code: "REVISION_CONFLICT", retryable: true,
+  success: false, error: "REVISION_CONFLICT", code: "REVISION_CONFLICT", retryable: false,
   message: "The invoice changed since you loaded it. Reload it and finalize again.",
   detail: "The invoice changed since you loaded it. Reload it and finalize again.",
   request_id: "corr-409", correlation_id: "corr-409",
@@ -29,7 +29,7 @@ describe("api client reads the envelope", () => {
     const err = await api.post("/billing/invoices/1/finalize", {}).catch((e) => e);
     expect(err.message).toBe(conflict.message);
     expect(err.code).toBe("REVISION_CONFLICT");
-    expect(err.retryable).toBe(true);
+    expect(err.retryable).toBe(false);
     expect(err.correlationId).toBe("corr-409");
     expect(errorReference(err)).toBe("corr-409");
     expect(errorReferenceFor(err.message)).toBe("corr-409");

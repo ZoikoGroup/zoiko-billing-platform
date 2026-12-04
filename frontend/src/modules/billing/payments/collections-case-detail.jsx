@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { useCurrency } from "../utils/CurrencyContext";
 import {
   ArrowLeft, BarChart3, RefreshCw, AlertCircle, Loader2, ArrowUpCircle,
   CheckCircle, X, Clock, HandCoins, UserPlus,
@@ -9,6 +10,7 @@ import { Button, Modal } from "../../../components/billing-ui";
 import { StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import { collectionApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
+import { currencyStep } from "../../../utils/currency";
 
 function StatusBadge({ status }) {
   return <SharedStatusBadge status={status} />;
@@ -18,6 +20,7 @@ export default function CollectionsCaseDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
 
+  const { baseCurrency } = useCurrency();
   const [caseData, setCaseData] = useState(null);
   const [timeline, setTimeline] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -287,7 +290,7 @@ export default function CollectionsCaseDetailPage() {
           <textarea autoFocus value={resolveModal.resolution} onChange={(e) => setResolveModal((p) => ({ ...p, resolution: e.target.value }))} rows={3} placeholder="How was this resolved? (required)"
             className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 mb-4" />
           <label className="block text-xs font-medium text-slate-500 mb-1">Amount Collected (optional)</label>
-          <input type="number" min="0" step="0.01" value={resolveModal.amountCollected}
+          <input type="number" min="0" step={currencyStep(baseCurrency)} value={resolveModal.amountCollected}
             onChange={(e) => setResolveModal((p) => ({ ...p, amountCollected: e.target.value }))}
             placeholder="0.00"
             className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 mb-4" />

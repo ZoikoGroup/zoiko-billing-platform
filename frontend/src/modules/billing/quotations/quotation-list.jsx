@@ -14,6 +14,7 @@ import { useListUrlFilters } from "../utils/useListUrlFilters";
 import ActiveUrlFilterChips from "../utils/ActiveUrlFilterChips";
 import useLatestRequest from "../utils/useLatestRequest";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
+import { currencyStep } from "../../../utils/currency";
 
 const ITEMS_PER_PAGE = 10;
 
@@ -947,7 +948,7 @@ export default function QuotationListPage() {
                           </div>
                           <div>
                             <label className="text-xs text-slate-500">Unit Price</label>
-                            <input type="number" min="0" step="0.01" value={item.unit_price}
+                            <input type="number" min="0" step={currencyStep(wizardData.currency)} value={item.unit_price}
                               onChange={(e) => updateLineItem(item.id, "unit_price", parseFloat(e.target.value) || 0)}
                               className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                           </div>
