@@ -30,14 +30,15 @@ describe("B8 Quotation Settings", () => {
     const prefix = await screen.findByLabelText("Quote number prefix");
     expect(prefix).toHaveValue("QT-");
     expect(screen.getByLabelText("Default terms and conditions")).toHaveValue("Net 30");
-    expect(screen.getByLabelText("Quotation logo URL")).toHaveValue("https://acme.example/logo.png");
+    // The logo is the organization's (edited in Billing settings): shown, not edited here.
+    expect(screen.queryByLabelText("Quotation logo URL")).toBeNull();
+    expect(screen.getByAltText("Current logo")).toHaveAttribute("src", "https://acme.example/logo.png");
     expect(screen.getByLabelText("Quote number format")).toHaveValue("PREFIX-{YYYY}-{SEQ}");
     expect(screen.getByLabelText("Quote sequence reset")).toHaveValue("annually");
     expect(screen.getByLabelText("Customer acceptance required")).toHaveValue("false");
     expect(screen.getByLabelText("Discount approval threshold")).toHaveValue(25);
     expect(screen.getByLabelText("Expiry reminder days")).toHaveValue(7);
     fireEvent.change(prefix, { target: { value: "QUO-" } });
-    fireEvent.change(screen.getByLabelText("Quotation logo URL"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Quote number format"), { target: { value: "PREFIX-{YYYYMM}-{SEQ}" } });
     fireEvent.change(screen.getByLabelText("Quote sequence reset"), { target: { value: "monthly" } });
     fireEvent.change(screen.getByLabelText("Customer acceptance required"), { target: { value: "true" } });
@@ -45,12 +46,12 @@ describe("B8 Quotation Settings", () => {
     fireEvent.change(screen.getByLabelText("Expiry reminder days"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
     await waitFor(() => expect(m.update).toHaveBeenCalledTimes(1));
+    expect(m.update.mock.calls[0][0]).not.toHaveProperty("logo_url");
     expect(m.update.mock.calls[0][0]).toMatchObject({
       quote_prefix: "QUO-",
       quote_number_format: "PREFIX-{YYYYMM}-{SEQ}",
       quote_sequence_reset: "monthly",
       quote_terms_and_conditions: "Net 30",
-      logo_url: null,
       quotation_extra_settings: {
         require_customer_acceptance: true,
         discount_approval_threshold: null,

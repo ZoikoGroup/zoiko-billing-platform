@@ -67,7 +67,8 @@ describe("R. Customer billing history", () => {
     await waitFor(() => expect(m.invList).toHaveBeenCalled());
     fireEvent.click(await screen.findByRole("button", { name: "Toggle filters" }));
     fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "overdue" } });
-    fireEvent.click(screen.getByRole("button", { name: /payments/i }));
+    // The Invoices/Payments switch is a tab list (role="tab") since the redesign.
+    fireEvent.click(screen.getByRole("tab", { name: /payments/i }));
     await waitFor(() => expect(m.payList).toHaveBeenCalled());
     expect(last(m.payList).status).toBeUndefined();
   });

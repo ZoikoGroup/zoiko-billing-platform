@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+﻿import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
 
 // B4-11: typing in Edit Organization lost focus after every character
@@ -41,19 +41,20 @@ const openEdit = async () => {
 };
 
 describe("B4-11 Edit Organization typing", () => {
-  it("keeps the same input (and focus) across keystrokes", async () => {
+  it("keeps the same input (and focus) across keystrokes in the custom industry box", async () => {
     await openEdit();
-    const industry = screen.getByLabelText("Industry");
-    industry.focus();
+    fireEvent.change(screen.getByLabelText("Industry"), { target: { value: "__other__" } });
+    const other = screen.getByLabelText("Specify industry");
+    other.focus();
     let typed = "";
-    for (const ch of "Fintech") {
+    for (const ch of "Aero") {
       typed += ch;
-      fireEvent.change(screen.getByLabelText("Industry"), { target: { value: typed } });
+      fireEvent.change(screen.getByLabelText("Specify industry"), { target: { value: typed } });
       // A remounted input is a different DOM node and would have dropped focus.
-      expect(screen.getByLabelText("Industry")).toBe(industry);
+      expect(screen.getByLabelText("Specify industry")).toBe(other);
     }
-    expect(industry).toHaveValue("Fintech");
-    expect(document.activeElement).toBe(industry);
+    expect(other).toHaveValue("Aero");
+    expect(document.activeElement).toBe(other);
   });
 });
 

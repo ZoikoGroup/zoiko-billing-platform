@@ -52,6 +52,7 @@ export default function ContractEditPage() {
     billing_day: 1,
     notes: "",
     terms: "",
+    signed_by_customer: false,
   });
   const [items, setItems] = useState([]);
   const [originalItems, setOriginalItems] = useState([]);
@@ -100,6 +101,7 @@ export default function ContractEditPage() {
         billing_day: cData.billing_day || 1,
         notes: cData.notes || "",
         terms: cData.terms || "",
+        signed_by_customer: Boolean(cData.signed_by_customer),
       };
       setForm(f);
       setOriginalForm(JSON.parse(JSON.stringify(f)));
@@ -307,6 +309,7 @@ export default function ContractEditPage() {
     billing_day: parseInt(form.billing_day || 1),
     notes: form.notes || undefined,
     terms: form.terms || undefined,
+    signed_by_customer: form.signed_by_customer,
   });
 
   const buildItemsPayload = () =>
@@ -532,6 +535,12 @@ export default function ContractEditPage() {
             <div className="flex items-center gap-3 pt-6">
               <input type="checkbox" id="auto_renew" checked={form.auto_renew} onChange={(e) => setForm((p) => ({ ...p, auto_renew: e.target.checked }))} className="h-4 w-4 text-brand-600 border-slate-300 rounded" />
               <label htmlFor="auto_renew" className="text-sm text-slate-700">Auto-renew</label>
+            </div>
+            {/* Contract Settings "Require customer signature" blocks activation
+                until this is recorded; this is where it is recorded. */}
+            <div className="flex items-center gap-3 pt-6">
+              <input type="checkbox" id="signed_by_customer" checked={form.signed_by_customer} onChange={(e) => setForm((p) => ({ ...p, signed_by_customer: e.target.checked }))} className="h-4 w-4 text-brand-600 border-slate-300 rounded" />
+              <label htmlFor="signed_by_customer" className="text-sm text-slate-700">Signed by customer</label>
             </div>
             {form.auto_renew && (
               <div>

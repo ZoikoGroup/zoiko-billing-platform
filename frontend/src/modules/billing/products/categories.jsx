@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Folder, FolderOpen, Search, Plus, X, ChevronDown, ChevronRight, Package, AlertCircle, CheckCircle, Trash2, Pencil, Boxes } from "lucide-react";
+import { Folder, FolderOpen, Search, Plus, X, ChevronDown, ChevronRight, Package, AlertCircle, CheckCircle, Trash2, Pencil, Boxes, Layers, FolderX, Calendar, Network } from "lucide-react";
 import HRPage from "../../../components/HRPage";
 import { Button, Modal } from "../../../components/billing-ui";
 import { productApi } from "../../../service/billingService";
@@ -8,6 +8,16 @@ import { formatDisplayDate, extractArray } from "../../../utils/billing-helpers"
 import { useCurrency } from "../utils/CurrencyContext";
 import { Spinner, ErrorState, EmptyState, useConfirmationDialog } from "../../../components/billing-shared";
 import useLatestRequest from "../utils/useLatestRequest";
+import { KpiGrid, KpiCard } from "../utils/KpiGrid";
+
+// One light colour per top-level category (cycled), shown as a dot in the
+// tree so sibling branches are easy to tell apart.
+const BRANCH_DOTS = ["bg-sky-400", "bg-emerald-400", "bg-violet-400", "bg-amber-400", "bg-rose-400", "bg-cyan-400", "bg-indigo-400", "bg-orange-400"];
+const TYPE_CHIPS = {
+  service: "bg-sky-50 text-sky-700 ring-sky-100", good: "bg-emerald-50 text-emerald-700 ring-emerald-100",
+  subscription: "bg-violet-50 text-violet-700 ring-violet-100", usage: "bg-amber-50 text-amber-700 ring-amber-100",
+  retainer: "bg-cyan-50 text-cyan-700 ring-cyan-100",
+};
 
 // ProductCategoryCreate.code is a required, org-unique identifier the
 // create/edit form never exposed a field for -- every "Add New Category"
@@ -44,7 +54,7 @@ export function buildCategoryTree(items) {
 export const directProductCount = (category) =>
   Number(category.product_count ?? category.direct_count ?? category.products_count ?? 0) || 0;
 
-function CategoryNode({ category, depth, selectedId, onSelect, onToggle, productCount, expandedMap, getCount }) {
+function CategoryNode({ category, depth, selectedId, onSelect, onToggle, productCount, expandedMap, getCount, dot = "bg-brand-400", maxCount = 0 }) {
   const isSelected = selectedId === category.id;
   const hasChildren = (category.children_count ?? category.children?.length ?? 0) > 0;
   const expanded = !!expandedMap[category.id];
@@ -65,7 +75,7 @@ function CategoryNode({ category, depth, selectedId, onSelect, onToggle, product
           else if (e.key === "ArrowRight" && hasChildren && !expanded) { e.preventDefault(); onToggle(category.id); }
           else if (e.key === "ArrowLeft" && hasChildren && expanded) { e.preventDefault(); onToggle(category.id); }
         }}
-        className={`group flex w-full items-center gap-2 px-2 py-2 rounded-xl cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 ${isSelected ? "bg-brand-600 text-white" : "hover:bg-brand-50 text-slate-700"}`}
+        className={`group relative flex w-full items-center gap-2 px-2 py-2 rounded-xl cursor-pointer transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 ${isSelected ? "bg-gradient-to-r from-brand-600 to-brand-hover text-white shadow-md shadow-brand-200" : "hover:bg-brand-50/70 hover:translate-x-0.5 text-slate-700"}`}
         style={{ paddingLeft: `${8 + depth * 20}px` }}
       >
         {hasChildren ? (
@@ -84,18 +94,31 @@ function CategoryNode({ category, depth, selectedId, onSelect, onToggle, product
         ) : (
           <Folder size={16} className={`shrink-0 ${isSelected ? "text-white/90" : "text-brand-500"}`} />
         )}
-        <span className="flex-1 truncate text-sm font-medium">{category.name}</span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${isSelected ? "bg-white/80" : dot}`} />
+            <span className="truncate text-sm font-medium">{category.name}</span>
+            {category.is_active === false && <span className={`shrink-0 rounded px-1 text-[10px] font-semibold uppercase ${isSelected ? "bg-white/20" : "bg-slate-100 text-slate-500"}`}>Off</span>}
+          </span>
+          {maxCount > 0 && productCount > 0 && (
+            <span aria-hidden="true" className={`mt-1 block h-1 overflow-hidden rounded-full ${isSelected ? "bg-white/25" : "bg-slate-100"}`}>
+              <span className={`block h-full rounded-full ${isSelected ? "bg-white/80" : dot}`} style={{ width: `${Math.max(6, Math.round((productCount / maxCount) * 100))}%` }} />
+            </span>
+          )}
+        </span>
         {productCount > 0 && (
-          <span className={`shrink-0 text-[11px] font-semibold px-1.5 py-0.5 rounded-full ${isSelected ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"}`}>
+          <span className={`shrink-0 text-[11px] font-semibold px-1.5 py-0.5 rounded-full ${isSelected ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500 group-hover:bg-white"}`}>
             {productCount}
           </span>
         )}
       </div>
       {hasChildren && expanded && (
-        <div className="mt-0.5" role="group">
+        <div className="relative mt-0.5" role="group">
+          <span aria-hidden="true" className="absolute bottom-1 top-0 w-px bg-slate-200" style={{ left: `${17 + depth * 20}px` }} />
           {(category.children || []).map((child) => (
             <CategoryNode key={child.id} category={child} depth={depth + 1} selectedId={selectedId}
-              onSelect={onSelect} onToggle={onToggle} productCount={getCount(child)} expandedMap={expandedMap} getCount={getCount} />
+              onSelect={onSelect} onToggle={onToggle} productCount={getCount(child)} expandedMap={expandedMap} getCount={getCount}
+              dot={dot} maxCount={maxCount} />
           ))}
         </div>
       )}
@@ -117,6 +140,8 @@ export default function CategoriesPage() {
   const [expandedChildren, setExpandedChildren] = useState({});
   const [refreshKey, setRefreshKey] = useState(0);
   const [successMessage, setSuccessMessage] = useState(null);
+  // KPI filter for the tree: all | active | empty (shown as a flat list, like search).
+  const [view, setView] = useState("all");
 
   const [showModal, setShowModal] = useState(false);
   const [editCategory, setEditCategory] = useState(null);
@@ -207,7 +232,12 @@ export default function CategoriesPage() {
   // recursion draw the nested children based on expand/collapse state — mapping
   // over the fully-flattened `filtered` list here would render every descendant
   // twice (once as a flat row, again nested once its parent is expanded).
-  const treeList = search ? filtered : categories;
+  const isActiveCat = (c) => c.status === "active" || c.is_active !== false;
+  const viewList = view === "active" ? filtered.filter(isActiveCat)
+    : view === "empty" ? filtered.filter((c) => productCountFor(c) === 0)
+    : null;
+  const treeList = viewList || (search ? filtered : categories);
+  const flatMode = Boolean(search || viewList);
 
   useEffect(() => {
     if (!selected && filtered.length > 0 && !search) setSelected(filtered[0]);
@@ -217,6 +247,14 @@ export default function CategoriesPage() {
   // `filtered` is the flattened tree, so sum DIRECT counts -- productCountFor
   // already includes descendants and would count nested products twice.
   const totalProducts = filtered.reduce((s, c) => s + directProductCount(c), 0);
+  const allFlat = flatten(categories);
+  const emptyCount = allFlat.filter((c) => productCountFor(c) === 0).length;
+  const maxRootCount = Math.max(0, ...categories.map((c) => productCountFor(c)));
+  const rootIndex = new Map(categories.map((c, i) => [c.id, i]));
+  const rootOf = (c) => { let cur = c; const byId = new Map(allFlat.map((x) => [x.id, x])); while (cur?.parent_id != null && byId.has(cur.parent_id)) cur = byId.get(cur.parent_id); return cur; };
+  const dotFor = (c) => BRANCH_DOTS[(rootIndex.get(rootOf(c)?.id) ?? 0) % BRANCH_DOTS.length];
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+  const chooseView = (v) => { setView((cur) => (cur === v ? "all" : v)); setSearch(""); };
 
   const openCreate = () => {
     setEditCategory(null);
@@ -331,10 +369,28 @@ export default function CategoriesPage() {
         </div>
       )}
 
+      <KpiGrid count={4} className="mb-6" label="Category overview">
+        <KpiCard label="Categories" value={allFlat.length.toLocaleString()} icon={Layers} tone="indigo"
+          hint={`${categories.length} top-level · ${allFlat.length - categories.length} nested`}
+          onClick={() => chooseView("all")} active={view === "all"} ariaLabel="Show all categories"
+          tooltip="Every category, including nested ones." />
+        <KpiCard label="Active" value={activeCount.toLocaleString()} icon={CheckCircle} tone="emerald"
+          hint={`${pct(activeCount, allFlat.length)}% shown on product forms`} progress={pct(activeCount, allFlat.length)}
+          onClick={() => chooseView("active")} active={view === "active"} ariaLabel="Show active categories"
+          tooltip="Active categories can be picked on new products." />
+        <KpiCard label="Categorised products" value={totalProducts.toLocaleString()} icon={Package} tone="sky"
+          hint={maxRootCount ? `Largest branch: ${maxRootCount}` : "No products assigned yet"} to="/billing/products"
+          tooltip="Products assigned to a category, counted once in their own category." />
+        <KpiCard label="Empty categories" value={emptyCount.toLocaleString()} icon={FolderX} tone={emptyCount ? "amber" : "emerald"}
+          hint={emptyCount ? "No products in them or below" : "Every category is in use"}
+          onClick={() => chooseView("empty")} active={view === "empty"} ariaLabel="Show empty categories"
+          tooltip="Categories with no products, directly or in nested categories." />
+      </KpiGrid>
+
       <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6">
         {/* ── Left: Category Tree ── */}
-        <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden flex flex-col lg:h-[calc(100vh-240px)]">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden flex flex-col lg:h-[calc(100vh-240px)] transition-shadow duration-300 hover:shadow-[0_10px_40px_rgba(15,23,42,0.06)]">
+          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-b from-slate-50/70 to-white">
             <div className="flex items-center gap-2">
               <Boxes className="h-4 w-4 text-brand" />
               <h3 className="text-sm font-semibold text-slate-800">Categories</h3>
@@ -346,27 +402,39 @@ export default function CategoriesPage() {
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
               <input type="text" placeholder="Search categories..." value={search} onChange={(e) => setSearch(e.target.value)}
                 aria-label="Search categories"
-                className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-sm transition-colors hover:border-slate-300 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
+            {view !== "all" && (
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-brand-50 px-2.5 py-1.5 text-xs font-medium text-brand-700">
+                <span>Showing {view === "active" ? "active" : "empty"} categories ({treeList.length})</span>
+                <button type="button" onClick={() => setView("all")} aria-label="Show the full category tree" className="rounded p-0.5 hover:bg-white"><X size={12} /></button>
+              </div>
+            )}
           </div>
           <div className="flex-1 overflow-y-auto p-2 space-y-0.5" role="tree" aria-label="Product categories">
             {treeList.length === 0 ? (
               <div className="px-4 py-10 text-center">
-                <Folder className="h-8 w-8 text-slate-300 mx-auto mb-2" />
-                <p className="text-sm text-slate-500">No categories found</p>
+                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-50 ring-1 ring-slate-100"><Folder className="h-6 w-6 text-slate-300" /></div>
+                <p className="text-sm font-medium text-slate-600">No categories found</p>
+                {(search || view !== "all") ? (
+                  <button type="button" onClick={() => { setSearch(""); setView("all"); }} className="mt-2 text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline">Show all categories</button>
+                ) : (
+                  <button type="button" onClick={openCreate} className="mt-2 text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline">Create your first category</button>
+                )}
               </div>
             ) : (
               treeList.map((c) => (
-                <CategoryNode key={c.id} category={c} depth={search ? c.depth : 0} selectedId={selected?.id}
+                <CategoryNode key={c.id} category={c} depth={flatMode ? c.depth : 0} selectedId={selected?.id}
                   onSelect={(cat) => { setSelected(cat); setSearch(""); }}
-                  onToggle={toggle} productCount={productCountFor(c)} expandedMap={expandedChildren} getCount={productCountFor} />
+                  onToggle={toggle} productCount={productCountFor(c)} expandedMap={expandedChildren} getCount={productCountFor}
+                  dot={dotFor(c)} maxCount={maxRootCount} />
               ))
             )}
           </div>
         </div>
 
         {/* ── Right: Details Pane ── */}
-        <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden flex flex-col lg:h-[calc(100vh-240px)]">
+        <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden flex flex-col lg:h-[calc(100vh-240px)] transition-shadow duration-300 hover:shadow-[0_10px_40px_rgba(15,23,42,0.06)]">
           {!selected ? (
             <div className="flex-1 flex items-center justify-center p-10">
               <div className="text-center">
@@ -377,7 +445,8 @@ export default function CategoriesPage() {
             </div>
           ) : (
             <>
-              <div className="px-6 py-5 border-b border-slate-100">
+              <div className="relative overflow-hidden px-6 py-5 border-b border-slate-100">
+                <span aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-brand-100/50 blur-3xl" />
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-3">
@@ -396,35 +465,34 @@ export default function CategoriesPage() {
                   </div>
                   <div className="flex items-center gap-1">
                     <button onClick={() => openEdit(selected)} aria-label="Edit category"
-                      className="p-2 rounded-lg hover:bg-brand-50 text-slate-500 hover:text-brand-700 transition-colors" title="Edit category">
+                      className="p-2 rounded-lg border border-transparent hover:border-brand-100 hover:bg-brand-50 text-slate-500 hover:text-brand-700 transition-all hover:shadow-sm" title="Edit category">
                       <Pencil size={16} />
                     </button>
                     <button onClick={() => handleDelete(selected)} aria-label="Delete category"
-                      className="p-2 rounded-lg hover:bg-red-50 text-slate-500 hover:text-red-600 transition-colors" title="Delete category">
+                      className="p-2 rounded-lg border border-transparent hover:border-red-100 hover:bg-red-50 text-slate-500 hover:text-red-600 transition-all hover:shadow-sm" title="Delete category">
                       <Trash2 size={16} />
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6">
-                  {[
-                    { label: "Direct products", value: selectedProducts.length },
-                    { label: "Nested categories", value: totalChildren(selected) },
-                    { label: "Total products", value: productCountFor(selected) },
-                    { label: "Created", value: selected.created_at ? formatDisplayDate(selected.created_at) : "—" },
-                  ].map((s) => (
-                    <div key={s.label} className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                      <p className="text-lg font-bold text-slate-800 truncate">{s.value}</p>
-                      <p className="text-[11px] text-slate-500 font-medium uppercase tracking-wide">{s.label}</p>
-                    </div>
-                  ))}
-                </div>
+                <KpiGrid count={4} className="relative mt-6" label="Category details">
+                  <KpiCard label="Direct products" value={selectedProducts.length} icon={Package} tone="sky"
+                    hint="In this category itself" />
+                  <KpiCard label="Nested categories" value={totalChildren(selected)} icon={Network} tone="violet"
+                    hint={totalChildren(selected) ? (expandedChildren[selected.id] ? "Expanded in the tree" : "Click to expand") : "No sub-categories"}
+                    onClick={totalChildren(selected) ? () => toggle(selected.id) : undefined}
+                    ariaLabel={totalChildren(selected) ? `${expandedChildren[selected.id] ? "Collapse" : "Expand"} nested categories of ${selected.name}` : undefined} />
+                  <KpiCard label="Total products" value={productCountFor(selected)} icon={Boxes} tone="indigo"
+                    hint={`${pct(productCountFor(selected), totalProducts)}% of categorised products`} progress={pct(productCountFor(selected), totalProducts)} />
+                  <KpiCard label="Created" value={selected.created_at ? formatDisplayDate(selected.created_at) : "—"} icon={Calendar} tone="slate"
+                    valueClassName="text-base text-slate-900" hint={selected.updated_at ? `Updated ${formatDisplayDate(selected.updated_at)}` : "Not edited since"} />
+                </KpiGrid>
               </div>
 
               <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-slate-800">Products in {selected.name}</h3>
                 <button onClick={() => navigate("/billing/products")}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-brand-700 bg-brand-50 hover:bg-brand-100 rounded-lg transition-colors">
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-brand-700 bg-brand-50 hover:bg-brand-100 rounded-lg transition-all hover:shadow-sm">
                   <Package size={13} /> Browse all products
                 </button>
               </div>
@@ -458,23 +526,27 @@ export default function CategoriesPage() {
                       </thead>
                       <tbody className="divide-y divide-slate-50">
                         {selectedProducts.map((p) => (
-                          <tr key={p.id} className="hover:bg-slate-50/70 transition-colors cursor-pointer" onClick={() => navigate(`/billing/products/${p.id}`)}>
+                          <tr key={p.id} className="group transition-colors cursor-pointer hover:bg-brand-50/40" onClick={() => navigate(`/billing/products/${p.id}`)}>
                             <td className="px-6 py-3">
                               <div className="flex items-center gap-3">
                                 {p.image_url ? (
                                   <img src={p.image_url} alt="" className="h-8 w-8 rounded-lg object-cover" />
                                 ) : (
-                                  <div className="h-8 w-8 rounded-lg bg-slate-100 flex items-center justify-center">
+                                  <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-slate-50 to-slate-100 ring-1 ring-slate-200 flex items-center justify-center transition-transform group-hover:scale-105">
                                     <Package className="h-3.5 w-3.5 text-slate-500" />
                                   </div>
                                 )}
                                 <div>
-                                  <p className="font-medium text-slate-800">{p.name}</p>
+                                  <p className="font-medium text-slate-800 transition-colors group-hover:text-brand-700">{p.name}</p>
                                   {p.code && <p className="text-xs text-slate-500 font-mono">{p.code}</p>}
                                 </div>
                               </div>
                             </td>
-                            <td className="px-6 py-3 text-slate-500 capitalize">{p.product_type || "—"}</td>
+                            <td className="px-6 py-3">
+                              {p.product_type ? (
+                                <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium capitalize ring-1 ring-inset ${TYPE_CHIPS[p.product_type] || "bg-slate-100 text-slate-600 ring-slate-200"}`}>{p.product_type}</span>
+                              ) : <span className="text-slate-400">—</span>}
+                            </td>
                             <td className="px-6 py-3 text-right font-semibold text-slate-800">{formatCurrency(p.default_price || 0, p.currency || baseCurrency)}</td>
                             <td className="px-6 py-3 text-center">
                               <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${p.status === "active" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>

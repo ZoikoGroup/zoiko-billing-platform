@@ -2,8 +2,9 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-// Payment Settings: every field shown works. Dunning and escalation edit the billing configuration's own
-// columns (one value, not a copy); collections, auto-refund and payment notes live in the payment settings blob.
+// Payment Settings: every field shown works. Dunning, escalation and partial payments are the billing
+// configuration's own columns, edited in Billing settings and shown read-only here; everything editable
+// lives in the payment settings blob.
 // Fields nothing reads are not on the page at all (no "Planned" labels).
 
 const m = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn() }));
@@ -21,58 +22,63 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 const field = (label) => screen.getByLabelText(label);
 
 describe("Payments Settings", () => {
+  // Rebuilt page: "Enable Partial Payments" and the five dunning/escalation
+  // fields are edited in Billing settings (/billing/settings), so they are now
+  // read-only here with a link (one editor per value) and are no longer sent on
+  // save. Booleans are switches (aria-checked) instead of Enabled/Disabled selects.
   it("shows only working settings, with the defaults the server applies", async () => {
     m.get.mockResolvedValue({ default_currency: "USD", payment_extra_settings: {} });
     render(<MemoryRouter><PaymentSettingsPage /></MemoryRouter>);
-    expect(await screen.findByText("Payment Numbering Prefix")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Payment Numbering Prefix")).toBeInTheDocument();
 
-    for (const label of ["Auto-Generate Payment Numbers", "Enable Partial Payments", "Partial Payment Min %", "Refund Policy",
-      "Enable Receipts", "Receipt Email Subject", "Enable dunning", "Max dunning attempts", "Dunning interval", "Escalate to collections",
-      "Escalation days", "Enable collections", "Auto-assign cases", "Default collection priority", "Auto-refund on cancel", "Payment notes"]) {
+    for (const label of ["Auto-Generate Payment Numbers", "Partial Payment Min %", "Refund Policy", "Enable Receipts",
+      "Receipt Email Subject", "Enable collections", "Auto-assign cases", "Default collection priority", "Auto-refund on cancel", "Payment notes"]) {
       expect(field(label)).toBeEnabled();
     }
     // Nothing reads these: not on the page, not labelled "Planned".
     for (const label of ["Default Payment Gateway", "Auto-Reconcile Payments", "Require Credit Card", "Payment Terms (Days)", "Payment Currency"]) {
       expect(screen.queryByLabelText(label)).toBeNull();
     }
+    // Edited in Billing settings: shown, not editable here.
+    for (const label of ["Enable Partial Payments", "Enable dunning", "Max dunning attempts", "Dunning interval", "Escalation days"]) {
+      expect(screen.queryByLabelText(label)).toBeNull();
+    }
     expect(screen.queryByText(/Planned/i)).toBeNull();
     // Never-saved orgs show what the server does today.
     expect(field("Refund Policy")).toHaveValue("anytime");
     expect(field("Partial Payment Min %")).toHaveValue(0);
-    expect(field("Enable dunning")).toHaveValue("false");
-    expect(field("Enable collections")).toHaveValue("true");
-    expect(field("Auto-assign cases")).toHaveValue("false");
-    expect(field("Auto-refund on cancel")).toHaveValue("false");
+    expect(field("Automatic dunning")).toHaveTextContent("Off");
+    expect(field("Enable collections")).toHaveAttribute("aria-checked", "true");
+    expect(field("Auto-assign cases")).toHaveAttribute("aria-checked", "false");
+    expect(field("Auto-refund on cancel")).toHaveAttribute("aria-checked", "false");
   });
 
-  it("loads the saved values and saves dunning to the configuration columns and the rest to the blob", async () => {
+  it("loads the saved values and saves only the payment settings blob", async () => {
     m.get.mockResolvedValue({
       auto_dunning: true, dunning_level_count: 3, dunning_wait_days: 5, enable_escalation_to_collections: true, collections_wait_days: 21,
       payment_extra_settings: { enable_collections: false, collections_auto_assign: true, default_collection_priority: "urgent",
         auto_refund_on_cancel: true, payment_notes: "Bank: IBAN 123" },
     });
     render(<MemoryRouter><PaymentSettingsPage /></MemoryRouter>);
-    await screen.findByText("Payment Numbering Prefix");
-    expect(field("Enable dunning")).toHaveValue("true");
-    expect(field("Max dunning attempts")).toHaveValue(3);
-    expect(field("Dunning interval")).toHaveValue(5);
-    expect(field("Escalation days")).toHaveValue(21);
-    expect(field("Enable collections")).toHaveValue("false");
+    await screen.findByLabelText("Payment Numbering Prefix");
+    expect(field("Automatic dunning")).toHaveTextContent("On");
+    expect(field("Reminder levels")).toHaveTextContent("3 levels");
+    expect(field("Start reminders after")).toHaveTextContent("5 days overdue");
+    expect(field("Escalate to collections")).toHaveTextContent("After 21 days overdue");
+    expect(field("Enable collections")).toHaveAttribute("aria-checked", "false");
     expect(field("Default collection priority")).toHaveValue("urgent");
     expect(field("Payment notes")).toHaveValue("Bank: IBAN 123");
 
-    fireEvent.change(field("Max dunning attempts"), { target: { value: "2" } });
     fireEvent.change(field("Default collection priority"), { target: { value: "" } });
     fireEvent.change(field("Payment notes"), { target: { value: "Pay within 7 days" } });
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
     await waitFor(() => expect(m.update).toHaveBeenCalledTimes(1));
     const sent = m.update.mock.calls[0][0];
-    expect(sent).toMatchObject({ auto_dunning: true, dunning_level_count: 2, dunning_wait_days: 5,
-      enable_escalation_to_collections: true, collections_wait_days: 21 });
+    expect(Object.keys(sent)).toEqual(["payment_extra_settings"]);
     expect(sent.payment_extra_settings).toMatchObject({ enable_collections: false, collections_auto_assign: true,
       default_collection_priority: null, auto_refund_on_cancel: true, payment_notes: "Pay within 7 days" });
     // none of the removed copies are written back
-    for (const gone of ["enable_dunning", "dunning_max_attempts", "payment_terms_days", "default_payment_gateway", "auto_reconcile"]) {
+    for (const gone of ["enable_dunning", "dunning_max_attempts", "payment_terms_days", "default_payment_gateway", "auto_reconcile", "auto_dunning"]) {
       expect(sent.payment_extra_settings).not.toHaveProperty(gone);
     }
   });

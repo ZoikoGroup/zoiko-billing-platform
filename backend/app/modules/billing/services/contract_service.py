@@ -134,6 +134,10 @@ class ContractService:
             if self.repo.exists(organization_id, contract_number=data["contract_number"]):
                 raise AlreadyExistsException("Contract", "contract_number")
         _require_end_after_start(data.get("start_date", contract.start_date), data.get("end_date", contract.end_date))
+        # Recording the customer's signature (Contract Settings -> "Require
+        # customer signature" blocks activation until it is) stamps when.
+        if data.get("signed_by_customer") and not contract.signed_by_customer and not contract.signed_at:
+            data["signed_at"] = datetime.utcnow()
         updated = self.repo.update(contract_id, organization_id, **data)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Contract", contract_id)
         return updated
@@ -303,7 +307,7 @@ class ContractService:
         # signature; a required customer signature must be recorded first.
         config = self.config_service.get_configuration(organization_id)
         if getattr(config, "require_customer_signature", False) and not contract.signed_by_customer:
-            raise BadRequestException("The customer must sign this contract before it can be activated (Contract Settings).")
+            raise BadRequestException("The customer must sign this contract before it can be activated. Edit the contract and tick \"Signed by customer\" (required in Contract Settings).")
         if getattr(config, "require_org_signature", False) and not contract.signed_by_org:
             contract.signed_by_org = True
             contract.signed_at = contract.signed_at or datetime.utcnow()

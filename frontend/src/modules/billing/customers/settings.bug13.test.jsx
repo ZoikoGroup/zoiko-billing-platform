@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup, within } from "@testing-library/react";
+// The page now shows KpiCard summary cards, which need a router (the app always has one).
+import { MemoryRouter } from "react-router-dom";
 
 // BUG-13 (/billing/customers/settings): Default Customer Type, Customer
 // Numbering Prefix/Format, Require Billing Address and Require Tax ID showed no
@@ -37,7 +39,7 @@ const saveButton = () => screen.getByRole("button", { name: /save changes/i });
 
 describe("BUG-13 Customer Settings controls", () => {
   it("loads each setting from the organization's saved values (not invented defaults)", async () => {
-    render(<CustomerSettingsPage />);
+    render(<MemoryRouter><CustomerSettingsPage /></MemoryRouter>);
     expect(await screen.findByLabelText("Default customer type")).toHaveValue("government");
     expect(screen.getByLabelText("Customer numbering prefix")).toHaveValue("GOV-");
     expect(screen.getByLabelText("Customer numbering format")).toHaveValue("PREFIX-{YYYY}-{SEQ}");
@@ -47,7 +49,7 @@ describe("BUG-13 Customer Settings controls", () => {
   });
 
   it("offers exactly the four supported customer types and five supported formats", async () => {
-    render(<CustomerSettingsPage />);
+    render(<MemoryRouter><CustomerSettingsPage /></MemoryRouter>);
     const type = await screen.findByLabelText("Default customer type");
     expect(within(type).getAllByRole("option").map((o) => o.value)).toEqual(["business", "individual", "non_profit", "government"]);
     expect(CUSTOMER_TYPE_OPTIONS.map((o) => o.label)).toEqual(["Business", "Individual", "Non-Profit", "Government"]);
@@ -56,7 +58,7 @@ describe("BUG-13 Customer Settings controls", () => {
   });
 
   it("accepts typing in the prefix, shows a live example, and saves canonical values", async () => {
-    render(<CustomerSettingsPage />);
+    render(<MemoryRouter><CustomerSettingsPage /></MemoryRouter>);
     const prefix = await screen.findByLabelText("Customer numbering prefix");
     fireEvent.change(prefix, { target: { value: "C-" } });
     fireEvent.change(screen.getByLabelText("Customer numbering format"), { target: { value: "PREFIX-{SEQ}" } });
@@ -76,7 +78,7 @@ describe("BUG-13 Customer Settings controls", () => {
   });
 
   it("an invalid prefix shows a field-specific error and blocks Save without losing other edits", async () => {
-    render(<CustomerSettingsPage />);
+    render(<MemoryRouter><CustomerSettingsPage /></MemoryRouter>);
     const prefix = await screen.findByLabelText("Customer numbering prefix");
     fireEvent.change(screen.getByLabelText("Default customer type"), { target: { value: "business" } });
     fireEvent.change(prefix, { target: { value: "bad prefix" } });
@@ -98,7 +100,7 @@ describe("BUG-13 Customer Settings controls", () => {
 
   it("a failed save keeps the edits and shows the server's message", async () => {
     m.update.mockRejectedValueOnce(Object.assign(new Error("Validation failed: customer_numbering_prefix: Customer number prefix must be 10 characters or less"), { status: 400 }));
-    render(<CustomerSettingsPage />);
+    render(<MemoryRouter><CustomerSettingsPage /></MemoryRouter>);
     fireEvent.change(await screen.findByLabelText("Customer numbering prefix"), { target: { value: "ABC-" } });
     fireEvent.click(saveButton());
     expect(await screen.findByText(/Customer number prefix must be 10 characters or less/)).toBeInTheDocument();
@@ -107,7 +109,7 @@ describe("BUG-13 Customer Settings controls", () => {
 
   it("a failed load shows Retry and no editable controls or Save", async () => {
     m.get.mockRejectedValueOnce(new Error("network down")).mockResolvedValueOnce(SAVED);
-    render(<CustomerSettingsPage />);
+    render(<MemoryRouter><CustomerSettingsPage /></MemoryRouter>);
     expect(await screen.findByText("Couldn't load customer settings")).toBeInTheDocument();
     expect(screen.queryByLabelText("Default customer type")).toBeNull();
     expect(screen.queryByRole("button", { name: /save/i })).toBeNull();

@@ -243,4 +243,6 @@ class InAppNotification(Base):
 
     __table_args__ = (
         Index("ix_in_app_notifications_user_unread", "user_id", "read_at"),
+        # The feed and the stream read a user's rows newest-first by id.
+        Index("ix_in_app_notifications_user_id_id", "user_id", "id"),
     )

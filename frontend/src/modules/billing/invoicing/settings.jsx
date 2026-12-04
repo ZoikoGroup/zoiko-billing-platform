@@ -1,17 +1,40 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
-  Save, RefreshCw, AlertCircle, Hash, DollarSign, Percent, Mail, Phone, FileText, ToggleLeft, Calendar, Globe,
-  Image, Settings, Palette, Send, Wrench, Users, Receipt, Clock,
+  Save, RefreshCw, AlertCircle, Info, Hash, CalendarClock, Percent, Palette, Send, Users, ExternalLink, FileText,
 } from "lucide-react";
-import { PageHeader, Button, SettingsSaveBar, useUnsavedChangesGuard, SettingsField } from "../../../components/billing-ui";
-import { settingsApi, taxApi, invoiceApi } from "../../../service/billingService";
-import { getCurrencySelectOptions } from "../../../utils/currency";
+import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
+import { settingsApi, taxApi, invoiceApi, invalidateConfigCache } from "../../../service/billingService";
+import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { extractArray, formatTaxRatePercent } from "../../../utils/billing-helpers";
-import { ErrorState } from "../../../components/billing-shared";
+import { Spinner, ErrorState } from "../../../components/billing-shared";
+import ConfirmDialog from "../../../components/ConfirmDialog";
 import { useTerminology } from "../utils/TerminologyContext";
+import { SettingsSection, SettingRow, settingControlCls, FieldError } from "../utils/SettingsLayout";
 
-const inputClass =
-  "block w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 placeholder:text-slate-500 transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:bg-slate-50 disabled:text-slate-500";
+// Invoice Settings: every editable setting here is applied by the server.
+//   invoice_prefix / invoice_number_format / invoice_sequence_reset /
+//   auto_generate_invoice_number      -> invoice_service._generate_invoice_number, create_invoice
+//   default_payment_terms              -> invoice form default + invoice/PDF payment terms (invoice_service)
+//   default_due_days                   -> invoice_service.create_invoice (due date when no terms)
+//   payment_reminder_days_before       -> tasks/invoice_reminder.py (0 = off)
+//   late_payment_fee_percentage / _flat-> invoice_service.apply_late_fee (overdue job), unless
+//                                         Collections dunning levels carry their own fees
+//   default_tax_rate_id                -> line_tax._default_tax_rate (new invoice lines)
+//   invoice_template / invoice_watermark / draft_behaviour -> document_prefs, pdf_service, complete_save
+//   invoice_logo_url                   -> pdf_service (invoices and quotes; falls back to the org logo)
+//   show_tax_breakdown / show_discount / show_shipping -> money_display, pdf_service, document_lines
+//   invoice_terms_and_conditions       -> pdf_service (invoice and quote PDFs)
+//   auto_send_invoices / enable_auto_apply_credits -> invoice_service._after_issue
+//   relationship_terminology           -> TerminologyContext (labels across billing)
+// Removed from this page (stored values are left alone, never sent):
+//   default_currency, fiscal_year_start, billing_email, billing_phone, logo_url -> organization-wide,
+//     edited in Billing settings > General (currency and contact shown read-only below);
+//   auto_dunning, dunning_level_count -> edited in Payment settings (Collections);
+//   auto_send_receipts -> a payment setting, edited in Billing settings > Payments;
+//   exchange_rate_usd/inr/gbp/eur/aed -> legacy fallback rates the automatic rate refresh overwrites;
+//   quote_prefix -> edited in Quotation settings (it was sent here without being shown).
+
+const CRUMBS = [{ label: "Billing", href: "/billing" }, { label: "Invoices", href: "/billing/invoices" }, { label: "Settings" }];
 
 const TERMINOLOGY_OPTIONS = [
   { value: "customer", label: "Customer" },
@@ -22,167 +45,201 @@ const TERMINOLOGY_OPTIONS = [
   { value: "subscriber", label: "Subscriber" },
 ];
 
-// The five formats the backend renders (models.NumberFormat); the preview next
-// to them is asked from the backend, never computed here.
+// The five formats the backend renders (models.NumberFormat); the preview is
+// asked from the backend, never computed here.
 const NUMBER_FORMATS = [
-  { value: "PREFIX-{SEQ}", label: "Simple sequential" },
-  { value: "PREFIX-{YYYY}-{SEQ}", label: "Year + sequence" },
-  { value: "PREFIX-{YYYYMM}-{SEQ}", label: "Year-month + sequence" },
-  { value: "PREFIX-{YYYY}-{MM}-{SEQ}", label: "Year, month, sequence" },
-  { value: "PREFIX-{MM}-{YYYY}-{SEQ}", label: "Month, year, sequence" },
+  { value: "PREFIX-{SEQ}", label: "Prefix + number" },
+  { value: "PREFIX-{YYYY}-{SEQ}", label: "Prefix + year + number" },
+  { value: "PREFIX-{YYYYMM}-{SEQ}", label: "Prefix + year-month + number" },
+  { value: "PREFIX-{YYYY}-{MM}-{SEQ}", label: "Prefix + year + month + number" },
+  { value: "PREFIX-{MM}-{YYYY}-{SEQ}", label: "Prefix + month + year + number" },
 ];
 const SEQUENCE_RESETS = [
-  { value: "never", label: "Never (one running sequence)" },
+  { value: "never", label: "Never (one running number)" },
   { value: "monthly", label: "Every month" },
   { value: "quarterly", label: "Every quarter" },
   { value: "annually", label: "Every year" },
 ];
 const PAYMENT_TERMS = [
-  ["due_on_receipt", "Due on receipt"], ["net_7", "Net 7"], ["net_10", "Net 10"], ["net_15", "Net 15"], ["net_30", "Net 30"],
-  ["net_45", "Net 45"], ["net_60", "Net 60"], ["net_90", "Net 90"],
+  ["due_on_receipt", "Due on receipt", 0], ["net_7", "Net 7", 7], ["net_10", "Net 10", 10], ["net_15", "Net 15", 15],
+  ["net_30", "Net 30", 30], ["net_45", "Net 45", 45], ["net_60", "Net 60", 60], ["net_90", "Net 90", 90],
 ];
 
-const CURRENCY_OPTIONS = getCurrencySelectOptions();
-const FISCAL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DEFAULTS = {
+  invoice_prefix: "INV-",
+  invoice_number_format: "PREFIX-{YYYY}-{SEQ}",
+  invoice_sequence_reset: "annually",
+  auto_generate_invoice_number: true,
+  default_payment_terms: "net_30",
+  default_due_days: "30",
+  payment_reminder_days_before: "3",
+  late_payment_fee_percentage: "",
+  late_payment_fee_flat: "",
+  default_tax_rate_id: "",
+  invoice_template: "standard",
+  invoice_logo_url: "",
+  invoice_watermark: "",
+  show_tax_breakdown: true,
+  show_discount: true,
+  show_shipping: true,
+  invoice_terms_and_conditions: "",
+  draft_behaviour: "save_as_draft",
+  auto_send_invoices: false,
+  enable_auto_apply_credits: false,
+  relationship_terminology: "customer",
+};
+const FIELDS = Object.keys(DEFAULTS);
 
-export function normalizeFiscalStart(value) {
-  const v = String(value || "").trim().toLowerCase();
-  const byName = FISCAL_MONTHS.findIndex((m) => m.toLowerCase() === v);
-  if (byName >= 0) return `${String(byName + 1).padStart(2, "0")}-01`;
-  const m = /^(\d{2})-\d{2}$/.exec(v);
-  return m ? `${m[1]}-01` : "01-01";
+// "0.00" from the API reads as empty (no fee); other decimals lose trailing zeros.
+const feeText = (v) => (v == null || v === "" || Number(v) === 0 ? "" : String(Number(v)));
+const numText = (v, fallback) => (v == null || v === "" ? fallback : String(v));
+
+export function toForm(s) {
+  return {
+    invoice_prefix: s.invoice_prefix || DEFAULTS.invoice_prefix,
+    invoice_number_format: s.invoice_number_format || DEFAULTS.invoice_number_format,
+    invoice_sequence_reset: s.invoice_sequence_reset || DEFAULTS.invoice_sequence_reset,
+    auto_generate_invoice_number: s.auto_generate_invoice_number ?? true,
+    default_payment_terms: s.default_payment_terms || DEFAULTS.default_payment_terms,
+    default_due_days: numText(s.default_due_days, DEFAULTS.default_due_days),
+    payment_reminder_days_before: numText(s.payment_reminder_days_before, DEFAULTS.payment_reminder_days_before),
+    late_payment_fee_percentage: feeText(s.late_payment_fee_percentage),
+    late_payment_fee_flat: feeText(s.late_payment_fee_flat),
+    default_tax_rate_id: s.default_tax_rate_id ? String(s.default_tax_rate_id) : "",
+    invoice_template: s.invoice_template || DEFAULTS.invoice_template,
+    invoice_logo_url: s.invoice_logo_url || "",
+    invoice_watermark: s.invoice_watermark || "",
+    show_tax_breakdown: s.show_tax_breakdown ?? true,
+    show_discount: s.show_discount ?? true,
+    show_shipping: s.show_shipping ?? true,
+    invoice_terms_and_conditions: s.invoice_terms_and_conditions || "",
+    draft_behaviour: s.draft_behaviour || DEFAULTS.draft_behaviour,
+    auto_send_invoices: s.auto_send_invoices ?? false,
+    enable_auto_apply_credits: s.enable_auto_apply_credits ?? false,
+    relationship_terminology: s.relationship_terminology || DEFAULTS.relationship_terminology,
+  };
 }
 
-// The sections, in the order they appear (letters match the settings guide).
-const SECTIONS = [
-  { id: "identity", letter: "A", title: "Invoice identity", icon: Image, blurb: "How your invoices identify you." },
-  { id: "numbering", letter: "B", title: "Invoice numbering", icon: Hash, blurb: "Prefix, pattern and when the sequence restarts." },
-  { id: "currency", letter: "C", title: "Currency & amounts", icon: DollarSign, blurb: "Currency used on new invoices and manual exchange rates." },
-  { id: "terms", letter: "D", title: "Payment terms & late fees", icon: Clock, blurb: "When payment is due and what late payment costs." },
-  { id: "tax", letter: "E", title: "Tax defaults", icon: Percent, blurb: "The rate new invoice lines get when none is set." },
-  { id: "terminology", letter: "F", title: "Customer terminology", icon: Users, blurb: "What you call the people you bill." },
-  { id: "dates", letter: "G", title: "Dates & reminders", icon: Calendar, blurb: "Due-date defaults, fiscal year and reminders." },
-  { id: "appearance", letter: "H", title: "Invoice appearance", icon: Palette, blurb: "Layout, watermark and what the totals show." },
-  { id: "delivery", letter: "I", title: "Delivery & communication", icon: Send, blurb: "Sending, receipts, credits and dunning." },
-  { id: "advanced", letter: "J", title: "Advanced behaviour", icon: Wrench, blurb: "What happens when an invoice is saved." },
-];
+// Only the settings on this page are sent; blanks become what the server
+// stores for "none" (no fee = 0, no tax rate / watermark / logo / terms = null).
+export function toPayload(f) {
+  return {
+    ...f,
+    invoice_prefix: f.invoice_prefix.trim(),
+    default_due_days: Number(f.default_due_days),
+    payment_reminder_days_before: Number(f.payment_reminder_days_before),
+    late_payment_fee_percentage: f.late_payment_fee_percentage === "" ? "0" : String(f.late_payment_fee_percentage),
+    late_payment_fee_flat: f.late_payment_fee_flat === "" ? "0" : String(f.late_payment_fee_flat),
+    // Default tax rate is owned by Tax settings (/billing/tax/settings): shown here, never sent.
+    default_tax_rate_id: undefined,
+    invoice_logo_url: f.invoice_logo_url.trim() || null,
+    invoice_watermark: f.invoice_watermark.trim() || null,
+    invoice_terms_and_conditions: f.invoice_terms_and_conditions.trim() ? f.invoice_terms_and_conditions : null,
+  };
+}
 
-function Section({ section, children }) {
-  const Icon = section.icon;
+const isWhole = (v, min, max) => v !== "" && Number.isInteger(Number(v)) && Number(v) >= min && Number(v) <= max;
+
+// Same rules the server enforces (settings_service), so Save never round-trips to a 400.
+export function validateInvoiceSettings(f) {
+  const e = {};
+  const prefix = f.invoice_prefix.trim();
+  if (!prefix) e.prefix = "Enter a prefix, e.g. INV-.";
+  else if (prefix.length > 10) e.prefix = "Use 10 characters or fewer.";
+  else if (!/^[A-Za-z0-9_-]+$/.test(prefix)) e.prefix = "Use only letters, numbers, hyphens (-) and underscores (_).";
+  if (!f.invoice_number_format.includes("{SEQ}")) e.format = "The format must include the running number.";
+  if (!isWhole(f.default_due_days, 0, 365)) e.dueDays = "Enter a whole number of days from 0 to 365.";
+  if (!isWhole(f.payment_reminder_days_before, 0, 90)) e.reminder = "Enter a whole number of days from 0 to 90 (0 turns reminders off).";
+  if (f.late_payment_fee_percentage !== "") {
+    const p = Number(f.late_payment_fee_percentage);
+    if (!Number.isFinite(p) || p < 0 || p > 100) e.feePct = "Enter a percentage from 0 to 100, or leave it empty.";
+  }
+  if (f.late_payment_fee_flat !== "") {
+    const a = Number(f.late_payment_fee_flat);
+    if (!Number.isFinite(a) || a < 0) e.feeFlat = "Enter 0 or a positive amount, or leave it empty.";
+  }
+  const logo = f.invoice_logo_url.trim();
+  if (logo && (!/^https?:\/\/\S+$/i.test(logo) || logo.length > 500)) e.logo = "Enter a full web address starting with https:// (up to 500 characters).";
+  if (f.invoice_watermark.trim().length > 40) e.watermark = "Use 40 characters or fewer.";
+  return e;
+}
+
+// Late fee on an example overdue balance of 1,000.00 (flat + percentage of the balance).
+export function lateFeeExample(pct, flat, balance = 1000) {
+  const fee = (Number(flat) || 0) + (balance * (Number(pct) || 0)) / 100;
+  return fee.toFixed(2);
+}
+
+function Switch({ checked, onChange, label }) {
   return (
-    <section id={`invoice-settings-${section.id}`} aria-label={section.title}
-      className="scroll-mt-24 rounded-3xl border border-slate-200 bg-slate-50/60 p-5 sm:p-6">
-      <div className="mb-4 flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
-          <Icon size={18} aria-hidden="true" />
-        </div>
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-slate-900"><span className="mr-2 text-xs font-bold text-slate-500">{section.letter}</span>{section.title}</h2>
-          <p className="text-xs text-slate-500">{section.blurb}</p>
-        </div>
-      </div>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{children}</div>
-    </section>
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${checked ? "bg-brand-600 hover:bg-brand-700" : "bg-slate-300 hover:bg-slate-400"}`}>
+      <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${checked ? "translate-x-6" : "translate-x-1"}`} />
+    </button>
   );
 }
 
-// Returns the native <select> itself (not a wrapper component) so the
-// SettingsField label attaches to it and screen readers read the label.
-const yesNo = (label, value, onChange, disabled) => (
-  <select aria-label={label} value={String(value)} disabled={disabled} onChange={(e) => onChange(e.target.value === "true")} className={inputClass}>
-    <option value="true">Enabled</option>
-    <option value="false">Disabled</option>
-  </select>
-);
+// A switch inside a bordered box that states the current effect in words.
+function SwitchBox({ checked, onChange, label, on, off }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2.5">
+      <span className="text-sm text-slate-700">{checked ? on : off}</span>
+      <Switch checked={checked} onChange={onChange} label={label} />
+    </div>
+  );
+}
+
+// A value that is edited on another settings page: shown, with a link there.
+function ReadOnlyValue({ value, href, linkText }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-2.5">
+      <span className="min-w-0 truncate text-sm font-semibold text-slate-800">{value}</span>
+      <a href={href} className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand-600 transition-colors hover:text-brand-hover hover:underline">
+        {linkText} <ExternalLink size={12} aria-hidden="true" />
+      </a>
+    </div>
+  );
+}
+
+const Unit = ({ children }) => <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">{children}</span>;
 
 export default function InvoiceSettingsPage() {
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-  const [saved, setSaved] = useState(false);
-  const timerRef = useRef(null);
+  const [form, setForm] = useState({ ...DEFAULTS });
+  const [original, setOriginal] = useState({ ...DEFAULTS });
+  const [serverConfig, setServerConfig] = useState({});
   const [taxRates, setTaxRates] = useState([]);
   const [taxRatesError, setTaxRatesError] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [serverConfig, setServerConfig] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState(null);
+  const [confirmRefresh, setConfirmRefresh] = useState(false);
   const [numberPreview, setNumberPreview] = useState({ text: "", error: null });
-  // useTerminology() exposes singular/plural; lower-case forms come from getLabel.
-  const { singular: entityLabel, getLabel } = useTerminology();
+  const timerRef = useRef(null);
+  const { getLabel } = useTerminology();
   const entityPluralLower = getLabel("pluralLower");
+  const entitySingularLower = getLabel("singularLower");
 
-  const [form, setForm] = useState({
-    relationship_terminology: "customer",
-    default_currency: "USD",
-    fiscal_year_start: "01-01",
-    default_payment_terms: "net_30",
-    default_due_days: "30",
-    invoice_prefix: "INV-",
-    quote_prefix: "QTE-",
-    auto_generate_invoice_number: true,
-    invoice_number_format: "PREFIX-{YYYY}-{SEQ}",
-    invoice_sequence_reset: "annually",
-    default_tax_rate_id: "",
-    enable_auto_apply_credits: false,
-    auto_send_invoices: false,
-    auto_send_receipts: false,
-    auto_dunning: false,
-    dunning_level_count: "3",
-    payment_reminder_days_before: "7",
-    late_payment_fee_percentage: "",
-    late_payment_fee_flat: "",
-    enable_revenue_recognition: false,
-    enable_multi_currency: false,
-    billing_email: "",
-    billing_phone: "",
-    invoice_terms_and_conditions: "",
-    logo_url: "",
-    invoice_template: "standard",
-    invoice_watermark: "",
-    draft_behaviour: "save_as_draft",
-    show_tax_breakdown: true,
-    show_discount: true,
-    show_shipping: true,
-    exchange_rate_usd: "",
-    exchange_rate_inr: "",
-    exchange_rate_gbp: "",
-    exchange_rate_eur: "",
-    exchange_rate_aed: "",
-  });
-
-  const [original, setOriginal] = useState({});
-
-  const hasChanges = Object.keys(form).some((key) => form[key] !== original[key]);
+  const hasChanges = FIELDS.some((k) => form[k] !== original[k]);
   useUnsavedChangesGuard(hasChanges, "You have unsaved settings. Leave this page and discard them?");
+  const errors = validateInvoiceSettings(form);
+  const invalid = Object.keys(errors).length > 0;
 
-  const validationError = form.invoice_number_format.includes("{SEQ}")
-    ? ""
-    : "Invoice number format must include {SEQ}.";
-
-  useEffect(() => {
-    fetchSettings();
-    return () => clearTimeout(timerRef.current);
-  }, []);
-
-  async function fetchSettings() {
+  const fetchSettings = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
       setSaved(false);
-      const [settingsRes, taxRes] = await Promise.allSettled([
-        settingsApi.get(),
-        taxApi.list({ per_page: 100 }),
-      ]);
-      // Without the saved configuration the form would silently fall back to
-      // its hard-coded defaults, and saving any single field would then write
-      // every one of those defaults over the organization's real settings
-      // (handleSave sends the whole form). Refuse to render an editable form.
+      const [settingsRes, taxRes] = await Promise.allSettled([settingsApi.get(), taxApi.list({ per_page: 100 })]);
+      // Without the saved configuration Save would write hard-coded defaults
+      // over the organization's real settings: show an error, not a form.
       if (settingsRes.status !== "fulfilled") {
         const reason = settingsRes.reason;
         setLoadFailed(true);
         setError(reason?.detail || reason?.message || "Failed to load settings");
         return;
       }
-      setLoadFailed(false);
       const settings = settingsRes.value || {};
       setServerConfig(settings);
       if (taxRes.status === "fulfilled") {
@@ -192,69 +249,36 @@ export default function InvoiceSettingsPage() {
         setTaxRates([]);
         setTaxRatesError(taxRes.reason?.detail || taxRes.reason?.message || "Failed to load tax rates");
       }
-
-      const values = {
-        relationship_terminology: settings.relationship_terminology || "customer",
-        default_currency: settings.default_currency,
-        // Stored as MM-DD (the server validates that format); the picker is
-        // the month, always starting on the 1st. Month names written by older
-        // builds are read back as their month.
-        fiscal_year_start: normalizeFiscalStart(settings.fiscal_year_start),
-        default_payment_terms: settings.default_payment_terms || "net_30",
-        default_due_days: settings.default_due_days != null ? String(settings.default_due_days) : "30",
-        invoice_prefix: settings.invoice_prefix || "INV-",
-        quote_prefix: settings.quote_prefix || "QTE-",
-        auto_generate_invoice_number: settings.auto_generate_invoice_number ?? true,
-        invoice_number_format: settings.invoice_number_format || "PREFIX-{YYYY}-{SEQ}",
-        invoice_sequence_reset: settings.invoice_sequence_reset || "annually",
-        default_tax_rate_id: settings.default_tax_rate_id || "",
-        enable_auto_apply_credits: settings.enable_auto_apply_credits ?? false,
-        auto_send_invoices: settings.auto_send_invoices ?? false,
-        auto_send_receipts: settings.auto_send_receipts ?? false,
-        auto_dunning: settings.auto_dunning ?? false,
-        dunning_level_count: settings.dunning_level_count || "3",
-        payment_reminder_days_before: settings.payment_reminder_days_before || "7",
-        late_payment_fee_percentage: settings.late_payment_fee_percentage || "",
-        late_payment_fee_flat: settings.late_payment_fee_flat || "",
-        enable_revenue_recognition: settings.enable_revenue_recognition ?? false,
-        enable_multi_currency: settings.enable_multi_currency ?? false,
-        billing_email: settings.billing_email || "",
-        billing_phone: settings.billing_phone || "",
-        invoice_terms_and_conditions: settings.invoice_terms_and_conditions || "",
-        logo_url: settings.logo_url || "",
-        invoice_template: settings.invoice_template || "standard",
-        invoice_watermark: settings.invoice_watermark || "",
-        draft_behaviour: settings.draft_behaviour || "save_as_draft",
-        show_tax_breakdown: settings.show_tax_breakdown ?? true,
-        show_discount: settings.show_discount ?? true,
-        show_shipping: settings.show_shipping ?? true,
-        exchange_rate_usd: settings.exchange_rate_usd || "",
-        exchange_rate_inr: settings.exchange_rate_inr || "",
-        exchange_rate_gbp: settings.exchange_rate_gbp || "",
-        exchange_rate_eur: settings.exchange_rate_eur || "",
-        exchange_rate_aed: settings.exchange_rate_aed || "",
-      };
+      const values = toForm(settings);
       setForm(values);
       setOriginal({ ...values });
+      setLoadFailed(false);
     } catch (err) {
+      setLoadFailed(true);
       setError(err?.detail || err?.message || "Failed to load settings");
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  // The preview is the backend's own rendering of the NEXT number for the
-  // values in the form (saved or not), so it always matches what is issued.
+  useEffect(() => {
+    fetchSettings();
+    return () => clearTimeout(timerRef.current);
+  }, [fetchSettings]);
+
+  // The backend's own rendering of the NEXT number for the values in the form
+  // (saved or not), so the preview always matches what will be issued.
   const { invoice_prefix: pvPrefix, invoice_number_format: pvFormat, invoice_sequence_reset: pvReset } = form;
+  const prefixOk = !errors.prefix;
   const refreshPreview = useCallback(async () => {
-    if (!invoiceApi?.numberingPreview || !String(pvFormat).includes("{SEQ}")) return;
+    if (!invoiceApi?.numberingPreview || !String(pvFormat).includes("{SEQ}") || !prefixOk) return;
     try {
-      const res = await invoiceApi.numberingPreview({ prefix: pvPrefix, format: pvFormat, sequence_reset: pvReset });
+      const res = await invoiceApi.numberingPreview({ prefix: pvPrefix.trim(), format: pvFormat, sequence_reset: pvReset });
       setNumberPreview({ text: res?.next_number || "", error: null });
     } catch (err) {
       setNumberPreview({ text: "", error: err?.detail || err?.message || "Preview unavailable" });
     }
-  }, [pvPrefix, pvFormat, pvReset]);
+  }, [pvPrefix, pvFormat, pvReset, prefixOk]);
   useEffect(() => {
     if (loading || loadFailed) return undefined;
     const t = setTimeout(refreshPreview, 300);
@@ -262,30 +286,16 @@ export default function InvoiceSettingsPage() {
   }, [loading, loadFailed, refreshPreview]);
 
   async function handleSave() {
+    if (invalid) return;
     try {
       setSaving(true);
       setError(null);
       setSaved(false);
-      // These fields are Optional[int]/Optional[Decimal] on the backend
-      // (BillingConfigurationUpdate) but default to "" in this form's local
-      // state whenever unset -- Pydantic rejects an empty string for a
-      // numeric field with a 422, so blanks are sent as null.
-      const payload = {
-        ...form,
-        default_tax_rate_id: form.default_tax_rate_id ? Number(form.default_tax_rate_id) : null,
-        default_due_days: form.default_due_days !== "" ? Number(form.default_due_days) : null,
-        dunning_level_count: form.dunning_level_count !== "" ? Number(form.dunning_level_count) : null,
-        payment_reminder_days_before: form.payment_reminder_days_before !== "" ? Number(form.payment_reminder_days_before) : null,
-        late_payment_fee_percentage: form.late_payment_fee_percentage !== "" ? form.late_payment_fee_percentage : null,
-        late_payment_fee_flat: form.late_payment_fee_flat !== "" ? form.late_payment_fee_flat : null,
-        invoice_watermark: form.invoice_watermark !== "" ? form.invoice_watermark : null,
-        exchange_rate_usd: form.exchange_rate_usd !== "" ? form.exchange_rate_usd : null,
-        exchange_rate_inr: form.exchange_rate_inr !== "" ? form.exchange_rate_inr : null,
-        exchange_rate_gbp: form.exchange_rate_gbp !== "" ? form.exchange_rate_gbp : null,
-        exchange_rate_eur: form.exchange_rate_eur !== "" ? form.exchange_rate_eur : null,
-        exchange_rate_aed: form.exchange_rate_aed !== "" ? form.exchange_rate_aed : null,
-      };
-      await settingsApi.update(payload);
+      await settingsApi.update(toPayload(form));
+      // The invoice form, terminology labels and other config readers must
+      // see the new values on their next read, not a cached snapshot.
+      invalidateConfigCache();
+      invalidateGlobalBillingConfig();
       setOriginal({ ...form });
       setSaved(true);
       clearTimeout(timerRef.current);
@@ -303,273 +313,278 @@ export default function InvoiceSettingsPage() {
     setSaved(false);
   }
 
-  const header = () => (
-    <PageHeader
-      icon={Settings}
-      title="Invoice Settings"
-      description="Configure invoice module preferences"
-      crumbs={[{ label: "Billing", href: "/billing" }, { label: "Invoices", href: "/billing/invoices" }, { label: "Settings" }]}
-    />
-  );
+  // Refresh replaces the form with the saved values: confirm unsaved edits first.
+  const handleRefresh = () => {
+    if (hasChanges) setConfirmRefresh(true);
+    else fetchSettings();
+  };
 
-  if (loading) {
-    return (
-      <div>
-        {header()}
-        <div className="flex items-center justify-center py-12" role="status" aria-label="Loading invoice settings">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-500" />
-        </div>
-      </div>
-    );
-  }
+  const shellProps = { title: "Invoice Settings", description: "Numbering, due dates, appearance and what happens when an invoice is issued", icon: FileText, crumbs: CRUMBS };
+
+  if (loading) return <SettingsPageShell {...shellProps}><div role="status" aria-label="Loading invoice settings"><Spinner /></div></SettingsPageShell>;
 
   if (loadFailed) {
     return (
-      <div>
-        {header()}
+      <SettingsPageShell {...shellProps}>
         <ErrorState title="Couldn't load invoice settings" message={error} onRetry={fetchSettings} />
-      </div>
+      </SettingsPageShell>
     );
   }
 
-  // TaxRateResponse exposes `is_active` (bool) -- it has no `status` field. A
-  // saved default that has since been deactivated is still listed (marked
-  // inactive) so the select shows the real stored value instead of "None".
+  // TaxRateResponse exposes `is_active`. A saved default that has since been
+  // deactivated stays listed (marked inactive) so the select shows the real value.
   const activeTaxRates = taxRates.filter((r) => r.is_active !== false);
   const savedTaxRate = taxRates.find((r) => String(r.id) === String(form.default_tax_rate_id));
-  const taxRateOptions = savedTaxRate && savedTaxRate.is_active === false ? [...activeTaxRates, savedTaxRate] : activeTaxRates;
-
   let taxRateHint;
   if (taxRatesError) taxRateHint = `Couldn't load tax rates: ${taxRatesError}`;
-  else if (activeTaxRates.length === 0) taxRateHint = (
-    <>No active tax rates yet. <a href="/billing/tax" className="font-medium text-brand-600 underline hover:text-brand-700">Add a tax rate</a> to choose a default.</>
-  );
-  else if (savedTaxRate && savedTaxRate.is_active === false) taxRateHint = "The saved default rate is inactive; choose an active rate.";
-  else taxRateHint = `${activeTaxRates.length} active rate${activeTaxRates.length === 1 ? "" : "s"} available`;
+  else if (activeTaxRates.length === 0) taxRateHint = <>No active tax rates yet. <a href="/billing/tax" className="font-medium text-brand-600 hover:underline">Add a tax rate</a> to choose a default.</>;
+  else if (savedTaxRate && savedTaxRate.is_active === false) taxRateHint = "The saved rate is inactive, so it isn't applied. Choose an active rate in Tax settings.";
 
+  const termDays = PAYMENT_TERMS.find(([v]) => v === form.default_payment_terms)?.[2];
+  const dueExample = errors.dueDays ? null
+    : new Date(Date.now() + Number(form.default_due_days) * 86400000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const reminderDays = Number(form.payment_reminder_days_before);
+  const hasFee = !errors.feePct && !errors.feeFlat && (Number(form.late_payment_fee_percentage) > 0 || Number(form.late_payment_fee_flat) > 0);
   const knownTemplate = ["standard", "compact"].includes(form.invoice_template);
-  const dueDays = Number(form.default_due_days);
-  const dueExample = Number.isFinite(dueDays) && form.default_due_days !== ""
-    ? new Date(Date.now() + dueDays * 86400000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
-    : "—";
+  const orgLogo = serverConfig.logo_url || "";
+  const logoPreview = !errors.logo ? (form.invoice_logo_url.trim() || orgLogo) : "";
+  const currency = serverConfig.default_currency || serverConfig.base_currency || "";
+  const precision = serverConfig.currency_precision ?? 2;
   const taxLabel = serverConfig.tax_label || "Tax";
   const taxMethod = serverConfig.tax_calculation_method === "inclusive" || serverConfig.is_tax_inclusive_default ? "inclusive" : "exclusive";
-  const precision = serverConfig.currency_precision ?? 2;
+  const contact = [serverConfig.billing_email, serverConfig.billing_phone].filter(Boolean).join(" · ") || "Not set";
+  const issueNow = form.draft_behaviour === "auto_finalize";
 
   return (
-    <div>
-      {header()}
+    <SettingsPageShell {...shellProps}>
+      {confirmRefresh && (
+        <ConfirmDialog
+          title="Discard unsaved changes?"
+          message="Refreshing reloads the saved invoice settings and discards your unsaved edits."
+          confirmLabel="Discard & refresh"
+          onConfirm={() => { setConfirmRefresh(false); fetchSettings(); }}
+          onClose={() => setConfirmRefresh(false)}
+        />
+      )}
 
       {error && (
-        <div role="alert" className="mb-6 p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 flex items-center gap-2">
-          <AlertCircle className="h-4 w-4 shrink-0" /> {error}
-        </div>
-      )}
-      {validationError && (
-        <div role="alert" className="mb-6 p-4 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-700 flex items-center gap-2">
-          <AlertCircle className="h-4 w-4 shrink-0" /> {validationError}
+        <div role="alert" className="mx-auto mb-6 flex max-w-4xl items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <AlertCircle className="h-4 w-4 flex-shrink-0" /> {error}
         </div>
       )}
 
-      <div className="mb-6 grid grid-cols-1 gap-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2 md:grid-cols-4" data-testid="invoice-settings-summary">
-        <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Next Invoice Number</p>
-          <p className="mt-1 text-lg font-bold text-slate-900 truncate" title={numberPreview.text} data-testid="number-preview">{numberPreview.text || "—"}</p>
-          {numberPreview.error && <p className="text-xs text-red-600">{numberPreview.error}</p>}
+      <div className="mx-auto max-w-4xl space-y-6 pb-24">
+        <div className="flex items-start gap-3 rounded-2xl border border-sky-100 bg-sky-50/70 px-4 py-3 text-sm text-sky-900">
+          <Info size={18} className="mt-0.5 shrink-0 text-sky-600" />
+          <p>These settings apply to invoices created or issued <strong>from now on</strong>. Invoices that already exist keep their number, dates and amounts; appearance settings also apply when an existing invoice's PDF is downloaded again.</p>
         </div>
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Currency</p>
-          <p className="mt-1 text-lg font-bold text-slate-900">{form.default_currency || "—"}</p>
-        </div>
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Payment Terms</p>
-          <p className="mt-1 text-lg font-bold capitalize text-slate-900">{form.default_payment_terms.replace(/_/g, " ")}</p>
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Default Tax</p>
-          <p className="mt-1 text-lg font-bold text-slate-900 truncate">{savedTaxRate ? `${savedTaxRate.name} (${formatTaxRatePercent(savedTaxRate.rate)})` : "None"}</p>
-        </div>
-      </div>
 
-      <div className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">
-        <nav aria-label="Invoice settings sections" className="mb-6 flex gap-2 overflow-x-auto pb-2 lg:sticky lg:top-24 lg:mb-0 lg:block lg:self-start lg:space-y-1 lg:overflow-visible lg:pb-0">
-          {SECTIONS.map((s) => (
-            <a key={s.id} href={`#invoice-settings-${s.id}`}
-              className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-brand-500">
-              <span className="w-4 text-xs font-bold text-slate-500">{s.letter}</span>{s.title}
-            </a>
-          ))}
-        </nav>
+        <SettingsSection icon={Hash} title="Invoice numbering" description="How invoice numbers are built. A number already in use is never issued twice.">
+          <SettingRow label="Automatic numbering" hint={form.auto_generate_invoice_number
+            ? "On: an invoice saved without a number gets the next number from the pattern below."
+            : "Off: every invoice needs a number typed in by hand. The pattern below isn't used."}>
+            <SwitchBox checked={form.auto_generate_invoice_number} onChange={(v) => updateField("auto_generate_invoice_number", v)}
+              label="Auto-Generate Invoice Numbers" on="Numbers generated" off="Typed in by hand" />
+          </SettingRow>
+          <SettingRow label="Prefix" htmlFor="is-prefix" muted={!form.auto_generate_invoice_number}
+            hint="Put at the start of every number. Up to 10 letters, numbers, hyphens or underscores. Include your own separator, e.g. INV-.">
+            <input id="is-prefix" type="text" aria-label="Invoice Numbering Prefix" maxLength={10} value={form.invoice_prefix}
+              onChange={(e) => updateField("invoice_prefix", e.target.value)}
+              aria-invalid={errors.prefix ? "true" : undefined} className={`font-mono ${settingControlCls(errors.prefix)}`} />
+            <FieldError>{errors.prefix}</FieldError>
+          </SettingRow>
+          <SettingRow label="Format" htmlFor="is-format" muted={!form.auto_generate_invoice_number}
+            hint="Whether the number includes the year or month the invoice is issued. The running number is always 5 digits.">
+            <select id="is-format" aria-label="Invoice Numbering Format" value={form.invoice_number_format}
+              onChange={(e) => updateField("invoice_number_format", e.target.value)} className={settingControlCls(errors.format)}>
+              {NUMBER_FORMATS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+              {!NUMBER_FORMATS.some((f) => f.value === form.invoice_number_format) && <option value={form.invoice_number_format}>{form.invoice_number_format}</option>}
+            </select>
+            <FieldError>{errors.format}</FieldError>
+            {!errors.prefix && !errors.format && (
+              <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                Next invoice number
+                <span data-testid="number-preview" className="rounded-lg bg-slate-900 px-2 py-1 font-mono text-[12px] text-white shadow-sm">{numberPreview.text || "—"}</span>
+              </p>
+            )}
+            {numberPreview.error && <p className="mt-1 text-xs text-amber-700">Preview unavailable: {numberPreview.error}</p>}
+          </SettingRow>
+          <SettingRow label="Restart numbering" htmlFor="is-reset" muted={!form.auto_generate_invoice_number}
+            hint="When the running number goes back to 00001. Pick a period your format includes (e.g. a yearly restart with a format that shows the year) so numbers stay unique.">
+            <select id="is-reset" aria-label="Restart Numbering" value={form.invoice_sequence_reset}
+              onChange={(e) => updateField("invoice_sequence_reset", e.target.value)} className={settingControlCls(false)}>
+              {SEQUENCE_RESETS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+            </select>
+          </SettingRow>
+        </SettingsSection>
 
-        <div className="min-w-0 space-y-6">
-          <Section section={SECTIONS[0]}>
-            <SettingsField label="Billing Email" icon={Mail} description="Email address displayed on invoices for billing inquiries">
-              <input aria-label="Billing Email" type="email" value={form.billing_email} onChange={(e) => updateField("billing_email", e.target.value)} className={inputClass} />
-            </SettingsField>
-            <SettingsField label="Billing Phone" icon={Phone} description="Phone number displayed on invoices for billing inquiries">
-              <input aria-label="Billing Phone" type="tel" value={form.billing_phone} onChange={(e) => updateField("billing_phone", e.target.value)} className={inputClass} />
-            </SettingsField>
-            <SettingsField label="Logo URL" icon={Image} description="URL to company logo displayed on invoices">
-              <input aria-label="Logo URL" type="url" value={form.logo_url} onChange={(e) => updateField("logo_url", e.target.value)} className={inputClass} placeholder="https://example.com/logo.png" />
-            </SettingsField>
-          </Section>
-
-          <Section section={SECTIONS[1]}>
-            <SettingsField label="Invoice Numbering Prefix" icon={Hash} description="Prefix used when auto-generating invoice numbers">
-              <input aria-label="Invoice Numbering Prefix" type="text" maxLength={20} value={form.invoice_prefix} onChange={(e) => updateField("invoice_prefix", e.target.value)} className={inputClass} />
-            </SettingsField>
-            <SettingsField label="Invoice Numbering Format" icon={Hash} description="Pattern for generating invoice numbers">
-              <select aria-label="Invoice Numbering Format" value={form.invoice_number_format} onChange={(e) => updateField("invoice_number_format", e.target.value)} className={inputClass}>
-                {NUMBER_FORMATS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-              </select>
-              <p className="mt-1 text-xs text-slate-500">Next number: <strong data-testid="format-preview">{numberPreview.text || "—"}</strong> (sequence digits are fixed at 5)</p>
-            </SettingsField>
-            <SettingsField label="Restart Numbering" icon={RefreshCw} description="When the running number goes back to 00001">
-              <select aria-label="Restart Numbering" value={form.invoice_sequence_reset} onChange={(e) => updateField("invoice_sequence_reset", e.target.value)} className={inputClass}>
-                {SEQUENCE_RESETS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-              </select>
-            </SettingsField>
-            <SettingsField label="Auto-Generate Invoice Numbers" icon={ToggleLeft} description="Automatically generate invoice numbers using the configured prefix/format. A number already in use is never issued twice.">
-              {yesNo("Auto-Generate Invoice Numbers", form.auto_generate_invoice_number, (v) => updateField("auto_generate_invoice_number", v))}
-            </SettingsField>
-          </Section>
-
-          <Section section={SECTIONS[2]}>
-            <SettingsField label="Default Currency" icon={Globe} description="Default currency for invoices and transactions">
-              <select aria-label="Default Currency" value={form.default_currency} onChange={(e) => updateField("default_currency", e.target.value)} className={inputClass}>
-                {CURRENCY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            </SettingsField>
-            <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-600" data-testid="amount-format-summary">
-              <p className="font-semibold text-slate-800">Amount display</p>
-              <p className="mt-1">{precision} decimal places, symbol {serverConfig.currency_symbol_position === "after" ? "after" : "before"} the amount.</p>
-              <a href="/billing/settings" className="mt-2 inline-block text-brand-700 underline">Change in Billing Configuration → General</a>
+        <SettingsSection icon={CalendarClock} title="Due dates, reminders and late fees" description="When payment is due, when the reminder email goes out, and what an overdue invoice costs.">
+          <SettingRow label="Payment terms" htmlFor="is-terms"
+            hint={<>Pre-selected on new invoices and printed on them{termDays != null ? <> ({termDays === 0 ? "due the day it's issued" : `due ${termDays} days after issue`})</> : null}. Also the default for new {entityPluralLower} in Customer settings.</>}>
+            <select id="is-terms" aria-label="Default Payment Terms" value={form.default_payment_terms}
+              onChange={(e) => updateField("default_payment_terms", e.target.value)} className={settingControlCls(false)}>
+              {PAYMENT_TERMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </SettingRow>
+          <SettingRow label="Default due days" htmlFor="is-due"
+            hint={`Used only when an invoice has no payment terms (neither on the invoice nor on the ${entitySingularLower}). Days from the issue date until payment is due.`}>
+            <div className="relative">
+              <input id="is-due" type="number" aria-label="Default Due Days" min="0" max="365" step="1" inputMode="numeric"
+                value={form.default_due_days} onChange={(e) => updateField("default_due_days", e.target.value)}
+                aria-invalid={errors.dueDays ? "true" : undefined} className={`pr-14 ${settingControlCls(errors.dueDays)}`} />
+              <Unit>days</Unit>
             </div>
-            {["usd", "inr", "gbp", "eur", "aed"].map((c) => (
-              <SettingsField key={c} label={`Exchange Rate: ${c.toUpperCase()}`} icon={DollarSign} description={`Manual fallback: 1 ${c.toUpperCase()} = X home currency, used only when no fetched rate is available`}>
-                <input aria-label={`Exchange Rate: ${c.toUpperCase()}`} type="number" min="0" step="0.000001" value={form[`exchange_rate_${c}`]}
-                  onChange={(e) => updateField(`exchange_rate_${c}`, e.target.value)} className={inputClass} />
-              </SettingsField>
-            ))}
-          </Section>
-
-          <Section section={SECTIONS[3]}>
-            <SettingsField label="Default Payment Terms" icon={DollarSign} description="Default payment terms assigned to new invoices">
-              <select aria-label="Default Payment Terms" value={form.default_payment_terms} onChange={(e) => updateField("default_payment_terms", e.target.value)} className={inputClass}>
-                {PAYMENT_TERMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-            </SettingsField>
-            <SettingsField label="Late Payment Fee (%)" icon={Percent} description="Percentage fee applied to overdue invoices">
-              <input aria-label="Late Payment Fee (%)" type="number" min="0" step="0.01" value={form.late_payment_fee_percentage} onChange={(e) => updateField("late_payment_fee_percentage", e.target.value)} className={inputClass} />
-            </SettingsField>
-            <SettingsField label="Late Payment Flat Fee" icon={DollarSign} description="Flat fee applied to overdue invoices">
-              <input aria-label="Late Payment Flat Fee" type="number" min="0" step="0.01" value={form.late_payment_fee_flat} onChange={(e) => updateField("late_payment_fee_flat", e.target.value)} className={inputClass} />
-            </SettingsField>
-          </Section>
-
-          <Section section={SECTIONS[4]}>
-            <SettingsField label="Default Tax Rate" icon={Percent} description="Default tax rate applied to invoices">
-              <select aria-label="Default Tax Rate" value={String(form.default_tax_rate_id)} onChange={(e) => updateField("default_tax_rate_id", e.target.value)} className={inputClass}>
-                <option value="">None</option>
-                {taxRateOptions.map((r) => (
-                  <option key={r.id} value={r.id}>{r.name} ({formatTaxRatePercent(r.rate)}){r.is_active === false ? " - inactive" : ""}</option>
-                ))}
-              </select>
-              <p className="mt-1 text-xs text-slate-500">{taxRateHint}</p>
-            </SettingsField>
-            <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-600" data-testid="tax-defaults-summary">
-              <p className="font-semibold text-slate-800">How tax is shown and calculated</p>
-              <p className="mt-1">Label “{taxLabel}”, prices {taxMethod} of tax. A customer's own tax rules and a line's own rate always win over these defaults.</p>
-              <a href="/billing/settings" className="mt-2 inline-block text-brand-700 underline">Change in Billing Configuration → Tax</a>
+            <FieldError>{errors.dueDays}</FieldError>
+            {dueExample && <p className="mt-1 text-xs text-slate-500">An invoice issued today would be due <strong className="text-slate-700">{dueExample}</strong>.</p>}
+          </SettingRow>
+          <SettingRow label="Payment reminder" htmlFor="is-reminder"
+            hint={`Emails the ${entitySingularLower} this many days before an unpaid invoice is due, once per invoice. 0 turns the reminder off.`}>
+            <div className="relative">
+              <input id="is-reminder" type="number" aria-label="Payment Reminder Days Before Due" min="0" max="90" step="1" inputMode="numeric"
+                value={form.payment_reminder_days_before} onChange={(e) => updateField("payment_reminder_days_before", e.target.value)}
+                aria-invalid={errors.reminder ? "true" : undefined} className={`pr-28 ${settingControlCls(errors.reminder)}`} />
+              <Unit>days before</Unit>
             </div>
-          </Section>
+            <FieldError>{errors.reminder}</FieldError>
+            {!errors.reminder && <p className="mt-1 text-xs text-slate-500">{reminderDays === 0 ? "No reminder is sent." : `Sent ${reminderDays} ${reminderDays === 1 ? "day" : "days"} before the due date.`}</p>}
+          </SettingRow>
+          <SettingRow label="Late fee" htmlFor="is-fee-pct"
+            hint={<>Charged once when an invoice becomes overdue, as a separate invoice numbered <span className="font-mono">…-LATE</span>. Percentage of the unpaid balance plus a flat amount; leave both empty for no fee. If your <a href="/billing/dunning/levels" className="font-medium text-brand-600 hover:underline">dunning levels</a> set their own fees, those are used instead.</>}>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="relative">
+                <input id="is-fee-pct" type="number" aria-label="Late Payment Fee (%)" min="0" max="100" step="0.01" inputMode="decimal" placeholder="0"
+                  value={form.late_payment_fee_percentage} onChange={(e) => updateField("late_payment_fee_percentage", e.target.value)}
+                  aria-invalid={errors.feePct ? "true" : undefined} className={`pr-8 ${settingControlCls(errors.feePct)}`} />
+                <Unit>%</Unit>
+              </div>
+              <div className="relative">
+                <input type="number" aria-label="Late Payment Flat Fee" min="0" step="0.01" inputMode="decimal" placeholder="0"
+                  value={form.late_payment_fee_flat} onChange={(e) => updateField("late_payment_fee_flat", e.target.value)}
+                  aria-invalid={errors.feeFlat ? "true" : undefined} className={`pr-12 ${settingControlCls(errors.feeFlat)}`} />
+                <Unit>{currency || "flat"}</Unit>
+              </div>
+            </div>
+            <FieldError>{errors.feePct || errors.feeFlat}</FieldError>
+            {!errors.feePct && !errors.feeFlat && (
+              <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 ring-1 ring-slate-100" data-testid="late-fee-example">
+                {hasFee
+                  ? <>Example: an overdue balance of 1000.00 → late fee <span className="font-semibold text-slate-900">{lateFeeExample(form.late_payment_fee_percentage, form.late_payment_fee_flat)}</span></>
+                  : "No late fee is charged."}
+              </p>
+            )}
+          </SettingRow>
+        </SettingsSection>
 
-          <Section section={SECTIONS[5]}>
-            <SettingsField label="Entity Terminology" icon={Users} description={`Customize what ${entityLabel}s are called throughout the system`}>
-              <select aria-label="Entity Terminology" value={form.relationship_terminology} onChange={(e) => updateField("relationship_terminology", e.target.value)} className={inputClass}>
-                {TERMINOLOGY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-              <p className="mt-1 text-xs text-slate-500">Only labels change; data and links are unaffected.</p>
-            </SettingsField>
-          </Section>
+        <SettingsSection icon={Percent} title="Tax on new invoices" description="The rate a new invoice line gets when none is chosen.">
+          <SettingRow label="Default tax rate"
+            hint={taxRateHint || `Applied to new lines without a rate. A ${entitySingularLower}'s own tax rules and a line's own rate always win. Set in Tax settings.`}>
+            <ReadOnlyValue
+              value={savedTaxRate ? `${savedTaxRate.name} (${formatTaxRatePercent(savedTaxRate.rate)})${savedTaxRate.is_active === false ? " - inactive" : ""}` : "None (rate marked default on Tax Rates)"}
+              href="/billing/tax/settings" linkText="Change in tax settings" />
+          </SettingRow>
+          <SettingRow label="Tax label and prices" hint="What tax is called on invoices and whether prices include it. Set organization-wide.">
+            <ReadOnlyValue value={`“${taxLabel}”, prices ${taxMethod} of tax`} href="/billing/settings" linkText="Change in billing settings" />
+          </SettingRow>
+        </SettingsSection>
 
-          <Section section={SECTIONS[6]}>
-            <SettingsField label="Default Due Days" icon={Calendar} description="Days from the issue date until payment is due, when no payment term is chosen on the invoice">
-              <input aria-label="Default Due Days" type="number" min="0" max="365" value={form.default_due_days} onChange={(e) => updateField("default_due_days", e.target.value)} className={inputClass} />
-              <p className="mt-1 text-xs text-slate-500">An invoice issued today would be due {dueExample}.</p>
-            </SettingsField>
-            <SettingsField label="Fiscal Year Start" icon={Calendar} description="Start month of your fiscal year; shown as your fiscal year in the billing workspace">
-              <select aria-label="Fiscal Year Start" value={form.fiscal_year_start} onChange={(e) => updateField("fiscal_year_start", e.target.value)} className={inputClass}>
-                {FISCAL_MONTHS.map((m, i) => <option key={m} value={`${String(i + 1).padStart(2, "0")}-01`}>{m}</option>)}
-              </select>
-            </SettingsField>
-            <SettingsField label="Payment Reminder Days Before Due" icon={Calendar} description="Number of days before due date to send payment reminders">
-              <input aria-label="Payment Reminder Days Before Due" type="number" min="0" value={form.payment_reminder_days_before} onChange={(e) => updateField("payment_reminder_days_before", e.target.value)} className={inputClass} />
-            </SettingsField>
-          </Section>
+        <SettingsSection icon={Palette} title="Invoice appearance" description="How the invoice PDF, email and public invoice page look.">
+          <SettingRow label="Layout" htmlFor="is-template" hint="Standard shows every column. Compact is tighter, for invoices with many lines.">
+            <select id="is-template" aria-label="Invoice Template" value={form.invoice_template}
+              onChange={(e) => updateField("invoice_template", e.target.value)} className={settingControlCls(false)}>
+              <option value="standard">Standard</option>
+              <option value="compact">Compact</option>
+              {!knownTemplate && <option value={form.invoice_template}>{form.invoice_template} (shown as Standard)</option>}
+            </select>
+          </SettingRow>
+          <SettingRow label="Invoice logo" htmlFor="is-logo"
+            hint={orgLogo ? "A logo just for invoices and quotes. Leave empty to use your organization logo from Billing settings." : "A logo for invoices and quotes, as a web address (https://…). Leave empty for no logo."}>
+            <input id="is-logo" type="url" aria-label="Invoice Logo URL" placeholder={orgLogo || "https://example.com/logo.png"}
+              value={form.invoice_logo_url} onChange={(e) => updateField("invoice_logo_url", e.target.value)}
+              aria-invalid={errors.logo ? "true" : undefined} className={settingControlCls(errors.logo)} />
+            <FieldError>{errors.logo}</FieldError>
+            {logoPreview && (
+              <div className="mt-2 flex items-center gap-2 text-xs text-slate-500">
+                <img src={logoPreview} alt="Invoice logo preview" className="h-8 max-w-[8rem] rounded border border-slate-200 bg-white object-contain p-0.5" />
+                {form.invoice_logo_url.trim() ? "Invoice logo" : "Organization logo (used when empty)"}
+              </div>
+            )}
+          </SettingRow>
+          <SettingRow label="Watermark" htmlFor="is-watermark" hint="Text across the PDF and public page, e.g. COPY. Leave empty to show DRAFT, PAID or VOID automatically by status.">
+            <input id="is-watermark" type="text" aria-label="Invoice Watermark" maxLength={40} placeholder="Automatic (DRAFT / PAID / VOID)"
+              value={form.invoice_watermark} onChange={(e) => updateField("invoice_watermark", e.target.value)}
+              aria-invalid={errors.watermark ? "true" : undefined} className={settingControlCls(errors.watermark)} />
+            <FieldError>{errors.watermark}</FieldError>
+          </SettingRow>
+          <SettingRow label="Lines in the totals" hint="Which lines appear above the total. Hiding a line only changes what's shown; the total itself never changes.">
+            <div className="space-y-2">
+              <SwitchBox checked={form.show_tax_breakdown} onChange={(v) => updateField("show_tax_breakdown", v)} label="Show Tax Breakdown" on="Tax line shown" off="Tax line hidden" />
+              <SwitchBox checked={form.show_discount} onChange={(v) => updateField("show_discount", v)} label="Show Discount" on="Discount line shown" off="Discount line hidden" />
+              <SwitchBox checked={form.show_shipping} onChange={(v) => updateField("show_shipping", v)} label="Show Shipping" on="Shipping line shown" off="Shipping line hidden" />
+            </div>
+          </SettingRow>
+          <SettingRow label="Terms & conditions" htmlFor="is-terms-text" hint="Printed at the bottom of invoice and quote PDFs, one point per line. Leave empty for the standard payment terms text.">
+            <textarea id="is-terms-text" aria-label="Terms & Conditions" rows={4} placeholder="e.g. Payment is due within the terms stated on this invoice."
+              value={form.invoice_terms_and_conditions} onChange={(e) => updateField("invoice_terms_and_conditions", e.target.value)} className={settingControlCls(false)} />
+          </SettingRow>
+          <SettingRow label="Contact details" hint="The billing email and phone printed on invoices. Set organization-wide.">
+            <ReadOnlyValue value={contact} href="/billing/settings" linkText="Change in billing settings" />
+          </SettingRow>
+        </SettingsSection>
 
-          <Section section={SECTIONS[7]}>
-            <SettingsField label="Invoice Template" icon={Palette} description="Standard shows every column; Compact is tighter (applies to the PDF, emails and public page)">
-              <select aria-label="Invoice Template" value={form.invoice_template} onChange={(e) => updateField("invoice_template", e.target.value)} className={inputClass}>
-                <option value="standard">Standard</option>
-                <option value="compact">Compact</option>
-                {!knownTemplate && <option value={form.invoice_template}>{form.invoice_template} (shown as Standard)</option>}
-              </select>
-            </SettingsField>
-            <SettingsField label="Invoice Watermark" icon={FileText} description="Text on the PDF and public page. Leave empty for automatic DRAFT / PAID / VOID by status.">
-              <input aria-label="Invoice Watermark" type="text" maxLength={40} value={form.invoice_watermark} onChange={(e) => updateField("invoice_watermark", e.target.value)} className={inputClass} placeholder="e.g. COPY" />
-            </SettingsField>
-            <SettingsField label="Show Tax Breakdown" icon={Receipt} description="Show the tax lines on invoices">
-              {yesNo("Show Tax Breakdown", form.show_tax_breakdown, (v) => updateField("show_tax_breakdown", v))}
-            </SettingsField>
-            <SettingsField label="Show Discount" icon={Receipt} description="Show the discount line when an invoice has one">
-              {yesNo("Show Discount", form.show_discount, (v) => updateField("show_discount", v))}
-            </SettingsField>
-            <SettingsField label="Show Shipping" icon={Receipt} description="Show the shipping line when an invoice has one">
-              {yesNo("Show Shipping", form.show_shipping, (v) => updateField("show_shipping", v))}
-            </SettingsField>
-            <SettingsField label="Terms & Conditions" icon={FileText} description="Default terms and conditions printed on invoices">
-              <textarea aria-label="Terms & Conditions" rows={4} value={form.invoice_terms_and_conditions} onChange={(e) => updateField("invoice_terms_and_conditions", e.target.value)} className={inputClass} />
-            </SettingsField>
-          </Section>
+        <SettingsSection icon={Send} title="Issuing and sending" description="What happens when an invoice is saved and once it's issued.">
+          <SettingRow label="When Save is clicked" htmlFor="is-draft"
+            hint={issueNow
+              ? "Issue immediately: the invoice gets its number and is issued on save (an invoice with no lines stays a draft)."
+              : "Save as draft: the invoice stays a draft so someone can review it and issue it later."}>
+            <select id="is-draft" aria-label="Draft Behaviour" value={form.draft_behaviour}
+              onChange={(e) => updateField("draft_behaviour", e.target.value)} className={settingControlCls(false)}>
+              <option value="save_as_draft">Save as draft</option>
+              <option value="auto_finalize">Issue immediately</option>
+            </select>
+          </SettingRow>
+          <SettingRow label="Email on issue" hint={`Automatically send invoices to ${entityPluralLower} when finalized. Off: send each invoice yourself with Send.`}>
+            <SwitchBox checked={form.auto_send_invoices} onChange={(v) => updateField("auto_send_invoices", v)}
+              label="Auto-Send Invoices" on="Emailed automatically" off="Sent manually" />
+          </SettingRow>
+          <SettingRow label="Apply open credit" hint={`When an invoice is issued, use the ${entitySingularLower}'s open credit notes in the same currency (oldest first) to reduce what they owe.`}>
+            <SwitchBox checked={form.enable_auto_apply_credits} onChange={(v) => updateField("enable_auto_apply_credits", v)}
+              label="Auto-Apply Credits" on="Credit applied automatically" off="Applied manually" />
+          </SettingRow>
+        </SettingsSection>
 
-          <Section section={SECTIONS[8]}>
-            <SettingsField label="Auto-Apply Credits" icon={ToggleLeft} description="Automatically apply available credit notes to new invoices">
-              {yesNo("Auto-Apply Credits", form.enable_auto_apply_credits, (v) => updateField("enable_auto_apply_credits", v))}
-            </SettingsField>
-            <SettingsField label="Auto-Send Invoices" icon={Send} description={`Automatically send invoices to ${entityPluralLower} when finalized`}>
-              {yesNo("Auto-Send Invoices", form.auto_send_invoices, (v) => updateField("auto_send_invoices", v))}
-            </SettingsField>
-            <SettingsField label="Auto-Send Receipts" icon={Send} description={`Automatically send payment receipts to ${entityPluralLower}`}>
-              {yesNo("Auto-Send Receipts", form.auto_send_receipts, (v) => updateField("auto_send_receipts", v))}
-            </SettingsField>
-            <SettingsField label="Auto Dunning" icon={ToggleLeft} description="Automatically escalate dunning process for overdue invoices">
-              {yesNo("Auto Dunning", form.auto_dunning, (v) => updateField("auto_dunning", v))}
-            </SettingsField>
-            <SettingsField label="Dunning Level Count" icon={Hash} description="How many of the Collections dunning levels are used (the first N active levels)">
-              <input aria-label="Dunning Level Count" type="number" min="1" max="10" value={form.dunning_level_count} onChange={(e) => updateField("dunning_level_count", e.target.value)} className={inputClass} />
-            </SettingsField>
-          </Section>
+        <SettingsSection icon={Users} title="Customer terminology" description="What you call the people you bill, everywhere in billing.">
+          <SettingRow label="Call them" htmlFor="is-terminology" hint="Only labels change, e.g. “New Client” instead of “New Customer”. Data, links and emails are unaffected.">
+            <select id="is-terminology" aria-label="Entity Terminology" value={form.relationship_terminology}
+              onChange={(e) => updateField("relationship_terminology", e.target.value)} className={settingControlCls(false)}>
+              {TERMINOLOGY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </SettingRow>
+        </SettingsSection>
 
-          <Section section={SECTIONS[9]}>
-            <SettingsField label="Draft Behaviour" icon={Wrench} description="What Save does in the invoice form: keep a draft for review, or issue it immediately (numbered, and emailed if Auto-Send is on)">
-              <select aria-label="Draft Behaviour" value={form.draft_behaviour} onChange={(e) => updateField("draft_behaviour", e.target.value)} className={inputClass}>
-                <option value="save_as_draft">Save as draft</option>
-                <option value="auto_finalize">Issue immediately</option>
-              </select>
-            </SettingsField>
-          </Section>
-        </div>
+        <SettingsSection icon={ExternalLink} title="Set on other pages" description="These also affect invoices but are shared with other modules, so they're edited in one place.">
+          <SettingRow label="Currency and amounts" hint="New invoices use this currency unless the customer has their own. Amounts show this many decimal places.">
+            <ReadOnlyValue value={currency ? `${currency} · ${precision} decimals` : "Not set"} href="/billing/settings" linkText="Billing settings" />
+          </SettingRow>
+          <SettingRow label="Collections (dunning)" hint="Escalating reminders and actions for overdue invoices.">
+            <ReadOnlyValue value={serverConfig.auto_dunning ? "On" : "Off"} href="/billing/payments/settings" linkText="Payment settings" />
+          </SettingRow>
+          <SettingRow label="Payment receipts" hint="Whether a receipt is emailed automatically when a payment is recorded.">
+            <ReadOnlyValue value={serverConfig.auto_send_receipts === false ? "Off" : "On"} href="/billing/settings" linkText="Billing settings" />
+          </SettingRow>
+        </SettingsSection>
       </div>
 
       <SettingsSaveBar hasChanges={hasChanges} saved={saved}>
-        <Button key="refresh" variant="secondary" size="md" onClick={fetchSettings} icon={RefreshCw}>
-          Refresh
-        </Button>
-        <Button key="save" variant="primary" size="md" onClick={handleSave} disabled={!hasChanges || saving || Boolean(validationError)} loading={saving} icon={Save}>
+        <button onClick={handleRefresh}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-200">
+          <RefreshCw className="h-4 w-4" /> Refresh
+        </button>
+        <button onClick={handleSave} disabled={!hasChanges || saving || invalid} title={invalid ? "Fix the highlighted fields first" : undefined}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-700 disabled:opacity-50">
+          {saving ? <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-white" /> : <Save className="h-4 w-4" />}
           Save Changes
-        </Button>
+        </button>
       </SettingsSaveBar>
-    </div>
+    </SettingsPageShell>
   );
 }

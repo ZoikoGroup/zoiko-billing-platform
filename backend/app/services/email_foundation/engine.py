@@ -242,4 +242,12 @@ class CommunicationAuditLogger:
         db.add(log_entry)
         db.commit()
         db.refresh(log_entry)
+        if log_entry.status == SendStatus.FAILED.value and organization_id:
+            # Tell the organization's admins in the bell (deduplicated).
+            try:
+                from app.modules.notifications.in_app import notify_email_failed
+
+                notify_email_failed(db, organization_id, template_id, event_name, log_entry.recipient, error_message)
+            except Exception:  # noqa: BLE001 - never affects the send path
+                logger.exception("[EMAIL_ENGINE] could not raise the email-failed notification")
         return log_entry

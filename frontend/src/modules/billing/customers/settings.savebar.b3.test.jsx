@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+// The page now shows KpiCard summary cards, which need a router (the app always has one).
+import { MemoryRouter } from "react-router-dom";
 import { SettingsSaveBar } from "../../../components/billing-ui";
 
 // Settings pages keep their Refresh / Save buttons in a bar pinned to the
@@ -21,7 +23,7 @@ afterEach(() => cleanup());
 
 describe("Settings save bar", () => {
   it("customer settings: Save sits in the pinned bar and the status follows the form", async () => {
-    render(<CustomerSettingsPage />);
+    render(<MemoryRouter><CustomerSettingsPage /></MemoryRouter>);
     const terms = await screen.findByLabelText("Default payment terms");
     const save = screen.getByRole("button", { name: /Save Changes/ });
     const bar = save.closest("div.fixed");
@@ -40,7 +42,7 @@ describe("Settings save bar", () => {
   });
 
   it("the page header is the shared one, with breadcrumbs", async () => {
-    render(<CustomerSettingsPage />);
+    render(<MemoryRouter><CustomerSettingsPage /></MemoryRouter>);
     await screen.findByLabelText("Default payment terms");
     expect(screen.getByRole("heading", { name: "Customer Settings" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Customers" })).toHaveAttribute("href", "/billing/customers");

@@ -41,7 +41,7 @@ const openAdministration = async () => {
   render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
   fireEvent.click(await screen.findByRole("tab", { name: /administration/i }));
 };
-const card = (title) => screen.getByText(title).closest(".rounded-3xl");
+const card = (title) => screen.getByText(title).closest("[data-settings-card]");
 
 describe("B4-08 Administration tab", () => {
   it("Exchange Rate Diagnostics Load renders the diagnostic values instead of crashing", async () => {

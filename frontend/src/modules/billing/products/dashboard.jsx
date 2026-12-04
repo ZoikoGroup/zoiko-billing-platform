@@ -1,17 +1,18 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { DollarSign, TrendingUp, Package, Box, Boxes, Layers, Award, Flame, AlertCircle, RefreshCw, PlusCircle, Gauge, PauseCircle, CheckCircle } from "lucide-react";
+import { DollarSign, TrendingUp, Package, Box, Boxes, Layers, Award, Flame, AlertCircle, RefreshCw, PlusCircle, Gauge, PauseCircle, CheckCircle, Tags, ChevronRight } from "lucide-react";
 import { PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from "recharts";
 import { productApi, dashboardApi } from "../../../service/billingService";
 import {
-  DashboardHeader, DashboardStatCard, DashboardStatCardSkeleton, DashboardChartCard,
+  DashboardHeader, DashboardChartCard,
   DashboardChartCardSkeleton, DashboardChartErrorBoundary, DashboardEmptyPanel,
-  DASHBOARD_KPI_GRID, DASHBOARD_CHART_GRID,
+  DASHBOARD_CHART_GRID,
   exportDashboardToCsv, exportDashboardToJson,
   BusinessInsights, QuickActions, ActionCenter,
 } from "../../../components/billing-shared";
-import { Button, StatGroup } from "../../../components/billing-ui";
-import { extractArray, formatDisplayCurrency, formatCompactCurrency } from "../../../utils/billing-helpers";
+import { Button } from "../../../components/billing-ui";
+import { KpiGrid, KpiCard, KpiSection, KpiCardSkeleton } from "../utils/KpiGrid";
+import { extractArray, formatDisplayCurrency, formatCompactMoney } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
 import { useBillingDateRange } from "../utils/DateRangeContext";
 
@@ -33,6 +34,36 @@ function monthKey(dateStr) {
   const d = new Date(dateStr);
   if (Number.isNaN(d.getTime())) return null;
   return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+}
+
+// Rank badge: gold / silver / bronze for the top three, neutral after.
+const RANK_STYLES = ["bg-amber-100 text-amber-700 ring-amber-200", "bg-slate-100 text-slate-600 ring-slate-200", "bg-orange-100 text-orange-700 ring-orange-200"];
+function RankBadge({ rank }) {
+  return (
+    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ring-1 ${RANK_STYLES[rank - 1] || "bg-white text-slate-500 ring-slate-200"}`}>{rank}</span>
+  );
+}
+
+// One ranked row: name, figure, share bar; the whole row opens the product.
+function RankedRow({ rank, name, figure, share, barClass, onOpen }) {
+  return (
+    <li>
+      <button type="button" onClick={onOpen}
+        className="group flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition-all duration-150 hover:bg-slate-50 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">
+        <RankBadge rank={rank} />
+        <span className="min-w-0 flex-1">
+          <span className="mb-1 flex items-center justify-between gap-2">
+            <span className="truncate text-sm font-medium text-slate-700 group-hover:text-slate-900">{name}</span>
+            <span className="shrink-0 text-sm font-semibold tabular-nums text-slate-800">{figure}</span>
+          </span>
+          <span className="block h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <span className={`block h-full rounded-full ${barClass} transition-all duration-500`} style={{ width: `${Math.max(4, share)}%` }} />
+          </span>
+        </span>
+        <ChevronRight size={15} className="shrink-0 text-slate-300 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:opacity-100" />
+      </button>
+    </li>
+  );
 }
 
 export default function ProductsDashboard() {
@@ -238,6 +269,8 @@ export default function ProductsDashboard() {
   // inactive-products insight/warning no matter how many actually existed.
   const inactiveProductsCount = counts.inactive;
 
+  const categoryTotal = categoryChartData.reduce((sum, c) => sum + c.value, 0) || 1;
+
   const topCategory = useMemo(() => {
     if (!categoryChartData.length) return null;
     const totalCategorized = categoryChartData.reduce((sum, c) => sum + c.value, 0);
@@ -303,7 +336,7 @@ export default function ProductsDashboard() {
         tone: "warning",
         priority: "medium",
         title: `${noRecentSalesCount} active product${noRecentSalesCount === 1 ? "" : "s"} never billed`,
-        description: "No line-item activity in the recent invoice sample",
+        description: "Not on any line of an issued invoice yet",
         href: "/billing/products",
       });
     }
@@ -329,6 +362,14 @@ export default function ProductsDashboard() {
     if (format === "csv") exportDashboardToCsv(payload, "products-dashboard");
     else exportDashboardToJson(payload, "products-dashboard");
   }, [filteredProducts, filteredCategories, revenueData, topProductsByRevenue, mostUsedProducts, productGrowthData]);
+
+  const num = (v) => Number(v || 0).toLocaleString();
+  const compactMoney = (v) => formatCompactMoney(Number(v || 0), baseCurrency);
+  const fullMoney = (v) => formatDisplayCurrency(Number(v || 0), baseCurrency);
+  const share = (part, whole) => (whole ? Math.round((Number(part || 0) / Number(whole)) * 100) : 0);
+  const planCounts = summary?.plans || { live: 0, scheduled: 0, total: 0 };
+  const billedTotal = productLineItems.reduce((sum, r) => sum + (Number(r.revenue) || 0), 0);
+  const openProduct = (id) => navigate(id ? `/billing/products/${id}` : "/billing/products");
 
   const headerProps = {
     title: "Products Dashboard",
@@ -357,9 +398,9 @@ export default function ProductsDashboard() {
     return (
       <div className="space-y-8" aria-label="Loading products dashboard">
         <DashboardHeader {...headerProps} />
-        <div className={DASHBOARD_KPI_GRID}>
-          {Array.from({ length: 5 }).map((_, i) => <DashboardStatCardSkeleton key={i} />)}
-        </div>
+        {[0, 1].map((row) => (
+          <KpiGrid key={row} count={4}>{Array.from({ length: 4 }).map((_, i) => <KpiCardSkeleton key={i} />)}</KpiGrid>
+        ))}
         <div className={DASHBOARD_CHART_GRID}>
           <DashboardChartCardSkeleton />
           <DashboardChartCardSkeleton />
@@ -389,61 +430,45 @@ export default function ProductsDashboard() {
 
       <ActionCenter items={actionItems} />
 
-      <div className={DASHBOARD_KPI_GRID}>
-        <div className="h-full min-w-0"><DashboardStatCard title="Total Products" value={counts.total} subtitle={`${counts.active} active + ${counts.inactive} inactive + ${counts.archived} archived`} icon={Package} color="from-brand to-brand-hover" href="/billing/products" /></div>
-        <div className="h-full min-w-0"><DashboardStatCard title="Active Products" value={counts.active} subtitle="Currently sellable" icon={Boxes} color="from-emerald-500 to-green-500" href="/billing/products?status=active" /></div>
-        <div className="h-full min-w-0"><DashboardStatCard title="Physical Goods" value={counts.goods_active} subtitle="Active goods (no stock tracking)" icon={Box} color="from-amber-500 to-orange-500" href="/billing/products?type=good" /></div>
-        <div className="h-full min-w-0"><DashboardStatCard title="Categories" value={filteredCategories.length} subtitle="Product categories" icon={Layers} color="from-blue-500 to-cyan-500" href="/billing/products/categories" /></div>
-      </div>
+      <KpiSection title="Catalog" description="Products, goods and categories in your catalog right now">
+        <KpiGrid count={4}>
+          <KpiCard label="Total Products" value={num(counts.total)} hint={`${num(counts.active)} active · ${num(counts.inactive)} inactive · ${num(counts.archived)} archived`}
+            icon={Package} tone="indigo" to="/billing/products" progress={share(counts.active, counts.total)}
+            tooltip="Every product record, including inactive and archived ones; the bar is the active share" />
+          <KpiCard label="Active Products" value={num(counts.active)} hint={`${share(counts.active, counts.total)}% of the catalog is sellable`}
+            icon={Boxes} tone="emerald" to="/billing/products?status=active" progress={share(counts.active, counts.total)} />
+          <KpiCard label="Physical Goods" value={num(counts.goods_active)} hint="Active goods (no stock tracking)"
+            icon={Box} tone="amber" to="/billing/products?type=good" progress={share(counts.goods_active, counts.active)}
+            tooltip="Active products of type Good; the bar is their share of active products" />
+          <KpiCard label="Categories" value={num(filteredCategories.length)}
+            hint={topCategory ? `Largest: ${topCategory.name} (${topCategory.share.toFixed(0)}%)` : "No categorized products yet"}
+            icon={Layers} tone="sky" to="/billing/products/categories" progress={topCategory ? topCategory.share : null}
+            tooltip="Product categories, including subcategories; the bar is the largest category's share of categorized products" />
+        </KpiGrid>
+      </KpiSection>
 
-      <StatGroup title="Performance">
-        <div className="h-full min-w-0">
-          <DashboardStatCard
-            title="Revenue"
-            value={Number(totalRevenue)}
-            currency={baseCurrency}
-            trend={revenueTrend?.trend}
-            trendValue={revenueTrend?.trendValue}
-            subtitle="Trailing 12 months"
-            icon={DollarSign}
-            color="from-brand to-brand-hover"
-            href="/billing/products/reports"
-            sparkline={revenueData.map((r) => r.revenue)}
-          />
-        </div>
-        <div className="h-full min-w-0">
-          <DashboardStatCard
-            title="Active Meters"
-            value={activeMetersCount}
-            trend={activeMetersCount > 0 ? "up" : "flat"}
-            trendValue={meterCounts.total > 0 ? `${meterCounts.total} total meters` : "No meters yet"}
-            subtitle="Usage-based metered products"
-            icon={Gauge}
-            color="from-amber-500 to-orange-500"
-            href="/billing/usage-billing"
-          />
-        </div>
-        <div className="h-full min-w-0">
-          <DashboardStatCard
-            title="Top Performing Product"
-            value={topPerformer ? topPerformer.name : "—"}
-            subtitle={topPerformer ? `${formatDisplayCurrency(topPerformer.revenue, baseCurrency)} billed` : "No sales yet"}
-            icon={Award}
-            color="from-indigo-500 to-blue-500"
-            href="/billing/products"
-          />
-        </div>
-        <div className="h-full min-w-0">
-          <DashboardStatCard
-            title="Largest Category"
-            value={topCategory ? `${topCategory.share.toFixed(0)}%` : "—"}
-            subtitle={topCategory ? topCategory.name : "Of categorized products"}
-            icon={Layers}
-            color="from-emerald-500 to-green-500"
-            href="/billing/products/categories"
-          />
-        </div>
-      </StatGroup>
+      <KpiSection title="Performance" description="What is selling, and how products are priced and metered">
+        <KpiGrid count={4}>
+          <KpiCard label="Revenue" value={compactMoney(totalRevenue)} exact={fullMoney(totalRevenue)} hint="Trailing 12 months"
+            icon={DollarSign} tone="violet" to="/billing/products/reports"
+            spark={revenueData.length > 1 ? revenueData.map((r) => r.revenue) : null}
+            trend={revenueTrend ? { value: revenueTrend.trendValue, direction: revenueTrend.trend } : null}
+            tooltip="Monthly revenue over the last 12 months; the chip compares the last two months with revenue" />
+          <KpiCard label="Top Product" value={topPerformer ? topPerformer.name : "—"}
+            hint={topPerformer ? `${fullMoney(topPerformer.revenue)} billed` : "No sales yet"}
+            icon={Award} tone="amber" to={topPerformer?.id ? `/billing/products/${topPerformer.id}` : "/billing/products"}
+            progress={topPerformer && billedTotal > 0 ? share(topPerformer.revenue, billedTotal) : null}
+            tooltip="Highest billed revenue across all issued invoices; the bar is its share of all billed product revenue" />
+          <KpiCard label="Live Pricing Plans" value={num(planCounts.live)}
+            hint={planCounts.total ? `${num(planCounts.total)} plans · ${num(planCounts.scheduled)} scheduled` : "No pricing plans yet"}
+            icon={Tags} tone="cyan" to="/billing/products/pricing-plans" progress={planCounts.total ? share(planCounts.live, planCounts.total) : null}
+            tooltip="Plans in effect today; scheduled plans start later, expired ones have ended" />
+          <KpiCard label="Active Meters" value={num(activeMetersCount)}
+            hint={meterCounts.total > 0 ? `${num(meterCounts.total)} meters in total` : "No meters yet"}
+            icon={Gauge} tone="orange" to="/billing/usage-billing" progress={meterCounts.total ? share(activeMetersCount, meterCounts.total) : null}
+            tooltip="Usage-based products that record metered usage" />
+        </KpiGrid>
+      </KpiSection>
 
       <QuickActions actions={productQuickActions} />
 
@@ -482,7 +507,7 @@ export default function ProductsDashboard() {
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                     <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => formatCompactCurrency(v)} />
+                    <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => formatCompactMoney(v, baseCurrency)} />
                     <Tooltip formatter={(v) => [formatDisplayCurrency(v, baseCurrency), "Revenue"]} />
                     <Area type="monotone" dataKey="revenue" stroke="var(--color-accent-invoicing)" strokeWidth={2} fill="url(#revenueTrendGrad)" name="Revenue" />
                   </AreaChart>
@@ -526,16 +551,30 @@ export default function ProductsDashboard() {
             {categoryChartData.length === 0 ? (
               <DashboardEmptyPanel title={errorCategories || "No category data"} message="Products will be grouped by category here." icon={Layers} />
             ) : (
-              <ResponsiveContainer width="100%" height={300}>
-                <PieChart>
-                  <Pie data={categoryChartData} cx="50%" cy="50%" outerRadius={100} innerRadius={60} paddingAngle={3} dataKey="value" label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}>
-                    {categoryChartData.map((entry, i) => (
-                      <Cell key={i} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(value) => [`${value} products`, "Products"]} />
-                </PieChart>
-              </ResponsiveContainer>
+              <div className="grid items-center gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,12rem)]">
+                <ResponsiveContainer width="100%" height={260}>
+                  <PieChart>
+                    <Pie data={categoryChartData} cx="50%" cy="50%" outerRadius={100} innerRadius={62} paddingAngle={3} dataKey="value">
+                      {categoryChartData.map((entry, i) => (
+                        <Cell key={i} fill={entry.color} className="cursor-pointer outline-none transition-opacity hover:opacity-80" onClick={() => navigate("/billing/products/categories")} />
+                      ))}
+                    </Pie>
+                    <Tooltip formatter={(value) => [`${value} product${value === 1 ? "" : "s"}`, "Products"]} />
+                  </PieChart>
+                </ResponsiveContainer>
+                <ul className="space-y-1">
+                  {categoryChartData.slice(0, 8).map((c) => (
+                    <li key={c.name}>
+                      <button type="button" onClick={() => navigate("/billing/products/categories")}
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: c.color }} />
+                        <span className="min-w-0 flex-1 truncate font-medium text-slate-700">{c.name}</span>
+                        <span className="shrink-0 tabular-nums text-slate-500">{Math.round((c.value / categoryTotal) * 100)}%</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </DashboardChartErrorBoundary>
         </DashboardChartCard>
@@ -545,27 +584,17 @@ export default function ProductsDashboard() {
         <DashboardChartCard title="Top Products" action={<span className="text-xs text-slate-500 flex items-center gap-1"><Award size={12} /> By revenue</span>}>
           <DashboardChartErrorBoundary>
             {topProductsByRevenue.length === 0 ? (
-              <DashboardEmptyPanel title={errorLineItems || "No revenue data yet"} message="Ranks products by revenue from recent paid invoices." icon={Award} />
+              <DashboardEmptyPanel title={errorLineItems || "No revenue data yet"} message="Ranks products by billed revenue across all issued invoices." icon={Award} />
             ) : (
-              <div className="space-y-3">
-                <p className="text-xs text-slate-500 -mt-1 mb-1">Billed revenue across all issued invoices</p>
-                {topProductsByRevenue.map((p, idx) => {
-                  const max = topProductsByRevenue[0].revenue || 1;
-                  return (
-                    <div key={p.id} className="flex items-center gap-3">
-                      <span className="text-xs font-semibold text-slate-500 w-4 shrink-0">{idx + 1}</span>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="text-sm font-medium text-slate-700 truncate">{p.name}</span>
-                          <span className="text-sm font-semibold text-slate-800 shrink-0">{formatDisplayCurrency(p.revenue, baseCurrency)}</span>
-                        </div>
-                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                          <div className="h-full rounded-full bg-gradient-to-r from-brand to-brand-hover" style={{ width: `${Math.max(4, (p.revenue / max) * 100)}%` }} />
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+              <div>
+                <p className="mb-2 text-xs text-slate-500">Billed revenue across all issued invoices · click a product to open it</p>
+                <ul className="space-y-0.5">
+                  {topProductsByRevenue.map((p, idx) => (
+                    <RankedRow key={p.id} rank={idx + 1} name={p.name} figure={fullMoney(p.revenue)}
+                      share={((p.revenue || 0) / (topProductsByRevenue[0].revenue || 1)) * 100}
+                      barClass="bg-gradient-to-r from-violet-500 to-indigo-500" onOpen={() => openProduct(p.id)} />
+                  ))}
+                </ul>
               </div>
             )}
           </DashboardChartErrorBoundary>
@@ -574,27 +603,17 @@ export default function ProductsDashboard() {
         <DashboardChartCard title="Most Used" action={<span className="text-xs text-slate-500 flex items-center gap-1"><Flame size={12} /> By frequency</span>}>
           <DashboardChartErrorBoundary>
             {mostUsedProducts.length === 0 ? (
-              <DashboardEmptyPanel title={errorLineItems || "No usage data yet"} message="Ranks products by how often they appear on recent paid invoices." icon={Flame} />
+              <DashboardEmptyPanel title={errorLineItems || "No usage data yet"} message="Ranks products by how many invoice lines they appear on." icon={Flame} />
             ) : (
-              <div className="space-y-3">
-                <p className="text-xs text-slate-500 -mt-1 mb-1">Billed revenue across all issued invoices</p>
-                {mostUsedProducts.map((p, idx) => {
-                  const max = mostUsedProducts[0].count || 1;
-                  return (
-                    <div key={p.id} className="flex items-center gap-3">
-                      <span className="text-xs font-semibold text-slate-500 w-4 shrink-0">{idx + 1}</span>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="text-sm font-medium text-slate-700 truncate">{p.name}</span>
-                          <span className="text-sm font-semibold text-slate-800 shrink-0">{p.count}×</span>
-                        </div>
-                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                          <div className="h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-500" style={{ width: `${Math.max(4, (p.count / max) * 100)}%` }} />
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+              <div>
+                <p className="mb-2 text-xs text-slate-500">Invoice lines across all issued invoices · click a product to open it</p>
+                <ul className="space-y-0.5">
+                  {mostUsedProducts.map((p, idx) => (
+                    <RankedRow key={p.id} rank={idx + 1} name={p.name} figure={`${num(p.count)}×`}
+                      share={((p.count || 0) / (mostUsedProducts[0].count || 1)) * 100}
+                      barClass="bg-gradient-to-r from-amber-500 to-orange-500" onOpen={() => openProduct(p.id)} />
+                  ))}
+                </ul>
               </div>
             )}
           </DashboardChartErrorBoundary>

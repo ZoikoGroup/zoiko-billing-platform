@@ -33,9 +33,10 @@ describe("RecentCustomersTable", () => {
     expect(within(screen.getByTestId("customer-row-2")).getAllByText("—").length).toBeGreaterThan(0);   // missing email -> dash
   });
 
-  it("starts newest first, active customers only, 10 per page", async () => {
+  it("starts newest first, active customers only, a 5-row preview", async () => {
     await show();
-    expect(m.list).toHaveBeenCalledWith(expect.objectContaining({ page: 1, per_page: 10, sort_by: "created_at", sort_order: "desc", include_inactive: false }));
+    expect(m.list).toHaveBeenCalledWith(expect.objectContaining({ page: 1, per_page: 5, sort_by: "created_at", sort_order: "desc", include_inactive: false }));
+    expect(screen.queryByRole("button", { name: /view more/i })).not.toBeInTheDocument();
   });
 
   it("searches (debounced) and asks the server, resetting to page 1", async () => {
@@ -53,13 +54,18 @@ describe("RecentCustomersTable", () => {
     expect(screen.getByRole("columnheader", { name: /Email/ })).toHaveAttribute("aria-sort", "descending");
   });
 
-  it("paginates", async () => {
+  it("View more expands to 10 per page and paginates; Show less collapses", async () => {
     m.list.mockResolvedValue({ items: [ROW(1)], total: 25 });
     await show({ totalCustomers: 25 });
+    expect(screen.queryByTestId("customers-page-info")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /view more/i }));
+    await waitFor(() => expect(m.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, per_page: 10 })));
     expect(screen.getByTestId("customers-page-info")).toHaveTextContent("Page 1 of 3");
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     await waitFor(() => expect(m.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
     expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /show less/i }));
+    await waitFor(() => expect(m.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, per_page: 5 })));
   });
 
   it("opens the customer's own page", async () => {
