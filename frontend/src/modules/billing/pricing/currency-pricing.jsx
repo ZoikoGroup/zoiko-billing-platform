@@ -7,7 +7,7 @@ import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import { currencyPricingApi, productApi } from "../../../service/billingService";
 import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { formatDisplayCurrency } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions } from "../../../utils/currency";
+import { getCurrencySelectOptions, amountInputProps, unitRateInputProps, amountDecimalsError, unitRateDecimalsError } from "../../../utils/currency";
 import { Spinner, EmptyState, ErrorState } from "../../../components/billing-shared";
 import useLatestRequest from "../utils/useLatestRequest";
 
@@ -56,6 +56,9 @@ function CurrencyFormModal({ show, onClose, onSave, editItem, saving, productMap
     if (!form.product_id) return setFormError("Product ID is required");
     if (!form.currency) return setFormError("Currency is required");
     if (form.price === "" || Number(form.price) < 0) return setFormError("Price is required");
+    // R3-3: the price is a rate (4 decimals); the cost price is money in the chosen currency's decimals.
+    const amountError = unitRateDecimalsError(form.price, "Price") || amountDecimalsError(form.cost_price, form.currency, "Cost price");
+    if (amountError) return setFormError(amountError);
 
     const payload = {
       product_id: Number(form.product_id),
@@ -87,7 +90,7 @@ function CurrencyFormModal({ show, onClose, onSave, editItem, saving, productMap
       }
     >
       <div className="space-y-4">
-        {formError && <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-2 rounded-lg text-sm">{formError}</div>}
+        {formError && <div role="alert" className="bg-red-50 border border-red-200 text-red-700 px-4 py-2 rounded-lg text-sm">{formError}</div>}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div><label htmlFor="cp-product" className="block text-xs font-medium text-slate-500 mb-1">Product *</label>
             <select id="cp-product" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.product_id} onChange={e => set("product_id", e.target.value)}>
@@ -104,8 +107,8 @@ function CurrencyFormModal({ show, onClose, onSave, editItem, saving, productMap
           </div>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div><label htmlFor="cp-price" className="block text-xs font-medium text-slate-500 mb-1">Price *</label><input id="cp-price" type="number" step="0.01" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.price} onChange={e => set("price", e.target.value)} /></div>
-          <div><label htmlFor="cp-cost-price" className="block text-xs font-medium text-slate-500 mb-1">Cost Price</label><input id="cp-cost-price" type="number" step="0.01" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.cost_price} onChange={e => set("cost_price", e.target.value)} /></div>
+          <div><label htmlFor="cp-price" className="block text-xs font-medium text-slate-500 mb-1">Price *</label><input id="cp-price" type="number" {...unitRateInputProps()} className="w-full border rounded-lg px-3 py-2 text-sm" value={form.price} onChange={e => set("price", e.target.value)} /></div>
+          <div><label htmlFor="cp-cost-price" className="block text-xs font-medium text-slate-500 mb-1">Cost Price</label><input id="cp-cost-price" type="number" {...amountInputProps(form.currency)} className="w-full border rounded-lg px-3 py-2 text-sm" value={form.cost_price} onChange={e => set("cost_price", e.target.value)} /></div>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div><label htmlFor="cp-conversion-type" className="block text-xs font-medium text-slate-500 mb-1">Conversion Type</label>

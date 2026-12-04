@@ -8,6 +8,8 @@ import { pricingRuleApi } from "../../../service/billingService";
 import { formatDisplayDate } from "../../../utils/billing-helpers";
 import { Spinner, EmptyState, ErrorState, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import useLatestRequest from "../utils/useLatestRequest";
+import { useCurrency } from "../utils/CurrencyContext";
+import { amountInputProps, amountDecimalsError } from "../../../utils/currency";
 
 const RULE_TYPE_OPTIONS = [
   { value: "percentage_discount", label: "Percentage Discount" },
@@ -59,12 +61,17 @@ const EMPTY_FORM = {
 // empty has a real meaning (none / 0 / open-ended / unlimited). Mirrors
 // PricingRuleService._validate_rule_contract -- the backend is authoritative.
 const VALUE_REQUIRED_TYPES = new Set(["percentage_discount", "fixed_discount"]);
-export function validateRuleContract(form) {
+export function validateRuleContract(form, currency) {
   if (VALUE_REQUIRED_TYPES.has(form.rule_type) && (form.value === "" || form.value == null)) {
     return "Value is required for percentage and fixed discount rules";
   }
   if (form.value !== "" && form.value != null && Number(form.value) < 0) return "Value cannot be negative";
   if (form.rule_type === "percentage_discount" && Number(form.value) > 100) return "A percentage discount cannot exceed 100";
+  // R3-3: a fixed discount is money in the organization's currency: at most that currency's decimals.
+  if (form.rule_type === "fixed_discount") {
+    const amountError = amountDecimalsError(form.value, currency, "A fixed discount");
+    if (amountError) return amountError;
+  }
   if (form.scope === "product" && !String(form.product_id ?? "").trim()) return "Product ID is required for a product-scoped rule";
   if (form.scope === "region" && !String(form.region ?? "").trim()) return "Region is required for a region-scoped rule";
   // Same minimums as the backend schema (priority >= 0, usage_limit >= 1, both
@@ -88,6 +95,7 @@ function isWholeNumberAtLeast(v, min) {
 }
 
 function RuleFormModal({ show, onClose, onSave, editRule, saving }) {
+  const { baseCurrency } = useCurrency();
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState("");
 
@@ -121,7 +129,7 @@ function RuleFormModal({ show, onClose, onSave, editRule, saving }) {
     if (!form.name.trim()) return setFormError("Name is required");
     if (!form.code.trim()) return setFormError("Code is required");
     if (!form.effective_from) return setFormError("Effective from date is required");
-    const contractError = validateRuleContract(form);
+    const contractError = validateRuleContract(form, baseCurrency);
     if (contractError) return setFormError(contractError);
 
     const payload = {
@@ -197,7 +205,7 @@ function RuleFormModal({ show, onClose, onSave, editRule, saving }) {
               {VALUE_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </div>
-          <div><label htmlFor="rule-value" className="block text-xs font-medium text-slate-500 mb-1">Value{VALUE_REQUIRED_TYPES.has(form.rule_type) ? " *" : ""}</label><input id="rule-value" type="number" step="0.01" min="0" max={form.rule_type === "percentage_discount" ? 100 : undefined} className="w-full border rounded-lg px-3 py-2 text-sm" value={form.value} onChange={e => set("value", e.target.value)} /></div>
+          <div><label htmlFor="rule-value" className="block text-xs font-medium text-slate-500 mb-1">Value{VALUE_REQUIRED_TYPES.has(form.rule_type) ? " *" : ""}</label><input id="rule-value" type="number" {...(form.rule_type === "fixed_discount" ? amountInputProps(baseCurrency) : { step: "0.01", min: "0" })} max={form.rule_type === "percentage_discount" ? 100 : undefined} className="w-full border rounded-lg px-3 py-2 text-sm" value={form.value} onChange={e => set("value", e.target.value)} /></div>
           <div><label htmlFor="rule-priority" className="block text-xs font-medium text-slate-500 mb-1">Priority</label><input id="rule-priority" type="number" min="0" step="1" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.priority} onChange={e => set("priority", e.target.value)} /></div>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
