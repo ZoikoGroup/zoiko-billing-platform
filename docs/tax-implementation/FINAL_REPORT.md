@@ -32,7 +32,7 @@ Round 3 migration: b5d7f9a1c3e6 (single head now). High risk: encrypts five bill
 
 Round 3 test results (evidence/full-suite-2026-12-04.md): backend chunked run 3660 tests, 3575 passed, 4 failed (the baseline four), 81 skipped; frontend CI command 260 files, 1837 tests, all passed.
 
-Open items for the user: REVISION_CONFLICT retryable flag; seeded quote on DEMO-GBP-0001 has no rounding_mode so a governed credit note on it is refused; T12 (SEZ/export relief) NOT PROVEN because no such logic exists; draft invoice PDF in the browser shows masked registration numbers; billing_admin has no menu entry for the merged Stripe screen.
+Open items for the user: REVISION_CONFLICT retryable flag; seeded quote on DEMO-GBP-0001 has no rounding_mode so a governed credit note on it is refused; T12 (India SEZ/export relief) stays NOT PROVEN: decision 2026-12-04, needs Tax Lead rules before building (not built); draft invoice PDF in the browser shows masked registration numbers; billing_admin has no menu entry for the merged Stripe screen.
 
 ## Status
 "DONE" means built and tested locally on SQLite with fakes. It does not mean certified or live: every external vendor switch is OFF, every new rule pack is unpublished pending Tax Lead approval, every certification flag is in audit mode (E_INVOICE enforces), and no migration has been run on Postgres.
