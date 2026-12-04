@@ -1,0 +1,229 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, fireEvent, cleanup, act } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+// R2-10: the issuing-company picker on the create wizard.
+
+const mockInvoiceCreate = vi.fn();
+const mockInvoiceBulkSetItems = vi.fn();
+const mockInvoiceGet = vi.fn();
+const mockInvoiceSendEmail = vi.fn();
+const mockCustomerSearch = vi.fn();
+const mockCustomerList = vi.fn();
+const mockCustomerGet = vi.fn();
+const mockProductList = vi.fn();
+const mockProductGet = vi.fn();
+const mockProductListCategories = vi.fn();
+const mockSettingsGetConfig = vi.fn();
+const mockSettingsGetExchangeRatePair = vi.fn();
+const mockTaxList = vi.fn();
+const mockPricingListByProduct = vi.fn();
+
+const mockListLegalEntities = vi.fn();
+vi.mock("../../tax-governance/governanceService", () => ({
+  listLegalEntities: (...args) => mockListLegalEntities(...args),
+}));
+
+vi.mock("../../../service/billingService", () => ({
+  invoiceApi: {
+    create: (...args) => mockInvoiceCreate(...args),
+    bulkSetItems: (...args) => mockInvoiceBulkSetItems(...args),
+    get: (...args) => mockInvoiceGet(...args),
+    sendEmail: (...args) => mockInvoiceSendEmail(...args),
+  },
+  customerApi: {
+    search: (...args) => mockCustomerSearch(...args),
+    list: (...args) => mockCustomerList(...args),
+    get: (...args) => mockCustomerGet(...args),
+  },
+  productApi: {
+    list: (...args) => mockProductList(...args),
+    get: (...args) => mockProductGet(...args),
+    listCategories: (...args) => mockProductListCategories(...args),
+  },
+  settingsApi: {
+    getConfig: (...args) => mockSettingsGetConfig(...args),
+    getExchangeRatePair: (...args) => mockSettingsGetExchangeRatePair(...args),
+  },
+  taxApi: {
+    list: (...args) => mockTaxList(...args),
+  },
+  pricingApi: {
+    listByProduct: (...args) => mockPricingListByProduct(...args),
+  },
+}));
+
+import CreateInvoiceWizard from "./create-invoice-wizard";
+
+const ORG_SETTINGS = {
+  base_currency: "USD",
+  default_currency: "USD",
+  default_due_days: 30,
+  default_payment_terms: "net_30",
+  auto_generate_invoice_number: true,
+  relationship_terminology: "customer",
+};
+
+const CUSTOMER_SEARCH_RESULT = {
+  id: 1,
+  display_name: "Acme Corp",
+  company_name: "Acme Corp",
+  email: "acme@example.com",
+};
+
+const CUSTOMER_FULL = {
+  id: 1,
+  display_name: "Acme Corp",
+  company_name: "Acme Corp",
+  email: "acme@example.com",
+  currency: "USD",
+  payment_terms: "net_30",
+  billing_address: "123 Main St",
+  status: "active",
+};
+
+function renderWizard(props = {}) {
+  const onClose = props.onClose || vi.fn();
+  const onCreated = props.onCreated || vi.fn();
+  render(
+    <MemoryRouter>
+      <CreateInvoiceWizard {...props} onClose={onClose} onCreated={onCreated} />
+    </MemoryRouter>
+  );
+  return { onClose, onCreated };
+}
+
+async function selectCustomer() {
+  const input = await screen.findByLabelText(/search customer/i);
+  fireEvent.change(input, { target: { value: "Acme" } });
+  const option = await screen.findByRole("option", { name: /Acme Corp/i }, { timeout: 2000 });
+  fireEvent.click(option);
+  // Confirms handleCustomerSelect's async customerApi.get resolved and the
+  // form actually carries the selected customer forward.
+  await screen.findByText("Acme Corp");
+}
+
+function clickNext() {
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+}
+
+function clickBack() {
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+}
+
+// ProductSelector (always mounted on step 3, in dropdown mode) re-fetches its
+// category list (productApi.listCategories) on every render, because the
+// wizard passes it a brand-new inline `fetchCategories` callback each time —
+// so every field edit on this step (which re-renders the wizard) kicks off
+// another categories fetch. Flush the trailing one under act() with a
+// real-timer wait, after the *last* step-3 edit, so its setState doesn't fire
+// outside act() once the test has moved on to a later step.
+async function waitForProductSelectorToSettle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  });
+  expect(mockProductListCategories).toHaveBeenCalled();
+}
+
+async function addLineItem({ description, quantity, unitPrice }) {
+  fireEvent.click(screen.getByRole("button", { name: /add line item/i }));
+  if (description !== undefined) {
+    const descInput = await screen.findByLabelText(/description for item 1/i);
+    fireEvent.change(descInput, { target: { value: description } });
+  }
+  if (quantity !== undefined) {
+    fireEvent.change(screen.getByLabelText(/quantity for item 1/i), { target: { value: quantity } });
+  }
+  if (unitPrice !== undefined) {
+    fireEvent.change(screen.getByLabelText(/unit price for item 1/i), { target: { value: unitPrice } });
+  }
+  await waitForProductSelectorToSettle();
+}
+
+// Drives the wizard from a freshly-selected customer (step 1) all the way to
+// step 7 ("Actions"), filling in one valid line item along the way.
+async function advanceToActionsStep() {
+  clickNext(); // step 1 -> 2 (customer already selected)
+  await screen.findByLabelText(/invoice date/i);
+  clickNext(); // step 2 -> 3
+  await addLineItem({ description: "Consulting Services", quantity: "3", unitPrice: "150" });
+  clickNext(); // step 3 -> 4
+  await screen.findByLabelText(/global discount/i);
+  clickNext(); // step 4 -> 5
+  await screen.findByText(/Line Items \(1\)/i);
+  clickNext(); // step 5 -> 6 (PDF preview)
+  clickNext(); // step 6 -> 7
+  await screen.findByText(/Ready to Save/i);
+}
+
+beforeEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  localStorage.clear();
+
+  mockSettingsGetConfig.mockResolvedValue(ORG_SETTINGS);
+  mockSettingsGetExchangeRatePair.mockResolvedValue({ rate: 1, source: "cached" });
+  mockTaxList.mockResolvedValue([]);
+  mockCustomerSearch.mockResolvedValue([CUSTOMER_SEARCH_RESULT]);
+  mockCustomerList.mockResolvedValue({ items: [], total: 0 });
+  mockCustomerGet.mockResolvedValue(CUSTOMER_FULL);
+  mockProductList.mockResolvedValue([]);
+  mockProductListCategories.mockResolvedValue([]);
+  mockPricingListByProduct.mockResolvedValue([]);
+  mockInvoiceCreate.mockResolvedValue({ id: 501, invoice_number: "INV-000501" });
+  mockInvoiceBulkSetItems.mockResolvedValue({});
+  mockInvoiceGet.mockResolvedValue({ id: 501, invoice_number: "INV-000501", status: "draft" });
+  mockInvoiceSendEmail.mockResolvedValue({ email_delivered: true });
+});
+
+const E = (id, over = {}) => ({ id, entity_code: `E${id}`, legal_name: `Entity ${id} Ltd`, country_code: "GB", is_active: true, is_default: false, ...over });
+
+async function goToDetailsStep() {
+  await selectCustomer();
+  clickNext();
+  await screen.findByLabelText(/invoice date/i);
+}
+
+async function finishAndSave() {
+  clickNext();
+  await addLineItem({ description: "Consulting Services", quantity: "3", unitPrice: "150" });
+  clickNext(); await screen.findByLabelText(/global discount/i);
+  clickNext(); await screen.findByText(/Line Items \(1\)/i);
+  clickNext(); clickNext();
+  await screen.findByText(/Ready to Save/i);
+  fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+  await waitFor(() => expect(mockInvoiceCreate).toHaveBeenCalledTimes(1));
+  return mockInvoiceCreate.mock.calls[0][0];
+}
+
+describe("CreateInvoiceWizard: issuing company (R2-10)", () => {
+  it("is hidden with one active entity and sends no seller_entity_id", async () => {
+    mockListLegalEntities.mockResolvedValue({ items: [E(1, { is_default: true })] });
+    renderWizard();
+    await goToDetailsStep();
+    expect(screen.queryByLabelText(/issuing company/i)).not.toBeInTheDocument();
+    const payload = await finishAndSave();
+    expect(payload).not.toHaveProperty("seller_entity_id");
+  });
+
+  it("is shown with several entities, defaults to the default one and sends the chosen id", async () => {
+    mockListLegalEntities.mockResolvedValue({ items: [E(1), E(2, { is_default: true }), E(3)] });
+    renderWizard();
+    await goToDetailsStep();
+    const picker = await screen.findByLabelText(/issuing company/i);
+    await waitFor(() => expect(picker).toHaveValue("2"));
+    expect(screen.getAllByRole("option", { name: /Entity \d Ltd/ })).toHaveLength(3);
+    fireEvent.change(picker, { target: { value: "3" } });
+    const payload = await finishAndSave();
+    expect(payload.seller_entity_id).toBe(3);
+  });
+
+  it("sends the default entity when the user does not change it", async () => {
+    mockListLegalEntities.mockResolvedValue({ items: [E(1, { is_default: true }), E(2)] });
+    renderWizard();
+    await goToDetailsStep();
+    await waitFor(() => expect(screen.getByLabelText(/issuing company/i)).toHaveValue("1"));
+    const payload = await finishAndSave();
+    expect(payload.seller_entity_id).toBe(1);
+  });
+});

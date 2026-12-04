@@ -162,7 +162,7 @@ function AnomalyChecks() {
   if (!runs) return null;
   const last = runs[0];
   return (
-    <div aria-labelledby="anomaly-title">
+    <div role="group" aria-labelledby="anomaly-title">
       <h3 id="anomaly-title" className={`mb-1 text-sm font-bold ${STRONG}`}>Daily anomaly checks</h3>
       {!last ? <p className={`text-sm ${MUTED}`}>No check has run yet.</p> : (
         <>

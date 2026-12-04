@@ -16,6 +16,7 @@ import {
 import { REFUND_IN_FLIGHT_STATUSES, REFUND_FAILED_OR_CANCELLED_STATUSES } from "./refund-constants";
 import { useDropUrlParam } from "../utils/useListUrlFilters";
 
+import { currencyStep, currencyMin, currencyPlaceholder } from "../../../utils/currency";
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
@@ -688,7 +689,7 @@ export default function RefundsPage() {
                   : "");
               return createForm.amount ? `${base} · Remaining after this refund: ${formatDisplayCurrency(remaining, refundCurrency)}` : base;
             })() : undefined}>
-            <input id="refund-amount" type="number" min="0.01" step="0.01" placeholder="0.00"
+            <input id="refund-amount" type="number" min={currencyMin(refundCurrency)} step={currencyStep(refundCurrency)} placeholder={currencyPlaceholder(refundCurrency)}
               max={refundSource?.ceiling ?? undefined}
               aria-invalid={amountError ? "true" : undefined}
               value={createForm.amount}

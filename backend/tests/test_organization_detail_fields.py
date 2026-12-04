@@ -16,7 +16,7 @@ def test_detail_returns_every_editable_field(db_session):
     db_session.commit()
     user = SimpleNamespace(organization_id=org.id, role="org_admin")
     detail = get_my_organization_detail(current_user=user, db=db_session)
-    assert detail.tax_no == "27AAAPL1234C1ZV"
+    assert detail.tax_no == "••••C1ZV"   # R2-14: masked, last 4 only
     assert detail.registration_number == "U72200MH2020PTC123456"
     assert detail.legal_name == "B14 Holdings"
 

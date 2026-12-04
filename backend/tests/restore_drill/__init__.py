@@ -66,6 +66,17 @@ def export_dump(engine) -> Dict:
 def restore_dump(engine, dump: Dict) -> None:
     """Create the schema fresh (create_all stands in for the migration chain) and load the rows in dependency order."""
     Base.metadata.create_all(bind=engine)
+    # R2-17: invoices.revision is owned by triggers (invoice_items inserts bump it). A restore must load the saved
+    # revision, not re-count it, so the triggers are off while the rows load (the SQLite twin of pg_restore
+    # --disable-triggers / session_replication_role = replica; see RESTORE_DRILL.md) and put back afterwards.
+    from app.modules.billing.models import Invoice, InvoiceItem, _sqlite_revision_ddl
+    invoice_ddl, item_ddl = _sqlite_revision_ddl(Invoice.__table__, InvoiceItem.__table__)
+    trigger_names = ["trg_invoices_revision", "trg_invoice_items_revision_ins", "trg_invoice_items_revision_del",
+                     "trg_invoice_items_revision_upd", "trg_invoice_items_revision_mv"]
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as conn:
+            for name in trigger_names:
+                conn.exec_driver_sql(f"DROP TRIGGER IF EXISTS {name}")
     with engine.begin() as conn:
         for table in Base.metadata.sorted_tables:
             part = dump["tables"].get(table.name)
@@ -74,6 +85,10 @@ def restore_dump(engine, dump: Dict) -> None:
             cols = part["columns"]
             sql = f'INSERT INTO "{table.name}" ({", ".join(chr(34) + c + chr(34) for c in cols)}) VALUES ({", ".join("?" for _ in cols)})'
             conn.exec_driver_sql(sql, [tuple(_restore_value(v) for v in row) for row in part["rows"]])
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as conn:
+            for stmt in invoice_ddl + item_ddl:
+                conn.exec_driver_sql(stmt)
 
 
 def table_digest(engine, tables: List[str] = None) -> Dict[str, Dict]:

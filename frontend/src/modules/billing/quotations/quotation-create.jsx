@@ -11,9 +11,11 @@ import { CalculationEngine } from "../utils/calculation-engine";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, useConfirmationDialog } from "../../../components/billing-shared";
 import TaxReadinessWarning from "../tax/TaxReadinessWarning";
+import SellerEntityPicker, { useSellerEntities, hasChoice } from "../tax/seller-entity-picker";
 import CreditLimitWarning from "../customers/CreditLimitWarning";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE, useUnsavedChangesGuard } from "../../../components/billing-ui";
 
+import { currencyStep } from "../../../utils/currency";
 const STEPS = [
   { id: 1, label: "Customer", icon: User, description: "Select customer & addresses" },
   { id: 2, label: "Details", icon: FileText, description: "Subject, currency, dates, validity" },
@@ -37,6 +39,7 @@ const INITIAL_FORM = {
   discount_percentage: 0,
   notes: "",
   terms: "",
+  seller_entity_id: null,
 };
 
 const INITIAL_ITEM = {
@@ -71,6 +74,13 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
   const { singular } = useTerminology();
   const [step, setStep] = useState(1);
   const [form, setForm] = useState(INITIAL_FORM);
+  // R2-10: issuing company, hidden with one active entity (the server then uses the default).
+  const sellerEntities = useSellerEntities();
+  useEffect(() => {
+    if (sellerEntities.defaultId != null) {
+      setForm((p) => (p.seller_entity_id == null ? { ...p, seller_entity_id: sellerEntities.defaultId } : p));
+    }
+  }, [sellerEntities.defaultId]);
   const [items, setItems] = useState([INITIAL_ITEM]);
   // Live price preview from the backend pricing engine, for this customer in
   // the quote currency (price list, currency pricing, rules, discounts) --
@@ -512,6 +522,8 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     discount_percentage: parseFloat(form.discount_percentage || 0),
     notes: form.notes || undefined,
     terms: form.terms || undefined,
+    ...(hasChoice(sellerEntities.entities) && form.seller_entity_id != null
+      ? { seller_entity_id: Number(form.seller_entity_id) } : {}),
   });
 
   const buildItemsPayload = () => items
@@ -643,6 +655,8 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
   const renderDetailsStep = () => (
     <div className="space-y-6">
       <h3 className="text-lg font-semibold text-slate-800 flex items-center gap-2"><FileText size={20} className="text-brand-500" /> Quotation Details</h3>
+      <SellerEntityPicker entities={sellerEntities.entities} value={form.seller_entity_id}
+        onChange={(id) => setForm((p) => ({ ...p, seller_entity_id: id }))} />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Quote Number</label>
@@ -826,7 +840,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
                       </div>
                       <div>
                         <label className="block text-xs text-slate-500 mb-1">Unit Price *</label>
-                        <input type="number" min="0" step="0.01" value={item.unit_price}
+                        <input type="number" min="0" step={currencyStep(form.currency)} value={item.unit_price}
                           onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)}
                           className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                       </div>

@@ -74,9 +74,10 @@ describe("B14-B fields", () => {
       Email: "billing@acme.example", Phone: "+91 98 7654 3210", Website: "https://acme.example",
       "Street Address": "1 Main St", City: "Pune", "State / Region": "MH", "Postal Code": "411001", Country: "India",
       Currency: "INR", Timezone: "Asia/Kolkata", "Fiscal Year Start": "04-01", "Fiscal Year End": "03-31",
-      "Tax ID": "27AAAPL1234C1ZV", "Registration Number": "U72200MH2020PTC123456",
+      "Tax ID": "", "Registration Number": "U72200MH2020PTC123456",
     };
     for (const [label, value] of Object.entries(expectations)) expect(within(dialog).getByLabelText(label)).toHaveValue(value);
+    // R2-14: the tax ID is encrypted at rest; the form never prefills it, plaintext or masked.
     const readOnly = within(dialog).getByLabelText("Read-only organization details");
     expect(readOnly).toHaveTextContent("ACME");
     expect(within(dialog).queryByLabelText(/organization code/i)).toBeNull();
@@ -159,6 +160,10 @@ describe("B14 helpers mirror the backend", () => {
   it("orgFormChanges trims, upper-cases currency and never nulls the name", () => {
     const original = orgToForm(ORG);
     expect(orgFormChanges({ ...original, currency: "usd", name: "  Acme Org  " }, original)).toEqual({ currency: "USD" });
+    expect(original.tax_no).toBe("");
+    expect(orgFormChanges({ ...original, tax_no: "••••C1ZV" }, original)).toEqual({});   // masked echo ignored
+    expect(orgFormChanges({ ...original, tax_no: "" }, { ...original, tax_no: "••••C1ZV" })).toEqual({});
+    expect(orgFormChanges({ ...original, tax_no: "DE999888777" }, original)).toEqual({ tax_no: "DE999888777" });
     expect(validateOrgForm({ ...original, name: " " }).name).toBeTruthy();
     expect(validateOrgForm({ ...original, postal_code: "x".repeat(21) }).postal_code).toBeTruthy();
   });

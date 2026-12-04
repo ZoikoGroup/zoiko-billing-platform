@@ -106,7 +106,7 @@ class OrganizationResponse(BaseModel):
     email: Optional[str] = None
     phone: Optional[str] = None
     website: Optional[str] = None
-    tax_no: Optional[str] = None
+    tax_no: Optional[str] = Field(None, description="Masked (last 4 only); the full value is never returned")
     registration_number: Optional[str] = None
     currency: str
     timezone: str
@@ -118,6 +118,12 @@ class OrganizationResponse(BaseModel):
     require_tenant_approval_for_support_access: bool = False
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("tax_no", mode="before")
+    @classmethod
+    def _mask_tax_no(cls, value):
+        from app.modules.tax.identifier_crypto import mask_or_none
+        return mask_or_none(value)
 
 
 class OrganizationListResponse(BaseModel):
@@ -178,7 +184,7 @@ class OrganizationDetail(BaseModel):
     fiscal_year_end: Optional[str] = None
     # Editable via PUT /organizations/me; returned so the edit form can show
     # (and not blank out) the saved values.
-    tax_no: Optional[str] = None
+    tax_no: Optional[str] = Field(None, description="Masked (last 4 only); the full value is never returned")
     registration_number: Optional[str] = None
     billing_classification: Optional[BillingClassification] = None
     billing_source: Optional[BillingSource] = None
@@ -196,6 +202,14 @@ class OrganizationDetail(BaseModel):
 # replay — reads directly from PrivilegedTenantAccessGrant so reason/
 # ticket_reference are always present without reconstructing them from
 # audit-log metadata.
+
+    @field_validator("tax_no", mode="before")
+    @classmethod
+    def _mask_tax_no(cls, value):
+        from app.modules.tax.identifier_crypto import mask_or_none
+        return mask_or_none(value)
+
+
 class PrivilegedAccessLogEntry(BaseModel):
     id: Optional[int] = None
     requested_at: datetime

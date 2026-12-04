@@ -94,6 +94,22 @@ describe("P9 provider operations", () => {
     expect(within(screen.getByRole("list", { name: "Differences by kind" })).getByText("Total tax differs: 1")).toBeInTheDocument();
   });
 
+  // R2-13 (open item 8 of WCAG_AUDIT.md): the adapter and anomaly panels are named groups, state is text, and the
+  // adapter panel contains no control that is not a native button.
+  it("names the adapter and anomaly panels as groups and states the switches as text (R2-13)", async () => {
+    svc.listAnomalyRuns.mockResolvedValue({ items: [{ started_at: "2026-12-01T03:00:00Z", counts: { zero_tax: { found: 1, checked: 10 } },
+      markets: { GB: { invoices: 10, zero_tax_share: 0.1, baseline_zero_tax_share: 0.05, zero_tax_alert: true, rate_mix_alert: false } } }] });
+    const first = renderAt("/super-admin/tax/providers");
+    const adapters = await screen.findByRole("group", { name: "Provider adapters" });
+    expect(within(adapters).getByText(/AvaTax: live connection off/)).toBeInTheDocument();
+    expect(within(adapters).queryAllByRole("button")).toHaveLength(0);
+    first.unmount();
+    renderAt("/super-admin/tax/findings");
+    const anomaly = await screen.findByRole("group", { name: "Daily anomaly checks" });
+    expect(within(anomaly).getByText(/GB: 10 invoice\(s\)/)).toBeInTheDocument();
+    expect(within(anomaly).getByText("Needs review")).toBeInTheDocument();      // alert is icon + text, not colour only
+  });
+
   it("suspends with a reason, then MFA step-up and one retry", async () => {
     svc.providerHealthAction.mockRejectedValueOnce(STEP_UP).mockResolvedValueOnce(health("SUSPENDED"));
     renderAt("/super-admin/tax/providers");

@@ -252,6 +252,17 @@ class StripeService:
         except BillingBlockedError as exc:
             raise BadRequestException(str(exc))
 
+    def _require_payment_certification(self, invoice: Invoice) -> None:
+        """R2-2: PAYMENTS certification flag for this invoice's seller scope. Audit mode logs and lets the
+        payment through; enforce mode refuses. Refunds, webhooks and Zoiko's own subscription charging never
+        come through here."""
+        from app.modules.tax import certification_enforcement as cert
+
+        outcome = cert.evaluate(self.db, "PAYMENTS", "stripe.payment_attempt", cert.payment_parts(self.db, invoice),
+                                organization_id=invoice.organization_id, commit_on_block=True)
+        if outcome.blocked:
+            raise BadRequestException(outcome.message)
+
     def create_checkout_session(
         self,
         organization_id: int,
@@ -266,6 +277,7 @@ class StripeService:
         connected_account_id = self._connected_account_id(organization_id)
         stripe = _stripe_module()
         invoice = self.invoice_service.get_invoice(invoice_id, organization_id)
+        self._require_payment_certification(invoice)
         self._validate_invoice_payable(invoice)
         currency = self._resolve_and_validate_currency(invoice.currency)
         balance = Decimal(str(invoice.balance_due if invoice.balance_due is not None else invoice.total_amount or 0))
@@ -395,6 +407,7 @@ class StripeService:
         connected_account_id = self._connected_account_id(organization_id)
         stripe = _stripe_module()
         invoice = self.invoice_service.get_invoice(invoice_id, organization_id)
+        self._require_payment_certification(invoice)
         self._validate_invoice_payable(invoice)
         customer = self.ensure_customer(organization_id, invoice.customer_id, created_by)
         balance = Decimal(str(invoice.balance_due if invoice.balance_due is not None else invoice.total_amount or 0))
@@ -1050,7 +1063,28 @@ class StripeService:
             # a restricted or disabled tenant account would keep accepting
             # payments until someone clicked "sync" manually.
             "account.updated": self._handle_account_updated,
+            # R2-5: payouts of a connected account update the payout reconciliation
+            "payout.paid": self._handle_payout_paid,
+            "payout.failed": self._handle_payout_failed,
         }
+
+    def _payout_account_client(self):
+        """None = the live client, built lazily by the service (tests override this hook)."""
+        return None
+
+    def _handle_payout_paid(
+        self, data_object: Dict[str, Any], organization_id: Optional[int], event_account: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        from app.modules.billing.services.stripe_account_link_service import StripeAccountLinkService
+        return StripeAccountLinkService(self.db, self._payout_account_client()).apply_payout_event(
+            event_account, data_object, failed=False)
+
+    def _handle_payout_failed(
+        self, data_object: Dict[str, Any], organization_id: Optional[int], event_account: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        from app.modules.billing.services.stripe_account_link_service import StripeAccountLinkService
+        return StripeAccountLinkService(self.db, self._payout_account_client()).apply_payout_event(
+            event_account, data_object, failed=True)
 
     @staticmethod
     def _noop_handler(

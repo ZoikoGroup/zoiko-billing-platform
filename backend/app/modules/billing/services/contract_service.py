@@ -37,6 +37,7 @@ from app.modules.billing.services.invoice_service import InvoiceService
 from app.modules.billing.services.settings_service import BillingConfigurationService
 from app.modules.billing.services.quote_service import QuoteService as QuotationService
 from app.modules.billing.services.calculation_service import CalculationService
+from app.modules.billing.utils.currency_guard import assert_currency_supported
 from app.modules.billing.utils.currency_utils import round_money
 from app.modules.billing.services.tax_service import TaxService
 from app.modules.billing.services.base import filter_allowed
@@ -117,6 +118,7 @@ class ContractService:
         if "currency" not in data or not data.get("currency"):
             customer = self.customer_service.get_customer(customer_id, organization_id)
             data["currency"] = customer.currency or self.config_service.get_default_currency(organization_id)
+        assert_currency_supported(data["currency"], "contracts")
         contract = self.repo.create(
             organization_id, customer_id=customer_id,
             contract_number=contract_number, **data,
@@ -822,7 +824,8 @@ class ContractService:
                 tax_percentage=tax_pct,
                 is_tax_inclusive=bool(idata.get("is_tax_inclusive", False)),
             )
-            total_line = calc["converted_line_total"]
+            inv_currency = inv.currency
+            total_line = round_money(calc["converted_line_total"], inv_currency)
 
             ii = InvoiceItem(
                 organization_id=organization_id,
@@ -833,9 +836,9 @@ class ContractService:
                 quantity=qty,
                 unit_price=calc["converted_unit_price"],
                 discount_percentage=disc_pct,
-                discount_amount=calc["converted_discount"],
+                discount_amount=round_money(calc["converted_discount"], inv_currency),
                 tax_percentage=tax_pct,
-                tax_amount=calc["converted_tax_amount"],
+                tax_amount=round_money(calc["converted_tax_amount"], inv_currency),
                 tax_rate_id=idata.get("tax_rate_id"),
                 total=total_line,
                 is_tax_inclusive=idata.get("is_tax_inclusive", False),

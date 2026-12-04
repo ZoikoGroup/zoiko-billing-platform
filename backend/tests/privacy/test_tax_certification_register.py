@@ -28,6 +28,23 @@ def _no_step_up(monkeypatch):
     monkeypatch.setattr(settings, "TAX_REGISTRY_STEP_UP_REQUIRED", False)
 
 
+_SELLER = {}
+
+
+@pytest.fixture(autouse=True)
+def _seller_entity(db_session):
+    """R2-16: a scope needs a real seller legal entity (seller_entity_id is required)."""
+    from app.modules.tax.legal_entity_service import LegalEntityService
+    from tests.conftest import make_organization
+
+    org = make_organization(db_session, code="CERTREG", name="Cert Register Org")
+    entity = LegalEntityService(db_session).create_entity(org.id, None, entity_code="CR1", legal_name="Cert Reg Ltd")
+    db_session.commit()
+    _SELLER["id"] = entity.id
+    yield
+    _SELLER.clear()
+
+
 @pytest.fixture()
 def people(db_session):
     p = {"admin": make_super_admin(db_session, "adm@cert.example", PlatformRole.PLATFORM_ADMINISTRATOR)}
@@ -43,7 +60,8 @@ def people(db_session):
 
 def scope_body(**kw):
     body = dict(title="UK VAT B2B services", seller_ref="GB-FIXTURE-1234", registration_ref="GB123456789",
-                jurisdiction_code="GB", scenario="b2b-services", tax_route="native", payment_model="connect",
+                seller_entity_id=_SELLER.get("id"),
+                jurisdiction_code="GB", scenario="b2c_services", tax_route="native_rule_pack", payment_model="none",
                 pack_version="gb-vat-v1")
     body.update(kw)
     return body

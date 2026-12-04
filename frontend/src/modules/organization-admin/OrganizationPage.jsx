@@ -611,6 +611,7 @@ export const ORG_EDIT_FIELDS = [
 export function orgToForm(org = {}) {
   const form = {};
   for (const k of ORG_EDIT_FIELDS) form[k] = org[k] ?? "";
+  form.tax_no = "";                      // R2-14: the tax ID is stored encrypted; the form never prefills it (not even masked)
   form.timezone = org.timezone || "UTC";
   form.require_tenant_approval_for_support_access = Boolean(org.require_tenant_approval_for_support_access);
   return form;
@@ -630,6 +631,7 @@ export function orgFormChanges(form, original) {
       continue;
     }
     let v = typeof form[k] === "string" ? form[k].trim() : form[k];
+    if (k === "tax_no" && (!v || v.startsWith("•"))) continue;   // blank or a masked echo is never a new tax ID
     if (k === "currency" && v) v = v.toUpperCase();
     const before = original[k] ?? "";
     if ((v ?? "") === (typeof before === "string" ? before.trim() : before)) continue;
@@ -1376,7 +1378,8 @@ export default function OrgAdminOrganizationPage() {
                         ? [{ value: exp, label: formatMonthDay(exp) }, ...FISCAL_END_PRESETS] : FISCAL_END_PRESETS;
                     })()}
                     error={formErrors.fiscal_year_end} warn={fiscalEndWarning} />
-                  <EditField id="org-edit-tax_no" label="Tax ID" value={editForm.tax_no} onChange={setField("tax_no")} maxLength={50} mono />
+                  <EditField id="org-edit-tax_no" label="Tax ID" value={editForm.tax_no} onChange={setField("tax_no")} maxLength={50} mono
+                    placeholder={org?.tax_no ? `${org.tax_no} (leave blank to keep)` : undefined} autoComplete="off" />
                   <EditField id="org-edit-registration_number" label="Registration Number" value={editForm.registration_number} onChange={setField("registration_number")} maxLength={100} mono />
                 </div>
               </section>

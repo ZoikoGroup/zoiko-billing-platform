@@ -167,7 +167,7 @@ def test_set_platform_role_updates_target_and_audits(db_session):
     db_session.commit()
 
     result = set_platform_role(
-        user_id=target.id, platform_role="auditor", current_user=admin, db=db_session,
+        user_id=target.id, platform_role="auditor", data=None, current_user=admin, db=db_session,
     )
     assert "auditor" in result["message"]
     db_session.refresh(target)
@@ -179,8 +179,8 @@ def test_set_platform_role_updates_target_and_audits(db_session):
         .first()
     )
     assert audit_row is not None
-    assert audit_row.new_values == {"platform_role": "auditor"}
-    assert audit_row.old_values == {"platform_role": "support_operator"}
+    assert audit_row.new_values == {"platform_role": "auditor", "gates": []}
+    assert audit_row.old_values == {"platform_role": "support_operator", "gates": []}
 
 
 def test_set_platform_role_rejects_non_super_admin_target(db_session):
@@ -196,7 +196,7 @@ def test_set_platform_role_rejects_non_super_admin_target(db_session):
     db_session.commit()
 
     with pytest.raises(BadRequestException):
-        set_platform_role(user_id=org_admin.id, platform_role="auditor", current_user=admin, db=db_session)
+        set_platform_role(user_id=org_admin.id, platform_role="auditor", data=None, current_user=admin, db=db_session)
 
 
 def test_set_platform_role_rejects_invalid_role_name(db_session):
@@ -209,7 +209,7 @@ def test_set_platform_role_rejects_invalid_role_name(db_session):
     db_session.commit()
 
     with pytest.raises(BadRequestException):
-        set_platform_role(user_id=target.id, platform_role="not_a_real_role", current_user=admin, db=db_session)
+        set_platform_role(user_id=target.id, platform_role="not_a_real_role", data=None, current_user=admin, db=db_session)
 
 
 def test_capability_revoked_immediately_on_role_change(db_session):

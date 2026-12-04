@@ -239,7 +239,7 @@ def test_every_tax_route_requires_a_tenant_scoped_identity():
                 flat.append(d.call)
                 walk(d)
         walk(route.dependant)
-        # P0-9: the four activation / regime-change decisions are Zoiko tenant_tax_approver
+        # P0-9: the activation, regime-change (and R2-3 legal-basis) decisions are Zoiko tenant_tax_approver
         # (platform-role) routes that take the organization from the proposal record.
         if get_current_tenant_tax_approver in flat:
             assert get_organization_id not in flat, route.path
@@ -249,6 +249,10 @@ def test_every_tax_route_requires_a_tenant_scoped_identity():
     assert sorted(approver_paths) == sorted([
         "/api/v1/tax/activations/{activation_id}/approve", "/api/v1/tax/activations/{activation_id}/reject",
         "/api/v1/tax/regime-changes/{change_id}/approve", "/api/v1/tax/regime-changes/{change_id}/reject",
+        # R2-3: legal-basis decisions moved to the same approver, deliberately.
+        "/api/v1/tax/legal-bases/{basis_id}/approve", "/api/v1/tax/legal-bases/{basis_id}/reject",
+        # R2-14 (D-R2-a): e-invoice obligation decisions moved to the same approver, deliberately.
+        "/api/v1/tax/einvoice-obligations/{obligation_id}/approve", "/api/v1/tax/einvoice-obligations/{obligation_id}/reject",
     ])
 
 
@@ -369,3 +373,83 @@ def test_invoice_item_tax_percentage_holds_three_decimals(db_session):
     db_session.expire_all()
     from app.modules.billing.models import InvoiceItem
     assert db_session.query(InvoiceItem).filter_by(id=item.id).one().tax_percentage == Decimal("8.875")
+
+
+# ── R2-10: issuing company chosen on create / edit / finalize ────────────
+
+def test_each_entity_can_issue_and_omitting_it_uses_the_default(db_session):
+    org = _org(db_session, "R210A")
+    svc = LegalEntityService(db_session)
+    default = svc.ensure_default_entity(org.id)
+    other = svc.create_entity(org.id, 1, entity_code="B", legal_name="Second Co")
+    cust = make_customer(db_session, org.id)
+    assert _create_invoice(db_session, org, cust, seller_entity_id=default.id).seller_entity_id == default.id
+    assert _create_invoice(db_session, org, cust, seller_entity_id=other.id).seller_entity_id == other.id
+    assert _create_invoice(db_session, org, cust).seller_entity_id == default.id
+    assert _create_invoice(db_session, org, cust, seller_entity_id=None).seller_entity_id == default.id
+
+
+def test_draft_edit_refuses_a_foreign_or_inactive_entity(db_session):
+    org_a = _org(db_session, "R210B")
+    org_b = _org(db_session, "R210C")
+    svc = LegalEntityService(db_session)
+    foreign = svc.ensure_default_entity(org_b.id)
+    old = svc.create_entity(org_a.id, 1, entity_code="OLD", legal_name="Old Co")
+    svc.deactivate(old.id, org_a.id, 1)
+    cust = make_customer(db_session, org_a.id)
+    inv = _create_invoice(db_session, org_a, cust)
+    before = inv.seller_entity_id
+    with pytest.raises(NotFoundException):
+        InvoiceService(db_session).update_invoice(inv.id, org_a.id, 1, seller_entity_id=foreign.id)
+    with pytest.raises(BadRequestException, match="inactive"):
+        InvoiceService(db_session).update_invoice(inv.id, org_a.id, 1, seller_entity_id=old.id)
+    db_session.refresh(inv)
+    assert inv.seller_entity_id == before
+
+
+def test_finalize_issues_under_the_chosen_entity_and_the_entity_cannot_then_change(db_session):
+    org = _org(db_session, "R210D")
+    svc = LegalEntityService(db_session)
+    default = svc.ensure_default_entity(org.id)
+    other = svc.create_entity(org.id, 1, entity_code="B", legal_name="Second Co")
+    cust = make_customer(db_session, org.id)
+    inv = _create_invoice(db_session, org, cust, seller_entity_id=other.id)
+    make_invoice_item(db_session, org.id, inv.id)
+    issued = InvoiceService(db_session).finalize_invoice(inv.id, org.id, updated_by=1)
+    assert issued.status == InvoiceStatus.SENT
+    assert issued.seller_entity_id == other.id
+    with pytest.raises(BadRequestException, match="Only draft"):
+        InvoiceService(db_session).update_invoice(inv.id, org.id, 1, seller_entity_id=default.id)
+    db_session.refresh(inv)
+    assert inv.seller_entity_id == other.id
+
+
+def test_invoice_and_quote_schemas_accept_an_optional_seller_entity():
+    from app.modules.billing.schemas import InvoiceCreate, InvoiceUpdate, QuotationCreate, QuotationUpdate
+    inv = dict(customer_id=1, issue_date=date.today())
+    assert InvoiceCreate(**inv).seller_entity_id is None          # callers that send nothing keep working
+    assert InvoiceCreate(**inv, seller_entity_id=4).seller_entity_id == 4
+    assert InvoiceUpdate(seller_entity_id=4).model_dump(exclude_unset=True) == {"seller_entity_id": 4}
+    assert InvoiceUpdate().model_dump(exclude_unset=True) == {}
+    assert QuotationCreate(customer_id=1).seller_entity_id is None
+    assert QuotationCreate(customer_id=1, seller_entity_id=4).seller_entity_id == 4
+    assert QuotationUpdate(seller_entity_id=4).model_dump(exclude_unset=True) == {"seller_entity_id": 4}
+
+
+def test_quote_uses_the_chosen_entity_and_refuses_a_foreign_one(db_session):
+    from app.modules.billing.services.quote_service import QuoteService
+    org_a = _org(db_session, "R210E")
+    org_b = _org(db_session, "R210F")
+    svc = LegalEntityService(db_session)
+    svc.ensure_default_entity(org_a.id)
+    other = svc.create_entity(org_a.id, 1, entity_code="B", legal_name="Second Co")
+    foreign = svc.ensure_default_entity(org_b.id)
+    cust = make_customer(db_session, org_a.id)
+    q = QuoteService(db_session).create_quote(org_a.id, 1, cust.id, seller_entity_id=other.id)
+    assert q.seller_entity_id == other.id
+    default_q = QuoteService(db_session).create_quote(org_a.id, 1, cust.id)
+    assert default_q.seller_entity_id == svc.get_default_entity(org_a.id).id
+    with pytest.raises(NotFoundException):
+        QuoteService(db_session).create_quote(org_a.id, 1, cust.id, seller_entity_id=foreign.id)
+    moved = QuoteService(db_session).update_quote(default_q.id, org_a.id, 1, seller_entity_id=other.id)
+    assert moved.seller_entity_id == other.id

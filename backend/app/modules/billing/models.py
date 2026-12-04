@@ -22,12 +22,15 @@ Tables (23):
 import enum
 
 from app.core.money_type import Money
+from app.modules.tax.identifier_crypto import EncryptedIdentifier
 from sqlalchemy import (
     Column, Integer, String, Numeric, Boolean, Date, DateTime,
     Text, ForeignKey, JSON, Time, UniqueConstraint,
     Index, CheckConstraint, false,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy import event
+from sqlalchemy.schema import FetchedValue
+from sqlalchemy.orm import Session, relationship
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.sql import func
 
@@ -529,7 +532,7 @@ class BillingSetting(Base):
     dunning_level_count       = Column(Integer, default=4)
     payment_reminder_days_before = Column(Integer, default=3)
     late_payment_fee_percentage  = Column(Numeric(5, 2), default=0)
-    late_payment_fee_flat     = Column(Numeric(14, 2), default=0)
+    late_payment_fee_flat     = Column(Money(15, 3), default=0)
     enable_revenue_recognition   = Column(Boolean, default=False)
     enable_multi_currency     = Column(Boolean, default=False)
     billing_email             = Column(String(255), nullable=True)
@@ -585,19 +588,19 @@ class BillingCustomer(Base):
     shipping_country  = Column(String(100), nullable=True)
     payment_terms     = Column(String(50), default="net_30")
     currency          = Column(String(3), default="USD")
-    credit_limit      = Column(Numeric(14, 2), default=0)
+    credit_limit      = Column(Money(15, 3), default=0)
     credit_days       = Column(Integer, nullable=True)
     price_list        = Column(String(100), nullable=True)
     # Price list the pricing engine uses for this customer (before the org default).
     price_list_id     = Column(Integer, ForeignKey("price_lists.id", ondelete="SET NULL"), nullable=True, index=True)
     stripe_customer_id = Column(String(255), nullable=True, index=True)
 
-    outstanding_balance = Column(Numeric(14, 2), default=0)
-    total_revenue       = Column(Numeric(14, 2), default=0)
+    outstanding_balance = Column(Money(15, 3), default=0)
+    total_revenue       = Column(Money(15, 3), default=0)
     total_invoices      = Column(Integer, default=0)
     total_payments      = Column(Integer, default=0)
-    lifetime_value      = Column(Numeric(14, 2), default=0)
-    credit_balance      = Column(Numeric(14, 2), default=0)
+    lifetime_value      = Column(Money(15, 3), default=0)
+    credit_balance      = Column(Money(15, 3), default=0)
 
     notes             = Column(Text, nullable=True)
     tags              = Column(JSON, nullable=True)
@@ -721,8 +724,8 @@ class Product(Base):
     product_type      = Column(CaseInsensitiveEnum(ProductType), default=ProductType.SERVICE, nullable=False)
     unit_label        = Column(String(50), nullable=True)
     currency          = Column(String(3), default="USD")
-    default_price     = Column(Numeric(14, 2), default=0)
-    cost_price        = Column(Numeric(14, 2), default=0)
+    default_price     = Column(Money(15, 3), default=0)
+    cost_price        = Column(Money(15, 3), default=0)
     tax_percentage    = Column(TAX_RATE_NUMERIC, default=0)
     tax_inclusive     = Column(Boolean, default=False)
     is_subscribable   = Column(Boolean, default=False)
@@ -733,7 +736,7 @@ class Product(Base):
     billing_frequency = Column(CaseInsensitiveEnum(BillingFrequency), default=BillingFrequency.ONE_TIME, nullable=False)
     default_discount  = Column(Numeric(5, 2), default=0)
     invoice_description = Column(Text, nullable=True)
-    original_price    = Column(Numeric(14, 2), nullable=True)
+    original_price    = Column(Money(15, 3), nullable=True)
     tax_category_id   = Column(Integer, nullable=True)
     country           = Column(String(100), nullable=True)
     gst_vat_group     = Column(String(50), nullable=True)
@@ -773,8 +776,8 @@ class PricingPlan(Base):
     # The plan's own currency (None only on rows older than the column; readers
     # fall back to the product's currency).
     currency          = Column(String(3), nullable=True)
-    flat_fee          = Column(Numeric(14, 2), default=0)
-    setup_fee         = Column(Numeric(14, 2), default=0)
+    flat_fee          = Column(Money(15, 3), default=0)
+    setup_fee         = Column(Money(15, 3), default=0)
     min_quantity      = Column(Integer, default=1)
     max_quantity      = Column(Integer, nullable=True)
     trial_days        = Column(Integer, default=0)
@@ -812,7 +815,7 @@ class PlanTier(Base):
     from_quantity   = Column(Integer, nullable=False)
     to_quantity     = Column(Integer, nullable=True)
     unit_price      = Column(Numeric(16, 4), nullable=True)
-    flat_fee        = Column(Numeric(14, 2), default=0)
+    flat_fee        = Column(Money(15, 3), default=0)
     created_at      = Column(DateTime(timezone=True), server_default=func.now())
 
     pricing_plan    = relationship("PricingPlan", back_populates="tiers")
@@ -981,9 +984,9 @@ class PricingRuleTier(Base):
     from_quantity       = Column(Integer, nullable=False)
     to_quantity         = Column(Integer, nullable=True)
     discount_percentage = Column(Numeric(5, 2), nullable=True)
-    discount_amount     = Column(Numeric(14, 2), nullable=True)
+    discount_amount     = Column(Money(15, 3), nullable=True)
     unit_price          = Column(Numeric(16, 4), nullable=True)
-    flat_fee            = Column(Numeric(14, 2), default=0)
+    flat_fee            = Column(Money(15, 3), default=0)
     created_at          = Column(DateTime(timezone=True), server_default=func.now())
 
     pricing_rule        = relationship("PricingRule")
@@ -1013,8 +1016,8 @@ class Discount(Base):
     discount_type           = Column(CaseInsensitiveEnum(DiscountType), nullable=False, index=True)
     discount_value          = Column(Numeric(16, 4), nullable=False)
     value_type              = Column(String(20), default="percentage")
-    min_order_amount        = Column(Numeric(14, 2), nullable=True)
-    max_discount_amount     = Column(Numeric(14, 2), nullable=True)
+    min_order_amount        = Column(Money(15, 3), nullable=True)
+    max_discount_amount     = Column(Money(15, 3), nullable=True)
     currency          = Column(String(3), nullable=True)
     usage_limit             = Column(Integer, nullable=True)
     usage_count             = Column(Integer, default=0)
@@ -1071,8 +1074,8 @@ class DiscountUsage(Base):
     customer_id         = Column(Integer, ForeignKey("billing_customers.id", ondelete="SET NULL"), nullable=True, index=True)
     invoice_id          = Column(Integer, ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True)
     quotation_id        = Column(Integer, ForeignKey("quotations.id", ondelete="SET NULL"), nullable=True)
-    order_amount        = Column(Numeric(14, 2), nullable=False)
-    discount_amount     = Column(Numeric(14, 2), nullable=False)
+    order_amount        = Column(Money(15, 3), nullable=False)
+    discount_amount     = Column(Money(15, 3), nullable=False)
     used_at             = Column(DateTime(timezone=True), server_default=func.now(), index=True)
 
     discount            = relationship("Discount")
@@ -1097,7 +1100,7 @@ class CurrencyPricing(Base):
     product_id          = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
     currency            = Column(String(3), nullable=False, index=True)
     price               = Column(Numeric(16, 4), nullable=False)
-    cost_price          = Column(Numeric(14, 2), nullable=True)
+    cost_price          = Column(Money(15, 3), nullable=True)
     price_list_id       = Column(Integer, ForeignKey("price_lists.id", ondelete="SET NULL"), nullable=True)
     conversion_type     = Column(String(20), default="manual")
     exchange_rate       = Column(Numeric(12, 6), nullable=True)
@@ -1273,7 +1276,7 @@ class Contract(Base):
     billing_day         = Column(Integer, default=1)
     next_billing_date   = Column(Date, nullable=True)
     payment_terms       = Column(String(50), default="net_30")
-    value               = Column(Numeric(14, 2), default=0)
+    value               = Column(Money(15, 3), default=0)
     currency            = Column(String(3), nullable=False, server_default="USD")
     signed_by_customer  = Column(Boolean, default=False)
     signed_by_org       = Column(Boolean, default=False)
@@ -1315,10 +1318,10 @@ class ContractItem(Base):
     quantity            = Column(Numeric(12, 2), nullable=False, default=1)
     unit_price          = Column(Numeric(16, 4), nullable=False)
     discount_percentage = Column(Numeric(5, 2), default=0)
-    discount_amount     = Column(Numeric(14, 2), default=0)
+    discount_amount     = Column(Money(15, 3), default=0)
     tax_percentage      = Column(TAX_RATE_NUMERIC, default=0)
-    tax_amount          = Column(Numeric(14, 2), default=0)
-    total_amount        = Column(Numeric(14, 2), nullable=False)
+    tax_amount          = Column(Money(15, 3), default=0)
+    total_amount        = Column(Money(15, 3), nullable=False)
     is_tax_inclusive    = Column(Boolean, default=False)
     price_source        = Column(CaseInsensitiveEnum(PriceSource), nullable=True)
     pricing_plan_id     = Column(Integer, ForeignKey("pricing_plans.id", ondelete="SET NULL"), nullable=True, index=True)
@@ -1379,11 +1382,11 @@ class Quotation(Base):
     quote_version             = Column(Integer, default=1)
     status                    = Column(CaseInsensitiveEnum(QuoteStatus), default=QuoteStatus.DRAFT, nullable=False, index=True)
     subject                   = Column(String(500), nullable=True)
-    subtotal                  = Column(Numeric(14, 2), default=0)
+    subtotal                  = Column(Money(15, 3), default=0)
     discount_percentage       = Column(Numeric(5, 2), default=0)
-    discount_amount           = Column(Numeric(14, 2), default=0)
-    tax_amount                = Column(Numeric(14, 2), default=0)
-    total_amount              = Column(Numeric(14, 2), default=0)
+    discount_amount           = Column(Money(15, 3), default=0)
+    tax_amount                = Column(Money(15, 3), default=0)
+    total_amount              = Column(Money(15, 3), default=0)
     currency                  = Column(String(3), default="USD")
     valid_until               = Column(Date, nullable=True)
     accepted_at               = Column(DateTime, nullable=True)
@@ -1452,10 +1455,10 @@ class QuotationItem(Base):
     quantity            = Column(Numeric(12, 2), nullable=False, default=1)
     unit_price          = Column(Numeric(16, 4), nullable=False)
     discount_percentage = Column(Numeric(5, 2), default=0)
-    discount_amount     = Column(Numeric(14, 2), default=0)
+    discount_amount     = Column(Money(15, 3), default=0)
     tax_percentage      = Column(TAX_RATE_NUMERIC, default=0)
-    tax_amount          = Column(Numeric(14, 2), default=0)
-    total_amount        = Column(Numeric(14, 2), nullable=False)
+    tax_amount          = Column(Money(15, 3), default=0)
+    total_amount        = Column(Money(15, 3), nullable=False)
     is_tax_inclusive    = Column(Boolean, default=False)
     price_source        = Column(CaseInsensitiveEnum(PriceSource), nullable=True)
     # Pricing engine provenance: list / plan used, currency pricing, FX,
@@ -1466,9 +1469,9 @@ class QuotationItem(Base):
     resolved_price      = Column(Numeric(16, 4), nullable=True)
     exchange_rate       = Column(Numeric(12, 6), nullable=True)
     original_currency   = Column(String(3), nullable=True)
-    original_amount     = Column(Numeric(14, 2), nullable=True)
+    original_amount     = Column(Money(15, 3), nullable=True)
     quote_currency      = Column(String(3), nullable=True)
-    converted_amount    = Column(Numeric(14, 2), nullable=True)
+    converted_amount    = Column(Money(15, 3), nullable=True)
     # Semantics of resolved_price above -- see ResolvedPriceType. Needed so a
     # later recalculation of this item's total (e.g. after another line item
     # on the same quote is edited) knows not to re-multiply a lump-sum/
@@ -1509,7 +1512,7 @@ class SubscriptionPlan(Base):
     billing_cycles    = Column(Integer, default=0)
     pricing_model     = Column(CaseInsensitiveEnum(PricingModel), default=PricingModel.FLAT, nullable=False)
     unit_price        = Column(Numeric(16, 4), nullable=True)
-    setup_fee         = Column(Numeric(14, 2), default=0)
+    setup_fee         = Column(Money(15, 3), default=0)
     trial_days        = Column(Integer, default=0)
     is_public         = Column(Boolean, default=True)
     sort_order        = Column(Integer, default=0)
@@ -1552,9 +1555,9 @@ class Subscription(Base):
     price_source        = Column(CaseInsensitiveEnum(PriceSource), nullable=True)
     base_price          = Column(Numeric(16, 4), nullable=True)
     resolved_price      = Column(Numeric(16, 4), nullable=True)
-    setup_fee           = Column(Numeric(14, 2), default=0)
+    setup_fee           = Column(Money(15, 3), default=0)
     discount_percentage = Column(Numeric(5, 2), default=0)
-    discount_amount     = Column(Numeric(14, 2), default=0)
+    discount_amount     = Column(Money(15, 3), default=0)
     tax_percentage      = Column(TAX_RATE_NUMERIC, default=0)
     start_date          = Column(Date, nullable=False, index=True)
     current_term_start  = Column(Date, nullable=False)
@@ -1695,6 +1698,9 @@ class Invoice(Base):
     is_active           = Column(Boolean, default=True)
     deleted_at          = Column(DateTime, nullable=True)
     public_link_version = Column(Integer, nullable=False, default=1, server_default="1")
+    # R2-4: content revision, bumped when the invoice or one of its lines changes (a database trigger, see the R2-17 block
+    # at the end of this module). finalize takes expected_revision and answers 409 when it no longer matches.
+    revision            = Column(Integer, nullable=False, default=1, server_default="1", server_onupdate=FetchedValue())
     # Client-supplied key for retry-safe draft invoice creation. It is scoped
     # by organization so a tenant cannot consume another tenant's key.
     idempotency_key      = Column(String(255), nullable=True)
@@ -2597,7 +2603,7 @@ class DunningLevel(Base):
     max_days_overdue  = Column(Integer, nullable=True)
     action_type       = Column(CaseInsensitiveEnum(DunningActionType), nullable=False)
     action_template   = Column(String(500), nullable=True)
-    fee_amount        = Column(Numeric(14, 2), default=0)
+    fee_amount        = Column(Money(15, 3), default=0)
     fee_percentage    = Column(Numeric(5, 2), default=0)
     is_active         = Column(Boolean, default=True)
     created_at        = Column(DateTime(timezone=True), server_default=func.now())
@@ -2620,7 +2626,7 @@ class DunningCase(Base):
     invoice_id          = Column(Integer, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
     status              = Column(CaseInsensitiveEnum(DunningStatus), default=DunningStatus.ACTIVE, nullable=False, index=True)
     current_level       = Column(Integer, nullable=False, default=1)
-    total_overdue_amount = Column(Numeric(14, 2), nullable=False)
+    total_overdue_amount = Column(Money(15, 3), nullable=False)
     days_overdue        = Column(Integer, nullable=False)
     last_action_at      = Column(DateTime, nullable=True)
     last_action_type    = Column(CaseInsensitiveEnum(DunningActionType), nullable=True)
@@ -2676,8 +2682,8 @@ class CollectionsCase(Base):
     case_number         = Column(String(50), nullable=False)
     status              = Column(CaseInsensitiveEnum(CollectionsStatus), default=CollectionsStatus.OPEN, nullable=False, index=True)
     assigned_to         = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    total_outstanding   = Column(Numeric(14, 2), nullable=False)
-    amount_collected    = Column(Numeric(14, 2), default=0)
+    total_outstanding   = Column(Money(15, 3), nullable=False)
+    amount_collected    = Column(Money(15, 3), default=0)
     days_overdue        = Column(Integer, nullable=False)
     priority            = Column(CaseInsensitiveEnum(CollectionsPriority), default=CollectionsPriority.NORMAL, nullable=False, index=True)
     last_contact_at     = Column(DateTime, nullable=True)
@@ -2761,7 +2767,7 @@ class PromiseToPay(Base):
     invoice_id          = Column(Integer, ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True, index=True)
     dunning_case_id     = Column(Integer, ForeignKey("dunning_cases.id", ondelete="SET NULL"), nullable=True, index=True)
     collections_case_id = Column(Integer, ForeignKey("collections_cases.id", ondelete="SET NULL"), nullable=True, index=True)
-    promise_amount      = Column(Numeric(14, 2), nullable=False)
+    promise_amount      = Column(Money(15, 3), nullable=False)
     promise_date        = Column(Date, nullable=False)
     status              = Column(CaseInsensitiveEnum(PromiseToPayStatus), default=PromiseToPayStatus.PENDING, nullable=False, index=True)
     notes               = Column(Text, nullable=True)
@@ -2800,9 +2806,9 @@ class RevenueRecognitionSchedule(Base):
     invoice_id          = Column(Integer, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
     subscription_id     = Column(Integer, ForeignKey("subscriptions.id", ondelete="SET NULL"), nullable=True)
     recognition_method  = Column(CaseInsensitiveEnum(RecognitionMethod), nullable=False)
-    total_amount        = Column(Numeric(14, 2), nullable=False)
-    recognized_amount   = Column(Numeric(14, 2), default=0)
-    deferred_amount     = Column(Numeric(14, 2), default=0)
+    total_amount        = Column(Money(15, 3), nullable=False)
+    recognized_amount   = Column(Money(15, 3), default=0)
+    deferred_amount     = Column(Money(15, 3), default=0)
     start_date          = Column(Date, nullable=False)
     end_date            = Column(Date, nullable=False)
     status              = Column(CaseInsensitiveEnum(RecognitionStatus), default=RecognitionStatus.PENDING, nullable=False)
@@ -2832,7 +2838,7 @@ class RevenueRecognitionEntry(Base):
     organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
     schedule_id     = Column(Integer, ForeignKey("revenue_recognition_schedules.id", ondelete="CASCADE"), nullable=False, index=True)
     entry_date      = Column(Date, nullable=False)
-    amount          = Column(Numeric(14, 2), nullable=False)
+    amount          = Column(Money(15, 3), nullable=False)
     is_released     = Column(Boolean, default=False)
     released_at     = Column(DateTime, nullable=True)
     created_at      = Column(DateTime(timezone=True), server_default=func.now())
@@ -3092,7 +3098,7 @@ class BillingConfiguration(Base):
     default_due_days                = Column(Integer, default=30)
     payment_reminder_days_before    = Column(Integer, default=3)
     late_payment_fee_percentage     = Column(Numeric(5, 2), default=0)
-    late_payment_fee_flat           = Column(Numeric(14, 2), default=0)
+    late_payment_fee_flat           = Column(Money(15, 3), default=0)
 
     # ── Currency ──
     base_currency                   = Column(CaseInsensitiveEnum(CurrencyCode), default=CurrencyCode.USD, nullable=False)
@@ -3136,7 +3142,7 @@ class BillingConfiguration(Base):
     auto_capture_enabled            = Column(Boolean, default=True)
     refund_settings                 = Column(JSON, default=lambda: {"auto_approve": False, "refund_window_days": 30, "require_reason": True})
     grace_period_days               = Column(Integer, default=0)
-    credit_limit                    = Column(Numeric(14, 2), default=0)
+    credit_limit                    = Column(Money(15, 3), default=0)
 
     # ── Tax ──
     tax_calculation_method          = Column(CaseInsensitiveEnum(TaxCalculationMethod), default=TaxCalculationMethod.EXCLUSIVE, nullable=False)
@@ -3148,7 +3154,9 @@ class BillingConfiguration(Base):
     # tax_label (the tax SYSTEM's name, e.g. "GST"/"VAT") and from
     # tax_number (the org's actual stored identifier value below).
     tax_id_label                    = Column(String(100), nullable=True)
-    tax_number                      = Column(String(100), nullable=True)
+    # R2-14: the seller-block copy of the organization tax number; encrypted at rest
+    # (enc:v1), masked in every response, decrypted server-side only to print documents.
+    tax_number                      = Column(EncryptedIdentifier, nullable=True)
     tax_profiles                    = Column(JSON, default=lambda: [])
     is_tax_inclusive_default        = Column(Boolean, default=False)
     show_tax_on_invoice             = Column(Boolean, default=True)
@@ -3576,3 +3584,70 @@ class Dispute(Base):
 
     def __repr__(self):
         return f"<Dispute id={self.id} gateway_id={self.gateway_dispute_id} status={self.status}>"
+
+
+# ── R2-4 / R2-17: invoice revision counter ───────────────────────────────────
+# Columns whose change is NOT an edit of what the customer is billed (bookkeeping, links, reminders), so a
+# client holding revision N is not made stale by the quote step or a reminder.
+_REVISION_IGNORED = frozenset({
+    "revision", "updated_at", "updated_by", "tax_quote_id", "reminded_at", "sent_at", "stripe_invoice_id",
+    "stripe_payment_intent_id", "stripe_checkout_session_id", "public_link_version",
+})
+_ITEM_REVISION_IGNORED = frozenset({"updated_at", "updated_by"})
+
+# R2-17: the database owns the counter. A trigger bumps invoices.revision for every content change, whichever way
+# it was written (ORM, Query.update, update() statements, raw SQL), so there is no ORM hook any more. PostgreSQL
+# gets its triggers from alembic f7a9c1e3b5d0; SQLite (tests, local) gets the equivalent here when the tables are
+# created, so the tests exercise the same behaviour. The column is marked server-updated so the ORM re-reads it.
+
+
+def _sqlite_revision_ddl(invoice_table, item_table):
+    inv_cols = [c.name for c in invoice_table.columns if c.name not in _REVISION_IGNORED]
+    item_cols = [c.name for c in item_table.columns if c.name not in _ITEM_REVISION_IGNORED]
+    inv_changed = " OR ".join(f'NEW."{c}" IS NOT OLD."{c}"' for c in inv_cols)
+    item_changed = " OR ".join(f'NEW."{c}" IS NOT OLD."{c}"' for c in item_cols)
+    bump = "UPDATE invoices SET revision = COALESCE(revision, 1) + 1 WHERE id = {};"
+    invoice_ddl = [
+        "CREATE TRIGGER IF NOT EXISTS trg_invoices_revision AFTER UPDATE ON invoices "
+        f"WHEN NEW.revision IS OLD.revision AND ({inv_changed}) "
+        "BEGIN UPDATE invoices SET revision = COALESCE(OLD.revision, 1) + 1 WHERE id = NEW.id; END",
+    ]
+    item_ddl = [
+        "CREATE TRIGGER IF NOT EXISTS trg_invoice_items_revision_ins AFTER INSERT ON invoice_items "
+        f"BEGIN {bump.format('NEW.invoice_id')} END",
+        "CREATE TRIGGER IF NOT EXISTS trg_invoice_items_revision_del AFTER DELETE ON invoice_items "
+        f"BEGIN {bump.format('OLD.invoice_id')} END",
+        "CREATE TRIGGER IF NOT EXISTS trg_invoice_items_revision_upd AFTER UPDATE ON invoice_items "
+        f"WHEN {item_changed} BEGIN {bump.format('NEW.invoice_id')} END",
+        "CREATE TRIGGER IF NOT EXISTS trg_invoice_items_revision_mv AFTER UPDATE ON invoice_items "
+        f"WHEN NEW.invoice_id IS NOT OLD.invoice_id BEGIN {bump.format('OLD.invoice_id')} END",
+    ]
+    return invoice_ddl, item_ddl
+
+
+def _register_sqlite_revision_triggers():
+    from sqlalchemy import DDL
+
+    invoice_ddl, item_ddl = _sqlite_revision_ddl(Invoice.__table__, InvoiceItem.__table__)
+    for stmt in invoice_ddl:
+        event.listen(Invoice.__table__, "after_create", DDL(stmt).execute_if(dialect="sqlite"))
+    for stmt in item_ddl:
+        event.listen(InvoiceItem.__table__, "after_create", DDL(stmt).execute_if(dialect="sqlite"))
+
+
+_register_sqlite_revision_triggers()
+
+
+# R2-6: round Money columns to the row's own currency at write time (models that carry a currency).
+from app.core.money_type import register_money_rounding  # noqa: E402
+
+register_money_rounding(Product, PricingPlan, Discount, CurrencyPricing, Contract, Quotation, Subscription)
+# R2-15: customer credit limit and credit balance are in the customer's own currency; the other customer money
+# columns (outstanding_balance, total_revenue, lifetime_value) are base-currency figures, rounded by the services.
+register_money_rounding(BillingCustomer, only={"credit_limit", "credit_balance"})
+
+# R2-15: new documents only in fully covered currencies (see utils/currency_guard.py).
+from app.modules.billing.utils.currency_guard import register_currency_guard  # noqa: E402
+
+register_currency_guard((Quotation, "quotes"), (Contract, "contracts"), (Invoice, "invoices"),
+                        (CreditNote, "credit notes"), (Subscription, "subscriptions"))

@@ -55,6 +55,11 @@ export function canReadCertification(platformRole) {
   return [RELEASE_SIGNATORY, TAX_PUBLISHER, AUDITOR].includes(platformRole);
 }
 
+/** Change a flag's enforcement mode (tax_certification.mode): the platform administrator only (D-R2-c). */
+export function canChangeCertificationModes(platformRole) {
+  return platformRole === "platform_administrator";
+}
+
 /** Register scopes, move state, sign gates, switch flags (tax_certification.manage / .sign). */
 export function canManageCertification(platformRole) {
   return platformRole === RELEASE_SIGNATORY;

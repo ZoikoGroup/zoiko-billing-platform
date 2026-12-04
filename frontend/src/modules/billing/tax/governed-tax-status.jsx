@@ -14,7 +14,11 @@ export const TAX_STATUS = {
 export const OWNER_LABELS = {
   billing_admin: "Billing admin",
   org_admin: "Organization admin",
+  // The tenant Finance Approver still decides product classifications; tax
+  // activations, regime changes and legal bases are decided by Zoiko's tax approver.
   finance_approver: "Finance approver",
+  tenant_tax_approver: "Zoiko tax approver",
+  zoiko_tax_approver: "Zoiko tax approver",
   zoiko_tax_team: "Zoiko tax team",
 };
 

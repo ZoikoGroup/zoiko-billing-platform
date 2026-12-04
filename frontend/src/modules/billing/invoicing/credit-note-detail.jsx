@@ -11,6 +11,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { StatusBadge } from "../../../components/billing-shared";
 import { PageHeader, Button, Modal, ActivityTimeline, CommunicationHistory } from "../../../components/billing-ui";
 
+import { currencyStep } from "../../../utils/currency";
 // pdfmake + vfs_fonts are lazy-loaded inside buildCreditNotePdf() so the
 // ~1.74 MB font bundle is only fetched when the user clicks "Download".
 
@@ -558,7 +559,7 @@ export default function CreditNoteDetailPage() {
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Amount *</label>
-            <input type="number" min="0" max={cn.remaining_amount || undefined} step="0.01" value={applyForm.amount} onChange={(e) => setApplyForm((p) => ({ ...p, amount: e.target.value }))} className={inputClass} />
+            <input type="number" min="0" max={cn.remaining_amount || undefined} step={currencyStep(cn.currency)} value={applyForm.amount} onChange={(e) => setApplyForm((p) => ({ ...p, amount: e.target.value }))} className={inputClass} />
           </div>
         </div>
       </Modal>

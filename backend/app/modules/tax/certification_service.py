@@ -35,6 +35,7 @@ from app.modules.tax.certification_models import (
     ScopeState,
     TaxCertificationEvent,
     TaxCertificationGate,
+    TaxCertificationGrandfather,
     TaxCertificationScope,
     TaxReleaseSignatoryGate,
 )
@@ -83,6 +84,8 @@ def mask_reference(value: Optional[str]) -> Optional[str]:
 
 def scope_key(parts: dict) -> str:
     norm = "|".join((str(parts.get(f) or "").strip().lower()) for f in SCOPE_FIELDS)
+    if parts.get("registration_entity_id") is not None:     # R2-16: two registrations never collide on last 4
+        norm += f"|reg:{parts['registration_entity_id']}"
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()
 
 
@@ -158,7 +161,61 @@ def assigned_gates(db: Session, user_id: int) -> list:
 
 # ── scopes ──────────────────────────────────────────────────────────────
 
+def _check_identity(db: Session, seller_entity_id, registration_entity_id, scenario=None):
+    """Validate the internal keys of a scope (R2-16): the seller must exist; a registration must belong to that
+    seller and is not allowed for the operational scenarios that carry no registration. Returns the registration
+    row or None. Raises a clear 400."""
+    from app.modules.tax import certification_resolver as resolver
+    from app.modules.tax.models import EntityTaxRegistration, SellerLegalEntity
+
+    if seller_entity_id is None:
+        raise BadRequestException("seller_entity_id is required: a scope is matched to a seller legal entity by its "
+                                  "internal id. Choose the existing seller legal entity.")
+    if db.get(SellerLegalEntity, seller_entity_id) is None:
+        raise BadRequestException("The seller legal entity does not exist.")
+    if registration_entity_id is None:
+        return None
+    reg = db.get(EntityTaxRegistration, registration_entity_id)
+    if reg is None or reg.seller_entity_id != seller_entity_id:
+        raise BadRequestException("The tax registration does not exist for this seller legal entity.")
+    if normalize_scenario(scenario) in (resolver.SCENARIO_PAYMENT_COLLECTION, resolver.SCENARIO_ACCOUNTING_EXPORT):
+        raise BadRequestException("A payment collection or accounting export scope carries no registration.")
+    return reg
+
+
+def normalize_scenario(value) -> str:
+    return str(value or "").strip().lower()
+
+
+def _duplicate_identity(db: Session, scope_id, seller_entity_id, registration_entity_id, parts: dict):
+    """Another scope with the same internal identity and vocabulary (would make a request match two scopes)."""
+    q = db.query(TaxCertificationScope).filter(
+        TaxCertificationScope.seller_entity_id == seller_entity_id,
+        TaxCertificationScope.registration_entity_id == registration_entity_id) if registration_entity_id is not None         else db.query(TaxCertificationScope).filter(TaxCertificationScope.seller_entity_id == seller_entity_id,
+                                                    TaxCertificationScope.registration_entity_id.is_(None))
+    fields = ("jurisdiction_code", "scenario", "tax_route", "fx_policy", "payment_model", "document_capability",
+              "pack_version")
+    for other in q.all():
+        if other.id != scope_id and all(normalize_scenario(getattr(other, f)) == normalize_scenario(parts.get(f))
+                                        for f in fields):
+            return other
+    return None
+
+
 def create_scope(db: Session, actor, *, title: str, **parts) -> TaxCertificationScope:
+    from app.modules.tax import certification_resolver as resolver
+
+    seller_entity_id = parts.pop("seller_entity_id", None)
+    registration_entity_id = parts.pop("registration_entity_id", None)
+    reg = _check_identity(db, seller_entity_id, registration_entity_id, parts.get("scenario"))
+    bad = resolver.validate_vocabulary(
+        scenario=parts.get("scenario"), tax_route=parts.get("tax_route"), fx_policy=parts.get("fx_policy") or "none",
+        payment_model=parts.get("payment_model"), document_capability=parts.get("document_capability") or "none")
+    if bad:
+        raise BadRequestException("A scope used for enforcement takes only the closed scope vocabulary; not "
+                                  "recognised: " + ", ".join(bad) + ".")
+    if reg is not None and not parts.get("registration_ref") and reg.registration_number_last4:
+        parts["registration_ref"] = "•" * 4 + reg.registration_number_last4      # masked display only
     parts["seller_ref"] = mask_reference(parts.get("seller_ref")) or "unspecified"
     parts["registration_ref"] = mask_reference(parts.get("registration_ref"))
     for required in ("jurisdiction_code", "scenario", "tax_route", "payment_model", "pack_version"):
@@ -166,14 +223,15 @@ def create_scope(db: Session, actor, *, title: str, **parts) -> TaxCertification
             raise BadRequestException(f"{required} is part of the scope key and is required.")
     parts.setdefault("fx_policy", "none")
     parts.setdefault("document_capability", "none")
-    key = scope_key(parts)
-    if db.query(TaxCertificationScope).filter(TaxCertificationScope.scope_key == key).first():
+    key = scope_key({**parts, "registration_entity_id": registration_entity_id})
+    if db.query(TaxCertificationScope).filter(TaxCertificationScope.scope_key == key).first() or             _duplicate_identity(db, None, seller_entity_id, registration_entity_id, parts):
         raise BadRequestException("A register entry already exists for this exact scope.")
     now = _now()
     extras = {k: parts.pop(k) for k in ("owner_user_id", "rollback_owner", "release_id", "build_sha", "config_hash",
                                         "effective_from", "review_expires_at") if k in parts}
     scope = TaxCertificationScope(scope_key=key, title=title, state=ScopeState.INVENTORY, created_by=actor.id,
-                                  created_at=now, updated_at=now, **parts, **extras)
+                                  created_at=now, updated_at=now, seller_entity_id=seller_entity_id,
+                                  registration_entity_id=registration_entity_id, **parts, **extras)
     for gate in ReleaseGate:
         scope.gates.append(TaxCertificationGate(gate=gate, result=GateResult.NOT_RUN))
     db.add(scope)
@@ -185,6 +243,78 @@ def create_scope(db: Session, actor, *, title: str, **parts) -> TaxCertification
 
 def list_scopes(db: Session) -> list:
     return db.query(TaxCertificationScope).order_by(TaxCertificationScope.id).all()
+
+
+# ── R2-16: scopes that cannot match yet, and the explicit backfill ───────
+
+MAX_BACKFILL = 200
+
+
+def unmatched_scopes(db: Session) -> list:
+    """Scopes that cannot match a request today: no seller_entity_id (never matches anything) or a masked
+    registration_ref without an internal registration key (cannot match a request that uses a registration).
+    Read-only; shows only the masked references, never the internal ids."""
+    out = []
+    for s in list_scopes(db):
+        missing = []
+        if s.seller_entity_id is None:
+            missing.append("seller_entity_id")
+        if s.registration_ref and s.registration_entity_id is None:
+            missing.append("registration_entity_id")
+        if missing:
+            out.append({"id": s.id, "title": s.title, "state": s.state.name, "seller_ref": s.seller_ref,
+                        "registration_ref": s.registration_ref, "jurisdiction_code": s.jurisdiction_code,
+                        "scenario": s.scenario, "pack_version": s.pack_version, "missing": missing})
+    return out
+
+
+def count_scopes_without_seller(db: Session) -> int:
+    return db.query(TaxCertificationScope).filter(TaxCertificationScope.seller_entity_id.is_(None)).count()
+
+
+def backfill_scope_identity(db: Session, actor, mappings: list, reason: str, before_change=None) -> list:
+    """Set seller_entity_id / registration_entity_id on OLD scopes from an explicit mapping supplied by the caller
+    (never guessed from the masked references). All or nothing. Only a missing value is filled: an identity
+    already set is never changed here (register a new scope instead). The registration must belong to the
+    seller; when both the scope and the registration carry a last-4 they must agree (a typo check)."""
+    reason = (reason or "").strip()
+    if len(reason) < 10:
+        raise BadRequestException("Setting the seller of a scope needs a reason (at least 10 characters).")
+    if not mappings:
+        raise BadRequestException("Supply at least one mapping.")
+    if len(mappings) > MAX_BACKFILL:
+        raise BadRequestException(f"At most {MAX_BACKFILL} scopes per request.")
+    if len({m["scope_id"] for m in mappings}) != len(mappings):
+        raise BadRequestException("A scope appears twice in the mapping.")
+    plan = []
+    for m in mappings:
+        scope = get_scope(db, m["scope_id"])
+        seller_id, reg_id = m.get("seller_entity_id"), m.get("registration_entity_id")
+        if scope.seller_entity_id is not None and seller_id not in (None, scope.seller_entity_id):
+            raise BadRequestException(f"Scope {scope.id} already has a seller; it is not changed here.")
+        if scope.registration_entity_id is not None and reg_id not in (None, scope.registration_entity_id):
+            raise BadRequestException(f"Scope {scope.id} already has a registration; it is not changed here.")
+        seller_id = scope.seller_entity_id if scope.seller_entity_id is not None else seller_id
+        reg_id = scope.registration_entity_id if scope.registration_entity_id is not None else reg_id
+        reg = _check_identity(db, seller_id, reg_id, scope.scenario)
+        if reg is not None and reg.registration_number_last4 and scope.registration_ref and                 not scope.registration_ref.endswith(reg.registration_number_last4):
+            raise BadRequestException(f"Scope {scope.id}: the registration does not match the scope's masked "
+                                      "registration reference.")
+        if _duplicate_identity(db, scope.id, seller_id, reg_id, {f: getattr(scope, f) for f in (
+                "jurisdiction_code", "scenario", "tax_route", "fx_policy", "payment_model", "document_capability",
+                "pack_version")}):
+            raise BadRequestException(f"Scope {scope.id}: another scope already exists for this seller and scope.")
+        plan.append((scope, seller_id, reg_id))
+    if before_change is not None:
+        before_change()
+    now = _now()
+    for scope, seller_id, reg_id in plan:
+        before = {"seller": scope.seller_entity_id, "registration": scope.registration_entity_id}
+        scope.seller_entity_id, scope.registration_entity_id, scope.updated_at = seller_id, reg_id, now
+        _event(db, scope, actor.id, "identity", {"reason": reason, "from": str(before), "to": str(
+            {"seller": seller_id, "registration": reg_id})})
+    db.commit()
+    return [p[0] for p in plan]
 
 
 # ── signatories ─────────────────────────────────────────────────────────
@@ -365,6 +495,152 @@ def reopen(db: Session, actor, scope_id: int, reason: str) -> TaxCertificationSc
     return scope
 
 
+# ── grandfathering (R2-2, Q4): a signed, expiring exception ───────────────
+
+MAX_GRANDFATHER_DAYS = 90
+
+
+def _flag_names(flags) -> list:
+    names = []
+    for f in flags or []:
+        try:
+            names.append(CapabilityFlag[str(f).upper()].name)
+        except KeyError:
+            raise BadRequestException(f"Unknown capability flag {f!r}.")
+    if not names:
+        raise BadRequestException("Choose at least one capability flag to grandfather.")
+    return sorted(set(names))
+
+
+def _grandfather(db: Session, grandfather_id: int) -> TaxCertificationGrandfather:
+    row = db.get(TaxCertificationGrandfather, grandfather_id)
+    if row is None:
+        raise NotFoundException("Grandfather exception", grandfather_id)
+    return row
+
+
+def request_grandfather(db: Session, actor, scope_id: int, *, flags: list, reason: str, days: int) -> TaxCertificationGrandfather:
+    """Open an exception for one scope. It does nothing until BOTH signatures are in."""
+    scope = get_scope(db, scope_id)
+    if scope.seller_entity_id is None:
+        raise BadRequestException("This scope has no seller entity key, so no request can match it; register the "
+                                  "scope with a seller entity first.")
+    reason = (reason or "").strip()
+    if len(reason) < 10:
+        raise BadRequestException("A grandfather exception needs a reason (at least 10 characters).")
+    if not 1 <= int(days) <= MAX_GRANDFATHER_DAYS:
+        raise BadRequestException(f"A grandfather exception lasts 1 to {MAX_GRANDFATHER_DAYS} days.")
+    now = _now()
+    row = TaxCertificationGrandfather(scope_id=scope.id, flags=_flag_names(flags), reason=reason,
+                                      expires_at=now + timedelta(days=int(days)), created_by=actor.id, created_at=now)
+    db.add(row)
+    db.flush()
+    _event(db, scope, actor.id, "grandfather", {"action": "requested", "flag": ",".join(row.flags), "reason": reason,
+                                                "to": row.expires_at.isoformat()})
+    db.commit()
+    return row
+
+
+def sign_grandfather(db: Session, actor, grandfather_id: int, role: str, before_change=None) -> TaxCertificationGrandfather:
+    """role = "publisher" (a tax publisher) or "signatory" (a release signatory holding G8). The two must be
+    different people. A renewal is a new exception and needs both signatures again."""
+    from app.modules.auth.models import PlatformRole
+    from app.modules.tax.certification_resolver import grandfather_status
+
+    row = _grandfather(db, grandfather_id)
+    scope = get_scope(db, row.scope_id)
+    status = grandfather_status(row)
+    if status in ("REVOKED", "EXPIRED"):
+        raise BadRequestException(f"This exception is {status}; request a new one.")
+    if role == "publisher":
+        if actor.platform_role != PlatformRole.TAX_PUBLISHER:
+            raise ForbiddenException("The first signature is the tax publisher's (Tax Lead).")
+        if row.publisher_signed_by is not None:
+            raise BadRequestException("The tax publisher has already signed this exception.")
+        if row.signatory_signed_by == actor.id:
+            raise ForbiddenException("The two signatures must be from different people.")
+    elif role == "signatory":
+        if actor.platform_role != PlatformRole.RELEASE_SIGNATORY or "G8" not in assigned_gates(db, actor.id):
+            raise ForbiddenException("The second signature is a release signatory holding G8 (CTO + Release Manager).")
+        if row.signatory_signed_by is not None:
+            raise BadRequestException("The release signatory has already signed this exception.")
+        if row.publisher_signed_by == actor.id:
+            raise ForbiddenException("The two signatures must be from different people.")
+    else:
+        raise BadRequestException("Unknown signature role.")
+    if before_change is not None:
+        before_change()
+    now = _now()
+    if role == "publisher":
+        row.publisher_signed_by, row.publisher_signed_at = actor.id, now
+    else:
+        row.signatory_signed_by, row.signatory_signed_at = actor.id, now
+    _event(db, scope, actor.id, "grandfather", {"action": f"signed_{role}", "flag": ",".join(row.flags),
+                                                "to": row.expires_at.isoformat()})
+    db.commit()
+    return row
+
+
+def revoke_grandfather(db: Session, actor, grandfather_id: int, reason: str) -> TaxCertificationGrandfather:
+    row = _grandfather(db, grandfather_id)
+    reason = (reason or "").strip()
+    if len(reason) < 5:
+        raise BadRequestException("Revoking an exception needs a reason.")
+    if row.revoked_at is not None:
+        raise BadRequestException("This exception is already revoked.")
+    row.revoked_at, row.revoked_by, row.revoke_reason = _now(), actor.id, reason
+    _event(db, get_scope(db, row.scope_id), actor.id, "grandfather", {"action": "revoked", "flag": ",".join(row.flags),
+                                                                      "reason": reason})
+    db.commit()
+    return row
+
+
+def grandfather_view(row: TaxCertificationGrandfather, scope: Optional[TaxCertificationScope] = None,
+                     now: Optional[datetime] = None) -> dict:
+    from app.modules.tax.certification_resolver import grandfather_status
+
+    now = now or _now()
+    scope = scope or row.scope
+    expires = _aware(row.expires_at)
+    return {"id": row.id, "scope_id": row.scope_id, "scope_title": scope.title, "seller_ref": scope.seller_ref,
+            "jurisdiction_code": scope.jurisdiction_code, "flags": list(row.flags or []), "reason": row.reason,
+            "status": grandfather_status(row, now), "expires_at": expires.isoformat(),
+            "days_left": max(0, (expires - now).days) if expires > now else 0,
+            "publisher_signed": row.publisher_signed_by is not None,
+            "publisher_signed_by": row.publisher_signed_by, "signatory_signed": row.signatory_signed_by is not None,
+            "signatory_signed_by": row.signatory_signed_by, "created_at": _aware(row.created_at).isoformat()}
+
+
+def list_grandfathers(db: Session, include_closed: bool = False) -> list:
+    from app.modules.tax.certification_resolver import grandfather_status
+
+    now = _now()
+    out = []
+    for row in db.query(TaxCertificationGrandfather).order_by(TaxCertificationGrandfather.id.desc()).all():
+        if grandfather_status(row, now) in ("ACTIVE", "AWAITING_SIGNATURE") or include_closed:
+            out.append(grandfather_view(row, now=now))
+    return out
+
+
+def grandfather_counts(db: Session) -> dict:
+    """Counts only, for the Compliance Dashboard."""
+    from app.modules.tax.certification_resolver import grandfather_status
+
+    now = _now()
+    counts = {"active": 0, "expiring_30_days": 0, "awaiting_signature": 0, "expired": 0}
+    for row in db.query(TaxCertificationGrandfather).filter(TaxCertificationGrandfather.revoked_at.is_(None)):
+        status = grandfather_status(row, now)
+        if status == "ACTIVE":
+            counts["active"] += 1
+            if _aware(row.expires_at) <= now + timedelta(days=30):
+                counts["expiring_30_days"] += 1
+        elif status == "AWAITING_SIGNATURE":
+            counts["awaiting_signature"] += 1
+        elif status == "EXPIRED":
+            counts["expired"] += 1
+    return counts
+
+
 # ── views ───────────────────────────────────────────────────────────────
 
 def scope_view(db: Session, scope: TaxCertificationScope, user, *, detail: bool = False) -> dict:
@@ -382,8 +658,16 @@ def scope_view(db: Session, scope: TaxCertificationScope, user, *, detail: bool 
             "expired": problem == "EXPIRED APPROVAL", "clears": problem is None,
             "can_sign": g.gate.name in mine,
         })
+    exceptions = [grandfather_view(g, scope, now) for g in db.query(TaxCertificationGrandfather).filter(
+        TaxCertificationGrandfather.scope_id == scope.id).order_by(TaxCertificationGrandfather.id.desc()).all()]
+    grandfathered = any(e["status"] == "ACTIVE" for e in exceptions) and not (
+        verdict["decision"] == "GO" and scope.state in LIVE_STATES)
     view = {
         "id": scope.id, "title": scope.title, "state": scope.state.name,
+        # GRANDFATHERED is its own status: never shown as CERTIFIED (R2-2, Q4). The seller entity key stays internal.
+        "display_status": "GRANDFATHERED" if grandfathered else scope.state.name,
+        "grandfathered": grandfathered, "grandfathers": exceptions,
+        "enforceable": scope.seller_entity_id is not None,
         "doc01_state": DOC01_STATE[scope.state],
         "jurisdiction_code": scope.jurisdiction_code, "seller_ref": scope.seller_ref,
         "registration_ref": scope.registration_ref, "scenario": scope.scenario, "tax_route": scope.tax_route,

@@ -7,6 +7,8 @@ import {
   InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useCursorList,
   useReferenceList,
 } from "../tax-control-center/shared";
+import { GstinFeedback } from "./GstinInput";
+import { HSN_SAC_MESSAGES, checkHsnSac, isGstinType } from "./indiaGst";
 import { DecisionBar, EvidenceUpload, SectionTitle, TenantEvidenceExport, canPropose, useTenantNames } from "./common";
 import {
   addCertificate, addTaxId, decideClassification, decideManualResolution, getCustomerTaxEvidence, listJurisdictions,
@@ -78,18 +80,24 @@ export function ClassificationScreen({ user }) {
   const [product, setProduct] = useState(null);
   const [codeId, setCodeId] = useState("");
   const [reason, setReason] = useState("");
+  const [hsn, setHsn] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const nameOf = useTenantNames();
   const codeFieldId = useId();
+  const hsnId = useId();
+  const chosenCode = codes.find((c) => String(c.id) === String(codeId));
+  const hsnProblem = hsn.trim() && chosenCode ? checkHsnSac(hsn, chosenCode.supply_category === "SERVICES") : null;
   const reasonId = useId();
   useEffect(() => { listTaxCodes().then((d) => setCodes(d?.items || [])).catch(() => {}); }, []);
   const submit = async () => {
+    if (hsnProblem) { setError(HSN_SAC_MESSAGES[hsnProblem]); return; }
     setBusy(true);
     setError(null);
     try {
-      await proposeClassification({ product_id: product.id, tax_code_id: Number(codeId), ...(reason ? { reason } : {}) });
-      setProposing(false); setProduct(null); setCodeId(""); setReason(""); setReload((n) => n + 1);
+      await proposeClassification({ product_id: product.id, tax_code_id: Number(codeId), ...(reason ? { reason } : {}),
+        ...(hsn.trim() ? { hsn_sac_code: hsn.trim() } : {}) });
+      setProposing(false); setProduct(null); setCodeId(""); setReason(""); setHsn(""); setReload((n) => n + 1);
     } catch (err) { setError(err?.message || "Couldn't propose."); } finally { setBusy(false); }
   };
   return (
@@ -105,7 +113,7 @@ export function ClassificationScreen({ user }) {
         {list.items.map((c) => (
           <li key={c.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className={`text-sm font-semibold ${STRONG}`}>{c.product_name || `Product #${c.product_id}`} → {c.tax_code} ({humanize(c.supply_category)})</span>
+              <span className={`text-sm font-semibold ${STRONG}`}>{c.product_name || `Product #${c.product_id}`} → {c.tax_code} ({humanize(c.supply_category)}){c.hsn_sac_code ? ` · ${c.supply_category === "SERVICES" ? "SAC" : "HSN"} ${c.hsn_sac_code}` : ""}</span>
               <TaxStatusBadge status={c.status} />
             </div>
             <p className={`text-xs ${MUTED}`}>
@@ -131,6 +139,12 @@ export function ClassificationScreen({ user }) {
         <Field label="Tax code" htmlFor={codeFieldId} required>
           <Select id={codeFieldId} value={codeId} onChange={setCodeId} required placeholder="Choose…"
                   options={codes.map((c) => ({ value: c.id, label: `${c.code} — ${c.name} (${humanize(c.supply_category)})` }))} />
+        </Field>
+        <Field label="HSN / SAC code (India GST)" htmlFor={hsnId}
+               hint="Services: 6-digit SAC starting 99. Goods: 4, 6 or 8-digit HSN. Leave empty outside India.">
+          <input id={hsnId} className={FORM_CONTROL_CLASS} value={hsn} maxLength={8} inputMode="numeric" autoComplete="off"
+                 aria-invalid={hsnProblem ? true : undefined} onChange={(e) => setHsn(e.target.value.trim())} />
+          {hsnProblem && <p role="alert" className="mt-1 text-xs text-red-800">{HSN_SAC_MESSAGES[hsnProblem]}</p>}
         </Field>
         <Field label="Reason" htmlFor={reasonId}>
           <input id={reasonId} className={FORM_CONTROL_CLASS} value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -234,6 +248,7 @@ function AddForm({ title, fields, onSubmit, submitLabel }) {
                 <input id={`${base}-${f.key}`} type={f.type || "text"} className={FORM_CONTROL_CLASS} value={form[f.key] ?? ""}
                        required={f.required} onChange={(e) => setForm((x) => ({ ...x, [f.key]: e.target.value }))} />
               )}
+              {f.feedback?.(form)}
             </Field>
           ))}
         </FormGrid>
@@ -317,7 +332,9 @@ export function CustomerEvidenceScreen({ user }) {
               <h3 className={`text-sm font-bold ${STRONG}`}>Tax IDs</h3>
               {writer && (
                 <AddForm title="Add tax ID" submitLabel="Add"
-                         fields={[{ key: "value", label: "Tax ID", required: true }, { key: "id_type", label: "Type" },
+                         fields={[{ key: "value", label: "Tax ID", required: true,
+                                    feedback: (f) => (isGstinType(f.id_type) ? <GstinFeedback value={f.value} /> : null) },
+                                  { key: "id_type", label: "Type (GSTIN for an India GST number)" },
                                   { key: "country_code", label: "Country (ISO 2)" }]}
                          onSubmit={(f) => act("taxid", () => addTaxId(customer.id, clean(f)))} />
               )}
@@ -325,7 +342,11 @@ export function CustomerEvidenceScreen({ user }) {
             <ul className="space-y-2">
               {(evidence.tax_ids || []).map((t) => (
                 <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-                  <span className={`text-sm ${STRONG}`}>{t.value} {t.id_type ? `(${t.id_type})` : ""}</span>
+                  <span className={`text-sm ${STRONG}`}>{t.value} {t.id_type ? `(${t.id_type})` : ""}
+                    {t.verification_status === "NOT_VALID" && (
+                      <span role="alert" className="block text-xs text-red-800">Failed validation: this tax ID will not be used. Retire it and add the corrected number.</span>
+                    )}
+                  </span>
                   <span className="flex items-center gap-2">
                     <TaxStatusBadge status={t.verification_status} />
                     {writer && <Button size="sm" loading={busy === `retire-${t.id}`} onClick={() => act(`retire-${t.id}`, () => retireTaxId(t.id))}>Retire</Button>}
