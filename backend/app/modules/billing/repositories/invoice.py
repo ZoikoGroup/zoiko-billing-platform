@@ -71,13 +71,16 @@ class InvoiceRepository(BaseRepository[Invoice]):
             Invoice.is_active == True,
         ).group_by(Invoice.status).all()
 
+        from app.modules.billing.services.metrics import base_money
+        money = base_money(self.db, organization_id)
         total_count = 0
-        total_amount = 0.0
+        total_amount = Decimal("0")
         counts = {}
         for status, count, amount in rows:
             total_count += count
-            total_amount += float(amount)
-            counts[status.value if hasattr(status, "value") else str(status)] = {"count": count, "amount": float(amount)}
+            total_amount += Decimal(str(amount))
+            counts[status.value if hasattr(status, "value") else str(status)] = {"count": count, "amount": money(amount)}
+        total_amount = money(total_amount)
 
         paid = counts.get("paid", {"count": 0, "amount": 0.0})
         overdue = counts.get("overdue", {"count": 0, "amount": 0.0})
@@ -189,8 +192,9 @@ class InvoiceRepository(BaseRepository[Invoice]):
         per-customer there (the shape CollectionService.get_aging_buckets/
         get_collections_queue currently use)."""
         from app.modules.billing.models import BillingCustomer
-        from app.modules.billing.services.metrics import overdue_invoice_clause
+        from app.modules.billing.services.metrics import base_money, overdue_invoice_clause
 
+        money = base_money(self.db, organization_id)
         rate = self._rate_case(Invoice.currency, currency_rates)
         rows = (
             self.db.query(
@@ -217,7 +221,7 @@ class InvoiceRepository(BaseRepository[Invoice]):
             {
                 "customer_id": customer_id,
                 "customer_name": display_name or company_name,
-                "total_overdue": float(total),
+                "total_overdue": money(total),
                 "invoice_count": count,
                 "oldest_due_date": oldest_due.isoformat() if oldest_due else None,
             }
@@ -305,8 +309,10 @@ class InvoiceRepository(BaseRepository[Invoice]):
             func.coalesce(func.sum(Invoice.total_amount * rate), 0),
             func.coalesce(func.sum(Invoice.tax_amount * rate), 0),
         ).filter(*base_filters).one()
-        total_amount = float(total_amount)
-        total_tax = float(total_tax)
+        from app.modules.billing.services.metrics import base_money
+        money = base_money(self.db, organization_id)
+        total_amount = money(total_amount)
+        total_tax = money(total_tax)
         paid_amount = metrics.collected_revenue(issue_from, issue_to)
         outstanding_amount = metrics.outstanding()
         today = date.today()
@@ -342,7 +348,7 @@ class InvoiceRepository(BaseRepository[Invoice]):
             self.overdue_filter_clause(),
         ).one()
         overdue_count = overdue_count or 0
-        overdue_amount = float(overdue_amount)
+        overdue_amount = money(overdue_amount)
 
         avg_days_query = self.db.query(
             func.avg(
@@ -418,6 +424,8 @@ class InvoiceRepository(BaseRepository[Invoice]):
         return results
 
     def get_status_distribution(self, organization_id: int) -> List[Dict[str, Any]]:
+        from app.modules.billing.services.metrics import base_money
+        money = base_money(self.db, organization_id)
         results = self.db.query(
             Invoice.status,
             func.count(Invoice.id),
@@ -437,7 +445,7 @@ class InvoiceRepository(BaseRepository[Invoice]):
             "refunded": "#ec4899",
         }
         return [
-            {"name": status.value.replace("_", " ").title(), "value": count, "amount": float(amount), "color": colors.get(status.value, "#6b7280")}
+            {"name": status.value.replace("_", " ").title(), "value": count, "amount": money(amount), "color": colors.get(status.value, "#6b7280")}
             for status, count, amount in results
         ]
 

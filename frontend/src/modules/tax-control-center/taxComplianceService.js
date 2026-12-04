@@ -1,4 +1,4 @@
-import { api } from "../../service/api";
+import { API_BASE_URL, api, getAccessToken } from "../../service/api";
 
 /**
  * Super Admin "Tax & Compliance" extras (P0-9, P0-10). The backend is the
@@ -17,9 +17,23 @@ const CERT = `${SA}/tax-certification`;
 export const listTenantApprovals = () => api.get(`${SA}/tenant-tax-approvals`);
 
 export const decideTenantProposal = (item, approve, body = {}) => {
-  const path = item.kind === "activation" ? "activations" : "regime-changes";
+  const path = { activation: "activations", regime_change: "regime-changes", legal_basis: "legal-bases", einvoice_obligation: "einvoice-obligations" }[item.kind];
   return api.post(`${TAX}/${path}/${item.id}/${approve ? "approve" : "reject"}`, body);
 };
+
+// D-R2-b: view-only evidence of a PENDING proposal; every call is audited server side.
+export const getTenantEvidenceReference = (item) => api.get(`${SA}/tenant-tax-approvals/${item.kind}/${item.id}/evidence`);
+
+export async function openTenantEvidenceDocument(item, source) {
+  const query = source ? `?source=${encodeURIComponent(source)}` : "";
+  const res = await fetch(`${API_BASE_URL}${SA}/tenant-tax-approvals/${item.kind}/${item.id}/evidence/document${query}`, {
+    headers: { Authorization: `Bearer ${getAccessToken()}` },
+  });
+  if (!res.ok) throw new Error("The supporting document is not available (it is only shown while the proposal is pending).");
+  const url = URL.createObjectURL(await res.blob());
+  window.open(url, "_blank", "noopener");
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
 
 // ── Compliance dashboard (counts only) ──────────────────────────────────
 export const getComplianceDashboard = () => api.get(`${SA}/tax-compliance/dashboard`);
@@ -32,6 +46,12 @@ export const transitionCertificationScope = (scopeId, body) => api.post(`${CERT}
 export const setCertificationFlag = (scopeId, flag, body) => api.post(`${CERT}/scopes/${scopeId}/flags/${flag}`, body);
 export const reopenCertificationScope = (scopeId, body) => api.post(`${CERT}/scopes/${scopeId}/reopen`, body);
 export const listReleaseSignatories = () => api.get(`${CERT}/signatories`);
+export const getEnforcementModes = () => api.get(`${CERT}/modes`);
+export const setEnforcementMode = (flag, body) => api.put(`${CERT}/modes/${flag}`, body);
+export const listGrandfathers = () => api.get(`${CERT}/grandfathers`);
+export const requestGrandfather = (scopeId, body) => api.post(`${CERT}/scopes/${scopeId}/grandfathers`, body);
+export const signGrandfather = (id, role, body = {}) => api.post(`${CERT}/grandfathers/${id}/sign-${role}`, body);
+export const revokeGrandfather = (id, reason) => api.post(`${CERT}/grandfathers/${id}/revoke`, { reason });
 export const assignSignatoryGates = (userId, gates) => api.put(`${CERT}/signatories/${userId}/gates`, { gates });
 
 // ── Statutory FX policy (P1-1) ──────────────────────────────────────────

@@ -154,6 +154,16 @@ class AccountingExportService:
 
     # ── run ────────────────────────────────────────────────────────────────
 
+    def _require_reporting_certification(self, organization_id: int, target: str) -> None:
+        """R2-2 (Q2): the REPORTING flag gates the WHOLE run for the export target, never a single record (a
+        partial export would leave a tenant's books silently incomplete). Not enabled: the run does not start."""
+        from app.modules.tax import certification_enforcement as cert
+
+        outcome = cert.evaluate(self.db, "REPORTING", "accounting_export.run", cert.export_parts(self.db, organization_id, target),
+                                organization_id=organization_id, commit_on_block=True)
+        if outcome.blocked:
+            raise BadRequestException(outcome.message)
+
     def run(self, organization_id: int, user_id: Optional[int], target: str, start: date, end: date) -> dict:
         if target not in available_targets():
             raise BadRequestException("Unknown export target.")
@@ -161,6 +171,7 @@ class AccountingExportService:
             raise BadRequestException("The period end is before its start.")
         if (end - start).days > MAX_PERIOD_DAYS:
             raise BadRequestException(f"An export period is at most {MAX_PERIOD_DAYS} days.")
+        self._require_reporting_certification(organization_id, target)
         sink = resolve_sink(target)
         db, org = self.db, organization_id
         key = batch_key(org, target, start, end)

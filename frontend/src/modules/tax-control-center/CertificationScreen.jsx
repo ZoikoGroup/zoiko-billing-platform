@@ -4,10 +4,10 @@ import { Field, FORM_CONTROL_CLASS, FormModal } from "../../components/billing-u
 import {
   ActionBar, InlineError, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useStepUp,
 } from "./shared";
-import { canManageCertification } from "./access";
+import { canManageCertification, TAX_PUBLISHER } from "./access";
 import {
-  createCertificationScope, listCertificationScopes, setCertificationFlag, signCertificationGate,
-  transitionCertificationScope,
+  createCertificationScope, getEnforcementModes, listCertificationScopes, listGrandfathers, setCertificationFlag,
+  signCertificationGate, signGrandfather, transitionCertificationScope,
 } from "./taxComplianceService";
 
 /* Certification & Release (P0-10, Doc 03). One record per release scope with
@@ -17,6 +17,7 @@ import {
  * register read-only. The backend enforces all of it. */
 
 const FLAGS = ["PAYMENTS", "TAX_NATIVE", "TAX_PROVIDER", "TENANT_MANAGED", "E_INVOICE", "REPORTING"];
+const MODE_LABEL = { off: "Off", audit: "Audit only (logs, never blocks)", enforce: "Enforced (blocks)" };
 const NEXT_STATE = { INVENTORY: "BUILD_READY", BUILD_READY: "TESTED", TESTED: "CERTIFIED", CERTIFIED: "PILOT_LIVE", PILOT_LIVE: "LIVE" };
 
 function SignModal({ target, onClose, onSubmit, busy, error }) {
@@ -74,6 +75,8 @@ function NewScopeModal({ open, onClose, onSubmit, busy, error }) {
     ["jurisdiction_code", "Jurisdiction"], ["scenario", "Supply and buyer scenario"], ["tax_route", "Tax route"],
     ["fx_policy", "FX policy", false], ["payment_model", "Payment model"], ["document_capability", "Document capability", false],
     ["pack_version", "Pack or provider version"],
+    ["seller_entity_id", "Seller entity id (internal key from the DevOps inventory; never displayed)"],
+    ["registration_entity_id", "Tax registration id (internal; leave empty for payment and export scopes)", false],
   ];
   return (
     <FormModal open={open} onClose={onClose} busy={busy} error={error} submitLabel="Register scope" title="Register a release scope"
@@ -89,9 +92,66 @@ function NewScopeModal({ open, onClose, onSubmit, busy, error }) {
   );
 }
 
+/* R2-2: how each flag is enforced today. Changed only by a platform administrator (MFA step-up, reason, audited). */
+function ModesPanel({ modes }) {
+  if (!modes || modes.length === 0) return null;
+  return (
+    <div role="group" className="mb-4 rounded-xl border border-slate-200 p-3 dark:border-slate-700" aria-labelledby="cert-modes-title">
+      <h3 id="cert-modes-title" className={`text-sm font-semibold ${STRONG}`}>Enforcement mode per capability flag</h3>
+      <p className={`text-xs ${MUTED}`}>
+        Read only here. Audit only records what would have been blocked and lets the request through. A platform administrator
+        changes a mode under Platform, Certification modes (MFA, reason, audited).
+      </p>
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {modes.map((m) => (
+          <li key={m.flag} className="rounded-lg border border-slate-200 px-2 py-1 text-xs dark:border-slate-700">
+            <span className={STRONG}>{humanize(m.flag)}: {MODE_LABEL[m.mode] || m.mode}</span>
+            {m.source === "env" && <span className="ml-1 font-semibold text-amber-700 dark:text-amber-300">(emergency override)</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/* R2-2: signed exceptions. A grandfathered scope is never shown as certified; it needs two signatures (Tax Lead and a
+ * G8 release signatory, different people) and lasts at most 90 days. */
+function GrandfatherPanel({ items, role, hasG8, onSign, busy }) {
+  if (!items || items.length === 0) return null;
+  return (
+    <div role="group" className="mb-4 rounded-xl border border-amber-300 p-3 dark:border-amber-700" aria-labelledby="cert-gf-title">
+      <h3 id="cert-gf-title" className={`text-sm font-semibold ${STRONG}`}>Grandfathered scopes</h3>
+      <p className={`text-xs ${MUTED}`}>Working under a signed exception, not certified. On expiry the normal gate result applies again.</p>
+      <ul className="mt-2 space-y-1">
+        {items.map((g) => (
+          <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span className={STRONG}>
+              {g.scope_title} · {g.jurisdiction_code} · {g.flags.map(humanize).join(", ")} ·{" "}
+              <strong>{g.status === "ACTIVE" ? `${g.days_left} days left` : humanize(g.status)}</strong>
+              <span className={MUTED}> · Tax Lead {g.publisher_signed ? "signed" : "not signed"} · G8 {g.signatory_signed ? "signed" : "not signed"}</span>
+            </span>
+            <span className="flex gap-3">
+              {role === TAX_PUBLISHER && !g.publisher_signed && (
+                <button type="button" disabled={busy === `gf-${g.id}`} onClick={() => onSign(g, "publisher")}
+                        aria-label={`Sign the exception for ${g.scope_title} as Tax Lead`}
+                        className="inline-flex min-h-6 items-center font-semibold text-brand-700 underline dark:text-brand-300">Sign as Tax Lead</button>
+              )}
+              {hasG8 && !g.signatory_signed && (
+                <button type="button" disabled={busy === `gf-${g.id}`} onClick={() => onSign(g, "signatory")}
+                        aria-label={`Sign the exception for ${g.scope_title} as G8 signatory`}
+                        className="inline-flex min-h-6 items-center font-semibold text-brand-700 underline dark:text-brand-300">Sign as G8</button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function GateTable({ scope, onSign }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Release gates for ${scope.title} (scrollable)`}>
       <table className="w-full min-w-[640px] text-left text-sm">
         <caption className="sr-only">Release gates for {scope.title}</caption>
         <thead>
@@ -135,6 +195,8 @@ export default function CertificationScreen({ user }) {
   const [signing, setSigning] = useState(null);
   const [signError, setSignError] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [modes, setModes] = useState([]);
+  const [grandfathers, setGrandfathers] = useState([]);
   const stepUp = useStepUp();
   const canManage = canManageCertification(user?.platform_role);
 
@@ -144,6 +206,14 @@ export default function CertificationScreen({ user }) {
       setError(null);
     } catch (err) {
       setError(err?.message || "Could not load the register.");
+    }
+    try {                                              // R2-2 panels: a failure here never hides the register
+      const [m, g] = await Promise.all([getEnforcementModes(), listGrandfathers()]);
+      setModes(m?.items || []);
+      setGrandfathers(g?.items || []);
+    } catch {
+      setModes([]);
+      setGrandfathers([]);
     }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -173,6 +243,8 @@ export default function CertificationScreen({ user }) {
   };
 
   const hasG8 = (data.my_gates || []).includes("G8");
+  const signException = (g, role) => act(`gf-${g.id}`, () => stepUp.run((factor) => signGrandfather(g.id, role, factor)),
+                                         "Signature recorded.");
   return (
     <section className={PANEL} aria-labelledby="cert-title">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
@@ -189,6 +261,8 @@ export default function CertificationScreen({ user }) {
       </div>
       <InlineError message={error} />
       {notice && <p role="status" className="mb-3 text-sm font-medium text-emerald-800 dark:text-emerald-200">{notice}</p>}
+      <ModesPanel modes={modes} />
+      <GrandfatherPanel items={grandfathers} role={user?.platform_role} hasG8={hasG8} onSign={signException} busy={busy} />
       {data.items.length === 0 ? (
         <p className={`py-6 text-center text-sm ${MUTED}`}>No release scopes are registered yet.</p>
       ) : (
@@ -198,7 +272,7 @@ export default function CertificationScreen({ user }) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className={`font-semibold ${STRONG}`}>{scope.title}</h3>
                 <span className="flex items-center gap-2">
-                  <TaxStatusBadge status={scope.state} />
+                  <TaxStatusBadge status={scope.display_status || scope.state} />
                   <strong className={scope.decision === "GO" ? "text-emerald-800 dark:text-emerald-200" : "text-red-700 dark:text-red-300"}>
                     {scope.decision === "GO" ? "GO" : "NO-GO"}
                   </strong>

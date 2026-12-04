@@ -29,6 +29,7 @@ from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.document_sequence import DocumentSequenceService
 from app.modules.billing.services.settings_service import BillingConfigurationService
 from app.modules.billing.services.base import safe_commit_and_refresh, filter_allowed
+from app.modules.billing.utils.currency_utils import money_json
 from app.modules.billing.utils.validators import validate_gst_format, validate_pan_format
 
 logger = logging.getLogger("zoiko_billing")
@@ -349,7 +350,7 @@ class CustomerService:
         invoice is refused."""
         from app.modules.billing.services.metrics import BillingMetrics, build_currency_rates
         from app.modules.billing.services.settings_service import BillingConfigurationService
-        from app.modules.billing.utils.currency_utils import round_money
+        from app.modules.billing.utils.currency_utils import format_amount, money_json, round_money
 
         config_service = BillingConfigurationService(self.db)
         customer = self.get_customer(customer_id, organization_id)
@@ -372,15 +373,15 @@ class CustomerService:
         over = after > limit_base
         result.update({
             "over_limit": over,
-            "credit_limit": float(round_money(limit_base, base)),
-            "outstanding": float(round_money(outstanding, base)),
-            "after": float(round_money(after, base)),
+            "credit_limit": money_json(limit_base, base),
+            "outstanding": money_json(outstanding, base),
+            "after": money_json(after, base),
         })
         if over:
             result["message"] = (
-                f"{customer.display_name or customer.company_name} would owe {result['after']:,.2f} {base}, "
-                f"over their credit limit of {result['credit_limit']:,.2f} {base}"
-                f" (currently owes {result['outstanding']:,.2f})."
+                f"{customer.display_name or customer.company_name} would owe {format_amount(after, base)} {base}, "
+                f"over their credit limit of {format_amount(limit_base, base)} {base}"
+                f" (currently owes {format_amount(outstanding, base)})."
             )
         return result
 
@@ -999,8 +1000,10 @@ class CustomerService:
         adj_type: str, reason: str, updated_by: int,
     ) -> Dict[str, Any]:
         customer = self.repo.get_by_id(customer_id, organization_id)
-        prev = Decimal(str(customer.credit_balance or 0))
-        adj = Decimal(str(amount))
+        from app.modules.billing.utils.currency_utils import round_money
+        cur = customer.currency
+        prev = round_money(customer.credit_balance or 0, cur)
+        adj = round_money(amount, cur)                       # R2-15: the customer currency's minor units
         if adj_type == "increase":
             new_balance = prev + adj
         elif adj_type == "decrease":
@@ -1015,9 +1018,9 @@ class CustomerService:
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "BillingCustomer", customer_id)
         return {
             "customer_id": customer_id,
-            "previous_balance": float(prev),
-            "new_balance": float(customer.credit_balance or 0),
-            "adjustment": float(adj),
+            "previous_balance": money_json(prev, cur),
+            "new_balance": money_json(customer.credit_balance, cur),
+            "adjustment": money_json(adj, cur),
             "type": adj_type,
             "message": f"Credit balance {adj_type} of {adj} completed",
         }

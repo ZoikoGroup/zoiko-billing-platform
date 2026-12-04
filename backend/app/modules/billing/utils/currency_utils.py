@@ -73,6 +73,33 @@ def round_money(amount, currency_code: str = None) -> Decimal:
     return Decimal(str(amount)).quantize(quantum, rounding=ROUND_HALF_UP)
 
 
+def money_json(amount, currency_code: str = None):
+    """R2-15: a money amount for a JSON number field, computed from Decimal and quantized to the currency's
+    minor units first (JPY 0, GBP 2, KWD 3). float() of the quantized value serializes as the shortest exact
+    text (1200.013, never 1200.0129999), so response shapes stay numbers but carry no binary float noise."""
+    return float(round_money(amount if amount is not None else 0, currency_code))
+
+
+def split_amount(total, count: int, currency_code: str = None) -> list:
+    """Split `total` over `count` periods at the currency's minor units: equal rounded shares, the last period
+    absorbs the remainder, so the parts always add up to the rounded total exactly (no minor unit lost or
+    invented). count < 1 gives []."""
+    if count < 1:
+        return []
+    total = round_money(total, currency_code)
+    share = round_money(total / Decimal(count), currency_code)
+    parts = [share] * (count - 1)
+    parts.append(total - share * (count - 1))
+    return parts
+
+
+def format_amount(amount, currency_code: str = None) -> str:
+    """Amount text with thousands separators at the currency's own minor units (JPY 0, GBP 2, KWD 3).
+    Same text as the old f"{round_money(x, cur):,.2f}" for every 2-decimal currency."""
+    digits = get_currency_decimal_digits(currency_code) if currency_code else 2
+    return f"{round_money(amount, currency_code):,.{digits}f}"
+
+
 def percentage_of(amount, percentage) -> Decimal:
     """Returns `percentage`% of `amount` (e.g. percentage_of(200, 10) -> 20).
     Centralizes the `amount * percentage / 100` pattern used for discounts,

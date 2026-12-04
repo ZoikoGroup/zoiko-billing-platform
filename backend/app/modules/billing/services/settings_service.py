@@ -544,6 +544,12 @@ class BillingConfigurationService:
         self, organization_id: int, updated_by: int, **data: Any,
     ) -> BillingConfiguration:
         logger.info("Updating billing configuration for organization_id=%s by user_id=%s, fields=%s", organization_id, updated_by, list(data.keys()))
+        from app.modules.tax.identifier_crypto import is_masked, mask_or_none
+
+        if is_masked(data.get("tax_number")):
+            data.pop("tax_number")      # a masked value echoed back by a form is never a new identifier
+        elif isinstance(data.get("tax_number"), str):
+            data["tax_number"] = data["tax_number"].strip() or None
         errors = self._validate_config_data(data)
         if errors:
             logger.warning("Validation failed for organization_id=%s: %s", organization_id, errors)
@@ -628,11 +634,20 @@ class BillingConfigurationService:
         if data.get("base_currency") is not None:
             data["home_currency"] = data["base_currency"]
 
+        # R2-15: the flat late fee and default credit limit are in the base currency: store them at its minor units.
+        if data.get("late_payment_fee_flat") is not None or data.get("credit_limit") is not None:
+            from app.modules.billing.utils.currency_utils import round_money
+            base_cur = data.get("base_currency") or data.get("default_currency") or self.get_default_currency(organization_id)
+            for _k in ("late_payment_fee_flat", "credit_limit"):
+                if data.get(_k) is not None:
+                    data[_k] = round_money(data[_k], base_cur)
+
         try:
             config = self.repo.upsert(organization_id, updated_by=updated_by, **data)
             self.audit.log(
                 organization_id, updated_by, BillingAuditAction.UPDATE,
-                "BillingConfiguration", config.id, new_values=data,
+                "BillingConfiguration", config.id,
+                new_values=({**data, "tax_number": mask_or_none(data["tax_number"])} if data.get("tax_number") else data),
             )
             if data.get("timezone"):
                 self._mirror_timezone(organization_id, updated_by, data["timezone"])

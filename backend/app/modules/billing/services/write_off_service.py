@@ -37,7 +37,7 @@ from app.modules.billing.services.base import (
 )
 from app.modules.billing.services.customer_service import CustomerService
 from app.modules.billing.services.invoice_service import InvoiceService
-from app.modules.billing.utils.currency_utils import round_money
+from app.modules.billing.utils.currency_utils import format_amount, round_money
 from app.services.email_service import send_write_off_email
 
 logger = logging.getLogger("zoiko_billing")
@@ -433,7 +433,7 @@ class WriteOffService:
                 customer_name=customer.display_name or customer.company_name,
                 write_off_number=write_off.write_off_number,
                 write_off_date=str(write_off.executed_at.date()) if write_off.executed_at else "",
-                amount=f"{round_money(write_off.amount or 0, write_off.currency):,.2f}",
+                amount=format_amount(write_off.amount or 0, write_off.currency),
                 currency=write_off.currency or "USD",
                 reason=write_off.reason or "",
                 organization_id=organization_id,

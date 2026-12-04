@@ -86,3 +86,30 @@ Each fix has a test in `TaxScreens.a11y.test.jsx` (state, caption, named button,
 
 No conformance level is claimed for any screen. An accessibility conformance statement, if wanted, must come from an
 independent audit after items 1 to 5 are done.
+
+## R2-13: the eight open items, and the Round 2 screens
+
+Still an internal audit, NOT a conformance claim. Tests: `frontend/src/modules/tax-control-center/Round2Screens.a11y.test.jsx`
+(axe via the shared helper, plus targeted DOM checks), `frontend/src/components/BillingShell.a11y.test.jsx`, and one added test in
+`ProviderOperations.test.jsx`. jsdom cannot measure contrast, target size, reflow or focus visibility, so items 1, 2, 3, 4, 5 and 7
+are only PARTLY closed: the automated part is done and named below; the browser, assistive technology or human part stays open.
+
+| Item | Automated check added (test name) | What it fixed | Still open |
+|---|---|---|---|
+| 1 Contrast | "open item 1 (colour contrast)": token arithmetic for 10 pairs and a source guard against light text tokens | no defect found | measured contrast in a real browser, light and dark, focus ring and selected border (1.4.3, 1.4.11) |
+| 2 Keyboard | "open item 2 (keyboard)": Certification Sign by Enter, Escape, focus returns; Platform Roles editor takes focus; radio group | Platform Roles editor did not receive focus when opened (2.4.3) | real browser tab-order walk, focus not obscured by sticky header (2.4.11) |
+| 3 Screen reader | "open item 3 (screen reader)": live regions for Platform Roles save, Stripe status, invoice 202 notice, debit preview | Stripe state section now `aria-live=polite`; 202 notice is a polite status, not an alert; debit preview is a status | NVDA/JAWS/VoiceOver pass |
+| 4 Reflow | "open item 4 (reflow)": four scrolling tables are focusable named regions | scroll regions of Webhook Inbox, shared TaxTable, Certification gate table, Platform Roles table now `tabindex=0`, `role=region`, labelled (2.1.1) | 320 px / 400 % zoom check in a browser, text spacing |
+| 5 Target size | "open item 5 (target size)": class check of Replay buttons, exception sign buttons, radio rows | exception sign buttons were about 20 px tall; Replay now min 24 px | measured rendered sizes (export date inputs, Source licences links) |
+| 6 Shell landmarks | `BillingShell.a11y.test.jsx` (axe with the region and landmark rules ON, three platform roles) | both sidebars had no `<nav>`; now `nav` with a label | other shells (non Super Admin pages) not scanned with real data |
+| 7 Error messages | "open item 7 (error messages)": MFA prompt, GSTIN input, debit dialog errors tied to fields | step-up code field, GSTIN checksum message and debit dialog errors now `aria-invalid` + `aria-describedby` | plain-language review of wording (human) stays open |
+| 8 Provider operations | "names the adapter and anomaly panels as groups..." in `ProviderOperations.test.jsx` | anomaly panel was an unnamed div with `aria-labelledby`; now `role=group` | manual review with assistive technology |
+
+### Round 2 screens scanned (axe, one test each, no axe violations found for the rules jsdom can evaluate)
+Platform Roles (list and dialog), Stripe onboarding, Payout reconciliation, Tenant Approvals with a legal basis, Certification & Release
+with enforcement and grandfather panels, Compliance Dashboard with grandfathered counts, debit notes list, debit note detail, governed tax
+panel (GST split, IRP facts) with the create debit note dialog, GSTIN input (empty, valid, invalid), seller entity picker, invoice detail
+with the 202 notice. Defects came from DOM checks, not axe (listed above). Mutation checks done (revert, test fails, restore): TaxTable scroll
+region, GSTIN `aria-describedby`, Super Admin `<nav>`, Platform Roles focus, invoice 202 polite status.
+
+No conformance level is claimed.

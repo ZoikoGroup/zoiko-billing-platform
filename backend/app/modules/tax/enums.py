@@ -486,6 +486,7 @@ class OutboxReviewKind(str, enum.Enum):
     VOID_FAILED       = "void_failed"         # compensation could not void by reference
     PROVIDER_VOIDED   = "provider_voided"     # the provider shows a void we never asked for
     EMAIL_UNCERTAIN   = "email_uncertain"     # an email attempt was interrupted: never resent automatically
+    CERT_PARKED       = "cert_parked"         # R2-2: its certification flag went off mid-flight; resumes when restored
 
 
 class ProviderEnvironment(str, enum.Enum):

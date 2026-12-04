@@ -54,3 +54,35 @@ describe("Super Admin nav: Tax & Compliance (D6)", () => {
     expect(entries({ platform_role: "platform_administrator" }).filter((l) => TAX_ENTRIES.includes(l))).toEqual([]);
   });
 });
+
+describe("Super Admin nav: Platform Roles (R2-1)", () => {
+  it("is visible only to platform_administrator", () => {
+    expect(entries({ platform_role: "platform_administrator" })).toContain("Platform Roles");
+    for (const role of ROLES.filter((r) => r !== "platform_administrator").concat([null])) {
+      expect(entries({ platform_role: role })).not.toContain("Platform Roles");
+    }
+  });
+});
+
+describe("Super Admin nav: Certification modes (R2-14)", () => {
+  it("is visible only to platform_administrator, in the Platform group", () => {
+    expect(entries({ platform_role: "platform_administrator" })).toContain("Certification modes");
+    const platform = SUPER_ADMIN_NAV_SECTIONS.find((s) => s.label === "Platform");
+    expect(platform.items.map((i) => i.href)).toContain("/super-admin/certification-modes");
+    for (const role of ROLES.filter((r) => r !== "platform_administrator").concat([null])) {
+      expect(entries({ platform_role: role })).not.toContain("Certification modes");
+    }
+  });
+});
+
+describe("Tenant Stripe screens (R2-5) stay in the Org Admin area", () => {
+  it("are Org Admin footer entries and appear in no Super Admin section", async () => {
+    const { FOOTER_NAV_ITEMS } = await import("./BillingShell");
+    const hrefs = FOOTER_NAV_ITEMS.map((i) => i.href);
+    expect(hrefs).toContain("/organization-admin/stripe-onboarding");
+    expect(hrefs).toContain("/organization-admin/payout-reconciliation");
+    const superLabels = SUPER_ADMIN_NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.label));
+    expect(superLabels).not.toContain("Stripe Onboarding");
+    expect(superLabels).not.toContain("Payout Reconciliation");
+  });
+});

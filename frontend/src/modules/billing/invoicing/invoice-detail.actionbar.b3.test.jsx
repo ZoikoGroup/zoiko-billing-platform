@@ -67,6 +67,20 @@ describe("Draft invoice action bar", () => {
     await waitFor(() => expect(invoiceApi.finalize).toHaveBeenCalledWith("7"));
   });
 
+  it("sends the loaded revision as expected_revision (R2-4) and explains a 202 instead of reporting success", async () => {
+    emulatePhone();
+    invoiceApi.get.mockResolvedValue({ ...DRAFT, revision: 4 });
+    invoiceApi.finalize.mockResolvedValueOnce({
+      operation: { operation_id: "op-1", state: "STATUTORY_PENDING", next_action: "Waiting for the tax authority's registration." },
+      invoice_id: 7, invoice_status: "draft",
+    });
+    await renderDraft();
+    const bar = screen.getByText("Balance due").closest("div.fixed");
+    fireEvent.click(within(bar).getByRole("button", { name: "Finalize" }));
+    await waitFor(() => expect(invoiceApi.finalize).toHaveBeenCalledWith("7", { expectedRevision: 4 }));
+    expect(await screen.findByText(/not issued yet: Waiting for the tax authority/)).toBeInTheDocument();
+  });
+
   it("phones: the menu holds Cancel invoice and Recalculate with the same actions", async () => {
     emulatePhone();
     await renderDraft();

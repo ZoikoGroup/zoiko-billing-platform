@@ -29,7 +29,8 @@ from app.modules.billing.models import (
     BillingSubscriptionStatus,
 )
 from app.modules.billing.services.price_resolver import PriceResolver
-from app.modules.billing.utils.currency_utils import round_money, convert_amount
+from app.modules.billing.utils.currency_guard import assert_currency_supported
+from app.modules.billing.utils.currency_utils import money_json, round_money, convert_amount
 from app.modules.billing.repositories.subscription import (
     SubscriptionEventRepository,
     SubscriptionPlanRepository,
@@ -309,6 +310,7 @@ class SubscriptionService:
             raise AlreadyExistsException("Subscription", "contract_id")
         data.setdefault("unit_price", plan.unit_price or 0)
         data["currency"] = self._resolve_currency(data, customer_id, contract_id, organization_id)
+        assert_currency_supported(data["currency"], "subscriptions")
         if not data.get("start_date"):
             data["start_date"] = date.today()
         if not data.get("current_term_start"):
@@ -461,6 +463,8 @@ class SubscriptionService:
         # Same base-currency conversion as every other KPI (services/metrics.py).
         from app.modules.billing.services.metrics import build_currency_rates
         rates = build_currency_rates(self.db, organization_id)
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+        base_cur = BillingConfigurationService(self.db).get_default_currency(organization_id)   # R2-15: figures are in base
 
         total = len(subs)
         active_count = 0
@@ -542,9 +546,9 @@ class SubscriptionService:
             "expired_count": expired_count,
             "past_due_count": past_due_count,
             "expiring_count": expiring_count,
-            "mrr": float(round_money(mrr)),
-            "arr": float(round_money(arr)),
-            "next_billing_amount": float(round_money(next_billing_amount)),
+            "mrr": money_json(mrr, base_cur),
+            "arr": money_json(arr, base_cur),
+            "next_billing_amount": money_json(next_billing_amount, base_cur),
         }
 
     def get_invoice_schedule_summary(self, organization_id: int) -> Dict[str, Any]:
@@ -1157,7 +1161,7 @@ class SubscriptionService:
         return {
             "invoice_id": invoice.id,
             "invoice_number": invoice.invoice_number,
-            "amount": float(calc["converted_line_total"]),
+            "amount": money_json(calc["converted_line_total"], currency),
             "currency": currency,
         }
 
@@ -1429,7 +1433,7 @@ class SubscriptionService:
             nxt = (month.replace(day=28) + _td(days=4)).replace(day=1)
             point_day = min(nxt - _td(days=1), today)
             mrr = sum((monthly_value(s) for s in subs if live_on(s, point_day)), Decimal("0"))
-            trend.append({"month": f"{month.year}-{month.month:02d}", "mrr": float(round_money(mrr, base))})
+            trend.append({"month": f"{month.year}-{month.month:02d}", "mrr": money_json(mrr, base)})
 
         start_30 = today - _td(days=30)
         active_at_start = sum(1 for s in subs if live_on(s, start_30))
@@ -1441,7 +1445,7 @@ class SubscriptionService:
         monthly_churn = (cancelled_30 / active_at_start * 100) if active_at_start else 0.0
         active_now = [s for s in subs if s.status == BillingSubscriptionStatus.ACTIVE]
         mrr_now = sum((monthly_value(s) for s in active_now), Decimal("0"))
-        arpu = float(mrr_now / len(active_now)) if active_now else 0.0
+        arpu = round_money(mrr_now / len(active_now), base) if active_now else Decimal("0")
         return {
             "reporting_currency": base,
             "status_counts": {**counts, "total": total},
@@ -1452,8 +1456,8 @@ class SubscriptionService:
             "monthly_churn_rate": round(monthly_churn, 2),
             "renewals_due_30d": renewals,
             "mrr_trend": trend,
-            "arpu": round(arpu, 2),
-            "estimated_ltv": round(arpu / (monthly_churn / 100), 2) if monthly_churn > 0 else None,
+            "arpu": money_json(arpu, base),
+            "estimated_ltv": money_json(arpu / (Decimal(str(monthly_churn)) / Decimal("100")), base) if monthly_churn > 0 else None,
         }
 
     def get_subscription_reporting(self, organization_id: int) -> Dict[str, Any]:

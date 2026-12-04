@@ -11,11 +11,12 @@ role that may see across organizations.
 import enum
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text, ForeignKey
+from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text, ForeignKey, event
 from sqlalchemy.orm import relationship
 
 from app.core.db_types import CaseInsensitiveEnum
 from app.database import Base
+from app.modules.tax.identifier_crypto import EncryptedIdentifier, identifier_hash, last4
 from app.modules.commercial.enums import BillingClassification, BillingSource
 
 
@@ -71,8 +72,13 @@ class Organization(Base):
     phone = Column(String(40), nullable=True)
     website = Column(String(500), nullable=True)
     legal_name = Column(String(255), nullable=True)
-    # Single column covering GST/PAN/VAT/TIN.
-    tax_no = Column(String(50), nullable=True)
+    # Single column covering GST/PAN/VAT/TIN. R2-14: encrypted at rest (enc:v1
+    # envelope), org-scoped keyed hash and last 4 beside it; the API only ever
+    # returns the masked form. Plaintext is decrypted server-side only to print
+    # the seller block of an invoice.
+    tax_no = Column(EncryptedIdentifier, nullable=True)
+    tax_no_hash = Column(String(64), nullable=True, index=True)
+    tax_no_last4 = Column(String(4), nullable=True)
     registration_number = Column(String(100), nullable=True)
 
     # Read by billing's product_service._resolve_org_currency() as the org's
@@ -150,3 +156,20 @@ class Organization(Base):
 
     def __repr__(self):
         return f"<Organization id={self.id} code={self.organization_code} name={self.organization_name!r}>"
+
+
+@event.listens_for(Organization, "before_insert")
+@event.listens_for(Organization, "before_update")
+def _organization_tax_no_lookup_columns(mapper, connection, target):
+    plain = target.tax_no
+    target.tax_no_hash = identifier_hash(target.id, "ORGANIZATION_TAX_NO", plain) if plain and target.id else None
+    target.tax_no_last4 = last4(plain) if plain else None
+
+
+@event.listens_for(Organization, "after_insert")
+def _organization_tax_no_hash_after_insert(mapper, connection, target):
+    """The organisation id (the hash scope) exists only after the insert."""
+    if target.tax_no and not target.tax_no_hash:
+        digest = identifier_hash(target.id, "ORGANIZATION_TAX_NO", target.tax_no)
+        connection.execute(
+            Organization.__table__.update().where(Organization.__table__.c.id == target.id).values(tax_no_hash=digest))

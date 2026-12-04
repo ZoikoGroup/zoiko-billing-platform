@@ -1,86 +1,191 @@
-# Global Tax & Payments: final report (2026-12-02)
+# Global Tax & Payments: final report (refreshed 2026-12-04)
 
-Branch feature/global-tax. All changes are UNCOMMITTED in the working tree (the only commit on top of origin/nikhil is a73e8d5, the FX fence test). Nothing was pushed. Detail per item is in PROGRESS.md; decisions D1-D6 are there too.
+Two rounds of work, both merged into main (f2f6b52): **Round 1** (27 backlog items, PR #172, 14 migrations) and **Round 2** (NEXT_PROMPT_P0_GAPS.md items 1-7 and extras R2-8 to R2-18, PR #174 merged 2026-12-03 18:43, 8 migrations). The 22 migrations are not yet applied in production; they ship as ONE combined release started by merging tax/deploy-keys (workflows pass and pre-check the tax identifier keys; decision D-R2-e). Detail per item is in PROGRESS.md; decisions are there too.
 
 ## Status
-All 27 backlog items are implemented: P0 (11), P1 (9, with "Ledger decision" replaced by Accounting export), P2 (7). "DONE" means built and tested locally on SQLite with fakes. It does not mean certified or live: every external vendor switch is OFF, every new rule pack is unpublished pending Tax Lead approval, and no migration has been run on Postgres.
+"DONE" means built and tested locally on SQLite with fakes. It does not mean certified or live: every external vendor switch is OFF, every new rule pack is unpublished pending Tax Lead approval, every certification flag is in audit mode (E_INVOICE enforces), and no migration has been run on Postgres.
 
-| Area | Items | Status |
+### Round 1 (on main): 27 of 27 DONE
+| Area | Items |
+| --- | --- |
+| Secrets and identifiers | P0-2 encrypted + masked tax IDs, P0-3 prod boot guard and no signing fallbacks, P0-4 CI logs scanned and removed |
+| Stripe and webhooks | P0-5 one-time OAuth state, P0-6 durable inbox + worker + DLQ + replay, P0-7 unique key + livemode, P0-8 missing handlers |
+| Governance | P0-9 tenant_tax_approver, P0-10 certification register (6 flags, G1-G8, release_signatory), P0-11 ARCH-T prefixes, D6 navigation |
+| Tax engine | P1-1 statutory FX policy + snapshot + hold, P1-2 AvaTax adapter, P1-3 persisted operations |
+| India and documents | P1-4 GST pack/GSTIN/HSN-SAC, P1-5 IRP contract + fake, P1-6 debit notes + numbering |
+| Accounting and Stripe | P1-7 accounting export, P1-8 Account Links + payout/fee reconciliation, P1-9 HMRC/ABN adapters |
+| Expansion | P2-1 parsers + licences, P2-2 licence freeze, P2-3 EU, P2-4 UK/AU categories, P2-5 0/3-decimal money, P2-6 Vertex + Stripe Tax comparator, P2-7 restore drill + WCAG audit |
+
+### Round 2 (merged, PR #174): 17 DONE, 1 PARTIAL
+| Item | What | Status |
 | --- | --- | --- |
-| Secrets and identifiers | P0-2 encrypted + masked tax IDs, P0-3 prod boot guard and no signing fallbacks, P0-4 CI logs scanned (nothing sensitive) and removed | DONE |
-| Stripe and webhooks | P0-5 one-time OAuth state, P0-6 durable inbox + worker + DLQ + replay, P0-7 unique key + livemode, P0-8 missing handlers | DONE |
-| Governance | P0-9 tenant_tax_approver, P0-10 certification register (6 flags OFF, G1-G8, release_signatory), P0-11 ARCH-T prefixes, D6 navigation | DONE |
-| Tax engine | P1-1 statutory FX policy + snapshot + hold, P1-2 AvaTax adapter, P1-3 persisted operations | DONE |
-| India and documents | P1-4 GST pack/GSTIN/HSN-SAC, P1-5 IRP contract + fake, P1-6 debit notes + numbering | DONE |
-| Accounting and Stripe | P1-7 accounting export (ZoikoSuite first), P1-8 Account Links + payout/fee reconciliation, P1-9 HMRC/ABN adapters | DONE |
-| Expansion | P2-1 HMRC/ATO/CRA parsers + licences, P2-2 licence freeze, P2-3 EU (VIES, OSS, reverse charge), P2-4 UK/AU categories, P2-5 0/3-decimal money, P2-6 Vertex + Stripe Tax comparator, P2-7 restore drill + WCAG audit | DONE |
-| BLOCKED / PARTIAL | none by status; see "Needs people or contracts" | - |
+| R2-1 | Platform Roles screen (every PlatformRole, G1-G8 checklist), MFA step-up, audit, no self-assignment, last-approver guard, go-live runbook | DONE |
+| R2-2 | Certification flags enforced: resolver, per-flag off/audit/enforce modes, eight enforcement points, grandfathering by signed exception, read-only DevOps inventory script | DONE |
+| R2-3 | Legal-basis approval moves to tenant_tax_approver | DONE |
+| R2-4 | Finalize returns an operation (expected_revision, 202, 409 REVISION_CONFLICT) | DONE |
+| R2-5 | Stripe onboarding and payout reconciliation screens (Org Admin); payout.paid / payout.failed through the inbox | DONE |
+| R2-6 | Contract, quotation, subscription, discount and price columns to the 0/3-decimal model | DONE |
+| R2-7 | Hash-key rotation note and re-hash job design (section below); job not implemented | DONE (docs only) |
+| R2-8 | Last-holder guard on every path that exists (role change, user status, tenant user delete/update) for tenant_tax_approver and release_signatory | DONE |
+| R2-9 | SellerLegalEntity.primary_tax_id encrypted and masked | DONE |
+| R2-10 | Seller-company picker on invoice create/detail and quote create | DONE |
+| R2-11 | "Zoiko tax approver" wording | DONE |
+| R2-12 | India and document screens: GSTIN feedback, HSN/SAC, CGST/SGST/IGST split, IRP status, debit notes (list, detail, create, PDF), invoice PDF download | DONE |
+| R2-13 | Accessibility fixes and axe checks for the 8 open WCAG items and the Round 2 screens | PARTIAL: measured contrast, target size, reflow, real-browser keyboard walk and screen-reader pass cannot be done in jsdom; no conformance claimed |
+| R2-14 | E-invoice obligation approval to tenant_tax_approver; audited view-only evidence for the approver; certification modes screen; organizations.tax_no and billing_configurations.tax_number encrypted | DONE |
+| R2-15 | Remaining money columns, Decimal analytics, frontend currency inputs, document-creation currency guard (payment-detail allocate cap follow-up included) | DONE |
+| R2-16 | Certification matching: seller required, registration in the match, backfill action, enforce-mode guard | DONE |
+| R2-17 | invoices.revision bumped by database triggers for every change, including bulk SQL | DONE |
+| R2-18 | Step-up happy-path test in the MFA suites; both MFA suites now run locally | DONE |
+
+Also done in this round: the flaky-test fix for the identifier ciphertext checks (see Test results), and the regressions found by the full run (see Test results).
 
 ## Test results
-- Backend, full suite (tests --ignore=tests/ai_assistant; SQLite; unreachable local Postgres URL with connect_timeout=2): 3056 passed, 81 skipped, 8 failed (40 min).
-  - 4 failures were caused by this work and are fixed: three/four import-cycle tests in test_tax_import_cycle.py (the P1-9 model moved to tax/verification_models.py) and the phase0 route-scope test (it now knows the four tenant_tax_approver routes). Re-run and passing: test_tax_import_cycle.py, test_tax_verification_services.py, test_tax_eu_vat.py, test_tax_phase0_legal_entities.py.
-  - 4 failures are NOT caused by this work; they fail identically on the untouched baseline commit (checked in a throwaway worktree): tests/privacy/test_tax_phase4d0_gates.py::test_coverage_needs_a_signed_in_user and tests/test_email_t0_security.py::test_ops_t0_alerts_route_to_internal_channels (need a reachable Postgres), and tests/test_stripe_plane2.py TestStripeConnect x2 (backend/.env contains STRIPE_CONNECT_CLIENT_ID).
-  - The full suite was not re-run after the two fixes; only the affected files were.
-- Not runnable locally (CI on a draft PR must run them): the alembic upgrade/downgrade round trip for all new migrations, every *_pg.py test (including tests/test_tax_debit_numbering_pg.py), the race tests, and the MFA tests test_tax_phase5d2_tenant_mfa.py and test_tax_phase5d_f_mfa_hardening.py (edited for the approver change; they hang on a DB connect locally).
-- Frontend: vitest 228 files, 1547 tests, all passed.
-- Mutation checks were done for the guards in each batch (see PROGRESS.md).
-- backend/evidence/privacy_control_report.json was restored after the runs.
+Evidence file: evidence/full-suite-2026-12-03.md. Commands used no secret values (keys generated per run; Postgres URL is a placeholder that is never reached; unit tests use in-memory SQLite).
+- Backend, full suite, parallel (`-n 2 --dist loadfile --timeout=300`, JUnit XML; `*_pg.py` excluded): **3405 passed, 4 failed** (the 4 known baseline failures, listed below), 27:01, no test hit the 300 s timeout. The first run had 30 failures: 4 baseline, 3 memory casualties that pass serially, 23 regressions of ours (all fixed). 50 repetitions of the identifier-encryption tests with fresh keys: 50 passed.
+- Frontend, full suite (vitest): 245 files, 1738 tests: **1737 passed, 1 failed**, 223 s. The failure is the known load-dependent flake `categories.b4.hardening.test.jsx` (passes 20/20 alone, 5/5 with its folder, 10/10 on origin/main alone); details in `evidence/full-suite-2026-12-03.md`.
+- Known baseline failures (4, fail identically on origin/main, not ours): tests/privacy/test_tax_phase4d0_gates.py::test_coverage_needs_a_signed_in_user (503 instead of 401, needs a reachable Postgres), tests/test_email_t0_security.py::test_ops_t0_alerts_route_to_internal_channels (needs Postgres), tests/test_stripe_plane2.py TestStripeConnect x2 (backend/.env holds STRIPE_CONNECT_CLIENT_ID).
+- CI only (not run locally, not counted as passed): every `*_pg.py` test, the race tests (TAX_PG_RACE_COMMITS=1), and the alembic upgrade/downgrade round trip for all 22 migrations.
+- Regressions our work caused in the first full run, all fixed (first run: 30 failed; 4 baseline, 3 memory casualties of the parallel run that pass serially, 23 ours):
+  - 13 tests in tests/privacy/test_tax_certification_register.py (R2-16 made seller_entity_id required; the test helper now creates a real seller entity and uses the closed scope vocabulary);
+  - 8 tests in tests/privacy/test_tax_phase7_shadow.py (the R2-2 certification gate ran inside the shadow comparison, whose stand-in activations have no transaction_class; the shadow run now skips the gate, it never issues);
+  - tests/test_tax_vertex_and_comparator.py (a CLF invoice is now blocked by the R2-15 currency guard; the test opens the guard to test the tax refusal) and tests/test_tax_phase3a_governed.py CLF/UYW cases (same);
+  - tests/test_tax_restore_drill.py (the data-only restore re-fired the new invoice triggers and inflated invoices.revision; the harness now loads the rows with the triggers off, see "Restore note" below).
+- Flaky test (fixed): short plaintext fragments ("GB", "123") asserted absent from random base64 ciphertext failed by chance (tests/test_tax_identifier_encryption.py and the R2-9 and R2-14 test files). Replaced by checks that cannot fail by chance. 50-run repetition: see the evidence file.
+- Timeouts: no test reached the 300-second limit. The serial runs that stalled near 14% and 55% were killed by a session restart, and the 8-worker run ran out of memory (about 1 GB per worker; 0.9 GB free of 7.8 GB); 2 workers were used.
+- Suggestion (not done): CI could use pytest-xdist and pytest-timeout the same way. They were installed in the local backend venv only, not in requirements.txt.
+- backend/evidence/privacy_control_report.json is regenerated by the suite; it was restored with git checkout and is not part of any commit.
+- Mutation checks were done for every guard (see the per-item sections in PROGRESS.md).
 
-## Before merge
-- [ ] Production and staging tax-identifier keys (TAX_IDENTIFIER_ENCRYPTION_KEY, TAX_IDENTIFIER_HASH_KEY) created in the vault and backed up in a second approved location. Losing them makes the encrypted tax IDs unrecoverable. The encryption key must differ from MFA_ENCRYPTION_KEY.
-- [ ] Staging rehearsal of all 14 migrations (upgrade to head), including a downgrade and re-upgrade of e1a7c3d9b5f2, f2b8d4e6a1c3 and e4a6b8c0d2f5, on a copy of realistic data.
-- [ ] CI green on the draft PR, including the alembic round trip, the Postgres-only tax tests, the race tests, and the two MFA tests that cannot run locally (test_tax_phase5d2_tenant_mfa.py, test_tax_phase5d_f_mfa_hardening.py).
-- [ ] Human review (someone other than the author) of the three high-risk migrations, the India GST / IRP work, and the Tenant Tax Approver change (P0-9).
-- [ ] P1-5 decision pending: move obligation approval to tenant_tax_approver (today it is a tenant maker-checker).
-- [ ] Confirm BILLING_SECRET_KEY is set in the production and staging environments; production boot now refuses without it.
-- [ ] Vendor switches stay OFF and new packs stay unpublished at merge; enabling any of them is a separate, approved step.
+## Release plan: ONE combined release (updated 2026-12-04)
+Production is at c4d5e6f7a8b9. Round 1 (PR #172) and Round 2 (PR #174, merged 2026-12-03 18:43) are both on main (f2f6b52). None of their 22 migrations has been applied in production (the first deploy of Round 1 stopped at e1a7c3d9b5f2 because the identifier keys were missing on the VM). The earlier "Release 1" and "Release 2" are therefore one combined release: merging tax/deploy-keys into main starts the production deploy of ALL 22 migrations at once. Step-by-step: RELEASE_RUNBOOK.md. Staging rehearsal: STAGING_REHEARSAL.md (ref main). PR text: PR_DEPLOY_KEYS.md.
 
-### Secrets the deploy workflows need (names only)
-Update 2026-12-03: after the first production deploy failed at migration e1a7c3d9b5f2 (keys missing on the VM), deploy.yml and deploy-staging.yml were changed to inject these secrets into backend/.env, stop with a clear error if a key is missing, and validate the keys before `alembic upgrade head`.
-- deploy.yml (production): TAX_IDENTIFIER_ENCRYPTION_KEY, TAX_IDENTIFIER_HASH_KEY. Check that BILLING_SECRET_KEY reaches the production environment too (it is not in this workflow's secret list; the server environment may supply it).
-- deploy-staging.yml: STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY, STAGING_TAX_IDENTIFIER_HASH_KEY (to be passed into its envs list and set_env block, like the existing STAGING_MFA_ENCRYPTION_KEY).
-- Optional, only when the matching feature is turned on: ACCOUNTING_EXPORT_DIR (a path, not a secret). The HMRC, ABN, VIES, IRP and Stripe Tax comparator switches stay off and need no secret yet; real vendor credentials will each need their own secret name when contracts exist.
-- CI workflow: now sets throwaway CI-only values for the two tax-identifier keys (placeholders, no real data).
+Migration chain (single head f1a3c5e7b9d2), after c4d5e6f7a8b9:
+- Round 1 (14): e1a7c3d9b5f2, f2b8d4e6a1c3, a3c5e7f9b1d4, b4d6f8a0c2e5, c5e7a9b1d3f6, d6f8b0c2e4a7, e7a9c1d3f5b8, f8b0d2e4a6c9, a9c1e3b5d7f2, b1d3f5a7c9e2, c2e4a6b8d0f3, d3f5a7b9c1e4, e4a6b8c0d2f5, f6b8d0e2a4c7.
+- Round 2 (8): a7c9e1f3b5d8 (R2-2), b8d0f2a4c6e1 (R2-4), d0f2b4c6e8a1 (R2-6), c9e1a3b5d7f0 (R2-9), e3a5c7d9f1b4 (R2-16), f7a9c1e3b5d0 (R2-17), b4e6a8c0d2f3 (R2-14), f1a3c5e7b9d2 (R2-15).
 
-## Migrations to review (single head f6b8d0e2a4c7)
-Chain from c4d5e6f7a8b9: e1a7c3d9b5f2, f2b8d4e6a1c3, a3c5e7f9b1d4, b4d6f8a0c2e5, c5e7a9b1d3f6, d6f8b0c2e4a7, e7a9c1d3f5b8, f8b0d2e4a6c9, a9c1e3b5d7f2, b1d3f5a7c9e2, c2e4a6b8d0f3, d3f5a7b9c1e4, e4a6b8c0d2f5, f6b8d0e2a4c7. All have downgrades; none was run on Postgres. Highest risk, review first: e1a7c3d9b5f2 (encrypts existing tax IDs in place; pauses a retention trigger during backfill), f2b8d4e6a1c3 (rewrites stripe_events keys), e4a6b8c0d2f5 (widens 55 money columns; downgrade refuses if any value has a third decimal). Details per migration are in PROGRESS.md.
+High risk (review and rehearse first):
+- e1a7c3d9b5f2: encrypts existing tax IDs in place, pauses a retention trigger during the backfill, needs both keys.
+- f2b8d4e6a1c3: rewrites stripe_events keys.
+- e4a6b8c0d2f5: widens 55 money columns with a table rewrite; downgrade refuses on a third decimal.
+- d0f2b4c6e8a1 (29 columns) and f1a3c5e7b9d2 (17 columns): NUMERIC(14,2) to NUMERIC(15,3) with a table rewrite; downgrades refuse on a nonzero third decimal.
+- c9e1a3b5d7f0 and b4e6a8c0d2f3: encrypt existing plaintext in place (seller primary tax IDs; organizations.tax_no and the billing_configurations.tax_number copy); need both keys; fail before any change when a key is missing; downgrades decrypt back.
+- f7a9c1e3b5d0: Postgres triggers own invoices.revision; a data-only restore fires them (see Restore note).
+Lower risk: a7c9e1f3b5d8 (one column, one table, six platform_settings keys; the seed INSERT casts its parameters since 3e9bdab), b8d0f2a4c6e1 (invoices.revision with a constant default), e3a5c7d9f1b4 (one nullable FK column), and the remaining Round 1 migrations.
 
-## New environment variables
-TAX_IDENTIFIER_ENCRYPTION_KEY and TAX_IDENTIFIER_HASH_KEY (required in production; the boot guard refuses without them; the CI workflow env does not set them yet), TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS (rotation), HMRC_VAT_VERIFY_ENABLED, ABN_LOOKUP_ENABLED, VIES_VERIFY_ENABLED, STRIPE_TAX_COMPARATOR_ENABLED, IRP_LIVE_ENABLED, ACCOUNTING_EXPORT_DIR. All switches default OFF. BILLING_SECRET_KEY is now mandatory in production.
+Pre-deploy checklist (all must be ticked):
+- [ ] TAX_IDENTIFIER_ENCRYPTION_KEY and TAX_IDENTIFIER_HASH_KEY created on a trusted machine, stored in the vault with a second approved backup copy, and installed (GitHub secrets, or the server's backend/.env). The encryption key differs from MFA_ENCRYPTION_KEY. Losing them makes encrypted tax IDs unrecoverable. Staging uses a DIFFERENT pair (STAGING_TAX_IDENTIFIER_*).
+- [ ] BILLING_SECRET_KEY confirmed in production and staging (production boot refuses without it).
+- [ ] Fresh production database backup taken, its name and time noted, and the restore procedure read (RESTORE_DRILL.md, including the revision-trigger restore note).
+- [ ] Staging rehearsal of all 22 migrations from ref main passed (STAGING_REHEARSAL.md), including downgrade and re-upgrade of the high-risk ones.
+- [ ] CI green on main: backend-tests, frontend-tests, Postgres round trip, *_pg.py and race tests.
+- [ ] Branch protection on main (required checks and one approving review).
+- [ ] At least two people chosen for tenant_tax_approver (not the people who publish tax rules).
+- [ ] Rugvedh told (PR #171 trial and plan-management changes go live); support told (Super Admins no longer approve tenants' refunds, write-offs or credit notes).
+- [ ] Vendor switches OFF, new packs unpublished, certification flags in audit mode (E_INVOICE enforces) at deploy.
+- [ ] Moving any flag from audit to enforce is a separate approved step after the deploy, one flag at a time, only after grandfathered scopes exist (R2-2 section). The currency guard is understood: new documents in currencies other than the 2-decimal ISO currencies, JPY and KWD are refused with CURRENCY_NOT_SUPPORTED_YET.
+- [ ] After deploy: assign the first tenant_tax_approver (Go-live runbook below); nothing can be approved until one exists.
+
+### Restore note (found while fixing the restore drill)
+invoices.revision is owned by triggers (R2-17). A data-only restore re-fires the invoice_items triggers and would raise every restored invoice's revision, so clients holding an old expected_revision would get 409. Restore with triggers off (pg_restore --disable-triggers as a superuser, or SET session_replication_role = replica for the load) so the saved revision is kept. The drill harness (tests/restore_drill) now loads rows with the SQLite triggers dropped and recreates them afterwards. RESTORE_DRILL.md carries the same note.
+
+## Secrets the deploy workflows need (names only)
+- deploy.yml (production): TAX_IDENTIFIER_ENCRYPTION_KEY, TAX_IDENTIFIER_HASH_KEY (tax/deploy-keys). Check that BILLING_SECRET_KEY reaches the production environment too.
+- deploy-staging.yml: STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY, STAGING_TAX_IDENTIFIER_HASH_KEY.
+- CI workflow: sets throwaway CI-only values for the two keys (placeholders).
+- Optional, only when the matching feature is turned on: ACCOUNTING_EXPORT_DIR (a path, not a secret). Real vendor credentials will each need their own secret name when contracts exist.
+
+## New environment variables and settings
+- TAX_IDENTIFIER_ENCRYPTION_KEY and TAX_IDENTIFIER_HASH_KEY (required in production; the boot guard refuses without them), TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS (rotation).
+- HMRC_VAT_VERIFY_ENABLED, ABN_LOOKUP_ENABLED, VIES_VERIFY_ENABLED, STRIPE_TAX_COMPARATOR_ENABLED, IRP_LIVE_ENABLED, ACCOUNTING_EXPORT_DIR. All switches default OFF. BILLING_SECRET_KEY is mandatory in production.
+- R2-2: TAX_CERT_ENFORCE_<FLAG> (FLAG = PAYMENTS, TAX_NATIVE, TAX_PROVIDER, TENANT_MANAGED, E_INVOICE, REPORTING; off | audit | enforce), an emergency override that wins over the stored mode. Normal changes: PUT /api/v1/super-admin/tax-certification/modes/{flag} or the Certification modes screen. New platform_settings keys (migration a7c9e1f3b5d8): tax_cert_enforce_payments, _tax_native, _tax_provider, _tenant_managed, _e_invoice, _reporting (defaults audit, E_INVOICE enforce).
+- Test tooling only (not in requirements.txt): pytest-xdist, pytest-timeout.
+
+## Open decisions and known gaps
+Decided by the user on 2026-12-03 and now implemented: e-invoice obligation approval to the Zoiko approver (D-R2-a), approver evidence view (D-R2-b), flag-mode panel (D-R2-c), organizations.tax_no encryption (D-R2-d), tax/deploy-keys own PR first (D-R2-e). Still open:
+- Tax Lead: plan to phase legacy manual tax into certified scopes (legacy manual finalize is only audit-logged; gating it would block all existing invoicing). Review the closed scope vocabulary (CERT_FLAG_ENFORCEMENT_PLAN.md).
+- Certification: no screen for the unmatched-scopes list and the backfill action (API and the DevOps inventory script only). Existing scopes that have a seller but no registration stop matching registration-using requests until the backfill sets it. No flag may leave audit mode until grandfathered scopes exist.
+- Money: customer balance, dunning, collections, revenue-recognition columns are widened (R2-15), but discount, pricing, product and dunning-fee form input steps still use 0.01; the Postgres rewrite of the 46 widened columns is untested; currencies outside the covered list are blocked.
+- Billing configuration: the typed numbers (gst, vat, pan, tin, business registration) are still plaintext, as before.
+- Finalize: quote_id and Idempotency-Key from Doc 02 are not used; the 200 response does not include the operation id; invoice edit routes do not accept expected_revision.
+- Hash key rotation: no re-hash job (design below); HMRC/ATO/CRA/Vertex/AvaTax fixtures are synthetic; client-side draft PDF preview has no GST split or IRN; debit-note IRN and debit-note email are not built; the web screen shows the signed QR as text (the PDF draws it).
+- Accessibility (R2-13 PARTIAL): items that need a real browser or a person (measured contrast, target size, reflow, keyboard walk, screen-reader pass, plain-language review) stay open in WCAG_AUDIT.md; no conformance is claimed.
+- Postgres: all 22 migrations, the revision triggers and the *_pg.py and race tests have only run on SQLite so far.
 
 ## Needs people or contracts (not faked)
-- Tax Lead: approve and publish the new packs (India, EU OSS and reverse charge, UK/AU v2) and enter registry rates; approved statutory FX source and method; EUR 10,000 OSS threshold.
+- Tax Lead: approve and publish the new packs (India, EU OSS and reverse charge, UK/AU v2) and enter registry rates; approved statutory FX source and method; EUR 10,000 OSS threshold; phase-in plan for legacy manual tax.
 - Finance / Group Legal: ZoikoSuite export contract.
 - Vendors: real AvaTax, Vertex and Stripe Tax credentials and recorded sandbox fixtures; ClearTax or Masters India IRP; HMRC application, ABN GUID, VIES access; licence terms for HMRC, ATO and CRA.
 - Entity Controller: real seller registrations.
 - Mr Lennox: record the Tenant Tax Approver amendment in the close-out register.
-- Release: G1-G8 evidence and signatories.
-- Security: set the two identifier keys in the vault. No credential needed rotation after the ci_log scan.
+- Release: G1-G8 evidence and named signatories.
+- Security / DevOps: identifier keys in the vault and on the server, STAGING_TAX_IDENTIFIER_* secrets.
+- Accessibility: someone to do the real-browser and screen-reader pass.
 
-## Known gaps and decisions to confirm
-- Certification flags exist but no payment, provider, e-invoice or reporting code reads them yet.
-- HMRC/ATO/CRA parser fixtures and Vertex/AvaTax fixtures are synthetic; re-fit them to recorded real replies before use.
-- The finalize HTTP response does not yet return the operation id; STATUTORY_PENDING is set only by the IRP flow.
-- Obligation approval (P1-5) is still a tenant maker-checker: confirm whether it should go to tenant_tax_approver.
-- Contract, Quotation, Subscription and price columns still hold 2 decimals (only document, tax, payment and export columns were widened).
-- The identifier hash key has no re-hash job for rotation; 8 WCAG items remain open (WCAG_AUDIT.md; no conformance claimed).
-- Super Admin user-admin role pickers for tenant_tax_approver and release_signatory were not reviewed.
-- PROGRESS.md has a duplicated c2e4a6b8d0f3 migration line and duplicated P1-9 detail (cosmetic).
+## Proposed commit plan (nothing committed; one commit per item, in migration-chain order)
+Files are interleaved across items (shared routers, models, services, navigation, PROGRESS/GAP_MAP), so per-item staging needs `git add -p`. Migration commits must keep chain order, which is why R2-14 and R2-15 come last. backend/evidence/privacy_control_report.json and backend/.env are never staged. NEXT_PROMPT_P0_GAPS.md and CERT_FLAG_ENFORCEMENT_PLAN.md are untracked docs: include them in the first commit that needs them.
+1. R2-1 Platform Roles: super_admin/platform_role_service.py, router, PlatformRolesPage + service + tests, roles.js, BillingShell, App.jsx.
+2. R2-2 Certification enforcement (+ a7c9e1f3b5d8): certification_resolver/enforcement/models/service/router, determination_service, issuance_gate, provider_issuance, einvoice_service, payment/stripe/invoice/export services, capabilities, enums, scripts/cert_flag_inventory.py, CertificationScreen, shadow_service skip, tests.
+3. R2-3 Legal-basis approver: tax/router.py, tenant_approvals.py, ObligationScreens, TenantApprovalsScreen, TAX_ROLES_GUIDE.md, tests.
+4. R2-4 Finalize operation (+ b8d0f2a4c6e1): invoice_router/service, schemas, exceptions, invoice-detail, tests. (The ORM hook it added is replaced in R2-17.)
+5. R2-5 Stripe screens and payout events: stripe_account_link service/router, stripe_service, StripeOnboardingPage, PayoutReconciliationPage, service, tests.
+6. R2-6 Money columns (+ d0f2b4c6e8a1): money_type.py, billing/models.py, currency_utils.format_amount, calculation/invoice/contract/payment/pricing/quote/credit/refund/write-off services, reminder task, tests.
+7. R2-7 Key rotation note: FINAL_REPORT.md section only.
+8. R2-8 Last-holder guard: platform_role_service.guard_last_holder, user_admin_service, auth/router, tests.
+9. R2-9 Seller primary tax ID (+ c9e1a3b5d7f0): tax/models.py, schemas, legal_entity_service, EntityScreens, tests.
+10. R2-10 Seller picker: billing/tax/seller-entity-picker, draft-seller-entity-card, invoice wizard, invoice detail, quotation-create, quote schemas, tests.
+11. R2-11 Wording: exception_service, legal_entity_service message, governed-tax-status.jsx, test.
+12. R2-12 India and document screens: indiaGst.js, GstinInput, IndiaScreens, governed-tax-panel, debit-notes screens, tax router (debit-note and invoice PDF routes), document_statutory.py, pdf_service, tests.
+13. R2-13 Accessibility: Round2Screens.a11y.test, BillingShell.a11y.test, shared components, WCAG_AUDIT.md.
+14. R2-16 Certification matching (+ e3a5c7d9f1b4): certification resolver/service/router/models, determination_service, inventory script, CertificationScreen, tests (including the register test fix).
+15. R2-17 Invoice revision triggers (+ f7a9c1e3b5d0): billing/models.py triggers, invoice_service, tests, tests/restore_drill change, RESTORE_DRILL.md note.
+16. R2-14 Approver evidence, modes screen, tax_no (+ b4e6a8c0d2f3): tenant_approvals, tax router (obligation approve/reject, evidence routes), certification modes screen and nav, organization/billing-config encryption, PDF, tests.
+17. R2-15 Finish 3-decimal money (+ f1a3c5e7b9d2): currency_guard.py, currency_utils (money_json, split_amount), revenue/customer/dunning/collections/analytics services, frontend utils/currency.js and input steps, payment-detail follow-up and its test, tests.
+18. R2-18 MFA suite step-up test: tests/privacy/test_tax_phase5d2_tenant_mfa.py.
+19. Test fix: identifier ciphertext checks (the three test files), test_tax_vertex_and_comparator and test_tax_phase3a_governed currency-guard opens (these two may be squashed into R2-15).
+20. Docs refresh: PROGRESS.md, GAP_MAP.md, FINAL_REPORT.md, evidence/full-suite-2026-12-03.md.
 
-## Suggested commit plan (one per area; nothing committed yet)
-.gitignore already has the docs exception; ci_log.txt and ci_log2.txt are staged for deletion.
-1. Docs and baseline: docs/tax-implementation (specs/originals is ignored), evidence, .gitignore.
-2. P0 secrets: identifier encryption (+e1a7c3d9b5f2), startup guard, signing fallbacks, ci_log removal.
-3. P0 Stripe: OAuth state, webhook inbox, livemode, handlers, Webhook Inbox screen (+f2b8d4e6a1c3).
-4. P0 governance: tenant_tax_approver, certification register, Tax & Compliance navigation (+a3c5e7f9b1d4); the ARCH-T renames can be their own commit.
-5. P1 engine: FX policy, AvaTax, operations (+b4d6f8a0c2e5, c5e7a9b1d3f6).
-6. P1 India and documents: GST pack, IRP, debit notes (+d6f8b0c2e4a7, e7a9c1d3f5b8, f8b0d2e4a6c9).
-7. P1 accounting, Stripe and verification: export, Account Links and reconciliation, HMRC/ABN (+a9c1e3b5d7f2, b1d3f5a7c9e2, c2e4a6b8d0f3).
-8. P2 sources and regions: licences, freeze, EU, UK/AU (+d3f5a7b9c1e4).
-9. P2 money and providers: decimals, Vertex, comparator (+e4a6b8c0d2f5, f6b8d0e2a4c7).
-10. P2 drills: restore drill, WCAG audit and tests.
+## Go-live runbook: assign the first tenant_tax_approver
 
-Files are interleaved across items (shared routers, models, navigation), so per-area staging may need `git add -p`; migrations must keep chain order.
+Nobody can approve a tenant's tax activation, regime change, legal basis or e-invoice obligation until one active Super Admin holds the `tenant_tax_approver` platform role. After the Platform Roles screen ships (Super Admin, Platform, Platform Roles) use it; it calls the same endpoint as below. Use placeholders only here; never paste real user IDs or tokens into this document or a ticket.
+
+Who: a platform administrator (the only role holding `platform_role.manage`). The target must be a different person: assigning `tenant_tax_approver`, `tax_publisher` or `release_signatory` to yourself is refused.
+
+MFA: the change needs a fresh MFA step-up (the same one used for tax approvals). Both people need MFA enrolled, the caller's factor must be older than the cooling-off period (TAX_STEP_UP_NEW_FACTOR_DELAY_HOURS), and TAX_REGISTRY_STEP_UP_REQUIRED must stay true in production. Without a code the call returns 400 with error code `TAX_REGISTRY_STEP_UP_REQUIRED`; resend it with `code` (authenticator) or `recovery_code`.
+
+1. Find the target's user ID: `GET /api/super-admin/users?role=super_admin&search=<email>` (Authorization: Bearer <platform-admin-access-token>). Read `id` from the matching row.
+2. Assign the role:
+
+```
+curl -X PUT "https://<api-host>/api/super-admin/users/<TARGET_USER_ID>/platform-role?platform_role=tenant_tax_approver"   -H "Authorization: Bearer <PLATFORM_ADMIN_ACCESS_TOKEN>"   -H "Content-Type: application/json"   -d '{"code": "<CURRENT_6_DIGIT_MFA_CODE>", "reason": "Go-live: first tenant tax approver"}'
+```
+
+   Success: 200 `{"message": "Platform role for <email> set to tenant_tax_approver."}`. For `release_signatory` add `"gates": ["G1", "G2"]` (any of G1 to G8) to the body; the screen does the same with a checklist.
+3. Confirm: `GET /api/super-admin/users/<TARGET_USER_ID>/platform-role` returns `platform_role: "tenant_tax_approver"`. Confirm in the audit log: `GET /api/super-admin/audit-logs?entity_type=User&actor_id=<PLATFORM_ADMIN_USER_ID>` shows an `update` entry with `entity_id` = the target, `old_values.platform_role` and `new_values.platform_role = "tenant_tax_approver"`, the actor, the reason, and `metadata.step_up: true`.
+4. The new approver signs in, sees "Tenant Approvals" in the Super Admin menu, and decides proposals (each decision needs MFA).
+
+Guards to expect: the last active tenant_tax_approver cannot be removed, deactivated or have the role changed while activations, regime changes, legal bases or e-invoice obligations are waiting (409 `LAST_TENANT_TAX_APPROVER`); the same for the last release_signatory holding a gate with a pending sign-off (409 `LAST_RELEASE_SIGNATORY`). Assign a second holder first. There is no Super Admin user delete or suspend endpoint today; any new one must call `guard_last_holder`.
+
+## R2-2: certification flag enforcement (open item for the Tax Lead)
+
+Certification flags are enforced (see CERT_FLAG_ENFORCEMENT_PLAN.md, "Step B as built"). Every flag starts in audit mode (it logs what it would have blocked and lets the request through) except E_INVOICE, which enforces from the start because nothing uses it live yet. Moving a flag to enforce is done one flag at a time by a platform administrator (MFA step-up, a reason, an audit entry): PUT /api/v1/super-admin/tax-certification/modes/{flag}, or the Certification modes screen at /super-admin/certification-modes (platform_administrator only); release_signatory, tax_publisher and auditor see the modes read-only on Certification & Release. The move to enforce is refused (409 CERT_SCOPES_UNMATCHED) while any scope has no seller (R2-16). Before any flag leaves audit mode, DevOps runs backend/scripts/cert_flag_inventory.py (read-only, SELECT only, explicit --database-url) so grandfathered scopes can be prepared for tenants that are live today. Recommended order: E_INVOICE (already), REPORTING, TAX_PROVIDER, TAX_NATIVE, TENANT_MANAGED, PAYMENTS last.
+
+Matching rule (R2-16): a request matches a scope by exact equality on the internal seller entity id, jurisdiction, scenario, tax route, FX policy, payment model, document capability, pack version and the internal registration id. A scope bound to a registration serves only requests using it; a scope with none serves only requests that have none (payment, export, legal-basis tax). No wildcards; no match is CERT_NO_SCOPE (blocks in enforce mode, logged in audit mode).
+
+Open item for the Tax Lead: plan to phase legacy manual tax into certified scopes. Legacy manual tax (the default for existing seller entities) is only audit-logged at invoice finalize; it is not gated by TENANT_MANAGED, because gating it would block all existing invoicing. Doc 02 says tenant-managed mode needs an approved seller and scenario, so the Tax Lead should plan how each legacy seller moves into a certified TENANT_MANAGED scope (or onto a governed engine), and by when.
+
+## R2-7: identifier key rotation
+
+**TAX_IDENTIFIER_HASH_KEY cannot be rotated yet.** The lookup hashes (value_hash on customer tax IDs, registration_number_hash on seller registrations, primary_tax_id_hash on seller legal entities, tax_no_hash on organizations) are HMAC-SHA256 values computed with this key, organisation-scoped. There is no job that recomputes them. If the key is changed, every stored hash stops matching, so lookups and duplicate checks silently miss existing identifiers. Treat the key as fixed once production data exists; back it up with the encryption key.
+
+TAX_IDENTIFIER_ENCRYPTION_KEY has a partial path: TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS lets the app decrypt older envelopes while new writes use the new key. There is still no job that re-encrypts old rows, so the previous key must be kept until one exists.
+
+**Design note: re-hash job (not implemented).**
+1. Dual-key read window: add TAX_IDENTIFIER_HASH_KEY_PREVIOUS. Lookups compute the hash with the current key and, during the window, also with the previous key; a match on either is accepted.
+2. Batch re-hash: a one-off, resumable job walks each hashed table by primary key in batches (for example 500 rows). For each row it decrypts the identifier, computes the hash with the current key and the last 4 characters, writes both, and skips rows whose hash already equals the new value (idempotent, safe to stop and restart). Each batch commits on its own and records its last id as a checkpoint.
+3. Audit: one platform audit entry at start, at finish and on any failure (counts per table, no identifier values); a per-batch log line with counts only.
+4. Verification and exit: before removing the previous key, check that a count of rows whose hash does not match the current key is zero for every table; then remove the previous key and end the read window. Run it on staging with a copy of production-like data first, with a database backup taken beforehand.
+5. The same job can also re-encrypt envelopes with the current encryption key, after which the previous encryption key can be retired.
 
 ## Runbook: create and install the tax identifier keys (one time per environment)
 Do this before deploying migration e1a7c3d9b5f2. The migration encrypts existing tax IDs; if the keys are lost afterwards those IDs cannot be recovered.

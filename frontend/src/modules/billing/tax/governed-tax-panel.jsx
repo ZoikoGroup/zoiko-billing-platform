@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { FileMinus, RefreshCw, ShieldAlert } from "lucide-react";
+import { Download, FileMinus, FilePlus2, RefreshCw, ShieldAlert } from "lucide-react";
+import { Link } from "react-router-dom";
 import { getStoredUser } from "../../../api/client";
 import { Button } from "../../../components/billing-ui";
 import GovernedCreditNoteModal from "./governed-credit-note";
+import GovernedDebitNoteModal from "./governed-debit-note";
+import EInvoicePanel, { GstSplit, componentsOfSummary } from "./india-statutory";
 import { governedTaxApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { OWNER_LABELS, TaxStatusBadge } from "./governed-tax-status";
@@ -19,6 +22,9 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted }) {
   const [error, setError] = useState(null);
   const [quoting, setQuoting] = useState(false);
   const [crediting, setCrediting] = useState(false);
+  const [debiting, setDebiting] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [statutoryKey, setStatutoryKey] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -30,6 +36,17 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted }) {
   }, [invoiceId]);
 
   useEffect(() => { load(); }, [load]);
+
+  const downloadPdf = async () => {
+    setDownloading(true);
+    try {
+      await governedTaxApi.downloadInvoicePdf(invoiceId, `invoice-${summary?.invoice_number || invoiceId}.pdf`);
+    } catch (err) {
+      setError(err?.message || "The PDF could not be downloaded.");
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const requote = async () => {
     setQuoting(true);
@@ -82,6 +99,16 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted }) {
         {canCredit && (
           <Button variant="secondary" size="sm" icon={FileMinus} onClick={() => setCrediting(true)}>
             Create governed credit note
+          </Button>
+        )}
+        {canCredit && (
+          <Button variant="secondary" size="sm" icon={FilePlus2} onClick={() => setDebiting(true)}>
+            Create debit note
+          </Button>
+        )}
+        {canCredit && (
+          <Button variant="secondary" size="sm" icon={Download} loading={downloading} onClick={downloadPdf}>
+            Download tax invoice PDF
           </Button>
         )}
       </div>
@@ -148,6 +175,14 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted }) {
         </div>
       )}
 
+      <GstSplit components={componentsOfSummary(summary)} currency={cur} title="CGST / SGST / IGST split" />
+      <EInvoicePanel documentId={invoiceId} refreshKey={`${summary.status}-${statutoryKey}`} />
+      {canCredit && (
+        <p className="text-xs text-slate-600">
+          <Link to="/billing/debit-notes" className="underline text-brand-700">Debit notes</Link>
+        </p>
+      )}
+
       {blocking.length > 0 && (
         <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4">
           <p className="flex items-center gap-2 text-sm font-semibold text-red-900">
@@ -173,6 +208,10 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted }) {
             {warnings.map((w, i) => <li key={`${w.code}-${i}`}>{w.message || w.code}</li>)}
           </ul>
         </details>
+      )}
+      {canCredit && (
+        <GovernedDebitNoteModal invoiceId={invoiceId} open={debiting} onClose={() => setDebiting(false)}
+                                onCreated={() => { setStatutoryKey((n) => n + 1); onQuoted?.(); }} />
       )}
       {canCredit && (
         <GovernedCreditNoteModal invoiceId={invoiceId} open={crediting} onClose={() => setCrediting(false)}

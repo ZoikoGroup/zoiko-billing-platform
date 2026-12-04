@@ -410,6 +410,8 @@ class TaxDeterminationService:
                            "Tax could not be determined: " + "; ".join(routing_problems or ["no engine applies"]),
                            issues=activation_issues, warnings=[i for i in warnings if i not in activation_issues])
 
+        self._certification_gate(organization_id, doc, engine, lines, tax_date, warnings)
+
         # Provider engines fail closed: an open or suspended circuit, or any
         # provider error, is PROVIDER_UNAVAILABLE. Never a fallback (§4a-1).
         health = None
@@ -486,6 +488,23 @@ class TaxDeterminationService:
             "line_scopes": {str(k): v.get("registry_product_scope") for k, v in line_facts.items()},
         }
         self._persist(quote, organization_id, engine, lines, decimals, warnings)
+
+    def _certification_gate(self, organization_id: int, doc, engine, lines: list, tax_date, warnings) -> None:
+        """R2-2: the certification flag for the chosen engine (TAX_NATIVE, TAX_PROVIDER, or TENANT_MANAGED for
+        the governed tenant-configured engine only). Audit mode logs "would have blocked"; enforce mode
+        refuses the quote with the reason code (never a fallback, never 0%)."""
+        from app.modules.tax import certification_enforcement as cert
+
+        entries = [(a.jurisdiction_id, a.transaction_class, line.input.supply_category, a.registration_id)
+                   for line in lines if line.routing for a in line.routing[1]]
+        parts = cert.tax_parts(self.db, seller_entity_id=doc.seller_entity_id, kind=engine.kind,
+                               pack_version=cert.pack_version_of(engine.name, engine.version), entries=entries,
+                               currency=doc.currency, tax_date=tax_date)
+        outcome = cert.evaluate(self.db, cert.flag_for_engine_kind(engine.kind), "tax.determine", parts,
+                                organization_id=organization_id)
+        if outcome.blocked:
+            raise _Refusal(TaxQuoteStatus.UNSUPPORTED, outcome.code or "CERT_NO_SCOPE", outcome.message,
+                           warnings=warnings)
 
     def _exemption_claims(self, organization_id: int, facts: dict, activations: list, tax_date) -> tuple:
         """(claims, invalid reasons) for the buyer's certificates that cover a

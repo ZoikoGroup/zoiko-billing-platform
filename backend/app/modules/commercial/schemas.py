@@ -21,7 +21,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.modules.commercial.enums import (
     BillingClassification,
@@ -271,6 +271,12 @@ class CommercialBillingConfigurationSummary(BaseModel):
     language: Optional[str] = None
     invoice_prefix: Optional[str] = None
     tax_number: Optional[str] = None
+
+    @field_validator("tax_number", mode="before")
+    @classmethod
+    def _mask_tax_number(cls, value):
+        from app.modules.tax.identifier_crypto import mask_or_none
+        return mask_or_none(value)
 
 
 class CommercialOrganizationDetailResponse(BaseModel):

@@ -40,8 +40,6 @@ export const listRegistrations = ({ seller_entity_id, cursor } = {}) =>
 export const createRegistration = (body) => api.post(`${T}/registrations`, body);
 export const listLegalBases = ({ cursor } = {}) => api.get(`${T}/legal-bases`, page({ cursor }));
 export const proposeLegalBasis = (body) => api.post(`${T}/legal-bases`, body);
-export const decideLegalBasis = (id, approve, body = {}) =>
-  api.post(`${T}/legal-bases/${id}/${approve ? "approve" : "reject"}`, body);
 export const withdrawLegalBasis = (id) => api.post(`${T}/legal-bases/${id}/withdraw`);
 
 /** kind: registrations | legal-bases | exemption-certificates | manual-resolutions */

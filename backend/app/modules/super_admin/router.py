@@ -561,10 +561,42 @@ def _super_admin_user_payload(user: User, service: UserAdminService) -> SuperAdm
     )
 
 
+class PlatformRoleChangeBody(BaseModel):
+    """Optional body of the platform-role change (R2-1). Sensitive tax roles need
+    a fresh MFA factor; release_signatory may carry its G1-G8 gate list."""
+    gates: Optional[list[str]] = Field(None, max_length=8)
+    reason: Optional[str] = Field(None, max_length=500)
+    code: Optional[str] = Field(None, min_length=6, max_length=8)
+    recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+
+
+def _platform_role_target(db: Session, user_id: int) -> User:
+    from app.core.exceptions import BadRequestException, NotFoundException
+
+    target = db.query(User).filter(User.id == user_id).first()
+    if target is None:
+        raise NotFoundException("User", "id")
+    if target.role != UserRole.SUPER_ADMIN:
+        raise BadRequestException("platform_role only applies to super_admin accounts.")
+    return target
+
+
+@router.get("/users/{user_id}/platform-role", summary="A Super Admin's platform role, gates and guard facts")
+def get_platform_role(
+    user_id: int,
+    current_user=Depends(require_capability("platform_role.manage")),
+    db: Session = Depends(get_db),
+):
+    from app.modules.super_admin import platform_role_service as prs
+
+    return prs.describe(db, _platform_role_target(db, user_id))
+
+
 @router.put("/users/{user_id}/platform-role", response_model=SuccessResponse)
 def set_platform_role(
     user_id: int,
     platform_role: str,
+    data: Optional[PlatformRoleChangeBody] = Body(None),
     current_user=Depends(require_capability("platform_role.manage")),
     db: Session = Depends(get_db),
 ):
@@ -576,39 +608,32 @@ def set_platform_role(
     a peer's privileges. Self-demotion from PLATFORM_ADMINISTRATOR is
     intentionally allowed (unlike self-deactivation above) since it never
     drives active-Super-Admin count to zero and another platform
-    administrator can always reverse it."""
-    from app.core.exceptions import BadRequestException, NotFoundException
+    administrator can always reverse it.
+
+    R2-1 guards for tenant_tax_approver, tax_publisher and release_signatory
+    (see platform_role_service): no self-assignment, MFA step-up to grant or
+    remove, the last tenant tax approver cannot be removed while proposals
+    wait, full audit entry. Other roles behave as before."""
+    from app.core.exceptions import BadRequestException
     from app.modules.auth.models import PlatformRole
+    from app.modules.super_admin import platform_role_service as prs
 
-    target = db.query(User).filter(User.id == user_id).first()
-    if target is None:
-        raise NotFoundException("User", "id")
-    if target.role != UserRole.SUPER_ADMIN:
-        raise BadRequestException("platform_role only applies to super_admin accounts.")
-
+    target = _platform_role_target(db, user_id)
     try:
         new_role = PlatformRole(platform_role.lower())
     except ValueError:
         raise BadRequestException(
             f"Unknown platform_role {platform_role!r}. Valid values: {[r.value for r in PlatformRole]}"
         )
+    data = data or PlatformRoleChangeBody()
 
-    old_role = target.platform_role.value if target.platform_role else None
-    target.platform_role = new_role
+    def _step_up():
+        from app.modules.tax.registry_router import require_tax_step_up
+        from app.modules.tax.registry_schemas import StepUpRequest
 
-    from app.modules.super_admin.audit_service import PlatformAuditService
-    from app.modules.super_admin.models import PlatformAuditAction
+        require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
 
-    PlatformAuditService(db).log_no_commit(
-        actor_id=current_user.id,
-        actor_role="super_admin",
-        action=PlatformAuditAction.UPDATE,
-        entity_type="User",
-        entity_id=target.id,
-        old_values={"platform_role": old_role},
-        new_values={"platform_role": new_role.value},
-    )
-    db.commit()
+    prs.assign(db, current_user, target, new_role, gates=data.gates, reason=data.reason, step_up=_step_up)
     return {"message": f"Platform role for {target.email} set to {new_role.value}."}
 
 

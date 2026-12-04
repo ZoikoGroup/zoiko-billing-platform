@@ -207,12 +207,21 @@ _ROUNDING_MODES = {
 
 def rounding_digits(currency: Optional[str], prefs) -> int:
     """Decimals amounts are stored with: Rounding Precision, but never more
-    than the currency has (JPY -> 0 whatever the precision says)."""
+    than the currency has (JPY -> 0 whatever the precision says). 2-decimal
+    currencies behave exactly as before."""
     from app.modules.billing.utils.currency_utils import get_currency_decimal_digits
 
     own = get_currency_decimal_digits(currency) if currency else 2
     precision = getattr(prefs, "rounding_precision", None)
-    return own if precision is None else max(0, min(int(precision), own))
+    if precision is None:
+        return own
+    precision = int(precision)
+    if own > 2 and precision >= 2:
+        # R2-6: the setting's default is 2 and, before 3-decimal columns, a 3-decimal currency could only store 2.
+        # A 3-decimal currency keeps its own minor units unless the setting is deliberately coarser (0 or 1),
+        # the same rule the document display already follows (money_display.display_digits).
+        return own
+    return max(0, min(precision, own))
 
 
 def round_amount(value, currency: Optional[str], prefs) -> Decimal:
