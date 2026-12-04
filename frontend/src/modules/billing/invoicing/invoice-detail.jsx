@@ -262,7 +262,7 @@ export default function InvoiceDetailPage() {
       setFlashMessage({
         type: "warning",
         text: missingConnect ? `Online payment isn't available yet: ${msg}` : msg,
-        action: missingConnect ? { label: "Connect Stripe", href: "/billing/payments/stripe-connect" } : null,
+        action: missingConnect ? { label: "Connect Stripe", href: "/organization-admin/stripe-onboarding" } : null,
       });
       setActionLoading(null);
     }
