@@ -29,11 +29,12 @@ from app.modules.billing.accounting_export_models import (
 )
 from app.modules.billing.debit_note_models import DebitNote, DebitNoteTaxLine
 from app.modules.billing.models import (
-    BillingCustomer, CreditNote, CreditNoteStatus, Invoice, InvoiceStatus, Payment, PaymentStatus,
+    BillingAuditAction, BillingCustomer, CreditNote, CreditNoteStatus, Invoice, InvoiceStatus, Payment, PaymentStatus,
 )
 from app.modules.billing.services.accounting_export_contract import (
-    ExportRecordPayload, SinkUnavailable, available_targets, resolve_sink,
+    ExportRecordPayload, SinkUnavailable, available_targets, resolve_sink, target_label,
 )
+from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.tax.quote_models import CreditNoteTaxLine, TaxQuoteComponent
 
 MAX_PERIOD_DAYS = 366
@@ -164,16 +165,58 @@ class AccountingExportService:
         if outcome.blocked:
             raise BadRequestException(outcome.message)
 
-    def run(self, organization_id: int, user_id: Optional[int], target: str, start: date, end: date) -> dict:
-        if target not in available_targets():
-            raise BadRequestException("Unknown export target.")
+    def _require_connected(self, sink, organization_id: int, target: str) -> None:
+        """A target that is not connected blocks the whole run before any record is built (never per record)."""
+        try:
+            ok = bool(sink.is_connected(organization_id))
+        except Exception:                               # fail closed
+            ok = False
+        if not ok:
+            raise BadRequestException(
+                f"{target_label(target)} is not connected. It is available once your {target_label(target)} "
+                "connection is set up.")
+
+    def download_json(self, organization_id: int, user_id: Optional[int], start: date, end: date,
+                      ip_address: Optional[str] = None) -> dict:
+        """Tenant JSON export as a file download: the document is built for the caller's own organization only,
+        returned in the response and audit-logged. Nothing is written to ACCOUNTING_EXPORT_DIR (that sink stays
+        for internal/ops code paths that call run() with the file_json target)."""
+        self._validate_period(start, end)
+        self._require_reporting_certification(organization_id, "file_json")
+        keyed = self._candidates(organization_id, start, end)
+        for c in keyed:
+            c["key"] = idempotency_key(organization_id, "file_json", c["type"], c["id"],
+                                       {"currency": c["currency"], "amount": c["amount"], "data": c["data"]})
+        batch_ref = f"export-{batch_key(organization_id, 'file_json', start, end)[:24]}"
+        records = [{"idempotency_key": c["key"], "record_type": c["type"], "record_id": c["id"],
+                    "currency": c["currency"], "amount": c["amount"], "supersedes_key": None, "data": c["data"]}
+                   for c in keyed]
+        BillingAuditService(self.db).log(
+            organization_id, user_id, BillingAuditAction.EXPORT, "AccountingExport", None,
+            new_values={"target": "file_json", "period_start": start, "period_end": end,
+                        "record_count": len(records), "batch_ref": batch_ref}, ip_address=ip_address)
+        return {"nothing_to_export": not records, "batch": batch_ref, "period_start": start.isoformat(),
+                "period_end": end.isoformat(), "record_count": len(records), "records": records}
+
+    @staticmethod
+    def _validate_period(start: date, end: date) -> None:
         if end < start:
             raise BadRequestException("The period end is before its start.")
         if (end - start).days > MAX_PERIOD_DAYS:
             raise BadRequestException(f"An export period is at most {MAX_PERIOD_DAYS} days.")
-        self._require_reporting_certification(organization_id, target)
+
+    def run(self, organization_id: int, user_id: Optional[int], target: str, start: date, end: date) -> dict:
+        if target not in available_targets():
+            raise BadRequestException("Unknown export target.")
+        self._validate_period(start, end)
         sink = resolve_sink(target)
+        self._require_connected(sink, organization_id, target)
+        self._require_reporting_certification(organization_id, target)
         db, org = self.db, organization_id
+        keyed = self._candidates(org, start, end)
+        if not keyed:                                   # nothing to send: no batch, no empty history row
+            return {"nothing_to_export": True, "target": target, "period_start": start.isoformat(),
+                    "period_end": end.isoformat(), "records_sent": 0, "records_failed": 0}
         key = batch_key(org, target, start, end)
         batch = db.query(AccountingExportBatch).filter_by(organization_id=org, target=target, batch_key=key).first()
         if batch is None:
@@ -188,7 +231,6 @@ class AccountingExportService:
         db.flush()
         batch_ref = f"batch-{key[:24]}"
 
-        keyed = self._candidates(org, start, end)
         for c in keyed:
             c["key"] = idempotency_key(org, target, c["type"], c["id"],
                                        {"currency": c["currency"], "amount": c["amount"], "data": c["data"]})

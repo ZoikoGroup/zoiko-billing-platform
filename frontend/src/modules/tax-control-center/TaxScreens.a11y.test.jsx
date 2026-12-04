@@ -182,7 +182,7 @@ describe("axe scan of the tax and compliance screens (WCAG 2.2 A/AA rules jsdom 
   });
 
   it("Accounting export has a table caption and announces a finished export (fixed in P2-7)", async () => {
-    exportSvc.listExportTargets.mockResolvedValue({ items: ["file_json"] });
+    exportSvc.listExportTargets.mockResolvedValue({ items: ["zoikosuite"], targets: [{ code: "zoikosuite", label: "ZoikoSuite", available: true }] });
     exportSvc.listExportBatches.mockResolvedValue({ items: [{ id: 1, period_start: "2026-11-01", period_end: "2026-11-30", target: "file_json", records_sent: 1, records_failed: 0, reconciled: true, status: "completed" }] });
     exportSvc.runExport.mockResolvedValue({});
     wrap(<AccountingExportPage />);
