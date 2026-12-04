@@ -34,6 +34,14 @@ Round 3 test results (evidence/full-suite-2026-12-04.md): backend chunked run 36
 
 Open items for the user: REVISION_CONFLICT retryable flag; seeded quote on DEMO-GBP-0001 has no rounding_mode so a governed credit note on it is refused; T12 (India SEZ/export relief) stays NOT PROVEN: decision 2026-12-04, needs Tax Lead rules before building (not built); draft invoice PDF in the browser shows masked registration numbers; billing_admin has no menu entry for the merged Stripe screen.
 
+### Round 3 follow-ups (2026-12-04, same branch)
+- Postgres tests: `test_tax_debit_numbering_pg.py` import fixed and added to the race command; new `test_invoice_revision_triggers_pg.py` added to the PG list (neither run locally; CI is the first run).
+- Legal documents print the seller's and business buyer's FULL tax numbers (invoice, credit note, debit note); new server route `GET /api/v1/tax/credit-notes/{id}/pdf`; the browser invoice preview is labelled and no longer downloads or prints; invoice and credit-note Download use the server PDF. Decision: no endpoint that returns full numbers to the browser.
+- Decisions applied: REVISION_CONFLICT retryable=false; payment-methods 404 for another tenant's customer; Stripe menu entry for billing_admin; currency steps on the remaining money forms; DEMO-GBP-0001 quote has rounding_mode half_up.
+- T12 (India SEZ/export relief): needs Tax Lead rules before building (not built).
+- Verification: backend 3590 passed, 4 baseline failures, 88 skipped; frontend 262 files, 1864 tests passed; Playwright and axe 23 of 23 (local). Evidence: evidence/full-suite-2026-12-04-followups.md.
+- Still open: collections/dunning case screens use the organization base currency for their input step; penalty and interest values in dashboard settings stay at step 0.01.
+
 ## Status
 "DONE" means built and tested locally on SQLite with fakes. It does not mean certified or live: every external vendor switch is OFF, every new rule pack is unpublished pending Tax Lead approval, every certification flag is in audit mode (E_INVOICE enforces), and no migration has been run on Postgres.
 
