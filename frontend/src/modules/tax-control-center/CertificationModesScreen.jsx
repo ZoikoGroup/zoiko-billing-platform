@@ -6,6 +6,7 @@ import { getStoredUser } from "../../api/client";
 import { Field, FORM_CONTROL_CLASS, PageHeader } from "../../components/billing-ui";
 import { InlineError, MUTED, PANEL, STRONG, humanize, useStepUp } from "./shared";
 import { canChangeCertificationModes } from "./access";
+import { UnmatchedScopesPanel } from "./UnmatchedScopesPanel";
 import { getEnforcementModes, setEnforcementMode } from "./taxComplianceService";
 
 /* Certification modes (R2-14, D-R2-c): the platform administrator's panel for the six capability flags. Each flag is off,
@@ -100,8 +101,8 @@ export function CertificationModesScreen() {
       </p>
       {data && data.scopes_without_seller > 0 && (
         <p className="mb-3 rounded-lg border border-amber-300 p-2 text-sm text-amber-800 dark:border-amber-700 dark:text-amber-200" role="note">
-          {data.scopes_without_seller} certification scope(s) have no seller legal entity set. A flag cannot move to enforce until the
-          release signatory sets them.
+          {data.scopes_without_seller} certification scope(s) have no seller legal entity set. A flag cannot move to enforce until you set
+          them in the panel below.
         </p>
       )}
       <InlineError message={error} />
@@ -129,6 +130,7 @@ export function CertificationModesPage() {
       <PageHeader title="Certification modes" description="Set each capability flag to off, audit or enforce."
                   crumbs={[{ label: "Super Admin", href: "/super-admin/dashboard" }, { label: "Platform" }, { label: "Certification modes" }]} />
       <CertificationModesScreen />
+      <UnmatchedScopesPanel />
     </div>
   );
 }

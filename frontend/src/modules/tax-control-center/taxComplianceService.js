@@ -48,6 +48,9 @@ export const reopenCertificationScope = (scopeId, body) => api.post(`${CERT}/sco
 export const listReleaseSignatories = () => api.get(`${CERT}/signatories`);
 export const getEnforcementModes = () => api.get(`${CERT}/modes`);
 export const setEnforcementMode = (flag, body) => api.put(`${CERT}/modes/${flag}`, body);
+// R3-1: platform administrator backfill of unmatched scopes
+export const listUnmatchedCertificationScopes = () => api.get(`${CERT}/backfill/unmatched`);
+export const backfillCertificationIdentity = (body) => api.post(`${CERT}/backfill/identity`, body);
 export const listGrandfathers = () => api.get(`${CERT}/grandfathers`);
 export const requestGrandfather = (scopeId, body) => api.post(`${CERT}/scopes/${scopeId}/grandfathers`, body);
 export const signGrandfather = (id, role, body = {}) => api.post(`${CERT}/grandfathers/${id}/sign-${role}`, body);

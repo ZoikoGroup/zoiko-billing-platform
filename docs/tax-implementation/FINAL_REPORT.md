@@ -25,7 +25,7 @@ Two rounds of work. **Round 1** (27 backlog items) is merged: PR #172, origin/ma
 | R2-4 | Finalize returns an operation (expected_revision, 202, 409 REVISION_CONFLICT) | DONE |
 | R2-5 | Stripe onboarding and payout reconciliation screens (Org Admin); payout.paid / payout.failed through the inbox | DONE |
 | R2-6 | Contract, quotation, subscription, discount and price columns to the 0/3-decimal model | DONE |
-| R2-7 | Hash-key rotation note and re-hash job design (section below); job not implemented | DONE (docs only) |
+| R2-7 | Hash-key rotation note and re-hash job design | DONE (docs); the job itself is R3-10, see "R2-7 / R3-10" below |
 | R2-8 | Last-holder guard on every path that exists (role change, user status, tenant user delete/update) for tenant_tax_approver and release_signatory | DONE |
 | R2-9 | SellerLegalEntity.primary_tax_id encrypted and masked | DONE |
 | R2-10 | Seller-company picker on invoice create/detail and quote create | DONE |
@@ -103,7 +103,7 @@ invoices.revision is owned by triggers (R2-17). A data-only restore re-fires the
 - Optional, only when the matching feature is turned on: ACCOUNTING_EXPORT_DIR (a path, not a secret). Real vendor credentials will each need their own secret name when contracts exist.
 
 ## New environment variables and settings
-- TAX_IDENTIFIER_ENCRYPTION_KEY and TAX_IDENTIFIER_HASH_KEY (required in production; the boot guard refuses without them), TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS (rotation).
+- TAX_IDENTIFIER_ENCRYPTION_KEY and TAX_IDENTIFIER_HASH_KEY (required in production; the boot guard refuses without them), TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS (rotation), TAX_IDENTIFIER_HASH_KEY_PREVIOUS (R3-10, hash-key rotation window only).
 - HMRC_VAT_VERIFY_ENABLED, ABN_LOOKUP_ENABLED, VIES_VERIFY_ENABLED, STRIPE_TAX_COMPARATOR_ENABLED, IRP_LIVE_ENABLED, ACCOUNTING_EXPORT_DIR. All switches default OFF. BILLING_SECRET_KEY is mandatory in production.
 - R2-2: TAX_CERT_ENFORCE_<FLAG> (FLAG = PAYMENTS, TAX_NATIVE, TAX_PROVIDER, TENANT_MANAGED, E_INVOICE, REPORTING; off | audit | enforce), an emergency override that wins over the stored mode. Normal changes: PUT /api/v1/super-admin/tax-certification/modes/{flag} or the Certification modes screen. New platform_settings keys (migration a7c9e1f3b5d8): tax_cert_enforce_payments, _tax_native, _tax_provider, _tenant_managed, _e_invoice, _reporting (defaults audit, E_INVOICE enforce).
 - Test tooling only (not in requirements.txt): pytest-xdist, pytest-timeout.
@@ -111,11 +111,11 @@ invoices.revision is owned by triggers (R2-17). A data-only restore re-fires the
 ## Open decisions and known gaps
 Decided by the user on 2026-12-03 and now implemented: e-invoice obligation approval to the Zoiko approver (D-R2-a), approver evidence view (D-R2-b), flag-mode panel (D-R2-c), organizations.tax_no encryption (D-R2-d), tax/deploy-keys own PR first (D-R2-e). Still open:
 - Tax Lead: plan to phase legacy manual tax into certified scopes (legacy manual finalize is only audit-logged; gating it would block all existing invoicing). Review the closed scope vocabulary (CERT_FLAG_ENFORCEMENT_PLAN.md).
-- Certification: no screen for the unmatched-scopes list and the backfill action (API and the DevOps inventory script only). Existing scopes that have a seller but no registration stop matching registration-using requests until the backfill sets it. No flag may leave audit mode until grandfathered scopes exist.
-- Money: customer balance, dunning, collections, revenue-recognition columns are widened (R2-15), but discount, pricing, product and dunning-fee form input steps still use 0.01; the Postgres rewrite of the 46 widened columns is untested; currencies outside the covered list are blocked.
-- Billing configuration: the typed numbers (gst, vat, pan, tin, business registration) are still plaintext, as before.
+- Certification: the unmatched-scopes list and backfill action have a platform-administrator panel on the Certification modes screen since R3-1 (the DevOps inventory script remains). Existing scopes that have a seller but no registration stop matching registration-using requests until the backfill sets it. No flag may leave audit mode until grandfathered scopes exist.
+- Money: customer balance, dunning, collections, revenue-recognition columns are widened (R2-15) and the discount, pricing, product and dunning-fee forms take their input step and validation from the currency since R3-3 (contract, quotation, subscription, customer credit-limit, settings and payment-wizard amount fields still use 0.01); the Postgres rewrite of the 46 widened columns is untested; currencies outside the covered list are blocked.
+- Billing configuration: the typed numbers (gst, vat, pan, tin, business registration) are encrypted and masked since R3-2 (migration b5d7f9a1c3e6, not yet reviewed or run on Postgres). The draft invoice PDF preview in the browser prints the masked value (the server PDF prints the real one).
 - Finalize: quote_id and Idempotency-Key from Doc 02 are not used; the 200 response does not include the operation id; invoice edit routes do not accept expected_revision.
-- Hash key rotation: no re-hash job (design below); HMRC/ATO/CRA/Vertex/AvaTax fixtures are synthetic; client-side draft PDF preview has no GST split or IRN; debit-note IRN and debit-note email are not built; the web screen shows the signed QR as text (the PDF draws it).
+- Hash key rotation: the re-hash job and dual-key window exist since R3-10 (runbook below; Postgres run and a staging rehearsal still to do); HMRC/ATO/CRA/Vertex/AvaTax fixtures are synthetic; client-side draft PDF preview has no GST split or IRN; debit-note IRN and debit-note email are not built; the web screen shows the signed QR as text (the PDF draws it).
 - Accessibility (R2-13 PARTIAL): items that need a real browser or a person (measured contrast, target size, reflow, keyboard walk, screen-reader pass, plain-language review) stay open in WCAG_AUDIT.md; no conformance is claimed.
 - Postgres: all 22 migrations, the revision triggers and the *_pg.py and race tests have only run on SQLite so far.
 
@@ -181,15 +181,29 @@ Matching rule (R2-16): a request matches a scope by exact equality on the intern
 
 Open item for the Tax Lead: plan to phase legacy manual tax into certified scopes. Legacy manual tax (the default for existing seller entities) is only audit-logged at invoice finalize; it is not gated by TENANT_MANAGED, because gating it would block all existing invoicing. Doc 02 says tenant-managed mode needs an approved seller and scenario, so the Tax Lead should plan how each legacy seller moves into a certified TENANT_MANAGED scope (or onto a governed engine), and by when.
 
-## R2-7: identifier key rotation
+## R2-7 / R3-10: identifier key rotation
 
-**TAX_IDENTIFIER_HASH_KEY cannot be rotated yet.** The lookup hashes (value_hash on customer tax IDs, registration_number_hash on seller registrations, primary_tax_id_hash on seller legal entities, tax_no_hash on organizations) are HMAC-SHA256 values computed with this key, organisation-scoped. There is no job that recomputes them. If the key is changed, every stored hash stops matching, so lookups and duplicate checks silently miss existing identifiers. Treat the key as fixed once production data exists; back it up with the encryption key.
+**TAX_IDENTIFIER_HASH_KEY can be rotated since R3-10** (dual-key read window plus a resumable, idempotent re-hash job). The lookup hashes (value_hash on customer tax IDs, registration_number_hash on seller registrations, primary_tax_id_hash on seller legal entities, tax_no_hash on organizations, and seller_gstin_hash on India e-invoice records) are HMAC-SHA256 values computed with this key, organisation-scoped. billing_configurations has no hash column (the typed registration numbers added in R3-2 are looked up nowhere, so they carry only the encrypted value).
 
-TAX_IDENTIFIER_ENCRYPTION_KEY has a partial path: TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS lets the app decrypt older envelopes while new writes use the new key. There is still no job that re-encrypts old rows, so the previous key must be kept until one exists.
+TAX_IDENTIFIER_ENCRYPTION_KEY has a partial path: TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS lets the app decrypt older envelopes while new writes use the new key. There is still no job that re-encrypts old rows, so the previous encryption key must be kept until one exists. The re-hash job below does NOT change ciphertext.
 
-**Design note: re-hash job (not implemented).**
-1. Dual-key read window: add TAX_IDENTIFIER_HASH_KEY_PREVIOUS. Lookups compute the hash with the current key and, during the window, also with the previous key; a match on either is accepted.
-2. Batch re-hash: a one-off, resumable job walks each hashed table by primary key in batches (for example 500 rows). For each row it decrypts the identifier, computes the hash with the current key and the last 4 characters, writes both, and skips rows whose hash already equals the new value (idempotent, safe to stop and restart). Each batch commits on its own and records its last id as a checkpoint.
-3. Audit: one platform audit entry at start, at finish and on any failure (counts per table, no identifier values); a per-batch log line with counts only.
-4. Verification and exit: before removing the previous key, check that a count of rows whose hash does not match the current key is zero for every table; then remove the previous key and end the read window. Run it on staging with a copy of production-like data first, with a database backup taken beforehand.
-5. The same job can also re-encrypt envelopes with the current encryption key, after which the previous encryption key can be retired.
+### How it works
+- New setting TAX_IDENTIFIER_HASH_KEY_PREVIOUS (empty outside a rotation). While it is set, identifier_crypto accepts a stored hash made with either key: `identifier_hash_candidates` (current first, then previous), `identifier_hash_matches` (constant-time) and `identifier_hash_clause` (a SQL `IN` filter; always combined with an organization_id filter). New writes always use the current key.
+- Job: backend/scripts/rehash_tax_identifiers.py (service: app/modules/tax/identifier_rehash.py). Tables: customer_tax_ids, entity_tax_registrations, seller_legal_entities, organizations, einvoice_records. It walks each table by primary key in batches (default 500), decrypts the identifier, writes the hash under the current key and the last 4 characters, and skips rows that are already current. Each batch commits on its own.
+- Safety: it refuses to run unless the previous key is set and different from the current key (nothing changed); the default is a dry run (counts only); it needs `--database-url` (no default, backend/.env is never read for the URL); keys come from the environment, never from the command line.
+- Audit and logs: one platform audit entry (entity type tax_identifier_hash_rotation, action update) at start, at finish and on failure, with counts and the error class only; one log line per batch with counts only. No identifier, hash or key is ever written to a log or an audit entry.
+- Resume: `--checkpoint-file` holds {table: last primary key done} (ids only), rewritten after every batch. After a crash or a stop, run the same command again: finished batches are skipped, and rows already current are never written again.
+
+### Runbook (DevOps; production only after staging has been rehearsed)
+1. Staging first, on a copy of production-like data. Take a database backup before every run and test the restore (RESTORE_DRILL.md).
+2. Generate the new key (`python -c "import secrets;print(secrets.token_urlsafe(32))"`), store it in the vault and in a second approved location. Do not delete the old one.
+3. Open the window: set TAX_IDENTIFIER_HASH_KEY_PREVIOUS = the old key and TAX_IDENTIFIER_HASH_KEY = the new key on every app instance and on the host that runs the job; restart the app. Lookups now accept either key.
+4. Dry run: `python -m scripts.rehash_tax_identifiers --database-url <url>` (counts: rows, updated, from_previous_key, unknown_source). `unknown_source` should be 0; a non-zero value means some rows were hashed with a key that is neither (investigate before applying; the job still repairs them because it recomputes from the decrypted identifier).
+5. Apply: `python -m scripts.rehash_tax_identifiers --database-url <url> --apply --checkpoint-file rehash.json`. If it stops, run the same command again.
+6. Verify: `python -m scripts.rehash_tax_identifiers --database-url <url> --verify` (read-only). Exit code 0 and `stale=0` for every table means every hash is on the current key. Any stale row: run step 5 again.
+7. Exit: only after step 6 is clean, remove TAX_IDENTIFIER_HASH_KEY_PREVIOUS from every instance and restart (window closed). Run `--verify` once more. Keep the old key in the vault for the retention period of the backups taken before the rotation (a restored backup holds old-key hashes; re-open the window and re-run the job after such a restore).
+8. Failure: the audit trail shows `failure` with the error class. A wrong or missing encryption key fails the job before any later batch; fix the keys and run again. Nothing needs to be undone: rows are either on the old or the new hash, and both are accepted while the window is open. To abandon the rotation, restore TAX_IDENTIFIER_HASH_KEY to the old value only if no row was re-hashed, otherwise keep the new key and finish the job.
+9. Do not run the job without a window open, and do not change the hash key without it: with no previous key every stored hash stops matching.
+
+### Not covered
+Re-encryption of envelopes with a new encryption key (no job yet); billing_customers.gst_number, vat_number, pan, tin and tax_id (plaintext customer columns, as before); organizations.registration_number (plaintext). The Postgres behaviour of the job is untested locally (SQLite with fakes only).

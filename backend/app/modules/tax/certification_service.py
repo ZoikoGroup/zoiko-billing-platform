@@ -317,6 +317,48 @@ def backfill_scope_identity(db: Session, actor, mappings: list, reason: str, bef
     return [p[0] for p in plan]
 
 
+def unmatched_scopes_summary(db: Session) -> dict:
+    """R3-1: the unmatched list for the platform administrator: scope ids, masked references and what is missing,
+    plus counts. No internal seller or registration ids, no tenant data."""
+    items = unmatched_scopes(db)
+    return {"items": items, "count": len(items),
+            "without_seller": sum(1 for i in items if "seller_entity_id" in i["missing"]),
+            "without_registration": sum(1 for i in items if "registration_entity_id" in i["missing"])}
+
+
+def backfill_scope_identity_for_admin(db: Session, actor, mappings: list, reason: str, before_change=None) -> list:
+    """R3-1: the platform administrator's backfill. Each mapping names the organization the scope belongs to
+    (organization_id, required); the seller and the registration, and any seller/registration the scope already
+    carries, must all belong to that organization or nothing is changed (fails closed, no cross-tenant link).
+    Everything else (reason, all-or-nothing, never overwrite, typo check, MFA, audit) is backfill_scope_identity."""
+    from app.modules.tax.models import EntityTaxRegistration, SellerLegalEntity
+
+    if not mappings:
+        raise BadRequestException("Supply at least one mapping.")
+    for m in mappings:
+        org_id = m.get("organization_id")
+        if not org_id:
+            raise BadRequestException("organization_id is required: say which organization the scope belongs to.")
+        scope = get_scope(db, m["scope_id"])
+        checks = []
+        if m.get("seller_entity_id") is not None:
+            checks.append(("seller legal entity", db.get(SellerLegalEntity, m["seller_entity_id"])))
+        if m.get("registration_entity_id") is not None:
+            checks.append(("tax registration", db.get(EntityTaxRegistration, m["registration_entity_id"])))
+        if scope.seller_entity_id is not None:
+            checks.append(("scope's seller legal entity", db.get(SellerLegalEntity, scope.seller_entity_id)))
+        if scope.registration_entity_id is not None:
+            checks.append(("scope's tax registration", db.get(EntityTaxRegistration, scope.registration_entity_id)))
+        for label, row in checks:
+            if row is None:
+                raise BadRequestException(f"The {label} does not exist.")
+            if row.organization_id != org_id:
+                raise BadRequestException(f"Scope {scope.id}: the {label} does not belong to organization {org_id}; "
+                                          "a scope is never linked across organizations.")
+    return backfill_scope_identity(db, actor, [{k: v for k, v in m.items() if k != "organization_id"}
+                                               for m in mappings], reason, before_change=before_change)
+
+
 # ── signatories ─────────────────────────────────────────────────────────
 
 def set_signatory_gates(db: Session, actor, user, gates: list) -> list:
