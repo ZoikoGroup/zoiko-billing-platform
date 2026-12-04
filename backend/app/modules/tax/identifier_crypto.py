@@ -78,6 +78,18 @@ def _hash_key() -> bytes:
     return raw.strip().encode()
 
 
+def _previous_hash_key() -> Optional[bytes]:
+    """The key stored hashes were made with before a rotation (R3-10), or None outside a rotation window."""
+    raw = getattr(settings, "TAX_IDENTIFIER_HASH_KEY_PREVIOUS", "")
+    if _unset(raw):
+        return None
+    return raw.strip().encode()
+
+
+def previous_hash_key_configured() -> bool:
+    return _previous_hash_key() is not None
+
+
 def validate_keys_at_startup() -> None:
     """Called at boot in production: both keys present and valid, and distinct
     from the MFA key. Raises IdentifierKeyError."""
@@ -117,8 +129,48 @@ def normalize_identifier(value: Optional[str]) -> str:
 def identifier_hash(organization_id: int, kind: str, value: Optional[str]) -> Optional[str]:
     if value is None:
         return None
+    return _hash_with(_hash_key(), organization_id, kind, value)
+
+
+def _hash_with(key: bytes, organization_id: int, kind: str, value: str) -> str:
     msg = f"{int(organization_id)}|{kind}|{normalize_identifier(value)}".encode("utf-8")
-    return hmac.new(_hash_key(), msg, hashlib.sha256).hexdigest()
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+
+def identifier_hash_previous(organization_id: int, kind: str, value: Optional[str]) -> Optional[str]:
+    """The hash under TAX_IDENTIFIER_HASH_KEY_PREVIOUS (None when there is no value or no previous key)."""
+    key = _previous_hash_key()
+    if value is None or key is None:
+        return None
+    return _hash_with(key, organization_id, kind, value)
+
+
+def identifier_hash_candidates(organization_id: int, kind: str, value: Optional[str]) -> list:
+    """Every hash a stored row for this identifier may carry: the current key's first, plus the previous key's
+    while a rotation window is open (R3-10). A lookup that accepts any of them finds rows before and after the
+    re-hash job has reached them."""
+    if value is None:
+        return []
+    out = [identifier_hash(organization_id, kind, value)]
+    previous = identifier_hash_previous(organization_id, kind, value)
+    if previous and previous not in out:
+        out.append(previous)
+    return out
+
+
+def identifier_hash_matches(stored_hash: Optional[str], organization_id: int, kind: str, value: Optional[str]) -> bool:
+    """True when stored_hash equals the identifier's hash under the current key or, in a rotation window, the
+    previous key. Constant-time comparison."""
+    if not stored_hash:
+        return False
+    return any(hmac.compare_digest(stored_hash, candidate)
+               for candidate in identifier_hash_candidates(organization_id, kind, value))
+
+
+def identifier_hash_clause(column, organization_id: int, kind: str, value: Optional[str]):
+    """SQLAlchemy filter for a hashed column: column IN (current[, previous]). Always scope the query by
+    organization_id as well; the hash is organisation-scoped but the query must be too."""
+    return column.in_(identifier_hash_candidates(organization_id, kind, value))
 
 
 def last4(value: Optional[str]) -> Optional[str]:
