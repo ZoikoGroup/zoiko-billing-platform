@@ -1,82 +1,54 @@
-import { useState, useEffect, useRef, useMemo, Children, cloneElement, isValidElement, useId } from "react";
-import { Save, RefreshCw, AlertCircle, CheckCircle, Hash, Folder, DollarSign, BarChart3, Tag, Percent, Globe, SlidersHorizontal, ScrollText, Store, X } from "lucide-react";
+import { useState, useEffect, useRef, useMemo } from "react";
+import { Link } from "react-router-dom";
+import { Save, RefreshCw, AlertCircle, CheckCircle, Hash, Package, Store, X, Info, ArrowUpRight, AlertTriangle, KeyRound, Percent, Coins } from "lucide-react";
+import { KpiGrid, KpiCard, KpiCardSkeleton } from "../utils/KpiGrid";
 import { SettingsPageShell, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import { ErrorState } from "../../../components/billing-shared";
 import { settingsApi, productApi } from "../../../service/billingService";
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
-import { getCurrencySelectOptions, getCurrencySymbol } from "../../../utils/currency";
+import { getCurrencySelectOptions } from "../../../utils/currency";
 import { useCurrency } from "../utils/CurrencyContext";
+import { SettingsSection, SettingRow, settingControlCls, FieldError } from "../utils/SettingsLayout";
 
-const TABS = [
-  { id: "general", label: "General", icon: SlidersHorizontal },
-  { id: "tax_currency", label: "Tax & Currency", icon: DollarSign },
-  { id: "meter_logs", label: "Meters", icon: ScrollText },
-  { id: "portal", label: "SKU Rules", icon: Store },
+// Product Settings: only settings the server applies when a product is
+// created (services/product_service.py: require_sku, numbering prefix and
+// format, default category / tax / currency, usage unit).
+// Removed: "Max discount percentage" (stored but never enforced anywhere) and
+// the read-only "Configured meters" list (not a setting; it lives on Usage
+// Billing).
+
+const CRUMBS = [{ label: "Billing", href: "/billing" }, { label: "Products", href: "/billing/products" }, { label: "Settings" }];
+const CURRENCY_OPTIONS = getCurrencySelectOptions();
+
+// The server fills {PREFIX} and a 5-digit {NUMBER} (document_sequence.next_formatted_code).
+export const FORMAT_PRESETS = [
+  { value: "{PREFIX}{NUMBER}", label: "Prefix + number" },
+  { value: "{NUMBER}", label: "Number only" },
+];
+export const renderProductCode = (fmt, prefix) => (fmt || "{PREFIX}{NUMBER}").replace("{PREFIX}", prefix || "").replace("{NUMBER}", "00001");
+
+export const USAGE_UNITS = [
+  { value: "unit", label: "Per unit" },
+  { value: "hour", label: "Per hour" },
+  { value: "day", label: "Per day" },
+  { value: "mb", label: "Per MB" },
+  { value: "gb", label: "Per GB" },
+  { value: "api_call", label: "Per API call" },
+  { value: "user", label: "Per user" },
+  { value: "license", label: "Per license" },
 ];
 
-function ToggleSwitch({ checked, onChange, label, description }) {
-  return (
-    <div className="flex items-start justify-between gap-4 p-4 rounded-xl border border-slate-200 bg-white">
-      <div>
-        <p className="text-sm font-medium text-slate-800">{label}</p>
-        {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
-      </div>
-      <button
-        type="button"
-        onClick={() => onChange(!checked)}
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${checked ? "bg-brand-600" : "bg-slate-300"}`}
-      >
-        <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${checked ? "translate-x-6" : "translate-x-1"}`} />
-      </button>
-    </div>
-  );
+export function validateProductSettings(form) {
+  const errors = {};
+  if ((form.product_numbering_prefix || "").length > 20) errors.prefix = "Use 20 characters or fewer.";
+  else if (/\s/.test(form.product_numbering_prefix || "")) errors.prefix = "Spaces aren't allowed in product codes.";
+  if (!String(form.product_numbering_format || "").includes("{NUMBER}")) errors.format = "The format must include {NUMBER}, or every product would get the same code.";
+  if (form.default_tax_rate !== "") {
+    const n = Number(form.default_tax_rate);
+    if (!Number.isFinite(n) || n < 0 || n > 100) errors.tax = "Enter a percentage from 0 to 100, or leave it empty.";
+  }
+  return errors;
 }
-
-function SettingsField({ label, icon: Icon, children, description }) {
-  // Programmatically associate the visible label with the card's control:
-  // give the first native input/select/textarea child an id and point a
-  // <label htmlFor> at it. Cards wrapping a composite control fall back to
-  // a labelled group so the controls still get the card title as context.
-  const uid = useId();
-  const labelId = `${uid}-label`;
-  let controlId = null;
-  const content = Children.map(children, (child) => {
-    if (controlId || !isValidElement(child) || !["input", "select", "textarea"].includes(child.type)) return child;
-    controlId = child.props.id || `${uid}-control`;
-    return child.props.id ? child : cloneElement(child, { id: controlId });
-  });
-  return (
-    <div role={controlId ? undefined : "group"} aria-labelledby={controlId ? undefined : labelId} className="bg-white border border-slate-200 rounded-2xl p-6">
-      <div className="flex items-center gap-3 mb-4">
-        <div className="h-10 w-10 rounded-xl bg-gradient-to-r from-brand to-brand-hover text-white flex items-center justify-center">
-          <Icon size={20} />
-        </div>
-        <div>
-          <h3 className="text-base font-semibold text-slate-800"><label id={labelId} htmlFor={controlId || undefined}>{label}</label></h3>
-          {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
-        </div>
-      </div>
-      {content}
-    </div>
-  );
-}
-
-function Field({ label, children, hint }) {
-  return (
-    <div>
-      <label className="block text-sm font-medium text-slate-700 mb-1">{label}</label>
-      {children}
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
-    </div>
-  );
-}
-
-const inputCls = "w-full max-w-xs rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30";
-
-const CURRENCY_OPTIONS = getCurrencySelectOptions();
 
 export default function ProductSettingsPage() {
   const { baseCurrency } = useCurrency();
@@ -85,10 +57,8 @@ export default function ProductSettingsPage() {
   const [error, setError] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saved, setSaved] = useState(false);
-  const timerRef = useRef(null);
   const [categories, setCategories] = useState([]);
-  const [usageProducts, setUsageProducts] = useState([]);
-  const [activeTab, setActiveTab] = useState("general");
+  const [customFormat, setCustomFormat] = useState(false);
   const saveBarRef = useRef(null);
   const [saveBarRight, setSaveBarRight] = useState(null);
 
@@ -98,7 +68,6 @@ export default function ProductSettingsPage() {
     default_category_id: "",
     default_tax_rate: "",
     default_currency: baseCurrency,
-    max_discount_percentage: "",
     usage_billing_unit: "unit",
     require_sku: "no",
   });
@@ -111,10 +80,9 @@ export default function ProductSettingsPage() {
 
   // The save bar is position:fixed, so `right-0` pins it to the viewport edge
   // even when the AI assistant panel (a flex sibling of the shell's <main>)
-  // is open and narrows the workspace -- the bar then covered the panel's
-  // composer. Track the right edge of the outermost <main> (the shell's
-  // scrolling workspace) and end the bar there instead. Without a measurable
-  // layout (tests, no shell) the class-based right-0 stays in effect.
+  // is open and narrows the workspace. Track the right edge of the outermost
+  // <main> and end the bar there instead. Without a measurable layout (tests,
+  // no shell) the class-based right-0 stays in effect.
   useEffect(() => {
     const bar = saveBarRef.current;
     if (!bar) return undefined;
@@ -142,16 +110,11 @@ export default function ProductSettingsPage() {
       setLoading(true);
       setError(null);
       setSaved(false);
-      // Deliberately NOT routed through loadGlobalBillingConfig(): this is
-      // the product config EDITOR populating an editable form / dirty-diff
-      // baseline (`original`) below, so it needs the true current server
-      // state, not a shared cache snapshot. handleSave() below calls
-      // invalidateGlobalBillingConfig() after a successful save so every
-      // other (read-only) consumer picks up the change on its next read.
-      const [settingsRes, catRes, usageRes] = await Promise.allSettled([
+      // Not routed through loadGlobalBillingConfig(): this editor needs the
+      // true server state as its dirty-diff baseline, not a cached snapshot.
+      const [settingsRes, catRes] = await Promise.allSettled([
         settingsApi.getConfig(),
         productApi.listCategories({ per_page: 100 }),
-        productApi.listUsageBillable(),
       ]);
       if (settingsRes.status === "rejected") {
         setError(settingsRes.reason?.detail || settingsRes.reason?.message || "Failed to load settings");
@@ -164,20 +127,16 @@ export default function ProductSettingsPage() {
         const catData = catRes.value;
         setCategories(Array.isArray(catData) ? catData : catData?.items || catData?.categories || catData?.data || []);
       }
-      if (usageRes.status === "fulfilled") {
-        setUsageProducts(Array.isArray(usageRes.value) ? usageRes.value : usageRes.value?.items || usageRes.value?.data || []);
-      }
-
       const values = {
         product_numbering_prefix: String(settings.product_numbering_prefix ?? "PROD-"),
-        product_numbering_format: String(settings.product_numbering_format ?? "{PREFIX}{NUMBER}"),
+        product_numbering_format: String(settings.product_numbering_format || "{PREFIX}{NUMBER}"),
         default_category_id: String(settings.default_category_id ?? ""),
-        default_tax_rate: String(settings.default_tax_rate ?? ""),
+        default_tax_rate: String(settings.default_tax_rate ?? "").trim().replace(/%$/, ""),
         default_currency: String(settings.default_currency ?? baseCurrency),
-        max_discount_percentage: String(settings.max_discount_percentage ?? ""),
         usage_billing_unit: String(settings.usage_billing_unit ?? "unit"),
         require_sku: String(settings.require_sku ?? "no"),
       };
+      setCustomFormat(!FORMAT_PRESETS.some((p) => p.value === values.product_numbering_format));
       setForm(values);
       setOriginal({ ...values });
       setLoadFailed(false);
@@ -189,20 +148,21 @@ export default function ProductSettingsPage() {
     }
   }
 
+  const errors = validateProductSettings(form);
+  const invalid = Object.keys(errors).length > 0;
+
   async function handleSave() {
+    if (invalid) return;
     try {
       setSaving(true);
       setError(null);
       setSaved(false);
       const payload = { ...form };
-      const numericFields = ["default_category_id", "default_tax_rate", "max_discount_percentage"];
-      for (const key of numericFields) {
+      for (const key of ["default_category_id", "default_tax_rate"]) {
         if (payload[key] === "" || payload[key] == null) payload[key] = null;
       }
       await settingsApi.updateConfig(payload);
-      // Every other cached consumer of this same config (CurrencyContext,
-      // TerminologyContext, loadGlobalBillingConfig() read-only callers)
-      // must see this save on its next read instead of a stale snapshot.
+      // Every other cached reader of this config must see the save next read.
       invalidateGlobalBillingConfig();
       setOriginal({ ...form });
       setSaved(true);
@@ -221,207 +181,195 @@ export default function ProductSettingsPage() {
 
   function discardChanges() {
     setForm({ ...original });
+    setCustomFormat(!FORMAT_PRESETS.some((p) => p.value === original.product_numbering_format));
     setError(null);
   }
 
+  const shellProps = { title: "Product Settings", description: "Codes and defaults for new products", icon: Store, crumbs: CRUMBS };
+
   if (loading) {
     return (
-      <SettingsPageShell title="Product Settings" description="Product configuration and preferences" icon={Store} crumbs={[{ label: "Billing", href: "/billing" }, { label: "Products", href: "/billing/products" }, { label: "Settings" }]}>
-        <div className="flex items-center justify-center py-12">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" />
+      <SettingsPageShell {...shellProps}>
+        <div className="mx-auto max-w-4xl space-y-6">
+          <KpiGrid count={4}>{[0, 1, 2, 3].map((i) => <KpiCardSkeleton key={i} />)}</KpiGrid>
+          <div className="h-72 animate-pulse rounded-2xl border border-slate-100 bg-slate-50" aria-hidden="true" />
         </div>
       </SettingsPageShell>
     );
   }
 
-  const numberingPreview = form.product_numbering_format
-    .replace("{PREFIX}", form.product_numbering_prefix)
-    .replace("{NUMBER}", "0001");
-
-  // Never render an editable form built from hard-coded defaults: if the
-  // saved configuration could not be loaded, Save would write those
-  // defaults over the organization's real settings (same guard as
-  // invoicing/settings.jsx and tax/settings.jsx).
+  // Never render an editable form built from hard-coded defaults: Save would
+  // write them over the organization's real settings.
   if (loadFailed) {
     return (
-      <SettingsPageShell title="Product Settings" description="Product configuration and preferences" icon={Store} crumbs={[{ label: "Billing", href: "/billing" }, { label: "Products", href: "/billing/products" }, { label: "Settings" }]}>
+      <SettingsPageShell {...shellProps}>
         <ErrorState title="Couldn't load product settings" message={error} onRetry={fetchSettings} />
       </SettingsPageShell>
     );
   }
 
-  return (
-    <SettingsPageShell title="Product Settings" description="Product configuration and preferences" icon={Store} crumbs={[{ label: "Billing", href: "/billing" }, { label: "Products", href: "/billing/products" }, { label: "Settings" }]}>
+  const skuRequired = form.require_sku === "yes";
+  const preview = renderProductCode(form.product_numbering_format, form.product_numbering_prefix);
+  const taxNum = Number(form.default_tax_rate);
+  const looksLikeFraction = form.default_tax_rate !== "" && taxNum > 0 && taxNum < 1;
+  const unitLabel = USAGE_UNITS.find((u) => u.value === form.usage_billing_unit)?.label || form.usage_billing_unit;
+  const categoryName = categories.find((c) => String(c.id) === String(form.default_category_id))?.name;
+  // Summary cards jump to (and focus) the setting they describe.
+  const jumpTo = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    el.focus({ preventScroll: true });
+  };
 
+  return (
+    <SettingsPageShell {...shellProps}>
       {error && (
-        <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700 flex items-center gap-2">
+        <div role="alert" className="mx-auto mb-6 flex max-w-4xl items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           <AlertCircle className="h-4 w-4 flex-shrink-0" /> {error}
-          <button onClick={() => setError(null)} aria-label="Dismiss" className="ml-auto text-red-400 hover:text-red-600"><X size={16} /></button>
+          <button onClick={() => setError(null)} aria-label="Dismiss" className="ml-auto text-red-400 transition-colors hover:text-red-600"><X size={16} /></button>
         </div>
       )}
 
-      {/* ── Tabs ── */}
-      <div className="mb-6 flex flex-wrap gap-2 border-b border-slate-200 pb-0">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 -mb-px text-sm font-medium rounded-t-xl border-b-2 transition-colors ${
-              activeTab === tab.id
-                ? "border-brand-600 text-brand-700 bg-brand-50/50"
-                : "border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50"
-            }`}
-          >
-            <tab.icon size={16} /> {tab.label}
-          </button>
-        ))}
+      <div className="mx-auto max-w-4xl space-y-6 pb-28">
+        <div className="flex items-start gap-3 rounded-2xl border border-sky-100 bg-sky-50/70 px-4 py-3 text-sm text-sky-900">
+          <Info size={18} className="mt-0.5 shrink-0 text-sky-600" />
+          <p>These settings apply when a <strong>new</strong> product is created and a field is left blank. Existing products keep their own values.</p>
+        </div>
+
+        {/* Live summary of what a new product gets; each card jumps to its setting. */}
+        <KpiGrid count={4} label="New product summary">
+          <KpiCard label="Product code" value={skuRequired ? "Required" : "Automatic"} icon={KeyRound} tone={skuRequired ? "amber" : "indigo"}
+            hint={skuRequired ? "Typed in for every product" : "Generated when left blank"}
+            onClick={() => jumpTo("ps-require-sku")} ariaLabel="Product code rule: go to the setting" />
+          <KpiCard label="Next code" value={skuRequired ? "—" : (errors.prefix || errors.format ? "Check format" : preview)} exact={skuRequired ? "Not generated" : preview}
+            icon={Hash} tone="violet" hint={skuRequired ? "Numbering is not used" : "5-digit counter continues"}
+            valueClassName={errors.prefix || errors.format ? "text-rose-600 font-mono text-xl" : "text-slate-900 font-mono text-xl"}
+            onClick={() => jumpTo(skuRequired ? "ps-require-sku" : "ps-prefix")} ariaLabel="Next product code: go to numbering" />
+          <KpiCard label="Default tax" value={form.default_tax_rate === "" ? "None" : (errors.tax ? "Invalid" : `${form.default_tax_rate}%`)} icon={Percent}
+            tone={errors.tax || looksLikeFraction ? "rose" : "emerald"} hint={form.default_tax_rate === "" ? "Set per product or by tax rules" : "Applied to new products"}
+            progress={form.default_tax_rate !== "" && !errors.tax ? Math.min(100, taxNum) : undefined}
+            onClick={() => jumpTo("ps-tax")} ariaLabel="Default tax rate: go to the setting" />
+          <KpiCard label="Currency & unit" value={form.default_currency || "—"} icon={Coins} tone="sky"
+            hint={`${unitLabel}${categoryName ? ` · ${categoryName}` : ""}`}
+            onClick={() => jumpTo("ps-currency")} ariaLabel="Default currency and unit: go to the settings" />
+        </KpiGrid>
+
+        <SettingsSection icon={Hash} title="Product codes" description="The SKU that identifies each product on invoices, quotes and imports.">
+          <SettingRow label="Require a code" hint={skuRequired
+            ? "On: a product can't be created until someone types its code. The numbering below isn't used."
+            : "Off: a product saved without a code gets the next code from the numbering below."}>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2.5 transition-colors hover:border-slate-300 hover:bg-slate-50/60">
+              <span className="text-sm text-slate-700">{skuRequired ? "Always typed in" : "Generated when blank"}</span>
+              <button id="ps-require-sku" type="button" role="switch" aria-checked={skuRequired} aria-label="Require SKU on new products"
+                onClick={() => updateField("require_sku", skuRequired ? "no" : "yes")}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${skuRequired ? "bg-brand-600 hover:bg-brand-700" : "bg-slate-300 hover:bg-slate-400"}`}>
+                <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${skuRequired ? "translate-x-6" : "translate-x-1"}`} />
+              </button>
+            </div>
+          </SettingRow>
+          <SettingRow label="Prefix" htmlFor="ps-prefix" muted={skuRequired} hint="Put at the start of generated codes. Include your own separator, e.g. PROD-. Up to 20 characters, no spaces.">
+            <input id="ps-prefix" type="text" aria-label="Product numbering prefix" maxLength={20} disabled={skuRequired}
+              value={form.product_numbering_prefix} onChange={(e) => updateField("product_numbering_prefix", e.target.value)}
+              aria-invalid={errors.prefix ? "true" : undefined} className={settingControlCls(errors.prefix)} />
+            <FieldError>{errors.prefix}</FieldError>
+          </SettingRow>
+          <SettingRow label="Format" htmlFor="ps-format" muted={skuRequired} hint="Number is a 5-digit counter that continues from your last product.">
+            <select id="ps-format" aria-label="Product numbering format" disabled={skuRequired}
+              value={customFormat ? "custom" : form.product_numbering_format}
+              onChange={(e) => {
+                if (e.target.value === "custom") { setCustomFormat(true); return; }
+                setCustomFormat(false);
+                updateField("product_numbering_format", e.target.value);
+              }}
+              className={settingControlCls(false)}>
+              {FORMAT_PRESETS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+              <option value="custom">Custom pattern…</option>
+            </select>
+            {customFormat && (
+              <input type="text" aria-label="Custom numbering pattern" disabled={skuRequired} placeholder="e.g. SKU-{PREFIX}{NUMBER}"
+                value={form.product_numbering_format} onChange={(e) => updateField("product_numbering_format", e.target.value)}
+                aria-invalid={errors.format ? "true" : undefined} className={`mt-2 font-mono ${settingControlCls(errors.format)}`} />
+            )}
+            <FieldError>{errors.format}</FieldError>
+            {customFormat && !errors.format && <p className="mt-1 text-xs text-slate-500">Use <code className="font-mono">{"{PREFIX}"}</code> and <code className="font-mono">{"{NUMBER}"}</code> anywhere in the pattern.</p>}
+            {!skuRequired && !errors.format && (
+              <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                Generated codes look like
+                <span className="rounded-lg bg-slate-900 px-2 py-1 font-mono text-[12px] text-white shadow-sm">{preview}</span>
+              </p>
+            )}
+          </SettingRow>
+        </SettingsSection>
+
+        <SettingsSection icon={Package} title="New product defaults" description="Filled in when a product is created without them. Can be changed on each product.">
+          <SettingRow label="Category" htmlFor="ps-category"
+            hint={categories.length === 0
+              ? <>No categories yet. <Link to="/billing/products/categories" className="font-medium text-brand-600 hover:underline">Create one</Link> to pick a default.</>
+              : "Where new products are filed when no category is chosen."}>
+            <select id="ps-category" aria-label="Default category" value={form.default_category_id} onChange={(e) => updateField("default_category_id", e.target.value)} className={settingControlCls(false)}>
+              <option value="">None</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </SettingRow>
+          <SettingRow label="Currency" htmlFor="ps-currency" hint="Price currency for new products. This is the same Default Currency as in Billing settings; changing it here changes it there.">
+            <select id="ps-currency" aria-label="Default currency" value={form.default_currency} onChange={(e) => updateField("default_currency", e.target.value)} className={settingControlCls(false)}>
+              {CURRENCY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </SettingRow>
+          <SettingRow label="Tax rate" htmlFor="ps-tax" hint="As a percentage: enter 18 for 18%. Leave empty to set tax on each product or let tax rules decide.">
+            <div className="relative">
+              <input id="ps-tax" type="number" aria-label="Default tax rate" min="0" max="100" step="0.01" inputMode="decimal" placeholder="No default"
+                value={form.default_tax_rate} onChange={(e) => updateField("default_tax_rate", e.target.value)}
+                aria-invalid={errors.tax ? "true" : undefined} className={`pr-9 ${settingControlCls(errors.tax)}`} />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">%</span>
+            </div>
+            <FieldError>{errors.tax}</FieldError>
+            {looksLikeFraction && !errors.tax && (
+              <p className="mt-1 flex items-start gap-1.5 text-xs text-amber-700">
+                <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                This means {taxNum}%. If you meant {+(taxNum * 100).toFixed(2)}%, enter {+(taxNum * 100).toFixed(2)}.
+                <button type="button" onClick={() => updateField("default_tax_rate", String(+(taxNum * 100).toFixed(2)))} className="font-semibold underline hover:no-underline">Fix it</button>
+              </p>
+            )}
+          </SettingRow>
+          <SettingRow label="Usage unit" htmlFor="ps-unit"
+            hint={<>For usage-based products created without a unit (what each metered quantity counts). Meters are managed in <Link to="/billing/usage-billing" className="inline-flex items-center gap-0.5 font-medium text-brand-600 hover:underline">Usage Billing <ArrowUpRight size={11} /></Link>.</>}>
+            <select id="ps-unit" aria-label="Usage billing default unit" value={form.usage_billing_unit} onChange={(e) => updateField("usage_billing_unit", e.target.value)} className={settingControlCls(false)}>
+              {!USAGE_UNITS.some((u) => u.value === form.usage_billing_unit) && <option value={form.usage_billing_unit}>{form.usage_billing_unit}</option>}
+              {USAGE_UNITS.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
+            </select>
+          </SettingRow>
+        </SettingsSection>
       </div>
 
-      <div className="space-y-6 pb-28">
-        {/* ── General ── */}
-        {activeTab === "general" && (
-          <>
-            <SettingsField label="Product Numbering Prefix" icon={Hash} description="Prefix used when auto-generating product codes">
-              <input type="text" value={form.product_numbering_prefix} onChange={(e) => updateField("product_numbering_prefix", e.target.value)} className={inputCls} />
-            </SettingsField>
-            <SettingsField label="Product Numbering Format" icon={Hash} description="Product code format. Use {PREFIX} and {NUMBER} as placeholders">
-              <input type="text" value={form.product_numbering_format} onChange={(e) => updateField("product_numbering_format", e.target.value)} className={inputCls} />
-              <p className="mt-1 text-xs text-slate-500">Preview: <code className="font-mono text-brand-700 bg-brand-50 px-1.5 py-0.5 rounded">{numberingPreview}</code></p>
-            </SettingsField>
-            <SettingsField label="Default Category" icon={Folder} description="Default category assigned to new products">
-              <select value={form.default_category_id} onChange={(e) => updateField("default_category_id", e.target.value)} className={inputCls}>
-                <option value="">None</option>
-                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </SettingsField>
-          </>
-        )}
-
-        {/* ── Tax & Currency ── */}
-        {activeTab === "tax_currency" && (
-          <>
-            <SettingsField label="Default Currency" icon={Globe} description="Default currency for new products and pricing">
-              <Field label="Currency">
-                <select value={form.default_currency} onChange={(e) => updateField("default_currency", e.target.value)} className={inputCls}>
-                  {CURRENCY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
-                <p className="mt-1 text-xs text-slate-500">Current: {getCurrencySymbol(form.default_currency)} {form.default_currency}</p>
-              </Field>
-            </SettingsField>
-            <SettingsField label="Default Tax Rate" icon={Tag} description="Default tax rate applied to new products">
-              <Field label="Tax rate">
-                <input type="text" value={form.default_tax_rate} onChange={(e) => updateField("default_tax_rate", e.target.value)}
-                  placeholder="e.g. 0.08 for 8%" className={inputCls} />
-              </Field>
-            </SettingsField>
-            <SettingsField label="Max Discount Percentage" icon={Percent} description="Maximum discount allowed per product (leave empty for no limit)">
-              <Field label="Discount cap">
-                <input type="number" min="0" max="100" step="0.1" value={form.max_discount_percentage} onChange={(e) => updateField("max_discount_percentage", e.target.value)}
-                  placeholder="e.g. 50 for 50%" className={inputCls} />
-              </Field>
-            </SettingsField>
-          </>
-        )}
-
-        {/* ── Meters (usage products). It lists configured meters, not usage events; the event log lives on Usage Billing. ── */}
-        {activeTab === "meter_logs" && (
-          <>
-            <SettingsField label="Usage Billing Default Unit" icon={BarChart3} description="Applies only to NEW usage-based products created without a unit. Existing meters keep their own unit.">
-              <Field label="Unit">
-                <select value={form.usage_billing_unit} onChange={(e) => updateField("usage_billing_unit", e.target.value)} className={inputCls}>
-                  <option value="unit">Per Unit</option>
-                  <option value="hour">Per Hour</option>
-                  <option value="day">Per Day</option>
-                  <option value="mb">Per MB</option>
-                  <option value="gb">Per GB</option>
-                  <option value="api_call">Per API Call</option>
-                  <option value="user">Per User</option>
-                  <option value="license">Per License</option>
-                </select>
-              </Field>
-            </SettingsField>
-            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-100 flex items-center gap-2">
-                <ScrollText size={16} className="text-brand" />
-                <h3 className="text-base font-semibold text-slate-800">Configured Meters</h3>
-                <span className="text-xs text-slate-500 ml-auto">{usageProducts.length} meter(s) active</span>
-              </div>
-              <div className="divide-y divide-slate-50">
-                {usageProducts.length === 0 && (
-                  <p className="px-6 py-8 text-sm text-slate-500 text-center">No meters configured yet. Visit Usage Billing to create one.</p>
-                )}
-                {usageProducts.map((p) => (
-                  <div key={p.id} className="px-6 py-3 flex items-center gap-3 hover:bg-slate-50/70 transition-colors">
-                    <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-amber-500 to-orange-500 flex items-center justify-center">
-                      <BarChart3 size={14} className="text-white" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-slate-800 truncate">{p.name}</p>
-                      {p.code && <p className="text-xs text-slate-500 font-mono">{p.code}</p>}
-                    </div>
-                    <span className="text-xs text-slate-500">{p.unit_label || "unit"}</span>
-                    <span className="text-xs font-mono text-slate-500">{p.default_price || 0} {p.currency || baseCurrency}</span>
-                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${p.status === "active" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-                      <span className={`h-1.5 w-1.5 rounded-full ${p.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
-                      {p.status || "inactive"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* ── Portal Display ── */}
-        {activeTab === "portal" && (
-          <SettingsField label="SKU Rules" icon={Store} description="Whether new products need a SKU (product code) typed in">
-            <div className="space-y-4">
-              <ToggleSwitch
-                checked={form.require_sku === "yes"}
-                onChange={(v) => updateField("require_sku", v ? "yes" : "no")}
-                label="Require SKU on new products"
-                description="When on, a product can't be created without a code. When off, a blank code is filled from the numbering prefix and format."
-              />
-            </div>
-          </SettingsField>
-        )}
-      </div>
-
-      {/* ── Sticky Save Bar ──
-          The AI-assistant launcher lives in the top bar, so the actions no
-          longer need room for a floating button on the right; they use the
-          normal gutter (and 44px buttons on phones). The content above
-          reserves pb-28 so its last field is never hidden behind this bar. */}
+      {/* Sticky save bar. Content above reserves pb-28 so the last field is
+          never hidden behind it. */}
       <div ref={saveBarRef} data-testid="product-settings-save-bar"
         style={saveBarRight != null ? { right: saveBarRight } : undefined}
         className="fixed bottom-0 left-0 right-0 lg:left-72 z-40 bg-white/90 backdrop-blur border-t border-slate-200 px-4 sm:px-6 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(0,0,0,0.04)] max-sm:[&_button]:min-h-11">
-        <div className="flex flex-wrap items-center justify-between gap-3 max-w-6xl mx-auto">
-          <div className="flex items-center gap-2 min-w-0">
-            {hasChanges ? (
-              <span className="inline-flex items-center gap-1.5 text-sm text-amber-700">
-                <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" /> You have unsaved changes
-              </span>
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            {saved ? (
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700"><CheckCircle className="h-4 w-4" /> Saved</span>
+            ) : hasChanges ? (
+              <span className="inline-flex items-center gap-1.5 text-sm text-amber-700"><span className="h-2 w-2 animate-pulse rounded-full bg-amber-500" /> {invalid ? "Fix the highlighted fields to save" : "You have unsaved changes"}</span>
             ) : (
               <span className="inline-flex items-center gap-1.5 text-sm text-slate-500">All changes saved</span>
             )}
-            {saved && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-emerald-700 bg-emerald-50 rounded-lg">
-                <CheckCircle className="h-4 w-4" /> Saved
-              </span>
-            )}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <button onClick={fetchSettings}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors">
+            <button onClick={fetchSettings} disabled={hasChanges} title={hasChanges ? "Save or discard your changes first" : "Reload saved settings"}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40">
               <RefreshCw className="h-4 w-4" /> Refresh
             </button>
             <button onClick={discardChanges} disabled={!hasChanges}
-              className="px-4 py-2 text-sm font-medium text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
               Discard
             </button>
-            <button onClick={handleSave} disabled={!hasChanges || saving}
-              className="inline-flex items-center gap-1.5 px-5 py-2 text-sm font-medium text-white bg-gradient-to-r from-brand to-brand-hover rounded-xl hover:shadow-lg disabled:opacity-50 transition-all">
-              {saving ? <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" /> : <Save className="h-4 w-4" />}
+            <button onClick={handleSave} disabled={!hasChanges || saving || invalid}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand to-brand-hover px-5 py-2 text-sm font-medium text-white transition-all enabled:hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-50">
+              {saving ? <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-white" /> : <Save className="h-4 w-4" />}
               Save Changes
             </button>
           </div>

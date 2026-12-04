@@ -574,6 +574,72 @@ class CustomerService:
         logger.info(f"[BILLING] Bulk hard-delete: org={organization_id} ids={ids} count={deleted}")
         return deleted
 
+    # ── Import-template leftovers ─────────────────────────────────────────
+    # Older imports saved the CSV template's "# Field: note" instruction lines
+    # as customers (company "# Billing Country: ...", display name "IN"). The
+    # importer now skips them; these two methods find and retire the rows that
+    # were already saved. Retiring is a soft delete (status inactive,
+    # deleted_at set) and a row with any billing document is left alone.
+
+    def find_template_rows(self, organization_id: int) -> List[Dict[str, Any]]:
+        from sqlalchemy import or_
+        from app.modules.billing.models import (
+            Contract, CreditNote, Invoice, Payment, Quotation, Refund, Subscription,
+        )
+
+        rows = (
+            self.db.query(BillingCustomer)
+            .filter(
+                BillingCustomer.organization_id == organization_id,
+                BillingCustomer.deleted_at.is_(None),
+                or_(
+                    BillingCustomer.company_name.like("#%"),
+                    BillingCustomer.display_name.like("#%"),
+                    BillingCustomer.company_name.like(" #%"),
+                ),
+            )
+            .order_by(BillingCustomer.id)
+            .all()
+        )
+        found = []
+        for c in rows:
+            linked = sum(
+                self.db.query(model).filter(model.organization_id == organization_id, model.customer_id == c.id).count()
+                for model in (Invoice, Quotation, Payment, Subscription, Contract, CreditNote, Refund)
+            )
+            found.append({
+                "customer": c,
+                "id": c.id,
+                "code": c.customer_code,
+                "company_name": c.company_name,
+                "display_name": c.display_name,
+                "status": getattr(c.status, "value", c.status),
+                "linked_documents": linked,
+            })
+        return found
+
+    def cleanup_template_rows(self, organization_id: int, apply: bool = False,
+                              updated_by: Optional[int] = None) -> Dict[str, Any]:
+        found = self.find_template_rows(organization_id)
+        removed, skipped = [], []
+        now = datetime.utcnow()
+        for row in found:
+            if row["linked_documents"]:
+                skipped.append(row)
+                continue
+            if apply:
+                row["customer"].status = CustomerStatus.INACTIVE
+                row["customer"].is_active = False
+                row["customer"].deleted_at = now
+            removed.append(row)
+        if apply and removed:
+            self.db.commit()
+            if updated_by is not None:
+                for row in removed:
+                    self.audit.log(organization_id, updated_by, BillingAuditAction.DELETE, "BillingCustomer", row["id"])
+            logger.info(f"[BILLING] Template-row cleanup: org={organization_id} removed={len(removed)} skipped={len(skipped)}")
+        return {"found": found, "deactivated": removed, "skipped": skipped, "applied": apply}
+
     # ── Bulk Status Update ────────────────────────────────────────────────
 
     def bulk_update_status(self, organization_id: int, ids: List[int], status: str, updated_by: int) -> int:
@@ -861,6 +927,17 @@ class CustomerService:
             self.repo.model.deleted_at.is_(None),
         ).group_by(self.repo.model.status).all()
         customers_by_status = {getattr(st, "value", st): int(n) for st, n in status_rows}
+        # New customers per calendar month, last 12 months (empty months
+        # included), over every non-deleted customer -- the Customer Reports
+        # chart used to build this from the first 200 customers it listed.
+        from app.modules.billing.services.metrics import monthly_totals
+        new_customers_by_month = [
+            {"month": p["month"], "count": p["count"]}
+            for p in monthly_totals(
+                self.db, self.repo.model.created_at, self.repo.model.id * 0,
+                [self.repo.model.organization_id == organization_id, self.repo.model.deleted_at.is_(None)],
+            )
+        ]
         open_invoice_count = int(self.db.query(func.count(Invoice.id)).filter(
             Invoice.organization_id == organization_id, open_invoice_clause(),
         ).scalar() or 0)
@@ -910,6 +987,7 @@ class CustomerService:
             "period_new_customers": period_new_customers,
             "revenue_by_customer": revenue_by_customer,
             "customers_by_status": customers_by_status,
+            "new_customers_by_month": new_customers_by_month,
             "open_invoices": open_invoice_count,
             "overdue_invoices": metrics.overdue_count(),
             "overdue_amount": metrics.overdue(),

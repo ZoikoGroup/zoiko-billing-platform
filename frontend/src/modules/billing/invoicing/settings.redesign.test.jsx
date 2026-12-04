@@ -1,15 +1,22 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, within, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 
-// Invoice Settings: ten sections, the number preview comes from the backend
-// (with the values in the form, saved or not), every setting loads, saves and
-// is read back, and saved-only settings are disabled and labelled Planned.
+// Invoice Settings: the number preview comes from the backend (with the values
+// in the form, saved or not), every setting loads, saves and is read back.
+//
+// Rebuild (Dec 2026): the ten-letter section navigator is gone (one column of
+// grouped sections, see settings.layout.test.jsx). Default Currency and Fiscal
+// Year Start are organization-wide and now shown read-only with a link to
+// Billing settings; the five manual Exchange Rate fields were legacy fallbacks
+// that the automatic rate refresh overwrites, so they are no longer on the
+// page. Yes/No selects became switches (aria-checked instead of a value).
 
 const m = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), preview: vi.fn() }));
 vi.mock("../../../service/billingService", () => ({
-  settingsApi: { get: (...a) => m.get(...a), update: (...a) => m.update(...a) },
+  settingsApi: { get: (...a) => m.get(...a), update: (...a) => m.update(...a), getConfig: () => Promise.resolve({}) },
   taxApi: { list: vi.fn().mockResolvedValue({ items: [{ id: 7, name: "GST 18%", rate: 18, is_active: true }] }) },
   invoiceApi: { numberingPreview: (...a) => m.preview(...a) },
+  invalidateConfigCache: () => {},
 }));
 
 import InvoiceSettingsPage from "./settings";
@@ -33,29 +40,24 @@ afterEach(() => cleanup());
 const load = async () => { render(<InvoiceSettingsPage />); await screen.findByLabelText("Invoice Numbering Prefix"); };
 
 describe("Invoice Settings page", () => {
-  it("is organised into the ten sections with a section navigator", async () => {
-    await load();
-    const nav = screen.getByRole("navigation", { name: "Invoice settings sections" });
-    for (const t of ["Invoice identity", "Invoice numbering", "Currency & amounts", "Payment terms & late fees", "Tax defaults",
-      "Customer terminology", "Dates & reminders", "Invoice appearance", "Delivery & communication", "Advanced behaviour"]) {
-      expect(within(nav).getByText(t)).toBeInTheDocument();
-      expect(screen.getByRole("region", { name: t })).toBeInTheDocument();
-    }
-  });
-
   it("loads every saved value into its field", async () => {
     await load();
     expect(screen.getByLabelText("Invoice Numbering Prefix")).toHaveValue("ACME-");
     expect(screen.getByLabelText("Restart Numbering")).toHaveValue("monthly");
     expect(screen.getByLabelText("Default Payment Terms")).toHaveValue("net_45");
     expect(screen.getByLabelText("Default Due Days")).toHaveValue(21);
-    expect(screen.getByLabelText("Default Currency")).toHaveValue("GBP");
     expect(screen.getByLabelText("Invoice Template")).toHaveValue("compact");
     expect(screen.getByLabelText("Invoice Watermark")).toHaveValue("COPY");
     expect(screen.getByLabelText("Draft Behaviour")).toHaveValue("auto_finalize");
-    expect(screen.getByLabelText("Show Tax Breakdown")).toHaveValue("false");
-    expect(screen.getByLabelText("Fiscal Year Start")).toHaveValue("04-01");
-    expect(screen.getByLabelText("Default Tax Rate")).toHaveValue("7");
+    expect(screen.getByRole("switch", { name: "Show Tax Breakdown" })).toHaveAttribute("aria-checked", "false");
+    // Default tax rate moved to Tax settings: shown read-only here.
+    expect(screen.queryByLabelText("Default Tax Rate")).toBeNull();
+    expect(screen.getByText(/GST 18%/)).toBeInTheDocument();
+    // Organization-wide values: shown, not edited here.
+    expect(screen.queryByLabelText("Default Currency")).toBeNull();
+    expect(screen.queryByLabelText("Fiscal Year Start")).toBeNull();
+    expect(screen.getByText(/GBP · 2 decimals/)).toBeInTheDocument();
+    expect(screen.getByText("ap@acme.test")).toBeInTheDocument();
   });
 
   it("shows the backend's next number, and asks again with unsaved prefix/format/restart values", async () => {
@@ -76,7 +78,8 @@ describe("Invoice Settings page", () => {
     await waitFor(() => expect(m.update).toHaveBeenCalledTimes(1));
     const sent = m.update.mock.calls[0][0];
     expect(sent).toMatchObject({ default_due_days: 14, invoice_watermark: null, draft_behaviour: "save_as_draft",
-      invoice_sequence_reset: "monthly", default_tax_rate_id: 7, invoice_template: "compact" });
+      invoice_sequence_reset: "monthly", invoice_template: "compact" });
+    expect(sent.default_tax_rate_id).toBeUndefined();
     m.get.mockResolvedValue({ ...CONFIG, default_due_days: 14, invoice_watermark: null, draft_behaviour: "save_as_draft" });
     fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
     await waitFor(() => expect(screen.getByLabelText("Default Due Days")).toHaveValue(14));
@@ -91,12 +94,21 @@ describe("Invoice Settings page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Validation failed");
   });
 
-  it("shows no Planned label; every setting is a normal, editable control", async () => {
+  it("shows no Planned label and none of the removed settings", async () => {
     await load();
     expect(screen.queryByText(/Planned/i)).toBeNull();
-    expect(screen.queryByLabelText("Enable Revenue Recognition")).toBeNull();      // does nothing yet: hidden, not disabled
+    expect(screen.queryByLabelText("Enable Revenue Recognition")).toBeNull();
     expect(screen.queryByLabelText("Enable Multi-Currency")).toBeNull();
-    expect(screen.getByLabelText("Exchange Rate: USD")).not.toBeDisabled();         // the manual fallback rates do work
+    expect(screen.queryByLabelText("Exchange Rate: USD")).toBeNull();   // legacy fallback rates, overwritten by the rate refresh
+    expect(screen.queryByLabelText("Auto Dunning")).toBeNull();         // edited in Payment settings
+    expect(screen.queryByLabelText("Auto-Send Receipts")).toBeNull();   // a payment setting (Billing settings)
     expect(screen.getByLabelText("Default Due Days")).not.toBeDisabled();
+  });
+
+  it("a failed load shows an error with Retry, never an editable form", async () => {
+    m.get.mockRejectedValue({ detail: "Server down" });
+    render(<InvoiceSettingsPage />);
+    expect(await screen.findByText("Couldn't load invoice settings")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Invoice Numbering Prefix")).toBeNull();
   });
 });

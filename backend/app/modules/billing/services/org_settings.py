@@ -32,7 +32,10 @@ QUOTATION_DEFAULTS: Dict[str, Any] = {
 }
 
 PRIORITIES = ("low", "normal", "high", "urgent")
+# Payments Settings refund window (refund_service.REFUND_POLICY_DAYS keys).
+REFUND_POLICIES = ("anytime", "within_7_days", "within_14_days", "within_30_days", "within_90_days", "no_refunds")
 ALIGNMENTS = ("anniversary", "calendar_month")
+CANCELLATION_POLICIES = ("immediate", "end_of_period")
 BILLING_PERIODS = ("monthly", "quarterly", "semi_annual", "annual", "one_time")
 
 
@@ -181,7 +184,23 @@ def clean_blob(column: str, incoming: Dict[str, Any]) -> Dict[str, Any]:
 
     if column == "payment_extra_settings":
         flag("enable_collections"); flag("collections_auto_assign"); flag("auto_refund_on_cancel")
+        flag("auto_generate_payment_number"); flag("enable_receipts")
         choice("default_collection_priority", PRIORITIES, "Default collection priority")
+        choice("refund_policy", REFUND_POLICIES, "Refund policy")
+        if "partial_payment_min_percent" in out:
+            raw = out["partial_payment_min_percent"]
+            try:
+                pct = float(raw) if raw not in (None, "") else 0.0
+            except (TypeError, ValueError):
+                raise BadRequestException("Minimum partial payment must be a percentage from 0 to 99.")
+            if not 0 <= pct <= 99:
+                raise BadRequestException("Minimum partial payment must be a percentage from 0 to 99.")
+            out["partial_payment_min_percent"] = int(pct) if pct.is_integer() else pct
+        if "payment_number_format" in out:
+            fmt = str(out["payment_number_format"] or "").strip()
+            if fmt and "{NUMBER}" not in fmt:
+                raise BadRequestException("Payment number format must include {NUMBER}.")
+            out["payment_number_format"] = fmt
         if "payment_notes" in out:
             notes = str(out["payment_notes"] or "").strip()
             if len(notes) > 1000:
@@ -191,6 +210,28 @@ def clean_blob(column: str, incoming: Dict[str, Any]) -> Dict[str, Any]:
         flag("prorate_on_change"); flag("prorate_on_cancel")
         choice("billing_cycle_alignment", ALIGNMENTS, "Billing cycle alignment", nullable=False)
         choice("default_billing_period", BILLING_PERIODS, "Default billing period")
+        # The rest of Subscription Settings (read by subscription_service): normalise the toggles to real
+        # booleans (the service tests `is False` / `is True`) and refuse values that would break numbering.
+        for key in ("auto_generate_subscription_number", "enable_trials", "enable_auto_renewal", "require_payment_method"):
+            flag(key)
+        choice("default_cancellation_policy", CANCELLATION_POLICIES, "Default cancellation policy")
+        number("default_trial_days", 0, 365, "Default trial days")
+        if "default_subscription_prefix" in out:
+            prefix = str(out["default_subscription_prefix"] or "").strip()
+            if len(prefix) > 20:
+                raise BadRequestException("Subscription number prefix can be at most 20 characters.")
+            out["default_subscription_prefix"] = prefix
+        if "subscription_number_format" in out:
+            fmt = str(out["subscription_number_format"] or "").strip()
+            if fmt and "{NUMBER}" not in fmt:
+                # Without {NUMBER} every generated subscription number would be identical.
+                raise BadRequestException("Subscription number format must contain {NUMBER}.")
+            out["subscription_number_format"] = fmt
+        if "default_terms_and_conditions" in out:
+            terms = str(out["default_terms_and_conditions"] or "").strip()
+            if len(terms) > 5000:
+                raise BadRequestException("Default terms and conditions can be at most 5000 characters.")
+            out["default_terms_and_conditions"] = terms
     elif column == "pricing_extra_settings":
         number("price_precision", 0, 6, "Price precision")
     elif column == "quotation_extra_settings":

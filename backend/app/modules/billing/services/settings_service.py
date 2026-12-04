@@ -483,6 +483,12 @@ class BillingConfigurationService:
         if data.get("late_payment_fee_percentage") is not None and (data["late_payment_fee_percentage"] < 0 or data["late_payment_fee_percentage"] > 100):
             errors.append("late_payment_fee_percentage must be between 0 and 100")
 
+        if data.get("late_payment_fee_flat") is not None and data["late_payment_fee_flat"] < 0:
+            errors.append("late_payment_fee_flat must be 0 or more")
+
+        if data.get("payment_reminder_days_before") is not None and not 0 <= data["payment_reminder_days_before"] <= 90:
+            errors.append("payment_reminder_days_before must be between 0 and 90")
+
         if data.get("default_currency") is not None and not validate_currency_code(data["default_currency"]):
             errors.append(f"default_currency: invalid currency code '{data['default_currency']}'")
 
@@ -533,6 +539,20 @@ class BillingConfigurationService:
                 if not 1 <= days <= 90:
                     raise BadRequestException("Expiry reminder days must be between 1 and 90.")
                 out["expiry_reminder_days"] = days
+        # Default validity: read by QuoteService.create_quote (30 when unset).
+        # It was missing here, so every save silently dropped it.
+        if "default_validity_days" in prefs:
+            v = prefs["default_validity_days"]
+            if v in (None, ""):
+                out["default_validity_days"] = None
+            else:
+                try:
+                    days = int(v)
+                except (TypeError, ValueError):
+                    raise BadRequestException("Default validity must be a whole number of days between 1 and 365.")
+                if not 1 <= days <= 365:
+                    raise BadRequestException("Default validity must be between 1 and 365 days.")
+                out["default_validity_days"] = days
         # Default currency and Version History (validated in org_settings, shared with the logic that reads them).
         from app.modules.billing.services import org_settings
         extra = org_settings.clean_blob("quotation_extra_settings",
@@ -544,10 +564,28 @@ class BillingConfigurationService:
         self, organization_id: int, updated_by: int, **data: Any,
     ) -> BillingConfiguration:
         logger.info("Updating billing configuration for organization_id=%s by user_id=%s, fields=%s", organization_id, updated_by, list(data.keys()))
+        # These are required (non-null) in BillingConfigurationResponse: an
+        # explicit null (a cleared field) stored NULL, failed the response with
+        # a 500 and broke every later read. Null means "back to the default".
+        for field in ("default_due_days", "payment_reminder_days_before",
+                      "late_payment_fee_percentage", "late_payment_fee_flat", "dunning_level_count"):
+            if field in data and data[field] is None:
+                data[field] = CONFIGURATION_DEFAULTS[field]
         errors = self._validate_config_data(data)
         if errors:
             logger.warning("Validation failed for organization_id=%s: %s", organization_id, errors)
             raise BadRequestException("Validation failed: " + "; ".join(errors))
+
+        # Default Tax Rate (Tax / Invoicing settings): must be one of this
+        # organization's own rates. line_tax only applies an own rate, so a
+        # foreign id would be stored yet silently never applied.
+        if data.get("default_tax_rate_id") is not None:
+            from app.modules.billing.models import TaxRate
+            owned = self.db.query(TaxRate.id).filter(
+                TaxRate.id == data["default_tax_rate_id"], TaxRate.organization_id == organization_id,
+            ).first()
+            if owned is None:
+                raise BadRequestException("Default tax rate not found. Choose one of your tax rates.")
 
         # An existing organization opts in to the document preferences the first
         # time one of them actually CHANGES (a save that re-sends the same values

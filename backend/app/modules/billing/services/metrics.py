@@ -271,6 +271,113 @@ class BillingMetrics:
         ).group_by(Invoice.customer_id).all()
         return [{"customer_id": r[0], "outstanding": float(r[1])} for r in rows]
 
+    def history_by_customer(
+        self, start: Optional[date] = None, end: Optional[date] = None, search: Optional[str] = None,
+        today: Optional[date] = None,
+    ) -> List[Dict[str, Any]]:
+        """One row per customer with any invoice or payment: the Billing
+        History "folders". Amounts are in the base currency and use the same
+        rules as the dashboard (billed = not draft/cancelled, outstanding =
+        open balance, collected = cleared payments). Inactive customers keep
+        their history. Dates filter invoices by issue date and payments by
+        payment date. Most recent activity first."""
+        from app.modules.billing.models import BillingCustomer
+
+        today = today or date.today()
+        inv_rate, pmt_rate = self._inv_rate(), self._pmt_rate()
+        inv_filters = [Invoice.organization_id == self.organization_id, Invoice.is_active == True]  # noqa: E712
+        if start is not None:
+            inv_filters.append(Invoice.issue_date >= start)
+        if end is not None:
+            inv_filters.append(Invoice.issue_date <= end)
+        inv_rows = (
+            self.db.query(
+                Invoice.customer_id,
+                func.count(Invoice.id),
+                func.coalesce(func.sum(case((billed_invoice_clause(), Invoice.total_amount * inv_rate), else_=0)), 0),
+                func.coalesce(func.sum(case((open_invoice_clause(), Invoice.balance_due * inv_rate), else_=0)), 0),
+                func.coalesce(func.sum(case((overdue_invoice_clause(today), 1), else_=0)), 0),
+                func.max(Invoice.issue_date),
+            )
+            .filter(*inv_filters)
+            .group_by(Invoice.customer_id)
+            .all()
+        )
+        pmt_filters = [Payment.organization_id == self.organization_id, Payment.is_active == True]  # noqa: E712
+        if start is not None:
+            pmt_filters.append(Payment.payment_date >= start)
+        if end is not None:
+            pmt_filters.append(Payment.payment_date <= end)
+        pmt_rows = (
+            self.db.query(
+                Payment.customer_id,
+                func.count(Payment.id),
+                func.coalesce(func.sum(case((cleared_payment_clause(), Payment.amount * pmt_rate), else_=0)), 0),
+                func.max(Payment.payment_date),
+            )
+            .filter(*pmt_filters)
+            .group_by(Payment.customer_id)
+            .all()
+        )
+
+        folders: Dict[int, Dict[str, Any]] = {}
+
+        def folder(cid):
+            return folders.setdefault(cid, {
+                "customer_id": cid, "invoice_count": 0, "billed": 0.0, "outstanding": 0.0, "overdue_count": 0,
+                "payment_count": 0, "collected": 0.0, "last_activity": None,
+            })
+
+        def later(a, b):
+            a = a.date() if hasattr(a, "date") and callable(a.date) else a
+            b = b.date() if hasattr(b, "date") and callable(b.date) else b
+            return max(x for x in (a, b) if x is not None) if (a or b) else None
+
+        for cid, count, billed, outstanding, overdue, last in inv_rows:
+            if cid is None:
+                continue
+            f = folder(cid)
+            f.update(invoice_count=int(count), billed=float(billed), outstanding=float(outstanding), overdue_count=int(overdue))
+            f["last_activity"] = later(f["last_activity"], last)
+        for cid, count, collected, last in pmt_rows:
+            if cid is None:
+                continue
+            f = folder(cid)
+            f.update(payment_count=int(count), collected=float(collected))
+            f["last_activity"] = later(f["last_activity"], last)
+
+        if not folders:
+            return []
+        customers = {
+            c.id: c for c in self.db.query(BillingCustomer).filter(
+                BillingCustomer.organization_id == self.organization_id, BillingCustomer.id.in_(list(folders)),
+            )
+        }
+        needle = (search or "").strip().lower()
+        out = []
+        for cid, f in folders.items():
+            c = customers.get(cid)
+            display = (c.display_name or "").strip() if c else ""
+            company = (c.company_name or "").strip() if c else ""
+            name = display if display and not display.startswith("#") else (company or display or f"Customer #{cid}")
+            row = {
+                **f,
+                "name": name,
+                "company_name": company if company and company != name else None,
+                "customer_code": c.customer_code if c else None,
+                "email": c.email if c else None,
+                "status": getattr(getattr(c, "status", None), "value", getattr(c, "status", None)),
+                "billed": round(f["billed"], 2),
+                "outstanding": round(f["outstanding"], 2),
+                "collected": round(f["collected"], 2),
+                "last_activity": f["last_activity"].isoformat() if f["last_activity"] else None,
+            }
+            if needle and not any(needle in str(v).lower() for v in (name, company, row["customer_code"], row["email"]) if v):
+                continue
+            out.append(row)
+        out.sort(key=lambda r: (r["last_activity"] or "", r["billed"]), reverse=True)
+        return out
+
     def billed_by_customer(
         self, start: Optional[date] = None, end: Optional[date] = None, limit: Optional[int] = None,
     ) -> List[Dict[str, Any]]:

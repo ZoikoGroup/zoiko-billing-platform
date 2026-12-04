@@ -4404,6 +4404,15 @@ class CustomerKPIResponse(BaseModel):
     period_new_customers: int = 0
     revenue_by_customer: List[Dict[str, Any]] = []
     outstanding_by_customer: List[Dict[str, Any]] = []
+    # Computed by get_kpi_data but previously undeclared, so FastAPI dropped
+    # them: Customer Reports' status chart and open/overdue counts were empty.
+    customers_by_status: Dict[str, int] = {}
+    open_invoices: int = 0
+    overdue_invoices: int = 0
+    overdue_amount: float = 0
+    collected_revenue: float = 0
+    period_collected_revenue: float = 0
+    new_customers_by_month: List[Dict[str, Any]] = []
 
 
 class CustomerAnalyticsResponse(BaseModel):

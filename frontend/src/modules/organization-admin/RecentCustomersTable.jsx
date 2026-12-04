@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowDown, ArrowUp, ArrowRight, ChevronLeft, ChevronRight, Search, UserPlus, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, ChevronDown, ChevronLeft, ChevronUp, ChevronRight, Search, UserPlus, Users } from "lucide-react";
 import { customerApi } from "../../service/billingService";
 import useLatestRequest from "../billing/utils/useLatestRequest";
 
@@ -9,6 +9,8 @@ const INK = "#0F172A";
 const INK_SOFT = "#374151";
 const INK_FAINT = "#6B7280";
 const PAGE_SIZE = 10;
+// Collapsed preview size; "View more" expands to the paginated PAGE_SIZE view.
+const PREVIEW_SIZE = 5;
 
 // Header -> the API's sort_by field. Customer sorts by company name (the field
 // the Customers page and the API default to); Created defaults to newest first.
@@ -46,6 +48,8 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [expanded, setExpanded] = useState(false);
+  const perPage = expanded ? PAGE_SIZE : PREVIEW_SIZE;
 
   useEffect(() => {
     const t = setTimeout(() => { setDebounced(search.trim()); setPage(1); }, 350);
@@ -58,7 +62,7 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
     setError(null);
     try {
       const res = await customerApi.list({
-        page, per_page: PAGE_SIZE, search_term: debounced || undefined,
+        page, per_page: perPage, search_term: debounced || undefined,
         sort_by: sort.field, sort_order: sort.dir, include_inactive: false,
       });
       if (!isCurrent()) return;
@@ -70,7 +74,7 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [beginRequest, page, debounced, sort]);
+  }, [beginRequest, page, perPage, debounced, sort]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -79,6 +83,7 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
     setSort((s) => (s.field === field ? { field, dir: s.dir === "asc" ? "desc" : "asc" } : { field, dir: field === "created_at" ? "desc" : "asc" }));
   };
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const toggleExpanded = () => { setPage(1); setExpanded((v) => !v); };
   const searching = Boolean(debounced);
 
   return (
@@ -186,12 +191,24 @@ export default function RecentCustomersTable({ totalCustomers = 0 }) {
             </table>
           </div>
         )}
-        {total > PAGE_SIZE && (
+        {!expanded && total > PREVIEW_SIZE && (
+          <div className="border-t px-4 py-2.5 text-center" style={{ borderColor: LINE }}>
+            <button type="button" onClick={toggleExpanded} className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline">
+              View more<ChevronDown size={14} />
+            </button>
+          </div>
+        )}
+        {expanded && total > PREVIEW_SIZE && (
           <div className="flex items-center justify-between border-t px-4 py-2.5 text-xs" style={{ borderColor: LINE, color: INK_FAINT }}>
             <span data-testid="customers-page-info">Page {page} of {pages} · {total} customers</span>
             <span className="flex items-center gap-1">
+              <button type="button" onClick={toggleExpanded} className="mr-2 inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline">
+                Show less<ChevronUp size={14} />
+              </button>
+              {total > PAGE_SIZE && (<>
               <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded border p-1.5 disabled:opacity-40" style={{ borderColor: LINE }}><ChevronLeft size={14} /></button>
               <button type="button" aria-label="Next page" disabled={page >= pages} onClick={() => setPage((p) => Math.min(pages, p + 1))} className="rounded border p-1.5 disabled:opacity-40" style={{ borderColor: LINE }}><ChevronRight size={14} /></button>
+              </>)}
             </span>
           </div>
         )}

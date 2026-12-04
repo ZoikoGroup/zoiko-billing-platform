@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+// The page now shows KpiCard summary cards, which need a router (the app always has one).
+import { MemoryRouter } from "react-router-dom";
 
 // BUG-13 (/billing/customers/settings): unsaved changes are handled like the
 // other settings pages (pricing/quotation settings, BUG-11.2/11.7) -- Refresh
@@ -24,7 +26,7 @@ const refreshButton = () => screen.getByRole("button", { name: /refresh/i });
 
 describe("BUG-13 Customer Settings — Refresh with unsaved edits", () => {
   it("with no edits, Refresh reloads straight away", async () => {
-    render(<CustomerSettingsPage />);
+    render(<MemoryRouter><CustomerSettingsPage /></MemoryRouter>);
     await screen.findByLabelText("Default payment terms");
     expect(m.get).toHaveBeenCalledTimes(1);
     fireEvent.click(refreshButton());
@@ -33,7 +35,7 @@ describe("BUG-13 Customer Settings — Refresh with unsaved edits", () => {
   });
 
   it("with edits, Refresh asks first; Cancel keeps the edit and does not reload", async () => {
-    render(<CustomerSettingsPage />);
+    render(<MemoryRouter><CustomerSettingsPage /></MemoryRouter>);
     const terms = await screen.findByLabelText("Default payment terms");
     fireEvent.change(terms, { target: { value: "net_60" } });
     fireEvent.click(refreshButton());
@@ -46,7 +48,7 @@ describe("BUG-13 Customer Settings — Refresh with unsaved edits", () => {
   });
 
   it("confirming reloads the saved values and discards the edit", async () => {
-    render(<CustomerSettingsPage />);
+    render(<MemoryRouter><CustomerSettingsPage /></MemoryRouter>);
     const terms = await screen.findByLabelText("Default payment terms");
     fireEvent.change(terms, { target: { value: "net_60" } });
     fireEvent.click(refreshButton());
@@ -57,7 +59,7 @@ describe("BUG-13 Customer Settings — Refresh with unsaved edits", () => {
   });
 
   it("the action row wraps instead of relying on an empty spacer", async () => {
-    render(<CustomerSettingsPage />);
+    render(<MemoryRouter><CustomerSettingsPage /></MemoryRouter>);
     await screen.findByLabelText("Default payment terms");
     const row = refreshButton().parentElement;
     expect(row.className).toContain("flex-wrap");

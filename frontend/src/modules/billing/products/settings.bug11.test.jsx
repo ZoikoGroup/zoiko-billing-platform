@@ -47,7 +47,6 @@ describe("BUG-11.6 Product Settings save bar", () => {
     const bar = await screen.findByTestId("product-settings-save-bar");
     const save = within(bar).getByRole("button", { name: /save changes/i });
     expect(save).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: /sku rules/i }));
     fireEvent.click(screen.getByRole("switch", { name: /require sku/i }));
     expect(save).toBeEnabled();
     fireEvent.click(save);

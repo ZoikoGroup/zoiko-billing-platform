@@ -100,15 +100,19 @@ describe("B14 save behaviour", () => {
     expect(m.update.mock.calls[0][0]).toEqual({ phone: "+91 11 2222 3333", website: null });
   });
 
-  it("invalid email / fiscal date are caught before the API, next to the field", async () => {
+  it("invalid email / phone / website are caught before the API, next to the field", async () => {
     await openEdit();
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "not-an-email" } });
-    fireEvent.change(screen.getByLabelText("Fiscal Year Start"), { target: { value: "13-40" } });
+    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "call me" } });
+    fireEvent.change(screen.getByLabelText("Website"), { target: { value: "nope" } });
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
     expect(await screen.findByText("Enter a valid email address.")).toBeInTheDocument();
-    expect(screen.getByText("Use MM-DD, e.g. 04-01.")).toBeInTheDocument();
+    expect(screen.getByText(/Enter a valid phone number/)).toBeInTheDocument();
+    expect(screen.getByText(/Enter a valid website/)).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toHaveAttribute("aria-invalid", "true");
     expect(m.update).not.toHaveBeenCalled();
+    // The helper still enforces the backend's MM-DD rule for any other caller.
+    expect(validateOrgForm({ ...orgToForm(ORG), fiscal_year_start: "13-40" }).fiscal_year_start).toBe("Use MM-DD, e.g. 04-01.");
   });
 
   it("a failed save keeps the dialog and the user's input; the page keeps the saved value", async () => {
