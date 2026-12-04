@@ -3,8 +3,8 @@
 The bell feed and the live stream read one user's notifications newest
 first by id; without this index that is a filter on user_id plus a sort.
 
-Revision ID: a7c9e1f3b5d8
-Revises: f6b8d0e2a4c7
+Revision ID: b4f2d6a8c1e3
+Revises: f1a3c5e7b9d2
 Create Date: 2026-12-03
 """
 from typing import Sequence, Union
@@ -12,8 +12,8 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
-revision: str = 'a7c9e1f3b5d8'
-down_revision: Union[str, Sequence[str], None] = 'f6b8d0e2a4c7'
+revision: str = 'b4f2d6a8c1e3'
+down_revision: Union[str, Sequence[str], None] = 'f1a3c5e7b9d2'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
