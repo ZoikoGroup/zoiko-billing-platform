@@ -115,6 +115,37 @@ npm run dev
 
 Visit `http://localhost:5173`, register an organization, and you're in.
 
+### Local demo data (local databases only)
+
+`backend/scripts/seed_local_demo.py` fills a LOCAL database with demo data so every Org Admin and Super Admin
+screen has something to show. It refuses to run unless the effective database URL (`BILLING_DATABASE_URL`, or the
+normal settings) is a SQLite file or a PostgreSQL server on `localhost` / `127.0.0.1`; it checks before it creates
+an engine or writes anything, and never touches a remote database.
+
+```sh
+cd backend
+set BILLING_DATABASE_URL=sqlite:///./local_demo.sqlite3     # or: export ...
+python -m scripts.seed_local_demo
+```
+
+It is idempotent (a second run changes nothing). It seeds one demo organization ("Zoiko Local Demo Ltd", GB and IN
+seller entities), three customers with tax data, GBP / INR / KWD invoices, a payment, a credit note and a debit
+note, pending tenant proposals (activation, regime change, legal basis), the six `tax_cert_enforce_*` settings
+(audit, with E_INVOICE on enforce) and local accounts on the valid domain `zoikolocal.com`.
+
+Local-only password for EVERY account: `ZoikoLocal#Demo2026` (safe only because the script refuses any
+non-local database). The accounts have no MFA yet: enrol in the app before a step-up action.
+
+| Account | Role |
+|---|---|
+| org-admin@zoikolocal.com | tenant org_admin (the proposer of the pending items) |
+| billing@zoikolocal.com, finance@zoikolocal.com | tenant billing_admin, finance_approver |
+| platform-admin@zoikolocal.com | Super Admin, platform_administrator |
+| tax-reviewer@ / tax-publisher@zoikolocal.com | Super Admin, tax_reviewer / tax_publisher |
+| tenant-tax-approver@zoikolocal.com | Super Admin, tenant_tax_approver (decides the pending proposals) |
+| release-signatory@zoikolocal.com | Super Admin, release_signatory holding gates G1-G8 |
+| auditor@ / reliability-operator@zoikolocal.com | Super Admin, auditor / reliability_operator |
+
 ## Running with Docker
 
 ```sh
