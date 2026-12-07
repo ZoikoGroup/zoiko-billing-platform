@@ -1,0 +1,301 @@
+"""Deploy pre-flight (scripts/deploy_preflight.py), the deploy workflows' structure and /ready's schema report.
+
+The 4 Dec 2026 incident: the key check ran on the server AFTER the code was replaced. These tests pin the new order:
+everything is checked on the runner first, and the server script can roll back before the migration commits."""
+import base64
+import importlib.util
+import os
+import re
+import textwrap
+from pathlib import Path
+
+import pytest
+import yaml
+
+BACKEND = Path(__file__).resolve().parent.parent
+REPO = BACKEND.parent
+WORKFLOWS = REPO / ".github" / "workflows"
+
+_spec = importlib.util.spec_from_file_location("deploy_preflight", BACKEND / "scripts" / "deploy_preflight.py")
+pf = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pf)
+
+GOOD_KEY = base64.urlsafe_b64encode(b"k" * 32).decode()
+GOOD_ENV = {"TAX_IDENTIFIER_ENCRYPTION_KEY": GOOD_KEY, "TAX_IDENTIFIER_HASH_KEY": "h" * 40, "BILLING_SECRET_KEY": "s" * 30}
+
+
+# ── secrets ────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_secrets_ok_and_report_never_contains_a_value():
+    lines, problems = pf.check_secrets(GOOD_ENV)
+    assert problems == []
+    joined = "\n".join(lines)
+    assert "SET" in joined and GOOD_KEY not in joined and "h" * 40 not in joined
+
+
+@pytest.mark.parametrize("missing", ["TAX_IDENTIFIER_ENCRYPTION_KEY", "TAX_IDENTIFIER_HASH_KEY"])
+def test_missing_required_secret_is_refused(missing):
+    env = {k: v for k, v in GOOD_ENV.items() if k != missing}
+    lines, problems = pf.check_secrets(env)
+    assert any(missing in p for p in problems)
+    assert f"{missing}: MISSING (required)" in lines
+
+
+def test_whitespace_only_secret_counts_as_missing():
+    _, problems = pf.check_secrets({**GOOD_ENV, "TAX_IDENTIFIER_HASH_KEY": "   "})
+    assert problems
+
+
+def test_encryption_key_must_be_a_fernet_key_and_is_never_echoed():
+    bad = "not-a-fernet-key"
+    _, problems = pf.check_secrets({**GOOD_ENV, "TAX_IDENTIFIER_ENCRYPTION_KEY": bad})
+    assert any("Fernet" in p for p in problems)
+    assert not any(bad in p for p in problems)
+
+
+def test_encryption_and_hash_key_must_differ():
+    _, problems = pf.check_secrets({**GOOD_ENV, "TAX_IDENTIFIER_HASH_KEY": GOOD_KEY})
+    assert any("different" in p for p in problems)
+
+
+def test_missing_billing_secret_key_is_only_a_warning(capsys):
+    env = {k: v for k, v in GOOD_ENV.items() if k != "BILLING_SECRET_KEY"}
+    code = pf.run(["secrets"], env=env)
+    out = capsys.readouterr().out
+    assert code == 0 and "::warning::" in out and "BILLING_SECRET_KEY: MISSING" in out
+
+
+def test_run_secrets_failure_exits_1_and_says_production_untouched(capsys):
+    code = pf.run(["secrets"], env={})
+    out = capsys.readouterr().out
+    assert code == 1 and "production is still on the old version" in out
+
+
+# ── alembic heads ──────────────────────────────────────────────────────────────────────────────────────────────────
+def _write(dir_, name, rev, down):
+    down_src = "None" if down is None else repr(down)
+    (dir_ / f"{name}.py").write_text(textwrap.dedent(f'''
+        revision = "{rev}"
+        down_revision = {down_src}
+    '''), encoding="utf-8")
+
+
+def test_real_migrations_have_exactly_one_head():
+    head = pf.check_single_head(BACKEND / "alembic" / "versions")
+    assert head == "b5d7f9a1c3e6" or len(head) == 12
+
+
+def test_two_heads_are_refused(tmp_path):
+    _write(tmp_path, "a", "aaa", None)
+    _write(tmp_path, "b", "bbb", "aaa")
+    _write(tmp_path, "c", "ccc", "aaa")
+    with pytest.raises(pf.Refusal) as exc:
+        pf.check_single_head(tmp_path)
+    assert "2 heads" in str(exc.value) and "bbb" in str(exc.value) and "ccc" in str(exc.value)
+
+
+def test_merge_migration_closes_the_fork(tmp_path):
+    _write(tmp_path, "a", "aaa", None)
+    _write(tmp_path, "b", "bbb", "aaa")
+    _write(tmp_path, "c", "ccc", "aaa")
+    _write(tmp_path, "m", "mmm", ("bbb", "ccc"))
+    assert pf.check_single_head(tmp_path) == "mmm"
+
+
+def test_missing_parent_and_duplicate_ids_are_refused(tmp_path):
+    _write(tmp_path, "a", "aaa", "zzz")
+    with pytest.raises(pf.Refusal, match="do not exist"):
+        pf.check_single_head(tmp_path)
+    _write(tmp_path, "b", "aaa", None)
+    with pytest.raises(pf.Refusal, match="duplicate revision id"):
+        pf.check_single_head(tmp_path)
+
+
+def test_empty_versions_dir_is_refused(tmp_path):
+    with pytest.raises(pf.Refusal):
+        pf.check_single_head(tmp_path)
+
+
+# ── CI status ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def _runs(*pairs):
+    return {"check_runs": [{"name": n, "status": s, "conclusion": c} for n, s, c in pairs]}
+
+
+GREEN = _runs(("backend-tests", "completed", "success"), ("frontend-tests", "completed", "success"))
+
+
+def _fetch(table):
+    def fetch(url, token):
+        for key, value in table.items():
+            if key in url:
+                if isinstance(value, Exception):
+                    raise value
+                return value
+        raise AssertionError(f"unexpected url {url}")
+    return fetch
+
+
+def test_ci_green_on_the_commit_itself():
+    note = pf.check_ci("o/r", "a" * 40, "t", _fetch({"/commits/" + "a" * 40 + "/check-runs": GREEN}))
+    assert "CI green" in note
+
+
+def test_ci_failure_refuses():
+    bad = _runs(("backend-tests", "completed", "failure"), ("frontend-tests", "completed", "success"))
+    with pytest.raises(pf.Refusal, match="not green"):
+        pf.check_ci("o/r", "a" * 40, "t", _fetch({"check-runs": bad}))
+
+
+def test_unfinished_ci_refuses():
+    running = _runs(("backend-tests", "in_progress", None), ("frontend-tests", "completed", "success"))
+    with pytest.raises(pf.Refusal, match="not finished"):
+        pf.check_ci("o/r", "a" * 40, "t", _fetch({"check-runs": running}))
+
+
+def test_merge_commit_is_judged_by_the_pull_request_head():
+    merge, head = "m" * 40, "p" * 40
+    table = {
+        f"/commits/{merge}/check-runs": _runs(),
+        f"/commits/{head}/check-runs": GREEN,
+        f"/commits/{merge}": {"parents": [{"sha": "b" * 40}, {"sha": head}]},
+    }
+    # the order of the keys matters for the substring lookup: check-runs urls first
+    note = pf.check_ci("o/r", merge, "t", _fetch(table))
+    assert "pull request head" in note
+
+
+def test_no_runs_and_not_a_merge_commit_is_refused_as_unknown():
+    table = {"/check-runs": _runs(), f"/commits/{'a' * 40}": {"parents": [{"sha": "b" * 40}]}}
+    with pytest.raises(pf.Refusal, match="unknown"):
+        pf.check_ci("o/r", "a" * 40, "t", _fetch(table))
+
+
+def test_network_error_fails_closed():
+    import urllib.error
+
+    with pytest.raises(pf.Refusal, match="unknown is not green"):
+        pf.check_ci("o/r", "a" * 40, "t", _fetch({"check-runs": urllib.error.URLError("boom")}))
+
+
+def test_missing_token_fails_closed():
+    with pytest.raises(pf.Refusal):
+        pf.check_ci("o/r", "a" * 40, "", _fetch({}))
+
+
+def test_staging_ci_failure_is_only_a_warning(capsys, tmp_path):
+    _write(tmp_path, "a", "aaa", None)
+    code = pf.run(["ci", "--repo", "o/r", "--sha", "a" * 40, "--ci", "warn"], env={"GITHUB_TOKEN": "t"},
+                  fetch=_fetch({"check-runs": _runs(("backend-tests", "completed", "failure"),
+                                                    ("frontend-tests", "completed", "success"))}))
+    assert code == 0 and "::warning::" in capsys.readouterr().out
+
+
+# ── workflow structure ─────────────────────────────────────────────────────────────────────────────────────────────
+def _load(name):
+    return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
+
+
+def _script(workflow):
+    step = [s for s in workflow["jobs"]["deploy"]["steps"] if str(s.get("uses", "")).startswith("appleboy/ssh-action")][0]
+    return step["with"]["script"]
+
+
+@pytest.mark.parametrize("name", ["ci.yml", "deploy.yml", "deploy-staging.yml"])
+def test_workflow_yaml_parses(name):
+    assert isinstance(_load(name), dict)
+
+
+@pytest.mark.parametrize("name", ["deploy.yml", "deploy-staging.yml"])
+def test_deploy_job_waits_for_preflight_and_preflight_runs_the_script(name):
+    wf = _load(name)
+    assert wf["jobs"]["deploy"]["needs"] == "preflight"
+    runs = " ".join(str(s.get("run", "")) for s in wf["jobs"]["preflight"]["steps"])
+    assert "deploy_preflight.py all" in runs
+    assert any(str(s.get("uses", "")).startswith("actions/checkout") for s in wf["jobs"]["preflight"]["steps"])
+
+
+def test_production_preflight_checks_the_three_secrets_by_name_only():
+    step = [s for s in _load("deploy.yml")["jobs"]["preflight"]["steps"] if "run" in s][0]
+    assert set(step["env"]) >= {"TAX_IDENTIFIER_ENCRYPTION_KEY", "TAX_IDENTIFIER_HASH_KEY", "BILLING_SECRET_KEY", "GITHUB_TOKEN"}
+
+
+@pytest.mark.parametrize("name", ["deploy.yml", "deploy-staging.yml"])
+def test_server_script_checks_keys_and_records_rollback_target_before_resetting(name):
+    s = _script(_load(name))
+    key_check = s.index("TAX_IDENTIFIER_ENCRYPTION_KEY:?") if name == "deploy.yml" else s.index("STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY:?")
+    first_sync = s.index("git_sync_to_main\n") if name == "deploy.yml" else s.index('sync_checkout "$BASE/backend-app"\n')
+    assert key_check < first_sync
+    assert "PREV_BACKEND_SHA" in s and "trap on_exit EXIT" in s
+    assert s.index("PREV_BACKEND_SHA=\"$(") < first_sync or name == "deploy-staging.yml"
+
+
+def test_production_script_no_longer_falls_back_to_hand_edited_env_keys():
+    s = _script(_load("deploy.yml"))
+    assert "TAX_KEYS_MISSING" not in s and "keep the existing" not in s.lower()
+
+
+def test_production_rollback_only_before_the_migration_commits():
+    s = _script(_load("deploy.yml"))
+    pre = re.search(r"synced\|env\|pip\|premigrate\)(.*?);;", s, re.S).group(1)
+    assert "git reset --hard \"$PREV_BACKEND_SHA\"" in pre
+    post = re.search(r"migrated\|restarted\)(.*?);;", s, re.S).group(1)
+    assert "reset --hard" not in post and "nothing was rolled back" in post.lower()
+    assert s.index("PHASE=migrated") > s.index("alembic upgrade head")
+
+
+def test_production_smoke_test_runs_after_restart_and_checks_ready_revision_and_login():
+    s = _script(_load("deploy.yml"))
+    assert s.index("PHASE=restarted") > s.index("sudo systemctl restart \"$WORKER_UNIT\"")
+    assert "/ready" in s and "EXPECTED_HEAD" in s and "/api/auth/login" in s and '4[0-9][0-9]' in s
+    assert s.index("PHASE=backend_done") > s.index("/api/auth/login")
+
+
+def test_ci_runs_the_graph_guard_before_installing_dependencies():
+    steps = _load("ci.yml")["jobs"]["backend-tests"]["steps"]
+    names = [s.get("name", "") for s in steps]
+    guard = next(i for i, n in enumerate(names) if n.startswith("Migration graph guard"))
+    install = names.index("Install dependencies")
+    assert guard < install and "deploy_preflight.py heads" in steps[guard]["run"]
+
+
+def test_workflows_contain_no_literal_secret_values():
+    for name in ("deploy.yml", "deploy-staging.yml"):
+        text = (WORKFLOWS / name).read_text(encoding="utf-8")
+        assert not re.search(r"sk_(live|test)_[A-Za-z0-9]{10,}", text)
+        assert not re.search(r"gAAAA[A-Za-z0-9_\-]{20,}", text)
+
+
+# ── /ready reports the schema revision ─────────────────────────────────────────────────────────────────────────────
+def test_ready_reports_database_revision_and_code_head(monkeypatch):
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.pool import StaticPool
+
+    from app.core import schema_revision
+    from app.main import app
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    head = schema_revision.code_head()
+    assert head
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+        conn.execute(text("INSERT INTO alembic_version VALUES (:v)"), {"v": head})
+    assert schema_revision.schema_status(engine) == {"current": head, "head": head, "up_to_date": True}
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE alembic_version SET version_num = 'oldrev'"))
+    status = schema_revision.schema_status(engine)
+    assert status["current"] == "oldrev" and status["up_to_date"] is False
+
+    import app.database as database
+
+    monkeypatch.setattr(database, "check_connection", lambda: True)
+    monkeypatch.setattr(database, "engine", engine)
+    body = TestClient(app).get("/ready").json()
+    assert body["status"] == "ready" and body["schema"]["head"] == head and body["schema"]["current"] == "oldrev"
+
+
+def test_database_revision_is_none_without_the_table():
+    from sqlalchemy import create_engine
+
+    from app.core import schema_revision
+
+    assert schema_revision.database_revision(create_engine("sqlite://")) is None

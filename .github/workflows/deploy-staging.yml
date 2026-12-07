@@ -27,7 +27,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Same pattern as production (deploy.yml): checks run on the runner BEFORE the staging VM is contacted. Staging
+  # deploys arbitrary refs for rehearsal, so "CI green" is a warning here, not a refusal.
+  preflight:
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: Check out the ref being deployed
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref_name }}
+      - name: Pre-flight (secrets, one Alembic head, CI status)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY: ${{ secrets.STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY }}
+          STAGING_TAX_IDENTIFIER_HASH_KEY: ${{ secrets.STAGING_TAX_IDENTIFIER_HASH_KEY }}
+          STAGING_BILLING_SECRET_KEY: ${{ secrets.STAGING_BILLING_SECRET_KEY }}
+          STAGING_MFA_ENCRYPTION_KEY: ${{ secrets.STAGING_MFA_ENCRYPTION_KEY }}
+          STAGING_BILLING_DATABASE_URL: ${{ secrets.STAGING_BILLING_DATABASE_URL }}
+        run: |
+          python3 backend/scripts/deploy_preflight.py all \
+            --names STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY,STAGING_TAX_IDENTIFIER_HASH_KEY,STAGING_BILLING_SECRET_KEY,STAGING_MFA_ENCRYPTION_KEY,STAGING_BILLING_DATABASE_URL \
+            --optional "" \
+            --encryption-key STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY --hash-key STAGING_TAX_IDENTIFIER_HASH_KEY \
+            --repo "${{ github.repository }}" --sha "$(git rev-parse HEAD)" --ci warn
+
   deploy:
+    needs: preflight
     runs-on: ubuntu-latest
     environment: staging
     steps:
@@ -80,6 +109,31 @@ jobs:
             WORKER_UNIT=zoiko-billing-staging-tax-worker
             : "${DEPLOY_GIT_TOKEN:?}"; : "${DEPLOY_REPO:?}"; : "${DEPLOY_REF:?}"
             : "${STAGING_BILLING_DATABASE_URL:?}"; : "${STAGING_BILLING_SECRET_KEY:?}"; : "${STAGING_MFA_ENCRYPTION_KEY:?}"
+            # Keys come from the staging secrets only, checked BEFORE anything on this VM changes.
+            : "${STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY:?STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY is not provided by the staging secrets}"
+            : "${STAGING_TAX_IDENTIFIER_HASH_KEY:?STAGING_TAX_IDENTIFIER_HASH_KEY is not provided by the staging secrets}"
+
+            # Safe rollback (same rule as production). Before the migration commits the database is unchanged
+            # (one transaction), so the files go back to the previous commit and the old process keeps serving;
+            # after it commits nothing is rolled back and instructions are printed.
+            PHASE=start
+            PREV_BACKEND_SHA=""
+            on_exit() {
+              rc=$?
+              [ "$rc" -ne 0 ] || return 0
+              trap - EXIT
+              case "$PHASE" in
+                synced|premigrate)
+                  echo "::error::Staging deploy failed before the migration committed (phase: $PHASE). The database is unchanged."
+                  if [ -n "$PREV_BACKEND_SHA" ]; then
+                    ( cd "$BASE/backend-app" && git reset --hard "$PREV_BACKEND_SHA" ) >/dev/null 2>&1 || true
+                    echo "::error::Backend files restored to $PREV_BACKEND_SHA; the previous process was not restarted."
+                  fi ;;
+                migrated)
+                  echo "::error::Staging deploy failed AFTER the migration committed (phase: $PHASE). Nothing was rolled back; check journalctl -u $BACKEND_UNIT -n 100. Staging can be re-created from the rehearsal runbook." ;;
+              esac
+            }
+            trap on_exit EXIT
 
             # Staging lives only under $BASE; the production checkout is never touched.
             if [ -d /var/www/zoiko-billing-backend ] || systemctl list-unit-files 2>/dev/null | grep -q '^zoiko-billing-backend\.service'; then
@@ -99,7 +153,9 @@ jobs:
 
             # ── backend ──
             echo "::group::Backend (staging)"
+            [ -d "$BASE/backend-app/.git" ] && PREV_BACKEND_SHA="$(git -C "$BASE/backend-app" rev-parse HEAD 2>/dev/null || true)"
             sync_checkout "$BASE/backend-app"
+            PHASE=synced
             cd backend
             ENV_FILE="$(pwd)/.env"
             touch "$ENV_FILE"; chmod 600 "$ENV_FILE"
@@ -119,12 +175,9 @@ jobs:
             set_env MFA_STEP_UP_BYPASS false
             [ -n "${STAGING_TAX_PROVIDER_ENCRYPTION_KEY:-}" ] && set_env TAX_PROVIDER_ENCRYPTION_KEY "$STAGING_TAX_PROVIDER_ENCRYPTION_KEY"
             [ -n "${STAGING_TAX_PROVIDER_PSEUDONYM_KEY:-}" ] && set_env TAX_PROVIDER_PSEUDONYM_KEY "$STAGING_TAX_PROVIDER_PSEUDONYM_KEY"
-            # Tax identifier keys (P0-2): from secrets, else keep what is already in backend/.env; stop if missing.
-            [ -n "${STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY:-}" ] && set_env TAX_IDENTIFIER_ENCRYPTION_KEY "$STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY"
-            [ -n "${STAGING_TAX_IDENTIFIER_HASH_KEY:-}" ] && set_env TAX_IDENTIFIER_HASH_KEY "$STAGING_TAX_IDENTIFIER_HASH_KEY"
-            for KEY in TAX_IDENTIFIER_ENCRYPTION_KEY TAX_IDENTIFIER_HASH_KEY; do
-              grep -q "^${KEY}=." "$ENV_FILE" || { echo "::error::${KEY} is not set (STAGING_${KEY} secret or backend/.env). Create it before deploying migration e1a7c3d9b5f2."; exit 1; }
-            done
+            # Tax identifier keys (P0-2): from the staging secrets only (never hand-edited in the VM .env).
+            set_env TAX_IDENTIFIER_ENCRYPTION_KEY "$STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY"
+            set_env TAX_IDENTIFIER_HASH_KEY "$STAGING_TAX_IDENTIFIER_HASH_KEY"
             [ -n "${STAGING_SECURITY_CONTACT_EMAIL:-}" ] && set_env SECURITY_CONTACT_EMAIL "$STAGING_SECURITY_CONTACT_EMAIL"
             # Stripe test-mode keys only.
             if [ -n "${STAGING_STRIPE_SECRET_KEY:-}" ]; then
@@ -137,8 +190,11 @@ jobs:
             [ -d venv ] || python3 -m venv venv
             source venv/bin/activate
             pip install -q -r requirements.txt
+            PHASE=premigrate
             python -c "from app.modules.tax.identifier_crypto import validate_keys_at_startup as v; v()" || { echo "::error::Tax identifier keys are missing or invalid (the exception above names which; key values are never printed)."; exit 1; }
             alembic upgrade head
+            PHASE=migrated
+            EXPECTED_HEAD="$(alembic heads | awk '{print $1}')"
             python -m scripts.seed_commercial_plans
             python -m scripts.seed_entitlement_definitions
             python -m scripts.seed_tax_registry
@@ -162,6 +218,24 @@ jobs:
             sudo systemctl restart "$WORKER_UNIT"
             sleep 5
             sudo systemctl is-active --quiet "$WORKER_UNIT" || { journalctl -u "$WORKER_UNIT" -n 30 --no-pager || true; exit 1; }
+            # Smoke test: /ready is 200 and reports the expected migration; an unauthenticated login gets a 4xx.
+            SMOKE_PORT="$(systemctl cat "$BACKEND_UNIT" 2>/dev/null | grep -oE -- '--port[ =][0-9]+' | head -1 | grep -oE '[0-9]+' || true)"
+            if [ -z "$SMOKE_PORT" ]; then
+              echo "::warning::Smoke test skipped on staging: the backend port could not be read from the systemd unit."
+            else
+              READY_BODY=""
+              for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+                if READY_BODY="$(curl -fsS --max-time 10 "http://127.0.0.1:${SMOKE_PORT}/ready" 2>/dev/null)"; then break; fi
+                READY_BODY=""; sleep 5
+              done
+              [ -n "$READY_BODY" ] || { echo "::error::Smoke test failed: /ready did not return 200. journalctl -u $BACKEND_UNIT -n 100"; exit 1; }
+              DB_REVISION="$(printf '%s' "$READY_BODY" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("schema") or {}).get("current") or "")')"
+              [ "$DB_REVISION" = "$EXPECTED_HEAD" ] || { echo "::error::Smoke test failed: database revision '${DB_REVISION:-unknown}' is not the expected '${EXPECTED_HEAD}'."; exit 1; }
+              LOGIN_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST "http://127.0.0.1:${SMOKE_PORT}/api/auth/login" \
+                -H 'Content-Type: application/json' -d '{"email":"deploy-smoke@invalid.example","password":"not-a-real-password"}' || true)"
+              case "$LOGIN_CODE" in 4[0-9][0-9]) echo "Smoke passed: revision ${DB_REVISION}, login ${LOGIN_CODE}." ;; *) echo "::error::Smoke test failed: login returned '${LOGIN_CODE:-no response}' (expected 4xx)."; exit 1 ;; esac
+            fi
+            PHASE=backend_done
             echo "::endgroup::"
 
             # ── frontend ──
