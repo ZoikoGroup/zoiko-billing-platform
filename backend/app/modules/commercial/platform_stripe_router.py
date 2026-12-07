@@ -85,7 +85,14 @@ def confirm_checkout_session(token: str, session_id: str, db: Session = Depends(
             detail="Could not reach the payment provider to confirm the payment.",
         )
     # Only the outcome goes back to the (unauthenticated) caller.
-    return {"status": result.get("status"), "invoice_status": invoice.status.value}
+    return {
+        "status": result.get("status"),
+        "invoice_status": invoice.status.value,
+        # Paid, but the plan could not be switched on automatically; Zoiko
+        # has been alerted. Lets the success page say so instead of
+        # claiming the plan is active.
+        "activation_pending_review": bool(result.get("activation_pending_review")),
+    }
 
 
 @webhook_router.post("/webhook", status_code=status.HTTP_200_OK)

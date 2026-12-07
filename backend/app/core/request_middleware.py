@@ -60,6 +60,9 @@ class RequestContextMiddleware:
         state["request_id"] = request_id
 
         from app.core import query_counter
+        from app.core.cors import request_origin
+
+        origin_token = request_origin.set(Headers(scope=scope).get("origin"))
 
         started = time.perf_counter()
         qtoken = query_counter.start()
@@ -82,6 +85,7 @@ class RequestContextMiddleware:
             await self.app(scope, receive, send_wrapper)
         finally:
             query_counter.finish(qtoken)
+            request_origin.reset(origin_token)
 
 
 def _record(scope, status_code: int, started: float, query_count: int, request_id: str) -> None:

@@ -45,6 +45,15 @@ describe("PaymentSuccessPage", () => {
     await waitFor(() => expect(screen.getByText("Payment Received")).toBeInTheDocument());
   });
 
+  it("says the plan still needs activating when payment was recorded but activation was refused", async () => {
+    publicPlatformInvoiceApi.confirm.mockResolvedValue({ status: "paid", activation_pending_review: true });
+    publicPlatformInvoiceApi.getView.mockResolvedValue(PAID);
+    renderAt("/platform-invoice/tok_4/success?session_id=cs_test_ghi");
+    await waitFor(() => expect(screen.getByText("Payment Received")).toBeInTheDocument());
+    expect(screen.getByText(/couldn't be switched on automatically/i)).toBeInTheDocument();
+    expect(screen.queryByText(/plan is now active/i)).not.toBeInTheDocument();
+  });
+
   it("without a session id it only polls the invoice", async () => {
     publicPlatformInvoiceApi.getView.mockResolvedValue(PAID);
     renderAt("/platform-invoice/tok_3/success");

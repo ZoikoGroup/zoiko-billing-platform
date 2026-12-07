@@ -25,6 +25,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.config import Settings, settings
+from app.core.cors import checkout_return_base
 from app.core.exceptions import BadRequestException
 from app.modules.commercial.enums import (
     CommercialSubscriptionStatus,
@@ -120,6 +121,26 @@ def _stripe_module():
     return stripe
 
 
+def run_in_savepoint(db: Session, fn):
+    """Run fn() so that a ValueError undoes only fn's own changes.
+
+    Not `with db.begin_nested()`: some steps inside activation (email/audit
+    logging) commit the session themselves, which closes the savepoint early
+    and made the context manager fail with "Can't operate on closed
+    transaction". Here the savepoint is released/rolled back only if still
+    active."""
+    savepoint = db.begin_nested()
+    try:
+        result = fn()
+    except ValueError:
+        if savepoint.is_active:
+            savepoint.rollback()
+        raise
+    if savepoint.is_active:
+        savepoint.commit()
+    return result
+
+
 class PlatformStripeService:
     def __init__(self, db: Session):
         self.db = db
@@ -155,6 +176,39 @@ class PlatformStripeService:
 
     # ── Checkout ─────────────────────────────────────────────────────────
 
+    def _assert_account_chargeable(self, account: CommercialAccount) -> None:
+        """Run the same guards that activating the paid subscription will run
+        (billing kill switch, COM-04 billing classification) BEFORE sending
+        the payer to Stripe. Otherwise an organization that may not be
+        charged (e.g. billing_classification=qa_automation, or a Zoiko One
+        entitlement) could pay, and the payment could then never be applied."""
+        from app.modules.super_admin.kill_switch_service import BillingBlockedError
+
+        try:
+            CommercialSubscriptionService(self.db)._assert_may_charge_commercially(account.id)
+        except BillingBlockedError as exc:
+            raise BadRequestException(str(exc))
+        except ValueError as exc:
+            # The reason names internal classifications: log it for operators,
+            # show the payer (public page) a plain message.
+            logger.warning("Refusing platform checkout for commercial account %s: %s", account.id, exc)
+            raise BadRequestException(
+                "Online payment isn't available for this organization. "
+                "Please contact Zoiko support to complete payment."
+            )
+
+    def account_can_pay_online(self, account: Optional[CommercialAccount]) -> bool:
+        """Whether checkout would start for this account (key configured and
+        the charging guards allow it). For the public invoice page's Pay
+        button; never raises."""
+        if account is None or not _platform_secret_key():
+            return False
+        try:
+            CommercialSubscriptionService(self.db)._assert_may_charge_commercially(account.id)
+        except ValueError:
+            return False
+        return True
+
     def create_checkout_session_for_invoice(self, invoice: PlatformInvoice) -> Dict[str, Any]:
         """Create a Checkout Session for an invoice's balance_due, off the
         public invoice link. Records a PENDING PlatformPayment carrying the
@@ -169,9 +223,11 @@ class PlatformStripeService:
             raise BadRequestException(f"Invoice cannot be paid in status {invoice.status.value}")
         if invoice.balance_due is None or invoice.balance_due <= 0:
             raise BadRequestException("Invoice has no balance due")
+        self._assert_account_chargeable(account)
 
         metadata = {"platform_invoice_id": str(invoice.id)}
-        base_url = settings.FRONTEND_URL.rstrip("/")
+        # FRONTEND_URL, or the local app when checkout was started from one.
+        base_url = checkout_return_base()
 
         def _create(customer_id: str):
             return stripe.checkout.Session.create(
@@ -409,6 +465,13 @@ class PlatformStripeService:
         if payment is None:
             return {"action": "ignored", "reason": "no matching PlatformPayment for session"}
         if payment.status == PlatformPaymentStatus.CLEARED:
+            # A payment whose activation was refused earlier (flagged for
+            # review) is retried on the next confirm/webhook delivery, e.g.
+            # after the organization was made chargeable. Only flagged
+            # payments: re-running activation for any replay could revive a
+            # subscription suspended later for an unrelated reason.
+            if self._activation_flag_open(payment):
+                return self._retry_activation(payment, data_object)
             return {"action": "already_recorded", "payment_id": payment.id}
 
         payment.status = PlatformPaymentStatus.CLEARED
@@ -446,6 +509,23 @@ class PlatformStripeService:
                     actor_id=None,
                 )
 
+        # Recording + allocating the payment above must survive whatever happens
+        # next. Activation re-runs the charging guards (kill switch, COM-04
+        # billing classification); if one refuses now -- after the money was
+        # taken -- raising would roll the cleared payment back too, and every
+        # webhook retry / success-page confirm would fail the same way. Undo
+        # only the activation (savepoint) and flag it for a human instead.
+        try:
+            return run_in_savepoint(self.db, lambda: self._activate_after_checkout(payment, invoice, cleared_count))
+        except ValueError as exc:
+            self._flag_paid_not_activated(payment, invoice, exc)
+            return {"action": "payment_recorded", "payment_id": payment.id, "activation_pending_review": True}
+
+    def _activate_after_checkout(
+        self, payment: PlatformPayment, invoice: Optional[PlatformInvoice], cleared_count: int,
+    ) -> Dict[str, Any]:
+        """Activate / convert / upgrade whatever the cleared payment paid for."""
+        if invoice is not None:
             # A paid PLAN_CHANGE invoice is the payment half of a self-serve
             # upgrade: only now does the plan swap actually happen.
             if invoice is not None and not invoice.balance_due:
@@ -574,6 +654,82 @@ class PlatformStripeService:
                 self._stamp_first_period(subscription, now=now)
 
         return {"action": "payment_recorded", "payment_id": payment.id}
+
+    @staticmethod
+    def _activation_flag_key(payment) -> str:
+        return f"platform_payment:{payment.id}:paid_not_activated"
+
+    def _activation_flag_open(self, payment) -> bool:
+        from app.modules.super_admin.models import AttentionItem, AttentionStatus
+
+        return (
+            self.db.query(AttentionItem.id)
+            .filter(
+                AttentionItem.source_key == self._activation_flag_key(payment),
+                AttentionItem.status.notin_([
+                    AttentionStatus.RESOLVED, AttentionStatus.CLOSED, AttentionStatus.SUPPRESSED,
+                ]),
+            )
+            .first()
+            is not None
+        )
+
+    def _retry_activation(self, payment, data_object: dict) -> Dict[str, Any]:
+        invoice_id = (data_object.get("metadata") or {}).get("platform_invoice_id")
+        invoice = (
+            self.db.query(PlatformInvoice).filter(PlatformInvoice.id == int(invoice_id)).first()
+            if invoice_id else None
+        )
+        # Same "was this the account's first cleared payment" answer the
+        # original attempt saw: count cleared payments up to this one only.
+        cleared_count = (
+            self.db.query(PlatformPayment)
+            .filter(
+                PlatformPayment.commercial_account_id == payment.commercial_account_id,
+                PlatformPayment.status == PlatformPaymentStatus.CLEARED,
+                PlatformPayment.id <= payment.id,
+            )
+            .count()
+        )
+        try:
+            result = run_in_savepoint(self.db, lambda: self._activate_after_checkout(payment, invoice, cleared_count))
+        except ValueError as exc:
+            self._flag_paid_not_activated(payment, invoice, exc)
+            return {"action": "already_recorded", "payment_id": payment.id, "activation_pending_review": True}
+        from app.modules.super_admin.attention_service import AttentionService
+
+        AttentionService(self.db).auto_resolve(
+            "platform_payment", self._activation_flag_key(payment),
+            "Subscription activated on a later confirmation.",
+        )
+        logger.info("Platform payment %s: activation succeeded on retry", payment.id)
+        return {**result, "action": "payment_recorded", "activation_retried": True}
+
+    def _flag_paid_not_activated(self, payment, invoice, exc: Exception) -> None:
+        logger.error(
+            "Platform payment %s cleared but activation was refused (invoice %s): %s",
+            payment.id, getattr(invoice, "id", None), exc,
+        )
+        try:
+            from app.modules.super_admin.attention_service import AttentionService
+            from app.modules.super_admin.models import AttentionSeverity
+
+            org_id = invoice.account.organization_id if invoice is not None and invoice.account else None
+            AttentionService(self.db).report_or_update(
+                source="platform_payment",
+                source_key=self._activation_flag_key(payment),
+                title="Paid Zoiko subscription was not activated",
+                description=(
+                    f"Platform payment {payment.payment_number} cleared on Stripe"
+                    f"{f' for invoice {invoice.invoice_number}' if invoice is not None else ''}, "
+                    f"but the subscription could not be activated: {exc}. "
+                    "Activate it manually or refund the payment."
+                ),
+                organization_id=org_id,
+                base_severity=AttentionSeverity.P1,
+            )
+        except Exception:  # noqa: BLE001 - never let alerting break the payment path
+            logger.warning("Could not raise attention item for platform payment %s", payment.id, exc_info=True)
 
     def _stamp_first_period(self, subscription, now: Optional[datetime] = None) -> None:
         """Anchor the billing period on the first payment date (the canonical

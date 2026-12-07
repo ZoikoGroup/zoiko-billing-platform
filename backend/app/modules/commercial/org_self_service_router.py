@@ -40,6 +40,54 @@ def _self_service_error(exc: ValueError, action: str) -> BadRequestException:
     )
 
 
+def _apply_if_already_paid(db: Session, current_user, subscription, change):
+    """A pending upgrade whose invoice is already fully paid was paid for but
+    never applied (e.g. activation was refused when the payment landed and
+    has since become allowed). Apply it now instead of trying to cancel it,
+    which a paid invoice refuses ("can't be completed right now").
+    Returns the "applied" response, or None if the change isn't fully paid."""
+    from app.core import cache_service
+    from app.modules.commercial.models import PlatformPaymentAllocation
+    from app.modules.commercial.plan_change_billing import (
+        complete_plan_change_for_invoice,
+        invoice_for_change,
+    )
+
+    invoice = invoice_for_change(db, change)
+    if invoice is None or not invoice.paid_amount or invoice.paid_amount <= 0:
+        return None
+    if invoice.balance_due is not None and invoice.balance_due > 0:
+        return None
+    from app.modules.commercial.platform_stripe_service import run_in_savepoint
+
+    try:
+        applied = run_in_savepoint(
+            db, lambda: complete_plan_change_for_invoice(db, invoice, actor_id=current_user.id)
+        )
+    except ValueError as exc:
+        raise _self_service_error(exc, "plan purchase")
+    if applied is None:
+        return None
+
+    from app.modules.super_admin.attention_service import AttentionService
+
+    payment_ids = [
+        pid for (pid,) in db.query(PlatformPaymentAllocation.platform_payment_id)
+        .filter(PlatformPaymentAllocation.platform_invoice_id == invoice.id)
+        .all()
+    ]
+    for pid in payment_ids:
+        AttentionService(db).auto_resolve(
+            "platform_payment", f"platform_payment:{pid}:paid_not_activated",
+            "Applied when the organization next opened the plan purchase.",
+        )
+    db.commit()
+    db.refresh(subscription)
+    cache_service.invalidate_subscription_caches(current_user.organization_id)
+    _logger.info("Applied already-paid plan change %s for subscription %s", change.id, subscription.id)
+    return {"status": "applied", "direction": "upgrade", "subscription_status": subscription.status.value}
+
+
 router = APIRouter(prefix="/billing/workspace", tags=["Plane 1 Self-Service"])
 
 
@@ -719,6 +767,9 @@ def _commit_upgrade(db: Session, current_user, account, subscription, target_pla
     invoice = None
     change = get_pending_upgrade(db, subscription.id)
     if change is not None:
+        already = _apply_if_already_paid(db, current_user, subscription, change)
+        if already is not None:
+            return already
         existing = invoice_for_change(db, change)
         if (
             change.to_plan_id == target_plan.id
@@ -1091,6 +1142,9 @@ def _commit_trial_purchase(db: Session, current_user, account, subscription, tar
     # Drop anything stale so the org is never asked to pay two different first bills.
     pending = get_pending_upgrade(db, subscription.id)
     if pending is not None:
+        already = _apply_if_already_paid(db, current_user, subscription, pending)
+        if already is not None:
+            return already
         try:
             abandon_pending_upgrade(db, pending, actor_id=current_user.id, reason="Superseded by a new plan purchase")
         except ValueError as exc:
