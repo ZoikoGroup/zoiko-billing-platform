@@ -151,7 +151,7 @@ def test_migration_is_chained_from_the_previous_head_with_a_single_head():
     backend = Path(__file__).resolve().parent.parent
     script = ScriptDirectory.from_config(Config(str(backend / "alembic.ini")))
     assert script.get_heads() == ["b5d7f9a1c3e6"]
-    assert _migration().down_revision == "b4f2d6a8c1e3"
+    assert _migration().down_revision == "c5e7a9b1d3f4"
 
 
 def test_migration_encrypts_idempotently_and_downgrade_restores_every_value():

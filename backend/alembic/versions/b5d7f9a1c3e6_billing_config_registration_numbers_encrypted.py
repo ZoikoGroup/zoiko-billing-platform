@@ -14,7 +14,7 @@ the old column limit, raises with NOTHING changed), then writes the plaintext ba
 columns on PostgreSQL. No data is lost in either direction.
 
 Revision ID: b5d7f9a1c3e6
-Revises: b4f2d6a8c1e3
+Revises: c5e7a9b1d3f4
 Create Date: 2026-12-04
 """
 from typing import Sequence, Union
@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "b5d7f9a1c3e6"
-down_revision: Union[str, Sequence[str], None] = "b4f2d6a8c1e3"
+down_revision: Union[str, Sequence[str], None] = "c5e7a9b1d3f4"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
