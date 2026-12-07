@@ -82,8 +82,11 @@ class TestWebhookSignatureAndEnvironment:
         assert "PLATFORM_STRIPE_SECRET_KEY" not in str(exc.value.detail)
 
     def test_missing_webhook_secret_rejected(self, db_session):
-        with patch(SETTINGS_PATH) as s:
+        with patch(SETTINGS_PATH) as s, patch(
+            "app.modules.commercial.platform_stripe_service.Settings"
+        ) as fresh_cls:
             s.PLATFORM_STRIPE_WEBHOOK_SECRET = ""
+            fresh_cls.return_value.PLATFORM_STRIPE_WEBHOOK_SECRET = ""  # .env re-read also empty
             with pytest.raises(BadRequestException, match="not configured"):
                 PlatformStripeService(db_session).handle_webhook_event(b"{}", "t=1,v1=sig")
 

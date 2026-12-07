@@ -23,4 +23,12 @@ export const publicPlatformInvoiceApi = {
     api.get(`/billing/commercial-invoices/public/${token}`, { auth: false }),
   checkout: (token) =>
     api.post(`/billing/commercial-invoices/public/${token}/checkout`, {}, { auth: false }),
+  // Verifies the returned Checkout session with Stripe server-side and applies
+  // the payment if the webhook has not done so yet.
+  confirm: (token, sessionId) =>
+    api.post(
+      `/billing/commercial-invoices/public/${token}/confirm?session_id=${encodeURIComponent(sessionId)}`,
+      {},
+      { auth: false },
+    ),
 };

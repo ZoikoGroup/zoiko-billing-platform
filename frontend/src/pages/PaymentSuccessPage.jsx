@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { publicPlatformInvoiceApi } from "../service/platformPublicService";
 import { invalidateZoikoSubscriptionCache } from "../service/platformSelfServiceApi";
 
@@ -9,16 +9,18 @@ function fmtCcy(v, currency) {
   return num.toLocaleString("en-US", { style: "currency", currency: currency || "USD" });
 }
 
-// Reached via Stripe Checkout's success_url after a completed payment. The
-// webhook (not this page) is the source of truth for money movement — this
-// page just polls the invoice a few times in case the browser redirect wins
-// the race against webhook delivery, then shows a clear confirmation either
-// way rather than trusting anything from the URL itself.
+// Reached via Stripe Checkout's success_url after a completed payment. Stripe
+// appends ?session_id=cs_...; the page first asks the backend to verify that
+// session with Stripe (server-side, nothing from the URL is trusted) and apply
+// it if the webhook has not yet, then polls the invoice until it reads paid.
+// Activation therefore no longer depends on webhook delivery alone.
 const POLL_INTERVAL_MS = 2000;
-const MAX_POLLS = 6;
+const MAX_POLLS = 10;
 
 export default function PaymentSuccessPage() {
   const { token } = useParams();
+  const [searchParams] = useSearchParams();
+  const sessionId = searchParams.get("session_id");
   const [invoice, setInvoice] = useState(null);
   const [error, setError] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
@@ -49,7 +51,14 @@ export default function PaymentSuccessPage() {
     }
   }, [token]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let cancelled = false;
+    const confirm = sessionId && token
+      ? publicPlatformInvoiceApi.confirm(token, sessionId).catch(() => null) // the webhook may still settle it
+      : Promise.resolve(null);
+    confirm.then(() => { if (!cancelled) load(); });
+    return () => { cancelled = true; };
+  }, [load, sessionId, token]);
 
   const stillWaiting = invoice && !confirmed && pollCount.current >= MAX_POLLS;
 
