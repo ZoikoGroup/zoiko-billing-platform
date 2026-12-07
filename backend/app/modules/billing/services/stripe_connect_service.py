@@ -390,6 +390,19 @@ def consume_oauth_state(
     return row.seller_entity_id
 
 
+def _as_dict(obj: Any) -> Dict[str, Any]:
+    """Plain dict from a Stripe SDK response (StripeObject in stripe>=15, dict
+    in older SDKs / test doubles)."""
+    if isinstance(obj, dict):
+        return obj
+    to_dict = getattr(obj, "to_dict", None)
+    if callable(to_dict):
+        result = to_dict()
+        if isinstance(result, dict):
+            return result
+    raise TypeError(f"Unexpected Stripe response type: {type(obj).__name__}")
+
+
 def _derive_status(acct: Dict[str, Any]) -> IntegrationConnectionStatus:
     """Map raw Stripe Account fields to our IntegrationConnectionStatus."""
     if not acct.get("details_submitted"):
@@ -515,19 +528,28 @@ class StripeConnectService:
             )
         except Exception as e:
             # Provider error text (request ids, codes) is for logs, not users.
-            logger.warning("Stripe Connect OAuth token exchange failed for org %s: %s", organization_id, e)
+            logger.warning("Stripe Connect OAuth token exchange failed for org %s: %s", organization_id, type(e).__name__)
+            if "InvalidGrant" in type(e).__name__:
+                raise BadRequestException(
+                    "The Stripe authorization code is invalid or was already used. Please start connecting again."
+                )
             raise BadRequestException(
                 "Stripe could not complete the connection. Please try connecting again."
             )
 
-        account_id = response.get("stripe_user_id")
+        # stripe-python >= 15: responses are StripeObject, NOT dict subclasses,
+        # so .get() raises AttributeError. Normalize before reading.
+        token_data = _as_dict(response)
+        account_id = token_data.get("stripe_user_id")
         if not account_id:
-            raise BadRequestException("Stripe OAuth response did not contain stripe_user_id")
+            logger.warning("Stripe OAuth response for org %s had no stripe_user_id", organization_id)
+            raise BadRequestException(
+                "Stripe did not return a connected account. Please try connecting again."
+            )
 
         # Retrieve full account details for capability/status sync
         try:
-            acct = stripe.Account.retrieve(account_id)
-            acct = acct.to_dict() if hasattr(acct, "to_dict") else acct
+            acct = _as_dict(stripe.Account.retrieve(account_id))
         except Exception as e:
             logger.warning("Could not retrieve Stripe account %s for org %s: %s", account_id, organization_id, e)
             raise BadRequestException(
@@ -539,14 +561,27 @@ class StripeConnectService:
 
         existing = self._get_account(organization_id, env)
         if existing:
-            # Already onboarded — just sync latest state
+            # Already has a row (duplicate callback, reconnect after disconnect, or
+            # a different account) — point it at the account Stripe just returned
+            # and sync the latest state. Never ACTIVE unless Stripe says so.
+            existing.connected_account_id = account_id
+            existing.disconnected_at = None
             self._sync_account_fields(existing, acct, status, now)
             try:
                 self.db.commit()
                 self.db.refresh(existing)
+            except IntegrityError:
+                self.db.rollback()
+                logger.warning("Stripe account %s already linked to another organization (org %s)", account_id, organization_id)
+                raise BadRequestException(
+                    "This Stripe account is already connected to another organization."
+                )
             except Exception:
                 self.db.rollback()
-                raise
+                logger.exception("Could not save Stripe connection for org %s", organization_id)
+                raise BadRequestException(
+                    "Stripe authorized the connection but we could not save it. Please try again."
+                )
             self.audit.log(
                 organization_id, created_by, BillingAuditAction.UPDATE,
                 "StripeConnectedAccount", existing.id,
@@ -578,8 +613,20 @@ class StripeConnectService:
             self.db.refresh(row)
         except IntegrityError:
             self.db.rollback()
-            # Race: another request created the row; fetch and return it
-            row = self._require_account(organization_id)
+            # Race: another request for this org created the row; return it.
+            # If none exists for this org, the account belongs to another tenant.
+            row = self._get_account(organization_id, env)
+            if row is None:
+                logger.warning("Stripe account %s already linked to another organization (org %s)", account_id, organization_id)
+                raise BadRequestException(
+                    "This Stripe account is already connected to another organization."
+                )
+        except Exception:
+            self.db.rollback()
+            logger.exception("Could not save Stripe connection for org %s", organization_id)
+            raise BadRequestException(
+                "Stripe authorized the connection but we could not save it. Please try again."
+            )
         self.audit.log(
             organization_id, created_by, BillingAuditAction.CREATE,
             "StripeConnectedAccount", row.id,
@@ -598,8 +645,7 @@ class StripeConnectService:
         row = self._require_account(organization_id)
         stripe = _stripe_module()
         try:
-            acct = stripe.Account.retrieve(row.connected_account_id)
-            acct = acct.to_dict() if hasattr(acct, "to_dict") else acct
+            acct = _as_dict(stripe.Account.retrieve(row.connected_account_id))
         except Exception as e:
             logger.warning("Could not retrieve Stripe account %s for org %s: %s", row.connected_account_id, organization_id, e)
             raise BadRequestException(
