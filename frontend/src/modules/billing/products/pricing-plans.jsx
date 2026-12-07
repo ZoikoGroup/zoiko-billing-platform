@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
-import { DollarSign, Search, Filter, X, RefreshCw, Plus, AlertCircle, CheckCircle, Clock, Layers, Trash2, Pencil, ChevronDown, LayoutGrid, List, Sparkles, Check, BadgeCheck, Gift, Zap } from "lucide-react";
+import { DollarSign, Search, Filter, X, RefreshCw, Plus, AlertCircle, CheckCircle, Clock, Layers, Trash2, Pencil, ChevronDown, LayoutGrid, List, Sparkles, Check, BadgeCheck, Gift, Zap, CalendarClock, PauseCircle } from "lucide-react";
+import { KpiGrid, KpiCard, KpiCardSkeleton } from "../utils/KpiGrid";
 import HRPage from "../../../components/HRPage";
 import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import { pricingApi, productApi } from "../../../service/billingService";
@@ -27,6 +28,24 @@ const BILLING_INTERVAL_OPTIONS = [
   { value: "semi_annual", label: "Semi-Annual" },
   { value: "annual", label: "Annual" },
 ];
+
+// Light badge colour per pricing model.
+const MODEL_TONE = {
+  flat: "bg-sky-50 text-sky-700 ring-sky-100",
+  per_unit: "bg-violet-50 text-violet-700 ring-violet-100",
+  tiered: "bg-amber-50 text-amber-700 ring-amber-100",
+  volume: "bg-emerald-50 text-emerald-700 ring-emerald-100",
+  graduated: "bg-rose-50 text-rose-700 ring-rose-100",
+};
+const TIERED_MODELS = new Set(["tiered", "volume", "graduated"]);
+function ModelBadge({ type, className = "" }) {
+  const t = type || "flat";
+  return (
+    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ring-1 ring-inset ${MODEL_TONE[t] || MODEL_TONE.flat} ${className}`}>
+      {t.replace("_", " ")}
+    </span>
+  );
+}
 
 function StatusBadge({ status }) {
   return <SharedStatusBadge status={status || "unknown"} icon={status === "active" || status === "live" ? CheckCircle : Clock} />;
@@ -73,7 +92,8 @@ export default function ProductPricingPlansPage() {
     setSearch(""); setDebouncedSearch(""); setTypeFilter(""); setStatusFilter(""); setCurrentPage(1);
   };
   const [view, setView] = useState("cards");
-  const [annual, setAnnual] = useState(false);
+  // The old "Annual - Save 20%" toggle showed monthly prices at 80% "billed
+  // annually"; billing never applies that discount, so it was removed.
 
   const [showForm, setShowForm] = useState(false);
   const [editPlan, setEditPlan] = useState(null);
@@ -136,6 +156,21 @@ export default function ProductPricingPlansPage() {
 
   useEffect(() => { fetchPlans(true); }, [fetchPlans]);
 
+  // KPI counts: server totals per lifecycle status for the same product /
+  // search / model scope as the list (one-row requests), so a card shows
+  // exactly how many plans its filter would list.
+  const [statusCounts, setStatusCounts] = useState(null);
+  const [countsTick, setCountsTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const scope = { page: 1, per_page: 1, product_id: productContextId || undefined, search_term: debouncedSearch || undefined, pricing_model: typeFilter || undefined };
+    const keys = ["", "live", "scheduled", "expired", "inactive"];
+    Promise.all(keys.map((k) => pricingApi.list({ ...scope, status: k || undefined })
+      .then((d) => Number(d?.total ?? extractArray(d).length) || 0).catch(() => null)))
+      .then((vals) => { if (alive) setStatusCounts(Object.fromEntries(keys.map((k, i) => [k || "all", vals[i]]))); });
+    return () => { alive = false; };
+  }, [productContextId, debouncedSearch, typeFilter, countsTick]);
+
   useEffect(() => {
     let mounted = true;
     productApi.list({ per_page: 100, status: "active" })
@@ -195,7 +230,7 @@ export default function ProductPricingPlansPage() {
     if (!ok) return;
     try {
       await pricingApi.deactivate(plan.id);
-      fetchPlans();
+      fetchPlans(); setCountsTick((n) => n + 1);
     } catch (err) {
       setError(err?.message || "Failed to deactivate pricing plan");
     }
@@ -242,7 +277,7 @@ export default function ProductPricingPlansPage() {
       else await pricingApi.create(payload);
       setShowForm(false); setEditPlan(null);
       setFormData(getDefaultFormData());
-      setCurrentPage(1); fetchPlans();
+      setCurrentPage(1); fetchPlans(); setCountsTick((n) => n + 1);
     } catch (err) {
       setFormError(err.message || "Failed to save pricing plan");
     } finally { setFormLoading(false); }
@@ -261,11 +296,9 @@ export default function ProductPricingPlansPage() {
   const featuredPlans = activePlans.slice(0, 3);
   const activeTypes = [...new Set(activePlans.map((p) => p.plan_type || "flat"))];
   const planPriceFor = (plan, currency) => {
-    if (annual && plan.billing_interval === "monthly") return formatCurrency(parseFloat(plan.price || 0) * 0.8, currency);
     return formatCurrency(plan.price || 0, currency);
   };
   const planSuffixFor = (plan) => {
-    if (annual && plan.billing_interval === "monthly") return "/mo · billed annually";
     return `/${(plan.billing_interval || "monthly").replace("_", " ")}`;
   };
   const planFeatures = (plan) => {
@@ -283,8 +316,18 @@ export default function ProductPricingPlansPage() {
   const getPlanCurrency = (plan) => productCurrencyById.get(String(plan?.product_id)) || baseCurrency;
 
   if (loading) {
-    return <HRPage title="Pricing Plans" subtitle="Product pricing plans"><Spinner /></HRPage>;
+    return (
+      <HRPage title="Pricing Plans" subtitle="Product pricing plans">
+        <KpiGrid count={4} className="mb-6">{[0, 1, 2, 3].map((i) => <KpiCardSkeleton key={i} />)}</KpiGrid>
+        <Spinner />
+      </HRPage>
+    );
   }
+
+  const c = statusCounts || {};
+  const cnt = (k) => (c[k] == null ? "—" : c[k]);
+  const pctOf = (k) => (c.all ? Math.round(((c[k] || 0) / c.all) * 100) : 0);
+  const pickStatus = (k) => { setStatusFilter((f) => (f === k ? "" : k)); setCurrentPage(1); };
 
   if (error && plans.length === 0) {
     return <HRPage title="Pricing Plans" subtitle="Product pricing plans"><ErrorState message={error} onRetry={fetchPlans} /></HRPage>;
@@ -293,27 +336,42 @@ export default function ProductPricingPlansPage() {
   return (
     <HRPage title="Pricing Plans" subtitle="Product pricing plans">
 
+      <KpiGrid count={4} className="mb-4" label="Pricing plan summary">
+        <KpiCard label="All plans" value={cnt("all")} hint={activeTypes.length ? activeTypes.map((t) => t.replace("_", " ")).join(" · ") : "No models in use yet"}
+          icon={DollarSign} tone="indigo" active={!statusFilter} ariaLabel="Show all pricing plans"
+          onClick={() => { setStatusFilter(""); setCurrentPage(1); }} tooltip="Every plan in the current product, search and model scope." />
+        <KpiCard label="Live" value={cnt("live")} hint="Billable today" icon={CheckCircle} tone="emerald" progress={pctOf("live")}
+          active={statusFilter === "live"} ariaLabel="Show live pricing plans" onClick={() => pickStatus("live")}
+          tooltip="Active plans inside their effective dates: these price new invoices now." />
+        <KpiCard label="Scheduled" value={cnt("scheduled")} hint="Start on a future date" icon={CalendarClock} tone="sky" progress={pctOf("scheduled")}
+          active={statusFilter === "scheduled"} ariaLabel="Show scheduled pricing plans" onClick={() => pickStatus("scheduled")}
+          tooltip="Active plans whose Effective From date is still ahead." />
+        <KpiCard label="Inactive" value={cnt("inactive")} hint={c.expired ? `+ ${c.expired} expired` : "Not billable"} icon={PauseCircle} tone="slate" progress={pctOf("inactive")}
+          active={statusFilter === "inactive"} ariaLabel="Show inactive pricing plans" onClick={() => pickStatus("inactive")}
+          tooltip="Deactivated plans. Expired plans (past Effective To) are listed under the Expired status filter." />
+      </KpiGrid>
+
       {view === "cards" && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4">
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Active plans</p>
-              <p className="text-2xl font-extrabold text-slate-800 mt-1">{activePlans.length}</p>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4">
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Pricing models</p>
-              <p className="text-2xl font-extrabold text-slate-800 mt-1">{activeTypes.length}</p>
-              <p className="text-xs text-slate-500 mt-0.5">{activeTypes.map((t) => t.replace("_", " ")).join(" · ")}</p>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4">
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total plans</p>
-              <p className="text-2xl font-extrabold text-slate-800 mt-1">{total}</p>
-            </div>
+
+          <div className="mb-6 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by pricing model">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500"><Layers size={14} /> Pricing model</span>
+            {PLAN_TYPE_OPTIONS.map((o) => {
+              const on = typeFilter === o.value;
+              return (
+                <button key={o.value} type="button" aria-pressed={on} onClick={() => { setTypeFilter(on ? "" : o.value); setCurrentPage(1); }}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-all duration-150 ${on
+                    ? `${MODEL_TONE[o.value]} border-transparent ring-1 shadow-sm`
+                    : "border-slate-200 bg-white text-slate-600 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-sm"}`}>
+                  {o.label}
+                </button>
+              );
+            })}
           </div>
 
           {featuredPlans.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-3xl p-10 text-center mb-6">
-              <Sparkles className="h-10 w-10 text-slate-300 mx-auto mb-3" />
+            <div className="bg-gradient-to-b from-slate-50 to-white border border-dashed border-slate-300 rounded-3xl p-10 text-center mb-6">
+              <span className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-500 ring-1 ring-indigo-100"><Sparkles className="h-7 w-7" /></span>
               <p className="text-slate-500 font-medium">No active pricing plans yet</p>
               <p className="text-slate-500 text-sm mt-1 mb-4">Create an active plan to see it here</p>
               <button onClick={() => { setShowForm(true); setEditPlan(null); setFormData(getDefaultFormData()); setSelectedProductLabel(""); }}
@@ -327,34 +385,42 @@ export default function ProductPricingPlansPage() {
                 const currency = getPlanCurrency(plan);
                 const isFeatured = idx === 0 && featuredPlans.length >= 2;
                 return (
-                  <div key={plan.id} className={`relative flex flex-col rounded-3xl p-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)] transition-all hover:-translate-y-1 hover:shadow-xl ${isFeatured ? "bg-gradient-to-br from-brand to-[#ff8c3a] text-white" : "bg-white border border-slate-200"}`}>
+                  <div key={plan.id} className={`group relative flex flex-col overflow-hidden rounded-3xl p-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)] transition-all duration-300 hover:-translate-y-1 hover:shadow-xl ${isFeatured ? "bg-gradient-to-br from-brand to-[#ff8c3a] text-white" : "bg-white border border-slate-200 hover:border-indigo-200"}`}>
+                    <span aria-hidden="true" className={`pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full blur-2xl transition-transform duration-500 group-hover:scale-150 ${isFeatured ? "bg-white/20" : "bg-indigo-100/70"}`} />
                     {isFeatured && (
                       <span className="absolute -top-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white text-brand-700 text-[11px] font-bold shadow-sm">
                         <BadgeCheck size={12} /> MOST POPULAR
                       </span>
                     )}
-                    <div className="flex items-center justify-between mb-4">
+                    <div className="relative flex items-center justify-between mb-4">
                       <h3 className={`text-lg font-bold ${isFeatured ? "text-white" : "text-slate-800"}`}>{plan.name || "Unnamed plan"}</h3>
-                      <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold capitalize ${isFeatured ? "bg-white/20 text-white" : "bg-blue-100 text-blue-700"}`}>
-                        {(plan.plan_type || "flat").replace("_", " ")}
-                      </span>
+                      {isFeatured ? (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold capitalize bg-white/20 text-white">
+                          {(plan.plan_type || "flat").replace("_", " ")}
+                        </span>
+                      ) : <ModelBadge type={plan.plan_type} />}
                     </div>
                     <div className="flex items-baseline gap-1 mb-1">
-                      <span className={`text-3xl font-extrabold ${isFeatured ? "text-white" : "text-slate-800"}`}>{planPriceFor(plan, currency)}</span>
+                      <span className={`text-3xl font-extrabold tabular-nums tracking-tight ${isFeatured ? "text-white" : "text-slate-900"}`}>{planPriceFor(plan, currency)}</span>
                       <span className={`text-sm ${isFeatured ? "text-white/80" : "text-slate-500"}`}>{planSuffixFor(plan)}</span>
                     </div>
-                    {annual && plan.billing_interval === "monthly" && (
-                      <p className={`text-xs font-semibold mb-3 ${isFeatured ? "text-emerald-200" : "text-emerald-700"}`}>
-                        You save {formatCurrency(parseFloat(plan.price || 0) * 2.4, currency)} / yr
-                      </p>
-                    )}
                     <ul className={`space-y-2.5 mt-3 mb-6 flex-1 ${isFeatured ? "text-white/90" : "text-slate-600"}`}>
                       {planFeatures(plan).map((feat, i) => (
                         <li key={i} className="flex items-center gap-2 text-sm">
-                          <feat.icon size={15} className={isFeatured ? "text-emerald-200" : "text-brand-600"} />
+                          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${isFeatured ? "bg-white/15" : "bg-indigo-50"}`}>
+                            <feat.icon size={13} className={isFeatured ? "text-emerald-200" : "text-indigo-600"} />
+                          </span>
                           {feat.label}
                         </li>
                       ))}
+                      {TIERED_MODELS.has(plan.plan_type) && (
+                        <li>
+                          <button type="button" onClick={() => openTierModal(plan.id)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold transition-colors ${isFeatured ? "bg-white/15 text-white hover:bg-white/25" : "bg-amber-50 text-amber-700 hover:bg-amber-100"}`}>
+                            <Layers size={13} /> View price tiers
+                          </button>
+                        </li>
+                      )}
                     </ul>
                     <button
                       onClick={() => { setEditPlan(plan); setFormData({ name: plan.name || "", plan_type: plan.plan_type || "flat", price: plan.price?.toString() || "", billing_interval: plan.billing_interval || "monthly", status: plan.status || "active", trial_days: plan.trial_days?.toString() || "", setup_fee: plan.setup_fee?.toString() || "", product_id: plan.product_id || "", effective_from: plan.effective_from || localToday(), effective_to: plan.effective_to || "" }); setSelectedProductLabel(products.find((p) => String(p.id) === String(plan.product_id))?.name || ""); setShowForm(true); }}
@@ -369,15 +435,15 @@ export default function ProductPricingPlansPage() {
         </>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
-        <div className="p-6 border-b border-slate-100">
+      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden transition-shadow duration-200 hover:shadow-md hover:shadow-slate-200/60">
+        <div className="p-6 border-b border-slate-100 bg-gradient-to-b from-slate-50/80 to-white">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3 flex-1 max-sm:basis-full">
               <div className="relative flex-1 max-w-md max-sm:basis-full max-sm:max-w-none">
                 <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input type="text" placeholder="Search pricing plans..." value={search} aria-label="Search pricing plans"
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                  className="w-full pl-9 pr-4 py-2.5 border border-slate-200 rounded-xl bg-white text-sm transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 {search && <button onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600"><X size={16} /></button>}
               </div>
               <button onClick={() => setShowFilters(!showFilters)} aria-label="Toggle filters" aria-pressed={showFilters}
@@ -390,7 +456,7 @@ export default function ProductPricingPlansPage() {
                 <X size={14} />
                 Clear filters
               </button>
-              <button onClick={() => { setRefreshing(true); fetchPlans(); }} disabled={refreshing} aria-label="Refresh"
+              <button onClick={() => { setRefreshing(true); fetchPlans(); setCountsTick((n) => n + 1); }} disabled={refreshing} aria-label="Refresh"
                 className="p-2.5 max-sm:p-3 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-50">
                 <RefreshCw size={18} className={refreshing ? "animate-spin" : ""} />
               </button>
@@ -406,22 +472,9 @@ export default function ProductPricingPlansPage() {
                   <List size={14} /> Table
                 </button>
               </div>
-              {view === "cards" && (
-                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5">
-                  <button onClick={() => setAnnual(false)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${!annual ? "bg-white text-brand-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
-                    Monthly
-                  </button>
-                  <button onClick={() => setAnnual(true)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${annual ? "bg-white text-brand-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
-                    Annual
-                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">Save 20%</span>
-                  </button>
-                </div>
-              )}
               <button onClick={() => { setShowForm(true); setEditPlan(null); setFormData(getDefaultFormData()); setSelectedProductLabel(""); }}
-                className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium hover:shadow-lg">
-                <Plus size={18} /> Add Plan
+                className="group flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-lg hover:shadow-brand-200">
+                <Plus size={18} className="transition-transform duration-200 group-hover:rotate-90" /> Add Plan
               </button>
             </div>
           </div>
@@ -479,7 +532,7 @@ export default function ProductPricingPlansPage() {
           columns={[
             { key: "name", label: "Plan Name", sortable: true, render: (plan) => (
               <div className="flex items-center gap-3">
-                <div className="h-9 w-9 rounded-full bg-gradient-to-br from-brand to-brand-hover text-white flex items-center justify-center text-sm font-bold">
+                <div className="h-9 w-9 rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100 flex items-center justify-center text-sm font-bold">
                   {(plan.name || "?").charAt(0).toUpperCase()}
                 </div>
                 <div>
@@ -488,11 +541,9 @@ export default function ProductPricingPlansPage() {
               </div>
             ) },
             { key: "plan_type", label: "Type", render: (plan) => (
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700 capitalize">
-                {plan.plan_type?.replace("_", " ") || "flat"}
-              </span>
+              <ModelBadge type={plan.plan_type} />
             ) },
-            { key: "price", label: "Price", sortable: true, mobileRole: "amount", render: (plan) => <span className="text-sm font-medium text-slate-800">{formatCurrency(plan.price || 0, getPlanCurrency(plan))}</span> },
+            { key: "price", label: "Price", sortable: true, mobileRole: "amount", render: (plan) => <span className="text-sm font-semibold tabular-nums text-slate-900">{formatCurrency(plan.price || 0, getPlanCurrency(plan))}</span> },
             { key: "billing_interval", label: "Billing", render: (plan) => <span className="text-sm text-slate-600 capitalize">{plan.billing_interval?.replace("_", " ") || "—"}</span> },
             { key: "status", label: "Status", sortable: true, render: (plan) => <StatusBadge status={plan.lifecycle_status || plan.status} /> },
             { key: "tiers", label: "Tiers", render: (plan) => (

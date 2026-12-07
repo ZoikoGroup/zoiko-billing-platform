@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 // ORG-01: the notification bell used to always render a hardcoded orange
@@ -23,9 +23,10 @@ vi.mock("../context/CommandCenterContext", () => ({
 vi.mock("../service/orgAdminService", () => ({
   getOrganizationDetails: vi.fn(() => new Promise(() => {})),
 }));
-const unread = vi.hoisted(() => ({ count: vi.fn(() => Promise.resolve({ unread_count: 0 })) }));
-vi.mock("../service/notificationsService", () => ({
-  notificationsApi: { unreadCount: (...a) => unread.count(...a) },
+const live = vi.hoisted(() => ({ state: { unreadCount: 0, items: [], ready: true, status: "live" } }));
+vi.mock("../service/notificationsLive", () => ({
+  useLiveNotifications: () => ({ ...live.state, markRead: vi.fn(), markAllRead: vi.fn() }),
+  onNewNotifications: () => () => {},
 }));
 
 import { useAuth } from "../context/AuthContext";
@@ -50,11 +51,14 @@ describe("TopBar notification icon", () => {
   it.each([
     ["billing_admin", "/billing/workspace/notifications"],
     ["org_admin", "/organization-admin/notifications"],
-  ])("is a real link to the notifications feed for %s", (role, expectedHref) => {
+  ])("opens a live dropdown that links to the full feed for %s", (role, expectedHref) => {
+    live.state = { unreadCount: 0, items: [], ready: true, status: "live" };
     useAuth.mockReturnValue({ user: { email: "a@b.com" }, role, logout: vi.fn() });
     renderTopBar();
-    const link = screen.getByRole("link", { name: /notifications/i });
-    expect(link).toHaveAttribute("href", expectedHref);
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    const panel = screen.getByRole("dialog", { name: "Notifications" });
+    expect(within(panel).getByText("You're all caught up")).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: /view all notifications/i })).toHaveAttribute("href", expectedHref);
   });
 
   it("links super_admin to the platform notifications feed", () => {
@@ -71,11 +75,15 @@ describe("TopBar notification icon", () => {
     expect(screen.getByRole("link", { name: "Notifications (3 open)" })).toHaveTextContent("3");
   });
 
-  it("shows the real unread in-app notification count for org users", async () => {
-    unread.count.mockResolvedValueOnce({ unread_count: 2 });
+  it("shows the live unread in-app notification count for org users", () => {
+    live.state = { unreadCount: 2, ready: true, status: "live",
+      items: [{ id: 9, kind: "payment_received", title: "Payment PAY-9 received", read: false, created_at: new Date().toISOString() }] };
     useAuth.mockReturnValue({ user: { email: "a@b.com" }, role: "org_admin", logout: vi.fn() });
     renderTopBar();
-    expect(await screen.findByRole("link", { name: "Notifications (2 open)" })).toHaveTextContent("2");
+    const bell = screen.getByRole("button", { name: "Notifications (2 unread)" });
+    expect(bell).toHaveTextContent("2");
+    fireEvent.click(bell);
+    expect(screen.getByText("Payment PAY-9 received")).toBeInTheDocument();
   });
 
   it("is an honestly disabled placeholder for a role with no notifications feed", () => {

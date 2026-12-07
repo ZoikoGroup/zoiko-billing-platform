@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Package, Search, Filter, X, ChevronDown, ArrowUpDown, RefreshCw, Download, Plus, AlertCircle, CheckCircle, Clock, Archive, Image, Eye, Copy, RotateCcw, CreditCard, Upload, Sparkles, Trash2, Loader2, Pencil,
+  Boxes, Gauge, Layers, Tag,
 } from "lucide-react";
 
 import HRPage from "../../../components/HRPage";
@@ -20,6 +21,7 @@ import { useCurrency } from "../utils/CurrencyContext";
 import useLatestRequest from "../utils/useLatestRequest";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import ImportWizardModal from "./import-wizard";
+import { KpiGrid, KpiCard, KpiCardSkeleton } from "../utils/KpiGrid";
 import { useConfirmationDialog, PageSkeleton, SuccessMessage, ErrorState, Pagination, StatusBadge } from "../../../components/billing-shared";
 
 const PRODUCT_STATUS_BADGE_OPTIONS = [
@@ -31,6 +33,12 @@ const PRODUCT_STATUS_BADGE_OPTIONS = [
 const ITEMS_PER_PAGE = 10;
 
 const IMAGE_FALLBACK_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='1.5'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Ccircle cx='8.5' cy='8.5' r='1.5'/%3E%3Cpath d='M21 15l-5-5L5 21'/%3E%3C/svg%3E";
+
+function initialUrlFilter(key, options) {
+  if (typeof window === "undefined") return "";
+  const v = new URLSearchParams(window.location.search).get(key) || "";
+  return options.some((o) => o.value === v) ? v : "";
+}
 
 const STATUS_OPTIONS = [
   { value: "active", label: "Active" },
@@ -46,6 +54,18 @@ const TYPE_OPTIONS = [
   { value: "retainer", label: "Retainer" },
   { value: "other", label: "Other" },
 ];
+
+// Light colour per product type: the avatar and the Type chip share it so a
+// row's type reads at a glance.
+const TYPE_STYLES = {
+  service: { chip: "bg-sky-50 text-sky-700 ring-sky-100", avatar: "from-sky-400 to-sky-600" },
+  good: { chip: "bg-emerald-50 text-emerald-700 ring-emerald-100", avatar: "from-emerald-400 to-emerald-600" },
+  subscription: { chip: "bg-violet-50 text-violet-700 ring-violet-100", avatar: "from-violet-400 to-violet-600" },
+  usage: { chip: "bg-amber-50 text-amber-700 ring-amber-100", avatar: "from-amber-400 to-orange-500" },
+  retainer: { chip: "bg-cyan-50 text-cyan-700 ring-cyan-100", avatar: "from-cyan-400 to-cyan-600" },
+  other: { chip: "bg-slate-100 text-slate-600 ring-slate-200", avatar: "from-slate-400 to-slate-600" },
+};
+const typeStyle = (t) => TYPE_STYLES[t] || TYPE_STYLES.other;
 
 const BILLING_FREQUENCY_OPTIONS = [
   { value: "one_time", label: "One Time" },
@@ -86,8 +106,10 @@ export default function ProductListPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const searchInputRef = useRef(null);
-  const [statusFilter, setStatusFilter] = useState("");
-  const [typeFilter, setTypeFilter] = useState("");
+  // Deep links from the products dashboard/reports (?status=active, ?type=good)
+  // start the list filtered; anything unknown is ignored.
+  const [statusFilter, setStatusFilter] = useState(() => initialUrlFilter("status", STATUS_OPTIONS));
+  const [typeFilter, setTypeFilter] = useState(() => initialUrlFilter("type", TYPE_OPTIONS));
   const [categoryFilter, setCategoryFilter] = useState("");
   const [currencyFilter, setCurrencyFilter] = useState("");
   const [showFilters, setShowFilters] = useState(false);
@@ -110,6 +132,11 @@ export default function ProductListPage() {
   const [duplicatingId, setDuplicatingId] = useState(null);
 
   const [categories, setCategories] = useState([]);
+  // GET /products/catalog-summary: one query for the KPI cards (active /
+  // inactive / archived / goods, meters, plans). Optional: the page works
+  // without it (older backends, tests that don't mock it).
+  const [summary, setSummary] = useState(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
 
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState(null);
@@ -225,7 +252,22 @@ export default function ProductListPage() {
     }
   }, []);
 
-  const handleRefresh = () => { setRefreshing(true); fetchProducts(); };
+  const loadSummary = useCallback(async () => {
+    if (typeof productApi.getCatalogSummary !== "function") { setSummaryLoading(false); return; }
+    try {
+      setSummary((await productApi.getCatalogSummary()) || null);
+    } catch {
+      setSummary(null);
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, []);
+  useEffect(() => { loadSummary(); }, [loadSummary]);
+  // Every create / edit / archive / restore / import ends with a success
+  // message, so refresh the counts then rather than on every list fetch.
+  useEffect(() => { if (successMessage) loadSummary(); }, [successMessage, loadSummary]);
+
+  const handleRefresh = () => { setRefreshing(true); fetchProducts(); loadSummary(); };
 
   const handleSort = (field) => {
     if (sortField === field) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -811,12 +853,63 @@ export default function ProductListPage() {
     );
   }
 
+  // ── KPI cards ──────────────────────────────────────────────────────────
+  const counts = summary?.products;
+  const meters = summary?.meters;
+  const plans = summary?.plans;
+  const liveCatalog = counts ? (counts.active || 0) + (counts.inactive || 0) : 0;
+  const pctOf = (part, whole) => (whole ? Math.round(((part || 0) / whole) * 100) : 0);
+  const chooseStatus = (value) => { setStatusFilter((cur) => (cur === value ? "" : value)); setCurrentPage(1); };
+  const kpiCards = counts ? [
+    { key: "all", label: "Catalog", value: liveCatalog, icon: Package, tone: "indigo",
+      hint: `${counts.archived || 0} archived`, active: !statusFilter && !typeFilter,
+      onClick: () => { setStatusFilter(""); setTypeFilter(""); setCurrentPage(1); }, ariaLabel: "Show all products",
+      tooltip: "Active and inactive products. Archived (deleted) products are counted separately." },
+    { key: "active", label: "Active", value: counts.active || 0, icon: CheckCircle, tone: "emerald",
+      hint: `${pctOf(counts.active, liveCatalog)}% of the catalog`, progress: pctOf(counts.active, liveCatalog),
+      active: statusFilter === "active", onClick: () => chooseStatus("active"), ariaLabel: "Show active products",
+      tooltip: "Available on new invoices, quotations and subscriptions." },
+    { key: "inactive", label: "Inactive", value: counts.inactive || 0, icon: Clock, tone: "slate",
+      hint: `${pctOf(counts.inactive, liveCatalog)}% of the catalog`, progress: pctOf(counts.inactive, liveCatalog),
+      active: statusFilter === "inactive", onClick: () => chooseStatus("inactive"), ariaLabel: "Show inactive products",
+      tooltip: "Hidden from new documents; existing documents keep them." },
+    { key: "archived", label: "Archived", value: counts.archived || 0, icon: Archive, tone: counts.archived ? "rose" : "slate",
+      hint: counts.archived ? "Can be restored" : "Nothing archived",
+      active: statusFilter === "archived", onClick: () => chooseStatus("archived"), ariaLabel: "Show archived products",
+      tooltip: "Deleted products. Open this view to restore one." },
+    { key: "goods", label: "Physical goods", value: counts.goods_active || 0, icon: Boxes, tone: "cyan",
+      hint: "Active goods for sale", active: typeFilter === "good",
+      onClick: () => { setTypeFilter((cur) => (cur === "good" ? "" : "good")); setCurrentPage(1); }, ariaLabel: "Show physical goods",
+      tooltip: "Active products of type Good. Stock levels are not tracked." },
+    { key: "meters", label: "Usage meters", value: meters?.total || 0, icon: Gauge, tone: "amber",
+      hint: `${meters?.active || 0} active`, to: "/billing/usage-billing",
+      tooltip: "Usage-billable products, billed from recorded usage." },
+    { key: "plans", label: "Live pricing plans", value: plans?.live || 0, icon: Tag, tone: "violet",
+      hint: `${plans?.total || 0} total${plans?.scheduled ? ` · ${plans.scheduled} scheduled` : ""}`,
+      progress: pctOf(plans?.live, plans?.total), to: "/billing/products/pricing-plans",
+      tooltip: "Pricing plans in effect today, out of all plans." },
+    { key: "categories", label: "Categories", value: categories.length, icon: Layers, tone: "sky",
+      hint: categoryFilter ? "Filtered by category" : "Top-level categories", to: "/billing/products/categories",
+      tooltip: "Top-level categories used to organise the catalog." },
+  ] : [];
+
+  // Applied-filter chips: each removable on its own.
+  const filterChips = [
+    debouncedSearch && { key: "search", label: `Search: "${debouncedSearch}"`, clear: () => setSearch("") },
+    statusFilter && { key: "status", label: `Status: ${STATUS_OPTIONS.find((o) => o.value === statusFilter)?.label || statusFilter}`, clear: () => setStatusFilter("") },
+    typeFilter && { key: "type", label: `Type: ${TYPE_OPTIONS.find((o) => o.value === typeFilter)?.label || typeFilter}`, clear: () => setTypeFilter("") },
+    categoryFilter && { key: "category", label: `Category: ${categories.find((c) => String(c.id) === String(categoryFilter))?.name || categoryFilter}`, clear: () => setCategoryFilter("") },
+    currencyFilter && { key: "currency", label: `Currency: ${currencyFilter}`, clear: () => setCurrencyFilter("") },
+  ].filter(Boolean);
+
+  const iconBtn = "p-2.5 max-sm:p-3 rounded-xl border bg-white transition-all duration-150 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30";
+
   // Empty list (shared by the table and the phone cards).
   const productsEmptyState = (
     <div className="flex flex-col items-center justify-center py-20 gap-5">
       <div className="relative">
-        <div className="w-24 h-24 rounded-3xl bg-gradient-to-br from-brand-100 to-brand-100 flex items-center justify-center shadow-inner">
-          <Package size={40} className="text-brand-300" />
+        <div className="w-24 h-24 rounded-3xl bg-gradient-to-br from-brand-50 via-sky-50 to-indigo-100 ring-1 ring-brand-100 flex items-center justify-center shadow-inner">
+          <Package size={40} className="text-brand-400" />
         </div>
         <div className="absolute -top-2 -right-2 w-8 h-8 rounded-full bg-amber-400 flex items-center justify-center shadow">
           <Sparkles size={14} className="text-white" />
@@ -828,12 +921,12 @@ export default function ProductListPage() {
         </h3>
         <p className="text-sm text-slate-500 max-w-sm">
           {search || statusFilter || typeFilter || categoryFilter || currencyFilter
-            ? "Try adjusting your search or filter criteria."
+            ? (statusFilter === "archived" ? "Nothing is archived with these filters. Deleted products appear here and can be restored." : "Try adjusting your search or filter criteria.")
             : "Add your first product or service to start creating invoices, quotations, and subscriptions."}
         </p>
       </div>
       {hasActiveFilters && (
-        <button onClick={clearAllFilters} className="px-4 py-2 text-sm font-medium text-brand-600 hover:text-brand-700">Clear filters</button>
+        <button onClick={clearAllFilters} className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-2 text-sm font-medium text-brand-700 transition-all hover:-translate-y-0.5 hover:bg-brand-100 hover:shadow-sm">Clear filters</button>
       )}
       {!search && !statusFilter && !typeFilter && !categoryFilter && !currencyFilter && (
         <div className="flex gap-3">
@@ -873,8 +966,16 @@ export default function ProductListPage() {
         </div>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
-        <div className="p-6 border-b border-slate-100">
+      {summaryLoading ? (
+        <KpiGrid count={8} className="mb-6">{Array.from({ length: 8 }).map((_, i) => <KpiCardSkeleton key={i} />)}</KpiGrid>
+      ) : kpiCards.length > 0 && (
+        <KpiGrid count={8} className="mb-6" label="Catalog overview">
+          {kpiCards.map(({ key, ...card }) => <KpiCard key={key} {...card} value={Number(card.value || 0).toLocaleString()} />)}
+        </KpiGrid>
+      )}
+
+      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden transition-shadow duration-300 hover:shadow-[0_10px_40px_rgba(15,23,42,0.06)]">
+        <div className="p-6 border-b border-slate-100 bg-gradient-to-b from-slate-50/70 to-white">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3 flex-1 max-sm:basis-full">
               <div className="relative flex-1 max-w-md max-sm:basis-full max-sm:max-w-none">
@@ -882,7 +983,7 @@ export default function ProductListPage() {
                 <input ref={searchInputRef} type="text" placeholder="Search by name, code..." aria-label="Search by name, code" value={search}
                   aria-keyshortcuts="Control+K Meta+K"
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-9 pr-14 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                  className="w-full pl-9 pr-14 py-2.5 border border-slate-200 bg-white rounded-xl text-sm shadow-sm transition-colors hover:border-slate-300 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 {search ? (
                   <button onClick={() => setSearch("")} aria-label="Clear search"
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 rounded-lg">
@@ -891,8 +992,11 @@ export default function ProductListPage() {
                 ) : null}
               </div>
               <button onClick={() => setShowFilters(!showFilters)} aria-label="Toggle filters" aria-expanded={showFilters}
-                className={`p-2.5 max-sm:p-3 rounded-xl border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 ${showFilters ? "bg-brand-50 border-brand-200 text-brand-600" : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}>
+                className={`relative ${iconBtn} ${showFilters ? "bg-brand-50 border-brand-200 text-brand-600" : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-800"}`}>
                 <Filter size={18} />
+                {filterChips.length > 0 && (
+                  <span aria-hidden="true" className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] font-bold text-white">{filterChips.length}</span>
+                )}
               </button>
               {hasActiveFilters && (
                 <button onClick={clearAllFilters} className="whitespace-nowrap text-xs font-medium text-brand-600 hover:text-brand-700">
@@ -901,7 +1005,7 @@ export default function ProductListPage() {
               )}
               <div className="relative">
                 <button onClick={() => setShowColumnMenu(!showColumnMenu)} aria-label="Choose visible columns" aria-expanded={showColumnMenu}
-                  className="p-2.5 max-sm:p-3 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30">
+                  className={`${iconBtn} ${showColumnMenu ? "border-brand-200 bg-brand-50 text-brand-600" : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-800"}`}>
                   <Eye size={18} />
                 </button>
                 {showColumnMenu && (
@@ -919,7 +1023,7 @@ export default function ProductListPage() {
                 )}
               </div>
               <button onClick={handleRefresh} disabled={refreshing} aria-label="Refresh products"
-                className="p-2.5 max-sm:p-3 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30">
+                className={`${iconBtn} border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-800 disabled:opacity-50`}>
                 <RefreshCw size={18} className={refreshing ? "animate-spin" : ""} />
               </button>
             </div>
@@ -929,7 +1033,7 @@ export default function ProductListPage() {
                 <button
                   onClick={() => setShowExportMenu(!showExportMenu)}
                   disabled={exportLoading}
-                  className="flex items-center gap-2 px-4 py-2.5 border border-slate-200 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                  className="flex items-center gap-2 px-4 py-2.5 border border-slate-200 bg-white rounded-xl text-sm font-medium text-slate-600 transition-all hover:border-slate-300 hover:text-slate-900 hover:shadow-sm disabled:opacity-50"
                 >
                   {exportLoading ? <RefreshCw size={16} className="animate-spin" /> : <Download size={16} />}
                   Export
@@ -974,12 +1078,12 @@ export default function ProductListPage() {
               {/* Import button */}
               <button
                 onClick={() => setShowImportModal(true)}
-                className="flex items-center gap-2 px-4 py-2.5 border border-brand-200 bg-brand-50 text-brand-700 rounded-xl text-sm font-medium hover:bg-brand-100 transition-colors"
+                className="flex items-center gap-2 px-4 py-2.5 border border-brand-200 bg-brand-50 text-brand-700 rounded-xl text-sm font-medium transition-all hover:bg-brand-100 hover:shadow-sm"
               >
                 <Upload size={16} /> Import
               </button>
               <button onClick={openCreateModal}
-                className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium hover:shadow-lg">
+                className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-lg hover:shadow-brand-200">
                 <Plus size={18} /> Add Product
               </button>
             </div>
@@ -1037,10 +1141,25 @@ export default function ProductListPage() {
               </button>
             </div>
           )}
+
+          {filterChips.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-2" aria-label="Applied filters">
+              <span className="text-xs font-medium text-slate-500">Showing {total.toLocaleString()} {total === 1 ? "product" : "products"} for</span>
+              {filterChips.map((chip) => (
+                <span key={chip.key} className="inline-flex items-center gap-1 rounded-full border border-brand-100 bg-brand-50 py-1 pl-3 pr-1 text-xs font-medium text-brand-700 transition-colors hover:border-brand-200 hover:bg-brand-100">
+                  {chip.label}
+                  <button type="button" onClick={() => { chip.clear(); setCurrentPage(1); }} aria-label={`Remove ${chip.label}`}
+                    className="rounded-full p-0.5 text-brand-500 transition-colors hover:bg-white hover:text-brand-800">
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {selectedIds.size > 0 && (
-          <div className="flex items-center gap-3 px-6 py-3 bg-brand-50 border-b border-brand-100">
+          <div className="flex flex-wrap items-center gap-3 px-6 py-3 bg-gradient-to-r from-brand-50 to-sky-50 border-b border-brand-100">
             <span className="text-sm font-medium text-brand-700">{selectedIds.size} selected</span>
             <div className="h-4 w-px bg-brand-200" />
             <button onClick={() => handleBulkAction("activate")} disabled={bulkActionLoading}
@@ -1125,7 +1244,7 @@ export default function ProductListPage() {
                                 onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = IMAGE_FALLBACK_SRC; }}
                                 className="h-10 w-10 shrink-0 rounded-lg object-cover border" />
                             ) : (
-                              <div className="h-9 w-9 shrink-0 rounded-full bg-gradient-to-br from-blue-500 to-cyan-500 text-white flex items-center justify-center text-sm font-bold">
+                              <div className={`h-9 w-9 shrink-0 rounded-xl bg-gradient-to-br ${typeStyle(product.product_type).avatar} text-white flex items-center justify-center text-sm font-bold`}>
                                 {(product.name || "?").charAt(0).toUpperCase()}
                               </div>
                             )}
@@ -1187,7 +1306,7 @@ export default function ProductListPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-100">
+              <tr className="bg-slate-50/80 border-b border-slate-200">
                 <th scope="col" className="px-4 py-3 w-10">
                   <input type="checkbox" checked={selectAll}
                     onChange={(e) => handleSelectAll(e.target.checked)}
@@ -1220,7 +1339,7 @@ export default function ProductListPage() {
                 </tr>
               ) : products.map((product) => (
                 <tr key={product.id} tabIndex={0} role="row"
-                  className={`hover:bg-slate-50 transition-colors ${product.status === "archived" ? "" : "cursor-pointer"} focus:outline-2 focus:outline-brand-400 focus:outline-offset-[-2px] ${selectedIds.has(product.id) ? "bg-brand-50/50" : ""}`}
+                  className={`group transition-colors hover:bg-brand-50/40 ${product.status === "archived" ? "opacity-75" : "cursor-pointer"} focus:outline-2 focus:outline-brand-400 focus:outline-offset-[-2px] ${selectedIds.has(product.id) ? "bg-brand-50/60" : ""}`}
                   // Archived products are soft-deleted: GET /products/{id} 404s
                   // for them (only the dedicated Restore action reaches them),
                   // so navigating to the detail page from here would just show
@@ -1252,11 +1371,11 @@ export default function ProductListPage() {
                   {visibleColumns.has("name") && (
                     <td className="px-4 py-4">
                       <div className="flex items-center gap-3">
-                        <div className="h-9 w-9 rounded-full bg-gradient-to-br from-blue-500 to-cyan-500 text-white flex items-center justify-center text-sm font-bold">
+                        <div className={`h-9 w-9 shrink-0 rounded-xl bg-gradient-to-br ${typeStyle(product.product_type).avatar} text-white flex items-center justify-center text-sm font-bold shadow-sm transition-transform duration-200 group-hover:scale-105`}>
                           {(product.name || "?").charAt(0).toUpperCase()}
                         </div>
-                        <div>
-                          <p className="font-medium text-slate-800">{product.name || "Unnamed"}</p>
+                        <div className="min-w-0">
+                          <p className="font-medium text-slate-800 transition-colors group-hover:text-brand-700">{product.name || "Unnamed"}</p>
                           {product.description && <p className="text-xs text-slate-500 line-clamp-1">{product.description}</p>}
                         </div>
                       </div>
@@ -1266,7 +1385,7 @@ export default function ProductListPage() {
                   {visibleColumns.has("default_price") && <td className="px-4 py-4 text-sm font-medium text-slate-800 whitespace-nowrap">{formatDisplayCurrency(product.default_price || 0, product.currency || baseCurrency)}</td>}
                   {visibleColumns.has("product_type") && (
                     <td className="px-4 py-4">
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700 capitalize">
+                      <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium capitalize ring-1 ring-inset ${typeStyle(product.product_type).chip}`}>
                         {product.product_type ? product.product_type.replace("_", " ") : "—"}
                       </span>
                     </td>
@@ -1280,7 +1399,7 @@ export default function ProductListPage() {
                   )}
                   {visibleColumns.has("status") && <td className="px-4 py-4"><StatusBadge status={product.status} options={PRODUCT_STATUS_BADGE_OPTIONS} /></td>}
                   {visibleColumns.has("created_at") && <td className="px-4 py-4 text-sm text-slate-500">{formatDisplayDate(product.created_at)}</td>}
-                  <td className="px-4 py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                  <td className="px-4 py-4 text-right whitespace-nowrap opacity-70 transition-opacity group-hover:opacity-100 focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
                     {product.status === "archived" ? (
                       <button onClick={() => handleRestoreProduct(product.id)} aria-label={`Restore ${product.name || "product"}`}
                         className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-blue-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Restore">

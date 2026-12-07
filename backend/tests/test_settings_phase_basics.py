@@ -295,7 +295,15 @@ def test_every_scored_field_is_on_a_settings_page_the_user_can_edit():
         FRONTEND / "modules" / "organization" / "OrganizationSettings.jsx",
     ) if p.exists())
     org_page_fields = {"country"}          # edited on the Organization settings page
-    missing = sorted(f for f in SCORED_FIELDS - org_page_fields
+    # Billing settings renders some fields from data rather than one hand-written
+    # input each: numbering rows from NUMBERING_DOCS (`${doc.key}_prefix`) and the
+    # registration numbers from a key -> help map passed to update(k, ...).
+    data_driven = set()
+    if "update(prefixKey," in pages and "`${doc.key}_prefix`" in pages:
+        data_driven |= {f"{k}_prefix" for k in re.findall(r'\{\s*key:\s*"(\w+)",\s*label:', pages)}
+    if "update(k, e.target.value)" in pages:
+        data_driven |= set(re.findall(r'^\s*(\w+):\s*"[^"]+",\s*$', pages, re.M)) & SCORED_FIELDS
+    missing = sorted(f for f in SCORED_FIELDS - org_page_fields - data_driven
                      if not re.search(rf'(update\w*|handle\w*|set\w*)\(\s*["\']{f}["\']|\bid="{f}"', pages))
     assert missing == [], f"scored but not editable on any settings page: {missing}"
 

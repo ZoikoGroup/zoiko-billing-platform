@@ -22,7 +22,6 @@ Usage:
 import argparse
 import os
 import sys
-from datetime import datetime
 from pathlib import Path
 from typing import Dict, List
 
@@ -30,61 +29,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 def find_template_rows(db, organization_id: int) -> List[Dict]:
-    from sqlalchemy import or_
+    from app.modules.billing.services.customer_service import CustomerService
 
-    from app.modules.billing.models import (
-        BillingCustomer, Contract, CreditNote, Invoice, Payment, Quotation, Refund, Subscription,
-    )
-
-    rows = (
-        db.query(BillingCustomer)
-        .filter(
-            BillingCustomer.organization_id == organization_id,
-            BillingCustomer.deleted_at.is_(None),
-            or_(
-                BillingCustomer.company_name.like("#%"),
-                BillingCustomer.display_name.like("#%"),
-                BillingCustomer.company_name.like(" #%"),
-            ),
-        )
-        .order_by(BillingCustomer.id)
-        .all()
-    )
-    found = []
-    for c in rows:
-        linked = sum(
-            db.query(model).filter(model.organization_id == organization_id, model.customer_id == c.id).count()
-            for model in (Invoice, Quotation, Payment, Subscription, Contract, CreditNote, Refund)
-        )
-        found.append({
-            "customer": c,
-            "id": c.id,
-            "code": c.customer_code,
-            "company_name": c.company_name,
-            "display_name": c.display_name,
-            "status": getattr(c.status, "value", c.status),
-            "linked_documents": linked,
-        })
-    return found
+    return CustomerService(db).find_template_rows(organization_id)
 
 
 def cleanup(db, organization_id: int, apply: bool = False) -> Dict:
-    from app.modules.billing.models import CustomerStatus
+    from app.modules.billing.services.customer_service import CustomerService
 
-    found = find_template_rows(db, organization_id)
-    deactivated, skipped = [], []
-    for row in found:
-        if row["linked_documents"]:
-            skipped.append(row)
-            continue
-        if apply:
-            row["customer"].status = CustomerStatus.INACTIVE
-            row["customer"].is_active = False
-            row["customer"].deleted_at = datetime.utcnow()
-        deactivated.append(row)
-    if apply:
-        db.commit()
-    return {"found": found, "deactivated": deactivated, "skipped": skipped, "applied": apply}
+    return CustomerService(db).cleanup_template_rows(organization_id, apply=apply)
 
 
 def main() -> None:

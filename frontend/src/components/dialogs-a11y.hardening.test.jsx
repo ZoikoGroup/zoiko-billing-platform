@@ -128,9 +128,10 @@ describe("SettingsField labels are associated with their controls", () => {
 
   it("Subscription settings", async () => {
     render(<MemoryRouter><SubscriptionSettingsPage /></MemoryRouter>);
-    const input = await screen.findByLabelText("Subscription Numbering Prefix");
+    const input = await screen.findByLabelText("Subscription number prefix");
     expect(input.tagName).toBe("INPUT");
-    // The visual heading is preserved.
-    expect(screen.getByRole("heading", { name: "Subscription Numbering Prefix" })).toBeInTheDocument();
+    // The settings page now uses SettingRow: the visible "Prefix" label is a
+    // <label htmlFor> pointing at the same input (no per-field card heading).
+    expect(document.querySelector(`label[for="${input.id}"]`)).toHaveTextContent("Prefix");
   });
 });

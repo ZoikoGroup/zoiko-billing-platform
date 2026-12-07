@@ -12,10 +12,11 @@ vi.mock("../../../service/billingService", () => ({
     deactivatePlan: vi.fn(),
     getPlan: vi.fn(),
   },
+  settingsApi: { get: vi.fn() },
 }));
 
 import SubscriptionPlansPage from "./subscription-plans";
-import { subscriptionApi } from "../../../service/billingService";
+import { subscriptionApi, settingsApi } from "../../../service/billingService";
 
 const BASIC = {
   id: 1,
@@ -53,6 +54,7 @@ function fieldByLabel(container, labelPattern) {
 beforeEach(() => {
   vi.clearAllMocks();
   subscriptionApi.listPlans.mockResolvedValue({ items: [BASIC, PRO], total: 2 });
+  settingsApi.get.mockResolvedValue({});
 });
 
 describe("SubscriptionPlansPage", () => {
@@ -121,6 +123,26 @@ describe("SubscriptionPlansPage", () => {
       })
     ));
     await waitFor(() => expect(screen.getByText(/plan created successfully/i)).toBeInTheDocument());
+  });
+
+  it("prefills a new plan with the default billing period and trial from settings", async () => {
+    // Subscription Settings -> Default billing period; Pricing Settings -> default trial days.
+    settingsApi.get.mockResolvedValue({ default_trial_days: 7, subscription_extra_settings: { default_billing_period: "annual" } });
+    subscriptionApi.createPlan.mockResolvedValue({ ...BASIC });
+    renderWithRouter(<SubscriptionPlansPage />);
+    await waitFor(() => expect(screen.getByText("Basic Monthly")).toBeInTheDocument());
+    await waitFor(() => expect(settingsApi.get).toHaveBeenCalled());
+    await Promise.resolve();
+    fireEvent.click(screen.getByText("Create Plan"));
+    const dialog = await screen.findByRole("dialog");
+    expect(fieldByLabel(dialog, "Trial (days)")).toHaveValue(7);
+    fireEvent.change(fieldByLabel(dialog, "Plan Code"), { target: { value: "ent-annual" } });
+    fireEvent.change(fieldByLabel(dialog, "Plan Name"), { target: { value: "Enterprise Annual" } });
+    fireEvent.change(fieldByLabel(dialog, "Unit Price"), { target: { value: "100" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /create plan/i, type: "submit" }));
+    await waitFor(() => expect(subscriptionApi.createPlan).toHaveBeenCalledWith(
+      expect.objectContaining({ billing_period: "annual", trial_days: 7 })
+    ));
   });
 
   it("shows the error state when the list load fails", async () => {

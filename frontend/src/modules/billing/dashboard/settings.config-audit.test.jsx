@@ -100,6 +100,62 @@ describe("Billing Configuration audit", () => {
     }
   });
 
+  it("keeps JSON settings it didn't touch: penalty, interest and other customer settings round-trip", async () => {
+    m.getConfig.mockResolvedValue({
+      company_name: "Acme",
+      penalty_settings: { type: "flat", value: 25, max_cap: 100 },
+      interest_settings: { annual_rate: 12, compounding: "simple", waive_first_x_days: 5 },
+      customer_extra_settings: { require_tax_id_on_invoices: false, auto_number_customers: true },
+    });
+    render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
+    await openTab("Tax");
+    fireEvent.click(screen.getByRole("switch", { name: "Require tax ID" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /save changes/i })[0]);
+    await waitFor(() => expect(m.updateConfig).toHaveBeenCalled());
+    const sent = m.updateConfig.mock.calls.at(-1)[0];
+    expect(sent.customer_extra_settings).toEqual({ require_tax_id_on_invoices: true, auto_number_customers: true });
+    expect(sent.penalty_settings).toEqual({ type: "flat", value: 25, max_cap: 100 });
+    expect(sent.interest_settings).toEqual({ annual_rate: 12, compounding: "simple", waive_first_x_days: 5 });
+  });
+
+  it("Invoicing has one layout and one terms box that keep their paired settings in step", async () => {
+    m.getConfig.mockResolvedValue({ company_name: "Acme", invoice_terms: "Pay in 30 days", invoice_terms_and_conditions: "" });
+    render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
+    await openTab("Invoicing");
+    expect(screen.queryByLabelText("PDF template")).toBeNull();
+    expect(screen.queryByLabelText("Invoice terms")).toBeNull();
+    expect(screen.getByLabelText("Terms and conditions")).toHaveValue("Pay in 30 days");   // the text the PDF prints today
+    expect(screen.getByRole("button", { name: /save changes/i })).toBeDisabled();            // showing it is not an edit
+    fireEvent.change(screen.getByLabelText("Invoice template"), { target: { value: "compact" } });
+    fireEvent.change(screen.getByLabelText("Terms and conditions"), { target: { value: "Net 15" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /save changes/i })[0]);
+    await waitFor(() => expect(m.updateConfig).toHaveBeenCalled());
+    expect(m.updateConfig.mock.calls.at(-1)[0]).toMatchObject({
+      invoice_template: "compact", invoice_pdf_template: "compact",
+      invoice_terms_and_conditions: "Net 15", invoice_terms: "Net 15",
+    });
+  });
+
+  it("numbering is one row per document with labelled controls and a live example", async () => {
+    render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
+    await openTab("Invoicing");
+    fireEvent.change(screen.getByLabelText("Credit note prefix"), { target: { value: "CR-" } });
+    fireEvent.change(screen.getByLabelText("Credit note number format"), { target: { value: "PREFIX-{SEQ}" } });
+    expect(screen.getByText("CR-00001")).toBeInTheDocument();                // same shape as the issued number
+    for (const label of ["Invoice sequence reset", "Quote sequence reset", "Refund number format"]) {
+      expect(screen.getByLabelText(label).tagName).toBe("SELECT");
+    }
+  });
+
+  it("every tab explains what it is for, and the Collections tab labels the promise-to-pay grace correctly", async () => {
+    render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
+    await openTab("Collections");
+    expect(screen.getByTestId("tab-intro")).toHaveTextContent(/unpaid/i);
+    expect(screen.getByRole("group", { name: "Promise-to-Pay Grace" })).toHaveTextContent(/promised payment date/);
+    expect(screen.getByRole("group", { name: "Grace Period" })).toHaveTextContent(/marked overdue/);
+    expect(screen.queryByText(/Smart Organization Intelligence|Enterprise Billing Configuration/)).toBeNull();
+  });
+
   it("the Tax tab keeps the applied tax types and settings", async () => {
     render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
     await openTab("Tax");

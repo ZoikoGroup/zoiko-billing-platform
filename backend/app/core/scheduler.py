@@ -339,6 +339,12 @@ def get_job_definitions() -> list[tuple[str, int, str, str]]:
             "security_detection_job",
             "Security & Anomaly Detection (AUD-03, GOV-08)",
         ),
+        (
+            "app.modules.notifications.tasks:run_notification_retention_job",
+            24 * 60,
+            "notification_retention_job",
+            "In-App Notification Retention Cleanup",
+        ),
     ]
 
 

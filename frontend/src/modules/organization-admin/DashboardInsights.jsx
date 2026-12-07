@@ -74,6 +74,8 @@ const ENTITY_TONES = {
   invoice: KPI_TONES.blue, payment: KPI_TONES.emerald, refund: KPI_TONES.amber, customer: KPI_TONES.violet,
   subscription: KPI_TONES.indigo, creditnote: KPI_TONES.rose, credit_note: KPI_TONES.rose,
 };
+const ACTIVITY_PREVIEW = 5;
+
 const entityTone = (t) => ENTITY_TONES[String(t || "").toLowerCase().replace(/\s+/g, "")] || KPI_TONES.cyan;
 
 export default function DashboardInsights() {
@@ -85,6 +87,7 @@ export default function DashboardInsights() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [showAllActivity, setShowAllActivity] = useState(false);
   const customError = preset === "custom" ? validateCustomRange(custom.from, custom.to) : null;
 
   const load = useCallback(async (range) => {
@@ -308,7 +311,7 @@ export default function DashboardInsights() {
           <div className="flex items-center gap-2 py-6 text-xs" style={{ color: INK_FAINT }}><Activity size={14} /> No activity has been recorded yet.</div>
         ) : (
           <ul className="space-y-1">
-            {data.activity.map((e) => {
+            {(showAllActivity ? data.activity : data.activity.slice(0, ACTIVITY_PREVIEW)).map((e) => {
               const tone = entityTone(e.entity_type);
               return (
                 <li key={e.id} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition hover:bg-slate-50">
@@ -328,6 +331,15 @@ export default function DashboardInsights() {
               );
             })}
           </ul>
+        )}
+        {data?.activity?.length > ACTIVITY_PREVIEW && (
+          <div className="mt-2 border-t pt-2 text-center" style={{ borderColor: LINE }}>
+            <button type="button" onClick={() => setShowAllActivity((v) => !v)} aria-expanded={showAllActivity}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline">
+              {showAllActivity ? "Show less" : `View more (${data.activity.length - ACTIVITY_PREVIEW})`}
+              <ChevronRight size={14} className={showAllActivity ? "-rotate-90" : "rotate-90"} />
+            </button>
+          </div>
         )}
       </Card>
     </div>

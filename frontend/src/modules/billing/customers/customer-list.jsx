@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Users, Search, Filter, X, RefreshCw, Download,
-  CheckCircle, AlertCircle, Clock, UserCheck, UserX, Plus, ArrowUpDown,
-  FileText, Mail, Phone,
-  Columns, Upload, Trash2 } from "lucide-react"
+  CheckCircle, AlertCircle, Clock, UserCheck, UserX, Plus, ArrowUpDown, ArrowUp, ArrowDown,
+  Eye, Pencil, Mail, Phone, ChevronDown, FileSpreadsheet, FileJson, AlertTriangle, Info,
+  Columns, Upload, Trash2, UserPlus, DollarSign, Wallet, Target } from "lucide-react"
+import CustomerRowActions from "./customer-row-actions";
+import { customerName, secondaryName, customerInitials, isTemplateRow } from "./customer-name";
 import HRPage from "../../../components/HRPage";
 import { customerApi } from "../../../service/billingService";
 import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
@@ -19,6 +21,7 @@ import CustomerFormDialog from "./customer-form-dialog";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import { useDropUrlParam } from "../utils/useListUrlFilters";
 import ActiveUrlFilterChips from "../utils/ActiveUrlFilterChips";
+import { KpiGrid, KpiCard } from "../utils/KpiGrid";
 
 const ITEMS_PER_PAGE = 15;
 
@@ -71,6 +74,15 @@ const ALL_COLUMNS = [
   { key: "revenue", label: "Revenue", default: false },
   { key: "created_at", label: "Created", default: true },
 ];
+
+// Optional text columns are shown only when some row has a value.
+const COLUMN_HAS_DATA = {
+  contact: (c) => Boolean(c.email || c.phone),
+  company: (c) => Boolean(secondaryName(c)),
+  customer_type: (c) => Boolean(c.customer_type),
+  currency: (c) => Boolean(c.currency),
+  payment_terms: (c) => Boolean(c.payment_terms),
+};
 
 /**
  * An empty create-customer form pre-filled with the org's Customer
@@ -135,6 +147,15 @@ export default function CustomerListPage() {
 
   const [visibleColumns, setVisibleColumns] = useState(ALL_COLUMNS.filter((c) => c.default).map((c) => c.key));
 
+  // A column the user turned on is still left out when no customer on this
+  // page has a value for it, so the table never shows a column of dashes.
+  // Company counts as empty when it only repeats the customer's name.
+  const showCol = (key) => {
+    if (!visibleColumns.includes(key)) return false;
+    const has = COLUMN_HAS_DATA[key];
+    return !has || customers.length === 0 || customers.some(has);
+  };
+
   const [sortField, setSortField] = useState("company_name");
   const [sortDir, setSortDir] = useState("asc");
   const [currentPage, setCurrentPage] = useState(1);
@@ -152,6 +173,25 @@ export default function CustomerListPage() {
   const [limitError, setLimitError] = useState(null);
 
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
+  // Result of an action taken once the list is on screen (the page-level
+  // error state only renders while the list is empty, so action failures
+  // used to vanish). { tone: "success"|"error"|"info", text, action? }
+  const [notice, setNotice] = useState(null);
+  const noticeTimer = useRef(null);
+  const notify = useCallback((tone, text, action) => {
+    clearTimeout(noticeTimer.current);
+    setNotice({ tone, text, action });
+    if (tone === "success") noticeTimer.current = setTimeout(() => setNotice(null), 5000);
+  }, []);
+  useEffect(() => () => clearTimeout(noticeTimer.current), []);
+  // Customers saved from import-template instruction lines (admins only; the
+  // preview request fails quietly for everyone else).
+  const [templateRows, setTemplateRows] = useState(null);
+  const [cleaningTemplateRows, setCleaningTemplateRows] = useState(false);
+  const [templateApiMissing, setTemplateApiMissing] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportRef = useRef(null);
+  const columnsRef = useRef(null);
 
   const [kpiData, setKpiData] = useState(null);
   const [orgConfig, setOrgConfig] = useState(null);
@@ -298,23 +338,148 @@ export default function CustomerListPage() {
     });
   };
 
+  const loadTemplateRows = useCallback(() => {
+    // Wrapped so a missing helper (older API module, test mocks) is a quiet no-op.
+    Promise.resolve()
+      .then(() => customerApi.templateRows())
+      .then((r) => { setTemplateApiMissing(false); setTemplateRows(r && r.found > 0 ? r : null); })
+      .catch((err) => {
+        setTemplateRows(null);
+        // 404/405: a backend older than the cleanup endpoint. The page still
+        // offers removal through the per-customer delete endpoint.
+        const code = err?.status ?? err?.response?.status;
+        setTemplateApiMissing(code == null || code === 404 || code === 405);
+      });
+  }, []);
+
+  // Every template-row customer in the org (not just this page), via search.
+  const findAllTemplateCustomers = async () => {
+    const out = [];
+    for (let page = 1; page <= 25; page += 1) {
+      const d = await customerApi.list({ page, per_page: 200, include_inactive: true, search_term: "#" });
+      const items = d?.items || d?.data || (Array.isArray(d) ? d : []);
+      out.push(...items.filter(isTemplateRow));
+      if (items.length < 200) break;
+    }
+    return out;
+  };
+
+  // Fallback when the cleanup endpoint isn't available: delete each template
+  // row on its own, so a row the server refuses (it has billing documents)
+  // doesn't roll back the rest.
+  const removeTemplateRowsOneByOne = async () => {
+    const rows = await findAllTemplateCustomers();
+    const results = await Promise.allSettled(rows.map((c) => customerApi.hardDelete(c.id)));
+    const kept = results.filter((r) => r.status === "rejected").length;
+    return { removable: rows.length - kept, skipped: kept };
+  };
+  useEffect(() => { loadTemplateRows(); }, [loadTemplateRows]);
+
+  const refreshAll = () => { fetchCustomers(); fetchKPI(); loadTemplateRows(); };
+
+  const handleCleanupTemplateRows = async () => {
+    const viaApi = Boolean(templateRows?.removable);
+    if (!viaApi && !templateApiMissing) return;
+    const n = templateRows?.removable;
+    const what = n ? `${n} ${n === 1 ? "record" : "records"}` : "all records";
+    const ok = await confirm({
+      title: "Remove import-template rows",
+      message: `Remove ${what} created from the import template's instruction lines (for example "# Billing Address: Optional.")? ${viaApi ? "They are archived, not erased, and" : "They are deleted, and"} no ${singular.toLowerCase()} with invoices, quotes or payments is touched.`,
+      confirmLabel: n ? `Remove ${n}` : "Remove all",
+    });
+    if (!ok) return;
+    setCleaningTemplateRows(true);
+    try {
+      const r = viaApi ? await customerApi.cleanupTemplateRows() : await removeTemplateRowsOneByOne();
+      const removed = r?.removable ?? n ?? 0;
+      notify(removed > 0 || !r?.skipped ? "success" : "error", `Removed ${removed} import-template ${removed === 1 ? "record" : "records"}.${r?.skipped ? ` ${r.skipped} kept because ${r.skipped === 1 ? "it has" : "they have"} billing documents; deactivate ${r.skipped === 1 ? "it" : "them"} from the row menu.` : ""}`);
+      refreshAll();
+    } catch (err) {
+      notify("error", err?.message || "Could not remove the import-template records.");
+    } finally {
+      setCleaningTemplateRows(false);
+    }
+  };
+
+  const STATUS_CALLS = { activate: "activate", deactivate: "deactivate", suspend: "suspend" };
+  const STATUS_PAST = { activate: "activated", deactivate: "deactivated", suspend: "suspended" };
+
+  const handleRowStatus = async (customer, action) => {
+    const name = customerName(customer);
+    if (action === "suspend" || action === "deactivate") {
+      const ok = await confirm({
+        title: `${action === "suspend" ? "Suspend" : "Deactivate"} ${name}?`,
+        message: action === "suspend"
+          ? `${name} will be marked suspended. Existing documents are kept; you can reactivate at any time.`
+          : `${name} will no longer appear in pickers for new documents. You can reactivate at any time.`,
+        confirmLabel: action === "suspend" ? "Suspend" : "Deactivate",
+      });
+      if (!ok) return;
+    }
+    try {
+      await customerApi[STATUS_CALLS[action]](customer.id);
+      notify("success", `${name} ${STATUS_PAST[action]}.`);
+      fetchCustomers();
+      fetchKPI();
+    } catch (err) {
+      notify("error", `Could not update ${name}: ${err?.message || "request failed"}`);
+    }
+  };
+
+  const handleRowDelete = async (customer) => {
+    const name = customerName(customer);
+    const ok = await confirm({
+      title: `Delete ${name}?`,
+      message: `This permanently deletes ${name}. A ${singular.toLowerCase()} with invoices, quotes, payments or tax records can't be deleted; deactivate it instead.`,
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
+    try {
+      await customerApi.hardDelete(customer.id);
+      notify("success", `${name} deleted.`);
+      setSelectedIds((prev) => { const next = new Set(prev); next.delete(customer.id); return next; });
+      refreshAll();
+    } catch (err) {
+      const canDeactivate = String(customer.status || "").toLowerCase() !== "inactive";
+      notify(
+        "error",
+        `${name} could not be deleted. ${err?.message || ""}`.trim(),
+        canDeactivate ? { label: "Deactivate instead", run: () => handleRowStatus(customer, "deactivate") } : undefined,
+      );
+    }
+  };
+
+  const copyEmail = async (customer) => {
+    try {
+      await navigator.clipboard.writeText(customer.email);
+      notify("success", `Copied ${customer.email}`);
+    } catch {
+      notify("error", "Could not copy to the clipboard.");
+    }
+  };
+
   const handleBulkAction = async (action) => {
     if (selectedIds.size === 0) return;
     setBulkActionLoading(true);
     try {
       const ids = Array.from(selectedIds);
       const results = await Promise.allSettled(ids.map((id) => {
-        if (action === "activate") return customerApi.activate(id);
-        if (action === "deactivate") return customerApi.deactivate(id);
-        if (action === "suspend") return customerApi.suspend(id);
+        if (STATUS_CALLS[action]) return customerApi[STATUS_CALLS[action]](id);
         return Promise.resolve();
       }));
+      const failed = results.filter((r) => r.status === "rejected");
+      const done = ids.length - failed.length;
+      if (failed.length === 0) {
+        notify("success", `${done} ${done === 1 ? singular.toLowerCase() : plural.toLowerCase()} ${STATUS_PAST[action]}.`);
+      } else {
+        notify("error", `${done} of ${ids.length} ${STATUS_PAST[action]}; ${failed.length} failed${failed[0].reason?.message ? `: ${failed[0].reason.message}` : "."}`);
+      }
       setSelectedIds(new Set());
       setSelectAll(false);
       fetchCustomers();
       fetchKPI();
     } catch (err) {
-      setError(err.message || "Bulk action failed");
+      notify("error", err.message || "Bulk action failed");
     } finally {
       setBulkActionLoading(false);
     }
@@ -322,25 +487,41 @@ export default function CustomerListPage() {
 
   const handleBulkDelete = async () => {
     if (selectedIds.size === 0) return;
+    const n = selectedIds.size;
     const ok = await confirm({
       title: `Delete selected ${plural.toLowerCase()}`,
-      message: `Delete ${selectedIds.size} selected ${selectedIds.size === 1 ? singular.toLowerCase() : plural.toLowerCase()}? This cannot be undone.`,
+      message: `Permanently delete ${n} selected ${n === 1 ? singular.toLowerCase() : plural.toLowerCase()}? This cannot be undone. If any of them has invoices, quotes, payments or tax records, nothing is deleted.`,
       confirmLabel: "Delete",
     });
     if (!ok) return;
     setBulkActionLoading(true);
     try {
       await customerApi.bulkDelete(Array.from(selectedIds));
+      notify("success", `${n} ${n === 1 ? singular.toLowerCase() : plural.toLowerCase()} deleted.`);
       setSelectedIds(new Set());
       setSelectAll(false);
-      fetchCustomers();
-      fetchKPI();
+      refreshAll();
     } catch (err) {
-      setError(err.message || "Bulk delete failed");
+      notify("error", `Nothing was deleted. ${err.message || "Bulk delete failed"}`, {
+        label: "Deactivate selected instead", run: () => handleBulkAction("deactivate"),
+      });
     } finally {
       setBulkActionLoading(false);
     }
   };
+
+  // Close the Export and Columns popovers on an outside click or Escape.
+  useEffect(() => {
+    if (!exportOpen && !showColumnSelector) return undefined;
+    const onDown = (e) => {
+      if (exportOpen && !exportRef.current?.contains(e.target)) setExportOpen(false);
+      if (showColumnSelector && !columnsRef.current?.contains(e.target)) setShowColumnSelector(false);
+    };
+    const onKey = (e) => { if (e.key === "Escape") { setExportOpen(false); setShowColumnSelector(false); } };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [exportOpen, showColumnSelector]);
 
   const handleExport = async (format) => {
     try {
@@ -357,12 +538,15 @@ export default function CustomerListPage() {
         a.click();
         URL.revokeObjectURL(url);
       } else {
-        const headers = ["Name", "Email", "Phone", "Company", "Type", "Status", "Currency", "Payment Terms", "Credit Limit", "Created"];
+        const cell = (v) => {
+          const s = String(v ?? "");
+          return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+        const headers = ["Code", "Name", "Email", "Phone", "Company", "Type", "Status", "Currency", "Payment Terms", "Credit Limit", "Created"];
         const csv = [headers.join(","), ...rows.map((r) => [
-          `"${(r.display_name || r.company_name || "").replace(/"/g, '""')}"`,
-          r.email || "", r.phone || "", r.company_name || "", r.customer_type || "",
-          r.status || "", r.currency || "", r.payment_terms || "", r.credit_limit || "", r.created_at || ""
-        ].join(","))].join("\n");
+          r.customer_code, customerName(r), r.email, r.phone, r.company_name, r.customer_type,
+          r.status, r.currency, r.payment_terms, r.credit_limit, r.created_at,
+        ].map(cell).join(","))].join("\n");
         const blob = new Blob([csv], { type: "text/csv" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -371,8 +555,9 @@ export default function CustomerListPage() {
         a.click();
         URL.revokeObjectURL(url);
       }
+      notify("success", `Exported ${rows.length} ${rows.length === 1 ? singular.toLowerCase() : plural.toLowerCase()} as ${format.toUpperCase()}.`);
     } catch (err) {
-      setError(err.message || "Export failed");
+      notify("error", err.message || "Export failed");
     }
   };
 
@@ -479,13 +664,23 @@ export default function CustomerListPage() {
     setShowImportModal(false);
     fetchCustomers();
     fetchKPI();
-  }, [fetchCustomers, fetchKPI]);
+    loadTemplateRows();
+  }, [fetchCustomers, fetchKPI, loadTemplateRows]);
 
-  const SortHeader = ({ field, label }) => (
-    <th scope="col" className={`px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer select-none hover:text-slate-700 ${!visibleColumns.includes(field) ? "hidden" : ""}`} onClick={() => handleSort(field)}>
-      <div className="flex items-center gap-1">{label}<ArrowUpDown size={12} className={`${sortField === field ? "text-brand-600" : "text-slate-300"}`} /></div>
-    </th>
-  );
+  const SortHeader = ({ field, label }) => {
+    const active = sortField === field;
+    const Icon = !active ? ArrowUpDown : sortDir === "asc" ? ArrowUp : ArrowDown;
+    return (
+      <th scope="col" aria-sort={active ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+        className={`px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider ${field !== "name" && !showCol(field) ? "hidden" : ""}`}>
+        <button type="button" onClick={() => handleSort(field)}
+          className={`group/sort -mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 uppercase tracking-wider transition-colors hover:bg-slate-200/60 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 ${active ? "text-slate-800" : "text-slate-500"}`}>
+          {label}
+          <Icon size={12} className={`transition-opacity ${active ? "text-brand-600" : "text-slate-400 opacity-40 group-hover/sort:opacity-100"}`} />
+        </button>
+      </th>
+    );
+  };
 
   const clearForm = () => setNewCustomer(blankCustomer(orgConfig));
 
@@ -591,48 +786,191 @@ export default function CustomerListPage() {
     return <HRPage title={plural} subtitle={`Manage your ${getLabel("pluralLower")}`}><ErrorState message={error} onRetry={handleRefresh} /></HRPage>;
   }
 
+  const viewCustomer = (customer) => navigate(`/billing/customers/${customer.id}`);
+  const editRow = (customer) => { setFormError(null); setEditCustomer({ ...customer }); setShowEditModal(true); };
+  const rowActionProps = (customer) => ({
+    customer,
+    name: customerName(customer),
+    onView: () => viewCustomer(customer),
+    onEdit: () => editRow(customer),
+    onStatus: (action) => handleRowStatus(customer, action),
+    onDelete: () => handleRowDelete(customer),
+    onCopyEmail: () => copyEmail(customer),
+  });
+
+  const renderName = (customer, phone = false) => {
+    const name = customerName(customer);
+    const company = secondaryName(customer);
+    const template = isTemplateRow(customer);
+    return (
+      <button type="button" onClick={() => viewCustomer(customer)}
+        className={`group/name flex min-w-0 items-center gap-3 rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 ${phone ? "min-h-11" : ""}`}
+        title={template ? `Created from an import-template instruction line: ${customer.company_name}` : name}>
+        <span aria-hidden="true" className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-xs font-semibold tracking-wide ring-2 ring-white transition-transform duration-200 group-hover/name:scale-105 ${template ? "bg-amber-100 text-amber-700" : "bg-gradient-to-br from-brand to-brand-hover text-white shadow-sm"}`}>
+          {customerInitials(customer)}
+        </span>
+        <span className="min-w-0">
+          <span className={`flex items-center gap-1.5 ${phone ? "" : "max-w-[240px]"}`}>
+            <span className={`truncate font-medium transition-colors group-hover/name:text-brand-600 group-hover/name:underline group-hover/name:decoration-brand-300 group-hover/name:underline-offset-2 ${template ? "text-slate-600" : "text-slate-800"}`}>{name}</span>
+          </span>
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
+            <span className="font-mono text-[11px] text-slate-400">{customer.customer_code || `#${customer.id}`}</span>
+            {company && !showCol("company") && <><span aria-hidden="true">·</span><span className="truncate">{company}</span></>}
+          </span>
+        </span>
+      </button>
+    );
+  };
+
+  // KPI cards: the four customer-base cards filter the list below (the active
+  // one shows a check); the money cards open the report behind the number.
+  const kpi = kpiData || {};
+  const kpiTotal = Number(kpi.total_customers) || 0;
+  const share = (n) => (kpiTotal ? Math.round(((Number(n) || 0) / kpiTotal) * 100) : 0);
+  const toggleOverCredit = () => {
+    if (overCreditLimit) { clearOverCreditLimit(); return; }
+    setSearchParams((prev) => { const next = new URLSearchParams(prev); next.set("over_credit_limit", "1"); return next; }, { replace: true });
+    setCurrentPage(1);
+  };
+  const newByMonth = Array.isArray(kpi.new_customers_by_month) ? kpi.new_customers_by_month.slice(-6).map((m) => Number(m.count) || 0) : [];
+  const pluralLower = plural.toLowerCase();
+  const statusCount = (key) => (key === "" ? kpiTotal : key === "active" ? kpi.active_customers : key === "inactive" ? kpi.inactive_customers : kpi.customers_by_status?.[key]);
+
+  const renderEmpty = () => {
+    const filtered = Boolean(search || hasActiveFilters);
+    return (
+      <div className="flex flex-col items-center">
+        <span className="relative mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-50 to-indigo-50 ring-1 ring-brand-100">
+          {filtered ? <Search size={26} className="text-brand-500" /> : <Users size={28} className="text-brand-500" />}
+          <span aria-hidden="true" className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-brand-300 ring-2 ring-white" />
+        </span>
+        <p className="text-slate-700 font-semibold">{getLabel("emptyState")}</p>
+        <p className="text-slate-500 text-sm mt-1">{filtered ? "Try adjusting your search or filters" : `Add your first ${getLabel("singularLower")} to get started`}</p>
+        {filtered ? (
+          <button type="button" onClick={() => { setSearch(""); clearFilters(); }} className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-all hover:-translate-y-px hover:border-slate-300 hover:shadow-sm"><X size={14} /> Reset search and filters</button>
+        ) : (
+          <button type="button" onClick={() => setShowCreateModal(true)} className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand to-brand-hover px-3.5 py-2 text-sm font-medium text-white shadow-sm transition-all hover:-translate-y-px hover:shadow-lg hover:shadow-brand/25"><Plus size={15} /> Create a {getLabel("singularLower")}</button>
+        )}
+      </div>
+    );
+  };
+
+  const iconBtn = "inline-flex items-center justify-center p-2.5 max-sm:p-3 rounded-xl border bg-white transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30";
+  const iconBtnIdle = "border-slate-200 text-slate-500 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800 hover:shadow-sm";
+  const textBtn = "inline-flex items-center gap-2 px-3 py-2.5 border border-slate-200 bg-white rounded-xl text-sm font-medium text-slate-600 transition-all duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30";
+  const NOTICE_STYLES = {
+    success: { box: "border-emerald-200 bg-emerald-50 text-emerald-800", icon: CheckCircle },
+    error: { box: "border-red-200 bg-red-50 text-red-800", icon: AlertCircle },
+    info: { box: "border-sky-200 bg-sky-50 text-sky-800", icon: Info },
+  };
+
   return (
     <HRPage title={plural} subtitle={`Manage your ${getLabel("pluralLower")}`}>
       {kpiData && (
-        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-7 gap-3 mb-6">
-          <div className="bg-white rounded-3xl border border-slate-200 p-4"><p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Total</p><p className="text-xl font-bold text-slate-800 mt-1 whitespace-nowrap">{kpiData.total_customers || 0}</p></div>
-          <div className="bg-white rounded-3xl border border-slate-200 p-4"><p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Active</p><p className="text-xl font-bold text-emerald-700 mt-1 whitespace-nowrap">{kpiData.active_customers || 0}</p></div>
-          <div className="bg-white rounded-3xl border border-slate-200 p-4"><p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Inactive</p><p className="text-xl font-bold text-slate-500 mt-1 whitespace-nowrap">{kpiData.inactive_customers || 0}</p></div>
-          <div className="bg-white rounded-3xl border border-slate-200 p-4"><p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">New (30d)</p><p className="text-xl font-bold text-brand-600 mt-1 whitespace-nowrap">{kpiData.new_customers_30d || 0}</p></div>
-          <div className="bg-white rounded-3xl border border-slate-200 p-4"><p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Revenue</p><p className="text-xl font-bold text-slate-800 mt-1 truncate" title={formatDisplayCurrency(kpiData.total_revenue || 0, baseCurrency)}>{formatDisplayCurrency(kpiData.total_revenue || 0, baseCurrency)}</p></div>
-          <div className="bg-white rounded-3xl border border-slate-200 p-4"><p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Outstanding</p><p className="text-xl font-bold text-amber-600 mt-1 truncate" title={formatDisplayCurrency(kpiData.outstanding_balance || 0, baseCurrency)}>{formatDisplayCurrency(kpiData.outstanding_balance || 0, baseCurrency)}</p></div>
-          <div className="bg-white rounded-3xl border border-slate-200 p-4"><p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">Avg Collection</p><p className="text-xl font-bold text-slate-800 mt-1 whitespace-nowrap">{kpiData.avg_collection_time_days || 0}d</p></div>
+        <KpiGrid count={8} className="mb-6" label={`${plural} at a glance`}>
+          <KpiCard label={`All ${pluralLower}`} value={kpiTotal.toLocaleString()} icon={Users} tone="indigo"
+            hint={`${Number(kpi.new_this_month) || 0} joined this month`}
+            onClick={() => { chooseStatus(""); setCurrentPage(1); }} active={statusFilter === "" && !overCreditLimit}
+            ariaLabel={`Show total ${pluralLower}`} />
+          <KpiCard label="Active" value={(Number(kpi.active_customers) || 0).toLocaleString()} icon={UserCheck} tone="emerald"
+            progress={share(kpi.active_customers)} hint={`${share(kpi.active_customers)}% of all ${pluralLower}`}
+            onClick={() => { chooseStatus("active"); setCurrentPage(1); }} active={statusFilter === "active"}
+            ariaLabel={`Show active ${pluralLower}`} />
+          <KpiCard label="Inactive" value={(Number(kpi.inactive_customers) || 0).toLocaleString()} icon={UserX} tone="slate"
+            progress={share(kpi.inactive_customers)} hint={`${share(kpi.inactive_customers)}% of all ${pluralLower}`}
+            onClick={() => { chooseStatus("inactive"); setCurrentPage(1); }} active={statusFilter === "inactive"}
+            ariaLabel={`Show inactive ${pluralLower}`} />
+          <KpiCard label="Over credit limit" value={(Number(kpi.customers_over_credit_limit) || 0).toLocaleString()} icon={Target}
+            tone={kpi.customers_over_credit_limit ? "rose" : "slate"}
+            hint={kpi.customers_over_credit_limit ? "Balance above their limit" : "Everyone is within limit"}
+            tooltip="Outstanding balance is higher than the credit limit on the record"
+            onClick={toggleOverCredit} active={overCreditLimit}
+            ariaLabel={`Show over credit limit ${pluralLower}`} />
+          <KpiCard label="New (30 days)" value={(Number(kpi.new_customers_30d) || 0).toLocaleString()} icon={UserPlus} tone="sky"
+            spark={newByMonth} hint="Sign-ups, last 6 months"
+            onClick={() => { setSortField("created_at"); setSortDir("desc"); setCurrentPage(1); }}
+            ariaLabel={`Sort ${pluralLower} newest first`} tooltip="Sorts the list newest first" />
+          <KpiCard label="Revenue" value={formatDisplayCurrency(kpi.total_revenue || 0, baseCurrency)} icon={DollarSign} tone="violet"
+            hint="Billed, all time" to="/billing/customers/reports?tab=top" tooltip="Opens the top customers report" />
+          <KpiCard label="Outstanding" value={formatDisplayCurrency(kpi.outstanding_balance || 0, baseCurrency)} icon={Wallet}
+            tone={Number(kpi.outstanding_balance) > 0 ? "amber" : "emerald"}
+            hint={`${Number(kpi.customers_with_outstanding_balance) || 0} ${(kpi.customers_with_outstanding_balance === 1 ? singular : plural).toLowerCase()} owe`}
+            progress={Number(kpi.outstanding_balance) > 0 ? Math.min(100, ((Number(kpi.overdue_amount) || 0) / Number(kpi.outstanding_balance)) * 100) : undefined}
+            to="/billing/customers/reports?tab=receivables" tooltip="Bar shows the overdue share. Opens receivables" />
+          <KpiCard label="Avg collection" value={`${Math.round(Number(kpi.avg_collection_time_days) || 0)} days`} icon={Clock} tone="cyan"
+            hint="Invoice to payment" to="/billing/payments?status=cleared" tooltip="Average days from invoice date to cleared payment" />
+        </KpiGrid>
+      )}
+
+      {notice && (() => {
+        const s = NOTICE_STYLES[notice.tone] || NOTICE_STYLES.info;
+        return (
+          <div role={notice.tone === "error" ? "alert" : "status"} className={`mb-4 flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm ${s.box}`}>
+            <s.icon size={18} className="mt-0.5 shrink-0" />
+            <p className="flex-1">{notice.text}</p>
+            {notice.action && (
+              <button type="button" onClick={() => { const run = notice.action.run; setNotice(null); run(); }}
+                className="shrink-0 rounded-lg bg-white/70 px-3 py-1 text-xs font-semibold ring-1 ring-current/20 transition-colors hover:bg-white">
+                {notice.action.label}
+              </button>
+            )}
+            <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" className="shrink-0 rounded-md p-0.5 opacity-70 transition-opacity hover:opacity-100"><X size={16} /></button>
+          </div>
+        );
+      })()}
+
+      {(templateRows || (templateApiMissing && customers.some(isTemplateRow))) && (
+        <div className="mb-4 flex flex-wrap items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-600" />
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">
+              {templateRows
+                ? `${templateRows.found} ${templateRows.found === 1 ? "record was" : "records were"} created from import-template instruction lines`
+                : "Some records were created from import-template instruction lines"}
+            </p>
+            <p className="mt-0.5 text-amber-800/90">
+              Rows such as "# Billing Address: Optional." from an earlier import were saved as {plural.toLowerCase()}. They are shown with a <span className="font-semibold">#</span> avatar below. New imports skip these lines.
+              {templateRows?.skipped > 0 && ` ${templateRows.skipped} ${templateRows.skipped === 1 ? "has" : "have"} billing documents and will be kept; deactivate ${templateRows.skipped === 1 ? "it" : "them"} from the row menu.`}
+            </p>
+          </div>
+          {(templateRows ? templateRows.removable > 0 : true) && (
+            <button type="button" onClick={handleCleanupTemplateRows} disabled={cleaningTemplateRows}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-amber-700 hover:shadow-md disabled:opacity-60">
+              <Trash2 size={14} /> {cleaningTemplateRows ? "Removing…" : templateRows ? `Remove ${templateRows.removable}` : "Remove all"}
+            </button>
+          )}
         </div>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
-        <div className="p-6 border-b border-slate-100">
+      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.03)] overflow-hidden transition-shadow hover:shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
+        <div className="p-6 max-sm:p-4 border-b border-slate-100 bg-gradient-to-b from-slate-50/60 to-white">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3 flex-1 max-sm:basis-full">
-              <div className="relative flex-1 max-w-md max-sm:basis-full max-sm:max-w-none">
-                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <div className="relative flex-1 max-w-md max-sm:basis-full max-sm:max-w-none group/search">
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 transition-colors group-focus-within/search:text-brand-600" />
                 <input type="text" placeholder={getLabel("searchPlaceholder")} aria-label={getLabel("searchPlaceholder")} value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-9 pr-8 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-                {search && <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600" aria-label="Clear search"><X size={16} /></button>}
+                  className="w-full pl-9 pr-8 py-2.5 border border-slate-200 rounded-xl text-sm transition-colors hover:border-slate-300 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                {search && <button onClick={() => setSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700" aria-label="Clear search"><X size={14} /></button>}
               </div>
-              <button onClick={() => setShowFilters(!showFilters)}
-                className={`p-2.5 max-sm:p-3 rounded-xl border transition-colors ${showFilters || hasActiveFilters ? "bg-brand-50 border-brand-200 text-brand-600" : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+              <button onClick={() => setShowFilters(!showFilters)} title="Filters"
+                className={`${iconBtn} relative ${showFilters || hasActiveFilters ? "bg-brand-50 border-brand-200 text-brand-600 hover:bg-brand-100" : iconBtnIdle}`}
                 aria-label="Toggle filters" aria-pressed={showFilters}>
                 <Filter size={18} />
+                {hasActiveFilters && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-brand-600 ring-2 ring-white" />}
               </button>
-              <div className="relative">
-                <button onClick={() => setShowColumnSelector(!showColumnSelector)}
-                  className="p-2.5 max-sm:p-3 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50"
+              <div className="relative" ref={columnsRef}>
+                <button onClick={() => setShowColumnSelector(!showColumnSelector)} title="Columns"
+                  className={`${iconBtn} ${showColumnSelector ? "border-slate-300 bg-slate-50 text-slate-800" : iconBtnIdle}`}
                   aria-label="Choose visible columns" aria-pressed={showColumnSelector}>
                   <Columns size={18} />
                 </button>
                 {showColumnSelector && (
-                  <div className="absolute top-full right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg p-3 z-50 w-48" onClick={(e) => e.stopPropagation()}>
-                    <p className="text-xs font-semibold text-slate-500 uppercase mb-2">Columns</p>
+                  <div className="absolute top-full left-0 sm:left-auto sm:right-0 mt-2 bg-white border border-slate-200 rounded-xl shadow-xl shadow-slate-900/10 p-2 z-50 w-52">
+                    <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-2 pt-1 pb-1.5">Visible columns</p>
                     {ALL_COLUMNS.map((col) => (
-                      <label key={col.key} className="flex items-center gap-2 py-1.5 text-sm text-slate-700 cursor-pointer hover:bg-slate-50 px-2 rounded-lg">
-                        <input type="checkbox" checked={visibleColumns.includes(col.key)}
+                      <label key={col.key} className={`flex items-center gap-2 py-1.5 text-sm px-2 rounded-lg transition-colors ${col.key === "name" ? "text-slate-400 cursor-not-allowed" : "text-slate-700 cursor-pointer hover:bg-slate-50"}`}>
+                        <input type="checkbox" checked={col.key === "name" || visibleColumns.includes(col.key)} disabled={col.key === "name"}
                           onChange={() => setVisibleColumns((prev) => prev.includes(col.key) ? prev.filter((k) => k !== col.key) : [...prev, col.key])}
                           className="rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
                         {col.label}
@@ -641,20 +979,30 @@ export default function CustomerListPage() {
                   </div>
                 )}
               </div>
-              <button onClick={handleRefresh} disabled={refreshing} className="p-2.5 max-sm:p-3 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-50" aria-label="Refresh list">
+              <button onClick={handleRefresh} disabled={refreshing} title="Refresh" className={`${iconBtn} ${iconBtnIdle} disabled:opacity-50`} aria-label="Refresh list">
                 <RefreshCw size={18} className={refreshing ? "animate-spin" : ""} />
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => setShowImportModal(true)} className="flex items-center gap-2 px-3 py-2.5 border border-slate-200 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50"><Upload size={16} /> Import</button>
-              <div className="relative group">
-                <button className="flex items-center gap-2 px-3 py-2.5 border border-slate-200 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50"><Download size={16} /> Export</button>
-                <div className="absolute right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg p-1 hidden group-hover:block z-50 min-w-[140px]">
-                  <button onClick={() => handleExport("csv")} className="block w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 rounded-lg">Export CSV</button>
-                  <button onClick={() => handleExport("json")} className="block w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 rounded-lg">Export JSON</button>
-                </div>
+              <button onClick={() => setShowImportModal(true)} className={textBtn}><Upload size={16} /> Import</button>
+              <div className="relative" ref={exportRef}>
+                <button type="button" onClick={() => setExportOpen((o) => !o)} aria-haspopup="menu" aria-expanded={exportOpen}
+                  className={`${textBtn} ${exportOpen ? "border-slate-300 bg-slate-50 text-slate-900" : ""}`}>
+                  <Download size={16} /> Export <ChevronDown size={14} className={`transition-transform ${exportOpen ? "rotate-180" : ""}`} />
+                </button>
+                {exportOpen && (
+                  <div role="menu" className="absolute right-0 top-full mt-2 bg-white border border-slate-200 rounded-xl shadow-xl shadow-slate-900/10 p-1.5 z-50 w-48">
+                    {[{ f: "csv", label: "Export CSV", hint: "Spreadsheet", Icon: FileSpreadsheet }, { f: "json", label: "Export JSON", hint: "For integrations", Icon: FileJson }].map(({ f, label, hint, Icon }) => (
+                      <button key={f} role="menuitem" type="button" onClick={() => { setExportOpen(false); handleExport(f); }}
+                        className="group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-slate-50">
+                        <Icon size={16} className="text-slate-400 transition-colors group-hover:text-brand-600" />
+                        <span><span className="block text-sm text-slate-700 group-hover:text-slate-900">{label}</span><span className="block text-[11px] text-slate-400">{hint}</span></span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              <button onClick={() => setShowCreateModal(true)} className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium hover:shadow-lg max-sm:min-h-11"><Plus size={18} /> {getLabel("newButton")}</button>
+              <button onClick={() => setShowCreateModal(true)} className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium shadow-sm transition-all duration-150 hover:-translate-y-px hover:shadow-lg hover:shadow-brand/25 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2 max-sm:min-h-11"><Plus size={18} /> {getLabel("newButton")}</button>
             </div>
           </div>
 
@@ -662,59 +1010,49 @@ export default function CustomerListPage() {
             {[{ value: "", label: "All" }, ...STATUS_OPTIONS.filter((o) => o.value !== "closed")].map((o) => (
               <button key={o.value || "all"} type="button" aria-pressed={statusFilter === o.value}
                 onClick={() => { chooseStatus(o.value); setCurrentPage(1); }}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${statusFilter === o.value ? "bg-brand-600 text-white border-brand-600" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}>
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-all duration-150 ${statusFilter === o.value ? "bg-brand-600 text-white border-brand-600 shadow-sm shadow-brand/20" : "bg-white text-slate-600 border-slate-200 hover:-translate-y-px hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 hover:shadow-sm"}`}>
                 {o.label}
+                {kpiData && statusCount(o.value) != null && (
+                  <span aria-hidden="true" className={`rounded-full px-1.5 text-[10px] font-semibold tabular-nums ${statusFilter === o.value ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"}`}>{statusCount(o.value)}</span>
+                )}
               </button>
             ))}
           </div>
 
           {showFilters && (
             <div className="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t border-slate-100">
-              <div>
-                <select value={statusFilter} onChange={(e) => { chooseStatus(e.target.value); setCurrentPage(1); }}
-                  className="appearance-none px-3 py-2 pr-7 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
-                  <option value="">All Statuses</option>
-                  {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
-              </div>
-              <div>
-                <select value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setCurrentPage(1); }}
-                  className="appearance-none px-3 py-2 pr-7 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
-                  {CUSTOMER_TYPES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
-              </div>
-              <div>
-                <select value={currencyFilter} onChange={(e) => { setCurrencyFilter(e.target.value); setCurrentPage(1); }}
-                  className="appearance-none px-3 py-2 pr-7 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
-                  <option value="">All Currencies</option>
-                  {getCurrencySelectOptions().map((c) => <option key={c.value} value={c.value}>{c.value}</option>)}
-                </select>
-              </div>
-              <div>
-                <select value={paymentTermsFilter} onChange={(e) => { setPaymentTermsFilter(e.target.value); setCurrentPage(1); }}
-                  className="appearance-none px-3 py-2 pr-7 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
-                  {PAYMENT_TERMS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
-              </div>
-              <div>
-                <input type="number" placeholder="Min credit limit" value={creditLimitMin} onChange={(e) => { setCreditLimitMin(e.target.value); setCurrentPage(1); }}
-                  className="w-28 px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              </div>
-              <div>
-                <input type="number" placeholder="Max credit limit" value={creditLimitMax} onChange={(e) => { setCreditLimitMax(e.target.value); setCurrentPage(1); }}
-                  className="w-28 px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              </div>
-              <div>
-                <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setCurrentPage(1); }}
-                  className="px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              </div>
-              <span className="text-slate-500 text-sm">-</span>
-              <div>
-                <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setCurrentPage(1); }}
-                  className="px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              </div>
+              <select value={statusFilter} onChange={(e) => { chooseStatus(e.target.value); setCurrentPage(1); }} aria-label="Status"
+                className="px-3 py-2 pr-7 border border-slate-200 rounded-xl text-sm bg-white transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+                <option value="">All Statuses</option>
+                {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              <select value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setCurrentPage(1); }} aria-label="Type"
+                className="px-3 py-2 pr-7 border border-slate-200 rounded-xl text-sm bg-white transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+                {CUSTOMER_TYPES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              <select value={currencyFilter} onChange={(e) => { setCurrencyFilter(e.target.value); setCurrentPage(1); }} aria-label="Currency"
+                className="px-3 py-2 pr-7 border border-slate-200 rounded-xl text-sm bg-white transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+                <option value="">All Currencies</option>
+                {getCurrencySelectOptions().map((c) => <option key={c.value} value={c.value}>{c.value}</option>)}
+              </select>
+              <select value={paymentTermsFilter} onChange={(e) => { setPaymentTermsFilter(e.target.value); setCurrentPage(1); }} aria-label="Payment terms"
+                className="px-3 py-2 pr-7 border border-slate-200 rounded-xl text-sm bg-white transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
+                {PAYMENT_TERMS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              <input type="number" min="0" placeholder="Min credit" aria-label="Minimum credit limit" value={creditLimitMin} onChange={(e) => { setCreditLimitMin(e.target.value); setCurrentPage(1); }}
+                className="w-32 px-3 py-2 border border-slate-200 rounded-xl text-sm transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+              <input type="number" min="0" placeholder="Max credit" aria-label="Maximum credit limit" value={creditLimitMax} onChange={(e) => { setCreditLimitMax(e.target.value); setCurrentPage(1); }}
+                className="w-32 px-3 py-2 border border-slate-200 rounded-xl text-sm transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+              <span className="flex items-center gap-2">
+                <span className="text-xs font-medium text-slate-500">Created</span>
+                <input type="date" value={dateFrom} aria-label="Created from" onChange={(e) => { setDateFrom(e.target.value); setCurrentPage(1); }}
+                  className="px-3 py-2 border border-slate-200 rounded-xl text-sm transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                <span className="text-slate-400 text-sm">–</span>
+                <input type="date" value={dateTo} aria-label="Created to" min={dateFrom || undefined} onChange={(e) => { setDateTo(e.target.value); setCurrentPage(1); }}
+                  className="px-3 py-2 border border-slate-200 rounded-xl text-sm transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+              </span>
               {hasActiveFilters && (
-                <button onClick={clearFilters} className="flex items-center gap-1 px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-xl">
+                <button onClick={clearFilters} className="flex items-center gap-1 px-3 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 rounded-xl">
                   <X size={14} /> Clear
                 </button>
               )}
@@ -723,19 +1061,20 @@ export default function CustomerListPage() {
           {overCreditLimit && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <ActiveUrlFilterChips overCreditLimit onClearOverCreditLimit={clearOverCreditLimit} />
-              <button onClick={clearFilters} className="text-xs font-medium text-brand-600 hover:text-brand-700">Clear filters</button>
+              <button onClick={clearFilters} className="text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline">Clear filters</button>
             </div>
           )}
         </div>
 
         {selectedIds.size > 0 && (
-          <div className="flex items-center gap-3 px-6 py-3 bg-brand-50 border-b border-brand-100">
-            <span className="text-sm font-medium text-brand-700">{selectedIds.size} selected</span>
-            <div className="h-4 w-px bg-brand-200" />
-            <button onClick={() => handleBulkAction("activate")} disabled={bulkActionLoading} className="flex items-center gap-1 px-3 py-1.5 bg-green-600 text-white rounded-lg text-xs font-medium hover:bg-green-700 disabled:opacity-50"><UserCheck size={14} /> Activate</button>
-            <button onClick={() => handleBulkAction("deactivate")} disabled={bulkActionLoading} className="flex items-center gap-1 px-3 py-1.5 bg-slate-600 text-white rounded-lg text-xs font-medium hover:bg-slate-700 disabled:opacity-50"><UserX size={14} /> Deactivate</button>
-            <button onClick={() => handleBulkAction("suspend")} disabled={bulkActionLoading} className="flex items-center gap-1 px-3 py-1.5 bg-amber-600 text-white rounded-lg text-xs font-medium hover:bg-amber-700 disabled:opacity-50"><AlertCircle size={14} /> Suspend</button>
-            <button onClick={handleBulkDelete} disabled={bulkActionLoading} className="flex items-center gap-1 px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 disabled:opacity-50"><Trash2 size={14} /> Delete</button>
+          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 px-6 max-sm:px-4 py-3 bg-brand-50/95 backdrop-blur border-b border-brand-100">
+            <span className="text-sm font-semibold text-brand-700">{selectedIds.size} selected</span>
+            <button type="button" onClick={() => { setSelectedIds(new Set()); setSelectAll(false); }} className="text-xs font-medium text-brand-600 transition-colors hover:text-brand-800 hover:underline">Clear</button>
+            <div className="h-4 w-px bg-brand-200 mx-1" />
+            <button onClick={() => handleBulkAction("activate")} disabled={bulkActionLoading} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-emerald-700 ring-1 ring-emerald-200 rounded-lg text-xs font-medium transition-all hover:bg-emerald-600 hover:text-white hover:ring-emerald-600 hover:shadow-sm disabled:opacity-50"><UserCheck size={14} /> Activate</button>
+            <button onClick={() => handleBulkAction("deactivate")} disabled={bulkActionLoading} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-slate-700 ring-1 ring-slate-200 rounded-lg text-xs font-medium transition-all hover:bg-slate-700 hover:text-white hover:ring-slate-700 hover:shadow-sm disabled:opacity-50"><UserX size={14} /> Deactivate</button>
+            <button onClick={() => handleBulkAction("suspend")} disabled={bulkActionLoading} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-amber-700 ring-1 ring-amber-200 rounded-lg text-xs font-medium transition-all hover:bg-amber-600 hover:text-white hover:ring-amber-600 hover:shadow-sm disabled:opacity-50"><AlertCircle size={14} /> Suspend</button>
+            <button onClick={handleBulkDelete} disabled={bulkActionLoading} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-red-600 ring-1 ring-red-200 rounded-lg text-xs font-medium transition-all hover:bg-red-600 hover:text-white hover:ring-red-600 hover:shadow-sm disabled:opacity-50"><Trash2 size={14} /> Delete</button>
           </div>
         )}
 
@@ -771,62 +1110,55 @@ export default function CustomerListPage() {
             </div>
             {customers.length === 0 ? (
               <div className="px-4 py-16 text-center">
-                <div className="flex flex-col items-center"><Users size={40} className="text-slate-300 mb-3" /><p className="text-slate-500 font-medium">{getLabel("emptyState")}</p><p className="text-slate-500 text-sm mt-1">{search || hasActiveFilters ? "Try adjusting your search or filters" : `Add your first ${getLabel("singularLower")} to get started`}</p></div>
+                {renderEmpty()}
               </div>
             ) : (
               <ul className="divide-y divide-slate-100">
                 {customers.map((customer) => (
-                  <li key={customer.id} className={`px-4 py-3 ${selectedIds.has(customer.id) ? "bg-brand-50/50" : ""}`}>
+                  <li key={customer.id} className={`px-4 py-3 transition-colors ${selectedIds.has(customer.id) ? "bg-brand-50/60" : "active:bg-slate-50"}`}>
                     <div className="flex items-start gap-3">
-                      <label className="-ml-3 flex h-11 w-11 shrink-0 items-center justify-center"><input type="checkbox" checked={selectedIds.has(customer.id)} onChange={() => handleSelectOne(customer.id)} className="h-5 w-5 rounded border-slate-300 text-brand-600 focus:ring-brand/30" aria-label={`Select ${customer.display_name || customer.company_name || singular.toLowerCase()}`} /></label>
+                      <label className="-ml-3 flex h-11 w-11 shrink-0 items-center justify-center"><input type="checkbox" checked={selectedIds.has(customer.id)} onChange={() => handleSelectOne(customer.id)} className="h-5 w-5 rounded border-slate-300 text-brand-600 focus:ring-brand/30" aria-label={`Select ${customerName(customer)}`} /></label>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
-                          <button onClick={() => navigate(`/billing/customers/${customer.id}`)} className="flex min-h-11 min-w-0 items-center gap-3 text-left group">
-                            <div className="h-8 w-8 rounded-full bg-gradient-to-br from-brand to-brand-hover text-white flex items-center justify-center text-sm font-bold flex-shrink-0">
-                              {(customer.display_name || customer.company_name || "?").charAt(0).toUpperCase()}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="font-medium text-slate-800 group-hover:text-brand-600 transition-colors truncate">{customer.display_name || customer.company_name || "Unnamed"}</p>
-                              <p className="text-xs text-slate-500">{customer.customer_code || customer.id}</p>
-                            </div>
-                          </button>
+                          {renderName(customer, true)}
                           <div className="shrink-0 pt-2"><SharedStatusBadge status={customer.status} options={STATUS_OPTIONS} icon={STATUS_ICONS[customer.status] || Clock} /></div>
                         </div>
-                        {visibleColumns.includes("contact") && (customer.email || customer.phone) && (
+                        {showCol("contact") && (customer.email || customer.phone) && (
                           <div className="mt-1 flex flex-col gap-0.5">
-                            {customer.email && <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500"><Mail size={12} className="shrink-0" /><span className="truncate">{customer.email}</span></span>}
-                            {customer.phone && <span className="flex items-center gap-1 text-xs text-slate-500"><Phone size={12} />{customer.phone}</span>}
+                            {customer.email && <a href={`mailto:${customer.email}`} className="flex min-w-0 items-center gap-1 text-xs text-slate-500 hover:text-brand-600"><Mail size={12} className="shrink-0" /><span className="truncate">{customer.email}</span></a>}
+                            {customer.phone && <a href={`tel:${customer.phone}`} className="flex items-center gap-1 text-xs text-slate-500 hover:text-brand-600"><Phone size={12} />{customer.phone}</a>}
                           </div>
                         )}
                         <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-                          {visibleColumns.includes("outstanding") && (
+                          {showCol("outstanding") && (
                             <div><dt className="text-slate-500">Outstanding</dt><dd className={`font-medium ${parseFloat(customer.outstanding_balance || 0) > 0 ? "text-amber-600" : "text-slate-800"}`}>{formatDisplayCurrency(customer.outstanding_balance || 0, baseCurrency)}</dd></div>
                           )}
-                          {visibleColumns.includes("revenue") && (
+                          {showCol("revenue") && (
                             <div><dt className="text-slate-500">Revenue</dt><dd className="font-medium text-slate-800">{formatDisplayCurrency(customer.total_revenue || 0, baseCurrency)}</dd></div>
                           )}
-                          {visibleColumns.includes("credit_limit") && (
+                          {showCol("credit_limit") && (
                             <div><dt className="text-slate-500">Credit Limit</dt><dd className="font-medium text-slate-800">{formatDisplayCurrency(customer.credit_limit || 0, baseCurrency)}</dd></div>
                           )}
-                          {visibleColumns.includes("company") && (
-                            <div className="min-w-0"><dt className="text-slate-500">Company</dt><dd className="truncate text-slate-600">{customer.company_name || "—"}</dd></div>
+                          {showCol("company") && (
+                            <div className="min-w-0"><dt className="text-slate-500">Company</dt><dd className="truncate text-slate-600">{isTemplateRow(customer) ? "—" : customer.company_name || "—"}</dd></div>
                           )}
-                          {visibleColumns.includes("customer_type") && (
+                          {showCol("customer_type") && (
                             <div><dt className="text-slate-500">Type</dt><dd className="capitalize text-slate-600">{customer.customer_type?.replace(/_/g, " ") || "—"}</dd></div>
                           )}
-                          {visibleColumns.includes("currency") && (
+                          {showCol("currency") && (
                             <div><dt className="text-slate-500">Currency</dt><dd className="text-slate-600">{customer.currency || "—"}</dd></div>
                           )}
-                          {visibleColumns.includes("payment_terms") && (
+                          {showCol("payment_terms") && (
                             <div><dt className="text-slate-500">Terms</dt><dd className="capitalize text-slate-600">{customer.payment_terms?.replace(/_/g, " ") || "—"}</dd></div>
                           )}
-                          <div><dt className="text-slate-500">Created</dt><dd className="text-slate-600">{formatDisplayDate(customer.created_at)}</dd></div>
+                          {showCol("created_at") && (
+                            <div><dt className="text-slate-500">Created</dt><dd className="text-slate-600">{formatDisplayDate(customer.created_at)}</dd></div>
+                          )}
                         </dl>
-                        <div className="mt-2 flex items-center justify-end gap-2">
-                          <button onClick={() => navigate(`/billing/customers/${customer.id}`)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30" title="View" aria-label={`View ${customer.display_name || customer.company_name || singular.toLowerCase()}`}><FileText size={16} /></button>
-                          <button onClick={() => { setEditCustomer({ ...customer }); setShowEditModal(true); }} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit" aria-label={`Edit ${customer.display_name || customer.company_name || singular.toLowerCase()}`}>
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
-                          </button>
+                        <div className="mt-2 flex items-center justify-end gap-1">
+                          <button onClick={() => viewCustomer(customer)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30" title="View" aria-label={`View ${customerName(customer)}`}><Eye size={16} /></button>
+                          <button onClick={() => editRow(customer)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit" aria-label={`Edit ${customerName(customer)}`}><Pencil size={16} /></button>
+                          <CustomerRowActions {...rowActionProps(customer)} size="lg" />
                         </div>
                       </div>
                     </div>
@@ -839,78 +1171,76 @@ export default function CustomerListPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-100">
-                <th scope="col" className="px-3 py-3 w-10"><input type="checkbox" checked={selectAll} onChange={(e) => handleSelectAll(e.target.checked)} className="rounded border-slate-300 text-brand-600 focus:ring-brand/30" aria-label={`Select all ${plural.toLowerCase()}`} /></th>
+              <tr className="sticky top-0 z-[1] bg-slate-50/95 backdrop-blur border-b border-slate-200">
+                <th scope="col" className="pl-6 pr-3 py-3 w-10"><input type="checkbox" checked={selectAll} onChange={(e) => handleSelectAll(e.target.checked)} className="rounded border-slate-300 text-brand-600 focus:ring-brand/30 cursor-pointer" aria-label={`Select all ${plural.toLowerCase()}`} /></th>
                 <SortHeader field="name" label="Name" />
-                <th scope="col" className={`px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider ${!visibleColumns.includes("contact") ? "hidden" : ""}`}>Contact</th>
-                <th scope="col" className={`px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider ${!visibleColumns.includes("company") ? "hidden" : ""}`}>Company</th>
+                <th scope="col" className={`px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider ${!showCol("contact") ? "hidden" : ""}`}>Contact</th>
+                <th scope="col" className={`px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider ${!showCol("company") ? "hidden" : ""}`}>Company</th>
                 <SortHeader field="status" label="Status" />
-                <th scope="col" className={`px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider ${!visibleColumns.includes("customer_type") ? "hidden" : ""}`}>Type</th>
-                <th scope="col" className={`px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider ${!visibleColumns.includes("currency") ? "hidden" : ""}`}>Currency</th>
-                <th scope="col" className={`px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider ${!visibleColumns.includes("payment_terms") ? "hidden" : ""}`}>Terms</th>
-                <th scope="col" className={`px-3 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider ${!visibleColumns.includes("credit_limit") ? "hidden" : ""}`}>Credit Limit</th>
-                <th scope="col" className={`px-3 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider ${!visibleColumns.includes("outstanding") ? "hidden" : ""}`}>Outstanding</th>
-                <th scope="col" className={`px-3 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider ${!visibleColumns.includes("revenue") ? "hidden" : ""}`}>Revenue</th>
+                <th scope="col" className={`px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider ${!showCol("customer_type") ? "hidden" : ""}`}>Type</th>
+                <th scope="col" className={`px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider ${!showCol("currency") ? "hidden" : ""}`}>Currency</th>
+                <th scope="col" className={`px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider ${!showCol("payment_terms") ? "hidden" : ""}`}>Terms</th>
+                <th scope="col" className={`px-3 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider ${!showCol("credit_limit") ? "hidden" : ""}`}>Credit Limit</th>
+                <th scope="col" className={`px-3 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider ${!showCol("outstanding") ? "hidden" : ""}`}>Outstanding</th>
+                <th scope="col" className={`px-3 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider ${!showCol("revenue") ? "hidden" : ""}`}>Revenue</th>
                 <SortHeader field="created_at" label="Created" />
-                <th scope="col" className="px-3 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">Actions</th>
+                <th scope="col" className="pl-3 pr-6 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider"><span className="sr-only sm:not-sr-only">Actions</span></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody className="divide-y divide-slate-100">
               {customers.length === 0 ? (
                 <tr><td colSpan={13} className="px-4 py-16 text-center">
-                  <div className="flex flex-col items-center"><Users size={40} className="text-slate-300 mb-3" /><p className="text-slate-500 font-medium">{getLabel("emptyState")}</p><p className="text-slate-500 text-sm mt-1">{search || hasActiveFilters ? "Try adjusting your search or filters" : `Add your first ${getLabel("singularLower")} to get started`}</p></div>
+                  {renderEmpty()}
                 </td></tr>
-              ) : customers.map((customer) => (
-                <tr key={customer.id} tabIndex={0} role="row"
-                  className={`hover:bg-slate-50 transition-colors focus:outline-2 focus:outline-brand-400 focus:outline-offset-[-2px] ${selectedIds.has(customer.id) ? "bg-brand-50/50" : ""}`}
+              ) : customers.map((customer) => {
+                const selected = selectedIds.has(customer.id);
+                const name = customerName(customer);
+                return (
+                <tr key={customer.id} tabIndex={0}
+                  className={`group/row relative transition-colors duration-150 focus:outline-2 focus:outline-brand-400 focus:outline-offset-[-2px] ${selected ? "bg-brand-50/60 hover:bg-brand-50" : "hover:bg-slate-50/80"}`}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") { e.preventDefault(); navigate(`/billing/customers/${customer.id}`); }
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter") { e.preventDefault(); viewCustomer(customer); }
                     if (e.key === "Escape") { e.preventDefault(); setSelectedIds(new Set()); setSelectAll(false); }
                   }}>
-                  <td className="px-3 py-3"><input type="checkbox" checked={selectedIds.has(customer.id)} onChange={() => handleSelectOne(customer.id)} className="rounded border-slate-300 text-brand-600 focus:ring-brand/30" aria-label={`Select ${customer.display_name || customer.company_name || singular.toLowerCase()}`} /></td>
-                  <td className="px-3 py-3">
-                    <button onClick={() => navigate(`/billing/customers/${customer.id}`)} className="flex items-center gap-3 group">
-                      <div className="h-8 w-8 rounded-full bg-gradient-to-br from-brand to-brand-hover text-white flex items-center justify-center text-sm font-bold flex-shrink-0">
-                        {(customer.display_name || customer.company_name || "?").charAt(0).toUpperCase()}
-                      </div>
-                      <div className="text-left">
-                        <p className="font-medium text-slate-800 group-hover:text-brand-600 transition-colors truncate max-w-[180px]">{customer.display_name || customer.company_name || "Unnamed"}</p>
-                        <p className="text-xs text-slate-500">{customer.customer_code || customer.id}</p>
-                      </div>
-                    </button>
+                  <td className="relative pl-6 pr-3 py-3">
+                    <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-0.5 transition-colors ${selected ? "bg-brand-500" : "bg-transparent group-hover/row:bg-brand-300"}`} />
+                    <input type="checkbox" checked={selected} onChange={() => handleSelectOne(customer.id)} className="rounded border-slate-300 text-brand-600 focus:ring-brand/30 cursor-pointer" aria-label={`Select ${name}`} />
                   </td>
-                  <td className={`px-3 py-3 ${!visibleColumns.includes("contact") ? "hidden" : ""}`}>
+                  <td className="px-3 py-3">{renderName(customer)}</td>
+                  <td className={`px-3 py-3 ${!showCol("contact") ? "hidden" : ""}`}>
                     <div className="flex flex-col gap-0.5">
-                      {customer.email && <span className="flex items-center gap-1 text-xs text-slate-500"><Mail size={12} />{customer.email}</span>}
-                      {customer.phone && <span className="flex items-center gap-1 text-xs text-slate-500"><Phone size={12} />{customer.phone}</span>}
+                      {customer.email && <a href={`mailto:${customer.email}`} className="flex items-center gap-1 text-xs text-slate-500 transition-colors hover:text-brand-600" title={`Email ${customer.email}`}><Mail size={12} className="shrink-0" /><span className="truncate max-w-[200px]">{customer.email}</span></a>}
+                      {customer.phone && <a href={`tel:${customer.phone}`} className="flex items-center gap-1 text-xs text-slate-500 transition-colors hover:text-brand-600"><Phone size={12} className="shrink-0" />{customer.phone}</a>}
+                      {!customer.email && !customer.phone && <span className="text-xs text-slate-400">—</span>}
                     </div>
                   </td>
-                  <td className={`px-3 py-3 text-sm text-slate-600 ${!visibleColumns.includes("company") ? "hidden" : ""}`}>{customer.company_name || "—"}</td>
-                  <td className="px-3 py-3"><SharedStatusBadge status={customer.status} options={STATUS_OPTIONS} icon={STATUS_ICONS[customer.status] || Clock} /></td>
-                  <td className={`px-3 py-3 text-xs text-slate-500 capitalize ${!visibleColumns.includes("customer_type") ? "hidden" : ""}`}>{customer.customer_type?.replace(/_/g, " ") || "—"}</td>
-                  <td className={`px-3 py-3 text-xs text-slate-500 ${!visibleColumns.includes("currency") ? "hidden" : ""}`}>{customer.currency || "—"}</td>
-                  <td className={`px-3 py-3 text-xs text-slate-500 capitalize ${!visibleColumns.includes("payment_terms") ? "hidden" : ""}`}>{customer.payment_terms?.replace(/_/g, " ") || "—"}</td>
-                  <td className={`px-3 py-3 text-right text-sm font-medium text-slate-800 ${!visibleColumns.includes("credit_limit") ? "hidden" : ""} whitespace-nowrap`}>{formatDisplayCurrency(customer.credit_limit || 0, baseCurrency)}</td>
-                  <td className={`px-3 py-3 text-right text-sm font-medium ${!visibleColumns.includes("outstanding") ? "hidden" : ""} ${parseFloat(customer.outstanding_balance || 0) > 0 ? "text-amber-600" : "text-slate-800"} whitespace-nowrap`}>{formatDisplayCurrency(customer.outstanding_balance || 0, baseCurrency)}</td>
-                  <td className={`px-3 py-3 text-right text-sm font-medium text-slate-800 ${!visibleColumns.includes("revenue") ? "hidden" : ""} whitespace-nowrap`}>{formatDisplayCurrency(customer.total_revenue || 0, baseCurrency)}</td>
-                  <td className="px-3 py-3 text-xs text-slate-500">{formatDisplayDate(customer.created_at)}</td>
-                  <td className="px-3 py-3 text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      <button onClick={() => navigate(`/billing/customers/${customer.id}`)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-brand-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30" title="View" aria-label={`View ${customer.display_name || customer.company_name || singular.toLowerCase()}`}><FileText size={15} /></button>
-                      <button onClick={() => { setEditCustomer({ ...customer }); setShowEditModal(true); }} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-blue-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit" aria-label={`Edit ${customer.display_name || customer.company_name || singular.toLowerCase()}`}>
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
-                      </button>
+                  <td className={`px-3 py-3 text-sm text-slate-600 ${!showCol("company") ? "hidden" : ""}`}><span className="block truncate max-w-[200px]" title={customer.company_name || ""}>{isTemplateRow(customer) ? "—" : customer.company_name || "—"}</span></td>
+                  <td className={`px-3 py-3 ${!showCol("status") ? "hidden" : ""}`}><SharedStatusBadge status={customer.status} options={STATUS_OPTIONS} icon={STATUS_ICONS[customer.status] || Clock} /></td>
+                  <td className={`px-3 py-3 text-xs text-slate-500 capitalize ${!showCol("customer_type") ? "hidden" : ""}`}>{customer.customer_type?.replace(/_/g, " ") || "—"}</td>
+                  <td className={`px-3 py-3 text-xs text-slate-500 ${!showCol("currency") ? "hidden" : ""}`}>{customer.currency || "—"}</td>
+                  <td className={`px-3 py-3 text-xs text-slate-500 capitalize ${!showCol("payment_terms") ? "hidden" : ""}`}>{customer.payment_terms?.replace(/_/g, " ") || "—"}</td>
+                  <td className={`px-3 py-3 text-right text-sm font-medium tabular-nums text-slate-800 ${!showCol("credit_limit") ? "hidden" : ""} whitespace-nowrap`}>{formatDisplayCurrency(customer.credit_limit || 0, baseCurrency)}</td>
+                  <td className={`px-3 py-3 text-right text-sm font-medium tabular-nums ${!showCol("outstanding") ? "hidden" : ""} ${parseFloat(customer.outstanding_balance || 0) > 0 ? "text-amber-600" : "text-slate-800"} whitespace-nowrap`}>{formatDisplayCurrency(customer.outstanding_balance || 0, baseCurrency)}</td>
+                  <td className={`px-3 py-3 text-right text-sm font-medium tabular-nums text-slate-800 ${!showCol("revenue") ? "hidden" : ""} whitespace-nowrap`}>{formatDisplayCurrency(customer.total_revenue || 0, baseCurrency)}</td>
+                  <td className={`px-3 py-3 text-xs text-slate-500 whitespace-nowrap ${!showCol("created_at") ? "hidden" : ""}`}>{formatDisplayDate(customer.created_at)}</td>
+                  <td className="pl-3 pr-6 py-3 text-right">
+                    <div className="flex items-center justify-end gap-0.5">
+                      <button onClick={() => viewCustomer(customer)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-70 transition-all group-hover/row:opacity-100 hover:bg-white hover:text-brand-600 hover:shadow-sm hover:ring-1 hover:ring-slate-200 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30" title="View" aria-label={`View ${name}`}><Eye size={15} /></button>
+                      <button onClick={() => editRow(customer)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-70 transition-all group-hover/row:opacity-100 hover:bg-white hover:text-blue-600 hover:shadow-sm hover:ring-1 hover:ring-slate-200 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit" aria-label={`Edit ${name}`}><Pencil size={15} /></button>
+                      <CustomerRowActions {...rowActionProps(customer)} />
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
         )}
 
         <Pagination page={safePage} totalPages={totalPages} onPageChange={setCurrentPage}>
-          {total} total {singular.toLowerCase()}(s)
+          {total} total {total === 1 ? singular.toLowerCase() : plural.toLowerCase()}
         </Pagination>
       </div>
 

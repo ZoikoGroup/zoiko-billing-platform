@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 // Customer Reports used to add up a 100-row page of invoices in the browser
@@ -39,7 +39,41 @@ describe("Customer Reports", () => {
     expect(await screen.findByText(formatCurrency(5800, "INR"))).toBeInTheDocument();
     expect(screen.getByText(formatCurrency(4170, "INR"))).toBeInTheDocument();
     expect(screen.getByText("Billed Revenue")).toBeInTheDocument();
-    expect(screen.getByText("3")).toBeInTheDocument(); // inactive customers counted
+    expect(screen.getAllByText("3").length).toBeGreaterThan(0); // inactive customers counted
+  });
+
+  it("status breakdown, monthly new customers and invoice health come from the KPI payload", async () => {
+    m.kpi.mockResolvedValue({
+      total_customers: 3, total_revenue: 1000, outstanding_balance: 300, overdue_amount: 100,
+      customers_by_status: { active: 2, inactive: 1 }, paid_invoices: 4, open_invoices: 3, overdue_invoices: 1,
+      new_customers_by_month: [{ month: "2026-11", count: 1 }, { month: "2026-12", count: 2 }],
+      revenue_by_customer: [{ customer_id: 7, customer_name: "Acme", revenue: 800, invoice_count: 2 }],
+    });
+    render(<MemoryRouter><CustomerReportsPage /></MemoryRouter>);
+    expect(await screen.findByText(/3 added/)).toBeInTheDocument();
+    const status = screen.getByText("Customer status").closest("section");
+    expect(within(status).getByRole("link", { name: /Active.*2/ })).toHaveAttribute("href", "/billing/customers?status=active");
+    expect(screen.getByRole("link", { name: /Not yet due/ })).toHaveTextContent("2");   // 3 open - 1 overdue
+    expect(screen.getByText("80%")).toBeInTheDocument();                                 // top-customer concentration
+  });
+
+  it("only three report tabs remain; top customers rank and link, receivables show aging", async () => {
+    m.kpi.mockResolvedValue({
+      total_customers: 2, total_revenue: 1000, outstanding_balance: 300, overdue_amount: 0,
+      customers_by_status: { active: 2 }, open_invoices: 1, overdue_invoices: 0,
+      revenue_by_customer: [{ customer_id: 7, customer_name: "Acme", revenue: 800, invoice_count: 2 }, { customer_id: 8, customer_name: "Globex", revenue: 200, invoice_count: 1 }],
+      outstanding_by_customer: [{ customer_id: 8, customer_name: "Globex", outstanding: 300 }],
+    });
+    render(<MemoryRouter><CustomerReportsPage /></MemoryRouter>);
+    const tabs = await screen.findAllByRole("tab");
+    // Tabs now carry a count badge (ranked customers / customers owing) after the label.
+    expect(tabs.map((t) => t.textContent.trim())).toEqual(["Overview", "Top customers2", "Receivables1"]);
+    fireEvent.click(screen.getByRole("tab", { name: /Top customers/ }));
+    const acme = await screen.findByRole("link", { name: /Acme/ });
+    expect(acme).toHaveAttribute("href", "/billing/customers/7");
+    fireEvent.click(screen.getByRole("tab", { name: /Receivables/ }));
+    expect(await screen.findByText("Customers with a balance")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Globex/ })).toHaveAttribute("href", "/billing/customers/8");
   });
 });
 
@@ -52,9 +86,22 @@ describe("Customer Profitability", () => {
         cost: null, costed_revenue: 0, gross_profit: null, margin_pct: null, cost_coverage_pct: 0 },
     ]);
     render(<MemoryRouter><CustomerProfitabilityReport /></MemoryRouter>);
-    expect(await screen.findByText("60.0%")).toBeInTheDocument();
+    expect((await screen.findAllByText("60.0%")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("No cost data").length).toBeGreaterThan(0);
     expect(screen.getByText("(inactive)")).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent(/cost price/i);
+  });
+
+  it("without any cost price, cost columns are left out and the page explains how to add them", async () => {
+    m.profit.mockResolvedValue([
+      { customer_id: 2, customer_name: "Old Co", customer_status: "active", invoice_count: 1, revenue: 1770, net_revenue: 1500,
+        cost: null, costed_revenue: 0, gross_profit: null, margin_pct: null, cost_coverage_pct: 0 },
+    ]);
+    render(<MemoryRouter><CustomerProfitabilityReport /></MemoryRouter>);
+    expect(await screen.findByText("Add cost prices to see profit and margin")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Set cost prices/ })).toHaveAttribute("href", "/billing/products");
+    const headers = screen.getAllByRole("columnheader").map((th) => th.textContent);
+    expect(headers.some((h) => /^Cost/.test(h))).toBe(false);
+    expect(headers.some((h) => /Gross profit/.test(h))).toBe(false);
   });
 });
