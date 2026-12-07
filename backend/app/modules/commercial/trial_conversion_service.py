@@ -178,11 +178,17 @@ class TrialConversionService:
                 PlatformInvoice.status.in_([
                     PlatformInvoiceStatus.DRAFT,
                     PlatformInvoiceStatus.ISSUED,
+                    # Emailed to the org: still unpaid and payable.
+                    PlatformInvoiceStatus.DELIVERED,
                 ]),
             )
             .order_by(PlatformInvoice.id.desc())
             .first()
         )
+        if invoice is not None and invoice.status == PlatformInvoiceStatus.DRAFT:
+            # A draft cannot be paid (Checkout refuses it and the public link
+            # shows nothing payable): finalize it before paying.
+            invoice = invoice_svc.finalize(invoice_id=invoice.id, actor_id=actor_id)
 
         if invoice is None:
             quote = (
@@ -238,17 +244,25 @@ class TrialConversionService:
             "billing_interval": interval_label,
             "invoice_number": invoice.invoice_number,
         }
+        due = {
+            "mode": "invoice_due",
+            **base,
+            "invoice_url": self._invoice_link(invoice),
+            "public_token": invoice.public_token,
+        }
         try:
             checkout = PlatformStripeService(self.db).create_checkout_session_for_invoice(invoice)
         except BadRequestException:
             # Platform Stripe not configured / not payable — the invoice is
             # due for manual payment (Super Admin records/allocs it).
-            return {
-                "mode": "invoice_due",
-                **base,
-                "invoice_url": self._invoice_link(invoice),
-                "public_token": invoice.public_token,
-            }
+            return due
+        except Exception as exc:  # noqa: BLE001
+            # A Stripe API failure must not 500 the conversion (and roll back
+            # the invoice): send the org to the invoice, where Pay retries.
+            if type(exc).__module__.split(".")[0] != "stripe":
+                raise
+            logger.warning("Stripe checkout failed for conversion invoice %s: %s", invoice.id, exc)
+            return {**due, "checkout_error": "The payment provider could not start checkout. You can retry from the invoice."}
         return {
             "mode": "checkout",
             **base,
