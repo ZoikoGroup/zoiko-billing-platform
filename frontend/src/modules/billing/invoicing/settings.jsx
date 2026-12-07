@@ -5,6 +5,7 @@ import {
 import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import { settingsApi, taxApi, invoiceApi, invalidateConfigCache } from "../../../service/billingService";
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
+import { getCurrencySelectOptions, currencyStep } from "../../../utils/currency";
 import { extractArray, formatTaxRatePercent } from "../../../utils/billing-helpers";
 import { Spinner, ErrorState } from "../../../components/billing-shared";
 import ConfirmDialog from "../../../components/ConfirmDialog";
@@ -458,7 +459,7 @@ export default function InvoiceSettingsPage() {
                 <Unit>%</Unit>
               </div>
               <div className="relative">
-                <input type="number" aria-label="Late Payment Flat Fee" min="0" step="0.01" inputMode="decimal" placeholder="0"
+                <input type="number" aria-label="Late Payment Flat Fee" min="0" step={currencyStep(currency)} inputMode="decimal" placeholder="0"
                   value={form.late_payment_fee_flat} onChange={(e) => updateField("late_payment_fee_flat", e.target.value)}
                   aria-invalid={errors.feeFlat ? "true" : undefined} className={`pr-12 ${settingControlCls(errors.feeFlat)}`} />
                 <Unit>{currency || "flat"}</Unit>

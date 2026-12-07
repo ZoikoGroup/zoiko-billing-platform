@@ -30,6 +30,8 @@ Three findings need action before more feature work:
 - Customer tax IDs and seller registration numbers are stored in plaintext.
 - The handoff and Doc 03 both use test IDs T01–T20 for different tests; evidence will be misfiled unless they are prefixed. DONE (P0-11): handoff tests are `ARCH-T01…T20` in tax tests; Doc 03 tests are `D03-T01…T20` (no test uses a Doc 03 ID yet).
 
+Round 3 update (2026-12-04): see ACCEPTANCE_MATRIX.md (Doc 03 and handoff tests: PROVEN 40, PARTIAL 19, NOT PROVEN 1, NEEDS VENDOR 1, NEEDS PEOPLE 1) and FINAL_REPORT.md. Closed or narrowed in Round 3: billing-configuration identifiers encrypted (R3-2), hash-key rotation (R3-10), unmatched-scope backfill UI (R3-1), accounting export screen (R3-6), merged Stripe screen (R3-7). Still missing: SEZ/export relief logic, real vendor adapters, people-dependent sign-offs.
+
 ## Sources and method
 
 Every requirement below was traced from five specs (see `specs/`) to code in `ZoikoGroup/zoiko-billing-platform` at commit `8f15a36` (main, 2026-12-01).

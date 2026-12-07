@@ -86,7 +86,8 @@ def test_another_organization_cannot_see_or_debit_the_invoice(w, db_session):
         svc.preview(other.id, inv.id, lines=[{"invoice_item_id": inv.items[0].id, "net_amount": 1}])
     with pytest.raises(NotFoundException):
         svc.get(other.id, note.id)
-    assert svc.list_for_invoice(other.id, inv.id) == []
+    with pytest.raises(NotFoundException):                              # R3-14: 404, not an empty list
+        svc.list_for_invoice(other.id, inv.id)
 
 
 # ── numbering ───────────────────────────────────────────────────────────

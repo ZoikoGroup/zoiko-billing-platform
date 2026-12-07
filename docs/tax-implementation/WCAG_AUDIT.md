@@ -112,4 +112,21 @@ panel (GST split, IRP facts) with the create debit note dialog, GSTIN input (emp
 with the 202 notice. Defects came from DOM checks, not axe (listed above). Mutation checks done (revert, test fails, restore): TaxTable scroll
 region, GSTIN `aria-describedby`, Super Admin `<nav>`, Platform Roles focus, invoice 202 polite status.
 
+## R3-20: real-browser axe scan (closes the browser part of R2-13)
+
+Run: `frontend/e2e/a11y.e2e.js` (README in `frontend/e2e/`), axe-core 4.13 in Chromium, tags wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa,
+colour contrast ON (jsdom could not measure it). Screens, each logged in as the role that owns it: Platform Roles, Certification modes with the
+Unmatched certification scopes panel, Tenant Approvals (and its MFA step-up prompt), Compliance Dashboard, Certification & Release, Webhook
+Inbox, Stripe (merged), Payout Reconciliation, Accounting Export, Tax Governance (overview, legal entities, registrations, activations, regime,
+MFA, add-entity dialog), debit notes list and detail, Tax Exceptions. Seeded local data (R3-9), default view of each.
+
+First run: three screens had a serious violation, all `color-contrast` (Webhook Inbox x5, Payout Reconciliation x1, Accounting Export x1):
+`text-slate-500` (#62748e) on the page background (#f8f7f4) is 4.44 to 4.48:1, under the 4.5:1 minimum for 12 px text. Fixed: the shared
+empty-state message (`billing-shared.jsx` EmptyState and both DataTable empty messages in `billing-ui.jsx`) and the Webhook Inbox status labels
+and table header now use `text-slate-600`. Test: `src/components/emptyMessageContrast.test.jsx` (3; mutation: reverting the EmptyState and Webhook
+Inbox classes fails 2, restored). Second run: zero violations of any impact (critical, serious, moderate, minor) on all 19 scans.
+
+Still open (not covered by this run): states that need other data (error and loading states, the populated Unmatched scopes form, non-empty Webhook
+Inbox detail rows), 320 px / 400 % reflow, dark mode, screen reader behaviour, a keyboard-only walkthrough, text spacing.
+
 No conformance level is claimed.

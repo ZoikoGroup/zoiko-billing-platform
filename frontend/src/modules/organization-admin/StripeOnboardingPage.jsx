@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link2 } from "lucide-react";
 import { completeAccountLinkReturn, getOnboardingStatus, startAccountLink } from "../../service/stripeReconciliationService";
+import { stripeConnectApi } from "../../service/billingService";
 import { useLegalEntities } from "../tax-governance/common";
 import { PageHeader, Button } from "../../components/billing-ui";
 import { ErrorState, Spinner } from "../../components/billing-shared";
@@ -24,13 +25,18 @@ function Items({ title, items }) {
   );
 }
 
-/** Stripe onboarding through Account Links. The status shown is always a fresh Stripe fetch, never the return URL. */
+/**
+ * The one Stripe screen (R3-7): onboarding through Account Links with the requirements status, the seller entity
+ * picker, a refresh from Stripe and disconnect. The old Billing "Payments > Stripe Connect" screen redirects here.
+ * The status shown is always a fresh Stripe fetch, never the return URL.
+ */
 export default function StripeOnboardingPage() {
   const { entities } = useLegalEntities();
   const [status, setStatus] = useState(null);
   const [seller, setSeller] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -62,13 +68,30 @@ export default function StripeOnboardingPage() {
     }
   };
 
+  const disconnect = async () => {
+    const confirmed = window.confirm(
+      "Disconnect this Stripe account? Zoiko will stop routing payments through it immediately. You can reconnect (the same or a different account) at any time."
+    );
+    if (!confirmed) return;
+    setDisconnecting(true);
+    try {
+      await stripeConnectApi.disconnect();
+      await load();
+    } catch (e) {
+      setError(e?.detail || e?.message || "Could not disconnect the Stripe account.");
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+
   if (error && status === null) return <ErrorState message={error} onRetry={load} />;
   if (status === null) return <Spinner />;
   const meta = STATE_TEXT[status.state] || STATE_TEXT.NOT_CONNECTED;
   const canStart = status.state !== "COMPLETE";
+  const isConnected = status.state !== "NOT_CONNECTED" && status.state !== "DISCONNECTED";
   return (
     <div className="space-y-6">
-      <PageHeader title="Stripe onboarding" description="Connect your own Stripe account so customers pay you directly. Zoiko never holds your money." icon={Link2} />
+      <PageHeader title="Stripe" description="Connect your own Stripe account so customers pay you directly. Zoiko never holds your money." icon={Link2} />
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
       <section aria-labelledby="stripe-state" aria-live="polite" className="space-y-3 rounded border p-4">
         <h2 id="stripe-state" className={`text-lg font-semibold ${meta.tone}`}>{meta.title}</h2>
@@ -92,7 +115,18 @@ export default function StripeOnboardingPage() {
           <Button onClick={start} disabled={busy || !seller}>{status.state === "NOT_CONNECTED" || status.state === "DISCONNECTED" ? "Start onboarding" : "Continue onboarding"}</Button>
         </div>
       ) : null}
-      <Button onClick={load} variant="secondary">Refresh status from Stripe</Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button onClick={load} variant="secondary">Refresh status from Stripe</Button>
+        {isConnected ? (
+          <Button onClick={disconnect} variant="secondary" disabled={disconnecting}>Disconnect Stripe account</Button>
+        ) : null}
+      </div>
+      {isConnected ? (
+        <p className="text-xs text-slate-500">
+          Disconnecting stops Zoiko from routing new payments through this Stripe account. It does not remove
+          Zoiko's access from your Stripe Dashboard; do that separately in Stripe if needed.
+        </p>
+      ) : null}
     </div>
   );
 }

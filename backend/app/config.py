@@ -501,6 +501,9 @@ class Settings(BaseSettings):
     TAX_IDENTIFIER_ENCRYPTION_KEY: str = ""
     TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS: str = ""
     TAX_IDENTIFIER_HASH_KEY: str = ""
+    # R3-10: set ONLY during a hash-key rotation window: the key the stored lookup hashes were made with. Lookups
+    # accept a match on either key; backend/scripts/rehash_tax_identifiers.py re-hashes every row to the current key.
+    TAX_IDENTIFIER_HASH_KEY_PREVIOUS: str = ""
     TAX_SECRET_CACHE_TTL_SECONDS: int = 300
     # Disabled (rotated-out) credential versions are destroyed by
     # reconciliation after this many days; re-enabling stays possible until then.

@@ -656,7 +656,7 @@ export default function CreditNotesPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Amount *</label>
-              <input type="number" min="0" step="0.01" value={applyForm.amount} onChange={(e) => setApplyForm((p) => ({ ...p, amount: e.target.value }))} className={inputClass} />
+              <input type="number" min="0" step={currencyStep(selectedCN?.currency || baseCurrency)} value={applyForm.amount} onChange={(e) => setApplyForm((p) => ({ ...p, amount: e.target.value }))} className={inputClass} />
             </div>
           </div>
         </Modal>

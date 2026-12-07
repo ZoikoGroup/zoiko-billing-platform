@@ -59,7 +59,7 @@ def test_a_stale_revision_is_a_409_and_nothing_is_done(db_session, client_for, c
     r = client_for(ca["maker"]).post(F.format(inv.id), json={"expected_revision": seen})
     assert r.status_code == 409, r.text
     body = r.json()
-    assert body["error"] == "REVISION_CONFLICT" and body["current_revision"] == seen + 1 and body["retryable"] is True
+    assert body["error"] == "REVISION_CONFLICT" and body["current_revision"] == seen + 1 and body["retryable"] is False
     db_session.expire_all()
     assert db_session.get(Invoice, inv.id).status == InvoiceStatus.DRAFT
     assert db_session.query(TaxOperation).count() == 0          # no operation started

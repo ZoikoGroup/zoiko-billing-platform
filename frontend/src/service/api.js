@@ -6,6 +6,7 @@ import {
   clearStoredSession,
 } from "./sessionStorage";
 import { API_BASE_URL, apiUrl } from "../config/apiBase";
+import { rememberErrorReference } from "./errorReference";
 
 const AUTH_INVALID_EVENT = "zoiko-billing-auth-session-invalid";
 
@@ -50,6 +51,9 @@ const humanizeField = (name) => {
 // HTTPException carries only `detail`, which for 5xx can contain raw exception
 // text (SQL, paths, provider errors) and is therefore never shown.
 export function userFacingErrorMessage(status, data) {
+  // R3-15: a 422 in the shared envelope has error=VALIDATION_ERROR, a generic message and the field list in
+  // `detail`; the field messages are what the user needs.
+  if (data?.error === "VALIDATION_ERROR" && Array.isArray(data.detail)) return validationMessage(data.detail);
   const structured = data && typeof data.error === "string" && typeof data.message === "string";
   if (structured) {
     // Even a structured 500 only ever shows its own generic message — never
@@ -61,20 +65,22 @@ export function userFacingErrorMessage(status, data) {
   // messages (e.g. "The payment provider could not start checkout…").
   if (status === 500 || (status > 500 && typeof data?.detail !== "string")) return GENERIC_SERVER_ERROR;
   let detail = data?.detail ?? data?.message;
-  if (Array.isArray(detail)) {
-    // FastAPI 422: "Unit price: must be greater than 0" — no raw snake_case
-    // field names, list indexes or "Value error," prefixes.
-    return detail.map((e) => {
-      const loc = Array.isArray(e?.loc) ? e.loc.filter((l) => typeof l === "string" && l !== "body" && l !== "query") : [];
-      const msg = String(e?.msg || "is invalid").replace(/^Value error,\s*/i, "");
-      const field = loc.length ? humanizeField(loc[loc.length - 1]) : "";
-      return field ? `${field}: ${msg}` : msg;
-    }).join(", ");
-  }
+  if (Array.isArray(detail)) return validationMessage(detail);
   if (detail && typeof detail === "object") {
     return typeof detail.message === "string" ? detail.message : null;
   }
   return typeof detail === "string" ? detail : null;
+}
+
+// FastAPI 422: "Unit price: must be greater than 0" — no raw snake_case
+// field names, list indexes or "Value error," prefixes.
+function validationMessage(detail) {
+  return detail.map((e) => {
+    const loc = Array.isArray(e?.loc) ? e.loc.filter((l) => typeof l === "string" && l !== "body" && l !== "query") : [];
+    const msg = String(e?.msg || "is invalid").replace(/^Value error,\s*/i, "");
+    const field = loc.length ? humanizeField(loc[loc.length - 1]) : "";
+    return field ? `${field}: ${msg}` : msg;
+  }).join(", ");
 }
 
 function createApiError(message, status, extra = {}) {
@@ -210,6 +216,10 @@ async function executeRequest(path, { method = "GET", body, headers = {}, auth =
       // Raw server text stays available for diagnostics, never for display.
       extra.serverDetail = data?.detail ?? data?.message;
       if (typeof data?.request_id === "string") extra.requestId = data.request_id;
+      // R3-15 shared error envelope: correlation_id (also the X-Request-ID header) and retryable.
+      const correlationId = typeof data?.correlation_id === "string" ? data.correlation_id : (extra.requestId || null);
+      if (correlationId) extra.correlationId = correlationId;
+      if (typeof data?.retryable === "boolean") extra.retryable = data.retryable;
       // Structured business-level error payload (e.g. a SUBSCRIPTION_LIMIT_REACHED
       // entitlement error — see backend/app/core/exceptions.py's ZoikoException.extra)
       // carried alongside the standard success/error/message/detail shape. Preserved
@@ -226,7 +236,9 @@ async function executeRequest(path, { method = "GET", body, headers = {}, auth =
     } catch {
       detail = res.status >= 500 ? GENERIC_SERVER_ERROR : res.statusText;
     }
-    throw createApiError(detail, res.status, extra);
+    const apiError = createApiError(detail, res.status, extra);
+    rememberErrorReference(apiError.message, extra.correlationId);
+    throw apiError;
   }
 
   if (res.status === 204) return null;

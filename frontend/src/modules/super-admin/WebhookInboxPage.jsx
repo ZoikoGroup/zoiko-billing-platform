@@ -63,7 +63,7 @@ export default function WebhookInboxPage() {
             onClick={() => setStatus(status === s ? "" : s)}
             className={`min-h-11 rounded-xl border p-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${status === s ? "border-2 border-brand-600" : "border-slate-200"}`}
           >
-            <div className="text-xs uppercase text-slate-500">{s.replace("_", " ")}</div>
+            <div className="text-xs uppercase text-slate-600">{s.replace("_", " ")}</div>
             <div className="text-2xl font-semibold text-slate-900">{summary?.[s] ?? 0}</div>
           </button>
         ))}
@@ -72,7 +72,7 @@ export default function WebhookInboxPage() {
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} role="region" aria-label="Received webhook events (scrollable)">
           <table className="min-w-full text-sm">
             <caption className="sr-only">Received webhook events (metadata only)</caption>
-            <thead className="text-left text-xs uppercase text-slate-500">
+            <thead className="text-left text-xs uppercase text-slate-600">
               <tr>
                 <th scope="col" className="p-3">Event</th><th scope="col" className="p-3">Type</th><th scope="col" className="p-3">Env</th>
                 <th scope="col" className="p-3">Status</th><th scope="col" className="p-3">Attempts</th><th scope="col" className="p-3">Received</th>

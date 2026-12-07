@@ -3058,11 +3058,13 @@ class BillingConfiguration(Base):
     address_line2            = Column(String(255), nullable=True)
 
     # ── Registration ──
-    business_registration_number = Column(String(100), nullable=True)
-    gst_number               = Column(String(50), nullable=True)
-    vat_number               = Column(String(50), nullable=True)
-    pan_number               = Column(String(50), nullable=True)
-    tin_number               = Column(String(50), nullable=True)
+    # R3-2: the typed registration numbers are encrypted at rest (enc:v1 envelope, same model as tax_number
+    # below). Python sees plaintext; every API response and audit entry carries the masked form only.
+    business_registration_number = Column(EncryptedIdentifier, nullable=True)
+    gst_number               = Column(EncryptedIdentifier, nullable=True)
+    vat_number               = Column(EncryptedIdentifier, nullable=True)
+    pan_number               = Column(EncryptedIdentifier, nullable=True)
+    tin_number               = Column(EncryptedIdentifier, nullable=True)
 
     # ── Invoicing ──
     invoice_prefix                  = Column(String(10), default="INV-")

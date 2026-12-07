@@ -160,6 +160,9 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     # R2-2: change a flag's enforcement mode (off | audit | enforce). Platform administrator (implicit), with
     # MFA step-up, a reason and an audit entry. Not explicit-only.
     "tax_certification.mode": set(),
+    # R3-1 (D-R2-c): list unmatched scopes and set their seller / registration. Platform administrator (implicit),
+    # MFA step-up, a reason and an audit entry. Not explicit-only.
+    "tax_certification.backfill": set(),
     # R2-2: the tax publisher's (Tax Lead) signature on a grandfather exception. Explicit-only.
     "tax_certification.grandfather_publish": {PlatformRole.TAX_PUBLISHER},
 }

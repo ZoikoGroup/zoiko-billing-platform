@@ -6,7 +6,7 @@ import {
   quoteApi, customerApi, productApi, pricingApi, settingsApi
 } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions } from "../../../utils/currency";
+import { getCurrencySelectOptions, UNIT_RATE_STEP} from "../../../utils/currency";
 import { CalculationEngine } from "../utils/calculation-engine";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, useConfirmationDialog } from "../../../components/billing-shared";
@@ -883,7 +883,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
                         </div>
                         <div>
                           <label className="block text-xs font-medium text-amber-700 mb-1">Overage Rate</label>
-                          <input type="number" min="0" step="0.01" value={item.overage_rate || ""} onChange={(e) => updateLineItem(item.id, "overage_rate", e.target.value)}
+                          <input type="number" min="0" step={UNIT_RATE_STEP} value={item.overage_rate || ""} onChange={(e) => updateLineItem(item.id, "overage_rate", e.target.value)}
                             className="w-full px-3 py-2 border border-amber-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 bg-white" placeholder="Per hour" />
                         </div>
                       </div>

@@ -331,7 +331,7 @@ class CreditNoteService:
             from app.modules.billing.services.pdf_service import generate_credit_note_pdf
             from app.modules.billing.services.settings_service import BillingConfigurationService
             org_config = BillingConfigurationService(self.db).get_configuration(organization_id)
-            pdf_bytes = generate_credit_note_pdf(cn, customer, org_config)
+            pdf_bytes = generate_credit_note_pdf(cn, customer, org_config, db=self.db)
         except Exception as e:
             logger.warning("Failed to generate PDF for credit note %d, sending without attachment: %s", cn.id, e)
 

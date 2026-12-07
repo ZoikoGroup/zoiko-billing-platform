@@ -140,6 +140,10 @@ class GovernedDebitService:
         return row
 
     def list_for_invoice(self, organization_id: int, invoice_id: int) -> list:
+        from app.modules.billing.models import Invoice
+
+        if self.db.query(Invoice.id).filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id).first() is None:
+            raise NotFoundException("Invoice", invoice_id)      # another tenant's id answers 404, not an empty list
         return (self.db.query(DebitNote).filter(DebitNote.organization_id == organization_id,
                                                 DebitNote.invoice_id == invoice_id).order_by(DebitNote.id).all())
 

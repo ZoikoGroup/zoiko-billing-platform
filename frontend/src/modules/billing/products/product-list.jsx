@@ -9,7 +9,14 @@ import HRPage from "../../../components/HRPage";
 import { Button, Modal } from "../../../components/billing-ui";
 import { productApi } from "../../../service/billingService";
 import { formatDisplayDate, formatDisplayCurrency } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions } from "../../../utils/currency";
+import { getCurrencySelectOptions, amountInputProps, amountDecimalsError } from "../../../utils/currency";
+
+// R3-3: default, list and cost price are money in the product's currency: at most that currency's decimals.
+function productAmountError(p, fallbackCurrency) {
+  const cur = p.currency || fallbackCurrency;
+  return amountDecimalsError(p.default_price, cur, "Default price") || amountDecimalsError(p.original_price, cur, "Original price")
+    || amountDecimalsError(p.cost_price, cur, "Cost price");
+}
 import { useCurrency } from "../utils/CurrencyContext";
 import useLatestRequest from "../utils/useLatestRequest";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
@@ -405,6 +412,8 @@ export default function ProductListPage() {
     const discount = parseFloat(newProduct.default_discount || 0);
     if (price < 0) { setFormError("Default price cannot be negative."); setFormLoading(false); return; }
     if (discount < 0 || discount > 100) { setFormError("Default discount must be between 0 and 100."); setFormLoading(false); return; }
+    const amountError = productAmountError(newProduct, baseCurrency);
+    if (amountError) { setFormError(amountError); setFormLoading(false); return; }
 
     try {
       await productApi.create({
@@ -441,6 +450,8 @@ export default function ProductListPage() {
     const discount = parseFloat(editProduct.default_discount || 0);
     if (price < 0) { setFormError("Default price cannot be negative."); setFormLoading(false); return; }
     if (discount < 0 || discount > 100) { setFormError("Default discount must be between 0 and 100."); setFormLoading(false); return; }
+    const amountError = productAmountError(editProduct, baseCurrency);
+    if (amountError) { setFormError(amountError); setFormLoading(false); return; }
 
     try {
       await productApi.update(editProduct.id, {
@@ -638,7 +649,7 @@ export default function ProductListPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Default Price *</label>
-            <input type="number" step="0.01" min="0" value={data.default_price || ""}
+            <input type="number" {...amountInputProps(data.currency || baseCurrency)} value={data.default_price || ""}
               onChange={(e) => setData((p) => ({ ...p, default_price: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </div>
@@ -697,7 +708,7 @@ export default function ProductListPage() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Original Price</label>
-                <input type="number" step="0.01" min="0" value={data.original_price || ""} placeholder="List price before discount"
+                <input type="number" {...amountInputProps(data.currency || baseCurrency)} value={data.original_price || ""} placeholder="List price before discount"
                   onChange={(e) => setData((p) => ({ ...p, original_price: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
@@ -705,7 +716,7 @@ export default function ProductListPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Cost Price</label>
-                <input type="number" step="0.01" min="0" value={data.cost_price || ""}
+                <input type="number" {...amountInputProps(data.currency || baseCurrency)} value={data.cost_price || ""}
                   onChange={(e) => setData((p) => ({ ...p, cost_price: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>

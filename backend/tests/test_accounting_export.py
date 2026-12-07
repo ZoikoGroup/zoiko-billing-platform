@@ -91,7 +91,7 @@ def test_drafts_and_out_of_period_documents_are_not_exported(w, zs):
     old.issue_date = TODAY - timedelta(days=90)
     db.commit()
     out = run(w)
-    assert out["reconciliation"]["by_type"] == {} and zs.entries == {}
+    assert out["nothing_to_export"] is True and zs.entries == {}
 
 
 # ── idempotency ──────────────────────────────────────────────────────────
@@ -193,8 +193,9 @@ def test_unknown_target_bad_period_and_default_zoikosuite_has_no_live_path(w):
     with pytest.raises(BadRequestException):
         run(w, start=TODAY - timedelta(days=400), end=TODAY)
     world_with_documents(w)
-    out = run(w)                                  # the shipped ZoikoSuite sink refuses every call: nothing leaves
-    assert out["status"] == "failed" and {r.error_code for r in records(w)} == {"SINK_UNAVAILABLE"}
+    with pytest.raises(BadRequestException):      # the shipped ZoikoSuite sink is not connected: blocked before the run
+        run(w)
+    assert records(w) == []
 
 
 # ── file / JSON sink ─────────────────────────────────────────────────────

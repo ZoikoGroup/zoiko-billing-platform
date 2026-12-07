@@ -294,3 +294,42 @@ export function formatAmountPlain(value, code) {
   if (!Number.isFinite(n)) return (0).toFixed(d);
   return n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 }
+
+// R3-3: unit rates (a price per unit, per API call, per seat) are stored with 4 decimals (NUMERIC(16,4)), so their
+// input step is 0.0001 whatever the currency; money amounts (flat fees, setup fees, default / cost / list prices,
+// minimum order, maximum discount, dunning fees) follow the currency's own decimals with amountInputProps.
+export const UNIT_RATE_STEP = '0.0001';
+export const UNIT_RATE_DECIMALS = 4;
+
+export function unitRateInputProps() {
+  return { step: UNIT_RATE_STEP, min: '0', inputMode: 'decimal' };
+}
+
+function decimalsOf(value) {
+  const s = String(value).trim();
+  if (!/^-?\d*\.?\d*$/.test(s)) return null;
+  const frac = (s.split('.')[1] || '').replace(/0+$/, '');
+  return frac.length;
+}
+
+// A message when a typed money amount has more decimals than the currency allows (JPY 10.5, KWD 1.2345, GBP 1.005),
+// else null. Blank is not an error here (the form's own required check handles it). Trailing zeros are fine.
+export function amountDecimalsError(value, code, label = 'Amount') {
+  if (value === '' || value === null || value === undefined) return null;
+  const d = getCurrencyDecimals(code);
+  const found = decimalsOf(value);
+  if (found === null || found <= d) return null;
+  const cur = String(code || '').trim().toUpperCase();
+  const where = cur ? ` for ${cur}` : '';
+  return d === 0
+    ? `${label} must be a whole number${where}.`
+    : `${label} can have at most ${d} decimal place${d === 1 ? '' : 's'}${where}.`;
+}
+
+// The same check for a unit rate (at most 4 decimals).
+export function unitRateDecimalsError(value, label = 'Unit price') {
+  if (value === '' || value === null || value === undefined) return null;
+  const found = decimalsOf(value);
+  if (found === null || found <= UNIT_RATE_DECIMALS) return null;
+  return `${label} can have at most ${UNIT_RATE_DECIMALS} decimal places.`;
+}

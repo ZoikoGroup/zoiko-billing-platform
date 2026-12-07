@@ -5,6 +5,7 @@ import { settingsApi, invalidateConfigCache } from "../../../service/billingServ
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { ErrorState } from "../../../components/billing-shared";
 import ConfirmDialog from "../../../components/ConfirmDialog";
+import { currencyStep } from "../../../utils/currency";
 import { SettingsSection, SettingRow, settingControlCls } from "../utils/SettingsLayout";
 import { KpiGrid, KpiCard } from "../utils/KpiGrid";
 
@@ -296,7 +297,7 @@ export default function CustomerSettingsPage() {
           </SettingRow>
           <SettingRow label="Credit limit" htmlFor="cs-limit"
             hint={<>The most a new customer may owe at once{orgCurrency ? `, in ${orgCurrency}` : ""}. Leave empty or 0 for no limit.</>}>
-            <input id="cs-limit" type="number" aria-label="Default credit limit" min="0" step="0.01" inputMode="decimal" placeholder="No limit"
+            <input id="cs-limit" type="number" aria-label="Default credit limit" min="0" step={currencyStep(orgCurrency)} inputMode="decimal" placeholder="No limit"
               value={form.credit_limit} onChange={(e) => updateField("credit_limit", e.target.value)}
               aria-invalid={creditLimitProblem ? "true" : undefined} className={controlCls(creditLimitProblem)} />
             {creditLimitProblem && <p role="alert" className="mt-1 text-xs text-red-600">{creditLimitProblem}</p>}

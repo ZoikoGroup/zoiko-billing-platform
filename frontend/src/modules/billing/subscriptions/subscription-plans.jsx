@@ -35,6 +35,7 @@ import {
   useConfirmationDialog,
 } from "../../../components/billing-shared";
 import { useCurrency } from "../utils/CurrencyContext";
+import { currencyStep } from "../../../utils/currency";
 
 const ITEMS_PER_PAGE = 10;
 
@@ -706,7 +707,7 @@ export default function SubscriptionPlansPage() {
                 </span>
                 <input
                   type="number"
-                  step="0.01"
+                  step={currencyStep(orgCurrency)}
                   min="0"
                   value={form.unit_price}
                   onChange={(e) => setForm((p) => ({ ...p, unit_price: e.target.value }))}
@@ -722,7 +723,7 @@ export default function SubscriptionPlansPage() {
                 </span>
                 <input
                   type="number"
-                  step="0.01"
+                  step={currencyStep(orgCurrency)}
                   min="0"
                   value={form.setup_fee}
                   onChange={(e) => setForm((p) => ({ ...p, setup_fee: e.target.value }))}

@@ -670,7 +670,7 @@ function DataTableCards({
       <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
         <EmptyIcon className="mb-3 h-10 w-10 text-slate-300" />
         <p className="mb-1 text-sm font-semibold text-slate-700">{emptyTitle}</p>
-        {emptyMessage && <p className="max-w-sm text-xs text-slate-500">{emptyMessage}</p>}
+        {emptyMessage && <p className="max-w-sm text-xs text-slate-600">{emptyMessage}</p>}
         {emptyAction && <div className="mt-4">{emptyAction}</div>}
       </div>
     );
@@ -978,7 +978,7 @@ export function DataTable({
                         <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
                           <EmptyIcon className="mb-3 h-10 w-10 text-slate-300" />
                           <p className="mb-1 text-sm font-semibold text-slate-700">{emptyTitle}</p>
-                          {emptyMessage && <p className="max-w-sm text-xs text-slate-500">{emptyMessage}</p>}
+                          {emptyMessage && <p className="max-w-sm text-xs text-slate-600">{emptyMessage}</p>}
                           {emptyAction && <div className="mt-4">{emptyAction}</div>}
                         </div>
                       </td>

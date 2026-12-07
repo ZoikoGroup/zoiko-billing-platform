@@ -57,6 +57,11 @@ class SinkUnavailable(Exception):
 class ExportSink(ABC):
     name: str = ""
 
+    def is_connected(self, organization_id: Optional[int] = None) -> bool:
+        """True when this target can really receive records for the organization. Fail closed: a target that
+        cannot say so must override this; the screen and the run use it to block BEFORE any record is built."""
+        return True
+
     @abstractmethod
     def deliver(self, batch_ref: str, records: List[ExportRecordPayload]) -> Dict[str, SinkResult]:
         ...
@@ -124,6 +129,10 @@ class ZoikoSuiteSink(ExportSink):
     def __init__(self, transport: Optional[ZoikoSuiteTransport] = None):
         self.transport = transport or _RefusingTransport()
 
+    def is_connected(self, organization_id: Optional[int] = None) -> bool:
+        # only a reviewed live transport counts; the default refusing one means "not connected" (fail closed)
+        return not isinstance(self.transport, _RefusingTransport)
+
     def deliver(self, batch_ref, records):
         replies = self.transport.post_entries(batch_ref, [to_zoikosuite_entry(r) for r in records])
         by_key = {r.get("idempotency_key"): r for r in replies}
@@ -155,6 +164,28 @@ def unregister_sink(name: str) -> None:
 
 def available_targets() -> List[str]:
     return sorted(_FACTORIES)
+
+
+TARGET_LABELS: Dict[str, str] = {"file_json": "JSON file download", "zoikosuite": "ZoikoSuite"}
+ZOIKOSUITE_NOT_CONNECTED = "Not connected — available once your ZoikoSuite connection is set up"
+
+
+def target_label(name: str) -> str:
+    return TARGET_LABELS.get(name, name)
+
+
+def target_capabilities(organization_id: Optional[int] = None) -> List[dict]:
+    """What the screen shows per target: readable label, whether it can be used now, and why not."""
+    out = []
+    for code in available_targets():
+        try:
+            connected = bool(resolve_sink(code).is_connected(organization_id))
+        except Exception:                                       # fail closed
+            connected = False
+        reason = None if connected else (ZOIKOSUITE_NOT_CONNECTED if code == "zoikosuite" else "Not available")
+        out.append({"code": code, "label": target_label(code), "available": connected, "reason": reason,
+                    "delivery": "download" if code == "file_json" else "push"})
+    return out
 
 
 def resolve_sink(name: str) -> ExportSink:

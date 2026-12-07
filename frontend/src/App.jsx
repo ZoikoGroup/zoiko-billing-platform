@@ -107,7 +107,6 @@ const PaymentDashboardPage = lazyRoute(() => import("./modules/billing/payments/
 const PaymentDetailPage = lazyRoute(() => import("./modules/billing/payments/payment-detail"));
 const PaymentReportsPage = lazyRoute(() => import("./modules/billing/payments/reports"));
 const PaymentSettingsPage = lazyRoute(() => import("./modules/billing/payments/settings"));
-const StripeConnectSettingsPage = lazyRoute(() => import("./modules/billing/payments/stripe-connect"));
 const StripeConnectCallbackPage = lazyRoute(() => import("./modules/billing/payments/stripe-connect-callback"));
 const CollectionsReceivablesPage = lazyRoute(() => import("./modules/billing/payments/collections-receivables"));
 const CollectionsDashboardPage = lazyRoute(() => import("./modules/billing/payments/collections-dashboard"));
@@ -259,7 +258,6 @@ const BILLING_ROUTES = [
   { path: "/billing/payments/:id", element: <PaymentDetailPage /> },
   { path: "/billing/payments/reports", element: <PaymentReportsPage /> },
   { path: "/billing/payments/settings", element: <PaymentSettingsPage /> },
-  { path: "/billing/payments/stripe-connect", element: <StripeConnectSettingsPage /> },
   { path: "/billing/payments/stripe-connect/callback", element: <StripeConnectCallbackPage /> },
   { path: "/billing/credits", element: <CreditsPage /> },
   { path: "/billing/refunds", element: <RefundsPage /> },
@@ -323,7 +321,9 @@ const SUPER_ADMIN_ROUTES = [
 // Legacy Super Admin paths that must keep working (bookmarks, old links)
 // but no longer render their own copy of a page — they redirect to the one
 // canonical location above.
-const SUPER_ADMIN_LEGACY_REDIRECTS = [
+export const SUPER_ADMIN_LEGACY_REDIRECTS = [
+  // R3-7: the Billing "Payments > Stripe Connect" screen was merged into the one Stripe screen in Org Admin.
+  { from: "/billing/payments/stripe-connect", to: "/organization-admin/stripe-onboarding" },
   { from: "/dashboard", to: "/super-admin/dashboard" },
   { from: "/users", to: "/super-admin/users" },
   { from: "/settings", to: "/super-admin/dashboard" },

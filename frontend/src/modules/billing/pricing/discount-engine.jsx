@@ -7,7 +7,7 @@ import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import { discountApi } from "../../../service/billingService";
 import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { formatDisplayDate, formatDisplayCurrency } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions } from "../../../utils/currency";
+import { getCurrencySelectOptions, amountInputProps, amountDecimalsError } from "../../../utils/currency";
 import { Spinner, EmptyState, ErrorState, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import useLatestRequest from "../utils/useLatestRequest";
 
@@ -143,6 +143,11 @@ function DiscountFormModal({ show, onClose, onSave, editItem, saving }) {
     if (!form.name.trim()) return setFormError("Name is required");
     if (form.discount_value === "" || Number(form.discount_value) < 0) return setFormError("Discount value is required");
     if (!form.valid_from) return setFormError("Valid from date is required");
+    // R3-3: money amounts follow the currency's decimals (a percentage is not money).
+    const amountError = (form.value_type === "fixed" ? amountDecimalsError(form.discount_value, form.currency, "Discount value") : null)
+      || amountDecimalsError(form.min_order_amount, form.currency, "Min order amount")
+      || amountDecimalsError(form.max_discount_amount, form.currency, "Max discount");
+    if (amountError) return setFormError(amountError);
     const rangeError = validateDiscountDates(form.valid_from, form.valid_to);
     // The range error is already shown (and announced) under Valid To; take
     // the user there instead of repeating it in the banner.
@@ -214,7 +219,7 @@ function DiscountFormModal({ show, onClose, onSave, editItem, saving }) {
               {VALUE_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </div>
-          <div><label htmlFor="discount-value" className="block text-xs font-medium text-slate-500 mb-1">Value *</label><input id="discount-value" type="number" step="0.01" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.discount_value} onChange={e => set("discount_value", e.target.value)} /></div>
+          <div><label htmlFor="discount-value" className="block text-xs font-medium text-slate-500 mb-1">Value *</label><input id="discount-value" type="number" {...(form.value_type === "fixed" ? amountInputProps(form.currency) : { step: "0.01", min: "0" })} className="w-full border rounded-lg px-3 py-2 text-sm" value={form.discount_value} onChange={e => set("discount_value", e.target.value)} /></div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div><label htmlFor="discount-currency" className="block text-xs font-medium text-slate-500 mb-1">Currency</label>
@@ -222,8 +227,8 @@ function DiscountFormModal({ show, onClose, onSave, editItem, saving }) {
               {CURRENCY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
           </div>
-          <div><label htmlFor="discount-min-order-amount" className="block text-xs font-medium text-slate-500 mb-1">Min Order Amount</label><input id="discount-min-order-amount" type="number" step="0.01" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.min_order_amount} onChange={e => set("min_order_amount", e.target.value)} /></div>
-          <div><label htmlFor="discount-max-discount" className="block text-xs font-medium text-slate-500 mb-1">Max Discount</label><input id="discount-max-discount" type="number" step="0.01" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.max_discount_amount} onChange={e => set("max_discount_amount", e.target.value)} /></div>
+          <div><label htmlFor="discount-min-order-amount" className="block text-xs font-medium text-slate-500 mb-1">Min Order Amount</label><input id="discount-min-order-amount" type="number" {...amountInputProps(form.currency)} className="w-full border rounded-lg px-3 py-2 text-sm" value={form.min_order_amount} onChange={e => set("min_order_amount", e.target.value)} /></div>
+          <div><label htmlFor="discount-max-discount" className="block text-xs font-medium text-slate-500 mb-1">Max Discount</label><input id="discount-max-discount" type="number" {...amountInputProps(form.currency)} className="w-full border rounded-lg px-3 py-2 text-sm" value={form.max_discount_amount} onChange={e => set("max_discount_amount", e.target.value)} /></div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div><label htmlFor="discount-valid-from" className="block text-xs font-medium text-slate-500 mb-1">Valid From *</label><input id="discount-valid-from" type="datetime-local" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.valid_from} onChange={e => set("valid_from", e.target.value)} /></div>

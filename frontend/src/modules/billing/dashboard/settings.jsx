@@ -10,7 +10,7 @@ import { settingsApi } from "../../../service/billingService";
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { setOrgClock } from "../utils/DateRangeContext";
 import {
-  formatCurrency, getCurrencySelectOptions,
+  formatCurrency, getCurrencySelectOptions, currencyStep,
 } from "../../../utils/currency";
 import { formatNumber, getEffectiveLocale } from "../../../utils/locale";
 import { formatLastUpdated, DashboardHeader, ErrorState } from "../../../components/billing-shared";
@@ -2167,7 +2167,7 @@ export default function BillingSettingsPage() {
                   }} />
               </Field>
               <Field id="late_payment_fee_flat" label="Late Fee (Fixed)" description={`A fixed amount in ${form.base_currency} added once overdue. 0 for none.`}>
-                <Input id="late_payment_fee_flat" type="number" value={form.late_payment_fee_flat} min={0} step={0.01} suffix={form.base_currency} ariaLabel="Late payment fee flat amount"
+                <Input id="late_payment_fee_flat" type="number" value={form.late_payment_fee_flat} min={0} step={currencyStep(form.base_currency)} suffix={form.base_currency} ariaLabel="Late payment fee flat amount"
                   onChange={(e) => update("late_payment_fee_flat", Math.max(0, parseFloat(e.target.value) || 0))} />
               </Field>
             </div>

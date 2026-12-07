@@ -34,6 +34,7 @@ import {
   formatDateTime,
   displayValue,
 } from "./constants";
+import { currencyStep } from "../../utils/currency";
 
 const HUB_NAME = "Products & Pricing";
 const PLANS_PATH = "/super-admin/commercial/plans";
@@ -401,7 +402,7 @@ function DraftModal({ open, onClose, mode, source, sourceLabel, planName, onSubm
           <input id="cv-currency" maxLength={3} value={form.currency} onChange={set("currency")} placeholder="USD" className={`${FORM_CONTROL_CLASS} uppercase`} />
         </Field>
         <Field label="Price" htmlFor="cv-price" hint="Leave blank until an approved catalogue supplies a price.">
-          <input id="cv-price" type="number" min="0" step="0.01" value={form.price_amount} onChange={set("price_amount")} className={FORM_CONTROL_CLASS} />
+          <input id="cv-price" type="number" min="0" step={currencyStep(form.currency)} value={form.price_amount} onChange={set("price_amount")} className={FORM_CONTROL_CLASS} />
         </Field>
         <div className="hidden sm:block" aria-hidden="true" />
         <Field label="Max users" htmlFor="cv-users" hint="Blank means not set.">
