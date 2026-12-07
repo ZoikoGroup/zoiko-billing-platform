@@ -8,15 +8,17 @@ const PAYING_ROLES = new Set(["org_admin", "billing_admin"]);
 // Any other org role is locked out entirely while the account is locked.
 const ORG_ROLES = new Set(["org_admin", "billing_admin", "finance_approver", "auditor"]);
 
-// After the free trial is over and nothing has been paid, the workspace is
-// closed: the trial's read-only recovery window, a suspension, or a used
-// trial with no subscription at all. Only the Zoiko Subscription page (to
-// pay) stays reachable. Paying activates the plan and lifts the lock.
+// The workspace is closed only when the backend gate (require_active_subscription)
+// would block it anyway: a SUSPENDED subscription. Only the Zoiko Subscription
+// page (to pay) stays reachable; paying activates the plan and lifts the lock.
+// During the trial's recovery window (trial_recovery) the org keeps read /
+// export access and TrialBanner shows the countdown and the pay CTA. A used
+// trial with no subscription is moved into trial_recovery by the backend when
+// this payload is read, and a paid-then-cancelled org is deliberately left
+// alone there, so neither is locked here.
 export function isLockedPayload(payload) {
   if (!payload) return false;
-  const status = String(payload.subscription?.status || "").toLowerCase();
-  if (status === "suspended" || status === "trial_recovery") return true;
-  return !payload.subscription && Boolean(payload.account) && payload.account.trial_eligible === false;
+  return String(payload.subscription?.status || "").toLowerCase() === "suspended";
 }
 
 /**
