@@ -195,6 +195,17 @@ jobs:
             done
             [ "$TAX_KEYS_MISSING" = 0 ] || exit 1
             chmod 600 "$ENV_FILE"
+            # Every secret listed in `envs:` is exported to this script, EMPTY when
+            # the GitHub secret is not set. pydantic-settings ranks environment
+            # variables above backend/.env, so an empty exported
+            # TAX_IDENTIFIER_ENCRYPTION_KEY hid the real key kept in .env and the
+            # key check / alembic failed with "is not set". Everything non-empty
+            # has been written to .env above, so drop them all from the
+            # environment: from here on .env is the single source, exactly as for
+            # the systemd service.
+            unset PLATFORM_STRIPE_SECRET_KEY PLATFORM_STRIPE_PUBLISHABLE_KEY PLATFORM_STRIPE_WEBHOOK_SECRET \
+                  STRIPE_SECRET_KEY STRIPE_PUBLISHABLE_KEY STRIPE_WEBHOOK_SECRET STRIPE_CONNECT_CLIENT_ID \
+                  TAX_IDENTIFIER_ENCRYPTION_KEY TAX_IDENTIFIER_HASH_KEY
             # ─────────────────────────────────────────────────────────────────────
             source venv/bin/activate
             echo "pip: $(pip --version 2>&1)"
