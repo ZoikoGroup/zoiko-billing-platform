@@ -40,8 +40,8 @@ def _acct(aid="acct_1", active=False):
     }, "k")
 
 
-def _run(db, org=1, aid="acct_1", active=False, token_exc=None, state=None):
-    state = state or issue_oauth_state(org)
+def _run(db, org=1, aid="acct_1", active=False, token_exc=None, state=None, uri=URI):
+    state = state or issue_oauth_state(db, org, 5, URI)
     ms = MagicMock()
     if token_exc:
         ms.OAuth.token.side_effect = token_exc
@@ -50,7 +50,7 @@ def _run(db, org=1, aid="acct_1", active=False, token_exc=None, state=None):
             {"stripe_user_id": aid, "scope": "read_write"}, "k")
     ms.Account.retrieve.return_value = _acct(aid, active)
     with patch.object(scs, "_stripe_module", return_value=ms):
-        return StripeConnectService(db).complete_oauth(org, "code", created_by=5, state=state)
+        return StripeConnectService(db).complete_oauth(org, "code", created_by=5, state=state, redirect_uri=uri)
 
 
 def test_stripeobject_response_persists_and_is_not_marked_connected(db):
@@ -69,6 +69,11 @@ def test_active_account_is_connected(db):
 def test_invalid_state_never_reaches_stripe(db):
     with pytest.raises(BadRequestException):
         _run(db, state="bogus")
+
+
+def test_wrong_redirect_uri_refused(db):
+    with pytest.raises(BadRequestException):
+        _run(db, uri="https://evil/cb")
 
 
 def test_invalid_code_gives_safe_message(db):
@@ -104,17 +109,19 @@ def test_account_owned_by_other_tenant_refused(db):
 
 
 def test_db_failure_is_safe_400(db):
-    st = issue_oauth_state(1)
+    st = issue_oauth_state(db, 1, 5, URI)
     real_commit = db.commit
     calls = {"n": 0}
 
     def flaky():
         calls["n"] += 1
-        if calls["n"] >= 1:
+        if calls["n"] == 1:
+            return real_commit()
+        if calls["n"] >= 2:
             raise RuntimeError("db down")
     ms = MagicMock()
     ms.OAuth.token.return_value = stripe.StripeObject.construct_from({"stripe_user_id": "acct_9"}, "k")
     ms.Account.retrieve.return_value = _acct("acct_9")
     with patch.object(scs, "_stripe_module", return_value=ms), patch.object(db, "commit", flaky):
         with pytest.raises(BadRequestException, match="could not save"):
-            StripeConnectService(db).complete_oauth(1, "c", created_by=5, state=st)
+            StripeConnectService(db).complete_oauth(1, "c", created_by=5, state=st, redirect_uri=URI)
