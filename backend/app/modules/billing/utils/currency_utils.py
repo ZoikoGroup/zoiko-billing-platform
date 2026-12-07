@@ -42,12 +42,14 @@ CURRENCY_SYMBOL_MAP = {
     "OMR": "\u0631.\u0639",
 }
 
+# ISO 4217 minor units (P2-5) for the currencies the PSP and the money columns treat the same way.
+# Not listed on purpose: ISK and UGX (ISO 0, but Stripe takes them with 2 decimals) and MGA (ISO 2, but
+# Stripe takes it with 0), so the PSP conversion in stripe_service stays correct for them. tax/currencies.py
+# holds the full ISO table the governed tax engine uses.
 CURRENCY_DECIMAL_MAP = {
-    "JPY": 0,
-    "KRW": 0,
-    "KWD": 3,
-    "BHD": 3,
-    "OMR": 3,
+    "JPY": 0, "KRW": 0, "BIF": 0, "CLP": 0, "DJF": 0, "GNF": 0, "KMF": 0, "PYG": 0, "RWF": 0,
+    "VND": 0, "VUV": 0, "XAF": 0, "XOF": 0, "XPF": 0,
+    "KWD": 3, "BHD": 3, "OMR": 3, "JOD": 3, "TND": 3,
 }
 
 
@@ -56,7 +58,7 @@ def get_currency_symbol(currency_code: str) -> str:
 
 
 def get_currency_decimal_digits(currency_code: str) -> int:
-    return CURRENCY_DECIMAL_MAP.get(currency_code, 2)
+    return CURRENCY_DECIMAL_MAP.get((currency_code or "").strip().upper(), 2)
 
 
 # Single source of truth for the billing module's rounding policy: ROUND_HALF_UP
@@ -69,6 +71,33 @@ def round_money(amount, currency_code: str = None) -> Decimal:
     digits = get_currency_decimal_digits(currency_code) if currency_code else 2
     quantum = Decimal(1).scaleb(-digits)
     return Decimal(str(amount)).quantize(quantum, rounding=ROUND_HALF_UP)
+
+
+def money_json(amount, currency_code: str = None):
+    """R2-15: a money amount for a JSON number field, computed from Decimal and quantized to the currency's
+    minor units first (JPY 0, GBP 2, KWD 3). float() of the quantized value serializes as the shortest exact
+    text (1200.013, never 1200.0129999), so response shapes stay numbers but carry no binary float noise."""
+    return float(round_money(amount if amount is not None else 0, currency_code))
+
+
+def split_amount(total, count: int, currency_code: str = None) -> list:
+    """Split `total` over `count` periods at the currency's minor units: equal rounded shares, the last period
+    absorbs the remainder, so the parts always add up to the rounded total exactly (no minor unit lost or
+    invented). count < 1 gives []."""
+    if count < 1:
+        return []
+    total = round_money(total, currency_code)
+    share = round_money(total / Decimal(count), currency_code)
+    parts = [share] * (count - 1)
+    parts.append(total - share * (count - 1))
+    return parts
+
+
+def format_amount(amount, currency_code: str = None) -> str:
+    """Amount text with thousands separators at the currency's own minor units (JPY 0, GBP 2, KWD 3).
+    Same text as the old f"{round_money(x, cur):,.2f}" for every 2-decimal currency."""
+    digits = get_currency_decimal_digits(currency_code) if currency_code else 2
+    return f"{round_money(amount, currency_code):,.{digits}f}"
 
 
 def percentage_of(amount, percentage) -> Decimal:

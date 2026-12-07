@@ -21,6 +21,7 @@ const mockVoid = vi.fn();
 const mockApplyToInvoice = vi.fn();
 const mockSendEmail = vi.fn();
 const mockGetConfig = vi.fn();
+const mockDownloadCreditNotePdf = vi.fn();
 
 vi.mock("../../../service/billingService", () => ({
   creditNoteApi: {
@@ -34,6 +35,9 @@ vi.mock("../../../service/billingService", () => ({
     void: (...args) => mockVoid(...args),
     applyToInvoice: (...args) => mockApplyToInvoice(...args),
     sendEmail: (...args) => mockSendEmail(...args),
+  },
+  governedTaxApi: {
+    downloadCreditNotePdf: (...args) => mockDownloadCreditNotePdf(...args),
   },
   settingsApi: {
     getConfig: (...args) => mockGetConfig(...args),
@@ -139,6 +143,14 @@ describe("CreditNoteDetailPage — happy path", () => {
 });
 
 describe("CreditNoteDetailPage — apply-to-invoice validation", () => {
+  it.each([["KWD", "0.001"], ["JPY", "1"], ["GBP", "0.01"]])(
+    "the apply-amount input step follows the currency decimals (%s -> %s)", async (currency, step) => {
+      await loadPage({ status: "issued", remaining_amount: 110, currency });
+      fireEvent.click(screen.getByRole("button", { name: "Apply to Invoice" }));
+      const [, amountInput] = await waitFor(() => screen.getAllByRole("spinbutton"));
+      expect(amountInput.getAttribute("step")).toBe(step);
+    });
+
   it("blocks the API call and shows an error when amount is zero", async () => {
     await loadPage({ status: "issued", remaining_amount: 110 });
 
@@ -197,5 +209,17 @@ describe("CreditNoteDetailPage — void has no confirmation gate", () => {
 
     await waitFor(() => expect(mockVoid).toHaveBeenCalledTimes(1));
     expect(mockVoid).toHaveBeenCalledWith(77, undefined);
+  });
+});
+
+describe("CreditNoteDetailPage — the PDF is the server's (full tax numbers)", () => {
+  it("Download asks the server for the credit note PDF instead of building one in the browser", async () => {
+    mockDownloadCreditNotePdf.mockResolvedValue(undefined);
+    await loadPage({ status: "issued" });
+
+    fireEvent.click((await screen.findAllByRole("button", { name: "Download" }))[0]);
+
+    await waitFor(() => expect(mockDownloadCreditNotePdf).toHaveBeenCalledTimes(1));
+    expect(mockDownloadCreditNotePdf).toHaveBeenCalledWith(77, "CN-0077.pdf");
   });
 });

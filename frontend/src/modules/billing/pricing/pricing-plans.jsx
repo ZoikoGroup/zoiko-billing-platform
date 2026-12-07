@@ -5,7 +5,14 @@ import HRPage from "../../../components/HRPage";
 import { Button, Modal } from "../../../components/billing-ui";
 import { pricingApi, productApi } from "../../../service/billingService";
 import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
-import { getCurrencySelectOptions } from "../../../utils/currency";
+import { getCurrencySelectOptions, amountInputProps, unitRateInputProps, amountDecimalsError, unitRateDecimalsError } from "../../../utils/currency";
+
+// R3-3: unit price and tier prices are rates (4 decimals); flat fee and setup fee are money in the plan's currency.
+function planAmountError(plan, fallbackCurrency) {
+  const cur = plan.currency || fallbackCurrency;
+  return unitRateDecimalsError(plan.price, "Unit price") || amountDecimalsError(plan.flat_fee, cur, "Flat fee")
+    || amountDecimalsError(plan.setup_fee, cur, "Setup fee");
+}
 import { formatDisplayDate, formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
 import { Spinner, Pagination, ProductSelector, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import useLatestRequest from "../utils/useLatestRequest";
@@ -361,6 +368,11 @@ export default function PricingPlansPage() {
         return;
       }
       const enriched = applyProductDefaults(newPlan, selectedProduct);
+      const amountError = planAmountError(enriched, orgCurrency);
+      if (amountError) {
+        setFormError(amountError);
+        return;
+      }
       const payload = {
         ...enriched,
         unit_price: parseFloat(enriched.price) || 0,
@@ -423,6 +435,11 @@ export default function PricingPlansPage() {
         return;
       }
       const enriched = applyProductDefaults(editPlan, selectedProduct);
+      const amountError = planAmountError(enriched, orgCurrency);
+      if (amountError) {
+        setFormError(amountError);
+        return;
+      }
       const payload = {
         ...enriched,
         unit_price: parseFloat(enriched.price) || 0,
@@ -501,6 +518,8 @@ export default function PricingPlansPage() {
 
   const addFormTier = () => {
     if (!newTier.from || !newTier.price) return;
+    const tierError = unitRateDecimalsError(newTier.price, "Tier price") || amountDecimalsError(newTier.flat_fee, newPlan.currency || orgCurrency, "Tier flat fee");
+    if (tierError) { setFormError(tierError); return; }
     setFormTiers([...formTiers, { ...newTier, id: Date.now() }]);
     setNewTier({ from: "", to: "", price: "", flat_fee: "" });
   };
@@ -643,14 +662,14 @@ export default function PricingPlansPage() {
           {modelCfg.showUnitPrice && (
             <div>
               <label htmlFor="pp-unit-price" className="block text-sm font-medium text-slate-700 mb-1">Unit Price *</label>
-              <input id="pp-unit-price" type="number" step="0.01" min="0" value={data.price || ""} onChange={(e) => onChange({ ...data, price: e.target.value })}
+              <input id="pp-unit-price" type="number" {...unitRateInputProps()} value={data.price || ""} onChange={(e) => onChange({ ...data, price: e.target.value })}
                 className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
           )}
           {modelCfg.showFlatFee && (
             <div>
               <label htmlFor="pp-flat-fee" className="block text-sm font-medium text-slate-700 mb-1">Flat Fee</label>
-              <input id="pp-flat-fee" type="number" step="0.01" min="0" value={data.flat_fee || ""} onChange={(e) => onChange({ ...data, flat_fee: e.target.value })}
+              <input id="pp-flat-fee" type="number" {...amountInputProps(data.currency || orgCurrency)} value={data.flat_fee || ""} onChange={(e) => onChange({ ...data, flat_fee: e.target.value })}
                 className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" placeholder="Optional base fee" />
             </div>
           )}
@@ -659,7 +678,7 @@ export default function PricingPlansPage() {
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label htmlFor="pp-setup-fee" className="block text-sm font-medium text-slate-700 mb-1">Setup Fee</label>
-            <input id="pp-setup-fee" type="number" step="0.01" min="0" value={data.setup_fee ?? ""} onChange={(e) => onChange({ ...data, setup_fee: e.target.value })}
+            <input id="pp-setup-fee" type="number" {...amountInputProps(data.currency || orgCurrency)} value={data.setup_fee ?? ""} onChange={(e) => onChange({ ...data, setup_fee: e.target.value })}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </div>
           <div>
@@ -734,9 +753,9 @@ export default function PricingPlansPage() {
               <span className="text-slate-500">→</span>
               <input type="number" placeholder="To" value={newTier.to} onChange={(e) => setNewTier((p) => ({ ...p, to: e.target.value }))}
                 className="w-20 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              <input type="number" step="0.01" placeholder="Price" value={newTier.price} onChange={(e) => setNewTier((p) => ({ ...p, price: e.target.value }))}
+              <input type="number" {...unitRateInputProps()} placeholder="Price" value={newTier.price} onChange={(e) => setNewTier((p) => ({ ...p, price: e.target.value }))}
                 className="w-24 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              <input type="number" step="0.01" placeholder="Flat fee" value={newTier.flat_fee} onChange={(e) => setNewTier((p) => ({ ...p, flat_fee: e.target.value }))}
+              <input type="number" {...amountInputProps(data.currency || orgCurrency)} placeholder="Flat fee" value={newTier.flat_fee} onChange={(e) => setNewTier((p) => ({ ...p, flat_fee: e.target.value }))}
                 className="w-24 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               <button onClick={addFormTier} disabled={!newTier.from || !newTier.price}
                 className="px-3 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 disabled:opacity-50">Add</button>

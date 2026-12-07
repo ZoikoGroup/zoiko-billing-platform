@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { BarChart3, RefreshCw, Zap, DollarSign, Activity, Calendar, Search, Plus, X, AlertCircle, CheckCircle, Settings2, FlaskConical, Download, Gauge } from "lucide-react";
+import { BarChart3, RefreshCw, Zap, Calendar, Search, Plus, X, AlertCircle, CheckCircle, Settings2, FlaskConical, Download, Gauge, PauseCircle, Layers } from "lucide-react";
+import { KpiGrid, KpiCard, KpiCardSkeleton } from "../utils/KpiGrid";
 import HRPage from "../../../components/HRPage";
 import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import { productApi } from "../../../service/billingService";
 import { formatDisplayDate, formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
+import { amountInputProps, amountDecimalsError } from "../../../utils/currency";
 import { ErrorState, EmptyState, SuccessMessage, useConfirmationDialog } from "../../../components/billing-shared";
 import { downloadCSV } from "../../../utils/export-helpers";
 
@@ -62,6 +64,10 @@ export default function UsageBillingPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
   const [dateRange, setDateRange] = useState({ from: "", to: "" });
+  // KPI-card / chip filters on top of search + created date.
+  const [statusFilter, setStatusFilter] = useState("");   // "" | active | inactive
+  const [modelFilter, setModelFilter] = useState("");     // "" | subscribable
+  const [typeFilter, setTypeFilter] = useState("");       // "" | Sum | Max | Unique Count | Last Value
   const [successMessage, setSuccessMessage] = useState(null);
 
   const [showCreate, setShowCreate] = useState(false);
@@ -116,7 +122,9 @@ export default function UsageBillingPage() {
 
   useEffect(() => { fetchData(true); }, [fetchData]);
 
-  const mergedProducts = useMemo(() => {
+  // Search + created-date view; the KPI counts are taken from this so a card
+  // always shows how many meters it would leave in the table.
+  const baseProducts = useMemo(() => {
     const merged = [...new Map([...usageProducts, ...allProducts].map((p) => [p.id, p])).values()];
     return merged.filter((p) => {
       const matchesSearch = !search || p.name?.toLowerCase().includes(search.toLowerCase()) || (p.code || "").toLowerCase().includes(search.toLowerCase());
@@ -128,32 +136,36 @@ export default function UsageBillingPage() {
     });
   }, [usageProducts, allProducts, search, dateRange]);
 
+  const mergedProducts = useMemo(() => baseProducts.filter((p) =>
+    (!statusFilter || p.status === statusFilter)
+    && (!modelFilter || Boolean(p.is_subscribable))
+    && (!typeFilter || meterTypeFor(p) === typeFilter)), [baseProducts, statusFilter, modelFilter, typeFilter]);
+
   const activeMeters = mergedProducts.filter((p) => p.status === "active");
+  const baseActive = baseProducts.filter((p) => p.status === "active").length;
+  const baseInactive = baseProducts.length - baseActive;
+  const baseSubscribable = baseProducts.filter((p) => p.is_subscribable).length;
+  const typeCounts = METER_TYPES.map((t) => ({ ...t, count: baseProducts.filter((p) => meterTypeFor(p) === t.label).length }));
+  const share = (n) => (baseProducts.length ? Math.round((n / baseProducts.length) * 100) : 0);
 
   // Refresh deliberately keeps the current search/date filter (it re-fetches
   // with the same view); Clear is the explicit way back to everything.
-  const hasActiveFilters = Boolean(search || dateRange.from || dateRange.to);
-  const clearFilters = () => { setSearch(""); setDateRange({ from: "", to: "" }); };
+  const hasActiveFilters = Boolean(search || dateRange.from || dateRange.to || statusFilter || modelFilter || typeFilter);
+  const clearFilters = () => { setSearch(""); setDateRange({ from: "", to: "" }); setStatusFilter(""); setModelFilter(""); setTypeFilter(""); };
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const presetFrom = (days) => { const from = new Date(); from.setDate(from.getDate() - (days - 1)); return iso(from); };
+  const applyPreset = (days) => setDateRange({ from: presetFrom(days), to: iso(new Date()) });
+  const presetActive = (days) => dateRange.from === presetFrom(days) && dateRange.to === iso(new Date());
   const invalidRange = Boolean(dateRange.from && dateRange.to && dateRange.from > dateRange.to);
-  const totalBaseValue = activeMeters.reduce((s, p) => s + parseFloat(p.default_price || 0), 0);
-  const activeCurrencies = [...new Set(activeMeters.map((p) => p.currency || baseCurrency))];
-  const subscribableCount = mergedProducts.filter((p) => p.is_subscribable).length;
-  const unitTypeCount = new Set(mergedProducts.map((p) => p.unit_label || "unit")).size;
-  const meterTypeCount = new Set(mergedProducts.map(meterTypeFor)).size;
-
-  const summaryCards = [
-    { label: "Active Meters", value: activeMeters.length, sub: `${mergedProducts.length} total configured`, icon: Gauge, tint: "bg-amber-100 text-amber-700", iconBg: "bg-gradient-to-br from-amber-500 to-orange-500" },
-    { label: "Meter Types", value: meterTypeCount, sub: "Sum · Max · Unique · Last", icon: Activity, tint: "bg-brand-50 text-brand-700", iconBg: "bg-gradient-to-br from-brand to-brand-hover" },
-    { label: "Active Unit Price", value: totalBaseValue > 0 ? (activeCurrencies.length === 1 ? formatCurrency(totalBaseValue, activeCurrencies[0]) : "Mixed") : "—", sub: "Sum of active meter prices", icon: DollarSign, tint: "bg-blue-100 text-blue-700", iconBg: "bg-gradient-to-br from-blue-500 to-cyan-500" },
-    { label: "Billing Model", value: subscribableCount > 0 ? "Hybrid" : "Pay-as-you-go", sub: `${subscribableCount} subscribable meter(s)`, icon: Zap, tint: "bg-emerald-100 text-emerald-700", iconBg: "bg-gradient-to-br from-emerald-500 to-green-500" },
-  ];
-
   const handleCreateMeter = async () => {
     setFormLoading(true);
     setFormError(null);
     const price = parseFloat(createForm.unit_price || 0);
     if (!createForm.name) { setFormError("Meter name is required."); setFormLoading(false); return; }
     if (price < 0) { setFormError("Unit price cannot be negative."); setFormLoading(false); return; }
+    // R3-3: the meter's price is stored as the product's default price (money in the meter's currency).
+    const priceError = amountDecimalsError(createForm.unit_price, createForm.currency, "Unit price");
+    if (priceError) { setFormError(priceError); setFormLoading(false); return; }
     try {
       await productApi.create({
         name: createForm.name,
@@ -228,9 +240,8 @@ export default function UsageBillingPage() {
   if (loading) {
     return (
       <HRPage title="Usage Billing" subtitle="Metered billing products and usage-based revenue">
-        <div className="flex items-center justify-center py-16">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-        </div>
+        <KpiGrid count={4} className="mb-6">{[0, 1, 2, 3].map((i) => <KpiCardSkeleton key={i} />)}</KpiGrid>
+        <div className="h-64 animate-pulse rounded-3xl border border-slate-100 bg-slate-50" aria-hidden="true" />
       </HRPage>
     );
   }
@@ -250,39 +261,60 @@ export default function UsageBillingPage() {
       actions={
         <div className="flex items-center gap-2">
           <button onClick={() => { setShowCreate(true); setFormError(null); }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-semibold shadow-sm hover:shadow-lg hover:shadow-brand-200 transition-all">
-            <Plus size={18} /> Create Meter
+            className="group inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-semibold shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-lg hover:shadow-brand-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">
+            <Plus size={18} className="transition-transform duration-200 group-hover:rotate-90" /> Create Meter
           </button>
         </div>
       }
     >
       {successMessage && <SuccessMessage message={successMessage} onDismiss={() => setSuccessMessage(null)} />}
 
-      {/* ── Meters Summary ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-6">
-        {summaryCards.map((card) => (
-          <div key={card.label} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">{card.label}</p>
-                <p className="text-2xl font-extrabold text-slate-800 mt-2 leading-tight truncate">{card.value}</p>
-                <p className="text-xs text-slate-500 mt-1 truncate">{card.sub}</p>
-              </div>
-              <div className={`h-10 w-10 rounded-xl ${card.iconBg} text-white flex items-center justify-center shrink-0 shadow-sm`}>
-                <card.icon size={20} />
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
+      {/* ── Meters Summary: each card filters the table below ── */}
+      <KpiGrid count={4} className="mb-4" label="Meter summary">
+        <KpiCard label="All meters" value={baseProducts.length} hint={`${typeCounts.filter((t) => t.count > 0).length} meter types in use`}
+          icon={Gauge} tone="amber" active={!statusFilter && !modelFilter && !typeFilter}
+          onClick={() => { setStatusFilter(""); setModelFilter(""); setTypeFilter(""); }} ariaLabel="Show all meters"
+          tooltip="Usage products (type Usage), active and inactive. Archived meters are not counted." />
+        <KpiCard label="Active" value={baseActive} hint={`${share(baseActive)}% are billing usage`} icon={CheckCircle} tone="emerald"
+          progress={share(baseActive)} active={statusFilter === "active"} ariaLabel="Show active meters"
+          onClick={() => setStatusFilter((f) => (f === "active" ? "" : "active"))} tooltip="Meters whose usage events are billed." />
+        <KpiCard label="Inactive" value={baseInactive} hint={baseInactive ? "Usage is not billed" : "None paused"} icon={PauseCircle} tone="slate"
+          progress={share(baseInactive)} active={statusFilter === "inactive"} ariaLabel="Show inactive meters"
+          onClick={() => setStatusFilter((f) => (f === "inactive" ? "" : "inactive"))} tooltip="Deactivated meters: usage events stop billing until reactivated." />
+        <KpiCard label="Subscribable" value={baseSubscribable} hint={`${baseProducts.length - baseSubscribable} pay-as-you-go`} icon={Zap} tone="violet"
+          progress={share(baseSubscribable)} active={modelFilter === "subscribable"} ariaLabel="Show subscribable meters"
+          onClick={() => setModelFilter((f) => (f ? "" : "subscribable"))} tooltip="Meters included in recurring subscription invoices; the rest bill pay-as-you-go." />
+      </KpiGrid>
+
+      {baseProducts.length > 0 && (
+        <div className="mb-6 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by meter type">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500"><Layers size={14} /> Meter type</span>
+          {typeCounts.map((t) => {
+            const on = typeFilter === t.label;
+            return (
+              <button key={t.value} type="button" aria-pressed={on} disabled={!t.count && !on}
+                onClick={() => setTypeFilter(on ? "" : t.label)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${on
+                  ? "border-violet-300 bg-violet-100 text-violet-800 shadow-sm"
+                  : "border-slate-200 bg-white text-slate-600 hover:-translate-y-0.5 hover:border-violet-200 hover:bg-violet-50 hover:text-violet-700 hover:shadow-sm"}`}>
+                {t.label}
+                <span className={`rounded-full px-1.5 text-[10px] font-semibold tabular-nums ${on ? "bg-white text-violet-700" : "bg-slate-100 text-slate-500"}`}>{t.count}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* ── Meter Config Table ── */}
-      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-100">
+      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden transition-shadow duration-200 hover:shadow-md hover:shadow-slate-200/60">
+        <div className="px-6 py-4 border-b border-slate-100 bg-gradient-to-b from-slate-50/80 to-white">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <BarChart3 className="h-4 w-4 text-brand" />
-              <h3 className="text-base font-semibold text-slate-800">Meter Configuration</h3>
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600 ring-1 ring-amber-100"><BarChart3 className="h-4 w-4" /></span>
+              <div>
+                <h3 className="text-base font-semibold text-slate-800">Meter Configuration</h3>
+                <p className="text-xs text-slate-500">{mergedProducts.length} of {baseProducts.length} shown</p>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative">
@@ -290,13 +322,21 @@ export default function UsageBillingPage() {
                 <input type="text" placeholder="Search meters..." value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   aria-label="Search usage products"
-                  className="w-44 pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                  className="w-44 pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-sm transition-all hover:border-slate-300 focus:w-56 focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
               {/* Was `hidden lg:flex` -- the date filter didn't exist below
                   laptop width. It filters meters by their CREATION date. */}
               <div className="flex flex-wrap items-center gap-2">
                 <Calendar size={14} className="text-slate-500" aria-hidden="true" />
                 <span className="text-xs text-slate-500">Created</span>
+                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="Created date presets">
+                  {[7, 30, 90].map((d) => (
+                    <button key={d} type="button" onClick={() => applyPreset(d)} aria-pressed={presetActive(d)} title={`Created in the last ${d} days`}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${presetActive(d) ? "bg-white text-brand-700 shadow-sm" : "text-slate-500 hover:bg-white hover:text-slate-800"}`}>
+                      {d}d
+                    </button>
+                  ))}
+                </div>
                 <input type="date" value={dateRange.from} max={dateRange.to || undefined} onChange={(e) => setDateRange((p) => ({ ...p, from: e.target.value }))}
                   aria-label="Created from date"
                   className="px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
@@ -312,7 +352,7 @@ export default function UsageBillingPage() {
                 </button>
               </div>
               <button onClick={handleDownloadLog}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors">
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200 hover:text-slate-900 transition-colors">
                 <Download size={14} /> Log CSV
               </button>
               <button onClick={() => { setRefreshing(true); fetchData(); }} disabled={refreshing}
@@ -348,8 +388,8 @@ export default function UsageBillingPage() {
             rowKey={(product) => product.id}
             columns={[
               { key: "meter", label: "Meter", render: (product) => <><div className="flex items-center gap-3">
-                        <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 flex items-center justify-center shrink-0 shadow-sm">
-                          <Gauge className="h-4 w-4 text-white" />
+                        <div className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ring-1 transition-transform duration-200 hover:scale-110 ${product.status === "active" ? "bg-amber-50 text-amber-600 ring-amber-100" : "bg-slate-100 text-slate-400 ring-slate-200"}`}>
+                          <Gauge className="h-4 w-4" />
                         </div>
                         <div className="min-w-0">
                           <button onClick={() => navigate(`/billing/products/${product.id}`)}
@@ -359,13 +399,13 @@ export default function UsageBillingPage() {
                           {product.code && <p className="text-xs text-slate-500 font-mono">{product.code}</p>}
                         </div>
                       </div></> },
-              { key: "meter_type", label: "Meter Type", render: (product) => <><span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-violet-100 text-violet-700">
+              { key: "meter_type", label: "Meter Type", render: (product) => <><span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-100">
                         {meterTypeFor(product)}
                       </span></> },
-              { key: "unit", label: "Unit", render: (product) => <span className="text-sm text-slate-600">{product.unit_label || "—"}</span> },
-              { key: "unit_price", label: "Unit Price", align: "right", render: (product) => <span className="font-semibold text-slate-800 whitespace-nowrap">{formatCurrency(product.default_price || 0, product.currency || baseCurrency)}</span> },
-              { key: "billing_model", label: "Billing Model", align: "center", render: (product) => <><span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                        <Zap size={12} className="text-brand" /> {product.is_subscribable ? "Subscribable" : "Pay-as-you-go"}
+              { key: "unit", label: "Unit", render: (product) => <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600">{product.unit_label || "—"}</span> },
+              { key: "unit_price", label: "Unit Price", align: "right", render: (product) => <span className="whitespace-nowrap"><span className="font-semibold tabular-nums text-slate-900">{formatCurrency(product.default_price || 0, product.currency || baseCurrency)}</span><span className="text-xs text-slate-400"> / {product.unit_label || "unit"}</span></span> },
+              { key: "billing_model", label: "Billing Model", align: "center", render: (product) => <><span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${product.is_subscribable ? "bg-violet-50 text-violet-700" : "bg-sky-50 text-sky-700"}`}>
+                        <Zap size={12} /> {product.is_subscribable ? "Subscribable" : "Pay-as-you-go"}
                       </span></> },
               { key: "status", label: "Status", align: "center", render: (product) => <><StatusPill status={product.status} /></> },
               { key: "actions", label: "Actions", align: "right", mobileRole: "actions", render: (product) => <><div className="flex items-center justify-end gap-1">
@@ -451,7 +491,7 @@ export default function UsageBillingPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Unit Price *</label>
-                <input type="number" step="0.01" min="0" value={createForm.unit_price} placeholder="0.00"
+                <input type="number" {...amountInputProps(createForm.currency)} value={createForm.unit_price}
                   onChange={(e) => setCreateForm((p) => ({ ...p, unit_price: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
@@ -459,7 +499,7 @@ export default function UsageBillingPage() {
                 <label className="block text-sm font-medium text-slate-700 mb-1">Currency</label>
                 <select value={createForm.currency} onChange={(e) => setCreateForm((p) => ({ ...p, currency: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
-                  {["USD", "EUR", "GBP", "INR", "AUD", "CAD", "SGD"].map((c) => <option key={c} value={c}>{c}</option>)}
+                  {["USD", "EUR", "GBP", "INR", "AUD", "CAD", "SGD", "JPY", "KWD"].map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
             </div>

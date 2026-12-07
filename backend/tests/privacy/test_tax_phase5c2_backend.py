@@ -1,7 +1,7 @@
 """ZB-TAX-ARCH-001 Phase 5c PR 2: what the reports and provider operations
-screens need from the backend: T10 CSV export (audited, formula-safe), the
+screens need from the backend: ARCH-T10 CSV export (audited, formula-safe), the
 provider list for proposing a connection (no URLs), the owner of a stuck
-provider transaction, and T13 / no-secret checks across those routes."""
+provider transaction, and ARCH-T13 / no-secret checks across those routes."""
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -40,7 +40,7 @@ def w(db_session):
     return w
 
 
-# ── T10: CSV export ─────────────────────────────────────────────────────
+# ── ARCH-T10: CSV export ─────────────────────────────────────────────────────
 
 def test_report_csv_is_formula_safe_and_audited(db_session, client_for, w):
     client = client_for(w["admin"])
@@ -62,7 +62,7 @@ def test_report_csv_is_formula_safe_and_audited(db_session, client_for, w):
 def test_report_csv_keeps_the_report_roles(db_session, client_for, w):
     assert client_for(w["maker"]).get(OVER, params={"format": "csv"}).status_code == 403      # billing admin
     staff = client_for(make_super_admin(db_session, "tp@p5c2.example", PlatformRole.TAX_PUBLISHER))
-    assert staff.get(DUPS, params={"format": "csv"}).status_code == 403                       # T13
+    assert staff.get(DUPS, params={"format": "csv"}).status_code == 403                       # ARCH-T13
 
 
 @pytest.mark.parametrize("value,expected", [

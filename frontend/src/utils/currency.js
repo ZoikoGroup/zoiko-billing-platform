@@ -231,3 +231,105 @@ export function getCountryNameFromCode(code) {
   const upper = code.trim().toUpperCase();
   return COUNTRY_CODE_TO_NAME[upper] || "";
 }
+
+// R2-15: one place for "how many decimals does this currency have", shared by amount inputs, rounding and display.
+// Mirrors the backend (billing/utils/currency_utils.py CURRENCY_DECIMAL_MAP): JPY/KRW/... 0, KWD/BHD/OMR/JOD/TND 3,
+// everything else 2. CURRENCY_MASTER wins when it knows the code.
+const EXTRA_ZERO_DECIMAL = ['BIF', 'CLP', 'DJF', 'GNF', 'KMF', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'];
+const EXTRA_THREE_DECIMAL = ['JOD', 'TND'];
+
+export function getCurrencyDecimals(code) {
+  const c = String(code || '').trim().toUpperCase();
+  if (!c) return 2;
+  const info = CURRENCY_MASTER[c];
+  if (info && typeof info.decimalDigits === 'number') return info.decimalDigits;
+  if (EXTRA_ZERO_DECIMAL.includes(c)) return 0;
+  if (EXTRA_THREE_DECIMAL.includes(c)) return 3;
+  return 2;
+}
+
+// HTML step for an amount input: JPY "1", GBP "0.01", KWD "0.001".
+export function currencyStep(code) {
+  const d = getCurrencyDecimals(code);
+  return d === 0 ? '1' : `0.${'0'.repeat(d - 1)}1`;
+}
+
+// Smallest positive amount for an input: same as the step.
+export function currencyMin(code) {
+  return currencyStep(code);
+}
+
+// Placeholder such as "0", "0.00", "0.000".
+export function currencyPlaceholder(code) {
+  const d = getCurrencyDecimals(code);
+  return d === 0 ? '0' : `0.${'0'.repeat(d)}`;
+}
+
+// Props to spread on an <input type="number"> holding an amount: <input {...amountInputProps(cur)} />
+export function amountInputProps(code, { allowZero = true } = {}) {
+  return {
+    step: currencyStep(code),
+    min: allowZero ? '0' : currencyMin(code),
+    placeholder: currencyPlaceholder(code),
+    inputMode: getCurrencyDecimals(code) === 0 ? 'numeric' : 'decimal',
+  };
+}
+
+// Round a typed amount to the currency's decimals, half up, with no binary float noise (string arithmetic).
+export function roundToCurrency(value, code) {
+  if (value === '' || value === null || value === undefined) return '';
+  const d = getCurrencyDecimals(code);
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '';
+  const factor = 10 ** d;
+  const scaled = Math.round(Number(`${Math.abs(n)}e${d}`)) ;
+  const out = (Math.sign(n) * scaled) / factor;
+  return out.toFixed(d);
+}
+
+// Display text with the currency's own decimals (no symbol).
+export function formatAmountPlain(value, code) {
+  const d = getCurrencyDecimals(code);
+  const n = Number(value);
+  if (!Number.isFinite(n)) return (0).toFixed(d);
+  return n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+
+// R3-3: unit rates (a price per unit, per API call, per seat) are stored with 4 decimals (NUMERIC(16,4)), so their
+// input step is 0.0001 whatever the currency; money amounts (flat fees, setup fees, default / cost / list prices,
+// minimum order, maximum discount, dunning fees) follow the currency's own decimals with amountInputProps.
+export const UNIT_RATE_STEP = '0.0001';
+export const UNIT_RATE_DECIMALS = 4;
+
+export function unitRateInputProps() {
+  return { step: UNIT_RATE_STEP, min: '0', inputMode: 'decimal' };
+}
+
+function decimalsOf(value) {
+  const s = String(value).trim();
+  if (!/^-?\d*\.?\d*$/.test(s)) return null;
+  const frac = (s.split('.')[1] || '').replace(/0+$/, '');
+  return frac.length;
+}
+
+// A message when a typed money amount has more decimals than the currency allows (JPY 10.5, KWD 1.2345, GBP 1.005),
+// else null. Blank is not an error here (the form's own required check handles it). Trailing zeros are fine.
+export function amountDecimalsError(value, code, label = 'Amount') {
+  if (value === '' || value === null || value === undefined) return null;
+  const d = getCurrencyDecimals(code);
+  const found = decimalsOf(value);
+  if (found === null || found <= d) return null;
+  const cur = String(code || '').trim().toUpperCase();
+  const where = cur ? ` for ${cur}` : '';
+  return d === 0
+    ? `${label} must be a whole number${where}.`
+    : `${label} can have at most ${d} decimal place${d === 1 ? '' : 's'}${where}.`;
+}
+
+// The same check for a unit rate (at most 4 decimals).
+export function unitRateDecimalsError(value, label = 'Unit price') {
+  if (value === '' || value === null || value === undefined) return null;
+  const found = decimalsOf(value);
+  if (found === null || found <= UNIT_RATE_DECIMALS) return null;
+  return `${label} can have at most ${UNIT_RATE_DECIMALS} decimal places.`;
+}

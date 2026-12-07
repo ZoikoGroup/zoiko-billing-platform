@@ -1,0 +1,118 @@
+import { Check, Minus, FileSignature } from "lucide-react";
+import { PLAN_ORDER, PLAN_CATALOG, PLAN_ACCENTS, POPULAR_PLAN, LIMIT_META, FEATURE_META, pricingModelLabels } from "./zoikoPlanCatalog";
+
+const num = (n) => Number(n).toLocaleString("en-US");
+
+/**
+ * Side-by-side comparison of the four public Zoiko plans: price, limits and
+ * features, with the organization's current plan highlighted. Display values
+ * come from the plan catalogue (zoikoPlanCatalog.js mirrors the seeded plans).
+ */
+export default function ComparePlansTable({ currentKey = null }) {
+  const cell = (k) =>
+    `px-4 py-3 text-center text-sm ${k === currentKey ? "bg-blue-50/70 font-semibold text-slate-900" : "text-slate-700"}`;
+
+  return (
+    <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white" data-testid="compare-plans">
+      <table className="w-full min-w-[760px] border-collapse text-left">
+        <thead>
+          <tr>
+            <th scope="col" className="sticky left-0 z-[1] w-[26%] bg-white px-4 pb-4 pt-5 align-bottom text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Compare plans
+            </th>
+            {PLAN_ORDER.map((k) => {
+              const p = PLAN_CATALOG[k];
+              const a = PLAN_ACCENTS[k];
+              const current = k === currentKey;
+              return (
+                <th key={k} scope="col" className={`relative px-4 pb-4 pt-5 text-center align-bottom ${current ? "bg-blue-50/70" : ""}`}>
+                  <span className="absolute inset-x-3 top-0 h-1 rounded-b-full" style={{ background: `linear-gradient(90deg, ${a.from}, ${a.to})` }} />
+                  <div className="flex min-h-[18px] items-center justify-center gap-1">
+                    {current ? (
+                      <span className="rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1A56DB]">Your plan</span>
+                    ) : k === POPULAR_PLAN ? (
+                      <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white" style={{ background: a.from }}>Most popular</span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1.5 text-base font-bold" style={{ color: a.ink }}>{p.name}</p>
+                  <p className="mt-1 text-2xl font-extrabold tracking-tight text-[#0B192C]">
+                    {p.price != null ? `$${p.price}` : "Custom"}
+                    {p.price != null && <span className="text-xs font-medium text-slate-400"> / mo</span>}
+                  </p>
+                  <p className="mt-1 text-[11px] font-normal leading-4 text-slate-500">{p.tagline}</p>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th colSpan={PLAN_ORDER.length + 1} scope="colgroup" className="sticky left-0 bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Limits
+            </th>
+          </tr>
+          {LIMIT_META.map((m) => (
+            <tr key={m.key} className="border-t border-slate-100">
+              <th scope="row" className="sticky left-0 z-[1] bg-white px-4 py-3 text-sm font-medium text-slate-700">
+                {m.key === "users" ? "Team members" : m.label}
+              </th>
+              {PLAN_ORDER.map((k) => {
+                const p = PLAN_CATALOG[k];
+                const v = m.key === "users" ? p.maxUsers : p.limits[m.key];
+                return (
+                  <td key={k} className={cell(k)}>
+                    {v != null ? (
+                      <>{num(v)}{m.key === "audit.search_months" ? " months" : ""}</>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs text-slate-500"><FileSignature className="h-3.5 w-3.5" />Per contract</span>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+
+          <tr>
+            <th colSpan={PLAN_ORDER.length + 1} scope="colgroup" className="sticky left-0 bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Features
+            </th>
+          </tr>
+          {FEATURE_META.map((f) => (
+            <tr key={f.key} className="border-t border-slate-100">
+              <th scope="row" className="sticky left-0 z-[1] bg-white px-4 py-3 text-sm font-medium text-slate-700">{f.label}</th>
+              {PLAN_ORDER.map((k) => {
+                const p = PLAN_CATALOG[k];
+                const on = k === "enterprise" ? null : Boolean(p.features[f.key]);
+                return (
+                  <td key={k} className={cell(k)}>
+                    {on === null ? (
+                      <span className="inline-flex items-center gap-1 text-xs text-slate-500"><FileSignature className="h-3.5 w-3.5" />Per contract</span>
+                    ) : on ? (
+                      <Check className="mx-auto h-4 w-4 text-emerald-600" aria-label="Included" />
+                    ) : (
+                      <Minus className="mx-auto h-4 w-4 text-slate-300" aria-label="Not included" />
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+          <tr className="border-t border-slate-100">
+            <th scope="row" className="sticky left-0 z-[1] bg-white px-4 py-3 text-sm font-medium text-slate-700">Pricing models</th>
+            {PLAN_ORDER.map((k) => {
+              const labels = pricingModelLabels(PLAN_CATALOG[k].pricingModels);
+              return (
+                <td key={k} className={`${cell(k)} text-xs`}>
+                  {labels ? labels.join(" · ") : "Per contract"}
+                </td>
+              );
+            })}
+          </tr>
+        </tbody>
+      </table>
+      <p className="border-t border-slate-100 px-4 py-2.5 text-[11px] text-slate-400">
+        Prices are shown in USD. Billed monthly; Enterprise limits, features and pricing are agreed in your order form.
+      </p>
+    </div>
+  );
+}

@@ -44,7 +44,7 @@ from app.modules.billing.services.customer_service import CustomerService
 from app.modules.billing.services.invoice_service import InvoiceService
 from app.modules.billing.services.payment_service import PaymentService
 from app.modules.billing.services.settings_service import BillingConfigurationService
-from app.modules.billing.utils.currency_utils import round_money
+from app.modules.billing.utils.currency_utils import format_amount, round_money
 from app.services.email_service import send_refund_email
 
 logger = logging.getLogger("zoiko_billing")
@@ -604,7 +604,7 @@ class RefundService:
                 customer_name=customer.display_name or customer.company_name,
                 refund_number=refund.refund_number,
                 refund_date=str(refund.completed_at.date()) if refund.completed_at else "",
-                amount=f"{round_money(refund.amount or 0, refund.currency):,.2f}",
+                amount=format_amount(refund.amount or 0, refund.currency),
                 currency=refund.currency or BillingConfigurationService(self.db).get_default_currency(organization_id),
                 reason=refund.reason or "",
                 organization_id=organization_id,

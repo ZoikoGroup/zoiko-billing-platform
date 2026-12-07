@@ -154,9 +154,13 @@ def get_current_billing_admin(current_user=Depends(get_current_user)):
 def get_current_finance_approver(current_user=Depends(get_current_user)):
     """§25: distinct from billing_admin. Can approve refunds/discounts/
     write-offs/credit-notes that a billing_admin submitted, but per SoD,
-    never their own (enforced separately, in each service's approve method)."""
+    never their own (enforced separately, in each service's approve method).
+
+    P0-9: super admins are NOT accepted here (a general Super Admin must not
+    approve tenant finance actions). Tax activations and regime changes are
+    decided by the tenant_tax_approver platform role instead."""
     role = _role_value(current_user)
-    if role not in (ROLE_FINANCE_APPROVER, ROLE_SUPER_ADMIN):
+    if role != ROLE_FINANCE_APPROVER:
         raise ForbiddenException(
             f"This action requires Finance Approver privileges. Your role: {role}"
         )
@@ -227,6 +231,11 @@ def _get_org_gate(db: Session, organization_id: int) -> dict:
     cached = cache_get(ORG_GATE_KEY.format(org_id=organization_id))
     if cached is not None:
         return cached
+    # Expire an overdue trial / recovery window before taking the snapshot, so
+    # access follows the trial deadline even when the scheduler is off.
+    from app.modules.commercial.trial_lifecycle import enforce_trial_lifecycle_for_org
+
+    enforce_trial_lifecycle_for_org(db, organization_id)
     snapshot = _org_gate_snapshot(db, organization_id)
     cache_set(
         ORG_GATE_KEY.format(org_id=organization_id),

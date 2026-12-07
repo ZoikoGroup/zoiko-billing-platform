@@ -108,21 +108,33 @@ def update_my_organization(
     if org is None:
         raise NotFoundException("Organization", "id")
     updates = data.model_dump(exclude_unset=True)
+    from app.modules.tax.identifier_crypto import is_masked, mask_or_none
+
+    if is_masked(updates.get("tax_no")):
+        updates.pop("tax_no")           # a masked value echoed back by a form is never a new identifier
+    elif isinstance(updates.get("tax_no"), str):
+        updates["tax_no"] = updates["tax_no"].strip() or None
     before = {field: getattr(org, field, None) for field in updates}
     for field, value in updates.items():
         setattr(org, field, value)
     db.commit()
     db.refresh(org)
     # Every settings write leaves an audit row (who, what changed, from what).
+    # The tax number is audited masked (last 4 only), never in plaintext.
     changed = {f: v for f, v in updates.items() if str(before.get(f)) != str(v)}
     if changed:
         from app.modules.billing.models import BillingAuditAction
         from app.modules.billing.services.audit_service import BillingAuditService
 
+        def _audit(field, value):
+            if field == "tax_no":
+                return mask_or_none(value)
+            return str(value) if value is not None else None
+
         BillingAuditService(db).log(
             org_id, getattr(current_user, "id", None), BillingAuditAction.UPDATE, "Organization", org.id,
-            old_values={f: (str(before[f]) if before[f] is not None else None) for f in changed},
-            new_values={f: (str(v) if v is not None else None) for f, v in changed.items()},
+            old_values={f: _audit(f, before[f]) for f in changed},
+            new_values={f: _audit(f, v) for f, v in changed.items()},
         )
 
     if "country" in updates and updates["country"]:
@@ -533,6 +545,7 @@ def get_my_organization_detail(
         registration_number=org.registration_number,
         billing_classification=org.billing_classification,
         billing_source=org.billing_source,
+        require_tenant_approval_for_support_access=bool(org.require_tenant_approval_for_support_access),
         total_customers=total_customers,
         active_customers=active_customers,
         billing_admins=billing_admins,

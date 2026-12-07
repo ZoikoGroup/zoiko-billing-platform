@@ -3,8 +3,8 @@ tests/test_tax_phase4a_outbox.py
 --------------------------------
 ZB-TAX-ARCH-001 Phase 4a-1: provider issuance through the transactional
 outbox, reconciliation, the circuit breaker and the fail-closed checks,
-against the fake provider. T10 (timeout after success, duplicate delivery,
-crash between steps), T16 (provider suspended, source revoked), T20 (batch
+against the fake provider. ARCH-T10 (timeout after success, duplicate delivery,
+crash between steps), ARCH-T16 (provider suspended, source revoked), ARCH-T20 (batch
 isolation and idempotency), the kill switch at both transactions, committed
 tax dates, estimate-only mode, REVIEW_REQUIRED, drift, and the aggregate-only
 operations view.
@@ -101,9 +101,9 @@ def test_provider_invoice_issues_through_the_outbox(w):
         assert secret and secret not in blob                       # no customer identity leaves the platform
 
 
-# ── T10: timeouts, duplicates, crashes ──────────────────────────────────
+# ── ARCH-T10: timeouts, duplicates, crashes ──────────────────────────────────
 
-def test_t10_timeout_after_remote_success_commits_once(w):
+def test_arch_t10_timeout_after_remote_success_commits_once(w):
     inv, q = provider_draft(w)
     w["provider"].fail_mode = "timeout_after_success"
     pending = finalize(w, inv)
@@ -116,7 +116,7 @@ def test_t10_timeout_after_remote_success_commits_once(w):
     assert w["provider"].commit_calls == 1 and len(w["provider"].ledger) == 1
 
 
-def test_t10_timeout_before_success_recommits_with_the_same_key(w):
+def test_arch_t10_timeout_before_success_recommits_with_the_same_key(w):
     inv, q = provider_draft(w)
     w["provider"].fail_mode = "timeout_before_success"
     assert finalize(w, inv).status == InvoiceStatus.DRAFT
@@ -126,7 +126,7 @@ def test_t10_timeout_before_success_recommits_with_the_same_key(w):
     assert w["provider"].commit_calls == 2 and list(w["provider"].ledger) == [idempotency_key(q)]
 
 
-def test_t10_duplicate_delivery_never_commits_twice(w):
+def test_arch_t10_duplicate_delivery_never_commits_twice(w):
     inv, q = provider_draft(w)
     svc = issuance(w)
     row = svc.begin(inv, q, w["maker"].id)
@@ -140,7 +140,7 @@ def test_t10_duplicate_delivery_never_commits_twice(w):
 
 
 @pytest.mark.parametrize("crash_after", ["transaction_1", "remote_commit"])
-def test_t10_crash_between_steps_is_finished_by_reconciliation(w, crash_after):
+def test_arch_t10_crash_between_steps_is_finished_by_reconciliation(w, crash_after):
     inv, q = provider_draft(w)
     svc = issuance(w)
     row = svc.begin(inv, q, w["maker"].id)
@@ -153,7 +153,7 @@ def test_t10_crash_between_steps_is_finished_by_reconciliation(w, crash_after):
     assert inv.status == InvoiceStatus.SENT and w["provider"].commit_calls == 1
 
 
-def test_t10_crash_during_transaction_2_rolls_back_and_is_retried(w):
+def test_arch_t10_crash_during_transaction_2_rolls_back_and_is_retried(w):
     inv, q = provider_draft(w)
     calls = {"n": 0}
 
@@ -238,7 +238,7 @@ def test_estimate_only_mode_can_quote_but_never_issue(w):
         GovernedIssuanceGate(w["db"]).commit(inv, q, w["maker"].id)     # no SENT without a remote commit
 
 
-# ── fail closed: circuit, heartbeat, suspension (T16) ───────────────────
+# ── fail closed: circuit, heartbeat, suspension (ARCH-T16) ───────────────────
 
 def test_circuit_opens_after_repeated_failures_and_blocks(w):
     w["provider"].fail = {"determine_error"}                       # persistent outage
@@ -265,7 +265,7 @@ def test_stale_heartbeat_blocks_provider_issuing(w):
     assert q.status == TaxQuoteStatus.PROVIDER_UNAVAILABLE
 
 
-def test_t16_suspended_provider_freezes_quotes_and_issuing(w):
+def test_arch_t16_suspended_provider_freezes_quotes_and_issuing(w):
     inv, q = provider_draft(w)
     ProviderHealth(w["db"]).suspend("fake-provider", "contract ended")
     w["db"].commit()
@@ -399,9 +399,9 @@ def test_interrupted_email_is_never_resent_automatically(w, monkeypatch):
     assert sent == [] and email_row.state == OutboxState.REVIEW_REQUIRED and email_row.review_kind == "EMAIL_UNCERTAIN"
 
 
-# ── T20: batch, idempotency, isolation ──────────────────────────────────
+# ── ARCH-T20: batch, idempotency, isolation ──────────────────────────────────
 
-def test_t20_batch_issuance_is_idempotent_and_isolated(w):
+def test_arch_t20_batch_issuance_is_idempotent_and_isolated(w):
     from tests.conftest import make_invoice, make_organization
 
     other = make_organization(w["db"], code="P4A-OTHER", name="Other tenant")
@@ -424,7 +424,7 @@ def test_t20_batch_issuance_is_idempotent_and_isolated(w):
     assert bystander.status == InvoiceStatus.DRAFT
 
 
-# ── operations: aggregate only (T13) ────────────────────────────────────
+# ── operations: aggregate only (ARCH-T13) ────────────────────────────────────
 
 def test_platform_health_view_is_aggregate_only(w):
     inv, q = provider_draft(w)
@@ -448,9 +448,9 @@ def test_reconciliation_writes_a_heartbeat(w):
     assert hb.last_ok is True and hb.last_finished_at is not None and set(hb.stats) >= {"delivered", "drift"}
 
 
-# ── T16: a revoked registry source freezes the packs that depend on it ──
+# ── ARCH-T16: a revoked registry source freezes the packs that depend on it ──
 
-def test_t16_revoked_source_freezes_the_pack_with_no_false_coverage_claim(db_session):
+def test_arch_t16_revoked_source_freezes_the_pack_with_no_false_coverage_claim(db_session):
     from app.modules.tax.enums import AcquisitionMethod, RedistributionPermission, SourceTier
     from app.modules.tax.registry_models import TaxAuthority
     from app.modules.tax.registry_service import TaxRegistryPipeline

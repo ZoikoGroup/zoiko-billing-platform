@@ -350,7 +350,7 @@ describe("rule packs", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open #12" }));
     const dialog = await screen.findByRole("dialog", { name: "Rule pack #12" });
     expect(within(dialog).getByText(/Tax lead sign-off checklist/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/T05 \(£100 net → £20 VAT → £120 gross/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/ARCH-T05 \(£100 net → £20 VAT → £120 gross/)).toBeInTheDocument();
     const approve = within(dialog).getByRole("button", { name: "Approve" });
     await waitFor(() => expect(approve).toBeEnabled());
     fireEvent.click(approve);

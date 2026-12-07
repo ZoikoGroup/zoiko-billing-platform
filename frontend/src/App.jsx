@@ -98,6 +98,8 @@ const InvoiceDetailPage = lazyRoute(() => import("./modules/billing/invoicing/in
 const CreditNotesPage = lazyRoute(() => import("./modules/billing/invoicing/credit-notes"));
 const CreditNoteDashboardPage = lazyRoute(() => import("./modules/billing/invoicing/credit-note-dashboard"));
 const CreditNoteDetailPage = lazyRoute(() => import("./modules/billing/invoicing/credit-note-detail"));
+const DebitNotesPage = lazyRoute(() => import("./modules/billing/invoicing/debit-notes"));
+const DebitNoteDetailPage = lazyRoute(() => import("./modules/billing/invoicing/debit-note-detail"));
 const InvoiceReportsPage = lazyRoute(() => import("./modules/billing/invoicing/reports"));
 const InvoiceSettingsPage = lazyRoute(() => import("./modules/billing/invoicing/settings"));
 const MoneyInPage = lazyRoute(() => import("./modules/billing/payments/payment-list"));
@@ -105,7 +107,6 @@ const PaymentDashboardPage = lazyRoute(() => import("./modules/billing/payments/
 const PaymentDetailPage = lazyRoute(() => import("./modules/billing/payments/payment-detail"));
 const PaymentReportsPage = lazyRoute(() => import("./modules/billing/payments/reports"));
 const PaymentSettingsPage = lazyRoute(() => import("./modules/billing/payments/settings"));
-const StripeConnectSettingsPage = lazyRoute(() => import("./modules/billing/payments/stripe-connect"));
 const StripeConnectCallbackPage = lazyRoute(() => import("./modules/billing/payments/stripe-connect-callback"));
 const CollectionsReceivablesPage = lazyRoute(() => import("./modules/billing/payments/collections-receivables"));
 const CollectionsDashboardPage = lazyRoute(() => import("./modules/billing/payments/collections-dashboard"));
@@ -131,6 +132,7 @@ const TaxExceptionsPage = lazyRoute(() => import("./modules/billing/tax/exceptio
 const TaxGovernancePage = lazyRoute(() => import("./modules/tax-governance/TaxGovernancePage"));
 
 const CommercialOrganizationsPage = lazyRoute(() => import("./modules/super-admin/OrganizationsPage"));
+const PlanManagementPage = lazyRoute(() => import("./modules/super-admin/PlanManagementPage"));
 const CommercialOrganizationDetailPage = lazyRoute(() => import("./modules/super-admin/OrganizationDetailPage"));
 const CommercialPlansPage = lazyRoute(() => import("./modules/super-admin/PlansPage"));
 const CommercialSubscriptionsPage = lazyRoute(() => import("./modules/super-admin/SubscriptionsPage"));
@@ -153,6 +155,12 @@ const LifecycleOnboardingPage = lazyRoute(() => import("./modules/super-admin/Li
 const GovernancePage = lazyRoute(() => import("./modules/super-admin/GovernancePage"));
 const ConfigurationGovernancePage = lazyRoute(() => import("./modules/super-admin/ConfigurationGovernancePage"));
 const ReliabilityPage = lazyRoute(() => import("./modules/super-admin/ReliabilityPage"));
+const WebhookInboxPage = lazyRoute(() => import("./modules/super-admin/WebhookInboxPage"));
+const PlatformRolesPage = lazyRoute(() => import("./modules/super-admin/PlatformRolesPage"));
+const TenantApprovalsPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.TenantApprovalsPage })));
+const ComplianceDashboardPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.ComplianceDashboardPage })));
+const CertificationModesPage = lazyRoute(() => import("./modules/tax-control-center/CertificationModesScreen"));
+const CertificationPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.CertificationPage })));
 const LaunchReadinessPage = lazyRoute(() => import("./modules/super-admin/LaunchReadinessPage"));
 const EmailDeliveryPage = lazyRoute(() => import("./modules/super-admin/EmailDeliveryPage"));
 const TriagePage = lazyRoute(() => import("./modules/super-admin/TriagePage"));
@@ -160,6 +168,9 @@ const CommandCenterHubPage = lazyRoute(() => import("./modules/super-admin/Comma
 const FinancialOperationsPage = lazyRoute(() => import("./modules/super-admin/FinancialOperationsPage"));
 // ZB-TAX-ARCH-001 Phase 5a: platform tax registry sign-off console (tax roles only).
 const TaxControlCenterPage = lazyRoute(() => import("./modules/tax-control-center/TaxControlCenterPage"));
+const OrgAdminAccountingExportPage = lazyRoute(() => import("./modules/organization-admin/AccountingExportPage"));
+const OrgAdminStripeOnboardingPage = lazyRoute(() => import("./modules/organization-admin/StripeOnboardingPage"));
+const OrgAdminPayoutReconciliationPage = lazyRoute(() => import("./modules/organization-admin/PayoutReconciliationPage"));
 const OrgAdminPrivilegedAccessLogPage = lazyRoute(() => import("./modules/organization-admin/PrivilegedAccessLogPage"));
 const OrgAdminNotificationsPage = lazyRoute(() => import("./modules/organization-admin/NotificationsPage"));
 
@@ -237,6 +248,8 @@ const BILLING_ROUTES = [
   { path: "/billing/credit-notes", element: <CreditNotesPage /> },
   { path: "/billing/credit-notes/dashboard", element: <CreditNoteDashboardPage /> },
   { path: "/billing/credit-notes/:id", element: <CreditNoteDetailPage /> },
+  { path: "/billing/debit-notes", element: <DebitNotesPage /> },
+  { path: "/billing/debit-notes/:id", element: <DebitNoteDetailPage /> },
   { path: "/billing/dunning", element: <DunningPage /> },
   { path: "/billing/dunning/levels", element: <DunningLevelsPage /> },
   { path: "/billing/dunning/:id", element: <DunningCaseDetailPage /> },
@@ -245,7 +258,6 @@ const BILLING_ROUTES = [
   { path: "/billing/payments/:id", element: <PaymentDetailPage /> },
   { path: "/billing/payments/reports", element: <PaymentReportsPage /> },
   { path: "/billing/payments/settings", element: <PaymentSettingsPage /> },
-  { path: "/billing/payments/stripe-connect", element: <StripeConnectSettingsPage /> },
   { path: "/billing/payments/stripe-connect/callback", element: <StripeConnectCallbackPage /> },
   { path: "/billing/credits", element: <CreditsPage /> },
   { path: "/billing/refunds", element: <RefundsPage /> },
@@ -264,6 +276,7 @@ const SUPER_ADMIN_ROUTES = [
   { path: "/super-admin/command-center", element: <CommandCenterHubPage /> },
   { path: "/super-admin/dashboard", element: <PlatformDashboardPage /> },
   { path: "/super-admin/organizations", element: <CommercialOrganizationsPage /> },
+  { path: "/super-admin/plan-management", element: <PlanManagementPage /> },
   { path: "/super-admin/organizations/:organizationId", element: <CommercialOrganizationDetailPage /> },
   { path: "/super-admin/users", element: <UsersPage /> },
   { path: "/super-admin/platform/lifecycle", element: <LifecycleOnboardingPage /> },
@@ -288,6 +301,12 @@ const SUPER_ADMIN_ROUTES = [
   { path: "/super-admin/governance/data", element: <GovernancePage /> },
   { path: "/super-admin/governance/configuration", element: <ConfigurationGovernancePage /> },
   { path: "/super-admin/reliability", element: <ReliabilityPage /> },
+  { path: "/super-admin/webhook-inbox", element: <WebhookInboxPage /> },
+  { path: "/super-admin/platform-roles", element: <PlatformRolesPage /> },
+  { path: "/super-admin/tax-approvals", element: <TenantApprovalsPage /> },
+  { path: "/super-admin/tax-compliance", element: <ComplianceDashboardPage /> },
+  { path: "/super-admin/tax-certification", element: <CertificationPage /> },
+  { path: "/super-admin/certification-modes", element: <CertificationModesPage /> },
   { path: "/super-admin/email-delivery", element: <EmailDeliveryPage /> },
   { path: "/super-admin/reliability/incidents", element: <TriagePage /> },
   { path: "/super-admin/reliability/reprocessing", element: <TriagePage /> },
@@ -302,7 +321,9 @@ const SUPER_ADMIN_ROUTES = [
 // Legacy Super Admin paths that must keep working (bookmarks, old links)
 // but no longer render their own copy of a page — they redirect to the one
 // canonical location above.
-const SUPER_ADMIN_LEGACY_REDIRECTS = [
+export const SUPER_ADMIN_LEGACY_REDIRECTS = [
+  // R3-7: the Billing "Payments > Stripe Connect" screen was merged into the one Stripe screen in Org Admin.
+  { from: "/billing/payments/stripe-connect", to: "/organization-admin/stripe-onboarding" },
   { from: "/dashboard", to: "/super-admin/dashboard" },
   { from: "/users", to: "/super-admin/users" },
   { from: "/settings", to: "/super-admin/dashboard" },
@@ -365,6 +386,9 @@ registerRoutePreloads([
   ...BILLING_ROUTES,
   ...SUPER_ADMIN_ROUTES,
   { path: "/organization-admin/privileged-access-log", element: <OrgAdminPrivilegedAccessLogPage /> },
+  { path: "/organization-admin/accounting-export", element: <OrgAdminAccountingExportPage /> },
+  { path: "/organization-admin/stripe-onboarding", element: <OrgAdminStripeOnboardingPage /> },
+  { path: "/organization-admin/payout-reconciliation", element: <OrgAdminPayoutReconciliationPage /> },
   { path: "/organization-admin/notifications", element: <OrgAdminNotificationsPage /> },
   { path: "/billing/workspace/dashboard", element: <BillingAdminWorkspaceDashboard /> },
   { path: "/billing/workspace/organization", element: <BillingAdminWorkspaceOrganization /> },
@@ -507,6 +531,30 @@ export default function App() {
             element={
               <BillingShell>
                 <OrgAdminUserManagementPage />
+              </BillingShell>
+            }
+          />
+          <Route
+            path="/organization-admin/accounting-export"
+            element={
+              <BillingShell>
+                <OrgAdminAccountingExportPage />
+              </BillingShell>
+            }
+          />
+          <Route
+            path="/organization-admin/stripe-onboarding"
+            element={
+              <BillingShell>
+                <OrgAdminStripeOnboardingPage />
+              </BillingShell>
+            }
+          />
+          <Route
+            path="/organization-admin/payout-reconciliation"
+            element={
+              <BillingShell>
+                <OrgAdminPayoutReconciliationPage />
               </BillingShell>
             }
           />

@@ -12,6 +12,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
+from app.core.security import signing_secret
 from app.core.exceptions import (
     AlreadyExistsException,
     BadRequestException,
@@ -50,7 +51,8 @@ from app.modules.billing.services.customer_service import CustomerService
 from app.modules.billing.services.settings_service import BillingConfigurationService
 from app.modules.billing.services.exchange_rate_service import ExchangeRateService
 from app.modules.billing.services.tax_service import TaxService
-from app.modules.billing.utils.currency_utils import round_money, convert_amount
+from app.modules.billing.utils.currency_guard import assert_currency_supported
+from app.modules.billing.utils.currency_utils import format_amount, round_money, convert_amount
 
 logger = logging.getLogger("zoiko_billing")
 
@@ -153,6 +155,9 @@ class InvoiceService:
                                          changed_by=actor_id, reason=reason))
         self.audit.log_no_commit(inv.organization_id, actor_id, BillingAuditAction.SEND, "Invoice", inv.id,
                                  new_values={"tax_quote_id": quote.id})
+        from app.modules.tax.operation_service import OperationService
+
+        OperationService(self.db).record_issued(inv.organization_id, "invoice", inv.id, quote.id)
         if commit:
             safe_commit_and_refresh(self.db, inv)
             self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
@@ -495,6 +500,7 @@ class InvoiceService:
         # Use customer's currency if not explicitly provided, else org default
         if "currency" not in data or not data["currency"]:
             data["currency"] = customer.currency or self.config_service.get_default_currency(organization_id)
+        assert_currency_supported(data["currency"], "invoices")
 
         auto_numbering = not invoice_number or invoice_number.strip().lower() in ("auto", "auto-generated", "")
 
@@ -783,12 +789,12 @@ class InvoiceService:
         # Recalculate financials server-side so unit_price/discount/tax/total
         # are 100% consistent with the price resolution semantics (unit vs
         # graduated/lump-sum), exactly like bulk_set_items does.
-        data = self._calculate_populate_item_financials_or_use(data)
+        data = self._calculate_populate_item_financials_or_use(data, inv.currency)
         item = self.item_repo.create(organization_id, invoice_id=invoice_id, **data)
         self.recalculate_invoice(invoice_id, organization_id)
         return item
 
-    def _calculate_line_total(self, item_data: Dict[str, Any]) -> Decimal:
+    def _calculate_line_total(self, item_data: Dict[str, Any], currency: Optional[str] = None) -> Decimal:
         """Calculate line item total: (qty * unit_price) - discount + tax"""
         qty = Decimal(str(item_data.get("quantity", 1)))
         if item_data.get("original_amount") is not None:
@@ -801,7 +807,7 @@ class InvoiceService:
         tax_pct = Decimal(str(item_data.get("tax_percentage", 0)))
         is_tax_inclusive = bool(item_data.get("is_tax_inclusive", False))
         res = CalculationService.calculate_line_item(qty, price, disc_pct, tax_percentage=tax_pct, exchange_rate=rate, is_tax_inclusive=is_tax_inclusive)
-        return round_money(res["converted_line_total"])
+        return round_money(res["converted_line_total"], currency)
 
     def _price_line(self, inv: Invoice, organization_id: int, data: Dict[str, Any],
                     discount_code: Optional[str] = None) -> None:
@@ -847,7 +853,7 @@ class InvoiceService:
                 item_data = self._apply_currency_conversion(item_data, invoice_currency, organization_id)
             
             # Recalculate financials to be 100% correct in DB
-            item_data = self._calculate_populate_item_financials_or_use(item_data)
+            item_data = self._calculate_populate_item_financials_or_use(item_data, invoice_currency)
             item_data["line_number"] = idx + 1
             created_items.append(self.item_repo.create(organization_id, invoice_id=invoice_id, **item_data))
         
@@ -855,7 +861,7 @@ class InvoiceService:
         self.recalculate_invoice(invoice_id, organization_id)
         return created_items
 
-    def _calculate_populate_item_financials_or_use(self, item_data: Dict[str, Any]) -> Dict[str, Any]:
+    def _calculate_populate_item_financials_or_use(self, item_data: Dict[str, Any], currency: Optional[str] = None) -> Dict[str, Any]:
         qty = Decimal(str(item_data.get("quantity", 1)))
         if item_data.get("original_amount") is not None:
             price = Decimal(str(item_data.get("original_amount")))
@@ -873,11 +879,11 @@ class InvoiceService:
         )
 
         # We always populate these to keep DB correct
-        item_data["converted_amount"] = round_money(res["converted_unit_price"])
-        item_data["unit_price"] = round_money(res["converted_unit_price"])
-        item_data["discount_amount"] = round_money(res["converted_discount"])
-        item_data["tax_amount"] = round_money(res["converted_tax_amount"])
-        item_data["total"] = round_money(res["converted_line_total"])
+        item_data["converted_amount"] = round_money(res["converted_unit_price"], currency)
+        item_data["unit_price"] = round_money(res["converted_unit_price"], currency)
+        item_data["discount_amount"] = round_money(res["converted_discount"], currency)
+        item_data["tax_amount"] = round_money(res["converted_tax_amount"], currency)
+        item_data["total"] = round_money(res["converted_line_total"], currency)
         return item_data
 
     def list_items(self, invoice_id: int, organization_id: int) -> List[InvoiceItem]:
@@ -910,11 +916,11 @@ class InvoiceService:
             )
 
             # Sync individual item values in DB
-            item.converted_amount = round_money(res["converted_unit_price"])
-            item.unit_price = round_money(res["converted_unit_price"])
-            item.discount_amount = round_money(res["converted_discount"])
-            item.tax_amount = round_money(res["converted_tax_amount"])
-            item.total = round_money(res["converted_line_total"])
+            item.converted_amount = round_money(res["converted_unit_price"], inv.currency)
+            item.unit_price = round_money(res["converted_unit_price"], inv.currency)
+            item.discount_amount = round_money(res["converted_discount"], inv.currency)
+            item.tax_amount = round_money(res["converted_tax_amount"], inv.currency)
+            item.total = round_money(res["converted_line_total"], inv.currency)
 
             items_data.append({
                 "quantity": qty,
@@ -997,8 +1003,31 @@ class InvoiceService:
             return self.finalize_invoice(invoice_id, organization_id, actor_id)
         return inv
 
+    def finalize_with_operation(self, invoice_id: int, organization_id: int, updated_by: int,
+                                expected_revision: Optional[int] = None, enforce_credit_limit: bool = True):
+        """R2-4: finalize for callers that opted in with expected_revision. Returns (invoice, operation): the
+        operation is set only when work continues asynchronously (provider outbox in flight, or waiting for the
+        tax authority), so the route answers 202 and the caller follows GET /api/v1/tax/operations/{id}.
+        Refusals and holds raise exactly as finalize_invoice does (the operation records them as HELD)."""
+        from app.modules.tax.einvoice_service import StatutoryPending
+        from app.modules.tax.operation_models import OperationState
+        from app.modules.tax.operation_service import OperationService
+
+        invoice = None
+        try:
+            invoice = self.finalize_invoice(invoice_id, organization_id, updated_by,
+                                            enforce_credit_limit=enforce_credit_limit,
+                                            expected_revision=expected_revision)
+        except StatutoryPending:
+            pass                      # the authority's answer is not known yet: the operation stays STATUTORY_PENDING
+        row = OperationService(self.db).latest_for(organization_id, "invoice", invoice_id)
+        if invoice is None:
+            invoice = self.repo.get_by_id(invoice_id, organization_id)
+        waiting = row is not None and row.state in (OperationState.FINALIZING, OperationState.STATUTORY_PENDING)
+        return invoice, (row if waiting and invoice.status != InvoiceStatus.SENT else None)
+
     def finalize_invoice(self, invoice_id: int, organization_id: int, updated_by: int,
-                         enforce_credit_limit: bool = True) -> Invoice:
+                         enforce_credit_limit: bool = True, expected_revision: Optional[int] = None) -> Invoice:
         # ZB-SA-CMD-003 §18 — real, server-enforced circuit breaker (not a
         # UI-only switch): a Super Admin can pause new invoice finalization
         # platform-wide via BillingKillSwitchService. Converted to a plain
@@ -1016,6 +1045,18 @@ class InvoiceService:
             raise BadRequestException(str(exc))
 
         inv = self.repo.get_by_id(invoice_id, organization_id)
+        # R2-17: the counter is bumped by database triggers, which an object already loaded in this session
+        # cannot see, so it is read from the row itself.
+        stored_revision = self.db.query(Invoice.revision).filter(Invoice.id == inv.id).scalar() or 1
+        if expected_revision is not None and stored_revision != expected_revision:
+            # R2-4 (Doc 02 section 04): the caller saw an older version of this invoice. Nothing has been done.
+            from app.core.exceptions import ConflictException
+
+            raise ConflictException(
+                "The invoice changed since you loaded it. Reload it, check the lines and totals, and finalize again.",
+                error_code="REVISION_CONFLICT",
+                extra={"current_revision": stored_revision, "expected_revision": expected_revision, "retryable": False},
+            )
         self._validate_status_transition(inv.status, InvoiceStatus.SENT)
         self._require_line_items(invoice_id, organization_id)
         self._require_customer_tax_id(inv, organization_id)
@@ -1023,13 +1064,33 @@ class InvoiceService:
         if self._is_governed(inv):
             # Tax comes from the committed governed quote, never from the
             # client-sent percentages the legacy recalculation would use.
+            # P1-3: the operation exists (committed) before any check or provider call; a refusal leaves it HELD.
+            from app.modules.tax.operation_service import OperationService
+
+            operations = OperationService(self.db)
+            operations.begin(organization_id, "invoice", invoice_id, updated_by)
             gate = self._governed_gate()
-            quote = gate.prepare(inv)
-            if gate.is_remote(quote):
-                # Provider tax: transactional outbox (Phase 4a-1). Returns SENT,
-                # or a locked DRAFT that reconciliation finishes.
-                return gate.provider_issuance().issue(inv, quote, updated_by)
-            return self.complete_governed_issue(inv, quote, updated_by)
+            try:
+                quote = gate.prepare(inv)
+                self._ensure_statutory_registration(inv, quote, operations, updated_by, gate.is_remote(quote))
+                if gate.is_remote(quote):
+                    # Provider tax: transactional outbox (Phase 4a-1). Returns SENT,
+                    # or a locked DRAFT that reconciliation finishes.
+                    return gate.provider_issuance().issue(inv, quote, updated_by)
+                return self.complete_governed_issue(inv, quote, updated_by)
+            except BadRequestException as exc:
+                self.db.rollback()
+                from app.modules.tax.einvoice_service import StatutoryPending
+
+                if not isinstance(exc, StatutoryPending):
+                    # StatutoryPending (P1-5) stays STATUTORY_PENDING: the authority's answer is not known yet.
+                    operations.record_hold(organization_id, "invoice", invoice_id,
+                                           getattr(exc, "code", None) or type(exc).__name__.upper()[:60],
+                                           str(getattr(exc, "message", exc)))
+                raise
+        from app.modules.tax import certification_enforcement as cert
+
+        cert.audit_legacy_manual(self.db, inv)             # R2-2 / Q1: log only, never blocks legacy manual tax
         self.recalculate_invoice(invoice_id, organization_id)
         if enforce_credit_limit:
             self._enforce_credit_limit(inv)
@@ -1043,6 +1104,23 @@ class InvoiceService:
         self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
         self._after_issue(inv, updated_by, emailed=False)
         return self.repo.get_by_id(invoice_id, organization_id)
+
+    def _ensure_statutory_registration(self, inv: Invoice, quote, operations, actor_id, is_remote: bool) -> None:
+        """P1-5: an invoice that needs an Indian IRN is issued only after the authority registered it. The
+        operation goes to STATUTORY_PENDING (committed) first; failure leaves it pending or held, never issued."""
+        from app.modules.tax.einvoice_service import EInvoiceService, StatutoryRejected
+
+        service = EInvoiceService(self.db)
+        if not service.needs_irn(inv.organization_id, inv):
+            return
+        if is_remote:
+            raise StatutoryRejected("Provider-computed tax cannot be registered with the Indian e-invoice portal "
+                                    "yet; this invoice cannot be issued.", "IRP_PROVIDER_UNSUPPORTED")
+        row = operations.active_for(inv.organization_id, "invoice", inv.id)
+        if row is not None:
+            operations.statutory_pending(row, quote.id)
+            self.db.commit()
+        service.register(inv.organization_id, actor_id, inv, quote, operation_id=getattr(row, "operation_id", None))
 
     def _require_customer_tax_id(self, inv: Invoice, organization_id: int) -> None:
         """Billing Configuration -> Require Tax ID: with it on, an invoice is not issued to a customer who has
@@ -1076,7 +1154,7 @@ class InvoiceService:
     def _issued_body(self, inv: Invoice, email: Optional[str] = None) -> str:
         customer = inv.customer
         name = (customer.display_name or customer.company_name) if customer else f"customer #{inv.customer_id}"
-        total = f"{round_money(inv.total_amount or 0, inv.currency):,.2f}"
+        total = format_amount(inv.total_amount or 0, inv.currency)
         body = f"{inv.currency} {total} billed to {name}."
         return body + (f" Emailed to {email}." if email else "")
 
@@ -1531,7 +1609,7 @@ class InvoiceService:
         ttl_days = getattr(settings, "PUBLIC_INVOICE_LINK_TTL_DAYS", 90) or 90
         now_utc = datetime.now(timezone.utc)
         expires_ts = int((now_utc + timedelta(days=ttl_days)).timestamp())
-        secret = settings.BILLING_SECRET_KEY or "change-me-billing-platform-secret"
+        secret = signing_secret()
 
         # HMAC over "v2|id|version|expires_ts" as specified by ZB-SEC-PRIV-001
         payload = f"v2|{inv_id}|{version}|{expires_ts}"
@@ -1542,7 +1620,7 @@ class InvoiceService:
     def _resolve_public_invoice(self, token: str) -> Invoice:
         if not token:
             raise NotFoundException("Invoice", 0)
-        secret = settings.BILLING_SECRET_KEY or "change-me-billing-platform-secret"
+        secret = signing_secret()
         now_ts = int(datetime.now(timezone.utc).timestamp())
 
         try:
@@ -1678,7 +1756,7 @@ class InvoiceService:
         def _money(v) -> str:
             # Billing Configuration currency precision (display only).
             if prefs["precision"] is None:
-                return f"{round_money(v if v is not None else 0, currency):,.2f}"
+                return format_amount(v if v is not None else 0, currency)
             from app.modules.billing.utils.money_display import money_display
 
             with money_display(config):
@@ -1845,6 +1923,7 @@ class InvoiceService:
                 "Stripe is not connected" in msg
                 or "Stripe connection is not active" in msg
                 or "charges are disabled" in msg
+                or "payment certification is complete" in msg
             ):
                 return {
                     "configured": False,
@@ -2046,7 +2125,7 @@ class InvoiceService:
         safe_commit_and_refresh(self.db, inv)
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.OVERDUE.value, updated_by)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Invoice", invoice_id)
-        balance = f"{round_money(inv.balance_due or 0, inv.currency):,.2f}"
+        balance = format_amount(inv.balance_due or 0, inv.currency)
         self._notify_invoice_event(inv, "invoice_overdue", f"Invoice {inv.invoice_number} is overdue",
                                    f"{inv.currency} {balance} was due on {inv.due_date}.")
         return inv

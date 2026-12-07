@@ -16,9 +16,19 @@ effective-dated, so every ACTIVE version must stay in the running code).
 """
 from app.modules.tax.engines import register_rule_pack
 from app.modules.tax.rule_packs.au_gst import AuGstDomesticServices
+from app.modules.tax.rule_packs.eu_vat import EuB2bReverseCharge, EuOssB2cDigitalServices
+from app.modules.tax.rule_packs.au_gst_v2 import AuGstDomesticServicesV2
 from app.modules.tax.rule_packs.gb_vat import UkVatDomesticServices
+from app.modules.tax.rule_packs.gb_vat_v2 import UkVatDomesticServicesV2
+from app.modules.tax.rule_packs.in_gst import IndiaGstDomesticServices
 
-NATIVE_PACKS = (UkVatDomesticServices, AuGstDomesticServices)
+NATIVE_PACKS = (UkVatDomesticServices, AuGstDomesticServices, IndiaGstDomesticServices, EuOssB2cDigitalServices,
+                EuB2bReverseCharge)
 
 for _pack in NATIVE_PACKS:
     register_rule_pack(_pack)
+
+# P2-4: version 2 packs (treatment categories), registered by exact version only; the catalogue default for
+# these codes stays version 1 until the Tax Lead approves the treatments and a reviewed change promotes them.
+for _pack in (UkVatDomesticServicesV2, AuGstDomesticServicesV2):
+    register_rule_pack(_pack, catalogue_default=False)

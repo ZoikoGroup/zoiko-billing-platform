@@ -146,3 +146,32 @@ def test_receipt_email_passes_the_template_contract(db_session):
     required = TEMPLATE_REGISTRY["ZB-PAY-002"].required_variables
     missing = [v for v in required if v not in captured and v != "company_name"]  # company_name is added by the renderer
     assert missing == [] and captured["payment_reference"] == "PAY-9"
+
+
+def test_payment_settings_page_save_round_trips_every_field(db_session):
+    """Every key the Payments Settings page sends survives update_configuration
+    (clean_blob validates the typed ones and must not drop any)."""
+    org = make_organization(db_session, code="PAYSAVE")
+    page = {
+        "auto_generate_payment_number": True, "default_payment_prefix": "RCPT-", "payment_number_format": "{PREFIX}{NUMBER}",
+        "partial_payment_min_percent": 10, "refund_policy": "within_30_days", "auto_refund_on_cancel": True,
+        "enable_receipts": False, "receipt_email_subject": "Thanks", "payment_notes": "IBAN 1",
+        "enable_collections": True, "collections_auto_assign": True, "default_collection_priority": None,
+    }
+    BillingConfigurationService(db_session).update_configuration(org.id, 1, payment_extra_settings=page)
+    stored = BillingConfigurationService(db_session).get_configuration(org.id).payment_extra_settings
+    for key, value in page.items():
+        assert stored[key] == value, key
+
+
+@pytest.mark.parametrize("bad, message", [
+    ({"refund_policy": "forever"}, "Refund policy"),
+    ({"partial_payment_min_percent": 150}, "0 to 99"),
+    ({"partial_payment_min_percent": "abc"}, "0 to 99"),
+    ({"payment_number_format": "{PREFIX}"}, "{NUMBER}"),
+])
+def test_payment_settings_reject_values_the_server_cannot_apply(bad, message):
+    from app.modules.billing.services import org_settings
+
+    with pytest.raises(BadRequestException, match=message.replace("{", r"\{").replace("}", r"\}")):
+        org_settings.clean_blob("payment_extra_settings", bad)

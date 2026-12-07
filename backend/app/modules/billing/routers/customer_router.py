@@ -244,6 +244,89 @@ def bulk_update_status(
     return SuccessResponse(message=f"{count} customer(s) status updated to '{data.status}'")
 
 
+def _template_row_summary(result: dict) -> dict:
+    def item(row):
+        return {k: row[k] for k in ("id", "code", "company_name", "display_name", "status", "linked_documents")}
+    return {
+        "found": len(result["found"]),
+        "removable": len(result["deactivated"]),
+        "skipped": len(result["skipped"]),
+        "applied": result["applied"],
+        "rows": [item(r) for r in result["found"]],
+    }
+
+
+@router.get(
+    "/billing-history",
+    summary="Billing history grouped by customer (one folder per customer)",
+)
+def billing_history_by_customer(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+    search_term: Optional[str] = Query(None),
+    date_from: Optional[str] = Query(None, description="YYYY-MM-DD; invoices by issue date, payments by payment date"),
+    date_to: Optional[str] = Query(None),
+):
+    from datetime import date as _date
+    from app.modules.billing.services.metrics import BillingMetrics
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+
+    def _parse(v, name):
+        if not v:
+            return None
+        try:
+            return _date.fromisoformat(v)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"{name} must be a date (YYYY-MM-DD)")
+
+    start, end = _parse(date_from, "date_from"), _parse(date_to, "date_to")
+    if start and end and start > end:
+        raise HTTPException(status_code=400, detail="date_from must be on or before date_to")
+    org_id = current_user.organization_id
+    items = BillingMetrics(db, org_id).history_by_customer(start=start, end=end, search=search_term)
+    return {
+        "reporting_currency": BillingConfigurationService(db).get_default_currency(org_id),
+        "items": items,
+        "totals": {
+            "customers": len(items),
+            "invoices": sum(i["invoice_count"] for i in items),
+            "payments": sum(i["payment_count"] for i in items),
+            "billed": round(sum(i["billed"] for i in items), 2),
+            "collected": round(sum(i["collected"] for i in items), 2),
+            "outstanding": round(sum(i["outstanding"] for i in items), 2),
+        },
+    }
+
+
+@router.get(
+    "/template-rows",
+    summary="Customers created from import-template instruction lines",
+    dependencies=[Depends(get_current_billing_admin)],
+)
+def list_template_rows(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Dry run: which customers a cleanup would remove. Changes nothing."""
+    svc = CustomerService(db)
+    return _template_row_summary(svc.cleanup_template_rows(current_user.organization_id, apply=False))
+
+
+@router.post(
+    "/template-rows/cleanup",
+    summary="Remove customers created from import-template instruction lines",
+    dependencies=[Depends(get_current_billing_admin)],
+)
+def cleanup_template_rows(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Soft-deletes the template-row customers that have no billing documents."""
+    svc = CustomerService(db)
+    return _template_row_summary(svc.cleanup_template_rows(
+        current_user.organization_id, apply=True, updated_by=current_user.id))
+
+
 @router.get(
     "/kpi",
     response_model=CustomerKPIResponse,

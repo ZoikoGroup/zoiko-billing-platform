@@ -14,6 +14,8 @@ these endpoints is a non-secret identifier (safe to return to the tenant's own
 authenticated session) — no Stripe secret key is ever included in responses.
 """
 
+from typing import Optional
+
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -32,10 +34,14 @@ class OAuthCallbackRequest(BaseModel):
     code: str
     # Mandatory server-issued CSRF token from /onboarding-url (CON-2 fix).
     state: str
+    # Must equal the redirect_uri the state was issued for (bound server-side).
+    redirect_uri: str
 
 
 class OnboardingUrlRequest(BaseModel):
     redirect_uri: str
+    # Optional: the seller legal entity this connection is being made for.
+    seller_entity_id: Optional[int] = None
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -84,6 +90,8 @@ def get_onboarding_url(
     return svc.get_onboarding_url(
         organization_id=current_user.organization_id,
         redirect_uri=body.redirect_uri,
+        user_id=current_user.id,
+        seller_entity_id=body.seller_entity_id,
     )
 
 
@@ -108,6 +116,7 @@ def oauth_callback(
         authorization_code=body.code,
         created_by=current_user.id,
         state=body.state,
+        redirect_uri=body.redirect_uri,
     )
     return svc.get_status_dict(current_user.organization_id)
 

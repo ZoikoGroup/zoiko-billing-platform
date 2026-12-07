@@ -17,6 +17,7 @@ from app.config import settings
 from app.database import SessionLocal
 from app.modules.billing.models import Invoice, InvoiceStatus
 from app.services.email_service import send_invoice_reminder_email
+from app.modules.billing.utils.currency_utils import format_amount
 
 logger = logging.getLogger("zoiko_billing")
 
@@ -106,7 +107,7 @@ def run_invoice_reminder_job() -> Dict[str, Any]:
                     invoice_number=inv.invoice_number,
                     due_date=inv.due_date.isoformat() if inv.due_date else "",
                     days_until_due=(inv.due_date - datetime.utcnow().date()).days if inv.due_date else 0,
-                    balance_due=f"{inv.balance_due:.2f}",
+                    balance_due=format_amount(inv.balance_due, inv.currency).replace(",", ""),
                     currency=inv.currency or "USD",
                     organization_id=inv.organization_id,
                     db=db,

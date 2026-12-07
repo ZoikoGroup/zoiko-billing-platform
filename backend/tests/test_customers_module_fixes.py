@@ -89,6 +89,37 @@ def test_cleanup_script_is_dry_run_by_default_and_org_scoped(db_session):
     assert db_session.query(BillingCustomer).filter_by(id=junk.id).count() == 1  # not deleted
 
 
+def test_template_row_endpoints_preview_then_soft_delete(db_session):
+    """The Customers page banner: GET previews (changes nothing), POST removes
+    only the template rows without billing documents, for the caller's org."""
+    from types import SimpleNamespace
+
+    from app.modules.billing.routers.customer_router import cleanup_template_rows, list_template_rows
+
+    org = make_organization(db_session, code="TROW1")
+    junk = make_customer(db_session, org.id, code="BILLINGADDRESSOPTION", email="j@x.com")
+    junk.company_name, junk.display_name = "# Billing Country: Optional. e.g. US, IN, CA", "IN"
+    used = make_customer(db_session, org.id, code="USED", email="u@x.com")
+    used.company_name = "# Company Name *: Required"
+    make_invoice(db_session, org.id, used.id, status=InvoiceStatus.SENT, invoice_number="INV-TROW")
+    db_session.commit()
+    user = SimpleNamespace(id=1, organization_id=org.id)
+
+    preview = list_template_rows(db=db_session, current_user=user)
+    assert (preview["found"], preview["removable"], preview["skipped"], preview["applied"]) == (2, 1, 1, False)
+    assert {r["id"] for r in preview["rows"]} == {junk.id, used.id}
+    db_session.refresh(junk)
+    assert junk.deleted_at is None
+
+    done = cleanup_template_rows(db=db_session, current_user=user)
+    assert (done["removable"], done["skipped"], done["applied"]) == (1, 1, True)
+    db_session.refresh(junk)
+    db_session.refresh(used)
+    assert junk.deleted_at is not None and junk.is_active is False
+    assert used.deleted_at is None  # has an invoice: left alone
+    assert list_template_rows(db=db_session, current_user=user)["removable"] == 0
+
+
 def test_customer_settings_defaults_apply_on_create(db_session):
     """Default payment terms / credit limit / credit days from Customer
     Settings are applied to a new customer that leaves them blank, and an

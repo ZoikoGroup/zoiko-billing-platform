@@ -4,10 +4,10 @@ app/modules/tax/currencies.py
 ZB-TAX-ARCH-001: the ISO 4217 allowlist for governed tax money.
 
 Governed quotes accept a currency only when it is an active ISO 4217 code
-whose minor units are known and at most 2 (money columns are NUMERIC(14,2)).
-Anything else (an unknown or malformed code, a code with no minor units such as
-XAU or XDR, or a code with 3 or 4 minor units such as KWD, CLF or UYW) is
-UNSUPPORTED. This is an allowlist on purpose: a deny-list let unknown codes
+whose minor units are known and at most 3 (money columns are NUMERIC(15,3) since
+P2-5: JPY/KRW 0 decimals, KWD/BHD/OMR/JOD/TND 3). Anything else (an unknown or
+malformed code, a code with no minor units such as XAU or XDR, or a code with 4
+minor units such as CLF or UYW) is UNSUPPORTED. This is an allowlist on purpose: a deny-list let unknown codes
 through as 2-decimal.
 
 Source: ISO 4217 List One (current currency and funds codes), as maintained by
@@ -50,7 +50,7 @@ ISO_4217_MINOR_UNITS: dict[str, int] = {
     "ZAR": 2, "ZMW": 2, "ZWG": 2,
 }
 
-MAX_GOVERNED_MINOR_UNITS = 2
+MAX_GOVERNED_MINOR_UNITS = 3
 
 
 def iso_minor_units(currency: Optional[str]) -> Optional[int]:
@@ -61,7 +61,7 @@ def iso_minor_units(currency: Optional[str]) -> Optional[int]:
 
 def governed_currency_decimals(currency: Optional[str]) -> Optional[int]:
     """Minor units for a governed quote, or None when the currency is
-    unknown, invalid or has more than 2 minor units (UNSUPPORTED)."""
+    unknown, invalid or has more than 3 minor units (UNSUPPORTED)."""
     minor = iso_minor_units(currency)
     if minor is None or minor > MAX_GOVERNED_MINOR_UNITS:
         return None

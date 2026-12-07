@@ -31,6 +31,8 @@ from app.modules.tax.enums import (
     EvidenceSource,
     VerificationStatus,
 )
+from app.modules.tax.identifier_crypto import last4, mask_from_last4
+from app.modules.tax.india_gst import check_gstin
 from app.modules.tax.models import CustomerExemptionCertificate, CustomerTaxAddress, CustomerTaxId, TaxEvidenceFile
 from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
 
@@ -52,6 +54,12 @@ def _now() -> datetime:
 def normalize_tax_id(value: str) -> str:
     """Matching key only: drop whitespace, upper-case. Never shown as the value."""
     return re.sub(r"\s+", "", value or "").upper()
+
+
+def _is_gstin(id_type: Optional[str], country: Optional[str]) -> bool:
+    """A tax ID is checked as a GSTIN only when the tenant says so (id_type GSTIN or GST); a PAN or other
+    Indian identifier is left alone."""
+    return (id_type or "").strip().upper() in ("GSTIN", "GST")
 
 
 class BuyerEvidenceService:
@@ -147,10 +155,19 @@ class BuyerEvidenceService:
         country = (country_code or "").strip().upper() or None
         if country is not None and not _ISO2.match(country):
             raise BadRequestException("country_code must be an ISO 3166-1 alpha-2 code.")
+        status, method, response = VerificationStatus.UNVERIFIED, None, None
+        if _is_gstin(id_type, country):
+            # P1-4: local syntax + checksum only. A failure is NOT_VALID; a pass stays UNVERIFIED (an authority
+            # lookup, which may be unavailable, is what verifies). The response holds codes only, never the number.
+            check = check_gstin(value)
+            if not check.ok:
+                status, method = VerificationStatus.NOT_VALID, "GSTIN_LOCAL_CHECK"
+                response = {"check": "syntax+checksum", "result": "NOT_VALID", "reason": check.reason}
         row = CustomerTaxId(
             organization_id=organization_id, customer_id=customer_id, value_raw=value,
             value_normalized=normalize_tax_id(value), id_type=id_type, country_code=country,
-            source=EvidenceSource.TENANT_ENTERED, verification_status=VerificationStatus.UNVERIFIED,
+            source=EvidenceSource.TENANT_ENTERED, verification_status=status, verification_method=method,
+            verification_response=response, verified_at=_now() if response else None,
             created_by=actor_id, created_at=_now(),
         )
         self.db.add(row)
@@ -167,9 +184,12 @@ class BuyerEvidenceService:
         if row.superseded_at is not None:
             raise BadRequestException("This tax ID has been retired; add the current one instead.")
         if status == VerificationStatus.UNVERIFIED:
-            raise BadRequestException("Record VERIFIED or INVALID, with the verification response.")
+            raise BadRequestException("Record a verification outcome (VERIFIED, NOT_VALID, UNAVAILABLE, EXPIRED or "
+                                      "REVIEW_REQUIRED), with the verification response.")
         if not (method or "").strip() or not response:
             raise BadRequestException("A verification needs the method and the verification response.")
+        if status == VerificationStatus.VERIFIED and _is_gstin(row.id_type, row.country_code)                 and not check_gstin(row.value_raw).ok:
+            raise BadRequestException("This GSTIN fails the syntax/checksum check and cannot be recorded as VERIFIED.")
         row.verification_status = status
         row.verification_method = method.strip()
         row.verification_response = response
@@ -308,7 +328,9 @@ def view_address(a: CustomerTaxAddress) -> dict:
 
 
 def view_tax_id(t: CustomerTaxId) -> dict:
-    return {"id": t.id, "value": t.value_raw, "value_normalized": t.value_normalized, "id_type": t.id_type,
+    # The identifier is encrypted at rest and never leaves the server in clear:
+    # responses carry the masked form only (P0-2).
+    return {"id": t.id, "value": mask_from_last4(t.value_last4 or last4(t.value_raw)), "id_type": t.id_type,
             "country_code": t.country_code, "source": t.source.name, "source_field": t.source_field,
             "verification_status": t.verification_status.name, "verification_method": t.verification_method,
             "verification_response": t.verification_response, "verified_at": t.verified_at,

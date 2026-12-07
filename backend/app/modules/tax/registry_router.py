@@ -1196,3 +1196,73 @@ def platform_duplicate_tax_rows(db: Session = Depends(get_db),
     from app.modules.tax.report_service import TaxFindingsReportService
 
     return TaxFindingsReportService(db).platform_duplicates()
+
+
+# ═════════════════════════════════════════════════════════════════════════
+# P2-1 / P2-2 — source licences (platform metadata and counts only). Suspend and
+# revoke are one audited person (tax_registry.write); reinstating needs
+# tax_registry.approve and a different person from the one who froze it.
+# ═════════════════════════════════════════════════════════════════════════
+
+from pydantic import BaseModel as _LicBase  # noqa: E402
+
+
+class SourceLicenceCreate(_LicBase):
+    handoff_ref: str
+    licensor: str
+    terms_url: str
+    attribution_text: str
+    expires_at: Optional[datetime] = None
+
+
+class SourceLicenceReason(_LicBase):
+    reason: str
+    expires_at: Optional[datetime] = None
+
+
+@admin_router.get("/source-licences", summary="Source licences with freeze impact (metadata and counts only)")
+def list_source_licences(db: Session = Depends(get_db), _user=Depends(require_capability("tax_registry.read"))):
+    from app.modules.tax.source_licence_service import licence_summary
+
+    return licence_summary(db)
+
+
+@admin_router.post("/source-licences", status_code=status.HTTP_201_CREATED, summary="Record a source licence")
+def create_source_licence(data: SourceLicenceCreate, db: Session = Depends(get_db),
+                          current_user=Depends(require_capability("tax_registry.write"))):
+    from app.modules.tax.source_licence_service import SourceLicenceService, view_licence
+
+    lic = SourceLicenceService(db).register(actor_id=current_user.id, **data.model_dump())
+    db.commit()
+    return view_licence(lic)
+
+
+@admin_router.post("/source-licences/{licence_id}/suspend", summary="Suspend a licence (freezes dependants)")
+def suspend_source_licence(licence_id: int, data: SourceLicenceReason, db: Session = Depends(get_db),
+                           current_user=Depends(require_capability("tax_registry.write"))):
+    from app.modules.tax.source_licence_service import SourceLicenceService, view_licence
+
+    lic = SourceLicenceService(db).suspend(actor_id=current_user.id, licence_id=licence_id, reason=data.reason)
+    db.commit()
+    return view_licence(lic)
+
+
+@admin_router.post("/source-licences/{licence_id}/revoke", summary="Revoke a licence (freezes dependants)")
+def revoke_source_licence(licence_id: int, data: SourceLicenceReason, db: Session = Depends(get_db),
+                          current_user=Depends(require_capability("tax_registry.write"))):
+    from app.modules.tax.source_licence_service import SourceLicenceService, view_licence
+
+    lic = SourceLicenceService(db).revoke(actor_id=current_user.id, licence_id=licence_id, reason=data.reason)
+    db.commit()
+    return view_licence(lic)
+
+
+@admin_router.post("/source-licences/{licence_id}/reinstate", summary="Reinstate a frozen licence (second person)")
+def reinstate_source_licence(licence_id: int, data: SourceLicenceReason, db: Session = Depends(get_db),
+                             current_user=Depends(require_capability("tax_registry.approve"))):
+    from app.modules.tax.source_licence_service import SourceLicenceService, view_licence
+
+    lic = SourceLicenceService(db).reinstate(actor_id=current_user.id, licence_id=licence_id, reason=data.reason,
+                                             expires_at=data.expires_at)
+    db.commit()
+    return view_licence(lic)

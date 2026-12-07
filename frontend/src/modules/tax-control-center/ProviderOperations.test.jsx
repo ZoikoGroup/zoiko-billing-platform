@@ -26,6 +26,17 @@ vi.mock("./taxRegistryService", async (importOriginal) => ({
   ...Object.fromEntries(Object.keys(svc).map((k) => [k, (...args) => svc[k](...args)])),
 }));
 
+vi.mock("./taxComplianceService", async (importOriginal) => ({
+  ...(await importOriginal()),
+  getProviderAdapterStatus: () => Promise.resolve({
+    adapters: [{ provider: "avatax", label: "AvaTax", environments: ["PRODUCTION", "SANDBOX"], live_transport_enabled: false, adapter_version: "avatax-rest-v2-sandbox-1" },
+               { provider: "vertex", label: "Vertex", environments: ["PRODUCTION", "SANDBOX"], live_transport_enabled: false, adapter_version: "vertex-rest-sandbox-1" }],
+    comparator: { comparator: "stripe_tax", enabled: false, source_of_truth: false, window_days: 30, compared: 3,
+                  by_status: { MATCH: 2, DIFFERENT: 1, UNAVAILABLE: 0, NOT_COMPARABLE: 0 },
+                  by_difference_code: { TOTAL_TAX_DIFFERS: 1, LINE_TAX_DIFFERS: 0, RATE_SET_DIFFERS: 0 } },
+  }),
+}));
+
 import TaxControlCenterPage from "./TaxControlCenterPage";
 import { resetPeopleCache } from "./shared";
 
@@ -72,6 +83,33 @@ describe("P9 provider operations", () => {
     expect(screen.getByText(/last finished 2 min ago/)).toBeInTheDocument();
   });
 
+  it("lists the AvaTax and Vertex adapters with the live switch off, and the Stripe Tax comparison as counts (P2-6)", async () => {
+    renderAt("/super-admin/tax/providers");
+    expect(await screen.findByText(/AvaTax: live connection off/)).toBeInTheDocument();
+    expect(screen.getByText(/Vertex: live connection off/)).toBeInTheDocument();
+    expect(screen.getByText(/never used to set tax/)).toBeInTheDocument();
+    const results = screen.getByRole("list", { name: "Comparison results" });
+    expect(within(results).getByText("Match: 2")).toBeInTheDocument();
+    expect(within(results).getByText("Different: 1")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Differences by kind" })).getByText("Total tax differs: 1")).toBeInTheDocument();
+  });
+
+  // R2-13 (open item 8 of WCAG_AUDIT.md): the adapter and anomaly panels are named groups, state is text, and the
+  // adapter panel contains no control that is not a native button.
+  it("names the adapter and anomaly panels as groups and states the switches as text (R2-13)", async () => {
+    svc.listAnomalyRuns.mockResolvedValue({ items: [{ started_at: "2026-12-01T03:00:00Z", counts: { zero_tax: { found: 1, checked: 10 } },
+      markets: { GB: { invoices: 10, zero_tax_share: 0.1, baseline_zero_tax_share: 0.05, zero_tax_alert: true, rate_mix_alert: false } } }] });
+    const first = renderAt("/super-admin/tax/providers");
+    const adapters = await screen.findByRole("group", { name: "Provider adapters" });
+    expect(within(adapters).getByText(/AvaTax: live connection off/)).toBeInTheDocument();
+    expect(within(adapters).queryAllByRole("button")).toHaveLength(0);
+    first.unmount();
+    renderAt("/super-admin/tax/findings");
+    const anomaly = await screen.findByRole("group", { name: "Daily anomaly checks" });
+    expect(within(anomaly).getByText(/GB: 10 invoice\(s\)/)).toBeInTheDocument();
+    expect(within(anomaly).getByText("Needs review")).toBeInTheDocument();      // alert is icon + text, not colour only
+  });
+
   it("suspends with a reason, then MFA step-up and one retry", async () => {
     svc.providerHealthAction.mockRejectedValueOnce(STEP_UP).mockResolvedValueOnce(health("SUSPENDED"));
     renderAt("/super-admin/tax/providers");
@@ -96,7 +134,7 @@ describe("P9 provider operations", () => {
     expect(screen.getByText(/TAX_PUBLISHER only/)).toBeInTheDocument();
   });
 
-  it("is closed to non-tax platform roles (T13)", () => {
+  it("is closed to non-tax platform roles (ARCH-T13)", () => {
     current.user = { id: 1, role: "super_admin", platform_role: "platform_administrator" };
     renderAt("/super-admin/tax/providers");
     expect(screen.getByRole("alert")).toHaveTextContent("No access to the Tax Control Center");

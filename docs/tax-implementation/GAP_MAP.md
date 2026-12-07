@@ -1,0 +1,250 @@
+# Zoiko Billing — Tax & Payments Spec vs. Repo Gap Map
+
+Dec 1, 2026 · repo commit `8f15a36` (main)
+
+## Summary
+
+Of about 150 traced requirements, roughly 83 are done, 24 partial and 40 missing; the core governed tax engine matches the handoff spec, while India/IRP, statutory FX, real provider adapters and Doc 03's certification register are the large gaps. (These counts are the 2026-12-02 baseline. After Round 1 and Round 2 the rows below carry the current Done / Partial markers; the baseline counts were not recomputed.)
+
+| Area | Done | Partial | Missing |
+| --- | --- | --- | --- |
+| Registry and data model | 10 | 1 | 1 |
+| Determination and API | 9 | 2 | 1 |
+| Fiscal lifecycle and money | 6 | 3 | 3 |
+| Rule packs and markets | 4 | 2 | 3 |
+| Provider adapters | 6 | 0 | 3 |
+| Stripe and payments | 6 | 4 | 4 |
+| India GST and IRP | 0 | 0 | 9 |
+| Statutory FX and verification | 1 | 1 | 7 |
+| Source monitoring and retro | 9 | 1 | 0 |
+| Frontend | 10 | 0 | 4 |
+| Security | 5 | 2 | 2 |
+| QA ARCH-T01–T20 (handoff) | 15 | 5 | 0 |
+| Release gates and register | 2 | 3 | 3 |
+
+Counts are rows in this document; 5 further rows are marked "needs check" or "risk".
+
+Three findings need action before more feature work:
+
+- The open.er-api FX service must be fenced off from tax before any cross-border scope is enabled.
+- Customer tax IDs and seller registration numbers are stored in plaintext.
+- The handoff and Doc 03 both use test IDs T01–T20 for different tests; evidence will be misfiled unless they are prefixed. DONE (P0-11): handoff tests are `ARCH-T01…T20` in tax tests; Doc 03 tests are `D03-T01…T20` (no test uses a Doc 03 ID yet).
+
+Round 3 update (2026-12-04): see ACCEPTANCE_MATRIX.md (Doc 03 and handoff tests: PROVEN 40, PARTIAL 19, NOT PROVEN 1, NEEDS VENDOR 1, NEEDS PEOPLE 1) and FINAL_REPORT.md. Closed or narrowed in Round 3: billing-configuration identifiers encrypted (R3-2), hash-key rotation (R3-10), unmatched-scope backfill UI (R3-1), accounting export screen (R3-6), merged Stripe screen (R3-7). Still missing: SEZ/export relief logic, real vendor adapters, people-dependent sign-offs.
+
+## Sources and method
+
+Every requirement below was traced from five specs (see `specs/`) to code in `ZoikoGroup/zoiko-billing-platform` at commit `8f15a36` (main, 2026-12-01).
+
+| Spec | Reference | Focus |
+| --- | --- | --- |
+| Global Tax Engineering Handoff | ZB-TAX-ARCH-001 v1.0 | Architecture decision, data model, QA tests T01–T20 |
+| Doc 02 — Global Tax Engine & Payment Integration | Doc 02 | API, algorithm, money, lifecycle, Stripe, India, FX |
+| Doc 03 — Jurisdiction Certification & Release Playbook | Doc 03 | Activation register, 8 gates, acceptance matrices A–D |
+| Global Tax Close-out | Global CTO close-out | Seller registrations, provider procurement, launch |
+| Global Engineering Close-out | ZB-TAX-CL-001 v2.0 (EC) | Nine decisions, Connect, webhooks, release waves |
+
+Status codes: **Done** — code and tests exist that meet the requirement. **Partial** — code exists but misses part of the spec, or has no test. **Missing** — nothing in the repo implements it. **Open** — not a code task (a person, contract, credential or approval).
+
+Evidence is from reading source files and test names, not from running the test suite. "Done" means the code is there and tested by name; it is not a release certification.
+
+## Tax reference registry and data model
+
+The registry and bitemporal model are essentially done; no official-source parser is registered, so every rate still enters by hand.
+
+| Requirement (spec ref) | Repo evidence | Status |
+| --- | --- | --- |
+| Jurisdiction hierarchy, ISO codes, timezone, boundary ref/version (ARCH §07) | `tax/registry_models.py` `TaxJurisdiction` | Done |
+| TaxType, TaxComponent, compounding/cumulative components (ARCH §07) | `TaxTypeDefinition`, `TaxComponent` | Done |
+| RateVersion as DECIMAL, never float (ARCH §07, Doc 02 §06) | `RATE = Numeric(9, 6)` | Done |
+| Bitemporal fields (ARCH §07) | `TaxRateVersion` columns | Done |
+| No overlapping ACTIVE intervals (ARCH §07, T02) | Postgres constraint `ex_tax_rate_versions_active_overlap` | Done (Postgres only; SQLite dev has no guard) |
+| LegalSourceRevision with URL, citation, SHA-256, redistribution permission | `TaxLegalSourceRevision`, `TaxSourceArtifact` | Done |
+| Maker-checker approval (ARCH §10.1 step 5) | `registry_service.py` `_assert_not_maker` | Done |
+| AI may propose, human must adopt (ARCH §6.2, §12.2) | `registry_service.py` adoption step | Done |
+| LegalEntityTaxProfile, registrations, legal basis | `SellerLegalEntity`, `EntityTaxRegistration`, `EntityTaxLegalBasis` | Done |
+| BuyerTaxEvidence: addresses, tax IDs, exemption certificates | `CustomerTaxAddress`, `CustomerTaxId`, `CustomerExemptionCertificate` | Done |
+| Official feed ingestion UK/EU/ATO/CRA/US (ARCH §14 phase 1) | `source_parsers.py`: `SOURCE_PARSERS = {}` | **Missing** |
+| Rate-limit, licence and robots checks (ARCH §6.2) | `TaxSourceHost` exists; unused | Partial |
+
+## Tax determination and API
+
+| Requirement (spec ref) | Repo evidence | Status |
+| --- | --- | --- |
+| Five operating modes (ARCH §05) | `TaxOperatingMode` | Done |
+| Per entity + jurisdiction + tax type + class activation (ARCH §05) | `EntityTaxActivation`, `/tax/activations` | Done |
+| Quote states + 7 exception states (ARCH §8.2) | `TaxQuoteStatus` | Done |
+| NOT_DETERMINED is an error, never 0% (T01) | `TaxOutcome`, `is_determined()` | Done |
+| "No collection" outcome (Doc 02 §05) | `NON_TAXABLE_BY_RULE` | Done (naming) |
+| Ordered decision steps 01–08 | `determination_service.py`, `address_resolver.py`, `classification_service.py` | Done |
+| Quote invalidated on changes (T19) | `issuance_gate.py` fingerprint → STALE | Done |
+| GET jurisdictions and rates as reference only | `registry_router.py` | Done |
+| POST quotes with Idempotency-Key | `tax/router.py` `/quotes` | Done |
+| Explicit `/quotes/{id}/commit`, `/documents/{id}/void`, `/adjust` | Commit inside invoice issue; void via outbox | Partial |
+| `POST /invoices/{id}/finalize` with `expected_revision`, 202 + operation ID (Doc 02 §04) | `billing/routers/invoice_router.py` + `InvoiceService.finalize_with_operation`; `invoices.revision` (R2-4). Opt-in by sending expected_revision; callers without it unchanged. quote_id and Idempotency-Key not yet used | Done (opt-in) |
+| Shared error envelope; 409/422/503 mapping (Doc 02 §04) | `correlation_id` used; no envelope | Partial |
+| Recurring invoices re-resolve facts at each tax point | Not confirmed | Needs check |
+
+## Fiscal document lifecycle and money
+
+| Requirement (spec ref) | Repo evidence | Status |
+| --- | --- | --- |
+| Committed quote frozen (T04) | `TaxRecordFrozenError` | Done |
+| Issued invoice carries locked tax snapshot | `invoices.tax_quote_id` | Done |
+| Outbox with UNCERTAIN lookup before retry (T10) | `OutboxState`, `provider_issuance.py` | Done |
+| Two-person provider void (EC §07) | void-request / void-approve + MFA | Done |
+| Credit note references original; capped at 100% (T15) | `governed_credit_service.py` | Done |
+| Named rounding policies | `RoundingMode` | Done |
+| FINALIZING → STATUTORY_PENDING → ISSUED, HELD (Doc 02 §07) | `tax_operations` + GET /operations/{id} | **Done** (STATUTORY_PENDING not yet set by any flow) |
+| Debit notes | `governed_debit_service.py`, tax from original snapshot (P1-6); list/detail/create/PDF screens and routes (R2-12) | **Done** |
+| Invoice number unique per seller/series/period | Debit notes: per seller/series/period gap-free (P1-6); invoices and credit notes still per organization | Partial |
+| 0- and 3-decimal currencies | `Money(15,3)` columns (P2-5 documents/tax/payments; R2-6 quotation, contract, subscription, discount and price columns, migration d0f2b4c6e8a1; R2-15 customer, dunning, collections, promise, revenue recognition, migration f1a3c5e7b9d2; new-document guard billing/utils/currency_guard.py), ISO 4217 table in tax/currencies.py; CLF/UYW (4) refused; write-time rounding per row currency (core/money_type.register_money_rounding) | Done |
+| Accounting export (replaces ledger; decision 3) | `accounting_export_*`, ZoikoSuite sink contract + file sink (P1-7) | **Done** (no live ZoikoSuite transport) |
+| India split-GST money fixture | `test_tax_india_gst.py` (90.00 + 90.00; IGST 180.00) | Done |
+
+Decision: no ledger in Billing; per-tenant accounting export instead (P1-7).
+
+## Rule packs and markets
+
+| Market | Repo evidence | Status |
+| --- | --- | --- |
+| UK native pack | `rule_packs/gb_vat.py` | Done for domestic standard-rated services |
+| Australia native pack | `rule_packs/au_gst.py` | Done for scope |
+| Canada via provider (T06) | `test_tax_phase4b_canada.py` — fake provider | Partial |
+| US via provider + resolver (T07, T14) | `test_tax_phase4c_us.py` — fakes | Partial |
+| EU OSS, reverse charge, VIES (T08) | None | **Missing** |
+| India GST | `rule_packs/in_gst.py` (unpublished: needs registry rates and approval) | Partial |
+| Cross-border/B2B in UK/AU | Returns NOT_DETERMINED (safe) | Missing by design |
+| Pack approval + golden tests | `TaxRulePackVersion`, `regression/runner.py` | Done |
+| Shadow compare | `shadow_service.py` | Done |
+
+## External provider adapters
+
+Contract, secrets, circuit breaker and conformance kit exist; `PROVIDER_REGISTRY` is empty.
+
+| Requirement | Repo evidence | Status |
+| --- | --- | --- |
+| Provider-neutral interface | `provider_contract.py` `ProviderAdapter` | Done |
+| Payload minimisation | `ALLOWED_BUYER_FIELDS`, `ALLOWED_LINE_FIELDS` | Done |
+| Credentials in vault | `TaxProviderSecret`, `secret_store.py` | Done |
+| Circuit breaker and health | `TaxProviderCircuit`, `TaxJobHeartbeat` | Done |
+| Conformance suite | `tests/tax_provider_conformance/` | Done |
+| AvaTax sandbox adapter | `avatax_adapter.py`, fake transport + fixtures, live OFF | **Partial** (no live sandbox run) |
+| Vertex fallback | tax/vertex_adapter.py (sandbox adapter, fake transport, synthetic fixtures, live OFF, conformance passes; P2-6) | Done (adapter); contract open |
+| Stripe Tax comparator | tax/stripe_tax_comparator.py (records differences only, fake client, flag off; P2-6) | Done (fake client); no live client |
+
+## Stripe Connect, webhooks and payment reconciliation
+
+| Requirement (EC ref) | Repo evidence | Status |
+| --- | --- | --- |
+| Direct charges with `Stripe-Account` | `stripe_service.py` | Done |
+| Separate platform/tenant webhook endpoints and secrets | two endpoints | Done |
+| OAuth flow, ca_ per environment | `get_onboarding_url`, `complete_oauth` | Done |
+| OAuth state one-time and bound to user/seller/env | One-time nonce (hash stored), bound to user, org, seller, env, redirect; expiry | Done |
+| Account Links onboarding | None | **Missing** |
+| Signature on raw body | `construct_event` | Done |
+| Durable inbox, DLQ, replay | stripe_events inbox, worker, dead-letter, audited replay (reliability_operator) | Done |
+| Uniqueness on provider + env + account + event ID | unique key provider+env+account_key+event_id | Done |
+| `livemode` validation | rejected 400 on mismatch | Done |
+| Main event handlers | present | Done |
+| deauthorized, processing, async checkout, refund.created/failed | `stripe_service.py` handlers (P0-8) | Done |
+| Payout, balance transaction, fee reconciliation | `stripe_account_link_service.py` (P1-8) | **Done** (R2-5: Org Admin screens for onboarding status and mismatches; payout.paid/failed webhooks) |
+| Daily reconciliation queue | tax only | Partial |
+| Refund separate from credit note | yes | Done |
+
+## India GST and IRP
+
+Built in P1-4/P1-5 (fakes, live OFF): GST pack with SAC, GSTIN checksum, IRP contract + fake, IRN/QR/ack, cancel window, STATUTORY_PENDING, obligations. UI built in R2-12 (GSTIN checksum feedback, HSN/SAC, CGST/SGST/IGST split on the invoice panel and PDFs, IRP status/IRN/ack/signed QR, debit notes list/detail/create/PDF). Still missing: real GSP adapter, B2C QR, IRN for credit/debit notes, e-way bill, deadline alerts. Original list: e-invoice applicability from PAN turnover; CGST/SGST/UTGST/IGST place-of-supply; HSN/SAC; GSTIN checksum + lookup; IRP generate / get-by-document / signed QR; STATUTORY_PENDING; IRN cancel window; sandbox failure tests; INR fixture (1,000.00 → 90.00 + 90.00 or IGST 180.00). Build the IRP gateway against a contract with a fake until ClearTax / Masters India is chosen.
+
+## Statutory FX and authority verification
+
+The only FX is `billing/services/exchange_rate_service.py` (open.er-api + hardcoded fallback) — **safe today and now enforced**: no tax path imports or calls it, guarded by `backend/tests/test_tax_fx_fence.py`. Done (P1-1): FX policy per jurisdiction/transaction/supply/currency; approved source and date rules; FX snapshot on quote; hold on missing/stale rate. Done (P1-9): HMRC VAT and ABN Lookup adapters behind flags (fakes only). Missing: India Rule 34; VIES adapter. `VerificationStatus` now has NOT_VALID / UNAVAILABLE / EXPIRED / REVIEW_REQUIRED (P1-4).
+
+## Source monitoring, retro and rollback
+
+Done: detect/stage, diff/review, golden/shadow, scheduled activation, aggregate monitoring, review cadence, retro analysis, rollback, remediation. Partial: licence-revocation freeze (repo T16 tests credential revocation instead).
+
+## Frontend and Tax Control Center
+
+All ARCH §11 screens exist; India GSTIN, HSN/SAC, GST split, IRN status and QR, and debit notes were added in R2-12. Certification register / G1–G8 sign-off screen (P0-10), Platform Roles (R2-1) and Certification modes (R2-14) screens exist. Check the FX policy editor and FX evidence rows below for their current status. (Stripe Account Link onboarding and payout mismatches: built in R2-5.) WCAG 2.2 AA audit: internal axe scan and manual review done (P2-7), fixes made, open items in WCAG_AUDIT.md.
+
+## Security and tenant isolation
+
+Done: JIT support access; tenant-scoped tables and IDOR tests; pseudonymised provider payloads; MFA step-up; aggregate metrics. **Missing:** encryption/masking of `CustomerTaxId.value_raw` and `EntityTaxRegistration.registration_number`; backup-restore and replay drill (SQLite drill built, P2-7; Postgres half open). Partial: `"insecure-dev-secret"` fallback; per-environment webhook secrets. Needs check: committed `ci_log.txt`, `ci_log2.txt`.
+
+## QA catalogue ARCH-T01–T20 (handoff §13.1)
+
+All 20 referenced in tests, now prefixed `ARCH-Txx` (P0-11; Doc 03 tests will be `D03-Txx`). Partial: ARCH-T06, ARCH-T07 (fakes), ARCH-T08 (block path only), ARCH-T16 (wrong revocation), ARCH-T20 (no load run). Run `pytest backend/tests -k tax` on Postgres and keep the report as evidence.
+
+## Certification register, gates and acceptance matrices (Doc 03)
+
+Done: 7 technical market gates (`GateStatus`, `gates.js`); signed N/A. **Done (P0-10):** register states INVENTORY → BUILD_READY → TESTED → CERTIFIED → PILOT_LIVE → LIVE (+ BLOCKED, SUSPENDED); six capability flags (PAYMENTS, TAX_NATIVE, TAX_PROVIDER, TENANT_MANAGED, E_INVOICE, REPORTING) default OFF and effective only for a GO scope; signatory gates G1–G8 with evidence, signed N/A and expiry; release_signatory role with per-user gate list; Certification & Release screen. Partial: build/config hashes are recorded, not verified against CI; **Done (R2-2):** the flags are read by the payment, tax (native, provider, tenant-config), e-invoice and accounting-export paths through `certification_resolver.resolve_scope` with per-flag off / audit / enforce modes (all audit except E_INVOICE), GRANDFATHERED signed exceptions and a read-only inventory script; **Done (R2-16):** seller_entity_id is required on a new scope, the request's internal registration id is matched exactly (`registration_entity_id`), old scopes are fixed by an audited MFA backfill (`/unmatched-scopes/identity`), and no flag can move to enforce while a scope lacks its seller; build/config hashes are recorded, not verified against CI.
+
+| Matrix | Covered | Main gaps |
+| --- | --- | --- |
+| A — Payments P01–P14 | P01 (partly), P03, P06, P07, P12 | P02, P04, P05, P08, P09, P10, P11, P13, P14 |
+| B — Tax D03-T01–T10 | D03-T06, D03-T07, D03-T08, D03-T10 | D03-T01, D03-T02, D03-T03, D03-T04/T05 real provider, D03-T09 |
+| C — India/FX D03-T11–T20 | D03-T19, D03-T20 | D03-T11–T16 India, D03-T17–T18 FX / 3-decimal |
+| D — Security S01–S05, R01–R03 | S01, S02, S04, R01, R03 | S03, S05, R02 |
+
+## Open items that code cannot close
+
+| # | Item | Owner | Gate |
+| --- | --- | --- | --- |
+| 1 | Stripe ca_ IDs, webhook secrets, redacted settings | Vishnu, Akshay | G2, G4, G5 |
+| 2 | Named Tax Lead + deputy, signed delegation | Mr Lennox | G3 |
+| 3 | AvaTax contract; Vertex fallback; Stripe Tax comparator | Mr Lennox / Procurement | G7 |
+| 4 | Verified seller registrations, no dummy IDs | Entity Controller | G2 |
+| 5 | Legal model and payment-flow opinion | Group Legal | G1 |
+| 6 | India GSP vendor; PAN turnover evidence | Mr Lennox / Tax | G3, G7 |
+| 7 | HMRC app, ABN GUID, VIES access | DevOps | G4, G5, G7 |
+| 8 | Approved statutory FX source and method | Tax Lead + Finance | G2, G3 |
+| 9 | Signed scope evidence | CTO / Release Manager | G8 |
+
+Plus: approval of the Tenant Tax Approver amendment (see `TAX_ROLES_GUIDE.md`) and the ledger decision.
+
+## Prioritized backlog
+
+### P0 — safety and release control (≈ 2 weeks)
+
+- [x] Fence `exchange_rate_service.py` out of every tax path; test that a tax quote never calls it.
+- [x] DONE (P0-2) Encrypt `CustomerTaxId.value_raw` and `EntityTaxRegistration.registration_number`; mask in UI and logs.
+- [x] DONE (R2-9) `SellerLegalEntity.primary_tax_id` encrypted (enc:v1:), org-scoped hash + last-4 columns, masked in API/audit/UI; migration c9e1a3b5d7f0 backfills in batches (idempotent, downgrade decrypts).
+- [x] DONE (P0-3) Refuse to boot in production when `BILLING_SECRET_KEY` is empty.
+- [x] DONE (P0-4, uncommitted) Secret-scan, then remove `ci_log.txt` and `ci_log2.txt` (S03).
+- [x] OAuth state: one-time nonce bound to user, org, seller, environment and redirect (P01).
+- [x] Webhooks: durable inbox before 2xx, async worker, DLQ, authorised replay.
+- [x] Webhooks: unique key on provider + env + account + event ID; check `livemode` (P04).
+- [x] Handle `account.application.deauthorized`, `payment_intent.processing`, `checkout.session.async_payment_*`, `refund.created/failed`.
+- [x] DONE (P0-9) Tenant Tax Approver role (replaces Finance Approver for tax; see roles guide).
+- [x] DONE (R2-1) Platform Roles screen (Super Admin > Platform > Platform Roles): all roles with descriptions, G1-G8 checklist for release_signatory, MFA step-up, no self-assignment of tax roles, last tenant_tax_approver protection, audit entry; go-live runbook in FINAL_REPORT.md.
+- [x] DONE (R2-3) Legal-basis approval moves to the Tenant Tax Approver: `/tax/legal-bases/{id}/approve|reject` (MFA, org from the record, not the proposer), Tenant Approvals inbox kind `legal_basis`, dashboard count, tenant text "Waiting for Zoiko tax approval". Pending bases stay decidable (same PROPOSED status). E-invoice obligations left with the tenant maker-checker.
+- [x] DONE (R2-4) Finalize returns an operation: expected_revision (409 REVISION_CONFLICT), 202 + operation for STATUTORY_PENDING / provider in flight, `invoices.revision` (migration b8d0f2a4c6e1), UI sends the loaded revision.
+- [x] DONE (P0-10) Certification register, six capability flags default OFF, G1–G8 gates with evidence and expiry, register screen.
+- [x] DONE (P0-11) Prefix test IDs (`ARCH-T`, `D03-T`).
+
+### P1 — next certifiable scope (≈ weeks 3–8)
+
+- [x] Statutory FX policy, FX snapshot on quote, hold on missing/stale rate. (P1-1; no approved policy data entered yet)
+- [x] AvaTax sandbox adapter in `PROVIDER_REGISTRY`; pass conformance; rerun T06, T07, T14. (P1-2: fake transport, live OFF)
+- [x] Persisted FINALIZING / STATUTORY_PENDING / HELD with `/operations/{id}`. (P1-3; STATUTORY_PENDING unused until IRP)
+- [x] DONE (P1-4) India GST pack, HSN/SAC, INR fixtures; GSTIN checksum; extended verification statuses (pack unpublished until rates/approval).
+- [x] DONE (P1-5) IRP gateway contract with a fake (live OFF, STATUTORY_PENDING flow, fail closed).
+- [x] DONE (P1-6) Debit notes; numbering per seller, series and period for debit notes (invoices and credit notes still per organization).
+- [x] Accounting export (P1-7).
+- [x] Stripe Account Links; payout and fee reconciliation (P1-8).
+- [x] HMRC VAT and ABN Lookup adapters behind flags (P1-9).
+
+### P2 — expansion
+
+- [x] HMRC, ATO, CRA source parsers with licence records (P2-1).
+- [x] Source licence revocation freeze (P2-2).
+- [x] EU: VIES, OSS pack, B2B reverse charge (P2-3).
+- [x] UK reduced/zero/exempt; AU GST-free/input-taxed (P2-4, pack v2).
+- [x] 0- and 3-decimal currency money columns (P2-5).
+- [x] Remaining money columns (quotation, contract, subscription, discount, price) to the 0/3-decimal model (R2-6).
+- [x] Customer balances, dunning, collections, promise and revenue-recognition columns to 3 decimals, Decimal analytics, currency-aware frontend inputs, and the new-document currency guard CURRENCY_NOT_SUPPORTED_YET (R2-15; JPY and KWD open, other 0/3/4-decimal currencies blocked).
+- [x] Vertex adapter; Stripe Tax comparator (P2-6).
+- [x] Backup-restore and replay drill (SQLite done; Postgres/CI half in RESTORE_DRILL.md); WCAG 2.2 AA audit (internal, partial; open items in WCAG_AUDIT.md; no conformance claimed) (P2-7).
+
+- [x] DONE (R2-14) E-invoice obligation approval moves to tenant_tax_approver; audited evidence view for the approver; Certification modes panel for platform_administrator; organizations.tax_no (and the billing-config copy printed on the PDF) encrypted and masked. See PROGRESS.md "Item R2-14 detail".

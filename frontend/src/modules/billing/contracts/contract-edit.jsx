@@ -7,7 +7,7 @@ import { useConfirmationDialog } from "../../../components/billing-shared";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import { contractApi, productApi, pricingApi, settingsApi } from "../../../service/billingService";
 import { formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions } from "../../../utils/currency";
+import { getCurrencySelectOptions, currencyStep} from "../../../utils/currency";
 
 const BILLING_PERIODS = [
   { value: "monthly", label: "Monthly" },
@@ -52,6 +52,7 @@ export default function ContractEditPage() {
     billing_day: 1,
     notes: "",
     terms: "",
+    signed_by_customer: false,
   });
   const [items, setItems] = useState([]);
   const [originalItems, setOriginalItems] = useState([]);
@@ -100,6 +101,7 @@ export default function ContractEditPage() {
         billing_day: cData.billing_day || 1,
         notes: cData.notes || "",
         terms: cData.terms || "",
+        signed_by_customer: Boolean(cData.signed_by_customer),
       };
       setForm(f);
       setOriginalForm(JSON.parse(JSON.stringify(f)));
@@ -307,6 +309,7 @@ export default function ContractEditPage() {
     billing_day: parseInt(form.billing_day || 1),
     notes: form.notes || undefined,
     terms: form.terms || undefined,
+    signed_by_customer: form.signed_by_customer,
   });
 
   const buildItemsPayload = () =>
@@ -533,6 +536,12 @@ export default function ContractEditPage() {
               <input type="checkbox" id="auto_renew" checked={form.auto_renew} onChange={(e) => setForm((p) => ({ ...p, auto_renew: e.target.checked }))} className="h-4 w-4 text-brand-600 border-slate-300 rounded" />
               <label htmlFor="auto_renew" className="text-sm text-slate-700">Auto-renew</label>
             </div>
+            {/* Contract Settings "Require customer signature" blocks activation
+                until this is recorded; this is where it is recorded. */}
+            <div className="flex items-center gap-3 pt-6">
+              <input type="checkbox" id="signed_by_customer" checked={form.signed_by_customer} onChange={(e) => setForm((p) => ({ ...p, signed_by_customer: e.target.checked }))} className="h-4 w-4 text-brand-600 border-slate-300 rounded" />
+              <label htmlFor="signed_by_customer" className="text-sm text-slate-700">Signed by customer</label>
+            </div>
             {form.auto_renew && (
               <div>
                 <label className={labelClass}>Renewal Term (days)</label>
@@ -598,7 +607,7 @@ export default function ContractEditPage() {
                       </label>
                       <label className="block">
                         <span className="block text-xs text-slate-500 mb-1">Unit Price</span>
-                        <input type="number" value={item.unit_price} onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)} className={`${inputClass} text-right`} min="0" step="0.01" />
+                        <input type="number" value={item.unit_price} onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)} className={`${inputClass} text-right`} min="0" step={currencyStep(form.currency)} />
                       </label>
                       <label className="block">
                         <span className="block text-xs text-slate-500 mb-1">Disc %</span>
@@ -673,7 +682,7 @@ export default function ContractEditPage() {
                           <input type="number" value={item.quantity} onChange={(e) => updateLineItem(item.id, "quantity", e.target.value)} className="w-full px-2 py-1 border border-slate-200 rounded text-sm text-right focus:outline-none focus:ring-1 focus:ring-brand/30" min="0" step="0.01" />
                         </td>
                         <td className="py-2 px-3">
-                          <input type="number" value={item.unit_price} onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)} className="w-full px-2 py-1 border border-slate-200 rounded text-sm text-right focus:outline-none focus:ring-1 focus:ring-brand/30" min="0" step="0.01" />
+                          <input type="number" value={item.unit_price} onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)} className="w-full px-2 py-1 border border-slate-200 rounded text-sm text-right focus:outline-none focus:ring-1 focus:ring-brand/30" min="0" step={currencyStep(form.currency)} />
                         </td>
                         <td className="py-2 px-3">
                           <input type="number" value={item.discount_percentage} onChange={(e) => updateLineItem(item.id, "discount_percentage", e.target.value)} className="w-full px-2 py-1 border border-slate-200 rounded text-sm text-right focus:outline-none focus:ring-1 focus:ring-brand/30" min="0" max="100" step="0.01" />

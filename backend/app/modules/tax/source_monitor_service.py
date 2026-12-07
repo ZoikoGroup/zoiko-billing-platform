@@ -601,7 +601,10 @@ def run_source_monitoring(db: Session, now: Optional[datetime] = None, fetcher: 
     # that loses an insert race simply leaves it to the other.
     from sqlalchemy.exc import IntegrityError
 
-    for step in (lambda: pre_effective_reminders(db, now), lambda: sync_review_dues(db, now),
+    from app.modules.tax.source_licence_service import SourceLicenceService
+
+    for step in (lambda: SourceLicenceService(db, now=lambda: now).sweep_expired(),
+                 lambda: pre_effective_reminders(db, now), lambda: sync_review_dues(db, now),
                  lambda: publish(db, alerts(db, now))):
         try:
             step()

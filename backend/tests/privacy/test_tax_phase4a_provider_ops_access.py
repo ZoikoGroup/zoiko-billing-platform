@@ -1,8 +1,8 @@
-"""ZB-TAX-ARCH-001 Phase 4a-1 — provider operations: who sees what (T13).
+"""ZB-TAX-ARCH-001 Phase 4a-1 — provider operations: who sees what (ARCH-T13).
 
 Platform tax and operations roles see provider health as aggregates only: counts per state,
 oldest age, circuit state and the reconciliation heartbeat. No organization,
-invoice, customer or idempotency identifiers. Suspending a provider (T16)
+invoice, customer or idempotency identifiers. Suspending a provider (ARCH-T16)
 needs the approve capability and MFA step-up, and is audited.
 """
 import pytest

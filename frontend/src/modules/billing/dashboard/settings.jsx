@@ -5,17 +5,17 @@ import { Save, RefreshCw, AlertCircle, CheckCircle, Check, Settings2,
   Bell, Shield, RotateCcw, MapPin, CreditCard,
   BadgePercent, Activity, ChevronDown, X, Search, Info,
   ArrowRight, Zap, Mail, Eye, Server, Hash, DollarSign,
-  Thermometer, FileJson } from "lucide-react"
+  Thermometer, FileJson, Gauge, CalendarRange, Coins, CalendarClock } from "lucide-react"
 import { settingsApi } from "../../../service/billingService";
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { setOrgClock } from "../utils/DateRangeContext";
 import {
-  CURRENCY_MASTER, getCurrencySymbol, formatCurrency, getCurrencySelectOptions,
+  formatCurrency, getCurrencySelectOptions, currencyStep,
 } from "../../../utils/currency";
-import { getLanguageSelectOptions } from "../../../utils/language";
 import { formatNumber, getEffectiveLocale } from "../../../utils/locale";
 import { formatLastUpdated, DashboardHeader, ErrorState } from "../../../components/billing-shared";
 import useLatestRequest from "../utils/useLatestRequest";
+import { KpiGrid, KpiCard } from "../utils/KpiGrid";
 import { SettingsSaveBar, OverflowMenu, DataTable, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import { formatDisplayDate, formatDisplayDateTime } from "../../../utils/billing-helpers";
@@ -25,22 +25,11 @@ const TABS = [
   { id: "invoicing", label: "Invoicing", icon: FileText },
   { id: "payments", label: "Payments", icon: Wallet },
   { id: "tax", label: "Tax", icon: Receipt },
-  { id: "dunning", label: "Dunning", icon: Percent },
+  { id: "dunning", label: "Collections", icon: AlertCircle },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "advanced", label: "Advanced", icon: Shield },
   { id: "administration", label: "Administration", icon: Server },
 ];
-
-const TAB_ACTIVE_CLASSES = {
-  general: "border-[var(--color-brand)] text-[var(--color-brand)]",
-  invoicing: "border-blue-500 text-blue-600",
-  payments: "border-emerald-500 text-emerald-700",
-  tax: "border-amber-500 text-amber-600",
-  dunning: "border-rose-500 text-rose-600",
-  notifications: "border-indigo-500 text-indigo-600",
-  advanced: "border-slate-500 text-slate-600",
-  administration: "border-slate-500 text-slate-600",
-};
 
 const CURRENCY_OPTIONS_WITH_INFO = getCurrencySelectOptions();
 // The timezones System Health accepts (the same list the validator checks against).
@@ -131,6 +120,7 @@ const defaultForm = {
   enable_usage_billing: false, enable_refunds: true,
   enable_audit_logs: true,
   security_settings: {},
+  penalty_settings: {}, interest_settings: {}, customer_extra_settings: {},
 };
 
 const registrationFieldConfig = (country) => {
@@ -389,32 +379,22 @@ const getCountryDefaults = (country) => {
   return COUNTRY_DEFAULTS[country] || {};
 };
 
-const generateInvoicePreview = (prefix, format, seq = 245) => {
-  const year = new Date().getFullYear();
-  const month = String(new Date().getMonth() + 1).padStart(2, "0");
-  const seqStr = String(seq).padStart(6, "0");
-  const nextSeqStr = String(seq + 1).padStart(6, "0");
-  const current = (format || "PREFIX-{YYYY}-{SEQ}")
-    .replace("PREFIX", prefix || "INV-")
-    .replace("{YYYY}", String(year))
-    .replace("{YY}", String(year).slice(-2))
-    .replace("{MM}", month)
-    .replace("{SEQ}", seqStr);
-  const next = (format || "PREFIX-{YYYY}-{SEQ}")
-    .replace("PREFIX", prefix || "INV-")
-    .replace("{YYYY}", String(year))
-    .replace("{YY}", String(year).slice(-2))
-    .replace("{MM}", month)
-    .replace("{SEQ}", nextSeqStr);
-  return { current, next };
-};
-
-const TEMPLATE_DESCRIPTIONS = {
-  standard: "Clean, professional layout suitable for most businesses",
-  modern: "Contemporary design with bold colors and clean typography",
-  professional: "Formal corporate layout with detailed sections",
-  minimal: "Simple, distraction-free design focusing on content",
-  bold: "High-impact design with strong visual elements",
+// Mirrors the backend's render_document_number (services/base.py): the prefix
+// is followed directly by the date part, and the sequence is 5 digits.
+const generateInvoicePreview = (prefix, format, seq = 1, now = new Date()) => {
+  const year = String(now.getFullYear());
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const p = prefix || "";
+  const templates = {
+    "PREFIX-{SEQ}": `${p}{SEQ}`,
+    "PREFIX-{YYYY}-{SEQ}": `${p}${year}-{SEQ}`,
+    "PREFIX-{YYYYMM}-{SEQ}": `${p}${year}${month}-{SEQ}`,
+    "PREFIX-{YYYY}-{MM}-{SEQ}": `${p}${year}-${month}-{SEQ}`,
+    "PREFIX-{MM}-{YYYY}-{SEQ}": `${p}${month}-${year}-{SEQ}`,
+  };
+  const tpl = templates[format] || templates["PREFIX-{YYYY}-{SEQ}"];
+  const render = (n) => tpl.replace("{SEQ}", String(n).padStart(5, "0"));
+  return { current: render(seq), next: render(seq + 1) };
 };
 
 const isManualOverride = (field, value, previousCountry) => {
@@ -434,176 +414,217 @@ const OFFLINE_PAYMENT_METHODS = [
   { value: "offline", label: "Other offline payment", description: "Cheque or another offline method" },
 ];
 
-function Toggle({ id, checked, onChange, label, description, disabled = false }) {
+// Document numbering rows (Invoicing tab). Each document type offers only
+// the formats its numbering service generates.
+const FORMAT_LABELS = {
+  "PREFIX-{SEQ}": "Prefix + number",
+  "PREFIX-{YYYY}-{SEQ}": "Prefix + year + number",
+  "PREFIX-{YYYYMM}-{SEQ}": "Prefix + year-month + number",
+  "PREFIX-{YYYY}-{MM}-{SEQ}": "Prefix + year + month + number",
+  "PREFIX-{MM}-{YYYY}-{SEQ}": "Prefix + month + year + number",
+};
+const NUMBERING_DOCS = [
+  { key: "invoice", label: "Invoices", formats: ["PREFIX-{SEQ}", "PREFIX-{YYYY}-{SEQ}", "PREFIX-{YYYYMM}-{SEQ}", "PREFIX-{YYYY}-{MM}-{SEQ}", "PREFIX-{MM}-{YYYY}-{SEQ}"] },
+  { key: "quote", label: "Quotes", formats: ["PREFIX-{SEQ}", "PREFIX-{YYYY}-{SEQ}", "PREFIX-{YYYYMM}-{SEQ}", "PREFIX-{YYYY}-{MM}-{SEQ}"] },
+  { key: "credit_note", label: "Credit notes", formats: ["PREFIX-{SEQ}", "PREFIX-{YYYY}-{SEQ}", "PREFIX-{YYYYMM}-{SEQ}"] },
+  { key: "refund", label: "Refunds", formats: ["PREFIX-{SEQ}", "PREFIX-{YYYY}-{SEQ}", "PREFIX-{YYYYMM}-{SEQ}"] },
+];
+const SEQUENCE_RESET_OPTIONS = [
+  { value: "never", label: "Never (one continuous sequence)" },
+  { value: "annually", label: "Every year" },
+  { value: "quarterly", label: "Every quarter" },
+  { value: "monthly", label: "Every month" },
+];
+const NUMBERING_GRID = "md:grid-cols-[8rem_minmax(0,0.8fr)_minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(0,1fr)]";
+
+const ROUNDING_OPTIONS = [
+  { value: "half_up", label: "Round half up (2.345 → 2.35)" },
+  { value: "half_even", label: "Banker's rounding (2.345 → 2.34)" },
+  { value: "half_down", label: "Round half down (2.345 → 2.34)" },
+  { value: "up", label: "Always round up" },
+  { value: "down", label: "Always round down" },
+  { value: "none", label: "No rounding" },
+];
+
+// Live rates are fetched only from ExchangeRate-API; "manual" means rates are
+// entered by hand. Other stored providers are kept but not offered.
+const EXCHANGE_PROVIDER_OPTIONS = [
+  { value: "manual", label: "Manual (enter rates yourself)" },
+  { value: "open_er_api", label: "ExchangeRate-API (free, daily)" },
+];
+
+const NOTIFICATION_EVENTS = [
+  { id: "notify_invoice_created", label: "Invoice issued", description: "An invoice is issued." },
+  { id: "notify_invoice_sent", label: "Invoice sent", description: "An invoice is emailed to a customer." },
+  { id: "notify_invoice_paid", label: "Invoice paid", description: "An invoice is paid in full." },
+  { id: "notify_invoice_overdue", label: "Invoice overdue", description: "An invoice passes its due date and grace period." },
+  { id: "notify_payment_success", label: "Payment received", description: "A payment is recorded. Also required for automatic customer receipts." },
+  { id: "notify_payment_failed", label: "Payment failed", description: "An online payment attempt fails." },
+  { id: "notify_subscription_renewed", label: "Subscription renewed", description: "A subscription renews for a new period." },
+  { id: "notify_subscription_cancelled", label: "Subscription cancelled", description: "A subscription is cancelled." },
+  { id: "notify_customer_created", label: "Customer added", description: "A new customer is created." },
+];
+
+const FEATURE_MODULES = [
+  { id: "enable_quotes", label: "Quotes", description: "Send quotations and convert accepted ones to invoices." },
+  { id: "enable_contracts", label: "Contracts", description: "Track customer contracts, terms and renewal dates." },
+  { id: "enable_credit_notes", label: "Credit notes", description: "Issue credit notes against invoices." },
+  { id: "enable_refunds", label: "Refunds", description: "Record and process refunds of payments." },
+  { id: "enable_discounts", label: "Discounts", description: "Discount codes and rules on invoices and quotes." },
+  { id: "enable_usage_billing", label: "Usage-based billing", description: "Bill customers for metered usage." },
+  { id: "enable_retainers", label: "Retainers", description: "Collect advance retainers and draw them down." },
+  { id: "enable_schedule_invoicing", label: "Invoice schedules", description: "Create invoices automatically on a schedule." },
+];
+
+const TAB_INTROS = {
+  general: "Your business identity and regional formats. These appear on every invoice, quote and email.",
+  invoicing: "How documents are numbered, what new invoices start with and how they look.",
+  payments: "How customers can pay you and how payments are handled once received.",
+  tax: "How tax is calculated, labelled and rounded on your documents.",
+  dunning: "What happens when invoices go unpaid: grace period, late fees, reminders and escalation.",
+  notifications: "Which billing events notify your team in the notification bell.",
+  advanced: "Turn whole billing features on or off for your organization.",
+  administration: "Check that billing is set up correctly: health, email delivery, templates and diagnostics. Nothing here changes your settings.",
+};
+
+const COUNTRY_CHOICES = ["United States", "United Kingdom", "Canada", "Australia", "India", "UAE", "Saudi Arabia", "Qatar", "Kuwait", "Japan",
+  "China", "Singapore", "Malaysia", "Thailand", "South Africa", "Nigeria", "Pakistan", "Bangladesh", "Sri Lanka", "Nepal", "Bahrain", "Oman",
+  "Germany", "France", "Italy", "Spain", "Netherlands", "Brazil", "Mexico", "Sweden", "Norway", "Denmark", "Switzerland", "New Zealand",
+  "Hong Kong", "South Korea"];
+const DATE_FORMATS = ["DD-MM-YYYY", "MM-DD-YYYY", "YYYY-MM-DD", "DD-MM-YY", "MM-DD-YY"];
+const sampleDate = (fmt, d = new Date()) => {
+  const yyyy = String(d.getFullYear());
+  return (fmt || "DD-MM-YYYY").replace("YYYY", yyyy).replace("YY", yyyy.slice(-2))
+    .replace("MM", String(d.getMonth() + 1).padStart(2, "0")).replace("DD", String(d.getDate()).padStart(2, "0"));
+};
+// The tax types each supported country uses (others see every type).
+const COUNTRY_TAX_TYPES = {
+  India: ["gst_enabled"], Australia: ["gst_enabled"], Singapore: ["gst_enabled"],
+  "United States": ["sales_tax_enabled"], "United Kingdom": ["sales_tax_enabled"], UAE: ["sales_tax_enabled"],
+};
+// Settings edited through another control (Validate / System Health "Fix" links).
+const FIELD_ALIASES = {
+  penalty_settings: "penalty_type", interest_settings: "interest_rate", invoice_pdf_template: "invoice_template",
+  invoice_terms: "invoice_terms_and_conditions", home_currency: "base_currency",
+};
+
+const CONTROL_BASE = "w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 transition-colors focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
+
+function useHighlightClass(id) {
   const highlightedField = React.useContext(HighlightContext);
-  const isHighlighted = highlightedField && highlightedField === id;
-  const highlightClass = isHighlighted ? "field-highlight-active" : "";
+  return highlightedField && highlightedField === id ? "field-highlight-active" : "";
+}
+
+// A labelled on/off row. The whole row is the switch (role="switch"), so the
+// label and its explanation are announced together.
+function Toggle({ id, checked, onChange, label, description, disabled = false }) {
+  const highlightClass = useHighlightClass(id);
   return (
-    <label htmlFor={id} className={`flex items-center justify-between py-3 px-4 border border-slate-100 rounded-lg hover:bg-slate-50 cursor-pointer group transition-colors ${disabled ? "opacity-50 cursor-not-allowed" : ""} ${highlightClass}`}
+    <label htmlFor={id}
+      className={`flex items-start justify-between gap-4 rounded-xl border px-4 py-3 transition-colors ${checked ? "border-brand-200 bg-brand-50/40" : "border-slate-200 bg-white"} ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:border-slate-300"} focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${highlightClass}`}
       role="switch" aria-checked={checked} aria-label={label} aria-describedby={description ? `${id}-desc` : undefined} tabIndex={0}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!disabled) onChange(); } }}>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <p className="text-sm font-medium text-slate-900">{label}</p>
-          <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide ${checked ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-500"}`}>
-            {checked ? "Enabled" : "Disabled"}
-          </span>
-        </div>
-        {description && <p id={description ? `${id}-desc` : undefined} className="text-xs text-slate-500 mt-0.5">{description}</p>}
-      </div>
-      <div className="relative inline-flex items-center cursor-pointer shrink-0 ml-3">
-        <input id={id} type="checkbox" checked={checked} onChange={onChange} disabled={disabled} className="sr-only peer" aria-hidden="true" />
-        <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-brand-500" />
-      </div>
+      <span className="min-w-0">
+        <span className="block text-sm font-medium text-slate-900">{label}</span>
+        {description && <span id={`${id}-desc`} className="mt-0.5 block text-xs leading-relaxed text-slate-500">{description}</span>}
+      </span>
+      <span className="relative mt-0.5 inline-flex shrink-0">
+        <input id={id} type="checkbox" checked={checked} onChange={onChange} disabled={disabled} className="peer sr-only" aria-hidden="true" tabIndex={-1} />
+        <span aria-hidden="true" className={`block h-5 w-9 rounded-full transition-colors ${checked ? "bg-brand-600" : "bg-slate-300"}`} />
+        <span aria-hidden="true" className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${checked ? "translate-x-4" : ""}`} />
+      </span>
     </label>
   );
 }
 
-function Field({ label, description, children, className = "", error, tooltip, id }) {
-  const descId = id ? `${id}-desc` : undefined;
+// Label on top, control, then one line of guidance (or the error) underneath.
+// Keeping guidance below the control lines every input up across a grid row.
+function Field({ label, description, tooltip, children, className = "", error, id }) {
+  const help = description || tooltip;
   return (
-    <div id={id} className={className} role="group" aria-label={label}>
-      <div className="flex items-center gap-1.5 mb-1">
-        <label htmlFor={id} className="block text-sm font-medium text-slate-700">{label}</label>
-        {tooltip && (
-          <span className="group relative inline-flex" role="tooltip">
-            <span className="text-slate-500 cursor-help text-xs border border-slate-300 rounded-full w-4 h-4 flex items-center justify-center" aria-hidden="true">?</span>
-            <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 text-xs text-white bg-slate-800 rounded opacity-0 group-hover:opacity-100 w-max max-w-56 whitespace-normal sm:max-w-none sm:whitespace-nowrap z-10 pointer-events-none">{tooltip}</span>
-          </span>
-        )}
-      </div>
-      {description && <p id={descId} className="text-xs text-slate-500 mb-2">{description}</p>}
+    <div className={`min-w-0 ${className}`} role="group" aria-label={label} data-field={id}>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-slate-700">{label}</label>
       {children}
-      {error && <p className="text-xs text-red-500 mt-1" role="alert">{error}</p>}
+      {error
+        ? <p className="mt-1.5 text-xs text-red-600" role="alert">{error}</p>
+        : help && <p id={id ? `${id}-help` : undefined} className="mt-1.5 text-xs leading-relaxed text-slate-500">{help}</p>}
     </div>
   );
 }
 
-function StatusBadge({ fieldId, status, autoHide = true, hideAfterMs = 4000 }) {
-  const [visible, setVisible] = React.useState(true);
-  const [fading, setFading] = React.useState(false);
-  const timerRef = React.useRef(null);
-  const fadeTimerRef = React.useRef(null);
-
-  React.useEffect(() => {
-    if (!status || !autoHide) { setVisible(true); setFading(false); return; }
-    setVisible(true);
-    setFading(false);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current);
-    timerRef.current = setTimeout(() => { setFading(true); }, hideAfterMs);
-    fadeTimerRef.current = setTimeout(() => { setVisible(false); setFading(false); }, hideAfterMs + 600);
-    return () => { if (timerRef.current) clearTimeout(timerRef.current); if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current); };
-  }, [status, autoHide, hideAfterMs]);
-
-  if (!status || !visible) return null;
-
-  const fadeStyle = fading ? { opacity: 0, transform: "scale(0.9)", transition: "opacity 0.6s ease-out, transform 0.6s ease-out" } : { opacity: 1, transition: "opacity 0.3s ease-in" };
-
-  if (status === FIELD_STATUS.AUTO_CONFIGURED || status === 'auto') {
-    return (
-      <span style={fadeStyle} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-green-50 text-green-700 border border-green-200">
-        <CheckCircle size={10} /> Auto-configured
-      </span>
-    );
-  }
-  if (status === FIELD_STATUS.SUGGESTED || status === 'suggested') {
-    return (
-      <span style={fadeStyle} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-sky-50 text-sky-700 border border-sky-200">
-        <Zap size={10} /> Suggested
-      </span>
-    );
-  }
-  if (status === FIELD_STATUS.CUSTOMIZED || status === 'custom') {
-    return (
-      <span style={fadeStyle} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-blue-50 text-blue-700 border border-blue-200">
-        Customized
-      </span>
-    );
-  }
-  if (status === FIELD_STATUS.NEEDS_REVIEW || status === 'review') {
-    return (
-      <span style={fadeStyle} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-yellow-50 text-yellow-700 border border-yellow-200">
-        <AlertCircle size={10} /> Needs review
-      </span>
-    );
-  }
-  if (status === FIELD_STATUS.MISSING || status === 'missing') {
-    return (
-      <span style={fadeStyle} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-red-50 text-red-700 border border-red-200">
-        Missing
-      </span>
-    );
-  }
-  if (status === FIELD_STATUS.INVALID || status === 'invalid') {
-    return (
-      <span style={fadeStyle} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-rose-50 text-rose-700 border border-rose-200">
-        Invalid
-      </span>
-    );
-  }
-  return null;
-}
-
-function Card({ title, description, children, icon: Icon, color = "brand" }) {
-  const colorClasses = {
-    brand: "from-blue-600 to-blue-700", blue: "from-blue-500 to-cyan-500",
-    emerald: "from-emerald-500 to-teal-500", amber: "from-amber-500 to-amber-600",
-    rose: "from-rose-500 to-pink-500", slate: "from-slate-500 to-slate-500",
-    cyan: "from-cyan-500 to-blue-500", indigo: "from-indigo-500 to-blue-600",
-  };
+function Card({ title, description, children, icon: Icon, action }) {
   return (
-    <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
-      <div className="flex items-center gap-3 mb-5">
-        <div className={`h-10 w-10 rounded-xl bg-gradient-to-r ${colorClasses[color] || colorClasses.brand} text-white flex items-center justify-center shrink-0`}>
-          {Icon && <Icon size={20} />}
+    <section data-settings-card className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <header className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+        <div className="flex min-w-0 items-start gap-3">
+          {Icon && (
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+              <Icon size={18} aria-hidden="true" />
+            </span>
+          )}
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+            {description && <p className="mt-0.5 text-sm leading-relaxed text-slate-500">{description}</p>}
+          </div>
         </div>
-        <div className="min-w-0">
-          <h3 className="text-base font-semibold text-slate-900 truncate">{title}</h3>
-          {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
-        </div>
-      </div>
-      {children}
-    </div>
+        {action && <div className="shrink-0 sm:pt-0.5">{action}</div>}
+      </header>
+      <div className="px-5 py-5 sm:px-6">{children}</div>
+    </section>
   );
 }
 
-function Select({ id, value, onChange, options, className = "", ariaLabel, ariaDescribedBy }) {
-  const highlightedField = React.useContext(HighlightContext);
-  const isHighlighted = highlightedField && highlightedField === id;
-  const highlightClass = isHighlighted ? "field-highlight-active animate-pulse" : "";
+function Select({ id, value, onChange, options, className = "", ariaLabel, ariaDescribedBy, disabled }) {
+  const highlightClass = useHighlightClass(id);
   return (
-    <select id={id} value={value} onChange={onChange} aria-label={ariaLabel} aria-describedby={ariaDescribedBy}
-      className={`w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30/20 focus:border-brand-300 bg-white ${highlightClass} ${className}`}>
+    <select id={id} value={value ?? ""} onChange={onChange} aria-label={ariaLabel} aria-describedby={ariaDescribedBy} disabled={disabled}
+      className={`${CONTROL_BASE} h-10 pr-8 ${highlightClass} ${className}`}>
       {options.map((opt) => {
         const val = typeof opt === "string" ? opt : opt.value;
         const lbl = typeof opt === "string" ? opt : opt.label;
-        const desc = typeof opt === "object" ? opt.description : undefined;
-        return <option key={val} value={val}>{lbl}{desc ? ` — ${desc}` : ""}</option>;
+        return <option key={val} value={val}>{lbl}</option>;
       })}
     </select>
   );
 }
 
-function Input({ id, value, onChange, type = "text", placeholder, min, max, step, className = "", ariaLabel, ariaDescribedBy }) {
-  const highlightedField = React.useContext(HighlightContext);
-  const isHighlighted = highlightedField && highlightedField === id;
-  const highlightClass = isHighlighted ? "field-highlight-active animate-pulse" : "";
-  return (
-    <input id={id} type={type} value={value} onChange={onChange} placeholder={placeholder}
+function Input({ id, value, onChange, type = "text", placeholder, min, max, step, className = "", ariaLabel, ariaDescribedBy, suffix, disabled }) {
+  const highlightClass = useHighlightClass(id);
+  const input = (
+    <input id={id} type={type} value={value ?? ""} onChange={onChange} placeholder={placeholder} disabled={disabled}
       min={min} max={max} step={step} aria-label={ariaLabel} aria-describedby={ariaDescribedBy}
-      className={`w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30/20 focus:border-brand-300 ${highlightClass} ${className}`} />
+      className={`${CONTROL_BASE} h-10 ${suffix ? "pr-14" : ""} ${highlightClass} ${className}`} />
+  );
+  if (!suffix) return input;
+  return (
+    <div className="relative">
+      {input}
+      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-500">{suffix}</span>
+    </div>
   );
 }
 
 function Textarea({ id, value, onChange, rows = 3, placeholder, ariaLabel, ariaDescribedBy }) {
-  const highlightedField = React.useContext(HighlightContext);
-  const isHighlighted = highlightedField && highlightedField === id;
-  const highlightClass = isHighlighted ? "field-highlight-active animate-pulse" : "";
+  const highlightClass = useHighlightClass(id);
   return (
-    <textarea id={id} value={value} onChange={onChange} rows={rows} placeholder={placeholder}
+    <textarea id={id} value={value ?? ""} onChange={onChange} rows={rows} placeholder={placeholder}
       aria-label={ariaLabel} aria-describedby={ariaDescribedBy}
-      className={`w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30/20 focus:border-brand-300 ${highlightClass}`} />
+      className={`${CONTROL_BASE} py-2 leading-relaxed ${highlightClass}`} />
+  );
+}
+
+// Plain-text note inside a card (info or caution).
+function Note({ tone = "info", children }) {
+  const tones = {
+    info: "border-slate-200 bg-slate-50 text-slate-600",
+    warn: "border-amber-200 bg-amber-50 text-amber-800",
+  };
+  const Icon = tone === "warn" ? AlertCircle : Info;
+  return (
+    <div className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs leading-relaxed ${tones[tone]}`}>
+      <Icon size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <div>{children}</div>
+    </div>
   );
 }
 
@@ -694,7 +715,7 @@ function SearchableSelect({ id, value, onChange, options, placeholder = "Search.
     <div className={`relative ${className}`} ref={ref}>
       <button id={id} type="button" onClick={() => { setOpen(!open); setActiveIndex(-1); setTimeout(() => inputRef.current?.focus(), 50); }}
         aria-haspopup="listbox" aria-expanded={open} aria-label={placeholder}
-        className={`w-full flex items-center justify-between px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30/20 focus:border-brand-300 ${highlightClass}`}>
+        className={`w-full h-10 flex items-center justify-between rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 shadow-sm transition-colors focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 ${highlightClass}`}>
         <span className="truncate text-left">{selectedLabel || placeholder}</span>
         {open ? <X size={14} className="shrink-0 ml-1 text-slate-500" onClick={(e) => { e.stopPropagation(); setOpen(false); setSearch(""); setActiveIndex(-1); }} /> : <ChevronDown size={14} className="shrink-0 ml-1 text-slate-500" />}
       </button>
@@ -725,6 +746,72 @@ function SearchableSelect({ id, value, onChange, options, placeholder = "Search.
     </div>
   );
 }
+
+// Which tab each field lives on: used to jump to a field and to badge tabs.
+const FIELD_TAB = {
+  company_name: "general", billing_email: "general", support_email: "general",
+  website: "general", logo_url: "general", address_line1: "general",
+  address_line2: "general", city: "general", state: "general",
+  postal_code: "general", country: "general", short_name: "general",
+  billing_phone: "general", default_currency: "general", home_currency: "general",
+  base_currency: "general", timezone: "general", language: "general",
+  date_format: "general", fiscal_year_start: "general", fiscal_year_end: "general",
+  currency_precision: "general", currency_symbol_position: "general",
+  business_registration_number: "general", gst_number: "general", vat_number: "general",
+  pan_number: "general", tin_number: "general",
+
+  invoice_prefix: "invoicing", invoice_number_format: "invoicing", invoice_sequence_reset: "invoicing",
+  quote_prefix: "invoicing", quote_number_format: "invoicing", quote_sequence_reset: "invoicing",
+  credit_note_prefix: "invoicing", credit_note_number_format: "invoicing", credit_note_sequence_reset: "invoicing",
+  refund_prefix: "invoicing", refund_number_format: "invoicing", refund_sequence_reset: "invoicing",
+  default_due_days: "invoicing", payment_reminder_days_before: "invoicing",
+  late_payment_fee_percentage: "dunning", late_payment_fee_flat: "dunning",
+  invoice_template: "invoicing", invoice_pdf_template: "invoicing", draft_behaviour: "invoicing",
+  invoice_logo_url: "invoicing", invoice_watermark: "invoicing",
+  auto_generate_invoice_number: "invoicing", show_tax_breakdown: "invoicing",
+  show_discount: "invoicing", show_shipping: "invoicing",
+  invoice_footer: "invoicing", invoice_terms: "invoicing", invoice_notes: "invoicing",
+  invoice_terms_and_conditions: "invoicing",
+
+  default_payment_terms: "payments", rounding_method: "tax", rounding_precision: "tax",
+  exchange_rate_provider: "payments", grace_period_days: "dunning", credit_limit: "payments",
+  enable_partial_payments: "payments", enable_auto_apply_credits: "payments", supported_payment_methods: "payments",
+  auto_send_receipts: "payments", exchange_rate_auto_update: "payments", auto_capture_enabled: "payments",
+  gateway_stripe_enabled: "payments", gateway_razorpay_enabled: "payments",
+  gateway_paypal_enabled: "payments", gateway_cash_enabled: "payments",
+  gateway_bank_transfer_enabled: "payments", gateway_upi_enabled: "payments",
+  gateway_offline_enabled: "payments",
+
+  tax_calculation_method: "tax", tax_label: "tax", tax_number: "tax",
+  tax_rounding_method: "tax", is_tax_inclusive_default: "tax", show_tax_on_invoice: "tax",
+  enable_auto_tax_calculation: "tax", gst_enabled: "tax", sales_tax_enabled: "tax",
+  service_tax_enabled: "tax", withholding_tax_enabled: "tax", reverse_charge_enabled: "tax",
+  compound_tax_enabled: "tax",
+
+  dunning_level_count: "dunning", dunning_wait_days: "dunning", collections_wait_days: "dunning",
+  grace_days: "dunning", auto_dunning: "dunning", enable_escalation_to_collections: "dunning",
+  reminder_sms_enabled: "dunning", reminder_whatsapp_enabled: "dunning", auto_suspend_enabled: "dunning",
+  penalty_settings: "dunning", interest_settings: "dunning",
+
+  notify_invoice_created: "notifications", notify_invoice_sent: "notifications",
+  notify_invoice_paid: "notifications", notify_invoice_overdue: "notifications",
+  notify_subscription_renewed: "notifications", notify_subscription_cancelled: "notifications",
+  notify_payment_failed: "notifications", notify_payment_success: "notifications",
+  notify_customer_created: "notifications",
+
+  enable_approval_workflow: "advanced", enable_credit_notes: "advanced", enable_discounts: "advanced",
+  enable_retainers: "advanced", enable_schedule_invoicing: "advanced",
+  enable_quotes: "advanced", enable_contracts: "advanced",
+  enable_usage_billing: "advanced", enable_refunds: "advanced",
+  enable_audit_logs: "advanced", security_settings: "advanced"
+};
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const fmtMonthDay = (v) => {
+  const [m, d] = String(v || "").split("-").map(Number);
+  return m >= 1 && m <= 12 && d ? `${MONTHS[m - 1]} ${d}` : (v || "—");
+};
+const PROFILE_FIELDS = ["company_name", "billing_email", "address_line1", "city", "postal_code", "country"];
 
 export default function BillingSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -772,81 +859,38 @@ export default function BillingSettingsPage() {
     return count;
   }, [form, original]);
 
+  // Per-tab badges: unsaved edits and validation errors on that tab.
+  const tabBadges = useMemo(() => {
+    const out = {};
+    const bump = (field, key) => {
+      const tab = FIELD_TAB[field];
+      if (!tab) return;
+      out[tab] = out[tab] || { changes: 0, errors: 0 };
+      out[tab][key] += 1;
+    };
+    if (original) Object.keys(defaultForm).forEach((k) => { if (JSON.stringify(form[k]) !== JSON.stringify(original[k])) bump(k, "changes"); });
+    const errFields = new Set([...Object.keys(fieldErrors || {}).filter((k) => fieldErrors[k]),
+      ...((validationResult?.checkDetails?.errors || []).map((e) => e?.field).filter(Boolean))]);
+    errFields.forEach((f) => bump(f, "errors"));
+    return out;
+  }, [form, original, fieldErrors, validationResult]);
+
   // Highlight Field System
   const highlightField = useCallback((fieldId) => {
     if (!fieldId) return;
 
-    const tabMap = {
-      company_name: "general", billing_email: "general", support_email: "general",
-      website: "general", logo_url: "general", address_line1: "general",
-      address_line2: "general", city: "general", state: "general",
-      postal_code: "general", country: "general", short_name: "general",
-      billing_phone: "general", default_currency: "general", home_currency: "general",
-      base_currency: "general", timezone: "general", language: "general",
-      date_format: "general", fiscal_year_start: "general", fiscal_year_end: "general",
-      currency_precision: "general", currency_symbol_position: "general",
-      business_registration_number: "general", gst_number: "general", vat_number: "general",
-      pan_number: "general", tin_number: "general",
 
-      invoice_prefix: "invoicing", invoice_number_format: "invoicing", invoice_sequence_reset: "invoicing",
-      quote_prefix: "invoicing", quote_number_format: "invoicing", quote_sequence_reset: "invoicing",
-      credit_note_prefix: "invoicing", credit_note_number_format: "invoicing", credit_note_sequence_reset: "invoicing",
-      refund_prefix: "invoicing", refund_number_format: "invoicing", refund_sequence_reset: "invoicing",
-      default_due_days: "invoicing", payment_reminder_days_before: "invoicing",
-      late_payment_fee_percentage: "invoicing", late_payment_fee_flat: "invoicing",
-      invoice_template: "invoicing", invoice_pdf_template: "invoicing", draft_behaviour: "invoicing",
-      invoice_logo_url: "invoicing", invoice_watermark: "invoicing",
-      auto_generate_invoice_number: "invoicing", show_tax_breakdown: "invoicing",
-      show_discount: "invoicing", show_shipping: "invoicing",
-      invoice_footer: "invoicing", invoice_terms: "invoicing", invoice_notes: "invoicing",
-      invoice_terms_and_conditions: "invoicing",
-
-      default_payment_terms: "payments", rounding_method: "payments", rounding_precision: "payments",
-      exchange_rate_provider: "payments", grace_period_days: "payments", credit_limit: "payments",
-      auto_send_receipts: "payments", exchange_rate_auto_update: "payments", auto_capture_enabled: "payments",
-      gateway_stripe_enabled: "payments", gateway_razorpay_enabled: "payments",
-      gateway_paypal_enabled: "payments", gateway_cash_enabled: "payments",
-      gateway_bank_transfer_enabled: "payments", gateway_upi_enabled: "payments",
-      gateway_offline_enabled: "payments",
-
-      tax_calculation_method: "tax", tax_label: "tax", tax_number: "tax",
-      tax_rounding_method: "tax", is_tax_inclusive_default: "tax", show_tax_on_invoice: "tax",
-      enable_auto_tax_calculation: "tax", gst_enabled: "tax", sales_tax_enabled: "tax",
-      service_tax_enabled: "tax", withholding_tax_enabled: "tax", reverse_charge_enabled: "tax",
-      compound_tax_enabled: "tax",
-
-      dunning_level_count: "dunning", dunning_wait_days: "dunning", collections_wait_days: "dunning",
-      grace_days: "dunning", auto_dunning: "dunning", enable_escalation_to_collections: "dunning",
-      reminder_sms_enabled: "dunning", reminder_whatsapp_enabled: "dunning", auto_suspend_enabled: "dunning",
-      penalty_settings: "dunning", interest_settings: "dunning",
-
-      revenue_recognition_method: "revenue", revenue_recognition_deferral_days: "revenue",
-      recognized_revenue_method: "revenue", recognition_frequency: "revenue",
-      enable_revenue_recognition: "revenue", enable_multi_currency: "revenue",
-
-      notify_invoice_created: "notifications", notify_invoice_sent: "notifications",
-      notify_invoice_paid: "notifications", notify_invoice_overdue: "notifications",
-      notify_subscription_renewed: "notifications", notify_subscription_cancelled: "notifications",
-      notify_payment_failed: "notifications", notify_payment_success: "notifications",
-      notify_customer_created: "notifications",
-
-      enable_approval_workflow: "advanced", enable_credit_notes: "advanced", enable_discounts: "advanced",
-      enable_retainers: "advanced", enable_schedule_invoicing: "advanced", enable_partial_payments: "advanced",
-      enable_auto_apply_credits: "advanced", enable_quotes: "advanced", enable_contracts: "advanced",
-      enable_usage_billing: "advanced", enable_refunds: "advanced",
-      enable_audit_logs: "advanced", security_settings: "advanced"
-    };
-
-    const tab = tabMap[fieldId] || "general";
+    const tab = FIELD_TAB[fieldId] || "general";
     setActiveTab(tab);
-    
+    const target = FIELD_ALIASES[fieldId] || fieldId;
+
     setTimeout(() => {
-      let element = document.getElementById(fieldId);
+      let element = document.getElementById(target);
       if (!element) {
-        element = document.querySelector(`[data-field="${fieldId}"]`);
+        element = document.querySelector(`[data-field="${target}"]`);
       }
       if (!element) {
-        const input = document.getElementById(fieldId);
+        const input = document.getElementById(target);
         if (input) element = input.closest('[role="group"]') || input.parentElement;
       }
       if (element) {
@@ -854,9 +898,9 @@ export default function BillingSettingsPage() {
         const focusable = element.querySelector('input, select, textarea, button, [tabindex]');
         if (focusable) focusable.focus();
         else element.focus();
-        setHighlightedField(fieldId);
+        setHighlightedField(target);
         setTimeout(() => {
-          setHighlightedField((curr) => curr === fieldId ? null : curr);
+          setHighlightedField((curr) => curr === target ? null : curr);
         }, 5000);
       } else {
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -951,7 +995,11 @@ export default function BillingSettingsPage() {
           merged[key] = data[key];
         }
       });
-      // Config merged with defaults
+      // One terms box: the PDF prints Terms & Conditions, falling back to the
+      // older Invoice Terms. Show that fallback text in the one box.
+      if (!String(merged.invoice_terms_and_conditions || "").trim() && String(merged.invoice_terms || "").trim()) {
+        merged.invoice_terms_and_conditions = merged.invoice_terms;
+      }
       setForm(merged);
       const deep = JSON.parse(JSON.stringify(merged));
       setOriginal(deep);
@@ -1360,8 +1408,8 @@ export default function BillingSettingsPage() {
 
   if (loading) {
     return (
-      <div className="bg-transparent text-slate-800 sm:p-6 font-sans min-h-screen space-y-8" aria-label="Loading billing configuration">
-        <div className="rounded-3xl bg-white border border-slate-200 p-6 md:p-8 shadow-[0_4px_20px_rgba(0,0,0,0.03)] animate-pulse">
+      <div className="mx-auto max-w-7xl bg-transparent text-slate-800 sm:p-6 font-sans min-h-screen space-y-6" aria-label="Loading billing configuration">
+        <div className="rounded-2xl bg-white border border-slate-200 p-6 md:p-8 shadow-sm animate-pulse">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-2xl bg-slate-200 shrink-0" />
             <div className="space-y-2">
@@ -1372,19 +1420,19 @@ export default function BillingSettingsPage() {
         </div>
         <div className="animate-pulse space-y-4" aria-hidden="true">
           {[1,2,3].map((i) => (
-            <div key={i} className="bg-white rounded-3xl border border-slate-200 p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+            <div key={i} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
               <div className="flex items-center gap-3 mb-5">
-                <div className="h-10 w-10 rounded-xl bg-slate-200 shrink-0" />
+                <div className="h-9 w-9 rounded-lg bg-slate-200 shrink-0" />
                 <div className="space-y-2">
                   <div className="h-4 w-32 bg-slate-200 rounded" />
                   <div className="h-3 w-48 bg-slate-100 rounded" />
                 </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 {[1,2,3,4,5,6].map((j) => (
                   <div key={j}>
                     <div className="h-3 w-20 bg-slate-100 rounded mb-2" />
-                    <div className="h-9 bg-slate-100 rounded-lg" />
+                    <div className="h-10 bg-slate-100 rounded-lg" />
                   </div>
                 ))}
               </div>
@@ -1397,7 +1445,7 @@ export default function BillingSettingsPage() {
 
   if (loadFailed) {
     return (
-      <div className="bg-transparent text-slate-800 sm:p-6 font-sans min-h-screen space-y-8">
+      <div className="mx-auto max-w-7xl bg-transparent text-slate-800 sm:p-6 font-sans min-h-screen space-y-6">
         <ErrorState title="Couldn't load billing configuration" message={error} onRetry={fetchConfig} />
       </div>
     );
@@ -1405,7 +1453,7 @@ export default function BillingSettingsPage() {
 
   return (
     <HighlightContext.Provider value={highlightedField}>
-    <div className="bg-transparent text-slate-800 sm:p-6 font-sans min-h-screen space-y-8">
+    <div className="mx-auto max-w-7xl bg-transparent text-slate-800 sm:p-6 font-sans min-h-screen space-y-6">
       <style>{`
         @keyframes fieldHighlightPulse {
           0% { box-shadow: 0 0 0 0 rgba(234, 179, 8, 0.5); border-color: #eab308; }
@@ -1421,7 +1469,7 @@ export default function BillingSettingsPage() {
       `}</style>
       <DashboardHeader
         title="Billing Configuration"
-        subtitle="Enterprise billing module settings"
+        subtitle="How your organization invoices, gets paid, charges tax and follows up on late payments"
         icon={Settings2}
         iconGradient="from-[var(--color-brand)] to-[var(--color-brand-700)]"
         crumbs={[{ label: "Billing", href: "/billing" }, { label: "Settings" }]}
@@ -1567,545 +1615,387 @@ export default function BillingSettingsPage() {
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-1.5">
+      {(() => {
+        const profileDone = PROFILE_FIELDS.filter((f) => String(form[f] || "").trim()).length;
+        const firstMissing = PROFILE_FIELDS.find((f) => !String(form[f] || "").trim());
+        const score = validationResult?.score;
+        const inv = generateInvoicePreview(form.invoice_prefix, form.invoice_number_format, 1).current;
+        const resetLabel = { never: "Never restarts", monthly: "Restarts monthly", quarterly: "Restarts quarterly", annually: "Restarts yearly" }[form.invoice_sequence_reset] || "";
+        const supported = Array.isArray(form.supported_currencies) ? form.supported_currencies.length : 0;
+        return (
+          <KpiGrid count={8} label="Configuration summary">
+            <KpiCard label="Readiness" icon={Gauge}
+              value={score === undefined ? "Not checked" : `${score}%`}
+              hint={score === undefined ? "Click to validate your setup" : validationResult.valid ? "Configuration is valid" : `${validationResult.errors || 0} errors · ${validationResult.warnings || 0} warnings`}
+              tone={score === undefined ? "slate" : score >= 80 ? "emerald" : score >= 50 ? "amber" : "rose"}
+              progress={score} onClick={validating ? undefined : handleValidate}
+              tooltip="Runs the same checks as Validate: required details, numbering, tax and collections" />
+            <KpiCard label="Business profile" icon={Building2} value={`${profileDone}/${PROFILE_FIELDS.length}`}
+              hint={firstMissing ? "Details missing on invoices" : "Ready for invoices"} tone={firstMissing ? "amber" : "emerald"}
+              progress={(profileDone / PROFILE_FIELDS.length) * 100} onClick={() => highlightField(firstMissing || "company_name")}
+              tooltip="Company name, billing email and address printed on every invoice" />
+            <KpiCard label="Currency" icon={Coins} value={form.default_currency || "—"}
+              hint={`${supported} supported · ${form.currency_precision ?? 2} decimals`} tone="sky"
+              onClick={() => highlightField("default_currency")} tooltip="Default currency for new products, plans and prices" />
+            <KpiCard label="Fiscal year" icon={CalendarRange} value={`${fmtMonthDay(form.fiscal_year_start)} – ${fmtMonthDay(form.fiscal_year_end)}`}
+              hint={form.timezone || "UTC"} tone="violet" onClick={() => highlightField("fiscal_year_start")}
+              tooltip="Drives the Financial year filter on dashboards and reports" />
+            <KpiCard label="Next invoice" icon={Hash} value={inv} hint={form.auto_generate_invoice_number === false ? "Numbers entered by hand" : resetLabel}
+              tone="indigo" onClick={() => highlightField("invoice_prefix")} tooltip="How the next invoice number will look" />
+            <KpiCard label="Invoices due" icon={CalendarClock} value={`${form.default_due_days || 0} days`}
+              hint={form.enable_partial_payments ? "Partial payments accepted" : "Full payment only"} tone="cyan"
+              onClick={() => highlightField("default_due_days")} tooltip="Days after issue a new invoice falls due when no payment terms apply" />
+            <KpiCard label="Tax" icon={Receipt} value={form.tax_label || "Tax"}
+              hint={`${form.tax_calculation_method === "inclusive" ? "Prices include tax" : "Tax added to prices"} · auto ${form.enable_auto_tax_calculation ? "on" : "off"}`}
+              tone={form.enable_auto_tax_calculation ? "emerald" : "amber"} onClick={() => highlightField("tax_calculation_method")}
+              tooltip="How tax is named and calculated on invoices" />
+            <KpiCard label="Collections" icon={AlertCircle} value={form.auto_dunning ? "Automatic" : "Manual"}
+              hint={form.auto_dunning ? `${form.dunning_level_count || 0} levels · every ${form.dunning_wait_days || 0} days` : "Reminders sent by hand"}
+              tone={form.auto_dunning ? "emerald" : "rose"} onClick={() => highlightField("auto_dunning")}
+              tooltip="Whether overdue invoices are chased automatically" />
+          </KpiGrid>
+        );
+      })()}
+
+      <div className="rounded-2xl border border-slate-200 bg-gradient-to-b from-white to-slate-50/95 p-1.5 shadow-sm">
         <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Billing settings tabs">
           {TABS.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
-              <button key={tab.id} onClick={() => setActiveTab(tab.id)} role="tab" aria-selected={isActive} aria-controls={`panel-${tab.id}`}
+              <button key={tab.id} id={`tab-${tab.id}`} onClick={() => setActiveTab(tab.id)} role="tab" aria-selected={isActive} aria-controls={`panel-${tab.id}`}
                 tabIndex={isActive ? 0 : -1}
-                onKeyDown={(e) => { if (e.key === "ArrowRight") { const idx = TABS.findIndex(t => t.id === tab.id); const next = TABS[(idx + 1) % TABS.length]; setActiveTab(next.id); } if (e.key === "ArrowLeft") { const idx = TABS.findIndex(t => t.id === tab.id); const prev = TABS[(idx - 1 + TABS.length) % TABS.length]; setActiveTab(prev.id); } }}
-                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl transition-all whitespace-nowrap max-sm:min-h-11 ${
-                  isActive
-                    ? `${TAB_ACTIVE_CLASSES[tab.id]} bg-slate-50 shadow-sm`
-                    : "border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50/50"
+                onKeyDown={(e) => {
+                  const idx = TABS.findIndex((t) => t.id === tab.id);
+                  if (e.key === "ArrowRight") setActiveTab(TABS[(idx + 1) % TABS.length].id);
+                  if (e.key === "ArrowLeft") setActiveTab(TABS[(idx - 1 + TABS.length) % TABS.length].id);
+                }}
+                className={`group relative flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-medium transition-all duration-200 max-sm:min-h-11 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${
+                  isActive ? "bg-white text-brand-700 shadow-sm ring-1 ring-brand-100" : "text-slate-500 hover:-translate-y-px hover:bg-white hover:text-slate-800 hover:shadow-sm"
                 }`}>
-                <tab.icon className="w-4 h-4" aria-hidden="true" />
+                <span className={`flex h-6 w-6 items-center justify-center rounded-lg transition-colors ${isActive ? "bg-brand-50 text-brand-600" : "bg-slate-100 text-slate-500 group-hover:bg-brand-50 group-hover:text-brand-600"}`}>
+                  <tab.icon className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
                 {tab.label}
+                {tabBadges[tab.id]?.errors > 0 ? (
+                  <span className="rounded-full bg-red-100 px-1.5 text-[10px] font-bold text-red-700" title={`${tabBadges[tab.id].errors} to fix`}>
+                    <span className="sr-only">, issues: </span>{tabBadges[tab.id].errors}
+                  </span>
+                ) : tabBadges[tab.id]?.changes > 0 ? (
+                  <span className="h-2 w-2 rounded-full bg-amber-400 ring-2 ring-amber-100" title={`${tabBadges[tab.id].changes} unsaved`}>
+                    <span className="sr-only">, unsaved changes</span>
+                  </span>
+                ) : null}
+                {isActive && <span aria-hidden="true" className="absolute inset-x-4 -bottom-1.5 h-0.5 rounded-full bg-gradient-to-r from-brand to-brand-hover" />}
               </button>
             );
           })}
         </div>
       </div>
 
+      <p className="-mt-2 flex items-start gap-2 rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-2 text-sm text-sky-900" data-testid="tab-intro">
+        <Info size={15} className="mt-0.5 shrink-0 text-sky-500" aria-hidden="true" />
+        <span>{TAB_INTROS[activeTab]}</span>
+      </p>
+
       {activeTab === "general" && (
         <div className="space-y-6" role="tabpanel" aria-labelledby="tab-general" id="panel-general">
-          <Card title="Organization Information" icon={Building2} color="brand">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <Field label="Company Name" tooltip="Legal name of your business">
-                <Input ariaLabel="Company Name" value={form.company_name} onChange={(e) => update("company_name", e.target.value)} />
+          <Card title="Business details" icon={Building2}
+            description="Shown in the header of invoices, quotes and customer emails.">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
+              <Field id="company_name" label="Company Name" description="Your trading name as customers should see it.">
+                <Input id="company_name" ariaLabel="Company Name" value={form.company_name} onChange={(e) => update("company_name", e.target.value)} />
               </Field>
-              <Field label="Billing Email" tooltip="Email address for billing correspondence" error={fieldErrors.billing_email}>
-                <Input ariaLabel="Billing Email" type="email" value={form.billing_email} onChange={(e) => update("billing_email", e.target.value)} />
+              <Field id="website" label="Website" description="Filling this in suggests billing@ and support@ addresses for your domain." error={fieldErrors.website}>
+                <Input id="website" ariaLabel="Website" type="url" placeholder="https://example.com" value={form.website} onChange={(e) => update("website", e.target.value)} />
               </Field>
-              <Field label="Support Email" tooltip="Support contact email">
-                <Input ariaLabel="Support Email" type="email" value={form.support_email} onChange={(e) => update("support_email", e.target.value)} />
+              <Field id="billing_email" label="Billing Email" description="Invoices are sent from and replies go to this address." error={fieldErrors.billing_email}>
+                <Input id="billing_email" ariaLabel="Billing Email" type="email" placeholder="billing@example.com" value={form.billing_email} onChange={(e) => update("billing_email", e.target.value)} />
               </Field>
-              <Field label="Billing Phone" tooltip="Contact phone number for billing" error={fieldErrors.billing_phone}>
-                <Input ariaLabel="Billing Phone" value={form.billing_phone} onChange={(e) => update("billing_phone", e.target.value)} />
+              <Field id="support_email" label="Support Email" description="Shown to customers as the place to ask questions." error={fieldErrors.support_email}>
+                <Input id="support_email" ariaLabel="Support Email" type="email" placeholder="support@example.com" value={form.support_email} onChange={(e) => update("support_email", e.target.value)} />
               </Field>
-              <Field label="Website" tooltip="Your business website URL" error={fieldErrors.website}>
-                <Input ariaLabel="Website" type="url" value={form.website} onChange={(e) => update("website", e.target.value)} />
+              <Field id="billing_phone" label="Billing Phone" description="Printed on invoices. Include the country code." error={fieldErrors.billing_phone}>
+                <Input id="billing_phone" ariaLabel="Billing Phone" type="tel" placeholder="+1 555 010 0000" value={form.billing_phone} onChange={(e) => update("billing_phone", e.target.value)} />
               </Field>
-              <Field label="Logo URL" tooltip="URL to your company logo image">
-                <Input ariaLabel="Logo URL" type="url" value={form.logo_url} onChange={(e) => update("logo_url", e.target.value)} />
-              </Field>
-              <Field label="Business Registration Number" tooltip="Official business registration or company number">
-                {(() => {
-                  const cfg = registrationFieldConfig(form.country);
-                  return (
-                    <>
-                      {cfg.business_registration_number.show && (
-                        <Field label={cfg.business_registration_number.label} tooltip="Official business registration or company number">
-                          <Input ariaLabel={cfg.business_registration_number.label} value={form.business_registration_number} onChange={(e) => update("business_registration_number", e.target.value)} />
-                        </Field>
-                      )}
-                      {cfg.gst_number.show && (
-                        <Field label={cfg.gst_number.label} tooltip="Goods and Services Tax registration number" error={fieldErrors.gst_number}>
-                          <Input ariaLabel={cfg.gst_number.label} value={form.gst_number} onChange={(e) => update("gst_number", e.target.value)} />
-                        </Field>
-                      )}
-                      {cfg.vat_number.show && (
-                        <Field label={cfg.vat_number.label} tooltip="Value Added Tax registration number" error={fieldErrors.vat_number}>
-                          <Input ariaLabel={cfg.vat_number.label} value={form.vat_number} onChange={(e) => update("vat_number", e.target.value)} />
-                        </Field>
-                      )}
-                      {cfg.pan_number.show && (
-                        <Field label={cfg.pan_number.label} tooltip="Permanent Account Number (tax identifier)">
-                          <Input ariaLabel={cfg.pan_number.label} value={form.pan_number} onChange={(e) => update("pan_number", e.target.value)} />
-                        </Field>
-                      )}
-                      {cfg.tin_number.show && (
-                        <Field label={cfg.tin_number.label} tooltip="Tax Identification Number">
-                          <Input ariaLabel={cfg.tin_number.label} value={form.tin_number} onChange={(e) => update("tin_number", e.target.value)} />
-                        </Field>
-                      )}
-                    </>
-                  );
-                })()}
+              <Field id="logo_url" label="Logo URL" description="Public link to a PNG or JPG logo (https://). Used on invoices, quotes and emails." error={fieldErrors.logo_url}>
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <Input id="logo_url" ariaLabel="Logo URL" type="url" placeholder="https://example.com/logo.png" value={form.logo_url} onChange={(e) => update("logo_url", e.target.value)} />
+                  </div>
+                  {/^https?:\/\/.+/.test(form.logo_url || "") && (
+                    <img src={form.logo_url} alt="Logo preview" className="h-10 w-16 shrink-0 rounded-md border border-slate-200 bg-white object-contain p-1"
+                      onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} onLoad={(e) => { e.currentTarget.style.visibility = "visible"; }} />
+                  )}
+                </div>
               </Field>
             </div>
           </Card>
 
-          <Card title="Address" icon={MapPin} color="brand">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <Field label="Address Line 1">
-                <Input ariaLabel="Address Line 1" value={form.address_line1} onChange={(e) => update("address_line1", e.target.value)} />
+          <Card title="Business registration" icon={BadgePercent}
+            description={form.country
+              ? `The identifiers required in ${form.country}. They are printed on invoices and checked by System Health.`
+              : "Printed on invoices and checked by System Health. Choose your country under Address to see only the identifiers it uses."}>
+            {(() => {
+              const cfg = registrationFieldConfig(form.country);
+              const help = {
+                business_registration_number: "Your official company or business registration number.",
+                gst_number: "Goods and Services Tax registration number.",
+                vat_number: "Value Added Tax registration number.",
+                pan_number: "Permanent Account Number issued by the tax authority.",
+                tin_number: "Tax identification or sales-tax permit number.",
+              };
+              const keys = Object.keys(help).filter((k) => cfg[k].show);
+              return (
+                <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
+                  {keys.map((k) => (
+                    <Field key={k} id={k} label={cfg[k].label} description={help[k]} error={fieldErrors[k]}>
+                      <Input id={k} ariaLabel={cfg[k].label} value={form[k]} onChange={(e) => update(k, e.target.value)} />
+                    </Field>
+                  ))}
+                </div>
+              );
+            })()}
+          </Card>
+
+          <Card title="Address" icon={MapPin}
+            description="Your registered business address, printed on invoices. The country also sets which registration and tax fields apply.">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
+              <Field id="address_line1" label="Address Line 1" className="md:col-span-2" error={fieldErrors.address_line1}>
+                <Input id="address_line1" ariaLabel="Address Line 1" placeholder="Street and number" value={form.address_line1} onChange={(e) => update("address_line1", e.target.value)} />
               </Field>
-              <Field label="Address Line 2">
-                <Input ariaLabel="Address Line 2" value={form.address_line2} onChange={(e) => update("address_line2", e.target.value)} />
+              <Field id="address_line2" label="Address Line 2" className="md:col-span-2" description="Optional: suite, floor, building.">
+                <Input id="address_line2" ariaLabel="Address Line 2" value={form.address_line2} onChange={(e) => update("address_line2", e.target.value)} />
               </Field>
-              <Field label="City">
-                <Input ariaLabel="City" value={form.city} onChange={(e) => update("city", e.target.value)} />
+              <Field id="city" label="City" error={fieldErrors.city}>
+                <Input id="city" ariaLabel="City" value={form.city} onChange={(e) => update("city", e.target.value)} />
               </Field>
-              <Field label="State / Province">
-                <Input ariaLabel="State / Province" value={form.state} onChange={(e) => update("state", e.target.value)} />
+              <Field id="state" label="State / Province" error={fieldErrors.state}>
+                <Input id="state" ariaLabel="State / Province" value={form.state} onChange={(e) => update("state", e.target.value)} />
               </Field>
-              <Field label="Postal Code">
-                <Input ariaLabel="Postal Code" value={form.postal_code} onChange={(e) => update("postal_code", e.target.value)} />
+              <Field id="postal_code" label="Postal Code" error={fieldErrors.postal_code}>
+                <Input id="postal_code" ariaLabel="Postal Code" value={form.postal_code} onChange={(e) => update("postal_code", e.target.value)} />
               </Field>
-              <Field label="Country">
-                <Select value={form.country} onChange={(e) => handleCountryChange(e.target.value)}
-                  ariaLabel="Country"
-                  options={["", "United States","United Kingdom","Canada","Australia","India","UAE","Saudi Arabia","Qatar","Kuwait","Japan","China","Singapore","Malaysia","Thailand","South Africa","Nigeria","Pakistan","Bangladesh","Sri Lanka","Nepal","Bahrain","Oman","Germany","France","Italy","Spain","Netherlands","Brazil","Mexico","Sweden","Norway","Denmark","Switzerland","New Zealand","Hong Kong","South Korea"]} />
-                    {form.country && !SUPPORTED_PHASE1.includes(form.country) && (
-                      <p className="mt-2 text-sm text-sky-700 bg-sky-50 border border-sky-100 rounded px-3 py-2 flex items-start gap-2">
-                        <Info size={14} className="shrink-0 text-sky-700 mt-0.5" />
-                        <span>
-                          Smart Organization Intelligence is currently available for: India, United States, United Kingdom, UAE and Singapore. Please configure regional settings manually for this country. Support for additional countries will be added in future releases.
+              <Field id="country" label="Country" error={fieldErrors.country}
+                description={form.country && !SUPPORTED_PHASE1.includes(form.country)
+                  ? "Automatic regional defaults aren't available for this country yet. Set the regional settings below yourself."
+                  : "Changing the country offers matching currency, timezone, tax and fiscal-year defaults."}>
+                <Select id="country" value={form.country} onChange={(e) => handleCountryChange(e.target.value)} ariaLabel="Country"
+                  options={[{ value: "", label: "Select a country" }, ...[...new Set([...COUNTRY_CHOICES, form.country].filter(Boolean))]]} />
+              </Field>
+            </div>
+
+            {suggestedDefaults && suggestedDefaults.country === form.country && (
+              <div className="mt-5 rounded-xl border border-brand-200 bg-brand-50/50 p-4" role="region" aria-label="Suggested defaults">
+                <p className="text-sm font-semibold text-slate-900">Use the recommended settings for {suggestedDefaults.country}?</p>
+                <p className="mt-0.5 text-xs text-slate-600">These change regional, numbering and tax settings. Nothing is saved until you click Save Changes.</p>
+                <div className="mt-3 grid max-h-56 grid-cols-1 gap-x-6 gap-y-1 overflow-y-auto sm:grid-cols-2">
+                  {Object.entries(suggestedDefaults.suggestions).map(([field, newVal]) => {
+                    const currentVal = form[field];
+                    const hasCurrent = currentVal !== undefined && currentVal !== null && currentVal !== "" && currentVal !== newVal;
+                    return (
+                      <div key={field} className="flex items-center justify-between gap-3 border-b border-brand-100/70 py-1 text-xs">
+                        <span className="capitalize text-slate-600">{field.replace(/_/g, " ")}</span>
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          {hasCurrent && <span className="truncate text-slate-400 line-through">{Array.isArray(currentVal) ? currentVal.join(", ") : String(currentVal)}</span>}
+                          {hasCurrent && <ArrowRight size={10} className="shrink-0 text-slate-400" aria-hidden="true" />}
+                          <span className="truncate font-medium text-slate-900">{Array.isArray(newVal) ? newVal.join(", ") : String(newVal)}</span>
                         </span>
-                      </p>
-                    )}
-                    {/* Suggestion banner when country changed */}
-                    {suggestedDefaults && suggestedDefaults.country === form.country && (
-                      <div className="mt-3 p-4 border rounded-lg bg-gradient-to-r from-amber-50 to-yellow-50 border-amber-200 text-sm">
-                        <div className="flex items-start gap-3">
-                          <div className="flex-1">
-                            <div className="font-semibold text-slate-800 flex items-center gap-2">
-                              <span className="text-lg">&#129504;</span> Smart Organization Intelligence
-                            </div>
-                            <div className="text-slate-600 mt-1">Recommended defaults for <span className="font-medium">{suggestedDefaults.country}</span> are ready to apply.</div>
-                            
-                            <div className="mt-3 space-y-1 max-h-48 overflow-y-auto">
-                              {Object.entries(suggestedDefaults.suggestions).map(([field, newVal]) => {
-                                const currentVal = form[field];
-                                const isChanged = currentVal !== newVal && currentVal !== undefined && currentVal !== null && currentVal !== "";
-                                return (
-                                  <div key={field} className={`flex items-center justify-between px-2 py-1 rounded text-xs ${isChanged ? "bg-amber-100/60" : "bg-white/40"}`}>
-                                    <span className="text-slate-600 font-medium capitalize">{field.replace(/_/g, " ")}</span>
-                                    <div className="flex items-center gap-1.5">
-                                      {isChanged && <span className="text-slate-500 line-through">{String(currentVal).slice(0, 15)}</span>}
-                                      {isChanged && <span className="text-amber-500">&rarr;</span>}
-                                      <span className="text-slate-800 font-medium">{String(newVal).slice(0, 20)}</span>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                            
-                            <div className="mt-3 flex gap-2 flex-wrap">
-                              <button onClick={applySuggestedDefaults} className="px-3 py-1.5 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition-colors">
-                                Apply All Suggestions
-                              </button>
-                              <button onClick={keepCurrentSettings} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors">
-                                Keep Current Settings
-                              </button>
-                            </div>
-                          </div>
-                        </div>
                       </div>
-                    )}
-              </Field>
-            </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" onClick={applySuggestedDefaults} className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40">
+                    Apply recommended settings
+                  </button>
+                  <button type="button" onClick={keepCurrentSettings} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40">
+                    Keep my current settings
+                  </button>
+                </div>
+              </div>
+            )}
           </Card>
 
-          <Card title="Regional Settings" icon={Globe} color="brand">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              <Field label="Base Currency" tooltip="Base currency for exchange rate calculations">
-                <SearchableSelect value={form.base_currency}
-                  onChange={(v) => update("base_currency", v)}
-                  options={CURRENCY_OPTIONS_WITH_INFO}
-                  placeholder="Search currency..." />
+          <Card title="Regional settings" icon={Globe}
+            description="Currency, dates and the fiscal year used across documents, dashboards and reports."
+            action={form.country && COUNTRY_DEFAULTS[form.country] ? (
+              <button type="button" onClick={resetToCountryDefaults}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40">
+                <RotateCcw size={12} aria-hidden="true" /> Use {form.country} defaults
+              </button>
+            ) : null}>
+            <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2 xl:grid-cols-3">
+              <Field id="base_currency" label="Base Currency" description="Your accounting currency. Reports and exchange rates are converted to it.">
+                <SearchableSelect id="base_currency" value={form.base_currency} onChange={(v) => update("base_currency", v)}
+                  options={CURRENCY_OPTIONS_WITH_INFO} placeholder="Search currency..." />
               </Field>
-              <Field label="Default Currency" description="The one default for new products, pricing and plans (also edited under Products and Pricing settings). The Home Currency is always the Base Currency." tooltip="Default currency for new products and pricing">
-                <SearchableSelect value={form.default_currency}
-                  onChange={(v) => update("default_currency", v)}
-                  options={CURRENCY_OPTIONS_WITH_INFO}
-                  placeholder="Search currency..." />
+              <Field id="default_currency" label="Default Currency" description="Pre-selected for new products, plans and prices.">
+                <SearchableSelect id="default_currency" value={form.default_currency} onChange={(v) => update("default_currency", v)}
+                  options={CURRENCY_OPTIONS_WITH_INFO} placeholder="Search currency..." />
               </Field>
-              <Field label="Timezone" description="Decides today's date for documents, overdue checks, report periods, scheduled jobs and the System Health time." error={fieldErrors.timezone}>
-                <Select value={form.timezone} onChange={(e) => update("timezone", e.target.value)} ariaLabel="Timezone"
+              <Field id="timezone" label="Timezone" description="Decides 'today' for due dates, overdue checks, reports and scheduled jobs." error={fieldErrors.timezone}>
+                <Select id="timezone" value={form.timezone} onChange={(e) => update("timezone", e.target.value)} ariaLabel="Timezone"
                   options={[...new Set([form.timezone, ...TIMEZONE_OPTIONS].filter(Boolean))]} />
               </Field>
-              <Field label="Currency Precision" tooltip="Number of decimal places for currency">
-                <Input ariaLabel="Currency Precision" type="number" value={form.currency_precision} min={0} max={10}
+              <Field id="date_format" label="Date Format" description="Used on invoices, quotes, emails and the public invoice page." error={fieldErrors.date_format}>
+                <Select id="date_format" value={form.date_format} onChange={(e) => update("date_format", e.target.value)} ariaLabel="Date Format"
+                  options={[...new Set([...DATE_FORMATS, form.date_format].filter(Boolean))].map((f) => ({ value: f, label: `${f}  (${sampleDate(f)})` }))} />
+              </Field>
+              <Field id="currency_precision" label="Currency Precision" description="Decimal places shown for amounts (0–4).">
+                <Input id="currency_precision" ariaLabel="Currency Precision" type="number" value={form.currency_precision} min={0} max={4}
                   onChange={(e) => { const n = parseInt(e.target.value, 10); update("currency_precision", Number.isNaN(n) ? 2 : Math.max(0, Math.min(n, 4))); }} />
               </Field>
-              <Field label="Currency Symbol Position" tooltip="Where to place the currency symbol">
-                <Select value={form.currency_symbol_position} onChange={(e) => update("currency_symbol_position", e.target.value)}
+              <Field id="currency_symbol_position" label="Currency Symbol Position" description="Where the symbol sits next to an amount.">
+                <Select id="currency_symbol_position" value={form.currency_symbol_position} onChange={(e) => update("currency_symbol_position", e.target.value)}
                   ariaLabel="Currency Symbol Position"
                   options={[
-                    {value:"before", label:`Before amount (${formatCurrency(100, form.base_currency, "before")})`},
-                    {value:"after", label:`After amount (${formatCurrency(100, form.base_currency, "after")})`},
+                    { value: "before", label: `Before the amount (${formatCurrency(100, form.base_currency, "before")})` },
+                    { value: "after", label: `After the amount (${formatCurrency(100, form.base_currency, "after")})` },
                   ]} />
               </Field>
-              <Field label="Date Format" description="Dates on invoices, quotes, emails and the public invoice page.">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="min-w-48 flex-1">
-                    <Select value={form.date_format} onChange={(e) => update("date_format", e.target.value)}
-                      ariaLabel="Date Format"
-                      options={["DD-MM-YYYY","MM-DD-YYYY","YYYY-MM-DD","DD-MM-YY","MM-DD-YY"]} />
-                  </div>
-                  <div className="shrink-0">
-                    <StatusBadge status={fieldStatus.date_format} />
-                  </div>
-                </div>
+              <Field id="fiscal_year_start" label="Fiscal Year Start" description="MM-DD, e.g. 04-01. Drives the 'Financial year' filter on dashboards and reports." error={fieldErrors.fiscal_year_start}>
+                <Input id="fiscal_year_start" ariaLabel="Fiscal Year Start" value={form.fiscal_year_start} onChange={(e) => update("fiscal_year_start", e.target.value)} placeholder="MM-DD" />
               </Field>
-              <Field label="Fiscal Year Start" description='Your fiscal year for the Financial Year period filter on every dashboard and report.' tooltip="Month and day when fiscal year starts (MM-DD)" error={fieldErrors.fiscal_year_start}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="min-w-48 flex-1">
-                    <Input ariaLabel="Fiscal Year Start" value={form.fiscal_year_start} onChange={(e) => update("fiscal_year_start", e.target.value)} placeholder="MM-DD" />
-                  </div>
-                  <div className="shrink-0"><StatusBadge status={fieldStatus.fiscal_year_start} /></div>
-                </div>
-              </Field>
-              <Field label="Fiscal Year End" description="Last day of the fiscal year (MM-DD), e.g. 03-31 for a year starting 04-01." tooltip="Month and day when fiscal year ends (MM-DD)" error={fieldErrors.fiscal_year_end}>
-                <Input ariaLabel="Fiscal Year End" value={form.fiscal_year_end} onChange={(e) => update("fiscal_year_end", e.target.value)} placeholder="MM-DD" />
+              <Field id="fiscal_year_end" label="Fiscal Year End" description="MM-DD, the day before the start, e.g. 03-31." error={fieldErrors.fiscal_year_end}>
+                <Input id="fiscal_year_end" ariaLabel="Fiscal Year End" value={form.fiscal_year_end} onChange={(e) => update("fiscal_year_end", e.target.value)} placeholder="MM-DD" />
               </Field>
             </div>
-            <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-5 bg-brand-50/40 border border-brand-100 rounded-xl">
-                <p className="text-xs font-semibold text-brand-600 uppercase tracking-wider mb-3">Currency Preview</p>
-                <div className="flex items-center gap-3 mb-3">
-                  <span className="text-3xl">{CURRENCY_MASTER[form.base_currency]?.flag}</span>
-                  <div>
-                    <p className="text-base font-bold text-brand-800">
-                      {CURRENCY_MASTER[form.base_currency]?.name || form.base_currency}
-                    </p>
-                    <p className="text-xs text-brand-500">
-                      {form.base_currency} &middot; {getCurrencySymbol(form.base_currency)}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-baseline gap-2 mt-2">
-                  <span className="text-2xl font-bold text-brand-800">
-                    {formatCurrency(123456.78, form.base_currency, form.currency_symbol_position)}
-                  </span>
-                  <span className="text-xs text-brand-300">
-                    {form.currency_symbol_position === "after" ? "Symbol after amount" : "Symbol before amount"}
-                  </span>
-                </div>
-                <div className="mt-2 flex gap-2">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-white/60 rounded text-xs text-brand-600">
-                    Before: {formatCurrency(100, form.base_currency, "before")}
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-white/60 rounded text-xs text-brand-600">
-                    After: {formatCurrency(100, form.base_currency, "after")}
-                  </span>
-                </div>
-              </div>
 
-              <div className="p-5 bg-gradient-to-r from-slate-50 to-slate-50 border border-slate-200 rounded-xl">
-                <div className="flex items-center gap-2 mb-3">
-                  <Info size={14} className="text-slate-500" />
-                  <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Regional Information</p>
+            <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 text-sm sm:grid-cols-4" aria-label="How your settings look">
+              {[
+                ["Amount", formatCurrency(123456.78, form.base_currency, form.currency_symbol_position)],
+                ["Number", formatNumber(1234567.89, getEffectiveLocale(form.language, form.base_currency), form.currency_precision)],
+                ["Today", sampleDate(form.date_format)],
+                ["Fiscal year", `${form.fiscal_year_start || "—"} → ${form.fiscal_year_end || "—"}`],
+              ].map(([k, v]) => (
+                <div key={k} className="bg-slate-50 px-4 py-3">
+                  <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{k}</dt>
+                  <dd className="mt-0.5 truncate font-medium text-slate-900">{v}</dd>
                 </div>
-                <div className="space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Language</span>
-                    <span className="font-medium text-slate-800">{getLanguageSelectOptions().find(o => o.value === form.language)?.label || form.language}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Locale</span>
-                    <span className="font-medium text-slate-800">{getEffectiveLocale(form.language, form.base_currency)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Currency</span>
-                    <span className="font-medium text-slate-800">{form.base_currency} ({getCurrencySymbol(form.base_currency)})</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Timezone</span>
-                    <span className="font-medium text-slate-800">{form.timezone}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Date Format</span>
-                    <span className="font-medium text-slate-800">{form.date_format}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Number Format</span>
-                    <span className="font-medium text-slate-800">
-                      {formatNumber(1234567.89, getEffectiveLocale(form.language, form.base_currency), form.currency_precision)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Tax Type</span>
-                    <span className="font-medium text-slate-800">{form.tax_label || "Not configured"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Invoice Prefix</span>
-                    <span className="font-mono font-medium text-slate-800">{form.invoice_prefix || "INV-"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Fiscal Year</span>
-                    <span className="font-medium text-slate-800">{form.fiscal_year_start} to {form.fiscal_year_end}</span>
-                  </div>
-                </div>
-              </div>
-              <div className="mt-3 flex justify-end">
-                <button onClick={resetToCountryDefaults} className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm">Reset to Country Defaults</button>
-              </div>
-            </div>
+              ))}
+            </dl>
           </Card>
         </div>
       )}
 
       {activeTab === "invoicing" && (
-        <div className="space-y-6">
-          <Card title="Numbering" icon={FileText} color="blue">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              <Field id="invoice_prefix" label="Invoice Prefix" tooltip="Prefix for invoice numbers" error={fieldErrors.invoice_prefix}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="min-w-48 flex-1">
-                    <Input id="invoice_prefix" value={form.invoice_prefix} onChange={(e) => update("invoice_prefix", e.target.value)} ariaLabel="Invoice prefix" />
+        <div className="space-y-6" role="tabpanel" aria-labelledby="tab-invoicing" id="panel-invoicing">
+          <Card title="Document numbering" icon={Hash}
+            description="How each document number is built. Changes apply to the next document; numbers already issued never change.">
+            <div className={`hidden gap-3 border-b border-slate-100 pb-2 text-[11px] font-medium uppercase tracking-wide text-slate-500 md:grid ${NUMBERING_GRID}`} aria-hidden="true">
+              <span>Document</span><span>Prefix</span><span>Format</span><span>Restart numbering</span><span>Example</span>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {NUMBERING_DOCS.map((doc) => {
+                const prefixKey = `${doc.key}_prefix`;
+                const formatKey = `${doc.key}_number_format`;
+                const resetKey = `${doc.key}_sequence_reset`;
+                const noun = doc.label.replace(/s$/, "").toLowerCase();
+                const formats = [...new Set([...doc.formats, form[formatKey]].filter(Boolean))];
+                return (
+                  <div key={doc.key} className={`grid grid-cols-1 gap-3 py-4 md:items-start md:py-3 ${NUMBERING_GRID}`} data-field={prefixKey}>
+                    <div className="pt-0 text-sm font-semibold text-slate-800 md:pt-2.5">{doc.label}</div>
+                    <div>
+                      <span className="mb-1 block text-xs text-slate-500 md:hidden">Prefix</span>
+                      <Input id={prefixKey} value={form[prefixKey]} onChange={(e) => update(prefixKey, e.target.value)} ariaLabel={`${noun.charAt(0).toUpperCase()}${noun.slice(1)} prefix`} />
+                      {fieldErrors[prefixKey] && <p className="mt-1 text-xs text-red-600" role="alert">{fieldErrors[prefixKey]}</p>}
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-xs text-slate-500 md:hidden">Format</span>
+                      <Select id={formatKey} value={form[formatKey]} onChange={(e) => update(formatKey, e.target.value)}
+                        ariaLabel={`${noun.charAt(0).toUpperCase()}${noun.slice(1)} number format`}
+                        options={formats.map((f) => ({ value: f, label: FORMAT_LABELS[f] || f }))} />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-xs text-slate-500 md:hidden">Restart numbering</span>
+                      <Select id={resetKey} value={form[resetKey]} onChange={(e) => update(resetKey, e.target.value)}
+                        ariaLabel={`${noun.charAt(0).toUpperCase()}${noun.slice(1)} sequence reset`} options={SEQUENCE_RESET_OPTIONS} />
+                    </div>
+                    <div className="md:pt-2.5">
+                      <span className="mb-1 block text-xs text-slate-500 md:hidden">Example</span>
+                      <code className="inline-block max-w-full truncate rounded-md bg-slate-100 px-2 py-1 font-mono text-xs text-slate-800">
+                        {generateInvoicePreview(form[prefixKey], form[formatKey], 1).current}
+                      </code>
+                    </div>
                   </div>
-                  <div className="shrink-0"><StatusBadge status={fieldStatus.invoice_prefix} /></div>
-                </div>
-              </Field>
-              <Field id="invoice_number_format" label="Invoice Number Format" tooltip="Pattern for generating invoice numbers">
-                <Select id="invoice_number_format" value={form.invoice_number_format} onChange={(e) => update("invoice_number_format", e.target.value)}
-                  ariaLabel="Invoice number format"
-                  options={[
-                    {value:"PREFIX-{SEQ}", label:"Simple Sequential", description:"INV-000001"},
-                    {value:"PREFIX-{YYYY}-{SEQ}", label:"Annual Sequential", description:"INV-2026-000001"},
-                    {value:"PREFIX-{YYYYMM}-{SEQ}", label:"Monthly Sequential", description:"INV-202601-000001"},
-                    {value:"PREFIX-{YYYY}-{MM}-{SEQ}", label:"Year-Month-Seq", description:"INV-2026-01-000001"},
-                    {value:"PREFIX-{MM}-{YYYY}-{SEQ}", label:"Month-Year-Seq", description:"INV-01-2026-000001"},
-                  ]} />
-              </Field>
-              <Field id="invoice_sequence_reset" label="Sequence Reset" tooltip="When to reset the sequence counter">
-                <Select id="invoice_sequence_reset" value={form.invoice_sequence_reset} onChange={(e) => update("invoice_sequence_reset", e.target.value)}
-                  ariaLabel="Invoice sequence reset"
-                  options={[
-                    {value:"never", label:"Never", description:"Continuous numbering forever"},
-                    {value:"monthly", label:"Monthly", description:"Reset at the start of each month"},
-                    {value:"quarterly", label:"Quarterly", description:"Reset at the start of each quarter"},
-                    {value:"annually", label:"Annually", description:"Reset at the start of each year"},
-                  ]} />
-              </Field>
-              <Field id="quote_prefix" label="Quote Prefix" error={fieldErrors.quote_prefix}>
-                <Input id="quote_prefix" value={form.quote_prefix} onChange={(e) => update("quote_prefix", e.target.value)} ariaLabel="Quote prefix" />
-              </Field>
-              <Field id="quote_number_format" label="Quote Number Format">
-                <Select id="quote_number_format" value={form.quote_number_format} onChange={(e) => update("quote_number_format", e.target.value)}
-                  ariaLabel="Quote number format"
-                  options={[
-                    {value:"PREFIX-{SEQ}", label:"Simple Sequential", description:"QTE-000001"},
-                    {value:"PREFIX-{YYYY}-{SEQ}", label:"Annual Sequential", description:"QTE-2026-000001"},
-                    {value:"PREFIX-{YYYYMM}-{SEQ}", label:"Monthly Sequential", description:"QTE-202601-000001"},
-                    {value:"PREFIX-{YYYY}-{MM}-{SEQ}", label:"Year-Month-Seq", description:"QTE-2026-01-000001"},
-                  ]} />
-              </Field>
-              <Field id="quote_sequence_reset" label="Quote Sequence Reset">
-                <Select id="quote_sequence_reset" value={form.quote_sequence_reset} onChange={(e) => update("quote_sequence_reset", e.target.value)}
-                  ariaLabel="Quote sequence reset"
-                  options={[
-                    {value:"never", label:"Never", description:"Continuous numbering"},
-                    {value:"monthly", label:"Monthly", description:"Reset each month"},
-                    {value:"quarterly", label:"Quarterly", description:"Reset each quarter"},
-                    {value:"annually", label:"Annually", description:"Reset each year"},
-                  ]} />
-              </Field>
-              <Field id="credit_note_prefix" label="Credit Note Prefix">
-                <Input id="credit_note_prefix" value={form.credit_note_prefix} onChange={(e) => update("credit_note_prefix", e.target.value)} ariaLabel="Credit note prefix" />
-              </Field>
-              <Field id="credit_note_number_format" label="Credit Note Format">
-                <Select id="credit_note_number_format" value={form.credit_note_number_format} onChange={(e) => update("credit_note_number_format", e.target.value)}
-                  ariaLabel="Credit note number format"
-                  options={[
-                    {value:"PREFIX-{SEQ}", label:"Simple Sequential", description:"CN-000001"},
-                    {value:"PREFIX-{YYYY}-{SEQ}", label:"Annual Sequential", description:"CN-2026-000001"},
-                    {value:"PREFIX-{YYYYMM}-{SEQ}", label:"Monthly Sequential", description:"CN-202601-000001"},
-                  ]} />
-              </Field>
-              <Field id="credit_note_sequence_reset" label="Credit Note Sequence Reset">
-                <Select id="credit_note_sequence_reset" value={form.credit_note_sequence_reset} onChange={(e) => update("credit_note_sequence_reset", e.target.value)}
-                  ariaLabel="Credit note sequence reset"
-                  options={[
-                    {value:"never", label:"Never", description:"Continuous numbering"},
-                    {value:"monthly", label:"Monthly", description:"Reset each month"},
-                    {value:"quarterly", label:"Quarterly", description:"Reset each quarter"},
-                    {value:"annually", label:"Annually", description:"Reset each year"},
-                  ]} />
-              </Field>
-              <Field id="refund_prefix" label="Refund Prefix">
-                <Input id="refund_prefix" value={form.refund_prefix} onChange={(e) => update("refund_prefix", e.target.value)} ariaLabel="Refund prefix" />
-              </Field>
-              <Field id="refund_number_format" label="Refund Format">
-                <Select id="refund_number_format" value={form.refund_number_format} onChange={(e) => update("refund_number_format", e.target.value)}
-                  ariaLabel="Refund number format"
-                  options={[
-                    {value:"PREFIX-{SEQ}", label:"Simple Sequential", description:"RF-000001"},
-                    {value:"PREFIX-{YYYY}-{SEQ}", label:"Annual Sequential", description:"RF-2026-000001"},
-                    {value:"PREFIX-{YYYYMM}-{SEQ}", label:"Monthly Sequential", description:"RF-202601-000001"},
-                  ]} />
-              </Field>
-              <Field id="refund_sequence_reset" label="Refund Sequence Reset">
-                <Select id="refund_sequence_reset" value={form.refund_sequence_reset} onChange={(e) => update("refund_sequence_reset", e.target.value)}
-                  ariaLabel="Refund sequence reset"
-                  options={[
-                    {value:"never", label:"Never", description:"Continuous numbering"},
-                    {value:"monthly", label:"Monthly", description:"Reset each month"},
-                    {value:"quarterly", label:"Quarterly", description:"Reset each quarter"},
-                    {value:"annually", label:"Annually", description:"Reset each year"},
-                  ]} />
-              </Field>
+                );
+              })}
             </div>
-
-            <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 bg-gradient-to-r from-blue-50 to-cyan-50 border border-blue-200 rounded-xl">
-                <p className="text-xs font-semibold text-blue-600 uppercase tracking-wider mb-3">Invoice Preview</p>
-                {(() => { const inv = generateInvoicePreview(form.invoice_prefix, form.invoice_number_format, 245); return (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-blue-500">Current</span>
-                      <span className="text-sm font-mono font-bold text-blue-900 bg-white/60 px-2 py-0.5 rounded">{inv.current}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-blue-500">Next</span>
-                      <span className="text-sm font-mono font-bold text-blue-900 bg-white/60 px-2 py-0.5 rounded">{inv.next}</span>
-                    </div>
-                  </div>); })()}
-              </div>
-              <div className="p-4 bg-gradient-to-r from-slate-50 to-slate-50 border border-slate-200 rounded-xl">
-                <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-3">All Document Types</p>
-                {(() => { const types = [
-                  { label: "Invoice", prefix: form.invoice_prefix, format: form.invoice_number_format },
-                  { label: "Quote", prefix: form.quote_prefix, format: form.quote_number_format },
-                  { label: "Credit Note", prefix: form.credit_note_prefix, format: form.credit_note_number_format },
-                  { label: "Refund", prefix: form.refund_prefix, format: form.refund_number_format },
-                ]; return (
-                  <div className="space-y-1.5">
-                    {types.map((t) => { const p = generateInvoicePreview(t.prefix, t.format, 1); return (
-                      <div key={t.label} className="flex items-center justify-between">
-                        <span className="text-xs text-slate-500">{t.label}</span>
-                        <span className="text-xs font-mono font-medium text-slate-800 bg-white/60 px-2 py-0.5 rounded">{p.current}</span>
-                      </div>); })}
-                  </div>); })()}
-              </div>
-            </div>
-
-            <div className="mt-3 p-3 bg-amber-50 border border-amber-100 rounded-lg flex items-start gap-2">
-              <AlertCircle size={14} className="text-amber-600 shrink-0 mt-0.5" />
-              <p className="text-xs text-amber-700">Changing the prefix or format after invoices have been generated may cause numbering conflicts. Consider resetting the sequence manually.</p>
+            <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+              <Toggle id="auto_generate_invoice_number" label="Number invoices automatically"
+                description="Off lets you type each invoice number yourself."
+                checked={form.auto_generate_invoice_number} onChange={() => updateToggle("auto_generate_invoice_number")} />
+              <Note tone="warn">Changing a prefix or format part-way through a year can produce numbers out of order. Make changes at the start of a period where possible.</Note>
             </div>
           </Card>
 
-          <Card title="Invoice Defaults" icon={Settings2} color="blue">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              <Field id="default_due_days" label="Default Due Days" tooltip="Default payment due period in days" error={fieldErrors.default_due_days}>
-                <Input id="default_due_days" type="number" value={form.default_due_days} min={1} max={365}
-                  onChange={(e) => update("default_due_days", parseInt(e.target.value) || 30)} ariaLabel="Default due days" />
-                <p className="text-xs text-slate-500 mt-1">Must be at least 1 day</p>
+          <Card title="New invoice defaults" icon={Settings2}
+            description="What a new invoice starts with. Each invoice can still be changed before it is issued.">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
+              <Field id="default_due_days" label="Default Due Days" error={fieldErrors.default_due_days}
+                description="Due date = issue date + this many days (1–365). A customer's own payment terms (Customer Settings) take priority.">
+                <Input id="default_due_days" type="number" value={form.default_due_days} min={1} max={365} suffix="days"
+                  onChange={(e) => update("default_due_days", Math.max(1, Math.min(parseInt(e.target.value, 10) || 30, 365)))} ariaLabel="Default due days" />
               </Field>
-              <Field id="payment_reminder_days_before" label="Reminder Days Before" tooltip="Days before due date to send reminder" error={fieldErrors.payment_reminder_days_before}>
-                <Input id="payment_reminder_days_before" type="number" value={form.payment_reminder_days_before} min={0} max={form.default_due_days || 90}
+              <Field id="payment_reminder_days_before" label="Payment Reminder" error={fieldErrors.payment_reminder_days_before}
+                description="Email the customer this many days before the due date. 0 turns reminders off.">
+                <Input id="payment_reminder_days_before" type="number" value={form.payment_reminder_days_before} min={0} max={form.default_due_days || 90} suffix="days before"
                   onChange={(e) => {
-                    const val = parseInt(e.target.value) || 0;
-                    if (val > (form.default_due_days || 30)) {
-                      setFieldErrors((prev) => ({ ...prev, payment_reminder_days_before: "Cannot exceed default due days" }));
-                    } else {
-                      setFieldErrors((prev) => ({ ...prev, payment_reminder_days_before: undefined }));
-                    }
+                    const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                    setFieldErrors((prev) => ({ ...prev, payment_reminder_days_before: val > (form.default_due_days || 30) ? "Can't be more than the default due days." : undefined }));
                     update("payment_reminder_days_before", val);
                   }} ariaLabel="Payment reminder days before due" />
-                {form.payment_reminder_days_before > form.default_due_days && (
-                  <p className="text-xs text-red-500 mt-1">Warning: Reminder days exceed due days</p>
-                )}
               </Field>
-              <Field id="late_payment_fee_percentage" label="Late Fee (%)" tooltip="Percentage-based late payment fee" error={fieldErrors.late_payment_fee_percentage}>
-                <Input id="late_payment_fee_percentage" type="number" value={form.late_payment_fee_percentage} min={0} max={100} step={0.01}
-                  onChange={(e) => {
-                    const val = parseFloat(e.target.value) || 0;
-                    if (val > 100) {
-                      setFieldErrors((prev) => ({ ...prev, late_payment_fee_percentage: "Cannot exceed 100%" }));
-                    } else if (val < 0) {
-                      setFieldErrors((prev) => ({ ...prev, late_payment_fee_percentage: "Cannot be negative" }));
-                    } else {
-                      setFieldErrors((prev) => ({ ...prev, late_payment_fee_percentage: undefined }));
-                    }
-                    update("late_payment_fee_percentage", val);
-                  }} ariaLabel="Late payment fee percentage" />
-                <p className="text-xs text-slate-500 mt-1">Max 100%, cannot be negative</p>
+              <Field id="draft_behaviour" label="When an invoice is saved"
+                description={form.draft_behaviour === "auto_finalize"
+                  ? "Saved invoices are numbered and issued straight away."
+                  : "Saved invoices stay as drafts until you issue them."}>
+                <Select id="draft_behaviour" value={form.draft_behaviour} onChange={(e) => update("draft_behaviour", e.target.value)} ariaLabel="Draft behaviour"
+                  options={[{ value: "save_as_draft", label: "Keep as draft for review" }, { value: "auto_finalize", label: "Issue immediately" }]} />
               </Field>
-              <Field id="late_payment_fee_flat" label="Late Fee (Flat)" tooltip="Fixed late payment fee amount">
-                <Input id="late_payment_fee_flat" type="number" value={form.late_payment_fee_flat} min={0} step={0.01}
-                  onChange={(e) => update("late_payment_fee_flat", parseFloat(e.target.value) || 0)} ariaLabel="Late payment fee flat amount" />
-                <p className="text-xs text-slate-500 mt-1">Fixed amount added as late fee</p>
-              </Field>
-              <Field id="invoice_template" label="Invoice Template" tooltip="Visual template for invoices">
-                <Select id="invoice_template" value={form.invoice_template} onChange={(e) => update("invoice_template", e.target.value)}
-                  ariaLabel="Invoice template"
-                  options={[
-                    {value:"standard", label:"Standard", description:"Full layout: code, HSN/SAC and description columns, amount in words"},
-                    {value:"compact", label:"Compact", description:"Tighter layout: fewer columns, smaller type, fits more lines per page"},
-                  ]} />
-                <p className="text-xs text-slate-500 mt-1">{TEMPLATE_DESCRIPTIONS[form.invoice_template] || ""}</p>
-              </Field>
-              <Field id="invoice_pdf_template" label="PDF Template" tooltip="PDF export template">
-                <Select id="invoice_pdf_template" value={form.invoice_pdf_template} onChange={(e) => update("invoice_pdf_template", e.target.value)}
-                  ariaLabel="PDF template"
-                  options={[
-                    {value:"standard", label:"Standard", description:"Full PDF layout"},
-                    {value:"compact", label:"Compact", description:"Tighter PDF layout (the Invoice Template also applies to the PDF)"},
-                  ]} />
-              </Field>
-              <Field id="draft_behaviour" label="Draft Behaviour" tooltip="How new invoices are handled">
-                <Select id="draft_behaviour" value={form.draft_behaviour} onChange={(e) => update("draft_behaviour", e.target.value)}
-                  ariaLabel="Draft behaviour"
-                  options={[
-                    {value:"save_as_draft", label:"Save as Draft", description:"Invoice saved as draft for review"},
-                    {value:"auto_finalize", label:"Issue immediately", description:"Issued on save (numbered, and emailed if Auto-send is on)"},
-                  ]} />
-              </Field>
-              <Field id="invoice_logo_url" label="Invoice Logo URL" tooltip="Logo to display on invoices" error={fieldErrors.invoice_logo_url}>
-                <Input id="invoice_logo_url" type="url" value={form.invoice_logo_url} onChange={(e) => update("invoice_logo_url", e.target.value)} ariaLabel="Invoice logo URL" placeholder="https://example.com/logo.png" />
-                {form.invoice_logo_url && (
-                  <div className="mt-2">
-                    <img src={form.invoice_logo_url} alt="Invoice logo preview" className="h-8 object-contain rounded border border-slate-100"
-                      onError={(e) => { e.target.style.display = "none"; e.target.nextSibling.style.display = "block"; }} />
-                    <p className="text-xs text-red-400 hidden">Could not load image</p>
-                  </div>
-                )}
-              </Field>
-              <Field id="invoice_watermark" label="Invoice Watermark" tooltip="Watermark text or image URL">
-                <Input id="invoice_watermark" value={form.invoice_watermark} onChange={(e) => update("invoice_watermark", e.target.value)} ariaLabel="Invoice watermark" placeholder="e.g. PAID, DRAFT, COPY" />
+              <Field id="invoice_template" label="Invoice Layout"
+                description={form.invoice_template === "compact"
+                  ? "Fewer columns and smaller type: more lines fit on a page. Applies to the web view and PDF."
+                  : "Full layout with item code, HSN/SAC and amount in words. Applies to the web view and PDF."}>
+                <Select id="invoice_template" value={form.invoice_template} ariaLabel="Invoice template"
+                  onChange={(e) => { const v = e.target.value; update("invoice_template", v); update("invoice_pdf_template", v); }}
+                  options={[{ value: "standard", label: "Standard" }, { value: "compact", label: "Compact" }]} />
               </Field>
             </div>
-            <div className="mt-4 space-y-1">
-              <Toggle id="auto_generate_invoice_number" label="Auto-generate invoice numbers" description="Automatically generate sequential invoice numbers"
-                checked={form.auto_generate_invoice_number} onChange={() => updateToggle("auto_generate_invoice_number")} />
-              <Toggle id="show_tax_breakdown" label="Show tax breakdown" description="Display detailed tax lines on invoices"
+          </Card>
+
+          <Card title="Invoice appearance" icon={Eye} description="Optional overrides and which lines appear on the invoice.">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
+              <Field id="invoice_logo_url" label="Invoice Logo (optional)" error={fieldErrors.invoice_logo_url}
+                description="Only if invoices need a different logo. Leave empty to use the company logo from General.">
+                <Input id="invoice_logo_url" type="url" value={form.invoice_logo_url} onChange={(e) => update("invoice_logo_url", e.target.value)} ariaLabel="Invoice logo URL" placeholder="https://example.com/invoice-logo.png" />
+              </Field>
+              <Field id="invoice_watermark" label="Watermark (optional)"
+                description="Text printed diagonally across the PDF, e.g. COPY. Leave empty for none.">
+                <Input id="invoice_watermark" value={form.invoice_watermark} onChange={(e) => update("invoice_watermark", e.target.value)} ariaLabel="Invoice watermark" placeholder="e.g. COPY" />
+              </Field>
+            </div>
+            <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
+              <Toggle id="show_tax_breakdown" label="Tax breakdown" description="List each tax rate separately in the totals."
                 checked={form.show_tax_breakdown} onChange={() => updateToggle("show_tax_breakdown")} />
-              <Toggle id="show_discount" label="Show discount" description="Display discount amounts on invoices"
+              <Toggle id="show_discount" label="Discount line" description="Show the discount amount in the totals."
                 checked={form.show_discount} onChange={() => updateToggle("show_discount")} />
-              <Toggle id="show_shipping" label="Show shipping" description="Display shipping charges on invoices"
+              <Toggle id="show_shipping" label="Shipping line" description="Show shipping charges in the totals."
                 checked={form.show_shipping} onChange={() => updateToggle("show_shipping")} />
             </div>
           </Card>
 
-          <Card title="Invoice Text & Terms" icon={FileText} color="blue">
-            <div className="grid grid-cols-1 gap-5">
-              <Field id="invoice_footer" label="Invoice Footer" tooltip="Text displayed at the bottom of invoices">
-                <Textarea id="invoice_footer" value={form.invoice_footer} onChange={(e) => update("invoice_footer", e.target.value)} rows={2} ariaLabel="Invoice footer text" />
-              </Field>
-              <Field id="invoice_terms" label="Invoice Terms" tooltip="Payment terms and conditions">
-                <Textarea id="invoice_terms" value={form.invoice_terms} onChange={(e) => update("invoice_terms", e.target.value)} rows={3} ariaLabel="Invoice terms" />
-              </Field>
-              <Field id="invoice_notes" label="Invoice Notes" tooltip="General notes on invoices">
+          <Card title="Default invoice text" icon={FileText} description="Standard wording added to every new invoice. Leave a box empty to omit it.">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
+              <Field id="invoice_notes" label="Notes" description="Pre-filled in the Notes box of a new invoice, e.g. a thank-you message.">
                 <Textarea id="invoice_notes" value={form.invoice_notes} onChange={(e) => update("invoice_notes", e.target.value)} rows={3} ariaLabel="Invoice notes" />
               </Field>
-              <Field id="invoice_terms_and_conditions" label="Terms & Conditions" tooltip="Full terms and conditions text">
-                <Textarea id="invoice_terms_and_conditions" value={form.invoice_terms_and_conditions} onChange={(e) => update("invoice_terms_and_conditions", e.target.value)} rows={4} ariaLabel="Terms and conditions" />
+              <Field id="invoice_footer" label="Footer" description="Printed at the bottom of every invoice and invoice email, e.g. bank details.">
+                <Textarea id="invoice_footer" value={form.invoice_footer} onChange={(e) => update("invoice_footer", e.target.value)} rows={3} ariaLabel="Invoice footer text" />
+              </Field>
+              <Field id="invoice_terms_and_conditions" label="Terms & Conditions" className="md:col-span-2" description="Printed in the Terms section of the invoice PDF.">
+                <Textarea id="invoice_terms_and_conditions" value={form.invoice_terms_and_conditions}
+                  onChange={(e) => { update("invoice_terms_and_conditions", e.target.value); update("invoice_terms", e.target.value); }} rows={4} ariaLabel="Terms and conditions" />
               </Field>
             </div>
           </Card>
@@ -2113,96 +2003,10 @@ export default function BillingSettingsPage() {
       )}
 
       {activeTab === "payments" && (
-        <div className="space-y-6">
-          <Card title="Payment Terms" icon={Wallet} color="emerald">
-            <p className="mb-4 text-xs text-slate-500" data-testid="payment-terms-source">Payment terms and the default credit limit are set once, in Customer Settings; an invoice's due date uses Default Due Days (Invoicing). They are not repeated here.</p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <Field label="Rounding Method">
-                <Select id="rounding_method" value={form.rounding_method} onChange={(e) => update("rounding_method", e.target.value)}
-                  options={["none","up","down","half_up","half_down","half_even"]} />
-              </Field>
-              <Field label="Rounding Precision">
-                <Input id="rounding_precision" type="number" value={form.rounding_precision} min={0} max={10}
-                  onChange={(e) => { const n = parseInt(e.target.value, 10); update("rounding_precision", Number.isNaN(n) ? 2 : Math.max(0, Math.min(n, 4))); }} />
-              </Field>
-              <Field label="Exchange Rate Provider">
-                <Select id="exchange_rate_provider" value={form.exchange_rate_provider} onChange={(e) => update("exchange_rate_provider", e.target.value)}
-                  options={["manual","open_er_api","ecb","fixer","xe","currency_layer"]} />
-              </Field>
-              <Field label="Grace Period (Days)" tooltip="An invoice is marked overdue (and gets its late fee) only after this many days past its due date">
-                <Input id="grace_period_days" type="number" value={form.grace_period_days} min={0} max={365}
-                  onChange={(e) => update("grace_period_days", parseInt(e.target.value) || 0)} />
-              </Field>
-            </div>
-            <div className="mt-4 space-y-1">
-              <Toggle id="auto_send_receipts" label="Auto-send receipts" description="Automatically send payment receipts to customers"
-                checked={form.auto_send_receipts} onChange={() => updateToggle("auto_send_receipts")} />
-              <Toggle id="exchange_rate_auto_update" label="Auto-update exchange rates" description="Fetch latest exchange rates from provider"
-                checked={form.exchange_rate_auto_update} onChange={() => updateToggle("exchange_rate_auto_update")} />
-            </div>
-          </Card>
-
-          <Card title="Exchange Rate Management" icon={RefreshCw} color="emerald">
-            <p className="text-xs text-slate-500 mb-4">Manage live exchange rates from ExchangeRate-API (open.er-api.com)</p>
-            <div className="flex items-center gap-3 mb-4">
-              <button
-                onClick={handleRefreshExchangeRates}
-                disabled={refreshingRates}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                <RefreshCw className={`w-4 h-4 ${refreshingRates ? 'animate-spin' : ''}`} />
-                {refreshingRates ? 'Refreshing...' : 'Refresh Now'}
-              </button>
-              {exchangeRates?.last_refreshed && (
-                <span className="text-xs text-slate-500">
-                  Last updated: {formatDisplayDateTime(exchangeRates.last_refreshed)}
-                </span>
-              )}
-              {!exchangeRates?.last_refreshed && exchangeRates?.timestamp && (
-                <span className="text-xs text-slate-500">
-                  Last updated: {formatDisplayDateTime(exchangeRates.timestamp)}
-                </span>
-              )}
-            </div>
-            {exchangeRateError && (
-              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
-                {exchangeRateError}
-              </div>
-            )}
-            {exchangeRates?.rates && Object.keys(exchangeRates.rates).length > 0 && (
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-slate-200">
-                  <thead className="bg-slate-50">
-                    <tr>
-                      <th scope="col" className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">Currency Code</th>
-                      <th scope="col" className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">Rate (vs {exchangeRates.base_currency})</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {Object.entries(exchangeRates.rates).map(([code, rate]) => (
-                      <tr key={code}>
-                        <td className="px-3 py-2 text-sm font-medium text-slate-900">{code}</td>
-                        <td className="px-3 py-2 text-sm text-slate-600">{rate}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {exchangeRates?.supported_currencies && (
-              <div className="mt-3">
-                <span className="text-xs text-slate-500">Supported: {exchangeRates.supported_currencies.join(', ')}</span>
-              </div>
-            )}
-          </Card>
-
-          <Card title="Payment Methods Shown to Customers" icon={CreditCard} color="emerald">
-            <p className="text-xs text-slate-500 mb-4">
-              The offline methods the public invoice page offers (supported_payment_methods). Card payments are
-              offered when Stripe Connect is set up (Payments → Stripe Connect). Razorpay and PayPal have no
-              integration and are not offered.
-            </p>
-            <div className="space-y-1">
+        <div className="space-y-6" role="tabpanel" aria-labelledby="tab-payments" id="panel-payments">
+          <Card title="Payment methods shown to customers" icon={CreditCard}
+            description="Offline options listed on the public invoice page. Card payments appear automatically once Stripe Connect is set up (Organization → Stripe Connect).">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {OFFLINE_PAYMENT_METHODS.map((m) => (
                 <Toggle key={m.value} id={`payment_method_${m.value}`} label={m.label} description={m.description}
                   checked={(form.supported_payment_methods || []).includes(m.value)}
@@ -2214,137 +2018,219 @@ export default function BillingSettingsPage() {
               ))}
             </div>
           </Card>
+
+          <Card title="Payment handling" icon={Wallet} description="What happens when a customer pays.">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <Toggle id="auto_send_receipts" label="Email receipts automatically"
+                description="Send the customer a receipt when a payment is recorded (needs the Payment received notification on)."
+                checked={form.auto_send_receipts} onChange={() => updateToggle("auto_send_receipts")} />
+              <Toggle id="enable_partial_payments" label="Accept partial payments"
+                description="Allow a payment smaller than the invoice balance; the rest stays due."
+                checked={form.enable_partial_payments} onChange={() => updateToggle("enable_partial_payments")} />
+              <Toggle id="enable_auto_apply_credits" label="Apply customer credit automatically"
+                description="Use a customer's available credit against their new invoices."
+                checked={form.enable_auto_apply_credits} onChange={() => updateToggle("enable_auto_apply_credits")} />
+            </div>
+          </Card>
+
+          <Card title="Exchange rates" icon={RefreshCw}
+            description={`Used to convert foreign-currency amounts into your base currency (${form.base_currency}).`}
+            action={
+              <button type="button" onClick={handleRefreshExchangeRates} disabled={refreshingRates}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40">
+                <RefreshCw size={12} className={refreshingRates ? "animate-spin" : ""} aria-hidden="true" />
+                {refreshingRates ? "Refreshing..." : "Refresh rates now"}
+              </button>
+            }>
+            <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
+              <Field id="exchange_rate_provider" label="Rate Source"
+                description={form.exchange_rate_provider === "open_er_api" ? "Rates are downloaded from open.er-api.com." : "Rates are only what you enter or refresh by hand."}>
+                <Select id="exchange_rate_provider" value={form.exchange_rate_provider} onChange={(e) => update("exchange_rate_provider", e.target.value)} ariaLabel="Exchange rate provider"
+                  options={EXCHANGE_PROVIDER_OPTIONS.some((o) => o.value === form.exchange_rate_provider)
+                    ? EXCHANGE_PROVIDER_OPTIONS
+                    : [...EXCHANGE_PROVIDER_OPTIONS, { value: form.exchange_rate_provider, label: `${form.exchange_rate_provider} (no live updates)` }]} />
+              </Field>
+              <div className="md:pt-6">
+                <Toggle id="exchange_rate_auto_update" label="Update rates daily"
+                  description="Download fresh rates automatically every day from the rate source."
+                  checked={form.exchange_rate_auto_update} onChange={() => updateToggle("exchange_rate_auto_update")} />
+              </div>
+            </div>
+            {exchangeRateError && <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{exchangeRateError}</div>}
+            {exchangeRates?.rates && Object.keys(exchangeRates.rates).length > 0 ? (
+              <div className="mt-5">
+                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Current rates · 1 {exchangeRates.base_currency}</p>
+                  {(exchangeRates.last_refreshed || exchangeRates.timestamp) && (
+                    <p className="text-xs text-slate-500">Updated {formatDisplayDateTime(exchangeRates.last_refreshed || exchangeRates.timestamp)}</p>
+                  )}
+                </div>
+                <div className="grid max-h-60 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 lg:grid-cols-5">
+                  {Object.entries(exchangeRates.rates).map(([code, rate]) => (
+                    <div key={code} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                      <span className="font-medium text-slate-900">{code}</span>
+                      <span className="tabular-nums text-slate-600">{rate}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="mt-5 text-sm text-slate-500">No rates loaded yet. Click Refresh rates now to fetch them.</p>
+            )}
+          </Card>
         </div>
       )}
 
       {activeTab === "tax" && (
-        <div className="space-y-6">
-          <Card title="Tax Configuration" icon={Receipt} color="amber">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <Field label="Tax Calculation Method">
-                <Select id="tax_calculation_method" value={form.tax_calculation_method} onChange={(e) => update("tax_calculation_method", e.target.value)}
-                  options={[{value:"exclusive",label:"Exclusive (added to subtotal)"},{value:"inclusive",label:"Inclusive (included in price)"}]} />
+        <div className="space-y-6" role="tabpanel" aria-labelledby="tab-tax" id="panel-tax">
+          <Card title="Tax basics" icon={Receipt} description="How tax is added to prices and shown on invoices.">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-3">
+              <Field id="tax_calculation_method" label="Prices Are Entered"
+                description="Exclusive: tax is added on top of the price. Inclusive: the price already contains tax.">
+                <Select id="tax_calculation_method" value={form.tax_calculation_method} onChange={(e) => update("tax_calculation_method", e.target.value)} ariaLabel="Tax calculation method"
+                  options={[{ value: "exclusive", label: "Excluding tax (tax added on top)" }, { value: "inclusive", label: "Including tax" }]} />
               </Field>
-              <Field label="Tax Label" tooltip="Display label for tax (e.g. VAT, GST, Sales Tax)">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="min-w-48 flex-1">
-                    <Input id="tax_label" value={form.tax_label} onChange={(e) => update("tax_label", e.target.value)} />
-                  </div>
-                  <div className="shrink-0"><StatusBadge status={fieldStatus.tax_label} flash={transientFields.has('tax_label')} /></div>
-                </div>
+              <Field id="tax_label" label="Tax Label" description="The name printed for tax, e.g. VAT, GST or Sales Tax.">
+                <Input id="tax_label" value={form.tax_label} onChange={(e) => update("tax_label", e.target.value)} ariaLabel="Tax label" />
               </Field>
-              <Field label="Tax Registration Number">
-                <Input id="tax_number" value={form.tax_number} onChange={(e) => update("tax_number", e.target.value)} />
-              </Field>
-              <Field label="Tax Rounding Method">
-                <Select id="tax_rounding_method" value={form.tax_rounding_method} onChange={(e) => update("tax_rounding_method", e.target.value)}
-                  options={[{value:"per_line",label:"Per line (round each line, add up)"},{value:"per_invoice",label:"Per invoice total (round once, spread the difference)"}]} />
+              <Field id="tax_number" label="Tax Registration Number" description="Printed next to the tax label on invoices.">
+                <Input id="tax_number" value={form.tax_number} onChange={(e) => update("tax_number", e.target.value)} ariaLabel="Tax registration number" />
               </Field>
             </div>
-            <div className="mt-4 space-y-1">
-              <Toggle id="is_tax_inclusive_default" label="Tax inclusive by default" description="New items default to tax-inclusive pricing"
-                checked={form.is_tax_inclusive_default} onChange={() => updateToggle("is_tax_inclusive_default")} />
-              <Toggle id="show_tax_on_invoice" label="Show tax on invoice" description="Display tax amounts on invoices"
-                checked={form.show_tax_on_invoice} onChange={() => updateToggle("show_tax_on_invoice")} />
-              <Toggle id="enable_auto_tax_calculation" label="Auto-calculate tax" description="Automatically calculate tax based on tax rates"
+            <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
+              <Toggle id="enable_auto_tax_calculation" label="Calculate tax automatically"
+                description="Apply the matching tax rate to each line instead of entering tax by hand."
                 checked={form.enable_auto_tax_calculation} onChange={() => updateToggle("enable_auto_tax_calculation")} />
-              <Toggle id="require_tax_id_on_invoices" label="Require tax ID" description="An invoice cannot be issued to a customer who has no tax ID (tax ID, GST, VAT or PAN)"
+              <Toggle id="is_tax_inclusive_default" label="New items include tax"
+                description="New products and line items start with tax-inclusive prices."
+                checked={form.is_tax_inclusive_default} onChange={() => updateToggle("is_tax_inclusive_default")} />
+              <Toggle id="show_tax_on_invoice" label="Show tax on invoices"
+                description="Print tax amounts and your tax number on invoices."
+                checked={form.show_tax_on_invoice} onChange={() => updateToggle("show_tax_on_invoice")} />
+              <Toggle id="require_tax_id_on_invoices" label="Require tax ID"
+                description="Block issuing an invoice to a customer who has no tax ID (tax ID, GST, VAT or PAN)."
                 checked={form.customer_extra_settings?.require_tax_id_on_invoices === true}
                 onChange={() => update("customer_extra_settings", { ...(form.customer_extra_settings || {}), require_tax_id_on_invoices: form.customer_extra_settings?.require_tax_id_on_invoices !== true })} />
             </div>
           </Card>
 
-          <Card title="Tax Types" icon={BadgePercent} color="amber">
-            <p className="text-xs text-slate-500 mb-4">Configure which tax types are enabled for your organization</p>
-            <div className="space-y-1">
+          <Card title="Tax types" icon={BadgePercent}
+            description={COUNTRY_TAX_TYPES[form.country] ? `The tax types that apply in ${form.country}.` : "Turn on each tax type you charge."}>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               {(() => {
                 const c = form.country;
-                const mapping = {
-                  India: ['gst_enabled'],
-                  Australia: ['gst_enabled'],
-                  Singapore: ['gst_enabled'],
-                  'United States': ['sales_tax_enabled'],
-                  'United Kingdom': ['sales_tax_enabled'],
-                  UAE: ['sales_tax_enabled'],
+                const vatCountry = c === "United Kingdom" || c === "UAE";
+                const all = {
+                  gst_enabled: <Toggle id="gst_enabled" key="gst" label="GST" description="Goods and Services Tax." checked={form.gst_enabled} onChange={() => updateToggle("gst_enabled")} />,
+                  sales_tax_enabled: <Toggle id="sales_tax_enabled" key="sales" label={vatCountry ? "VAT" : "Sales Tax"} description={vatCountry ? "Value Added Tax." : "State or provincial sales tax."} checked={form.sales_tax_enabled} onChange={() => updateToggle("sales_tax_enabled")} />,
+                  service_tax_enabled: <Toggle id="service_tax_enabled" key="service" label="Service Tax" description="Tax on specified services." checked={form.service_tax_enabled} onChange={() => updateToggle("service_tax_enabled")} />,
                 };
-                const keys = mapping[c] || null;
-                if (keys) {
-                  return keys.map((k) => {
-                    if (k === 'gst_enabled') return (
-                      <Toggle id="gst_enabled" key={k} label="GST" description="Goods and Services Tax" checked={form.gst_enabled} onChange={() => updateToggle('gst_enabled')} />
-                    );
-                    if (k === 'sales_tax_enabled') return (
-                      <Toggle id="sales_tax_enabled" key={k} label={c === 'United Kingdom' || c === 'UAE' ? 'VAT' : 'Sales Tax'} description={c === 'United Kingdom' || c === 'UAE' ? 'Value Added Tax' : 'Sales tax (state-based)'} checked={form.sales_tax_enabled} onChange={() => updateToggle('sales_tax_enabled')} />
-                    );
-                    return null;
-                  });
-                }
-                return (
-                  <>
-                    <Toggle id="gst_enabled" label="GST" description="Goods and Services Tax (India, Australia, Canada, etc.)"
-                      checked={form.gst_enabled} onChange={() => updateToggle("gst_enabled")} />
-                    <Toggle id="sales_tax_enabled" label="Sales Tax" description="Sales tax (US states, Canada provinces)"
-                      checked={form.sales_tax_enabled} onChange={() => updateToggle("sales_tax_enabled")} />
-                    <Toggle id="service_tax_enabled" label="Service Tax" description="Service tax on specified services"
-                      checked={form.service_tax_enabled} onChange={() => updateToggle("service_tax_enabled")} />
-                  </>
-                );
+                return (COUNTRY_TAX_TYPES[c] || Object.keys(all)).map((k) => all[k]);
               })()}
+            </div>
+          </Card>
+
+          <Card title="Rounding" icon={Percent} description="How amounts and tax are rounded when totals are calculated.">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-3">
+              <Field id="rounding_method" label="Rounding Method" description="Applied to line amounts and totals.">
+                <Select id="rounding_method" value={form.rounding_method} onChange={(e) => update("rounding_method", e.target.value)} ariaLabel="Rounding method"
+                  options={ROUNDING_OPTIONS} />
+              </Field>
+              <Field id="rounding_precision" label="Rounding Precision" description="Decimal places amounts are rounded to (0–4).">
+                <Input id="rounding_precision" type="number" value={form.rounding_precision} min={0} max={4} ariaLabel="Rounding precision"
+                  onChange={(e) => { const n = parseInt(e.target.value, 10); update("rounding_precision", Number.isNaN(n) ? 2 : Math.max(0, Math.min(n, 4))); }} />
+              </Field>
+              <Field id="tax_rounding_method" label="Tax Rounding" description="Round tax on each line, or once on the invoice total.">
+                <Select id="tax_rounding_method" value={form.tax_rounding_method} onChange={(e) => update("tax_rounding_method", e.target.value)} ariaLabel="Tax rounding method"
+                  options={[{ value: "per_line", label: "Per line" }, { value: "per_invoice", label: "Per invoice total" }]} />
+              </Field>
             </div>
           </Card>
         </div>
       )}
 
       {activeTab === "dunning" && (
-        <div className="space-y-6">
-          <Card title="Dunning Configuration" icon={Percent} color="rose">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              <Field label="Dunning Level Count" tooltip="Number of dunning escalation levels">
-                <Input id="dunning_level_count" type="number" value={form.dunning_level_count} min={1} max={10}
-                  onChange={(e) => update("dunning_level_count", parseInt(e.target.value) || 4)} />
+        <div className="space-y-6" role="tabpanel" aria-labelledby="tab-dunning" id="panel-dunning">
+          <Card title="Overdue invoices" icon={AlertCircle} description="When an unpaid invoice counts as overdue, and the late fee added to it then.">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-3">
+              <Field id="grace_period_days" label="Grace Period" description="Days after the due date before an invoice is marked overdue.">
+                <Input id="grace_period_days" type="number" value={form.grace_period_days} min={0} max={365} suffix="days" ariaLabel="Grace period days"
+                  onChange={(e) => update("grace_period_days", Math.max(0, parseInt(e.target.value, 10) || 0))} />
               </Field>
-              <Field label="Wait Days Between Levels" tooltip="Days to wait between each dunning level">
-                <Input id="dunning_wait_days" type="number" value={form.dunning_wait_days} min={0} max={90}
-                  onChange={(e) => update("dunning_wait_days", parseInt(e.target.value) || 3)} />
+              <Field id="late_payment_fee_percentage" label="Late Fee (%)" error={fieldErrors.late_payment_fee_percentage}
+                description="Percentage of the unpaid amount added once overdue (0–100). 0 for none.">
+                <Input id="late_payment_fee_percentage" type="number" value={form.late_payment_fee_percentage} min={0} max={100} step={0.01} suffix="%" ariaLabel="Late payment fee percentage"
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value) || 0;
+                    setFieldErrors((prev) => ({ ...prev, late_payment_fee_percentage: val > 100 ? "Can't be more than 100%." : val < 0 ? "Can't be negative." : undefined }));
+                    update("late_payment_fee_percentage", val);
+                  }} />
               </Field>
-              <Field label="Collections Wait Days" tooltip="Days before escalating to collections">
-                <Input id="collections_wait_days" type="number" value={form.collections_wait_days} min={0} max={365}
-                  onChange={(e) => update("collections_wait_days", parseInt(e.target.value) || 30)} />
-              </Field>
-              <Field label="Grace Days" tooltip="Days after due date before dunning starts">
-                <Input id="grace_days" type="number" value={form.grace_days} min={0} max={365}
-                  onChange={(e) => update("grace_days", parseInt(e.target.value) || 0)} />
+              <Field id="late_payment_fee_flat" label="Late Fee (Fixed)" description={`A fixed amount in ${form.base_currency} added once overdue. 0 for none.`}>
+                <Input id="late_payment_fee_flat" type="number" value={form.late_payment_fee_flat} min={0} step={currencyStep(form.base_currency)} suffix={form.base_currency} ariaLabel="Late payment fee flat amount"
+                  onChange={(e) => update("late_payment_fee_flat", Math.max(0, parseFloat(e.target.value) || 0))} />
               </Field>
             </div>
-            <div className="mt-4 space-y-1">
-              <Toggle id="auto_dunning" label="Enable auto-dunning" description="Automatically process dunning for overdue invoices"
-                checked={form.auto_dunning} onChange={() => updateToggle("auto_dunning")} />
-              <Toggle id="enable_escalation_to_collections" label="Escalate to collections" description="Auto-escalate unresolved cases to collections"
-                checked={form.enable_escalation_to_collections} onChange={() => updateToggle("enable_escalation_to_collections")} />
-              <Toggle id="auto_suspend_enabled" label="Auto-suspend on overdue" description="Automatically suspend services for overdue accounts"
+          </Card>
+
+          <Card title="Dunning reminders" icon={Mail} description="An escalating series of reminder emails for overdue invoices.">
+            <Toggle id="auto_dunning" label="Run dunning automatically"
+              description="Start the reminder sequence for every overdue invoice without manual action."
+              checked={form.auto_dunning} onChange={() => updateToggle("auto_dunning")} />
+            <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
+              <Field id="dunning_level_count" label="Reminder Levels" description="How many reminders are sent, each firmer than the last (1–10).">
+                <Input id="dunning_level_count" type="number" value={form.dunning_level_count} min={1} max={10} ariaLabel="Dunning level count"
+                  onChange={(e) => update("dunning_level_count", Math.max(1, Math.min(parseInt(e.target.value, 10) || 4, 10)))} />
+              </Field>
+              <Field id="dunning_wait_days" label="Days Between Reminders" description="Wait this many days before moving to the next level.">
+                <Input id="dunning_wait_days" type="number" value={form.dunning_wait_days} min={0} max={90} suffix="days" ariaLabel="Dunning wait days"
+                  onChange={(e) => update("dunning_wait_days", Math.max(0, parseInt(e.target.value, 10) || 0))} />
+              </Field>
+            </div>
+            <div className="mt-5">
+              <Toggle id="auto_suspend_enabled" label="Suspend service after the final notice"
+                description="Pause the customer's subscriptions once the final reminder is sent and the grace period has passed."
                 checked={form.auto_suspend_enabled} onChange={() => updateToggle("auto_suspend_enabled")} />
             </div>
           </Card>
 
-          <Card title="Penalties & Interest" icon={AlertCircle} color="rose">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <Field label="Penalty Type">
-                <Select id="penalty_settings" value={(form.penalty_settings && form.penalty_settings.type) || "percentage"}
+          <Card title="Dunning penalties & interest" icon={Percent} description="Charged by the dunning process, in addition to any invoice late fee above.">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2 xl:grid-cols-4">
+              <Field id="penalty_type" label="Penalty Type" description="A one-off penalty per dunning case.">
+                <Select id="penalty_type" ariaLabel="Penalty type" value={(form.penalty_settings && form.penalty_settings.type) || "none"}
                   onChange={(e) => update("penalty_settings", { ...(form.penalty_settings || {}), type: e.target.value })}
-                  options={[{value:"percentage",label:"Percentage"},{value:"flat",label:"Flat Amount"},{value:"none",label:"No Penalty"}]} />
+                  options={[{ value: "none", label: "No penalty" }, { value: "percentage", label: "Percentage of balance" }, { value: "flat", label: "Fixed amount" }]} />
               </Field>
-              <Field label="Penalty Value">
-                <Input id="penalty_settings" type="number" value={(form.penalty_settings && form.penalty_settings.value) || 0} min={0} step={0.01}
-                  onChange={(e) => update("penalty_settings", { ...(form.penalty_settings || {}), value: parseFloat(e.target.value) || 0 })} />
+              <Field id="penalty_value" label="Penalty Value" description={form.penalty_settings?.type === "flat" ? `Amount in ${form.base_currency}.` : "Percent of the overdue balance."}>
+                <Input id="penalty_value" ariaLabel="Penalty value" type="number" value={(form.penalty_settings && form.penalty_settings.value) || 0} min={0} step={0.01}
+                  disabled={!form.penalty_settings?.type || form.penalty_settings.type === "none"}
+                  onChange={(e) => update("penalty_settings", { ...(form.penalty_settings || {}), value: Math.max(0, parseFloat(e.target.value) || 0) })} />
               </Field>
-              <Field label="Interest Annual Rate (%)" tooltip="Annual interest rate for overdue amounts">
-                <Input id="interest_settings" type="number" value={(form.interest_settings && form.interest_settings.annual_rate) || 0} min={0} max={100} step={0.01}
-                  onChange={(e) => update("interest_settings", { ...(form.interest_settings || {}), annual_rate: parseFloat(e.target.value) || 0 })} />
+              <Field id="interest_rate" label="Annual Interest" description="Yearly rate charged on the overdue balance. 0 for none.">
+                <Input id="interest_rate" ariaLabel="Interest annual rate" type="number" value={(form.interest_settings && form.interest_settings.annual_rate) || 0} min={0} max={100} step={0.01} suffix="%"
+                  onChange={(e) => update("interest_settings", { ...(form.interest_settings || {}), annual_rate: Math.max(0, parseFloat(e.target.value) || 0) })} />
               </Field>
-              <Field label="Interest Compounding">
-                <Select id="interest_settings" value={(form.interest_settings && form.interest_settings.compounding) || "simple"}
+              <Field id="interest_compounding" label="Interest Type" description="Simple: on the balance only. Compound: on balance plus interest.">
+                <Select id="interest_compounding" ariaLabel="Interest compounding" value={(form.interest_settings && form.interest_settings.compounding) || "simple"}
                   onChange={(e) => update("interest_settings", { ...(form.interest_settings || {}), compounding: e.target.value })}
-                  options={[{value:"simple",label:"Simple"},{value:"compound",label:"Compound"}]} />
+                  options={[{ value: "simple", label: "Simple" }, { value: "compound", label: "Compound" }]} />
+              </Field>
+            </div>
+          </Card>
+
+          <Card title="Escalation & payment promises" icon={Shield} description="What happens after the reminders run out, and how long a customer's promise to pay is honoured.">
+            <Toggle id="enable_escalation_to_collections" label="Escalate to collections"
+              description="Move invoices still unpaid after dunning into the Collections queue."
+              checked={form.enable_escalation_to_collections} onChange={() => updateToggle("enable_escalation_to_collections")} />
+            <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-2">
+              <Field id="collections_wait_days" label="Escalate After" description="Days overdue before an invoice moves to collections.">
+                <Input id="collections_wait_days" type="number" value={form.collections_wait_days} min={0} max={365} suffix="days" ariaLabel="Collections wait days"
+                  disabled={!form.enable_escalation_to_collections}
+                  onChange={(e) => update("collections_wait_days", Math.max(0, parseInt(e.target.value, 10) || 0))} />
+              </Field>
+              <Field id="grace_days" label="Promise-to-Pay Grace" description="Days after a promised payment date before the promise counts as broken.">
+                <Input id="grace_days" type="number" value={form.grace_days} min={0} max={365} suffix="days" ariaLabel="Promise to pay grace days"
+                  onChange={(e) => update("grace_days", Math.max(0, parseInt(e.target.value, 10) || 0))} />
               </Field>
             </div>
           </Card>
@@ -2352,64 +2238,40 @@ export default function BillingSettingsPage() {
       )}
 
       {activeTab === "notifications" && (
-        <div className="space-y-6">
-          <Card title="Notification Events" icon={Bell} color="indigo">
-            <p className="text-xs text-slate-500 mb-4">Configure which events trigger notifications</p>
-            <div className="space-y-1">
-              <Toggle id="notify_invoice_created" label="Invoice Created" checked={form.notify_invoice_created} onChange={() => updateToggle("notify_invoice_created")} />
-              <Toggle id="notify_invoice_sent" label="Invoice Sent" checked={form.notify_invoice_sent} onChange={() => updateToggle("notify_invoice_sent")} />
-              <Toggle id="notify_invoice_paid" label="Invoice Paid" checked={form.notify_invoice_paid} onChange={() => updateToggle("notify_invoice_paid")} />
-              <Toggle id="notify_invoice_overdue" label="Invoice Overdue" checked={form.notify_invoice_overdue} onChange={() => updateToggle("notify_invoice_overdue")} />
-              <Toggle id="notify_subscription_renewed" label="Subscription Renewed" checked={form.notify_subscription_renewed} onChange={() => updateToggle("notify_subscription_renewed")} />
-              <Toggle id="notify_subscription_cancelled" label="Subscription Cancelled" checked={form.notify_subscription_cancelled} onChange={() => updateToggle("notify_subscription_cancelled")} />
-              <Toggle id="notify_payment_failed" label="Payment Failed" checked={form.notify_payment_failed} onChange={() => updateToggle("notify_payment_failed")} />
-              <Toggle id="notify_payment_success" label="Payment Success" checked={form.notify_payment_success} onChange={() => updateToggle("notify_payment_success")} />
-              <Toggle id="notify_customer_created" label="Customer Created" checked={form.notify_customer_created} onChange={() => updateToggle("notify_customer_created")} />
+        <div className="space-y-6" role="tabpanel" aria-labelledby="tab-notifications" id="panel-notifications">
+          <Card title="Team notifications" icon={Bell}
+            description="Choose the events that create a notification in the bell for organization and billing admins. Each person can still mark them read or clear them.">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {NOTIFICATION_EVENTS.map((n) => (
+                <Toggle key={n.id} id={n.id} label={n.label} description={n.description} checked={form[n.id]} onChange={() => updateToggle(n.id)} />
+              ))}
             </div>
           </Card>
         </div>
       )}
 
       {activeTab === "advanced" && (
-        <div className="space-y-6">
-          <Card title="Feature Flags" icon={Shield} color="slate">
-            <p className="text-xs text-slate-500 mb-4">Enable or disable billing module features</p>
-            <div className="space-y-1">
-              <Toggle id="enable_credit_notes" label="Credit notes" description="Allow creating and applying credit notes"
-                checked={form.enable_credit_notes} onChange={() => updateToggle("enable_credit_notes")} />
-              <Toggle id="enable_discounts" label="Discounts" description="Allow discounts on invoices and quotes"
-                checked={form.enable_discounts} onChange={() => updateToggle("enable_discounts")} />
-              <Toggle id="enable_retainers" label="Retainers" description="Enable retainer-based billing"
-                checked={form.enable_retainers} onChange={() => updateToggle("enable_retainers")} />
-              <Toggle id="enable_schedule_invoicing" label="Schedule invoicing" description="Schedule invoices for future dates"
-                checked={form.enable_schedule_invoicing} onChange={() => updateToggle("enable_schedule_invoicing")} />
-              <Toggle id="enable_partial_payments" label="Partial payments" description="Allow partial payments on invoices"
-                checked={form.enable_partial_payments} onChange={() => updateToggle("enable_partial_payments")} />
-              <Toggle id="enable_auto_apply_credits" label="Auto-apply credits" description="Automatically apply available credits to invoices"
-                checked={form.enable_auto_apply_credits} onChange={() => updateToggle("enable_auto_apply_credits")} />
-              <Toggle id="enable_quotes" label="Quotes" description="Enable quotation management"
-                checked={form.enable_quotes} onChange={() => updateToggle("enable_quotes")} />
-              <Toggle id="enable_contracts" label="Contracts" description="Enable contract management"
-                checked={form.enable_contracts} onChange={() => updateToggle("enable_contracts")} />
-              <Toggle id="enable_usage_billing" label="Usage-based billing" description="Enable usage-based billing"
-                checked={form.enable_usage_billing} onChange={() => updateToggle("enable_usage_billing")} />
-              <Toggle id="enable_refunds" label="Refunds" description="Enable refund processing"
-                checked={form.enable_refunds} onChange={() => updateToggle("enable_refunds")} />
+        <div className="space-y-6" role="tabpanel" aria-labelledby="tab-advanced" id="panel-advanced">
+          <Card title="Billing features" icon={Shield}
+            description="A feature that is off is hidden from the menu and can't be used. Records already created are kept and come back when you turn it on again.">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {FEATURE_MODULES.map((f) => (
+                <Toggle key={f.id} id={f.id} label={f.label} description={f.description} checked={form[f.id]} onChange={() => updateToggle(f.id)} />
+              ))}
             </div>
           </Card>
         </div>
       )}
 
-      {activeTab === "administration" && <AdministrationPanel onFix={highlightField} />}
+      {activeTab === "administration" && (
+        <div role="tabpanel" aria-labelledby="tab-administration" id="panel-administration">
+          <AdministrationPanel onFix={highlightField} />
+        </div>
+      )}
 
-      <div className="bg-brand-50/40 border border-brand-200 rounded-2xl p-6">
-        <h3 className="text-base font-semibold text-brand-700 mb-2">Enterprise Billing Configuration</h3>
-        <p className="text-sm text-brand-700">
-          Changes take effect immediately for all new billing transactions.
-          Existing invoices, quotes, and subscriptions retain their original settings.
-          Audit logs capture all configuration changes for compliance.
-        </p>
-      </div>
+      <p className="px-1 text-xs text-slate-500">
+        Changes apply to new invoices, quotes and payments. Documents already issued keep the settings they were created with.
+      </p>
 
       {/* Validate / Reset / Save stay pinned at the bottom while the tabs scroll.
           Phones: Save plus a "⋯" menu with Validate and Reset (same handlers;
@@ -2504,21 +2366,8 @@ function HealthStatusBadge({ status }) {
   );
 }
 
-function AdminCard({ title, icon: Icon, color = "slate", children, action }) {
-  return (
-    <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
-      <div className="flex items-center justify-between mb-5 gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="h-10 w-10 rounded-xl bg-gradient-to-r from-slate-500 to-slate-600 text-white flex items-center justify-center shrink-0">
-            {Icon && <Icon size={20} />}
-          </div>
-          <h3 className="text-base font-semibold text-slate-900 truncate">{title}</h3>
-        </div>
-        {action}
-      </div>
-      {children}
-    </div>
-  );
+function AdminCard(props) {
+  return <Card {...props} />;
 }
 
 function AdministrationPanel({ onFix }) {
@@ -2697,7 +2546,7 @@ function AdministrationPanel({ onFix }) {
   return (
     <div className="space-y-6">
       {/* Health Dashboard */}
-      <AdminCard title="System Health" icon={Thermometer} action={
+      <AdminCard title="System Health" description="Live status of the services billing depends on, and a readiness score for your settings." icon={Thermometer} action={
         <button onClick={() => loadHealth(true)} disabled={healthLoading}
           className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors">
           <RefreshCw size={12} className={healthLoading ? "animate-spin" : ""} />
@@ -2802,7 +2651,7 @@ function AdministrationPanel({ onFix }) {
       </AdminCard>
 
       {/* SMTP Test */}
-      <AdminCard title="SMTP Test" icon={Mail}>
+      <AdminCard title="SMTP Test" description="Send a test email to confirm invoice and reminder emails can be delivered." icon={Mail}>
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -2870,7 +2719,7 @@ function AdministrationPanel({ onFix }) {
       </AdminCard>
 
       {/* Email Templates */}
-      <AdminCard title="Email Templates" icon={Eye} action={
+      <AdminCard title="Email Templates" description="Preview the emails your customers receive." icon={Eye} action={
         <button onClick={loadTemplates} disabled={templatesLoading}
           className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors">
           <RefreshCw size={12} className={templatesLoading ? "animate-spin" : ""} />
@@ -2983,7 +2832,7 @@ function AdministrationPanel({ onFix }) {
       </AdminCard>
 
       {/* Numbering Diagnostics */}
-      <AdminCard title="Numbering Diagnostics" icon={Hash} action={
+      <AdminCard title="Numbering Diagnostics" description="Inspect the current document number sequences." icon={Hash} action={
         <button onClick={loadNumberingDiag} disabled={numberingDiagLoading}
           className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors">
           <RefreshCw size={12} className={numberingDiagLoading ? "animate-spin" : ""} />
@@ -3026,7 +2875,7 @@ function AdministrationPanel({ onFix }) {
       </AdminCard>
 
       {/* Tax Diagnostics */}
-      <AdminCard title="Tax Diagnostics" icon={Receipt} action={
+      <AdminCard title="Tax Diagnostics" description="Inspect the tax setup that applies to your organization." icon={Receipt} action={
         <button onClick={loadTaxDiag} disabled={taxDiagLoading}
           className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors">
           <RefreshCw size={12} className={taxDiagLoading ? "animate-spin" : ""} />
@@ -3065,7 +2914,7 @@ function AdministrationPanel({ onFix }) {
       </AdminCard>
 
       {/* Exchange Rate Diagnostics */}
-      <AdminCard title="Exchange Rate Diagnostics" icon={DollarSign} action={
+      <AdminCard title="Exchange Rate Diagnostics" description="Inspect the stored exchange rates and where they came from." icon={DollarSign} action={
         <button onClick={loadExchangeDiag} disabled={exchangeDiagLoading}
           className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors">
           <RefreshCw size={12} className={exchangeDiagLoading ? "animate-spin" : ""} />
@@ -3148,7 +2997,7 @@ function AdministrationPanel({ onFix }) {
       </AdminCard>
 
       {/* Enhanced Validation */}
-      <AdminCard title="Enhanced Validation" icon={FileJson} action={
+      <AdminCard title="Enhanced Validation" description="Run a full check of your configuration and list anything that needs fixing." icon={FileJson} action={
         <button onClick={handleEnhancedValidation} disabled={enhancedValidationLoading}
           className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-slate-700 text-white rounded-lg hover:bg-slate-800 disabled:opacity-50 transition-colors">
           {enhancedValidationLoading ? <RefreshCw size={12} className="animate-spin" /> : <FileJson size={12} />}

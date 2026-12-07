@@ -9,7 +9,7 @@ import {
   DecisionBar, SectionTitle, TenantEvidenceExport, isOrgAdmin, useLegalEntities, useTenantNames,
 } from "./common";
 import {
-  createLegalEntity, decideRegimeChange, getRegimeEligibility, listRegimeChanges, proposeRegimeChange,
+  createLegalEntity, getRegimeEligibility, listRegimeChanges, proposeRegimeChange,
   setDefaultLegalEntity, updateLegalEntity, withdrawRegimeChange,
 } from "./governanceService";
 
@@ -19,7 +19,7 @@ export function LegacyNotice() {
   return (
     <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
       <strong>Legacy manual tax:</strong> invoices keep using your Tax Rates settings exactly as today. Nothing on these
-      screens changes an invoice until a switch to Governed is proposed and approved by a different finance approver.
+      screens changes an invoice until a switch to Governed is proposed and approved by Zoiko's tax approver.
     </p>
   );
 }
@@ -90,7 +90,7 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   useEffect(() => {
-    if (open) { setError(null); setForm(Object.fromEntries(ENTITY_FIELDS.map((f) => [f, existing?.[f] ?? ""]))); }
+    if (open) { setError(null); setForm(Object.fromEntries(ENTITY_FIELDS.map((f) => [f, f === "primary_tax_id" ? "" : (existing?.[f] ?? "")]))); }
   }, [open, existing]);
   const submit = async () => {
     setBusy(true);
@@ -117,6 +117,7 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
         {ENTITY_FIELDS.map((f) => (
           <Field key={f} label={labels[f]} htmlFor={`${base}-${f}`} required={!existing && (f === "entity_code" || f === "legal_name")}>
             <input id={`${base}-${f}`} className={FORM_CONTROL_CLASS} value={form[f] ?? ""}
+                   placeholder={f === "primary_tax_id" && existing?.primary_tax_id ? `${existing.primary_tax_id} (leave blank to keep)` : undefined}
                    required={!existing && (f === "entity_code" || f === "legal_name")}
                    maxLength={f === "country_code" ? 2 : undefined}
                    onChange={(e) => setForm((v) => ({ ...v, [f]: e.target.value }))} />
@@ -195,7 +196,7 @@ function RegimeProposeModal({ open, entity, eligibility, onClose, onDone }) {
     <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} icon={AlertTriangle}
                title={`Propose switching ${entity?.entity_code} to ${target === "GOVERNED" ? "Governed" : "Legacy manual"}`}
                submitLabel="Propose switch"
-               description="A different finance approver must approve it; nothing changes until then.">
+               description="Zoiko's tax approver must approve it; nothing changes until then.">
       <div role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
         <p className="flex items-start gap-1.5 font-semibold"><AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />When it is approved:</p>
         <ul className="mt-1 list-disc pl-6">
@@ -275,10 +276,10 @@ export function RegimeScreen({ user }) {
                 </div>
                 <p className={`text-xs ${MUTED}`}>
                   Proposed by {nameOf(c.proposed_by)} · {formatDateTime(c.created_at)}
-                  {c.approved_by ? ` · decided by ${nameOf(c.approved_by)}` : ""}{c.reason ? ` · ${c.reason}` : ""}
+                  {c.approved_by ? ` · decided by Zoiko tax approval` : ""}{c.decision_reason ? ` · decision: ${c.decision_reason}` : ""}{c.reason ? ` · ${c.reason}` : ""}
                 </p>
-                <DecisionBar user={user} record={c} proposerId={c.proposed_by} noun="regime change"
-                             decide={decideRegimeChange} withdraw={withdrawRegimeChange} withdrawRoles={["org_admin"]}
+                <DecisionBar user={user} record={c} proposerId={c.proposed_by} noun="regime change" zoikoApproval
+                             withdraw={withdrawRegimeChange} withdrawRoles={["org_admin"]}
                              onDone={() => setReload((n) => n + 1)} />
                 <TenantEvidenceExport user={user} kind="regime_change" id={c.id} />
               </li>

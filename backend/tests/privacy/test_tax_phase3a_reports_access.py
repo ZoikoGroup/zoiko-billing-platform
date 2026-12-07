@@ -1,4 +1,4 @@
-"""ZB-TAX-ARCH-001 Phase 3a — findings reports and quotes: who sees what (T13).
+"""ZB-TAX-ARCH-001 Phase 3a — findings reports and quotes: who sees what (ARCH-T13).
 
 Tenant reports: that organization's org admins and finance approvers only,
 with invoice-level detail. Platform reports: the tax roles only, aggregate

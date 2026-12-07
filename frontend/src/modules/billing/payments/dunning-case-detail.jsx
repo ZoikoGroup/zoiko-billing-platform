@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { useCurrency } from "../utils/CurrencyContext";
 import {
   ArrowLeft, Bell, RefreshCw, AlertCircle, Loader2, ArrowUpCircle,
   CheckCircle, X, Clock, HandCoins,
@@ -9,6 +10,7 @@ import { Button, Modal } from "../../../components/billing-ui";
 import { StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import { dunningApi, promiseToPayApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
+import { currencyStep } from "../../../utils/currency";
 
 function StatusBadge({ status }) {
   return <SharedStatusBadge status={status} />;
@@ -18,6 +20,7 @@ export default function DunningCaseDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
 
+  const { baseCurrency } = useCurrency();
   const [dunningCase, setCase] = useState(null);
   const [timeline, setTimeline] = useState([]);
   const [promises, setPromises] = useState([]);
@@ -282,7 +285,7 @@ export default function DunningCaseDetailPage() {
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Amount *</label>
-              <input autoFocus type="number" min="0" step="0.01" value={promiseModal.amount} onChange={(e) => setPromiseModal((p) => ({ ...p, amount: e.target.value }))}
+              <input autoFocus type="number" min="0" step={currencyStep(baseCurrency)} value={promiseModal.amount} onChange={(e) => setPromiseModal((p) => ({ ...p, amount: e.target.value }))}
                 className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
             <div>

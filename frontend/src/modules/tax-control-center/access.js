@@ -34,3 +34,33 @@ export function approveBlockedReason(user, version) {
   if (me != null && authors.some((id) => id != null && id === me)) return MAKER_REASON;
   return null;
 }
+
+// ── Tax & Compliance (D6, P0-9, P0-10): client-side MIRRORS of the backend's
+// tenant_tax.*, tax_compliance.read and tax_certification.* capabilities (all
+// explicit-only: platform_administrator gets none of them). The backend is
+// the authority; these only decide what to show.
+export const TENANT_TAX_APPROVER = "tenant_tax_approver";
+export const RELEASE_SIGNATORY = "release_signatory";
+export const AUDITOR = "auditor";
+
+export function canReadTenantApprovals(platformRole) {
+  return platformRole === TENANT_TAX_APPROVER;
+}
+
+export function canReadComplianceDashboard(platformRole) {
+  return [TENANT_TAX_APPROVER, TAX_PUBLISHER, AUDITOR].includes(platformRole);
+}
+
+export function canReadCertification(platformRole) {
+  return [RELEASE_SIGNATORY, TAX_PUBLISHER, AUDITOR].includes(platformRole);
+}
+
+/** Change a flag's enforcement mode (tax_certification.mode): the platform administrator only (D-R2-c). */
+export function canChangeCertificationModes(platformRole) {
+  return platformRole === "platform_administrator";
+}
+
+/** Register scopes, move state, sign gates, switch flags (tax_certification.manage / .sign). */
+export function canManageCertification(platformRole) {
+  return platformRole === RELEASE_SIGNATORY;
+}

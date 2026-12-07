@@ -47,6 +47,7 @@ from app.modules.tax.models import (
     EntityTaxRegistration,
     SellerLegalEntity,
 )
+from app.modules.tax.identifier_crypto import last4, mask_from_last4
 from app.modules.tax.policy_service import current_availability
 from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
 
@@ -149,6 +150,11 @@ class TenantTaxService:
             changes.get("verification_method") or row.verification_method
         ):
             raise BadRequestException("A VERIFIED registration needs the verification method recorded.")
+        if changes.get("verification_status") == VerificationStatus.VERIFIED and self._is_indian_gst(row):
+            from app.modules.tax.india_gst import check_gstin
+
+            if not check_gstin(row.registration_number).ok:
+                raise BadRequestException("This GSTIN fails the syntax/checksum check and cannot be recorded as VERIFIED.")
         before = {k: _name(getattr(row, k)) for k in changes}
         for key, value in changes.items():
             setattr(row, key, value)
@@ -159,6 +165,10 @@ class TenantTaxService:
                   old_values=before, new_values={k: _name(v) for k, v in changes.items()})
         self.db.commit()
         return row
+
+    def _is_indian_gst(self, row: EntityTaxRegistration) -> bool:
+        jurisdiction = self.db.get(TaxJurisdiction, row.jurisdiction_id)
+        return jurisdiction is not None and jurisdiction.code == "IN"
 
     @staticmethod
     def registration_valid_on(row: Optional[EntityTaxRegistration], day: date) -> list[str]:
@@ -644,7 +654,8 @@ def view_registration(row: EntityTaxRegistration) -> dict:
         "id": row.id, "seller_entity_id": row.seller_entity_id, "jurisdiction_id": row.jurisdiction_id,
         "jurisdiction_code": row.jurisdiction.code if row.jurisdiction else None,
         "tax_type": row.tax_type.code if row.tax_type else None, "tax_type_id": row.tax_type_id,
-        "registration_number": row.registration_number, "valid_from": row.valid_from, "valid_to": row.valid_to,
+        "registration_number": mask_from_last4(row.registration_number_last4 or last4(row.registration_number)),
+        "valid_from": row.valid_from, "valid_to": row.valid_to,
         "status": row.status.name, "verification_status": row.verification_status.name,
         "verification_method": row.verification_method, "verified_at": row.verified_at,
         "verification_expires_at": row.verification_expires_at, "evidence_ref": row.evidence_ref,

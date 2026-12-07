@@ -2,11 +2,11 @@
 tests/test_tax_phase4c_us.py
 ----------------------------
 ZB-TAX-ARCH-001 Phase 4c: US sales tax through a provider, with resolved
-addresses (T07) and exemption certificates (T14). **Plumbing only**.
+addresses (ARCH-T07) and exemption certificates (ARCH-T14). **Plumbing only**.
 
 The districts, rates and resolutions are fake-resolver and fake-provider
 fixtures that exercise routing, district coverage, blocking and evidence.
-They are not legal answers. T07 and T14 count as passed for the gate only in
+They are not legal answers. ARCH-T07 and ARCH-T14 count as passed for the gate only in
 4d, against a provider sandbox and a procured resolver with golden expected
 values from the tax lead.
 """
@@ -227,9 +227,9 @@ def exempt(request, result):
     return result
 
 
-# ── T07 (plumbing): the street address decides the district ─────────────
+# ── ARCH-T07 (plumbing): the street address decides the district ─────────────
 
-def test_t07_plumbing_same_zip_different_district_is_different_tax(w):
+def test_arch_t07_plumbing_same_zip_different_district_is_different_tax(w):
     c1, _ = buyer(w, "100 First St")
     c2, _ = buyer(w, "900 Ninth St")
     _, q1 = quote_for(w, c1)
@@ -242,7 +242,7 @@ def test_t07_plumbing_same_zip_different_district_is_different_tax(w):
     assert w["jurisdictions"][D1].id in districts and w["jurisdictions"][D2].id not in districts
 
 
-def test_t07_zip_alone_never_resolves(w):
+def test_arch_t07_zip_alone_never_resolves(w):
     c, a = buyer(w, None, resolve=False)
     with pytest.raises(BadRequestException, match="street line"):
         resolve_address(w["db"], w["org"].id, w["maker"].id, a.id)
@@ -251,7 +251,7 @@ def test_t07_zip_alone_never_resolves(w):
     assert any(i["code"] == "BUYER_STREET_ADDRESS_MISSING" for i in q.issues)
 
 
-def test_t07_unresolved_address_blocks(w):
+def test_arch_t07_unresolved_address_blocks(w):
     c, _ = buyer(w, "100 First St", resolve=False)
     _, q = quote_for(w, c)
     assert q.status == TaxQuoteStatus.NEEDS_EVIDENCE and q.tax_amount is None
@@ -259,7 +259,7 @@ def test_t07_unresolved_address_blocks(w):
 
 
 @pytest.mark.parametrize("line1", ["5 Split Rd", "7 Centroid Ave", "1 Nowhere Ln"])
-def test_t07_ambiguous_or_imprecise_or_unknown_address_blocks(w, line1):
+def test_arch_t07_ambiguous_or_imprecise_or_unknown_address_blocks(w, line1):
     c, _ = buyer(w, line1)
     resolution = w["db"].query(TaxAddressResolution).order_by(TaxAddressResolution.id.desc()).first()
     assert resolution.status in ("AMBIGUOUS", "NOT_FOUND") and resolution.jurisdiction_codes == []
@@ -268,7 +268,7 @@ def test_t07_ambiguous_or_imprecise_or_unknown_address_blocks(w, line1):
     assert any(i["code"] == "ADDRESS_AMBIGUOUS" for i in q.issues)
 
 
-def test_t07_resolution_is_recorded_audited_and_write_once(w):
+def test_arch_t07_resolution_is_recorded_audited_and_write_once(w):
     c, a = buyer(w, "100 First St")
     r = w["db"].query(TaxAddressResolution).filter(TaxAddressResolution.address_id == a.id).one()
     assert (r.status, r.precision, r.resolver_name, r.source) == ("RESOLVED", "ROOFTOP", "fake-resolver", "fake-2026.11")
@@ -281,7 +281,7 @@ def test_t07_resolution_is_recorded_audited_and_write_once(w):
     w["db"].rollback()
 
 
-def test_t07_a_changed_address_needs_a_new_resolution(w):
+def test_arch_t07_a_changed_address_needs_a_new_resolution(w):
     c, _ = buyer(w, "100 First St")
     BuyerEvidenceService(w["db"]).record_address(w["org"].id, w["maker"].id, c.id, role=AddressRole.BILLING,
                                                  country_code="US", subdivision_code="CA", postal_code=ZIP,
@@ -307,9 +307,9 @@ def test_state_registration_covers_its_districts_but_not_another_tax_type(w):
     assert "no recorded registration" in q.refusal_reason
 
 
-# ── T14 (plumbing): certificates are evidence, never an automatic 0% ────
+# ── ARCH-T14 (plumbing): certificates are evidence, never an automatic 0% ────
 
-def test_t14_valid_certificate_with_evidence_is_claimed_and_exempt(w):
+def test_arch_t14_valid_certificate_with_evidence_is_claimed_and_exempt(w):
     c, _ = buyer(w, "100 First St")
     cert = certificate(w, c)
     w["after"] = exempt
@@ -329,7 +329,7 @@ def test_t14_valid_certificate_with_evidence_is_claimed_and_exempt(w):
     assert set(payload_buyer) == {"address", "customer_ref", "exemptions"}
 
 
-def test_t14_expired_certificate_blocks_and_raises_a_review_item(w):
+def test_arch_t14_expired_certificate_blocks_and_raises_a_review_item(w):
     c, _ = buyer(w, "100 First St")
     cert = certificate(w, c, expires_at=date(2026, 5, 1))
     _, q = quote_for(w, c)
@@ -340,14 +340,14 @@ def test_t14_expired_certificate_blocks_and_raises_a_review_item(w):
     assert item.kind == ReviewItemKind.CERTIFICATE_EXPIRED and item.organization_id == w["org"].id
 
 
-def test_t14_certificate_without_evidence_is_not_claimed(w):
+def test_arch_t14_certificate_without_evidence_is_not_claimed(w):
     c, _ = buyer(w, "100 First St")
     certificate(w, c, evidence=False)
     _, q = quote_for(w, c)
     assert q.status == TaxQuoteStatus.NEEDS_EVIDENCE and "no evidence document" in q.refusal_reason
 
 
-def test_t14_provider_exemption_without_a_certificate_is_review_required(w):
+def test_arch_t14_provider_exemption_without_a_certificate_is_review_required(w):
     c, _ = buyer(w, "100 First St")
     w["after"] = exempt
     _, q = quote_for(w, c)
@@ -355,7 +355,7 @@ def test_t14_provider_exemption_without_a_certificate_is_review_required(w):
     assert q.tax_amount is None
 
 
-def test_t14_a_certificate_for_another_state_is_ignored(w):
+def test_arch_t14_a_certificate_for_another_state_is_ignored(w):
     other = w["jurisdictions"]["US-NV"]
     c, _ = buyer(w, "100 First St")
     BuyerEvidenceService(w["db"]).add_certificate(w["org"].id, w["maker"].id, c.id, certificate_number="NV-1",

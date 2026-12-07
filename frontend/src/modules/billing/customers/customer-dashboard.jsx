@@ -10,12 +10,14 @@ import { useTerminology } from "../utils/TerminologyContext";
 import { useBillingDateRange, DASHBOARD_DATE_RANGE_OPTIONS } from "../utils/DateRangeContext";
 import useLatestRequest from "../utils/useLatestRequest";
 import {
-  DashboardHeader, DashboardStatCard, DashboardStatCardSkeleton, DashboardChartCard,
+  DashboardHeader, DashboardChartCard,
   DashboardChartCardSkeleton, DashboardChartErrorBoundary, DashboardEmptyPanel,
-  DASHBOARD_KPI_GRID, DASHBOARD_CHART_GRID, DASHBOARD_CHART_GRID_3,
+  DASHBOARD_CHART_GRID, DASHBOARD_CHART_GRID_3,
   exportDashboardToCsv, exportDashboardToJson, ErrorState, BusinessInsights, QuickActions, ActionCenter,
 } from "../../../components/billing-shared";
-import { Button, StatGroup } from "../../../components/billing-ui";
+import { Button } from "../../../components/billing-ui";
+import { KpiGrid, KpiCard, KpiSection, KpiCardSkeleton } from "../utils/KpiGrid";
+import { formatCompactMoney } from "../../../utils/billing-helpers";
 
 const COLORS = ["var(--color-accent-invoicing)", "#FF9B4D", "#FFC9A6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4898", "#14b8a6", "#f97316"];
 
@@ -255,6 +257,19 @@ export default function CustomerDashboard() {
     else exportDashboardToJson(payload, "customer-dashboard");
   }, [d, revenueByCustomer, outstandingByCustomer, customerSample]);
 
+  const num = (v) => Number(v || 0).toLocaleString();
+  const compactMoney = (v) => formatCompactMoney(Number(v || 0), baseCurrency);
+  const fullMoney = (v) => formatDisplayCurrency(Number(v || 0), baseCurrency);
+  const share = (part, whole) => (whole ? Math.round((Number(part || 0) / Number(whole)) * 100) : 0);
+  const activeShare = share(d.active_customers, d.total_customers);
+  const inactiveShare = share(d.inactive_customers, d.total_customers);
+  const paidShare = share(d.period_paid_invoices, d.period_total_invoices);
+  const owingShare = share(d.customers_with_outstanding_balance, d.total_customers);
+  const newSpark = Array.isArray(d.new_customers_by_month) && d.new_customers_by_month.length > 1
+    ? d.new_customers_by_month.map((m) => m.count)
+    : customerGrowthData.map((m) => m.new);
+  const revenueSpark = Array.isArray(d.revenue_by_month) ? d.revenue_by_month.map((m) => m.amount ?? m.total ?? m.revenue) : null;
+
   const headerProps = {
     title: `${plural} Dashboard`,
     subtitle: `${plural} analytics, KPIs, and performance metrics`,
@@ -279,12 +294,11 @@ export default function CustomerDashboard() {
     return (
       <div className="space-y-8" aria-label={`Loading ${plural.toLowerCase()} dashboard`}>
         <DashboardHeader {...headerProps} />
-        <div className={DASHBOARD_KPI_GRID}>
-          {Array.from({ length: 5 }).map((_, i) => <DashboardStatCardSkeleton key={i} />)}
-        </div>
-        <div className={DASHBOARD_KPI_GRID}>
-          {Array.from({ length: 5 }).map((_, i) => <DashboardStatCardSkeleton key={i} />)}
-        </div>
+        {[0, 1, 2].map((row) => (
+          <KpiGrid key={row} count={4}>
+            {Array.from({ length: 4 }).map((_, i) => <KpiCardSkeleton key={i} />)}
+          </KpiGrid>
+        ))}
         <div className={DASHBOARD_CHART_GRID_3}>
           <DashboardChartCardSkeleton />
           <DashboardChartCardSkeleton />
@@ -321,42 +335,50 @@ export default function CustomerDashboard() {
 
       <ActionCenter items={actionItems} />
 
-      <div className={DASHBOARD_KPI_GRID}>
-        <DashboardStatCard title={`${periodLabel} Revenue`} value={Number(d.period_revenue || 0)} currency={baseCurrency} subtitle="Revenue in period" icon={DollarSign} color="from-emerald-500 to-emerald-600" href="/billing/payments?status=cleared" />
-        <DashboardStatCard title={`${periodLabel} Invoices`} value={d.period_total_invoices || 0} subtitle={`${d.period_paid_invoices || 0} paid`} icon={FileText} color="from-blue-500 to-blue-600" href="/billing/invoices" />
-        <DashboardStatCard title={`${periodLabel} Avg Invoice`} value={Number(d.period_avg_invoice_value || 0)} currency={baseCurrency} subtitle="Average invoice value" icon={TrendingUp} color="from-brand to-brand-hover" href="/billing/invoices" />
-        <DashboardStatCard title={`New ${plural} (${periodLabel})`} value={d.period_new_customers || 0} subtitle="Joined in period" icon={UserPlus} color="from-cyan-500 to-cyan-600" href="/billing/customers" />
-      </div>
+      <KpiSection title={periodLabel} description="Activity in the selected date range">
+        <KpiGrid count={4}>
+          <KpiCard label={`${periodLabel} Revenue`} value={compactMoney(d.period_revenue)} exact={fullMoney(d.period_revenue)} hint="Collected in the period"
+            icon={DollarSign} tone="emerald" to="/billing/payments?status=cleared" spark={revenueSpark} />
+          <KpiCard label={`${periodLabel} Invoices`} value={num(d.period_total_invoices)} hint={`${num(d.period_paid_invoices)} paid · ${paidShare}% of invoices`}
+            icon={FileText} tone="sky" to="/billing/invoices" progress={paidShare} />
+          <KpiCard label={`${periodLabel} Avg Invoice`} value={compactMoney(d.period_avg_invoice_value)} exact={fullMoney(d.period_avg_invoice_value)} hint="Average invoice value"
+            icon={TrendingUp} tone="indigo" to="/billing/invoices" />
+          <KpiCard label={`New ${plural} (${periodLabel})`} value={num(d.period_new_customers)} hint={`${newThisMonth} joined this month`}
+            icon={UserPlus} tone="cyan" to="/billing/customers" spark={newSpark} />
+        </KpiGrid>
+      </KpiSection>
 
-      <StatGroup title="More Metrics">
-        <DashboardStatCard title={`Total ${plural}`} value={d.total_customers || 0} subtitle="All registered (lifetime)" icon={Users} color="from-brand to-brand-hover" href="/billing/customers" />
-        <DashboardStatCard title="Active" value={d.active_customers || 0} subtitle={`${d.total_customers ? Math.round((d.active_customers / d.total_customers) * 100) : 0}% of total`} icon={CheckCircle} color="from-green-500 to-emerald-500" href="/billing/customers?status=active" />
-        <DashboardStatCard title="Inactive" value={d.inactive_customers || 0} subtitle={`${d.total_customers ? Math.round((d.inactive_customers / d.total_customers) * 100) : 0}% of total`} icon={Clock} color="from-slate-500 to-slate-600" href="/billing/customers?status=inactive" />
-        <DashboardStatCard title="New This Month" value={newThisMonth} subtitle="Joined in the current calendar month" icon={Sparkles} color="from-cyan-500 to-blue-500" href="/billing/customers" />
-        {/* Lifetime cleared payments ÷ all registered records (the backend's
-            basis), so $0 means nothing has been collected yet. It links to
-            its numerator — the same all-time cleared-payments list as Total
-            Revenue — NOT to Customer Reports, whose figures use a different
-            basis (BUG-15). Uses the org's own term, like the other cards. */}
-        <DashboardStatCard
-          title={`Avg Revenue/${singular}`}
-          value={Number(d.avg_revenue_per_customer || 0)}
-          currency={baseCurrency}
-          subtitle={`Billed revenue ÷ ${d.total_customers || 0} ${(d.total_customers === 1 ? singular : plural).toLowerCase()} (lifetime)`}
-          icon={DollarSign}
-          color="from-emerald-500 to-emerald-600"
-          href="/billing/payments?status=cleared&all_dates=1"
-          tooltip="Lifetime collected (cleared) payments divided by all registered records"
-        />
-      </StatGroup>
+      <KpiSection title={`${singular} base`} description="All registered records, regardless of date range">
+        <KpiGrid count={4}>
+          <KpiCard label={`Total ${plural}`} value={num(d.total_customers)} hint="All registered (lifetime)" icon={Users} tone="violet" to="/billing/customers" />
+          <KpiCard label="Active" value={num(d.active_customers)} hint={`${activeShare}% of total`} icon={CheckCircle} tone="emerald"
+            to="/billing/customers?status=active" progress={activeShare} />
+          <KpiCard label="Inactive" value={num(d.inactive_customers)} hint={`${inactiveShare}% of total`} icon={Clock} tone="slate"
+            to="/billing/customers?status=inactive" progress={inactiveShare} />
+          {/* Lifetime cleared payments ÷ all registered records (the backend's
+              basis). It links to its numerator, the all-time cleared-payments
+              list, NOT to Customer Reports (different basis, BUG-15). */}
+          <KpiCard label={`Avg Revenue/${singular}`} value={compactMoney(d.avg_revenue_per_customer)} exact={fullMoney(d.avg_revenue_per_customer)}
+            hint={`Billed revenue ÷ ${d.total_customers || 0} ${(d.total_customers === 1 ? singular : plural).toLowerCase()} (lifetime)`}
+            icon={DollarSign} tone="indigo" to="/billing/payments?status=cleared&all_dates=1"
+            tooltip="Lifetime collected (cleared) payments divided by all registered records" />
+        </KpiGrid>
+      </KpiSection>
 
-      <StatGroup title="Revenue & Collections">
-        <DashboardStatCard title="Total Revenue" value={Number(d.total_revenue || 0)} currency={baseCurrency} subtitle="All time" icon={TrendingUp} color="from-blue-500 to-blue-600" href="/billing/payments?status=cleared&all_dates=1" />
-        <DashboardStatCard title="Outstanding Balance" value={Number(d.outstanding_balance || 0)} currency={baseCurrency} subtitle="Unpaid invoices" icon={CreditCard} color="from-orange-500 to-orange-600" href="/billing/invoices" />
-        <DashboardStatCard title="Avg Collection Period" value={`${d.avg_collection_time_days || 0} days`} subtitle="Days to collect" icon={Clock} color="from-cyan-500 to-cyan-600" href="/billing/payments?status=cleared" />
-        <DashboardStatCard title="w/ Outstanding" value={d.customers_with_outstanding_balance || 0} subtitle="Have unpaid balance" icon={AlertCircle} color="from-amber-500 to-orange-500" href="/billing/invoices" />
-        <DashboardStatCard title="Over Credit Limit" value={d.customers_over_credit_limit || 0} subtitle="Exceeded limit" icon={Target} color="from-red-500 to-rose-500" href="/billing/customers?over_credit_limit=1" />
-      </StatGroup>
+      <KpiSection title="Revenue & collections" description="Lifetime totals and what is still owed">
+        <KpiGrid count={4}>
+          <KpiCard label="Total Revenue" value={compactMoney(d.total_revenue)} exact={fullMoney(d.total_revenue)} hint="All time" icon={TrendingUp} tone="sky"
+            to="/billing/payments?status=cleared&all_dates=1" />
+          <KpiCard label="Outstanding Balance" value={compactMoney(d.outstanding_balance)} exact={fullMoney(d.outstanding_balance)}
+            hint={`${num(d.customers_with_outstanding_balance)} ${(d.customers_with_outstanding_balance === 1 ? singular : plural).toLowerCase()} owe`}
+            icon={CreditCard} tone="amber" to="/billing/invoices" progress={owingShare} valueClassName={d.outstanding_balance > 0 ? "text-amber-700" : "text-slate-900"} />
+          <KpiCard label="Avg Collection Period" value={`${d.avg_collection_time_days || 0} days`} hint="Average days from invoice to payment" icon={Clock} tone="cyan"
+            to="/billing/payments?status=cleared" />
+          <KpiCard label="Over Credit Limit" value={num(d.customers_over_credit_limit)} hint={d.customers_over_credit_limit ? "Balance above their limit" : "Everyone within limits"}
+            icon={Target} tone={d.customers_over_credit_limit ? "rose" : "emerald"} to="/billing/customers?over_credit_limit=1"
+            valueClassName={d.customers_over_credit_limit ? "text-rose-700" : "text-slate-900"} />
+        </KpiGrid>
+      </KpiSection>
 
       <QuickActions actions={customerQuickActions} />
 
@@ -476,41 +498,27 @@ export default function CustomerDashboard() {
       </div>
 
       <div className={DASHBOARD_CHART_GRID_3}>
-        <DashboardChartCard title="Payment Trends">
+        <DashboardChartCard title="Account snapshot">
           <DashboardChartErrorBoundary>
-            <div className="flex flex-col items-center justify-center h-64 text-slate-500">
-              <div className="grid grid-cols-2 gap-6 text-center">
-                <div>
-                  <p className="text-2xl font-bold text-brand-600 whitespace-nowrap">{d.paid_invoices || 0}</p>
-                  <p className="text-xs text-slate-500 mt-1">Paid Invoices</p>
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-amber-600 whitespace-nowrap">{d.total_invoices - d.paid_invoices || 0}</p>
-                  <p className="text-xs text-slate-500 mt-1">Unpaid</p>
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-emerald-700 whitespace-nowrap">{d.open_quotations || 0}</p>
-                  <p className="text-xs text-slate-500 mt-1">Open Quotations</p>
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-blue-600 whitespace-nowrap">{d.active_subscriptions || 0}</p>
-                  <p className="text-xs text-slate-500 mt-1">Active Subscriptions</p>
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-4 mt-6 w-full max-w-sm">
-                <div className="text-center p-2 bg-green-50 rounded-lg">
-                  <p className="text-lg font-bold text-green-700">{d.active_contracts || 0}</p>
-                  <p className="text-xs text-green-600">Contracts</p>
-                </div>
-                <div className="text-center p-2 bg-blue-50 rounded-lg">
-                  <p className="text-lg font-bold text-blue-700 truncate" title={formatDisplayCurrency(d.credit_notes_total || 0, baseCurrency)}>{formatDisplayCurrency(d.credit_notes_total || 0, baseCurrency)}</p>
-                  <p className="text-xs text-blue-600">Credit Notes</p>
-                </div>
-                <div className="text-center p-2 bg-red-50 rounded-lg">
-                  <p className="text-lg font-bold text-red-700 truncate" title={formatDisplayCurrency(d.refunds_total || 0, baseCurrency)}>{formatDisplayCurrency(d.refunds_total || 0, baseCurrency)}</p>
-                  <p className="text-xs text-red-600">Refunds</p>
-                </div>
-              </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {[
+                { label: "Paid invoices", value: num(d.paid_invoices), to: "/billing/invoices?status=paid", cls: "bg-emerald-50/80 text-emerald-700 border-emerald-100 hover:border-emerald-300" },
+                { label: "Unpaid invoices", value: num(Math.max((d.total_invoices || 0) - (d.paid_invoices || 0), 0)), to: "/billing/invoices", cls: "bg-amber-50/80 text-amber-700 border-amber-100 hover:border-amber-300" },
+                { label: "Open quotations", value: num(d.open_quotations), to: "/billing/quotations", cls: "bg-violet-50/80 text-violet-700 border-violet-100 hover:border-violet-300" },
+                { label: "Active subscriptions", value: num(d.active_subscriptions), to: "/billing/subscriptions", cls: "bg-sky-50/80 text-sky-700 border-sky-100 hover:border-sky-300" },
+                { label: "Active contracts", value: num(d.active_contracts), to: "/billing/contracts", cls: "bg-cyan-50/80 text-cyan-700 border-cyan-100 hover:border-cyan-300" },
+                { label: "Credit notes", value: compactMoney(d.credit_notes_total), title: fullMoney(d.credit_notes_total), to: "/billing/credit-notes", cls: "bg-indigo-50/80 text-indigo-700 border-indigo-100 hover:border-indigo-300" },
+                { label: "Refunds", value: compactMoney(d.refunds_total), title: fullMoney(d.refunds_total), to: "/billing/refunds", cls: "bg-rose-50/80 text-rose-700 border-rose-100 hover:border-rose-300", wide: true },
+              ].map((x) => (
+                <button key={x.label} type="button" onClick={() => navigate(x.to)} title={x.title}
+                  className={`group flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${x.cls} ${x.wide ? "col-span-2" : ""}`}>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[11px] font-medium uppercase tracking-wide text-slate-500">{x.label}</span>
+                    <span className="block truncate text-lg font-bold tabular-nums">{x.value}</span>
+                  </span>
+                  <ChevronRight size={15} className="shrink-0 opacity-0 transition-all duration-200 group-hover:translate-x-0.5 group-hover:opacity-70" />
+                </button>
+              ))}
             </div>
           </DashboardChartErrorBoundary>
         </DashboardChartCard>

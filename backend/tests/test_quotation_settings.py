@@ -70,9 +70,23 @@ def test_prefs_persist_and_merge(db_session):
     assert cfg.quotation_extra_settings["expiry_reminder_days"] is None
 
 
+def test_default_validity_days_persists_and_sets_valid_until(db_session):
+    # Was dropped by the prefs cleaner on every save, so quotes stayed at 30 days.
+    org = make_organization(db_session, "QP3")
+    cust = make_customer(db_session, org.id)
+    _prefs(db_session, org, default_validity_days=15, require_customer_acceptance=True)
+    cfg = BillingConfigurationService(db_session).get_configuration(org.id)
+    assert cfg.quotation_extra_settings["default_validity_days"] == 15
+    assert _quote(db_session, org, cust).valid_until == date.today() + timedelta(days=15)
+    _prefs(db_session, org, default_validity_days=None)
+    cfg = BillingConfigurationService(db_session).get_configuration(org.id)
+    assert cfg.quotation_extra_settings["default_validity_days"] is None
+
+
 @pytest.mark.parametrize("prefs", [
     {"discount_approval_threshold": 101}, {"discount_approval_threshold": -1}, {"discount_approval_threshold": "abc"},
     {"expiry_reminder_days": 0}, {"expiry_reminder_days": 91}, {"expiry_reminder_days": "x"},
+    {"default_validity_days": 0}, {"default_validity_days": 366}, {"default_validity_days": "x"},
 ])
 def test_invalid_prefs_rejected(db_session, prefs):
     org = make_organization(db_session, "QP2")

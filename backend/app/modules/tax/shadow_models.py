@@ -13,6 +13,7 @@ Shadow compare (ZB-TAX-ARCH-001 Phase 7 PR 1, handoff §10.1 step 06).
   TaxShadowComparison  tenant: for one issued legacy invoice, what governed
                        tax would have been, and the differences. Write-once.
 """
+from app.core.money_type import Money
 from sqlalchemy import JSON, Boolean, Column, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 
 from app.core.db_types import CaseInsensitiveEnum
@@ -20,7 +21,7 @@ from app.database import Base
 from app.modules.tax.enums import TenantApprovalStatus
 from app.modules.tax.models import register_tenant_record_guard
 
-MONEY = Numeric(18, 2)
+MONEY = Money(19, 3)
 
 
 class TaxShadowSelection(Base):

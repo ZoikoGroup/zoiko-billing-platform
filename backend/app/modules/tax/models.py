@@ -42,6 +42,7 @@ from sqlalchemy.sql import func
 from app.core.db_types import CaseInsensitiveEnum
 from app.core.exceptions import ZoikoException
 from app.database import Base
+from app.modules.tax.identifier_crypto import EncryptedIdentifier, identifier_hash, last4
 from app.modules.tax.enums import (
     AddressConfidence,
     AddressRole,
@@ -81,7 +82,10 @@ class SellerLegalEntity(Base):
     # Primary identifiers. Per-jurisdiction registrations with effective
     # dates arrive in Phase 2 (entity_tax_registrations); this is the
     # entity's headline identifier only. Tenant-private (§12.1).
-    primary_tax_id       = Column(String(100), nullable=True)
+    # Encrypted at rest (identifier_crypto); hash/last-4 serve lookup and masked display (R2-9).
+    primary_tax_id       = Column(EncryptedIdentifier, nullable=True)
+    primary_tax_id_hash  = Column(String(64), nullable=True, index=True)
+    primary_tax_id_last4 = Column(String(4), nullable=True)
     primary_tax_id_type  = Column(String(50), nullable=True)
     registration_number  = Column(String(100), nullable=True)
 
@@ -156,7 +160,10 @@ class EntityTaxRegistration(Base):
     seller_entity_id        = _fk("seller_legal_entities.id", nullable=False, index=True)
     jurisdiction_id         = _fk("tax_jurisdictions.id", nullable=False)
     tax_type_id             = _fk("tax_type_definitions.id", nullable=False)
-    registration_number     = Column(String(100), nullable=False)
+    # Encrypted at rest (identifier_crypto); the hash/last-4 columns serve lookup and display.
+    registration_number     = Column(EncryptedIdentifier, nullable=False)
+    registration_number_hash  = Column(String(64), nullable=True, index=True)
+    registration_number_last4 = Column(String(4), nullable=True)
     valid_from              = Column(Date, nullable=False)
     valid_to                = Column(Date, nullable=True)        # exclusive; NULL = open-ended
     status                  = Column(CaseInsensitiveEnum(RegistrationStatus), nullable=False,
@@ -266,6 +273,8 @@ class ProductTaxClassification(Base):
     product_id             = _fk("products.id", nullable=False, index=True)
     tax_code_id            = _fk("tax_codes.id", nullable=False)
     reason                 = Column(Text, nullable=True)
+    # P1-4: India HSN (goods) / SAC (services) code for this product; null for other markets.
+    hsn_sac_code           = Column(String(8), nullable=True)
     status                 = Column(CaseInsensitiveEnum(TenantApprovalStatus), nullable=False, index=True,
                                     default=TenantApprovalStatus.PROPOSED, server_default=TenantApprovalStatus.PROPOSED.name)
     proposed_by            = _user_fk()
@@ -334,8 +343,11 @@ class CustomerTaxId(Base):
     id                    = Column(Integer, primary_key=True, index=True)
     organization_id       = _org_fk()
     customer_id           = _fk("billing_customers.id", nullable=False, index=True)
-    value_raw             = Column(String(100), nullable=False)
-    value_normalized      = Column(String(100), nullable=False)
+    # Encrypted at rest (identifier_crypto); value_hash/value_last4 serve lookup and display.
+    value_raw             = Column(EncryptedIdentifier, nullable=False)
+    value_normalized      = Column(EncryptedIdentifier, nullable=False)
+    value_hash            = Column(String(64), nullable=True, index=True)
+    value_last4           = Column(String(4), nullable=True)
     id_type               = Column(String(50), nullable=True)
     country_code          = Column(String(2), nullable=True)
     source                = Column(CaseInsensitiveEnum(EvidenceSource), nullable=False)
@@ -692,3 +704,27 @@ def _guard_manual_resolution_evidence_write_once(session, flush_context, instanc
             hist = sa_inspect(obj).attrs["evidence_file_id"].history
             if hist.deleted and hist.deleted[0] is not None:
                 raise TaxRecordFrozenError(f"Manual resolution {obj.id} already has its evidence document.")
+
+
+# ── identifier lookup columns (P0-2) ──────────────────────────────────────
+# Computed on every insert from the plaintext attribute so no writer can
+# store a row without its keyed hash and last-4.
+
+@event.listens_for(EntityTaxRegistration, "before_insert")
+def _registration_lookup_columns(mapper, connection, target):
+    target.registration_number_hash = identifier_hash(target.organization_id, "REGISTRATION", target.registration_number)
+    target.registration_number_last4 = last4(target.registration_number)
+
+
+@event.listens_for(SellerLegalEntity, "before_insert")
+@event.listens_for(SellerLegalEntity, "before_update")
+def _seller_entity_lookup_columns(mapper, connection, target):
+    plain = target.primary_tax_id
+    target.primary_tax_id_hash = identifier_hash(target.organization_id, "SELLER_PRIMARY_TAX_ID", plain) if plain else None
+    target.primary_tax_id_last4 = last4(plain) if plain else None
+
+
+@event.listens_for(CustomerTaxId, "before_insert")
+def _tax_id_lookup_columns(mapper, connection, target):
+    target.value_hash = identifier_hash(target.organization_id, "CUSTOMER_TAX_ID", target.value_normalized)
+    target.value_last4 = last4(target.value_normalized)

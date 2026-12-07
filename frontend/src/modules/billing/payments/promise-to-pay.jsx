@@ -15,6 +15,7 @@ import {
   Button, ListToolbar, FormModal, Modal, DataTable, Field, Select,
 } from "../../../components/billing-ui";
 
+import { currencyStep } from "../../../utils/currency";
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
@@ -382,7 +383,7 @@ export default function PromiseToPayPage() {
         </Field>
         <div className="grid grid-cols-2 gap-4">
           <Field label="Amount" htmlFor="ptp-amount" required>
-            <input id="ptp-amount" type="number" min="0" step="0.01" required
+            <input id="ptp-amount" type="number" min="0" step={currencyStep(createForm.currency)} required
               value={createForm.promise_amount}
               onChange={(e) => setCreateForm((p) => ({ ...p, promise_amount: e.target.value }))}
               className={INPUT_CLASS} />

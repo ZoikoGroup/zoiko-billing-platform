@@ -32,8 +32,6 @@ export const getRegimeEligibility = (id) => api.get(`${T}/legal-entities/${id}/r
 export const proposeRegimeChange = (id, body) => api.post(`${T}/legal-entities/${id}/regime`, body);
 export const listRegimeChanges = ({ seller_entity_id, cursor } = {}) =>
   api.get(`${T}/regime-changes`, page({ seller_entity_id, cursor }));
-export const decideRegimeChange = (id, approve, body = {}) =>
-  api.post(`${T}/regime-changes/${id}/${approve ? "approve" : "reject"}`, body);
 export const withdrawRegimeChange = (id) => api.post(`${T}/regime-changes/${id}/withdraw`);
 
 // ── T3 registrations and legal bases ───────────────────────────────────
@@ -42,8 +40,6 @@ export const listRegistrations = ({ seller_entity_id, cursor } = {}) =>
 export const createRegistration = (body) => api.post(`${T}/registrations`, body);
 export const listLegalBases = ({ cursor } = {}) => api.get(`${T}/legal-bases`, page({ cursor }));
 export const proposeLegalBasis = (body) => api.post(`${T}/legal-bases`, body);
-export const decideLegalBasis = (id, approve, body = {}) =>
-  api.post(`${T}/legal-bases/${id}/${approve ? "approve" : "reject"}`, body);
 export const withdrawLegalBasis = (id) => api.post(`${T}/legal-bases/${id}/withdraw`);
 
 /** kind: registrations | legal-bases | exemption-certificates | manual-resolutions */
@@ -58,8 +54,6 @@ export function uploadEvidence(kind, id, file, sha256) {
 export const listActivations = ({ seller_entity_id, cursor } = {}) =>
   api.get(`${T}/activations`, page({ seller_entity_id, cursor }));
 export const proposeActivation = (body) => api.post(`${T}/activations`, body);
-export const decideActivation = (id, approve, body = {}) =>
-  api.post(`${T}/activations/${id}/${approve ? "approve" : "reject"}`, body);
 export const withdrawActivation = (id) => api.post(`${T}/activations/${id}/withdraw`);
 export const getActivationEffective = (id, on) => api.get(`${T}/activations/${id}/effective`, { params: { date: on } });
 export const listProviderConnections = ({ seller_entity_id, cursor } = {}) =>

@@ -37,11 +37,17 @@ jobs:
           STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
           STRIPE_CONNECT_CLIENT_ID: ${{ secrets.STRIPE_CONNECT_CLIENT_ID }}
+          # Tax identifier keys (ZB-TAX-ARCH-001 P0-2). Encrypt/lookup keys for tax IDs at rest.
+          # REQUIRED before the first deploy that carries migration e1a7c3d9b5f2. Create them once,
+          # back them up in the vault, and never change them without the rotation procedure
+          # (TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS): losing them makes stored tax IDs unrecoverable.
+          TAX_IDENTIFIER_ENCRYPTION_KEY: ${{ secrets.TAX_IDENTIFIER_ENCRYPTION_KEY }}
+          TAX_IDENTIFIER_HASH_KEY: ${{ secrets.TAX_IDENTIFIER_HASH_KEY }}
         with:
           host: ${{ secrets.GCP_SSH_HOST }}
           username: ${{ secrets.GCP_SSH_USER }}
           key: ${{ secrets.GCP_SSH_KEY }}
-          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID
+          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID,TAX_IDENTIFIER_ENCRYPTION_KEY,TAX_IDENTIFIER_HASH_KEY
           script: |
             # Fail fast on any error so a bad install/build is never reported as a success.
             set -euo pipefail
@@ -171,7 +177,35 @@ jobs:
               printf 'STRIPE_WEBHOOK_SECRET=%s\n' "${STRIPE_WEBHOOK_SECRET:-}" >> "$ENV_FILE"
               echo "Plane 2 Stripe credentials written to backend/.env (values redacted)"
             fi
+            # ── Tax identifier keys (P0-2) ────────────────────────────────────────
+            # Written from GitHub Actions secrets when provided. A key already present in
+            # backend/.env is kept when the secret is empty. If either key is missing the
+            # deploy stops HERE, before migrations, with a clear message (values never echoed).
+            TAX_KEYS_MISSING=0
+            for KEY in TAX_IDENTIFIER_ENCRYPTION_KEY TAX_IDENTIFIER_HASH_KEY; do
+              VAL="${!KEY:-}"
+              if [ -n "$VAL" ]; then
+                sed -i "/^${KEY}=/d" "$ENV_FILE"
+                printf '%s=%s\n' "$KEY" "$VAL" >> "$ENV_FILE"
+              fi
+              if ! grep -q "^${KEY}=." "$ENV_FILE"; then
+                echo "::error::${KEY} is not set (GitHub Actions secret or backend/.env on the VM). Create it once and back it up before deploying migration e1a7c3d9b5f2."
+                TAX_KEYS_MISSING=1
+              fi
+            done
+            [ "$TAX_KEYS_MISSING" = 0 ] || exit 1
             chmod 600 "$ENV_FILE"
+            # Every secret listed in `envs:` is exported to this script, EMPTY when
+            # the GitHub secret is not set. pydantic-settings ranks environment
+            # variables above backend/.env, so an empty exported
+            # TAX_IDENTIFIER_ENCRYPTION_KEY hid the real key kept in .env and the
+            # key check / alembic failed with "is not set". Everything non-empty
+            # has been written to .env above, so drop them all from the
+            # environment: from here on .env is the single source, exactly as for
+            # the systemd service.
+            unset PLATFORM_STRIPE_SECRET_KEY PLATFORM_STRIPE_PUBLISHABLE_KEY PLATFORM_STRIPE_WEBHOOK_SECRET \
+                  STRIPE_SECRET_KEY STRIPE_PUBLISHABLE_KEY STRIPE_WEBHOOK_SECRET STRIPE_CONNECT_CLIENT_ID \
+                  TAX_IDENTIFIER_ENCRYPTION_KEY TAX_IDENTIFIER_HASH_KEY
             # ─────────────────────────────────────────────────────────────────────
             source venv/bin/activate
             echo "pip: $(pip --version 2>&1)"
@@ -186,6 +220,9 @@ jobs:
             # migration fails, before the old code is ever restarted against a
             # half-migrated schema.
             echo "Alembic: $(alembic --version 2>&1)"
+            # Fail fast, with a readable message, if the tax identifier keys are present but invalid
+            # (not a Fernet key, or equal to the MFA key). Same check the migration and app boot run.
+            python -c "from app.modules.tax.identifier_crypto import validate_keys_at_startup as v; v()" || { echo "::error::Tax identifier keys are missing or invalid (the exception above names which; key values are never printed)."; exit 1; }
             alembic upgrade head
             # Phase 16 go-live rehearsal finding: a freshly migrated database
             # (new environment, disaster-recovery restore-to-empty, etc.) has

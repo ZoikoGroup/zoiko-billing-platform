@@ -11,7 +11,7 @@ import { stripeConnectApi } from "../../../service/billingService";
 // back to the Stripe Connect settings page — it never talks to Stripe
 // directly, and it runs exactly once per redirect (StrictMode-safe via the
 // ranOnce ref) since re-submitting the same code would fail regardless.
-const SETTINGS_PATH = "/billing/payments/stripe-connect";
+const SETTINGS_PATH = "/organization-admin/stripe-onboarding";
 
 export default function StripeConnectCallbackPage() {
   const [searchParams] = useSearchParams();
@@ -80,7 +80,7 @@ export default function StripeConnectCallbackPage() {
           <>
             <CheckCircle className="h-10 w-10 text-emerald-600 mx-auto mb-4" />
             <h2 className="text-lg font-semibold text-slate-900 mb-1">Stripe account connected</h2>
-            <p className="text-sm text-slate-500">Redirecting you back to Stripe Connect settings…</p>
+            <p className="text-sm text-slate-500">Redirecting you back to the Stripe page…</p>
           </>
         )}
 

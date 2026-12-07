@@ -52,6 +52,11 @@ def validate_website(website: Optional[str]) -> Optional[str]:
     return None
 
 
+# R3-2: identifiers stored as enc:v1 envelopes (tax_number since R2-14, the typed registration numbers since R3-2).
+ENCRYPTED_NUMBER_FIELDS = ("tax_number", "business_registration_number", "gst_number", "vat_number", "pan_number",
+                           "tin_number")
+
+
 def validate_gst(gst: Optional[str]) -> Optional[str]:
     if not gst:
         return None
@@ -483,6 +488,12 @@ class BillingConfigurationService:
         if data.get("late_payment_fee_percentage") is not None and (data["late_payment_fee_percentage"] < 0 or data["late_payment_fee_percentage"] > 100):
             errors.append("late_payment_fee_percentage must be between 0 and 100")
 
+        if data.get("late_payment_fee_flat") is not None and data["late_payment_fee_flat"] < 0:
+            errors.append("late_payment_fee_flat must be 0 or more")
+
+        if data.get("payment_reminder_days_before") is not None and not 0 <= data["payment_reminder_days_before"] <= 90:
+            errors.append("payment_reminder_days_before must be between 0 and 90")
+
         if data.get("default_currency") is not None and not validate_currency_code(data["default_currency"]):
             errors.append(f"default_currency: invalid currency code '{data['default_currency']}'")
 
@@ -533,6 +544,20 @@ class BillingConfigurationService:
                 if not 1 <= days <= 90:
                     raise BadRequestException("Expiry reminder days must be between 1 and 90.")
                 out["expiry_reminder_days"] = days
+        # Default validity: read by QuoteService.create_quote (30 when unset).
+        # It was missing here, so every save silently dropped it.
+        if "default_validity_days" in prefs:
+            v = prefs["default_validity_days"]
+            if v in (None, ""):
+                out["default_validity_days"] = None
+            else:
+                try:
+                    days = int(v)
+                except (TypeError, ValueError):
+                    raise BadRequestException("Default validity must be a whole number of days between 1 and 365.")
+                if not 1 <= days <= 365:
+                    raise BadRequestException("Default validity must be between 1 and 365 days.")
+                out["default_validity_days"] = days
         # Default currency and Version History (validated in org_settings, shared with the logic that reads them).
         from app.modules.billing.services import org_settings
         extra = org_settings.clean_blob("quotation_extra_settings",
@@ -544,10 +569,36 @@ class BillingConfigurationService:
         self, organization_id: int, updated_by: int, **data: Any,
     ) -> BillingConfiguration:
         logger.info("Updating billing configuration for organization_id=%s by user_id=%s, fields=%s", organization_id, updated_by, list(data.keys()))
+        # These are required (non-null) in BillingConfigurationResponse: an
+        # explicit null (a cleared field) stored NULL, failed the response with
+        # a 500 and broke every later read. Null means "back to the default".
+        for field in ("default_due_days", "payment_reminder_days_before",
+                      "late_payment_fee_percentage", "late_payment_fee_flat", "dunning_level_count"):
+            if field in data and data[field] is None:
+                data[field] = CONFIGURATION_DEFAULTS[field]
+
+        from app.modules.tax.identifier_crypto import is_masked, mask_or_none
+
+        for _field in ENCRYPTED_NUMBER_FIELDS:
+            if is_masked(data.get(_field)):
+                data.pop(_field)      # a masked value echoed back by a form is never a new identifier
+            elif isinstance(data.get(_field), str):
+                data[_field] = data[_field].strip() or None
         errors = self._validate_config_data(data)
         if errors:
             logger.warning("Validation failed for organization_id=%s: %s", organization_id, errors)
             raise BadRequestException("Validation failed: " + "; ".join(errors))
+
+        # Default Tax Rate (Tax / Invoicing settings): must be one of this
+        # organization's own rates. line_tax only applies an own rate, so a
+        # foreign id would be stored yet silently never applied.
+        if data.get("default_tax_rate_id") is not None:
+            from app.modules.billing.models import TaxRate
+            owned = self.db.query(TaxRate.id).filter(
+                TaxRate.id == data["default_tax_rate_id"], TaxRate.organization_id == organization_id,
+            ).first()
+            if owned is None:
+                raise BadRequestException("Default tax rate not found. Choose one of your tax rates.")
 
         # An existing organization opts in to the document preferences the first
         # time one of them actually CHANGES (a save that re-sends the same values
@@ -628,11 +679,20 @@ class BillingConfigurationService:
         if data.get("base_currency") is not None:
             data["home_currency"] = data["base_currency"]
 
+        # R2-15: the flat late fee and default credit limit are in the base currency: store them at its minor units.
+        if data.get("late_payment_fee_flat") is not None or data.get("credit_limit") is not None:
+            from app.modules.billing.utils.currency_utils import round_money
+            base_cur = data.get("base_currency") or data.get("default_currency") or self.get_default_currency(organization_id)
+            for _k in ("late_payment_fee_flat", "credit_limit"):
+                if data.get(_k) is not None:
+                    data[_k] = round_money(data[_k], base_cur)
+
         try:
             config = self.repo.upsert(organization_id, updated_by=updated_by, **data)
             self.audit.log(
                 organization_id, updated_by, BillingAuditAction.UPDATE,
-                "BillingConfiguration", config.id, new_values=data,
+                "BillingConfiguration", config.id,
+                new_values={k: (mask_or_none(v) if k in ENCRYPTED_NUMBER_FIELDS else v) for k, v in data.items()},
             )
             if data.get("timezone"):
                 self._mirror_timezone(organization_id, updated_by, data["timezone"])

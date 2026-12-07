@@ -13,7 +13,7 @@ vi.mock("react-router-dom", async () => {
 });
 
 vi.mock("../../../service/billingService", () => ({
-  governedTaxApi: { invoiceSummary: vi.fn(() => Promise.resolve({ governed: false })), requestQuote: vi.fn() },
+  governedTaxApi: { invoiceSummary: vi.fn(() => Promise.resolve({ governed: false })), requestQuote: vi.fn(), downloadInvoicePdf: vi.fn(() => Promise.resolve()) },
   invoiceApi: {
     get: vi.fn(),
     listItems: vi.fn(() => Promise.resolve([])),
@@ -30,7 +30,7 @@ vi.mock("../../../service/billingService", () => ({
 }));
 
 import InvoiceDetailPage from "./invoice-detail";
-import { invoiceApi } from "../../../service/billingService";
+import { invoiceApi, governedTaxApi } from "../../../service/billingService";
 
 const DRAFT = {
   id: 7, invoice_number: "INV-0007", status: "draft", customer_id: 42,
@@ -67,6 +67,20 @@ describe("Draft invoice action bar", () => {
     await waitFor(() => expect(invoiceApi.finalize).toHaveBeenCalledWith("7"));
   });
 
+  it("sends the loaded revision as expected_revision (R2-4) and explains a 202 instead of reporting success", async () => {
+    emulatePhone();
+    invoiceApi.get.mockResolvedValue({ ...DRAFT, revision: 4 });
+    invoiceApi.finalize.mockResolvedValueOnce({
+      operation: { operation_id: "op-1", state: "STATUTORY_PENDING", next_action: "Waiting for the tax authority's registration." },
+      invoice_id: 7, invoice_status: "draft",
+    });
+    await renderDraft();
+    const bar = screen.getByText("Balance due").closest("div.fixed");
+    fireEvent.click(within(bar).getByRole("button", { name: "Finalize" }));
+    await waitFor(() => expect(invoiceApi.finalize).toHaveBeenCalledWith("7", { expectedRevision: 4 }));
+    expect(await screen.findByText(/not issued yet: Waiting for the tax authority/)).toBeInTheDocument();
+  });
+
   it("phones: the menu holds Cancel invoice and Recalculate with the same actions", async () => {
     emulatePhone();
     await renderDraft();
@@ -89,5 +103,14 @@ describe("Draft invoice action bar", () => {
       expect(within(bar).getByRole("button", { name })).toBeInTheDocument();
     }
     expect(within(bar).queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
+  });
+
+  it("R3 follow-up 2: Preview/Download fetches the server PDF (full tax numbers), not the browser print of the page", async () => {
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    await renderDraft();
+    fireEvent.click(screen.getByRole("button", { name: "Preview or download invoice as PDF" }));
+    await waitFor(() => expect(governedTaxApi.downloadInvoicePdf).toHaveBeenCalledWith(7, "invoice-INV-0007.pdf"));
+    expect(print).not.toHaveBeenCalled();
+    print.mockRestore();
   });
 });

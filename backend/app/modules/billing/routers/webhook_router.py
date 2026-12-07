@@ -3,43 +3,52 @@
 Stripe webhook receiver. Deliberately registered OUTSIDE the billing router so
 it is never guarded by auth/subscription dependencies — Stripe cannot send a
 JWT. The service verifies the Stripe-Signature header itself and returns 400
-on any mismatch; idempotency is enforced by the stripe_events ledger.
+on a bad signature or a livemode/environment mismatch.
 
-A handler failure returns HTTP 500 (WEB-2 remediation): the event is recorded
-as "failed" in the ledger, and Stripe's automatic retry schedule re-delivers
-it — the next delivery resets the failed ledger row and genuinely re-runs the
-handler instead of being short-circuited as a duplicate.
+Durable inbox (P0-6): a verified event is PERSISTED first and acknowledged with
+2xx; handlers run afterwards in a worker (a background kick right after the
+response, plus the scheduled inbox worker for retries with backoff and the
+dead-letter queue). A handler failure therefore never turns into a 5xx to
+Stripe: the row stays in the inbox as failed/dead_letter and is visible to and
+replayable by the platform reliability operator.
 """
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+import logging
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.modules.billing.services.stripe_service import StripeService
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/webhooks/stripe", tags=["Stripe Webhooks"])
+
+
+def _process_in_background(inbox_id: int) -> None:
+    """Own session: the request session is closed once the response is sent."""
+    from app.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        StripeService(db).process_inbox_row(inbox_id)
+    except Exception:  # the scheduled worker retries; never raise into the server
+        logger.exception("[stripe] background processing of inbox row %s failed", inbox_id)
+    finally:
+        db.close()
 
 
 @router.post("", status_code=status.HTTP_200_OK)
 async def stripe_webhook(
     request: Request,
+    background_tasks: BackgroundTasks,
     stripe_signature: str = Header(..., alias="Stripe-Signature"),
     db: Session = Depends(get_db),
 ):
     svc = StripeService(db)
-    result = svc.handle_webhook(await request.body(), stripe_signature)
-    if result.get("status") == "failed":
-        # Signal Stripe to retry. The message itself intentionally stays
-        # generic — internal error strings must not leak to the wire — but
-        # SEC-3 requires an operator to be able to look up the real error
-        # server-side from the response alone: event_id (== correlation_id,
-        # see StripeService._process_verified_event) is the stripe_events
-        # table's own natural, already-unique lookup key.
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={
-                "message": "Webhook processing failed; the event will be retried",
-                "event_id": result.get("event_id"),
-            },
-        )
-    return result
+    result = svc.receive_webhook(await request.body(), stripe_signature)
+    if not result.get("duplicate") and result.get("status") == "received":
+        background_tasks.add_task(_process_in_background, result["inbox_id"])
+    # Only non-sensitive receipt facts go back to Stripe.
+    return {"received": True, "duplicate": result.get("duplicate"), "event_id": result.get("event_id")}

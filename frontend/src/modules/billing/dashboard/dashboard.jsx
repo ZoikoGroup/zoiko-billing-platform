@@ -14,16 +14,17 @@ import { extractArray, formatDisplayCurrency, formatCompactMoney, formatDisplayD
 import { useCurrency } from "../utils/CurrencyContext";
 import { useBillingDateRange } from "../utils/DateRangeContext";
 import {
-  DashboardStatCard as StatCard, DashboardChartCard as ChartCard, DashboardEmptyPanel as EmptyStateWidget,
-  DashboardStatCardSkeleton as SkeletonCard, DashboardChartCardSkeleton as SkeletonChart,
-  DashboardChartErrorBoundary as ChartErrorBoundary, DASHBOARD_KPI_GRID, DASHBOARD_CHART_GRID, DASHBOARD_CHART_GRID_3,
+  DashboardChartCard as ChartCard, DashboardEmptyPanel as EmptyStateWidget,
+  DashboardChartCardSkeleton as SkeletonChart,
+  DashboardChartErrorBoundary as ChartErrorBoundary, DASHBOARD_CHART_GRID, DASHBOARD_CHART_GRID_3,
   DashboardDateRangeFilter, BusinessInsights, QuickActions, ActionCenter,
   exportDashboardToCsv as exportToCsv, exportDashboardToJson as exportToJson,
 } from "../../../components/billing-shared";
 import {
-  Button, PageHeader, StatGroup, DataTable,
+  Button, PageHeader, DataTable,
 } from "../../../components/billing-ui";
 import usePolling from "../../../hooks/usePolling";
+import { KpiGrid, KpiCard, KpiSection, KpiCardSkeleton } from "../utils/KpiGrid";
 import useDeferredLoad from "../../../hooks/useDeferredLoad";
 import { createRequestQueue } from "../../../utils/requestQueue";
 
@@ -51,9 +52,9 @@ class WidgetErrorBoundary extends React.Component {
       return (
         <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]" role="region">
           <div className="flex flex-col items-center justify-center h-48 text-center">
-            <Activity className="h-8 w-8 text-slate-300 mb-2" />
-            <p className="text-slate-600 text-sm font-medium">{this.props.title || "Section"} Summary</p>
-            <p className="text-slate-500 text-xs mt-1">No updates recorded for this period</p>
+            <AlertCircle className="h-8 w-8 text-slate-300 mb-2" />
+            <p className="text-slate-600 text-sm font-medium">{this.props.title || "This section"} couldn't be displayed</p>
+            <p className="text-slate-500 text-xs mt-1">Refresh the dashboard to try again.</p>
           </div>
         </div>
       );
@@ -120,9 +121,6 @@ function SkeletonBlock({ className = "" }) {
   return <div className={`bg-white border border-slate-200 rounded-2xl animate-pulse ${className}`} aria-hidden="true" />;
 }
 
-function SecondarySkeleton() {
-  return <div className="h-14 rounded-xl bg-slate-200/70 animate-pulse" aria-hidden="true" />;
-}
 
 function ChartTooltip({ active, payload, label, format }) {
   if (!active || !payload?.length) return null;
@@ -140,30 +138,6 @@ function ChartTooltip({ active, payload, label, format }) {
   );
 }
 
-const SecondaryStatCard = React.memo(function SecondaryStatCard({ title, value, fullValue, icon: Icon, color = "bg-brand-100 text-brand-600", href, onClick, trend, trendValue, currency }) {
-  const navigate = useNavigate();
-  const handleClick = onClick || (href ? () => navigate(href) : undefined);
-  const displayValue = typeof value === "number" && Number.isFinite(value) ? formatCompactMoney(value, currency) : value;
-  return (
-    <button
-      type="button"
-      onClick={handleClick}
-      title={fullValue}
-      className="group flex w-full items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-all hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-[0_6px_18px_rgba(0,0,0,0.07)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 min-w-0"
-    >
-      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${color}`}>
-        <Icon size={15} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[10px] font-bold uppercase tracking-wider text-slate-600">{title}</span>
-        <span className="block truncate text-sm font-bold text-slate-800">{displayValue}</span>
-        {trend && (
-          <span className={`block text-[10px] font-semibold ${trend === "up" ? "text-emerald-700" : "text-red-600"}`}>{trendValue}</span>
-        )}
-      </span>
-    </button>
-  );
-});
 
 export default function ZoikoBillingModule() {
   const navigate = useNavigate();
@@ -391,6 +365,15 @@ export default function ZoikoBillingModule() {
   const d = dashboardData;
 
   const reportingCurrency = subscriptionReporting?.reporting_currency || baseCurrency;
+  // Month-over-month MRR change from the real month-end MRR series
+  // (subscription reporting's mrr_trend). No series, no badge.
+  const mrrChange = (() => {
+    const trend = Array.isArray(subscriptionReporting?.mrr_trend) ? subscriptionReporting.mrr_trend : [];
+    if (trend.length < 2) return null;
+    const prev = Number(trend[trend.length - 2]?.mrr) || 0;
+    const last = Number(trend[trend.length - 1]?.mrr) || 0;
+    return prev > 0 ? ((last - prev) / prev) * 100 : null;
+  })();
 
   const customerMap = useMemo(() => {
     const map = {};
@@ -453,15 +436,12 @@ export default function ZoikoBillingModule() {
         <div className="h-10 bg-slate-200 rounded-lg w-48" />
         <div className="h-10 bg-slate-200 rounded-lg w-64" />
       </div>
-      <div className={DASHBOARD_KPI_GRID}>
-        {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)}
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
-        {Array.from({ length: 8 }).map((_, i) => <div key={i} className="h-14 rounded-xl bg-slate-200/70" />)}
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
-        {Array.from({ length: 8 }).map((_, i) => <div key={i} className="h-24 rounded-2xl bg-slate-200/70" />)}
-      </div>
+      <KpiGrid count={4}>
+        {Array.from({ length: 4 }).map((_, i) => <KpiCardSkeleton key={i} />)}
+      </KpiGrid>
+      <KpiGrid count={8}>
+        {Array.from({ length: 8 }).map((_, i) => <KpiCardSkeleton key={i} />)}
+      </KpiGrid>
       <div className={DASHBOARD_CHART_GRID}>
         <SkeletonChart />
         <SkeletonChart />
@@ -602,20 +582,18 @@ export default function ZoikoBillingModule() {
     if (d.expiringContracts.length > 0) {
       items.push({ icon: Clock, tone: "neutral", text: `${d.expiringContracts.length} contract${d.expiringContracts.length > 1 ? "s" : ""} renew${d.expiringContracts.length > 1 ? "" : "s"} within the next 30 days` });
     }
-    if (kpis.activeSubscriptions > 0) {
-      items.push({ icon: UserCheck, tone: "neutral", text: `${formatNumber(kpis.activeSubscriptions)} active subscription${kpis.activeSubscriptions > 1 ? "s" : ""} running` });
-    }
     return items.slice(0, 4);
   }, [kpis, d.expiringContracts, baseCurrency]);
 
   const actionItems = useMemo(() => {
     const items = [];
-    const overdueInvoices = d.invoices.filter((r) => r.status === "overdue");
-    if (overdueInvoices.length > 0) {
+    // Counts come from the organisation-wide summary, not the 5 recent rows.
+    const overdueCount = Number(d.full?.invoice_summary?.overdue_count) || d.invoices.filter((r) => r.status === "overdue").length;
+    if (overdueCount > 0 || kpis.overdueAmount > 0) {
       items.push({
         icon: AlertCircle, tone: "danger", priority: "high",
-        title: `${overdueInvoices.length} invoice${overdueInvoices.length > 1 ? "s" : ""} overdue`,
-        description: `${formatDisplayCurrency(kpis.overdueAmount, baseCurrency)} total outstanding past due`,
+        title: overdueCount > 0 ? `${overdueCount} invoice${overdueCount > 1 ? "s" : ""} overdue` : "Invoices overdue",
+        description: `${formatDisplayCurrency(kpis.overdueAmount, baseCurrency)} past due`,
         href: "/billing/invoices?status=overdue",
       });
     }
@@ -631,8 +609,8 @@ export default function ZoikoBillingModule() {
     if (failedPayments.length > 0) {
       items.push({
         icon: AlertCircle, tone: "danger", priority: "high",
-        title: `${failedPayments.length} payment${failedPayments.length > 1 ? "s" : ""} failed`,
-        description: "Needs review or a retry",
+        title: `${failedPayments.length} recent payment${failedPayments.length > 1 ? "s" : ""} failed`,
+        description: "Review the payment or ask the customer to retry",
         href: "/billing/payments?status=failed",
       });
     }
@@ -646,7 +624,7 @@ export default function ZoikoBillingModule() {
       });
     }
     return items.slice(0, 4);
-  }, [d.invoices, d.payments, d.expiringContracts, kpis.overdueAmount, baseCurrency, healthSummary]);
+  }, [d.full, d.invoices, d.payments, d.expiringContracts, kpis.overdueAmount, baseCurrency, healthSummary]);
 
   const invoiceColumns = useMemo(() => [
     { key: "id", label: "Invoice", render: (r) => r.invoice_number || `#${r.id}` },
@@ -681,7 +659,8 @@ export default function ZoikoBillingModule() {
     { key: "name", label: "Name", render: (r) => r.display_name || [r.first_name, r.last_name].filter(Boolean).join(" ") || r.company_name || "—" },
     { key: "email", label: "Email", render: (r) => r.email || "—" },
     { key: "status", label: "Status", render: (r) => {
-      const s = r.status || "active";
+      if (!r.status) return <span className="text-slate-400">—</span>;
+      const s = r.status;
       return (
       <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
         s === "active" ? "bg-green-100 text-green-700" :
@@ -728,9 +707,9 @@ export default function ZoikoBillingModule() {
       return <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">{name}</span>;
     }},
     { key: "created_at", label: "Time", render: (r) => {
-      if (!r.created_at) return <span className="text-slate-500 text-xs">Today</span>;
+      if (!r.created_at) return <span className="text-slate-400 text-xs">—</span>;
       const date = new Date(r.created_at);
-      if (isNaN(date.getTime())) return <span className="text-slate-500 text-xs">Today</span>;
+      if (isNaN(date.getTime())) return <span className="text-slate-400 text-xs">—</span>;
       const now = new Date();
       const diffMs = now - date;
       const diffMins = Math.floor(diffMs / 60000);
@@ -794,6 +773,12 @@ export default function ZoikoBillingModule() {
   }
 
   const r = ready;
+  const money = (v, cur = baseCurrency) => (v == null || Number.isNaN(Number(v)) ? "\u2014" : formatCompactMoney(Number(v), cur));
+  const exactMoney = (v) => formatDisplayCurrency(Number(v || 0), baseCurrency);
+  const pctOf = (part, whole) => (Number(whole) > 0 ? Math.min(100, (Number(part || 0) / Number(whole)) * 100) : 0);
+  const revenueSpark = revenueChartData.map((x) => Number(x.revenue) || 0);
+  const collectedSpark = revenueChartData.some((x) => x.collected != null) ? revenueChartData.map((x) => Number(x.collected) || 0) : null;
+  const mrrSpark = Array.isArray(subscriptionReporting?.mrr_trend) ? subscriptionReporting.mrr_trend.map((x) => Number(x.mrr) || 0) : null;
   const insightsReady = !!(r.full && r.invoices && r.payments && r.activeSubscriptions);
 
   return (
@@ -804,7 +789,7 @@ export default function ZoikoBillingModule() {
         <PageHeader
           crumbs={[{ label: "Billing", href: "/billing" }, { label: "Dashboard" }]}
           title="Billing Dashboard"
-          description="Monitor invoices, revenue, payments and subscriptions in real-time."
+          description="Revenue, collections, customers and subscriptions at a glance. Refreshes every minute."
           icon={BarChart3}
           meta={
             <span className="whitespace-nowrap">
@@ -863,47 +848,59 @@ export default function ZoikoBillingModule() {
 
           {insightsReady ? <ActionCenter items={actionItems} /> : <SkeletonBlock className="h-28" />}
 
-          <StatGroup title="Revenue & Collections" icon={DollarSign}>
-            {r.full ? <StatCard title="Total Revenue" value={kpis.totalRevenue} currency={baseCurrency} icon={DollarSign} trend={kpis.monthlyGrowth >= 0 ? "up" : "down"} trendValue={formatGrowth(kpis.monthlyGrowth)} href="/billing/reports" sparkline={revenueChartData.map((r) => r.revenue)} /> : <SkeletonCard />}
-            {r.full ? <StatCard title="Outstanding" value={kpis.outstandingAmount} currency={baseCurrency} icon={Wallet} href="/billing/invoices" /> : <SkeletonCard />}
-            {r.full ? <StatCard title="Paid Amount" value={kpis.paidAmount} currency={baseCurrency} icon={CheckCircle} href="/billing/payments" /> : <SkeletonCard />}
-            {r.full ? <StatCard title="Collection Rate" value={formatPercent(kpis.collectionRate)} icon={Activity} subtitle="Share of billed revenue collected" href="/billing/payments" /> : <SkeletonCard />}
-          </StatGroup>
+          <KpiSection title="Revenue & collections" description="Billed revenue and how much of it has been collected">
+            <KpiGrid count={4}>
+              {r.full ? <KpiCard label="Total Revenue" value={money(kpis.totalRevenue)} exact={exactMoney(kpis.totalRevenue)} icon={DollarSign} tone="indigo"
+                hint="Billed in the selected range" to="/billing/reports" spark={revenueSpark}
+                trend={revenueSpark.length >= 2 ? { value: formatGrowth(kpis.monthlyGrowth), direction: kpis.monthlyGrowth < 0 ? "down" : "up" } : undefined}
+                tooltip="Issued invoices (not drafts or cancelled) in your base currency; the chip compares the last two months" /> : <KpiCardSkeleton />}
+              {r.full ? <KpiCard label="Outstanding" value={money(kpis.outstandingAmount)} exact={exactMoney(kpis.outstandingAmount)} icon={Wallet} tone="amber"
+                hint={kpis.overdueAmount > 0 ? `${money(kpis.overdueAmount)} of it overdue` : "Nothing overdue"} to="/billing/invoices"
+                progress={pctOf(kpis.overdueAmount, kpis.outstandingAmount)} valueClassName={kpis.outstandingAmount > 0 ? "text-amber-700" : "text-slate-900"}
+                tooltip="Unpaid balance on open invoices; the bar is the overdue share" /> : <KpiCardSkeleton />}
+              {r.full ? <KpiCard label="Paid Amount" value={money(kpis.paidAmount)} exact={exactMoney(kpis.paidAmount)} icon={CheckCircle} tone="emerald"
+                hint="Settled on invoices" to="/billing/payments" spark={collectedSpark}
+                tooltip="Amount paid against invoices, in your base currency" /> : <KpiCardSkeleton />}
+              {r.full ? <KpiCard label="Collection Rate" value={formatPercent(kpis.collectionRate)} icon={Activity} tone={kpis.collectionRate >= 80 ? "emerald" : kpis.collectionRate >= 50 ? "sky" : "rose"}
+                hint="Share of billed revenue collected" to="/billing/payments" progress={kpis.collectionRate}
+                tooltip="Cleared payments divided by billed revenue for the same range" /> : <KpiCardSkeleton />}
+            </KpiGrid>
+          </KpiSection>
 
-          <section aria-label="Secondary metrics" className="space-y-3">
-            <div className="flex items-center gap-2 px-1">
-              <Users size={15} className="text-brand-500" />
-              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-600">Customer & Subscription Metrics</h2>
-              <span className="h-px flex-1 bg-slate-200/70" />
-            </div>
-            <div className="grid grid-cols-2 gap-5 sm:grid-cols-4 xl:grid-cols-8">
-              {!(r.reporting && r.full) ? <SecondarySkeleton /> : <SecondaryStatCard
-                title="MRR" value={formatCompactMoney(subscriptionReporting?.mrr, reportingCurrency)}
-                fullValue={subscriptionReporting?.mrr != null ? formatDisplayCurrency(subscriptionReporting.mrr, reportingCurrency) : undefined}
-                icon={RefreshCw} href="/billing/subscriptions/reports"
-                trend={subscriptionReporting?.mrr_trend != null ? (subscriptionReporting.mrr_trend >= 0 ? "up" : "down") : kpis.monthlyGrowth >= 0 ? "up" : "down"}
-                trendValue={subscriptionReporting?.mrr_trend != null ? formatGrowth(subscriptionReporting.mrr_trend) : formatGrowth(kpis.monthlyGrowth)}
-              />}
-              {!(r.reporting && r.full) ? <SecondarySkeleton /> : <SecondaryStatCard
-                title="ARR" value={formatCompactMoney(subscriptionReporting?.arr, reportingCurrency)}
-                fullValue={subscriptionReporting?.arr != null ? formatDisplayCurrency(subscriptionReporting.arr, reportingCurrency) : undefined}
-                icon={TrendingUp} href="/billing/subscriptions/reports"
-                trend={subscriptionReporting?.arr_trend != null ? (subscriptionReporting.arr_trend >= 0 ? "up" : "down") : kpis.monthlyGrowth >= 0 ? "up" : "down"}
-                trendValue={subscriptionReporting?.arr_trend != null ? formatGrowth(subscriptionReporting.arr_trend) : formatGrowth(kpis.monthlyGrowth * 12)}
-              />}
-              {r.full && r.customers ? <SecondaryStatCard title="Active Customers" value={formatNumber(kpis.activeCustomers)} icon={Users} href="/billing/customers" /> : <SecondarySkeleton />}
-              {r.activeContracts ? <SecondaryStatCard title="Active Contracts" value={formatNumber(kpis.activeContracts)} icon={FileSignature} href="/billing/contracts" /> : <SecondarySkeleton />}
-              {r.full && r.activeSubscriptions ? <SecondaryStatCard title="Subscriptions" value={formatNumber(kpis.activeSubscriptions)} icon={UserCheck} href="/billing/subscriptions" /> : <SecondarySkeleton />}
-              {r.full ? <SecondaryStatCard title="Pending Payments" value={formatNumber(kpis.pendingPayments)} icon={Clock} href="/billing/payments" /> : <SecondarySkeleton />}
-              {r.full && r.invoices ? <SecondaryStatCard title="Avg Invoice" value={kpis.avgInvoiceValue} currency={baseCurrency} fullValue={formatDisplayCurrency(kpis.avgInvoiceValue, baseCurrency)} icon={FileText} href="/billing/invoices" /> : <SecondarySkeleton />}
-              {r.full ? <SecondaryStatCard title="Monthly Growth" value={formatGrowth(kpis.monthlyGrowth)} icon={TrendingUp} href="/billing/reports" /> : <SecondarySkeleton />}
-            </div>
-          </section>
+          <KpiSection title="Customers & subscriptions" description="Recurring revenue, relationships and what is waiting to be paid">
+            <KpiGrid count={8}>
+              {!(r.reporting && r.full) ? <KpiCardSkeleton /> : <KpiCard label="MRR" value={money(subscriptionReporting?.mrr, reportingCurrency)}
+                exact={subscriptionReporting?.mrr != null ? formatDisplayCurrency(subscriptionReporting.mrr, reportingCurrency) : undefined}
+                icon={RefreshCw} tone="violet" to="/billing/subscriptions/reports" spark={mrrSpark} hint="Monthly recurring revenue"
+                trend={mrrChange != null ? { value: `${formatGrowth(mrrChange)} MoM`, direction: mrrChange < 0 ? "down" : "up" } : undefined}
+                tooltip="Active subscriptions normalised to one month; the chip compares month-end MRR" />}
+              {!(r.reporting && r.full) ? <KpiCardSkeleton /> : <KpiCard label="ARR" value={money(subscriptionReporting?.arr, reportingCurrency)}
+                exact={subscriptionReporting?.arr != null ? formatDisplayCurrency(subscriptionReporting.arr, reportingCurrency) : undefined}
+                icon={TrendingUp} tone="indigo" to="/billing/subscriptions/reports" hint="MRR × 12" tooltip="Annual run rate of the current recurring revenue" />}
+              {r.full && r.customers ? <KpiCard label="Active Customers" value={formatNumber(kpis.activeCustomers)} icon={Users} tone="sky"
+                hint="With an active account" to="/billing/customers?status=active" /> : <KpiCardSkeleton />}
+              {r.activeContracts ? <KpiCard label="Active Contracts" value={formatNumber(kpis.activeContracts)} icon={FileSignature} tone="cyan"
+                hint="Currently in force" to="/billing/contracts" /> : <KpiCardSkeleton />}
+              {r.full && r.activeSubscriptions ? <KpiCard label="Subscriptions" value={formatNumber(kpis.activeSubscriptions)} icon={UserCheck} tone="emerald"
+                hint="Active right now" to="/billing/subscriptions" /> : <KpiCardSkeleton />}
+              {r.full ? <KpiCard label="Pending Payments" value={formatNumber(kpis.pendingPayments)} icon={Clock} tone="orange"
+                hint={kpis.pendingPayments ? "Awaiting clearance" : "Nothing pending"} to="/billing/payments" /> : <KpiCardSkeleton />}
+              {r.full && r.invoices ? <KpiCard label="Avg Invoice" value={money(kpis.avgInvoiceValue)} exact={exactMoney(kpis.avgInvoiceValue)} icon={FileText} tone="slate"
+                hint={`Across ${formatNumber(kpis.totalInvoices)} invoices`} to="/billing/invoices" tooltip="Billed revenue divided by the number of issued invoices" /> : <KpiCardSkeleton />}
+              {r.full ? <KpiCard label="Overdue" value={money(kpis.overdueAmount)} exact={exactMoney(kpis.overdueAmount)} icon={AlertCircle} tone={kpis.overdueAmount > 0 ? "rose" : "emerald"}
+                hint={kpis.overdueAmount > 0 ? `${formatPercent(pctOf(kpis.overdueAmount, kpis.outstandingAmount))} of outstanding` : "All invoices on time"}
+                to="/billing/invoices?status=overdue" progress={pctOf(kpis.overdueAmount, kpis.outstandingAmount)}
+                valueClassName={kpis.overdueAmount > 0 ? "text-rose-700" : "text-slate-900"} /> : <KpiCardSkeleton />}
+            </KpiGrid>
+          </KpiSection>
 
           <QuickActions actions={quickActions} />
 
           {healthSummary && (
-            <div className="bg-white border border-slate-200 rounded-2xl px-5 py-3 flex flex-wrap items-center gap-4 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+            <div className={`rounded-2xl border px-5 py-3 flex flex-wrap items-center gap-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
+              healthSummary.overall_status === "healthy" ? "border-emerald-100 bg-emerald-50/70 hover:border-emerald-300"
+                : healthSummary.overall_status === "warning" || healthSummary.overall_status === "degraded" ? "border-amber-100 bg-amber-50/70 hover:border-amber-300"
+                : "border-rose-100 bg-rose-50/70 hover:border-rose-300"}`}>
               <div className="flex items-center gap-2">
                 <Activity size={16} className="text-slate-500" />
                 <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">System Health</span>
@@ -936,19 +933,20 @@ export default function ZoikoBillingModule() {
                 <>
                   <div className="h-4 w-px bg-slate-200" />
                   <span className="text-xs text-slate-500">
-                    {healthSummary.components.filter((c) => c.status === "healthy").length}/{healthSummary.components.length} components healthy
+                    {healthSummary.components.filter((c) => c.status === "healthy").length} of {healthSummary.components.length} services healthy
                   </span>
-                  {healthSummary.components.filter((c) => c.status !== "healthy").map((c) => (
-                    <span key={c.name} data-testid="unhealthy-component" className="text-xs text-amber-700">
-                      {String(c.name).replace(/_/g, " ")}: {c.message}
+                  {healthSummary.components.some((c) => c.status !== "healthy") && (
+                    <span data-testid="unhealthy-component" className="text-xs text-amber-700"
+                      title={healthSummary.components.filter((c) => c.status !== "healthy").map((c) => `${String(c.name).replace(/_/g, " ")}: ${c.message || c.status}`).join("\n")}>
+                      Needs attention: {healthSummary.components.filter((c) => c.status !== "healthy").map((c) => String(c.name).replace(/_/g, " ")).join(", ")}
                     </span>
-                  ))}
+                  )}
                 </>
               )}
               <div className="ml-auto">
                 <button onClick={() => navigate("/billing/settings")}
-                  className="text-xs font-medium text-[var(--color-brand)] hover:text-[var(--color-brand-700)] flex items-center gap-1 transition-colors">
-                  <Settings2 size={12} /> Configure
+                  className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-semibold text-[var(--color-brand)] shadow-sm ring-1 ring-slate-200 transition-all hover:text-[var(--color-brand-700)] hover:ring-brand-200">
+                  <Settings2 size={12} /> View details
                 </button>
               </div>
             </div>
@@ -970,7 +968,7 @@ export default function ZoikoBillingModule() {
                         </defs>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                         <XAxis dataKey="period" tick={{ fontSize: 12 }} />
-                        <YAxis tickFormatter={(v) => `${currencySymbol}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 12 }} />
+                        <YAxis tickFormatter={(v) => formatCompactMoney(v, baseCurrency)} width={64} tick={{ fontSize: 12 }} />
                         <Tooltip content={<ChartTooltip format={(v) => formatDisplayCurrency(v, baseCurrency)} />} />
                         <Legend verticalAlign="top" height={28} formatter={(value) => <span className="text-xs text-slate-600 font-medium">{value}</span>} />
                         <Area type="monotone" dataKey="revenue" name="Billed" stroke="var(--color-brand)" strokeWidth={3} fill="url(#revenueGrad)" dot={{ fill: "var(--color-brand)", strokeWidth: 2, r: 4 }} />
@@ -994,23 +992,13 @@ export default function ZoikoBillingModule() {
                       <BarChart data={d.paymentTrend}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                         <XAxis dataKey="period" tick={{ fontSize: 11 }} />
-                        <YAxis tickFormatter={(v) => `${currencySymbol}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 12 }} />
-                        <Tooltip content={<ChartTooltip format={(v) => formatDisplayCurrency(v, baseCurrency)} />} />
-                        <Bar dataKey="amount" fill="#10b981" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  ) : d.payments.length > 0 ? (
-                    <ResponsiveContainer width="100%" height={300}>
-                      <BarChart data={d.payments.slice(0, 12).reverse()}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                        <XAxis dataKey="payment_number" tick={{ fontSize: 11 }} />
-                        <YAxis tickFormatter={(v) => `${currencySymbol}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 12 }} />
+                        <YAxis tickFormatter={(v) => formatCompactMoney(v, baseCurrency)} width={64} tick={{ fontSize: 12 }} />
                         <Tooltip content={<ChartTooltip format={(v) => formatDisplayCurrency(v, baseCurrency)} />} />
                         <Bar dataKey="amount" fill="#10b981" radius={[4, 4, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   ) : (
-                    <EmptyStateWidget message="No payment data available" icon={Receipt} />
+                    <EmptyStateWidget title="No payments in this period" message="Cleared payments will be charted here." icon={Receipt} />
                   )}
                 </ChartErrorBoundary>
               </ChartCard>
@@ -1093,7 +1081,7 @@ export default function ZoikoBillingModule() {
                       <BarChart data={agingData}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                         <XAxis dataKey={agingData[0]?.bucket ? "bucket" : "name"} tick={{ fontSize: 12 }} />
-                        <YAxis tickFormatter={(v) => `${currencySymbol}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 12 }} />
+                        <YAxis tickFormatter={(v) => formatCompactMoney(v, baseCurrency)} width={64} tick={{ fontSize: 12 }} />
                         <Tooltip content={<ChartTooltip format={(v) => formatDisplayCurrency(v, baseCurrency)} />} />
                         <Bar dataKey="amount" radius={[4, 4, 0, 0]}>
                           {agingData.map((_, idx) => (
@@ -1114,16 +1102,16 @@ export default function ZoikoBillingModule() {
           <div className={DASHBOARD_CHART_GRID}>
             {r.invoices && r.customers ? (
 <WidgetErrorBoundary title="Recent Invoices">
-              <ChartCard title="Recent Invoices" action={<button onClick={() => navigate("/billing/invoices")} className="text-sm font-medium text-[var(--color-brand)] hover:text-[var(--color-brand-700)] flex items-center gap-1">View All <ChevronRight size={14} /></button>}>
-                <DataTable columns={invoiceColumns} data={d.invoices.slice(0, 5)} emptyTitle="No invoices yet" emptyMessage={null} emptyIcon={FileText} />
+              <ChartCard title="Recent Invoices" action={<button onClick={() => navigate("/billing/invoices")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--color-brand)] transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
+                <DataTable columns={invoiceColumns} data={d.invoices.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/invoices/${row.id}`)} emptyTitle="No invoices yet" emptyMessage={null} emptyIcon={FileText} />
               </ChartCard>
             </WidgetErrorBoundary>
             ) : <SkeletonTable />}
 
             {r.payments && r.customers ? (
 <WidgetErrorBoundary title="Recent Payments">
-              <ChartCard title="Recent Payments" action={<button onClick={() => navigate("/billing/payments")} className="text-sm font-medium text-[var(--color-brand)] hover:text-[var(--color-brand-700)] flex items-center gap-1">View All <ChevronRight size={14} /></button>}>
-                <DataTable columns={paymentColumns} data={d.payments.slice(0, 5)} emptyTitle="No payments yet" emptyMessage={null} emptyIcon={Receipt} />
+              <ChartCard title="Recent Payments" action={<button onClick={() => navigate("/billing/payments")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--color-brand)] transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
+                <DataTable columns={paymentColumns} data={d.payments.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/payments/${row.id}`)} emptyTitle="No payments yet" emptyMessage={null} emptyIcon={Receipt} />
               </ChartCard>
             </WidgetErrorBoundary>
             ) : <SkeletonTable />}
@@ -1132,16 +1120,16 @@ export default function ZoikoBillingModule() {
           <div className={DASHBOARD_CHART_GRID}>
             {r.customers ? (
 <WidgetErrorBoundary title="Recent Customers">
-              <ChartCard title="Recent Customers" action={<button onClick={() => navigate("/billing/customers")} className="text-sm font-medium text-[var(--color-brand)] hover:text-[var(--color-brand-700)] flex items-center gap-1">View All <ChevronRight size={14} /></button>}>
-                <DataTable columns={customerColumns} data={d.customers.slice(0, 5)} emptyTitle="No customers yet" emptyMessage={null} emptyIcon={Users} />
+              <ChartCard title="Recent Customers" action={<button onClick={() => navigate("/billing/customers")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--color-brand)] transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
+                <DataTable columns={customerColumns} data={d.customers.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/customers/${row.id}`)} emptyTitle="No customers yet" emptyMessage={null} emptyIcon={Users} />
               </ChartCard>
             </WidgetErrorBoundary>
             ) : <SkeletonTable />}
 
             {r.expiringContracts && r.customers ? (
 <WidgetErrorBoundary title="Upcoming Renewals">
-              <ChartCard title="Upcoming Renewals" action={<button onClick={() => navigate("/billing/contracts")} className="text-sm font-medium text-[var(--color-brand)] hover:text-[var(--color-brand-700)] flex items-center gap-1">View All <ChevronRight size={14} /></button>}>
-                <DataTable columns={renewalColumns} data={d.expiringContracts.slice(0, 5)} emptyTitle="No upcoming renewals" emptyMessage={null} emptyIcon={Clock} />
+              <ChartCard title="Upcoming Renewals" action={<button onClick={() => navigate("/billing/contracts")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--color-brand)] transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
+                <DataTable columns={renewalColumns} data={d.expiringContracts.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/contracts/${row.id}`)} emptyTitle="No upcoming renewals" emptyMessage={null} emptyIcon={Clock} />
               </ChartCard>
             </WidgetErrorBoundary>
             ) : <SkeletonTable />}

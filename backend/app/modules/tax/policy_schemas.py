@@ -271,6 +271,7 @@ class ClassificationCreate(_Strict):
     product_id: int
     tax_code_id: int
     reason: Optional[str] = None
+    hsn_sac_code: Optional[str] = Field(None, max_length=8)
 
 
 class ImpactPreviewRequest(_Strict):
@@ -332,6 +333,34 @@ class QuoteCreate(_Strict):
 class GovernedCreditLine(_Strict):
     invoice_item_id: int
     fraction: Annotated[Decimal, Field(gt=0, le=1, max_digits=12, decimal_places=10)] = Decimal("1")
+
+
+class GovernedDebitLine(_Strict):
+    invoice_item_id: int
+    net_amount: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=3)]
+
+
+class GovernedDebitCreate(_Strict):
+    lines: List[GovernedDebitLine] = Field(..., min_length=1, max_length=500)
+    reason: str = Field(..., min_length=3, max_length=2000)
+    issue_date: Optional[date] = None
+
+
+class DebitNoteVoid(_Strict):
+    reason: str = Field(..., min_length=3, max_length=2000)
+
+
+class EInvoiceObligationCreate(_Strict):
+    seller_entity_id: int
+    effective_from: date
+    effective_to: Optional[date] = None
+    document_types: List[str] = Field(..., min_length=1, max_length=3)
+    turnover_evidence_ref: str = Field(..., min_length=1, max_length=500)
+
+
+class EInvoiceCancel(_Strict):
+    reason_code: str = Field(..., min_length=1, max_length=10)
+    remarks: str = Field(..., min_length=3, max_length=200)
 
 
 class GovernedCreditCreate(_Strict):

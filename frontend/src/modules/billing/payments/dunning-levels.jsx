@@ -6,6 +6,8 @@ import { Button, Modal, DataTable } from "../../../components/billing-ui";
 import { dunningApi } from "../../../service/billingService";
 import { formatDisplayCurrency } from "../../../utils/billing-helpers";
 import { ErrorState, useConfirmationDialog } from "../../../components/billing-shared";
+import { amountInputProps, amountDecimalsError } from "../../../utils/currency";
+import { useCurrency } from "../utils/CurrencyContext";
 
 const ACTION_TYPE_OPTIONS = [
   { value: "email_reminder", label: "Email Reminder" },
@@ -36,7 +38,7 @@ const isWholeNumber = (v) => /^\d+$/.test(String(v ?? "").trim());
 // Returns the first problem with the form, or null. The backend schema has
 // no range checks on these fields, so without this a negative fee or a max
 // below the min would be saved as-is.
-export function validateDunningLevelForm(form, { isEdit = false } = {}) {
+export function validateDunningLevelForm(form, { isEdit = false, currency } = {}) {
   if (!isEdit && (!isWholeNumber(form.level_number) || Number(form.level_number) < 1)) {
     return "Level number must be a whole number of 1 or more.";
   }
@@ -49,6 +51,8 @@ export function validateDunningLevelForm(form, { isEdit = false } = {}) {
   }
   const fee = Number(form.fee_amount || 0);
   if (!Number.isFinite(fee) || fee < 0) return "Flat fee can't be negative.";
+  const feeError = amountDecimalsError(form.fee_amount, currency, "Flat fee");     // R3-3: the currency's own decimals
+  if (feeError) return feeError;
   const pct = Number(form.fee_percentage || 0);
   if (!Number.isFinite(pct) || pct < 0 || pct > 100) return "Fee percentage must be between 0 and 100.";
   return null;
@@ -58,6 +62,7 @@ const inputClass = "block w-full rounded-lg border border-slate-200 px-3 py-2 te
 
 export default function DunningLevelsPage() {
   const navigate = useNavigate();
+  const { baseCurrency } = useCurrency();
   const [levels, setLevels] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -113,7 +118,7 @@ export default function DunningLevelsPage() {
 
   const handleSubmit = async () => {
     if (saving) return;
-    const problem = validateDunningLevelForm(form, { isEdit });
+    const problem = validateDunningLevelForm(form, { isEdit, currency: baseCurrency });
     if (problem) { setFormError(problem); return; }
     const common = {
       name: form.name.trim(),
@@ -306,7 +311,7 @@ export default function DunningLevelsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="dl-fee" className="block text-xs font-medium text-slate-600 mb-1">Flat Fee</label>
-                  <input id="dl-fee" type="number" min="0" step="0.01" value={form.fee_amount} onChange={(e) => setForm((p) => ({ ...p, fee_amount: e.target.value }))}
+                  <input id="dl-fee" type="number" {...amountInputProps(baseCurrency)} value={form.fee_amount} onChange={(e) => setForm((p) => ({ ...p, fee_amount: e.target.value }))}
                     className={inputClass} />
                 </div>
                 <div>

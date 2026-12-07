@@ -9,8 +9,10 @@ import {
 import {
   DecisionBar, EntitySelect, EvidenceUpload, SectionTitle, TenantEvidenceExport, canPropose, useLegalEntities, useTenantNames,
 } from "./common";
+import { GstinFeedback } from "./GstinInput";
+import { isIndianGstRegistration } from "./indiaGst";
 import {
-  createRegistration, decideActivation, decideLegalBasis, getActivationEffective, listActivations, listCoverage,
+  createRegistration, getActivationEffective, listActivations, listCoverage,
   listJurisdictions, listLegalBases, listProviderConnections, listRegistrations, listTaxTypes, proposeActivation,
   proposeLegalBasis, withdrawActivation, withdrawLegalBasis,
 } from "./governanceService";
@@ -53,6 +55,7 @@ function SimpleForm({ open, title, fields, onClose, onSubmit, submitLabel, descr
               <input id={`${base}-${f.key}`} type={f.type || "text"} className={FORM_CONTROL_CLASS} value={form[f.key] ?? ""}
                      onChange={set(f.key)} required={f.required} />
             )}
+            {f.feedback?.(form)}
           </Field>
         ))}
       </FormGrid>
@@ -87,6 +90,9 @@ export function ObligationsScreen({ user }) {
     { key: "tax_type_id", label: "Tax type", required: true, options: typeOpts(refs.taxTypes) },
   ];
   const done = () => { setAdding(null); setReload((n) => n + 1); };
+  // India GST registrations get the same GSTIN checksum feedback as the backend applies.
+  const gstinFeedback = (form) => (isIndianGstRegistration(jName(Number(form.jurisdiction_id)), tName(Number(form.tax_type_id)))
+    ? <GstinFeedback value={form.registration_number} /> : null);
 
   return (
     <section className={PANEL} aria-labelledby="t3-title">
@@ -111,6 +117,11 @@ export function ObligationsScreen({ user }) {
               Valid {r.valid_from} → {r.valid_to || "open"} · recorded by {nameOf(r.created_by)} · evidence{" "}
               {r.evidence_attached ? "document attached" : r.evidence_ref ? `ref ${r.evidence_ref}` : "none"}
             </p>
+            {r.verification_status === "NOT_VALID" && (
+              <p role="alert" className="text-xs text-red-800">
+                This registration number failed validation, so it cannot be used for India GST invoices. Record a corrected registration.
+              </p>
+            )}
             {proposer && !r.evidence_attached && (
               <div className="mt-2"><EvidenceUpload kind="registrations" id={r.id} label="Registration certificate" onDone={() => setReload((n) => n + 1)} /></div>
             )}
@@ -135,8 +146,8 @@ export function ObligationsScreen({ user }) {
             {proposer && b.status === "PROPOSED" && !b.evidence_attached && (
               <div className="mt-2"><EvidenceUpload kind="legal-bases" id={b.id} label="Supporting document" onDone={() => setReload((n) => n + 1)} /></div>
             )}
-            <DecisionBar user={user} record={b} proposerId={b.recorded_by} noun="legal basis"
-                         decide={decideLegalBasis} withdraw={withdrawLegalBasis} onDone={() => setReload((n) => n + 1)} />
+            <DecisionBar user={user} record={b} proposerId={b.recorded_by} noun="legal basis" zoikoApproval
+                         withdraw={withdrawLegalBasis} onDone={() => setReload((n) => n + 1)} />
             <TenantEvidenceExport user={user} kind="legal_basis" id={b.id} />
           </li>
         ))}
@@ -146,14 +157,14 @@ export function ObligationsScreen({ user }) {
       <SimpleForm open={adding === "registration"} title="Add a registration" submitLabel="Add registration"
                   onClose={() => setAdding(null)}
                   fields={[...common,
-                    { key: "registration_number", label: "Registration number", required: true },
+                    { key: "registration_number", label: "Registration number", required: true, feedback: gstinFeedback },
                     { key: "valid_from", label: "Valid from", type: "date", required: true },
                     { key: "valid_to", label: "Valid to (exclusive)", type: "date" },
                     { key: "evidence_ref", label: "Evidence reference" }]}
                   onSubmit={async (f) => { await createRegistration(clean({ ...f, seller_entity_id: num(f.seller_entity_id),
                     jurisdiction_id: num(f.jurisdiction_id), tax_type_id: num(f.tax_type_id) })); done(); }} />
       <SimpleForm open={adding === "basis"} title="Propose a legal basis" submitLabel="Propose"
-                  description="For charging tax without a registration. A different finance approver decides it."
+                  description="For charging tax without a registration. Zoiko's tax approver decides it."
                   onClose={() => setAdding(null)}
                   fields={[...common,
                     { key: "legal_basis", label: "Legal basis", required: true, hint: "Cite the provision." },
@@ -211,8 +222,8 @@ export function ActivationsScreen({ user }) {
   return (
     <section className={PANEL} aria-labelledby="t4-title">
       <SectionTitle id="t4-title" title="Activations">
-        Turn on calculation for a market the platform offers. Needs a registration or approved legal basis, and a
-        different finance approver.
+        Turn on calculation for a market the platform offers. Needs a registration or approved legal basis, and
+        approval by Zoiko's tax approver.
       </SectionTitle>
       <div className="mb-3 flex flex-wrap items-end gap-2">
         <div className="w-72"><EntitySelect entities={entities} value={entityId} onChange={setEntityId} /></div>
@@ -230,12 +241,12 @@ export function ActivationsScreen({ user }) {
               {humanize(a.mode)} from {a.effective_from}{a.effective_to ? ` to ${a.effective_to}` : ""}
               {a.provider_connection_id ? ` · provider connection #${a.provider_connection_id}` : ""}
               {a.registration_id ? ` · registration #${a.registration_id}` : a.legal_basis_id ? ` · legal basis #${a.legal_basis_id}` : ""}
-              {" "}· proposed by {nameOf(a.proposed_by)}{a.approved_by ? ` · decided by ${nameOf(a.approved_by)}` : ""}
+              {" "}· proposed by {nameOf(a.proposed_by)}{a.approved_by ? " · decided by Zoiko tax approval" : ""}{a.decision_reason ? ` · decision: ${a.decision_reason}` : ""}
             </p>
             {a.verification_label && <p className="text-xs text-amber-900 dark:text-amber-200">{a.verification_label}</p>}
             {a.status === "APPROVED" && <Effective activation={a} />}
-            <DecisionBar user={user} record={a} proposerId={a.proposed_by} noun="activation"
-                         decide={decideActivation} withdraw={withdrawActivation} onDone={() => setReload((n) => n + 1)} />
+            <DecisionBar user={user} record={a} proposerId={a.proposed_by} noun="activation" zoikoApproval
+                         withdraw={withdrawActivation} onDone={() => setReload((n) => n + 1)} />
             <TenantEvidenceExport user={user} kind="activation" id={a.id} />
           </li>
         ))}

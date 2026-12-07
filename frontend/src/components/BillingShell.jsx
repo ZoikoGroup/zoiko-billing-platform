@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { prefetchHandlers } from "../routePrefetch";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Navigate, useLocation, useNavigate } from "react-router-dom";
 import {
   X,
   ChevronDown,
@@ -46,7 +46,10 @@ import {
   ChevronsRight,
   LogOut,
   Link2,
+  Scale,
   Shield,
+  BadgeCheck,
+  Repeat,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { loadGlobalBillingConfig, subscribeBillingConfigInvalidation } from "../service/billingConfigCache";
@@ -58,6 +61,7 @@ import PrivilegedSessionBanner from "./PrivilegedSessionBanner";
 import TriageStrip from "./TriageStrip";
 import CommandPalette from "./CommandPalette";
 import TrialBanner from "./TrialBanner";
+import useSubscriptionLock, { SUBSCRIPTION_PAGE } from "./useSubscriptionLock";
 import { PageHeaderAccentContext } from "./billing-ui";
 import { displayNameOf, initialsOf, labelOf } from "../utils/userIdentity";
 
@@ -156,6 +160,7 @@ const NAV_SECTIONS = [
       { label: "Invoice Schedule", href: "/billing/invoice-schedules", icon: Calendar },
       { label: "Credit Notes", href: "/billing/credit-notes", icon: ClipboardCheck },
       { label: "Credit Note Dashboard", href: "/billing/credit-notes/dashboard", icon: LayoutDashboard },
+      { label: "Debit Notes", href: "/billing/debit-notes", icon: ClipboardCheck },
       { label: "Reports", href: "/billing/invoicing/reports", icon: FileText },
       { label: "Settings", href: "/billing/invoices/settings", icon: SlidersHorizontal },
     ],
@@ -166,6 +171,9 @@ const NAV_SECTIONS = [
     children: [
       { label: "Payment List", href: "/billing/payments", icon: Receipt },
       { label: "Payment Dashboard", href: "/billing/payments/dashboard", icon: LayoutDashboard },
+      // R3 follow-up 3: org_admin reaches the merged Stripe screen from the Payments & Integrations footer group;
+      // billing_admin has no footer group, so the same screen is listed here for that role only.
+      { label: "Stripe", href: "/organization-admin/stripe-onboarding", icon: Link2, billingAdminOnly: true },
       { label: "Receivables & Collections", href: "/billing/collections-receivables", icon: WalletCards },
       { label: "Credits", href: "/billing/credits", icon: CircleDollarSign },
       { label: "Refunds", href: "/billing/refunds", icon: Undo2 },
@@ -177,7 +185,6 @@ const NAV_SECTIONS = [
       { label: "Promise to Pay", href: "/billing/promise-to-pay", icon: HandCoins },
       { label: "Collections Dashboard", href: "/billing/collections/dashboard", icon: LayoutDashboard },
       { label: "Reports", href: "/billing/payments/reports", icon: FileText },
-      { label: "Stripe Connect", href: "/billing/payments/stripe-connect", icon: Link2 },
       { label: "Settings", href: "/billing/payments/settings", icon: SlidersHorizontal },
     ],
   },
@@ -202,7 +209,7 @@ const NAV_SECTIONS = [
 // reviewed Section 0 plan — everything else moved into in-page tabs of
 // the hub page it conceptually belongs to (routes were never deleted from
 // App.jsx, only demoted from a direct sidebar link to a tab).
-const SUPER_ADMIN_NAV_SECTIONS = [
+export const SUPER_ADMIN_NAV_SECTIONS = [
   {
     label: "Command Center",
     items: [
@@ -213,8 +220,30 @@ const SUPER_ADMIN_NAV_SECTIONS = [
     label: "Platform",
     items: [
       { label: "Organizations", href: "/super-admin/organizations", icon: Building2 },
+      { label: "Plan Management", href: "/super-admin/plan-management", icon: Repeat },
       { label: "Users", href: "/super-admin/users", icon: UserCog },
+      // R2-1: platform_role.manage (platform_administrator); the backend is the authority.
+      {
+        label: "Platform Roles",
+        href: "/super-admin/platform-roles",
+        icon: ShieldCheck,
+        visibleTo: (user) => user?.platform_role === "platform_administrator",
+      },
+      // R2-14 (D-R2-c): tax_certification.mode (platform_administrator); the backend is the authority.
+      {
+        label: "Certification modes",
+        href: "/super-admin/certification-modes",
+        icon: BadgeCheck,
+        visibleTo: (user) => user?.platform_role === "platform_administrator",
+      },
       { label: "Support Access (JIT)", href: "/super-admin/support-access", icon: Shield },
+      // D6: platform operations; the backend (webhook_inbox.read) is the authority.
+      {
+        label: "Webhook Inbox",
+        href: "/super-admin/webhook-inbox",
+        icon: Link2,
+        visibleTo: (user) => user?.platform_role === "reliability_operator",
+      },
     ],
   },
   {
@@ -228,10 +257,28 @@ const SUPER_ADMIN_NAV_SECTIONS = [
     // ZB-TAX-ARCH-001 Phase 5a: only Zoiko tax staff (TAX_REVIEWER /
     // TAX_PUBLISHER) see it; platform administrators have no tax access by
     // default (the backend's tax_registry.* capabilities are explicit-only).
-    label: "Tax",
-    visibleTo: (user) => ["tax_reviewer", "tax_publisher"].includes(user?.platform_role),
+    // D6 (renamed from "Tax"): each entry is visible only to its own roles; the
+    // backend capabilities remain the authority.
+    label: "Tax & Compliance",
+    visibleTo: (user) => ["tax_reviewer", "tax_publisher", "tenant_tax_approver", "release_signatory", "auditor"]
+      .includes(user?.platform_role),
     items: [
-      { label: "Tax Control Center", href: "/super-admin/tax/inbox", icon: Landmark },
+      {
+        label: "Tax Control Center", href: "/super-admin/tax/inbox", icon: Landmark,
+        visibleTo: (user) => ["tax_reviewer", "tax_publisher"].includes(user?.platform_role),
+      },
+      {
+        label: "Tenant Approvals", href: "/super-admin/tax-approvals", icon: UserCheck,
+        visibleTo: (user) => user?.platform_role === "tenant_tax_approver",
+      },
+      {
+        label: "Compliance Dashboard", href: "/super-admin/tax-compliance", icon: ClipboardCheck,
+        visibleTo: (user) => ["tenant_tax_approver", "tax_publisher", "auditor"].includes(user?.platform_role),
+      },
+      {
+        label: "Certification & Release", href: "/super-admin/tax-certification", icon: BadgeCheck,
+        visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
+      },
     ],
   },
   {
@@ -261,8 +308,17 @@ const WORKSPACE_NAV_ITEMS = [
   { label: "Help & Documentation", href: "/billing/workspace/help", icon: HelpCircle },
 ];
 
-const FOOTER_NAV_ITEMS = [
+export const FOOTER_NAV_ITEMS = [
   { label: "User Management", href: "/organization-admin/users", icon: UserCog },
+  {
+    label: "Payments & Integrations",
+    icon: Landmark,
+    children: [
+      { label: "Accounting Export", href: "/organization-admin/accounting-export", icon: FileText },
+      { label: "Stripe", href: "/organization-admin/stripe-onboarding", icon: Link2 },
+      { label: "Payout Reconciliation", href: "/organization-admin/payout-reconciliation", icon: Scale },
+    ],
+  },
   { label: "Platform Support Access", href: "/organization-admin/privileged-access-log", icon: Shield },
 ];
 
@@ -579,14 +635,16 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
 // Accordion sidebar for org_admin / billing_admin — unchanged by the
 // super_admin flat-sidebar redesign (see SuperAdminSidebarContent below,
 // which super_admin renders instead of this component entirely).
-export function SidebarContent({ onNavigate, role }) {
+export function SidebarContent({ onNavigate, role, locked = false }) {
   const { pathname, search } = useLocation();
 
   // NAV_SECTIONS no longer carries any superAdminOnly entries — those moved
   // to SUPER_ADMIN_NAV_SECTIONS entirely, so every remaining section here
   // applies to org_admin/billing_admin.
   const featureConfig = useBillingFeatureConfig();
-  const visibleSections = filterNavByFeatures(NAV_SECTIONS, featureConfig);
+  const visibleSections = filterNavByFeatures(NAV_SECTIONS, featureConfig).map((section) => (section.children
+    ? { ...section, children: section.children.filter((c) => !c.billingAdminOnly || role === "billing_admin") }
+    : section));
 
   const visibleTop = TOP_NAV_ITEMS.filter((item) => !item.orgAdminOnly || role !== "billing_admin");
 
@@ -594,6 +652,8 @@ export function SidebarContent({ onNavigate, role }) {
   const showOrgNav = role === "org_admin";
 
   const visibleFooter = role === "org_admin" ? FOOTER_NAV_ITEMS : [];
+  // Footer groups (Payments & Integrations) take part in the same single-expand accordion as the sections.
+  const accordionSections = [...visibleSections, ...visibleFooter.filter((item) => item.children)];
 
   // Single-expand: opening a section closes the previously open one. With no
   // explicit toggle on the current route, the section containing the route
@@ -606,11 +666,40 @@ export function SidebarContent({ onNavigate, role }) {
   useEffect(() => { setSectionChoice(null); }, [currentRoute]);
 
   function isSectionExpanded(section) {
-    return sectionExpandedIn(sectionChoice, section, pathname, search, visibleSections);
+    return sectionExpandedIn(sectionChoice, section, pathname, search, accordionSections);
   }
 
   function toggleSection(section) {
-    setSectionChoice((prev) => toggleSectionIn(prev, section, pathname, search, visibleSections));
+    setSectionChoice((prev) => toggleSectionIn(prev, section, pathname, search, accordionSections));
+  }
+
+  // Trial over, nothing paid: the workspace is closed and only the Zoiko
+  // Subscription page (to pay) is reachable — the navigation says so.
+  if (locked) {
+    return (
+      <div className="flex h-full min-h-0 flex-col" data-testid="locked-sidebar">
+        <div className="mb-6 flex shrink-0 flex-col gap-2">
+          <span className="inline-flex w-fit items-center rounded-xl bg-white px-4 py-2.5 shadow-sm">
+            <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40" className="h-10 w-auto" />
+          </span>
+          {ROLE_LABELS[role] ? (
+            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#94A3B8]">{ROLE_LABELS[role]}</p>
+          ) : null}
+        </div>
+        <div className="mb-4 rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-sm text-red-100">
+          <p className="flex items-center gap-2 font-semibold text-white">
+            <Shield className="h-4 w-4 text-red-300" /> Account locked
+          </p>
+          <p className="mt-1.5 text-xs leading-5 text-red-100/80">
+            Your free trial is over. Pay for a plan to unlock every feature — your data is kept.
+          </p>
+        </div>
+        <nav className="min-h-0 flex-1" aria-label="Locked account">
+          <FlatNavItem href={SUBSCRIPTION_PAGE} icon={CreditCard} label="Zoiko Subscription" pathname={pathname} search={search} onNavigate={onNavigate} />
+        </nav>
+        <SidebarFooter onNavigate={onNavigate} />
+      </div>
+    );
   }
 
   return (
@@ -640,7 +729,7 @@ export function SidebarContent({ onNavigate, role }) {
         </button>
       </div>
 
-      <div className="sidebar-nav flex-1 min-h-0 space-y-3 overflow-y-auto overscroll-contain pb-4 pr-1">
+      <nav aria-label="Main navigation" className="sidebar-nav flex-1 min-h-0 space-y-3 overflow-y-auto overscroll-contain pb-4 pr-1">
         {showOrgNav && visibleTop.length > 0 ? (
           <div className="mb-6 space-y-3 border-b border-white/10 pb-6">
             {visibleTop.map((item) => (
@@ -701,11 +790,13 @@ export function SidebarContent({ onNavigate, role }) {
                 search={search}
                 onNavigate={onNavigate}
                 sectionStyle
+                expanded={item.children ? isSectionExpanded(item) : undefined}
+                onToggle={item.children ? () => toggleSection(item) : undefined}
               />
             ))}
           </div>
         ) : null}
-      </div>
+      </nav>
 
       <SidebarFooter onNavigate={onNavigate} />
     </div>
@@ -756,7 +847,7 @@ function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleColl
         </button>
       </div>
 
-      <div className="sidebar-nav flex-1 min-h-0 space-y-1 overflow-y-auto overscroll-contain pr-1">
+      <nav aria-label="Super Admin navigation" className="sidebar-nav flex-1 min-h-0 space-y-1 overflow-y-auto overscroll-contain pr-1">
         <div className="cockpit-strip mb-3 space-y-1 border-b border-white/10 pb-4">
           <CockpitLink
             to="/super-admin/dashboard"
@@ -773,7 +864,7 @@ function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleColl
           <div key={section.label}>
             {collapsed ? null : <FlatSectionLabel label={section.label} />}
             <div className="space-y-1">
-              {section.items.map((item) => (
+              {section.items.filter((item) => !item.visibleTo || item.visibleTo(user)).map((item) => (
                 <FlatNavItem
                   key={item.href}
                   href={item.href}
@@ -816,7 +907,7 @@ function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleColl
             />
           </div>
         </div>
-      </div>
+      </nav>
 
       <SidebarFooter collapsed={collapsed} onNavigate={onNavigate} />
     </div>
@@ -855,6 +946,8 @@ export default function BillingShell({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const { role } = useAuth();
+  const { pathname: shellPath } = useLocation();
+  const lock = useSubscriptionLock(role);
   const cockpit = useCockpitStatus(role === "super_admin");
   const [collapsed, setCollapsed] = useState(readStoredCollapsed);
 
@@ -935,7 +1028,7 @@ export default function BillingShell({ children }) {
                 onToggleCollapsed={toggleCollapsed}
               />
             ) : (
-              <SidebarContent onNavigate={() => setSidebarOpen(false)} role={role} />
+              <SidebarContent onNavigate={() => setSidebarOpen(false)} role={role} locked={lock.locked} />
             )}
           </div>
         </aside>
@@ -961,7 +1054,13 @@ export default function BillingShell({ children }) {
             {/* Super-admin page headers all take the sidebar's navy. */}
             <PageHeaderAccentContext.Provider value={isSuperAdmin ? "navy" : null}>
               <Suspense fallback={<ContentSkeleton />}>
-                {children}
+                {lock.checking ? (
+                  <ContentSkeleton />
+                ) : lock.locked && shellPath !== SUBSCRIPTION_PAGE ? (
+                  <Navigate to={SUBSCRIPTION_PAGE} replace />
+                ) : (
+                  children
+                )}
               </Suspense>
             </PageHeaderAccentContext.Provider>
           </div>

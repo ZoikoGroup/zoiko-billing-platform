@@ -199,7 +199,8 @@ class PaymentRepository(BaseRepository[Payment]):
         if date_to:
             date_to = date_cls.fromisoformat(date_to) if isinstance(date_to, str) else date_to
             query = query.filter(Payment.payment_date <= date_to)
-        return float(query.scalar())
+        from app.modules.billing.services.metrics import base_money
+        return base_money(self.db, organization_id)(query.scalar())
 
     def get_collected_against_overdue_invoices(
         self,
@@ -241,7 +242,8 @@ class PaymentRepository(BaseRepository[Payment]):
             )
             .scalar()
         )
-        return float(result)
+        from app.modules.billing.services.metrics import base_money
+        return base_money(self.db, organization_id)(result)
 
     def get_daily_payment_trend(
         self,
@@ -269,7 +271,9 @@ class PaymentRepository(BaseRepository[Payment]):
             .order_by(Payment.payment_date)
             .all()
         )
-        lookup = {r.day: (float(r.amount), r.count) for r in rows}
+        from app.modules.billing.services.metrics import base_money
+        money = base_money(self.db, organization_id)
+        lookup = {r.day: (money(r.amount), r.count) for r in rows}
         result = []
         current = start_date
         while current <= end_date:
@@ -311,7 +315,9 @@ class PaymentRepository(BaseRepository[Payment]):
             .order_by("yr", "mo")
             .all()
         )
-        lookup = {(int(r.yr), int(r.mo)): (float(r.amount), r.count) for r in rows}
+        from app.modules.billing.services.metrics import base_money
+        money = base_money(self.db, organization_id)
+        lookup = {(int(r.yr), int(r.mo)): (money(r.amount), r.count) for r in rows}
         from app.modules.billing.utils.date_utils import MONTH_NAMES
         result = []
         current = start_date.replace(day=1)
@@ -383,30 +389,34 @@ class PaymentRepository(BaseRepository[Payment]):
             outstanding_amount, pending_count, failed_count, processing_count, cancelled_count,
         ) = row
 
-        cleared_amount = float(cleared_amount)
+        from app.modules.billing.services.metrics import base_money
+        money = base_money(self.db, organization_id)
+        cleared_dec = Decimal(str(cleared_amount))
+        cleared_amount = money(cleared_amount)
         cleared_count = int(cleared_count)
-        avg_payment_value = (cleared_amount / cleared_count) if cleared_count else 0.0
+        avg_payment_value = money(cleared_dec / cleared_count) if cleared_count else 0.0
 
         window_days = 30
         window_start = date_cls.today() - timedelta(days=window_days - 1)
-        cleared_amount_last_30_days = float(
+        cleared_30_dec = Decimal(str(
             self.db.query(func.coalesce(func.sum(Payment.amount * rate), 0)).filter(
                 Payment.organization_id == organization_id,
                 Payment.is_active == True,
                 Payment.status == "cleared",
                 Payment.payment_date >= window_start,
-            ).scalar()
-        )
-        avg_per_day = cleared_amount_last_30_days / window_days
+            ).scalar() or 0
+        ))
+        cleared_amount_last_30_days = money(cleared_30_dec)
+        avg_per_day = money(cleared_30_dec / window_days)
 
         return {
             "total_count": int(total_count),
             "cleared_amount": cleared_amount,
             "cleared_count": cleared_count,
             "avg_payment_value": avg_payment_value,
-            "refunded_amount": float(refunded_amount),
+            "refunded_amount": money(refunded_amount),
             "refunded_count": int(refunded_count),
-            "outstanding_amount": float(outstanding_amount),
+            "outstanding_amount": money(outstanding_amount),
             "pending_count": int(pending_count),
             "failed_count": int(failed_count),
             "processing_count": int(processing_count),
@@ -427,7 +437,7 @@ class PaymentRepository(BaseRepository[Payment]):
         most recent instead."""
         from sqlalchemy import select, func as sa_func
 
-        from app.modules.billing.services.metrics import rate_case
+        from app.modules.billing.services.metrics import base_money, rate_case
         subq = (
             select(PaymentAllocation.payment_id, sa_func.coalesce(sa_func.sum(PaymentAllocation.amount), 0).label("total_alloc"))
             .group_by(PaymentAllocation.payment_id)
@@ -458,7 +468,7 @@ class PaymentRepository(BaseRepository[Payment]):
         return {
             "items": items,
             "total": total,
-            "total_unallocated_amount": round(float(total_unallocated or 0), 2),
+            "total_unallocated_amount": base_money(self.db, organization_id)(total_unallocated),
             "page": page,
             "per_page": per_page,
             "pages": pages,

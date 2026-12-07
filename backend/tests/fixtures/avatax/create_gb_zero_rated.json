@@ -1,0 +1,2 @@
+{"status": 200, "headers": {}, "body": {"id": 1003, "code": "ESTIMATE", "type": "SalesOrder", "status": "Temporary", "date": "2026-06-01", "currencyCode": "GBP", "totalAmount": 100.0, "totalTax": 0.0,
+ "lines": [{"lineNumber": "1", "taxableAmount": 0.0, "tax": 0.0, "exemptReason": "Zero Rated", "details": [{"country": "GB", "region": null, "jurisCode": "GB", "jurisName": "UNITED KINGDOM", "jurisType": "Country", "taxType": "VAT", "taxName": "GB VAT", "rate": 0.0, "tax": 0.0, "taxableAmount": 0.0, "exemptReason": "Zero Rated"}]}]}}

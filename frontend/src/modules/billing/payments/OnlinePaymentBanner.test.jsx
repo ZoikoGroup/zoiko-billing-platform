@@ -19,7 +19,7 @@ describe("OnlinePaymentBanner", () => {
     m.readiness.mockResolvedValue({ available: false, reason: "onboarding_incomplete" });
     renderBanner();
     expect(await screen.findByText(/onboarding isn't finished/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /resume stripe onboarding/i })).toHaveAttribute("href", "/billing/payments/stripe-connect");
+    expect(screen.getByRole("link", { name: /resume stripe onboarding/i })).toHaveAttribute("href", "/organization-admin/stripe-onboarding");
   });
 
   it("links to Stripe Connect setup when no account is connected", async () => {

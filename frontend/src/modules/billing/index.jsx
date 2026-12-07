@@ -55,6 +55,8 @@ export { default as InvoiceDetailPage } from "./invoicing/invoice-detail";
 export { default as CreditNotesPage } from "./invoicing/credit-notes";
 export { default as CreditNoteDashboardPage } from "./invoicing/credit-note-dashboard";
 export { default as CreditNoteDetailPage } from "./invoicing/credit-note-detail";
+export { default as DebitNotesPage } from "./invoicing/debit-notes";
+export { default as DebitNoteDetailPage } from "./invoicing/debit-note-detail";
 export { default as InvoiceReportsPage } from "./invoicing/reports";
 export { default as MoneyInPage } from "./payments/payment-list";
 export { default as PaymentDetailPage } from "./payments/payment-detail";
@@ -74,7 +76,6 @@ export { default as WriteOffDashboardPage } from "./payments/write-off-dashboard
 export { default as WriteOffDetailPage } from "./payments/write-off-detail";
 export { default as PaymentReportsPage } from "./payments/reports";
 export { default as PaymentSettingsPage } from "./payments/settings";
-export { default as StripeConnectSettingsPage } from "./payments/stripe-connect";
 export { default as StripeConnectCallbackPage } from "./payments/stripe-connect-callback";
 export { default as TaxPage } from "./tax/tax-rates";
 export { default as TaxDashboardPage } from "./tax/dashboard";

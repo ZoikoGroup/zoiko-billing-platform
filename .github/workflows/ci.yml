@@ -132,6 +132,12 @@ jobs:
     env:
       BILLING_DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci?sslmode=disable"
       MFA_ENCRYPTION_KEY: "_Ihi7doCMnJ1O5YmFODJluXhQiSsHgcPhHpXSt8peoo="
+      # CI-only placeholders for the tax-identifier keys (P0-2). Throwaway values
+      # generated for this workflow; they protect nothing real. Production and
+      # staging use their own keys from the secret manager (see FINAL_REPORT.md
+      # "Before merge"). The encryption key must differ from MFA_ENCRYPTION_KEY.
+      TAX_IDENTIFIER_ENCRYPTION_KEY: "vc_0059JX2PDGTSiZl2Z8zDFR4-GJfHEtw6gIOW10NM="
+      TAX_IDENTIFIER_HASH_KEY: "dfT5WvX1B6jQldevURrhXUJKEL18iTvEIRzcK4W4dl0"
       STRIPE_SECRET_KEY: "sk_test_ci_placeholder"
       STRIPE_PUBLISHABLE_KEY: "pk_test_ci_placeholder"
     defaults:
@@ -173,7 +179,7 @@ jobs:
               exit 1
             fi
           done
-          python -m pytest tests/test_tax_phase1_registry_pg.py tests/test_tax_phase2_pg.py tests/test_tax_phase3a_pg.py tests/test_tax_phase3b_pg.py tests/test_tax_phase4a_pg.py tests/test_tax_phase4a2_pg.py tests/test_tax_phase4c_pg.py tests/test_tax_phase8_pg.py -v -rs             --junitxml=tax-pg-results.xml || {
+          python -m pytest tests/test_tax_phase1_registry_pg.py tests/test_tax_phase2_pg.py tests/test_tax_phase3a_pg.py tests/test_tax_phase3b_pg.py tests/test_tax_phase4a_pg.py tests/test_tax_phase4a2_pg.py tests/test_tax_phase4c_pg.py tests/test_tax_phase8_pg.py tests/test_invoice_revision_triggers_pg.py -v -rs             --junitxml=tax-pg-results.xml || {
             python scripts/ci_annotate_failures.py junit tax-pg-results.xml
             exit 1
           }
@@ -181,7 +187,7 @@ jobs:
           # approval racing the activation job (Phase 8 PR 3). They COMMIT to
           # this throwaway database, so they run last and alone.
           TAX_PG_RACE_COMMITS=1 python -m pytest tests/test_tax_phase4d0_worker_pg.py tests/test_tax_phase8_race_pg.py \
-            tests/test_tax_phase8_retro_race_pg.py tests/test_tax_phase8_source_race_pg.py \
+            tests/test_tax_phase8_retro_race_pg.py tests/test_tax_phase8_source_race_pg.py tests/test_tax_debit_numbering_pg.py \
             -v -rs --junitxml=tax-pg-race-results.xml || {
             python scripts/ci_annotate_failures.py junit tax-pg-race-results.xml
             exit 1

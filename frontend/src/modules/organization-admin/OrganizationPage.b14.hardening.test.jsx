@@ -74,9 +74,10 @@ describe("B14-B fields", () => {
       Email: "billing@acme.example", Phone: "+91 98 7654 3210", Website: "https://acme.example",
       "Street Address": "1 Main St", City: "Pune", "State / Region": "MH", "Postal Code": "411001", Country: "India",
       Currency: "INR", Timezone: "Asia/Kolkata", "Fiscal Year Start": "04-01", "Fiscal Year End": "03-31",
-      "Tax ID": "27AAAPL1234C1ZV", "Registration Number": "U72200MH2020PTC123456",
+      "Tax ID": "", "Registration Number": "U72200MH2020PTC123456",
     };
     for (const [label, value] of Object.entries(expectations)) expect(within(dialog).getByLabelText(label)).toHaveValue(value);
+    // R2-14: the tax ID is encrypted at rest; the form never prefills it, plaintext or masked.
     const readOnly = within(dialog).getByLabelText("Read-only organization details");
     expect(readOnly).toHaveTextContent("ACME");
     expect(within(dialog).queryByLabelText(/organization code/i)).toBeNull();
@@ -100,15 +101,19 @@ describe("B14 save behaviour", () => {
     expect(m.update.mock.calls[0][0]).toEqual({ phone: "+91 11 2222 3333", website: null });
   });
 
-  it("invalid email / fiscal date are caught before the API, next to the field", async () => {
+  it("invalid email / phone / website are caught before the API, next to the field", async () => {
     await openEdit();
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "not-an-email" } });
-    fireEvent.change(screen.getByLabelText("Fiscal Year Start"), { target: { value: "13-40" } });
+    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "call me" } });
+    fireEvent.change(screen.getByLabelText("Website"), { target: { value: "nope" } });
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
     expect(await screen.findByText("Enter a valid email address.")).toBeInTheDocument();
-    expect(screen.getByText("Use MM-DD, e.g. 04-01.")).toBeInTheDocument();
+    expect(screen.getByText(/Enter a valid phone number/)).toBeInTheDocument();
+    expect(screen.getByText(/Enter a valid website/)).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toHaveAttribute("aria-invalid", "true");
     expect(m.update).not.toHaveBeenCalled();
+    // The helper still enforces the backend's MM-DD rule for any other caller.
+    expect(validateOrgForm({ ...orgToForm(ORG), fiscal_year_start: "13-40" }).fiscal_year_start).toBe("Use MM-DD, e.g. 04-01.");
   });
 
   it("a failed save keeps the dialog and the user's input; the page keeps the saved value", async () => {
@@ -155,6 +160,10 @@ describe("B14 helpers mirror the backend", () => {
   it("orgFormChanges trims, upper-cases currency and never nulls the name", () => {
     const original = orgToForm(ORG);
     expect(orgFormChanges({ ...original, currency: "usd", name: "  Acme Org  " }, original)).toEqual({ currency: "USD" });
+    expect(original.tax_no).toBe("");
+    expect(orgFormChanges({ ...original, tax_no: "••••C1ZV" }, original)).toEqual({});   // masked echo ignored
+    expect(orgFormChanges({ ...original, tax_no: "" }, { ...original, tax_no: "••••C1ZV" })).toEqual({});
+    expect(orgFormChanges({ ...original, tax_no: "DE999888777" }, original)).toEqual({ tax_no: "DE999888777" });
     expect(validateOrgForm({ ...original, name: " " }).name).toBeTruthy();
     expect(validateOrgForm({ ...original, postal_code: "x".repeat(21) }).postal_code).toBeTruthy();
   });

@@ -26,6 +26,7 @@ from app.modules.tax.enums import (
     ReviewItemStatus,
     VerificationStatus,
 )
+from app.modules.tax.identifier_crypto import mask_identifier
 from app.modules.tax.models import (
     CustomerExemptionCertificate,
     CustomerTaxId,
@@ -85,7 +86,7 @@ class TaxReviewService:
         ):
             expired = r.valid_to <= today
             created += self._raise(now, r.organization_id, "EntityTaxRegistration", r.id, r.valid_to, expired,
-                                   f"Registration {r.registration_number} "
+                                   f"Registration {mask_identifier(r.registration_number)} "
                                    f"{'ended' if expired else 'ends'} on {r.valid_to.isoformat()}.")
 
         for c in self.db.query(CustomerExemptionCertificate).filter(

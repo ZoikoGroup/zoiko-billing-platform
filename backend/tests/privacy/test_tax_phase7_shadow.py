@@ -187,7 +187,7 @@ def test_the_platform_chooses_one_pack_per_code_with_mfa_and_audit(db_session, c
                                                   exit_min_days=1, reason="x")
 
 
-# ── HTTP and T13 ────────────────────────────────────────────────────────
+# ── HTTP and ARCH-T13 ────────────────────────────────────────────────────────
 
 def test_tenant_screens_drill_down_and_csv_platform_aggregate_only(db_session, client_for, w):
     inv = legacy_invoice(w, number="INV-SECRET-77", rate="5")
@@ -205,7 +205,7 @@ def test_tenant_screens_drill_down_and_csv_platform_aggregate_only(db_session, c
     assert enrolments[0]["state"] == "ACTIVE" and enrolments[0]["exit_signal"]["advisory"] is True
 
     staff = client_for(make_super_admin(db_session, "tp@p7s.example", PlatformRole.TAX_PUBLISHER))
-    assert staff.get(f"{T}/summary").status_code == 403                           # T13
+    assert staff.get(f"{T}/summary").status_code == 403                           # ARCH-T13
     aggregate = staff.get(f"{P}/aggregate")
     assert aggregate.status_code == 200 and aggregate.json()["compared"] == 1
     assert "INV-SECRET-77" not in aggregate.text and SECRET not in aggregate.text

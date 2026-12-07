@@ -507,6 +507,11 @@ def update_user(
             organization_id=org_id, key="security.custom_roles", actor_id=current_user.id,
         )
 
+    if data.is_active is False and user.is_active:
+        from app.modules.super_admin.platform_role_service import guard_last_holder
+
+        guard_last_holder(db, user)                     # R2-8 (no-op for tenant users)
+
     old_values = {}
     new_values = {}
     for field, value in data.model_dump(exclude_unset=True).items():
@@ -574,6 +579,9 @@ def deactivate_user(
         raise NotFoundException("User", "id")
     if user.id == current_user.id:
         raise BadRequestException("You cannot deactivate your own account.")
+    from app.modules.super_admin.platform_role_service import guard_last_holder
+
+    guard_last_holder(db, user)                         # R2-8 (no-op for tenant users)
     user.is_active = False
 
     from app.modules.super_admin.audit_service import PlatformAuditService

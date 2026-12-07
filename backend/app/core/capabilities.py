@@ -137,6 +137,34 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     "tax_registry.read": {PlatformRole.TAX_REVIEWER, PlatformRole.TAX_PUBLISHER},
     "tax_registry.write": {PlatformRole.TAX_REVIEWER},
     "tax_registry.approve": {PlatformRole.TAX_PUBLISHER},
+    # ── Webhook inbox (P0-6): the reliability operator reads inbox counts and
+    # metadata and replays failed / dead-letter events. Explicit-only: payload
+    # bodies are never exposed and a replay re-runs money-affecting handlers.
+    "webhook_inbox.read": {PlatformRole.RELIABILITY_OPERATOR},
+    "webhook_inbox.replay": {PlatformRole.RELIABILITY_OPERATOR},
+    # ── Tenant tax approvals (P0-9): Zoiko's approver decides a tenant's tax
+    # activation / regime change from a redacted view. Explicit-only.
+    "tenant_tax.read": {PlatformRole.TENANT_TAX_APPROVER},
+    "tenant_tax.decide": {PlatformRole.TENANT_TAX_APPROVER},
+    # Counts-only compliance dashboard: no identifiers, no amounts.
+    "tax_compliance.read": {PlatformRole.TENANT_TAX_APPROVER, PlatformRole.TAX_PUBLISHER, PlatformRole.AUDITOR},
+    # ── Certification & release (P0-10). Read is open to the tax publisher and
+    # auditor; only the release signatory signs, and only gates assigned to them.
+    "tax_certification.read": {PlatformRole.RELEASE_SIGNATORY, PlatformRole.TAX_PUBLISHER, PlatformRole.AUDITOR},
+    "tax_certification.sign": {PlatformRole.RELEASE_SIGNATORY},
+    # Registering scopes, moving state, reopening, switching flags (G8 only). The
+    # tax publisher and auditor stay read-only on this screen.
+    "tax_certification.manage": {PlatformRole.RELEASE_SIGNATORY},
+    # Assigning gates to signatories is a platform-administration decision.
+    "tax_certification.assign": set(),
+    # R2-2: change a flag's enforcement mode (off | audit | enforce). Platform administrator (implicit), with
+    # MFA step-up, a reason and an audit entry. Not explicit-only.
+    "tax_certification.mode": set(),
+    # R3-1 (D-R2-c): list unmatched scopes and set their seller / registration. Platform administrator (implicit),
+    # MFA step-up, a reason and an audit entry. Not explicit-only.
+    "tax_certification.backfill": set(),
+    # R2-2: the tax publisher's (Tax Lead) signature on a grandfather exception. Explicit-only.
+    "tax_certification.grandfather_publish": {PlatformRole.TAX_PUBLISHER},
 }
 
 CAPABILITIES = set(_CAPABILITY_ROLE_MAP.keys())
@@ -148,6 +176,15 @@ EXPLICIT_ONLY_CAPABILITIES: frozenset[str] = frozenset({
     "tax_registry.read",
     "tax_registry.write",
     "tax_registry.approve",
+    "webhook_inbox.read",
+    "webhook_inbox.replay",
+    "tenant_tax.read",
+    "tenant_tax.decide",
+    "tax_compliance.read",
+    "tax_certification.read",
+    "tax_certification.sign",
+    "tax_certification.manage",
+    "tax_certification.grandfather_publish",
 })
 
 
@@ -271,3 +308,9 @@ def require_any_capability(*capabilities: str):
         return current_user
 
     return _dependency
+
+
+#: P0-9: the dependency the tenant tax decision routes use (guide name). It is a
+#: Super Admin with the explicit tenant_tax_approver platform role; the
+#: tenant's organization is read from the proposal record, never from the login.
+get_current_tenant_tax_approver = require_capability("tenant_tax.decide")

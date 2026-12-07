@@ -8,15 +8,17 @@ import { invoiceApi, customerApi, productApi, settingsApi, taxApi, pricingApi } 
 import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { isEntitlementLimitError } from "../../../service/api";
 import { formatDisplayCurrency as fmtCurrency, parseTaxRatePercent, formatTaxRatePercent } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions, normalizeCountryCode } from "../../../utils/currency";
+import { getCurrencySelectOptions, normalizeCountryCode, UNIT_RATE_STEP } from "../../../utils/currency";
 import { CalculationEngine, calcItemNet, calcItemTotal, calcItemDiscount } from "../utils/calculation-engine";
 import InvoicePDFPreview from "./invoice-pdf-preview";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, SubscriptionLimitReached } from "../../../components/billing-shared";
 import TaxReadinessWarning from "../tax/TaxReadinessWarning";
+import SellerEntityPicker, { useSellerEntities, hasChoice } from "../tax/seller-entity-picker";
 import CreditLimitWarning from "../customers/CreditLimitWarning";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE } from "../../../components/billing-ui";
 
+import { currencyStep } from "../../../utils/currency";
 const PAYMENT_TERMS = [
   { value: "due_on_receipt", label: "Due on Receipt" },
   { value: "net_7", label: "Net 7" },
@@ -209,8 +211,15 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     due_date: new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0], // placeholder, recalculated from config on load
     currency: "", notes: "", payment_terms: "net_30",
     discount_percentage: 0, po_number: "", sales_person: "",
-    country_code: "",
+    country_code: "", seller_entity_id: null,
   });
+  // R2-10: issuing company. Hidden with one active entity; the server then uses the default.
+  const sellerEntities = useSellerEntities();
+  useEffect(() => {
+    if (sellerEntities.defaultId != null) {
+      setForm((p) => (p.seller_entity_id == null ? { ...p, seller_entity_id: sellerEntities.defaultId } : p));
+    }
+  }, [sellerEntities.defaultId]);
   const [selectedTaxRate, setSelectedTaxRate] = useState({ id: null, name: "", rate: 0 });
   const [taxRateSelectionMode, setTaxRateSelectionMode] = useState("AUTO"); // "AUTO" | "MANUAL"
   const [lineItems, setLineItems] = useState([]);
@@ -915,6 +924,8 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     discount_percentage: Number(form.discount_percentage) || 0,
     shipping_amount: Number(shippingAmount) || 0,
     round_off: Number(roundOff) || 0,
+    ...(hasChoice(sellerEntities.entities) && form.seller_entity_id != null
+      ? { seller_entity_id: Number(form.seller_entity_id) } : {}),
   });
 
   const buildItemsPayload = () => lineItems
@@ -1189,6 +1200,8 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       );
       case 2: return (
         <div className="space-y-4">
+          <SellerEntityPicker entities={sellerEntities.entities} value={form.seller_entity_id}
+            onChange={(id) => setForm((p) => ({ ...p, seller_entity_id: id }))} />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Invoice Number</label>
@@ -1399,7 +1412,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                         ))}
                       </select>
                     )}
-                    <input type="number" min="0" step="0.01" value={item.unit_price}
+                    <input type="number" min="0" step={currencyStep(form.currency)} value={item.unit_price}
                       onChange={(e) => updateLineItem(idx, "unit_price", e.target.value)}
                       aria-label={`Unit price for item ${idx + 1}`}
                       aria-invalid={isUnpricedProductLine(item) || undefined}
@@ -1446,7 +1459,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-amber-700 mb-1">Overage Rate</label>
-                      <input type="number" min="0" step="0.01" value={item.overage_rate || ""} onChange={(e) => updateLineItem(idx, "overage_rate", e.target.value)} aria-label={`Overage rate for item ${idx + 1}`}
+                      <input type="number" min="0" step={UNIT_RATE_STEP} value={item.overage_rate || ""} onChange={(e) => updateLineItem(idx, "overage_rate", e.target.value)} aria-label={`Overage rate for item ${idx + 1}`}
                         className="block w-full rounded-lg border border-amber-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 bg-white" placeholder="Per hour" />
                     </div>
                   </div>
@@ -1548,14 +1561,14 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Shipping Amount</label>
-              <input type="number" min="0" step="0.01" value={shippingAmount}
+              <input type="number" min="0" step={currencyStep(form.currency)} value={shippingAmount}
                 onChange={(e) => setShippingAmount(Number(e.target.value))}
                 aria-label="Shipping amount"
                 className="block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Round Off</label>
-              <input type="number" step="0.01" value={roundOff}
+              <input type="number" step={currencyStep(form.currency || orgSettings?.base_currency || orgSettings?.default_currency)} value={roundOff}
                 onChange={(e) => setRoundOff(Number(e.target.value))}
                 aria-label="Round off"
                 className="block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />

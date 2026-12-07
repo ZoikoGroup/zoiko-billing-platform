@@ -1,5 +1,5 @@
 """ZB-TAX-ARCH-001 Phase 4c over HTTP: resolving a buyer's US tax address,
-the resolution in the buyer's tax evidence, and who can reach it (T13)."""
+the resolution in the buyer's tax evidence, and who can reach it (ARCH-T13)."""
 import pytest
 
 from app.modules.auth.models import PlatformRole, UserRole

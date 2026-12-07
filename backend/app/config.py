@@ -392,7 +392,9 @@ class Settings(BaseSettings):
     # trial expires unpaid, commercial/tasks/trial_expiry.py acts on it (per
     # the subscription's expiry_action) and require_active_subscription
     # blocks /billing/* access until a super admin reactivates it or the org
-    # pays. OFF by default — nothing acts on an expired trial until enabled.
+    # pays. ON by default. An org always gets a full recovery window
+    # (COMMERCIAL_RECOVERY_WINDOW_DAYS) from the moment it enters
+    # TRIAL_RECOVERY before it can be suspended (trial_lifecycle.py).
     ENABLE_COMMERCIAL_TRIAL_ENFORCEMENT: bool = True
     COMMERCIAL_TRIAL_EXPIRY_CHECK_INTERVAL_MINUTES: int = 60
     # §5: how often the recovery-window expiry sweep
@@ -492,6 +494,16 @@ class Settings(BaseSettings):
     TAX_PROVIDER_PSEUDONYM_KEY_PREVIOUS: str = ""
     TAX_PROVIDER_PSEUDONYM_KEY_PREVIOUS_SECRET: str = ""
     TAX_PROVIDER_ENCRYPTION_KEY_SECRET: str = ""
+    # P0-2: tax identifiers at rest (customer tax IDs, seller registration
+    # numbers). A dedicated Fernet key plus a dedicated HMAC key for the
+    # lookup hash; required in production (boot refuses without them).
+    # *_PREVIOUS is set only while rotating the encryption key.
+    TAX_IDENTIFIER_ENCRYPTION_KEY: str = ""
+    TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS: str = ""
+    TAX_IDENTIFIER_HASH_KEY: str = ""
+    # R3-10: set ONLY during a hash-key rotation window: the key the stored lookup hashes were made with. Lookups
+    # accept a match on either key; backend/scripts/rehash_tax_identifiers.py re-hashes every row to the current key.
+    TAX_IDENTIFIER_HASH_KEY_PREVIOUS: str = ""
     TAX_SECRET_CACHE_TTL_SECONDS: int = 300
     # Disabled (rotated-out) credential versions are destroyed by
     # reconciliation after this many days; re-enabling stays possible until then.

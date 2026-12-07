@@ -70,8 +70,8 @@ describe("System Health breakdown", () => {
 
   it("uses Healthy / Warning / Failed labels", async () => {
     const panel = await openHealth();
-    expect(within(panel.closest(".rounded-3xl")).getAllByText("Healthy").length).toBeGreaterThan(0);
-    expect(within(panel.closest(".rounded-3xl")).getAllByText("Warning").length).toBeGreaterThan(0);
+    expect(within(panel.closest("[data-settings-card]")).getAllByText("Healthy").length).toBeGreaterThan(0);
+    expect(within(panel.closest("[data-settings-card]")).getAllByText("Warning").length).toBeGreaterThan(0);
     expect(within(panel).getByText("Failed")).toBeInTheDocument();                  // the 0-scored section
     expect(screen.queryByText("Critical")).toBeNull();
   });

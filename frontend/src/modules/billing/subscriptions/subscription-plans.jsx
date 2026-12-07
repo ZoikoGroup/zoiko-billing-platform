@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import {
   subscriptionApi,
+  settingsApi,
 } from "../../../service/billingService";
 import {
   formatDisplayDate,
@@ -34,6 +35,7 @@ import {
   useConfirmationDialog,
 } from "../../../components/billing-shared";
 import { useCurrency } from "../utils/CurrencyContext";
+import { currencyStep } from "../../../utils/currency";
 
 const ITEMS_PER_PAGE = 10;
 
@@ -121,6 +123,8 @@ export default function SubscriptionPlansPage() {
   const [formError, setFormError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [formErrors, setFormErrors] = useState({});
+  // New-plan defaults from settings: billing period (Subscription Settings) and trial days (Pricing Settings).
+  const planDefaultsRef = useRef({});
 
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const { confirm, ConfirmationDialog } = useConfirmationDialog();
@@ -179,6 +183,23 @@ export default function SubscriptionPlansPage() {
   }, [debouncedSearch, categoryFilter, currentPage, fetchPlans]);
 
   useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await settingsApi.get();
+        const period = raw?.subscription_extra_settings?.default_billing_period;
+        const defaults = {};
+        if (period && PERIOD_LABELS[period]) defaults.billing_period = period;
+        if (raw?.default_trial_days != null) defaults.trial_days = String(raw.default_trial_days);
+        if (!cancelled) planDefaultsRef.current = defaults;
+      } catch {
+        // Settings unavailable: the form keeps monthly / no trial.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
     if (!successMsg) return;
     const t = setTimeout(() => setSuccessMsg(""), 4000);
     return () => clearTimeout(t);
@@ -201,7 +222,7 @@ export default function SubscriptionPlansPage() {
 
   const openCreate = () => {
     setEditingPlan(null);
-    setForm({ ...BLANK_FORM, unit_price: "" });
+    setForm({ ...BLANK_FORM, ...planDefaultsRef.current, unit_price: "" });
     setFormError(null);
     setFormErrors({});
     setModalOpen(true);
@@ -686,7 +707,7 @@ export default function SubscriptionPlansPage() {
                 </span>
                 <input
                   type="number"
-                  step="0.01"
+                  step={currencyStep(orgCurrency)}
                   min="0"
                   value={form.unit_price}
                   onChange={(e) => setForm((p) => ({ ...p, unit_price: e.target.value }))}
@@ -702,7 +723,7 @@ export default function SubscriptionPlansPage() {
                 </span>
                 <input
                   type="number"
-                  step="0.01"
+                  step={currencyStep(orgCurrency)}
                   min="0"
                   value={form.setup_fee}
                   onChange={(e) => setForm((p) => ({ ...p, setup_fee: e.target.value }))}

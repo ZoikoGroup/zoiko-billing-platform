@@ -328,7 +328,12 @@ class RegistrationStatus(str, enum.Enum):
 class VerificationStatus(str, enum.Enum):
     UNVERIFIED = "unverified"
     VERIFIED   = "verified"
-    INVALID    = "invalid"
+    INVALID    = "invalid"          # legacy value, kept for existing rows; new records use NOT_VALID
+    # P1-4: an authority lookup has more outcomes than yes/no. UNAVAILABLE is not NOT_VALID.
+    NOT_VALID       = "not_valid"        # the authority (or the local checksum) says the number is not valid
+    UNAVAILABLE     = "unavailable"      # the authority could not be asked or did not answer: no conclusion
+    EXPIRED         = "expired"          # a previous verification has lapsed
+    REVIEW_REQUIRED = "review_required"  # the answer conflicts with what we hold (e.g. cancelled, name mismatch)
 
 
 class AddressRole(str, enum.Enum):
@@ -481,6 +486,7 @@ class OutboxReviewKind(str, enum.Enum):
     VOID_FAILED       = "void_failed"         # compensation could not void by reference
     PROVIDER_VOIDED   = "provider_voided"     # the provider shows a void we never asked for
     EMAIL_UNCERTAIN   = "email_uncertain"     # an email attempt was interrupted: never resent automatically
+    CERT_PARKED       = "cert_parked"         # R2-2: its certification flag went off mid-flight; resumes when restored
 
 
 class ProviderEnvironment(str, enum.Enum):

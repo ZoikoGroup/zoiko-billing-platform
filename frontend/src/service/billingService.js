@@ -167,6 +167,9 @@ export const customerApi = {
   suspend: (id) => api.put(ENDPOINTS.CUSTOMER_SUSPEND(id)),
   bulkDelete: (ids) => api.post(ENDPOINTS.CUSTOMER_BULK_DELETE, { ids }),
   bulkStatus: (ids, status) => api.post(ENDPOINTS.CUSTOMER_BULK_STATUS, { ids, status }),
+  billingHistory: (params) => api.get(buildUrl(ENDPOINTS.CUSTOMER_BILLING_HISTORY, params || {})),
+  templateRows: () => api.get(ENDPOINTS.CUSTOMER_TEMPLATE_ROWS),
+  cleanupTemplateRows: () => api.post(ENDPOINTS.CUSTOMER_TEMPLATE_ROWS_CLEANUP),
   exportData: (format) => api.get(buildUrl(ENDPOINTS.CUSTOMER_EXPORT, { format })),
   importData: (formData) => api.post(ENDPOINTS.CUSTOMER_IMPORT, formData),
   getActivity: (id) => api.get(ENDPOINTS.CUSTOMER_ACTIVITY(id)),
@@ -498,7 +501,10 @@ export const invoiceApi = {
         end_date: endDate,
       })
     ),
-  finalize: (id) => api.post(ENDPOINTS.INVOICE_FINALIZE(id)),
+  // R2-4: with expectedRevision the backend answers 409 when the invoice changed since it was loaded, and 202
+  // ({ operation, invoice_id, invoice_status }) when issuing continues asynchronously. Without it, behaviour is unchanged.
+  finalize: (id, { expectedRevision } = {}) =>
+    api.post(ENDPOINTS.INVOICE_FINALIZE(id), expectedRevision != null ? { expected_revision: expectedRevision } : undefined),
   markSent: (id) => api.post(ENDPOINTS.INVOICE_SEND(id)),
   sendEmail: (id) => api.post(ENDPOINTS.INVOICE_SEND_EMAIL(id)),
   cancel: (id, reason) =>
@@ -543,8 +549,10 @@ export const stripeConnectApi = {
   getPaymentReadiness: () => api.get(ENDPOINTS.STRIPE_CONNECT_PAYMENT_READINESS),
   getOnboardingUrl: (redirectUri) =>
     api.post(ENDPOINTS.STRIPE_CONNECT_ONBOARDING_URL, { redirect_uri: redirectUri }),
-  completeOAuth: (code, state) =>
-    api.post(ENDPOINTS.STRIPE_CONNECT_CALLBACK, { code, state }),
+  // The server binds the one-time state to the exact redirect URI it was issued
+  // for, so the callback sends it back. Both callers run on the redirect page.
+  completeOAuth: (code, state, redirectUri = `${window.location.origin}${window.location.pathname}`) =>
+    api.post(ENDPOINTS.STRIPE_CONNECT_CALLBACK, { code, state, redirect_uri: redirectUri }),
   sync: () => api.post(ENDPOINTS.STRIPE_CONNECT_SYNC),
   disconnect: () => api.post(ENDPOINTS.STRIPE_CONNECT_DISCONNECT),
 };
@@ -637,7 +645,35 @@ export const governedTaxApi = {
   creditable: (invoiceId) => api.get(`/api/v1/tax/invoices/${invoiceId}/credit-notes/creditable`),
   previewCredit: (invoiceId, body) => api.post(`/api/v1/tax/invoices/${invoiceId}/credit-notes/preview`, body),
   createCredit: (invoiceId, body) => api.post(`/api/v1/tax/invoices/${invoiceId}/credit-notes`, body),
+  // R2-12 India: the IRP (e-invoice) record and the finalize operation of a document. 404 = not an IRN document.
+  einvoice: (documentId, documentType = "invoice") =>
+    api.get("/api/v1/tax/einvoices", { params: { document_id: documentId, document_type: documentType } }),
+  latestOperation: (documentId, documentType = "invoice") =>
+    api.get("/api/v1/tax/operations", { params: { document_id: documentId, document_type: documentType } }),
+  // R2-12 debit notes (P1-6): governed invoices only; tax from the original snapshot.
+  listDebitNotes: (params) => api.get(buildUrl("/api/v1/tax/debit-notes", params)),
+  getDebitNote: (id) => api.get(`/api/v1/tax/debit-notes/${id}`),
+  debitNotesOfInvoice: (invoiceId) => api.get(`/api/v1/tax/invoices/${invoiceId}/debit-notes`),
+  previewDebit: (invoiceId, body) => api.post(`/api/v1/tax/invoices/${invoiceId}/debit-notes/preview`, body),
+  createDebit: (invoiceId, body) => api.post(`/api/v1/tax/invoices/${invoiceId}/debit-notes`, body),
+  voidDebit: (id, reason) => api.post(`/api/v1/tax/debit-notes/${id}/void`, { reason }),
+  downloadDebitNotePdf: (id, filename) => downloadPdf(`/api/v1/tax/debit-notes/${id}/pdf`, filename || `debit-note-${id}.pdf`),
+  downloadCreditNotePdf: (id, filename) => downloadPdf(`/api/v1/tax/credit-notes/${id}/pdf`, filename || `credit-note-${id}.pdf`),
+  downloadInvoicePdf: (id, filename) => downloadPdf(`/api/v1/tax/invoices/${id}/pdf`, filename || `invoice-${id}.pdf`),
 };
+
+async function downloadPdf(path, filename) {
+  const { getAccessToken, API_BASE_URL } = await import("./api");
+  const token = getAccessToken();
+  const res = await fetch(`${API_BASE_URL}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) throw new Error("The PDF could not be downloaded.");
+  const blob = await res.blob();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 
 export const creditNoteApi = {
   list: (params) => api.get(buildUrl(ENDPOINTS.CREDIT_NOTES, params)),

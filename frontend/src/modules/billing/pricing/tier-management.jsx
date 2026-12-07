@@ -6,7 +6,7 @@ import { pricingApi } from "../../../service/billingService";
 import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { Spinner, ErrorState, EmptyState } from "../../../components/billing-shared";
 import { extractArray } from "../../../utils/billing-helpers";
-import { formatCurrency } from "../../../utils/currency";
+import { formatCurrency, amountInputProps, unitRateInputProps, amountDecimalsError } from "../../../utils/currency";
 import { DataTable } from "../../../components/billing-ui";
 
 // The fields a tier actually has (PlanTierCreate / PlanTier): a quantity band
@@ -21,7 +21,7 @@ const isWhole = (v) => /^\d+$/.test(String(v).trim());
 const isMoney = (v) => /^\d+(\.\d{1,4})?$/.test(String(v).trim());
 
 // Mirrors PlanTierCreate so problems show inline; the backend stays authoritative.
-export function validateTier(t) {
+export function validateTier(t, currency) {
   if (!isWhole(t.from_quantity) || Number(t.from_quantity) < 1) return "Min units must be a whole number of 1 or more.";
   if (t.to_quantity !== "") {
     if (!isWhole(t.to_quantity)) return "Max units must be a whole number, or blank for no upper limit.";
@@ -29,7 +29,8 @@ export function validateTier(t) {
   }
   if (t.unit_price === "" || !isMoney(t.unit_price)) return "Enter a unit price of 0 or more.";
   if (t.flat_fee !== "" && !isMoney(t.flat_fee)) return "Flat fee must be 0 or more.";
-  return null;
+  // R3-3: the unit price is a rate (up to 4 decimals); the flat fee is money in the plan's currency.
+  return amountDecimalsError(t.flat_fee, currency, "Flat fee");
 }
 
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -76,7 +77,7 @@ const byFromQuantity = (a, b) => {
 // Module-level components: declaring these INSIDE the page (as before) gave
 // them a new identity on every render, so each keystroke unmounted and
 // remounted the modal and the input lost focus after every letter.
-function AddTierModal({ open, values, onChange, onCancel, onSubmit, loading, error, returnFocusRef }) {
+function AddTierModal({ open, values, onChange, onCancel, onSubmit, loading, error, returnFocusRef, currency }) {
   const dialogRef = useRef(null);
   useDialogFocus(open, dialogRef, onCancel, returnFocusRef);
   if (!open) return null;
@@ -110,12 +111,12 @@ function AddTierModal({ open, values, onChange, onCancel, onSubmit, loading, err
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="tier-price" className="block text-sm font-medium text-slate-700 mb-1">Unit Price *</label>
-              <input id="tier-price" type="number" step="0.01" min="0" value={values.unit_price} onChange={set("unit_price")} className={inputCls} />
+              <input id="tier-price" type="number" {...unitRateInputProps()} value={values.unit_price} onChange={set("unit_price")} className={inputCls} />
             </div>
             <div>
               <label htmlFor="tier-fee" className="block text-sm font-medium text-slate-700 mb-1">Flat Fee</label>
-              <input id="tier-fee" type="number" step="0.01" min="0" value={values.flat_fee} onChange={set("flat_fee")}
-                placeholder="0.00" className={inputCls} />
+              <input id="tier-fee" type="number" {...amountInputProps(currency)} value={values.flat_fee} onChange={set("flat_fee")}
+                className={inputCls} />
             </div>
           </div>
         </div>
@@ -193,6 +194,12 @@ export default function TierManagementPage() {
       if (cfg?.default_currency) setOrgCurrency(cfg.default_currency);
     }).catch((err) => console.error("[TierManagement] Failed to load config:", err));
   }, []);
+
+  // R3-3: the flat fee follows the selected plan's currency (the organization's currency when the plan has none).
+  const selectedPlanForCurrency = selectedPlanId
+    ? (plans.find((p) => String(p.id) === String(selectedPlanId)) || (extraPlan && String(extraPlan.id) === String(selectedPlanId) ? extraPlan : null))
+    : null;
+  const planCurrency = selectedPlanForCurrency?.currency || orgCurrency;
 
   useEffect(() => {
     pricingApi.list({ per_page: 500, status: "all" }).then((data) => {
@@ -277,7 +284,7 @@ export default function TierManagementPage() {
   };
 
   const handleAddTier = async () => {
-    const problem = validateTier(newTier);
+    const problem = validateTier(newTier, planCurrency);
     if (problem) { setFormError(problem); return; }
     setFormLoading(true); setFormError(null);
     try {
@@ -393,7 +400,7 @@ export default function TierManagementPage() {
       </div>
 
       <AddTierModal open={showAddModal} values={newTier} onChange={setNewTier} onCancel={closeAddModal}
-        onSubmit={handleAddTier} loading={formLoading} error={formError} returnFocusRef={dialogTriggerRef} />
+        onSubmit={handleAddTier} loading={formLoading} error={formError} returnFocusRef={dialogTriggerRef} currency={planCurrency} />
       <ConfirmRemoveModal tier={confirmRemove?.tier} label={confirmRemove?.label} onCancel={closeRemove}
         onConfirm={handleRemoveTier} loading={removeLoading} error={removeError} returnFocusRef={dialogTriggerRef} />
     </HRPage>

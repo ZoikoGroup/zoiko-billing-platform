@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import WorkspaceZoikoSubscriptionPage from "./WorkspaceZoikoSubscriptionPage";
 import { platformSelfServiceApi } from "../../service/platformSelfServiceApi";
@@ -200,7 +200,8 @@ describe("WorkspaceZoikoSubscriptionPage", () => {
     expect(screen.getByText("37")).toBeInTheDocument();
     expect(screen.getByText("7")).toBeInTheDocument();
     expect(screen.getByText("/ 25")).toBeInTheDocument();
-    expect(screen.getByText("Recurring billing & subscriptions")).toBeInTheDocument();
+    const included = screen.getByText("Included Features").closest("section");
+    expect(within(included).getByText("Recurring billing & subscriptions")).toBeInTheDocument();
     // Resolved keys for features the product doesn't have are not shown.
     expect(screen.queryByText("50,000")).not.toBeInTheDocument();
     expect(screen.queryByText(/Single sign-on/)).not.toBeInTheDocument();

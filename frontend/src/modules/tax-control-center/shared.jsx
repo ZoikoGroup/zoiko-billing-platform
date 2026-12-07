@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, FormModal, Modal } from "../../components/billing-ui";
+import { errorReferenceFor, formatReference } from "../../service/errorReference";
 import { fetchAllPages, listApprovalsInbox, listTaxPeople } from "./taxRegistryService";
 
 /* Shared foundations of the Tax Control Center (Phase 5a): cursor lists,
@@ -51,11 +52,15 @@ const STATUS_STYLES = {
   VERIFIED: { icon: BadgeCheck, label: "Verified", tone: "green" },
   UNVERIFIED: { icon: Circle, label: "Unverified", tone: "slate" },
   INVALID: { icon: XCircle, label: "Invalid", tone: "red" },
+  NOT_VALID: { icon: XCircle, label: "Not valid", tone: "red" },        // R2-12: the backend's GSTIN check outcome
+  UNAVAILABLE: { icon: Clock, label: "Check unavailable", tone: "amber" },
   GOVERNED: { icon: ShieldCheck, label: "Governed", tone: "blue" },
   LEGACY_MANUAL: { icon: FileEdit, label: "Legacy manual", tone: "slate" },
   EFFECTIVE: { icon: CheckCircle2, label: "In effect", tone: "green" },
   NOT_EFFECTIVE: { icon: XCircle, label: "Not in effect", tone: "red" },
   SUSPENDED: { icon: Lock, label: "Suspended", tone: "red" },
+  // R2-2: a signed exception, never presented as certified
+  GRANDFATHERED: { icon: Clock, label: "Grandfathered (not certified)", tone: "amber" },
   // Provider operations (Phase 5c)
   PENDING: { icon: Clock, label: "Pending", tone: "slate" },
   UNCERTAIN: { icon: AlertTriangle, label: "Uncertain: checking the provider", tone: "amber" },
@@ -239,12 +244,17 @@ export function LoadMore({ list, noun = "items" }) {
   );
 }
 
-export function InlineError({ message }) {
+export function InlineError({ message, reference }) {
   if (!message) return null;
+  // R3-15: the safe message plus the request's correlation id ("Reference: <id>") when the server sent one.
+  const ref = reference || errorReferenceFor(message);
   return (
     <div role="alert" className="mb-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <span>{message}</span>
+      <span>
+        {message}
+        {ref && <span className="mt-1 block text-xs opacity-80" data-testid="error-reference">{formatReference(ref)}</span>}
+      </span>
     </div>
   );
 }
@@ -257,7 +267,7 @@ function StepUpModal({ open, onCancel, onSubmit, busy, error }) {
   const [useRecovery, setUseRecovery] = useState(false);
   const [value, setValue] = useState("");
   const inputId = useId();
-  useEffect(() => { if (open) { setValue(""); setUseRecovery(false); } }, [open]);
+  const errorId = `${inputId}-error`;
   return (
     <FormModal
       open={open}
@@ -268,6 +278,7 @@ function StepUpModal({ open, onCancel, onSubmit, busy, error }) {
       icon={KeyRound}
       busy={busy}
       error={error}
+      errorId={errorId}
       submitLabel="Confirm"
     >
       <Field label={useRecovery ? "Recovery code" : "Authenticator code"} htmlFor={inputId} required>
@@ -278,6 +289,8 @@ function StepUpModal({ open, onCancel, onSubmit, busy, error }) {
           onChange={(e) => setValue(e.target.value)}
           inputMode={useRecovery ? "text" : "numeric"}
           autoComplete="one-time-code"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           minLength={6}
           maxLength={useRecovery ? 20 : 8}
           required
@@ -305,6 +318,7 @@ export function useStepUp() {
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const promptSeq = useRef(0);
 
   const run = useCallback(async (action, body = {}) => {
     try {
@@ -313,7 +327,8 @@ export function useStepUp() {
       if (err?.code !== STEP_UP_ERROR) throw err;
       return new Promise((resolve, reject) => {
         setError(null);
-        setPending({ action, body, resolve, reject });
+        promptSeq.current += 1;
+        setPending({ id: promptSeq.current, action, body, resolve, reject });
       });
     }
   }, []);
@@ -340,7 +355,9 @@ export function useStepUp() {
     setPending(null);
   };
 
-  const modal = <StepUpModal open={Boolean(pending)} onCancel={cancel} onSubmit={submit} busy={busy} error={error} />;
+  // A new key per prompt gives the modal fresh state each time it opens (no reset-on-open effect that could
+  // run after the user has typed and leave the required input empty).
+  const modal = <StepUpModal key={pending ? pending.id : "closed"} open={Boolean(pending)} onCancel={cancel} onSubmit={submit} busy={busy} error={error} />;
   return { run, modal };
 }
 
@@ -576,7 +593,7 @@ export function NoAccess() {
 export function TaxTable({ caption, columns, rows, onOpen, empty = "Nothing here yet." }) {
   if (!rows.length) return <p className={`py-6 text-center text-sm ${MUTED}`}>{empty}</p>;
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${caption} (scrollable)`}>
       <table className="w-full min-w-[640px] text-left text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead>

@@ -318,7 +318,7 @@ class TaxDeterminationService:
         if decimals is None:
             raise _Refusal(TaxQuoteStatus.UNSUPPORTED, "CURRENCY_MINOR_UNITS_UNSUPPORTED",
                            f"{doc.currency or 'An unset currency'} is not supported for governed quotes: only ISO 4217 "
-                           "currencies with at most 2 minor units are (wider money columns are needed for more).", warnings=issues)
+                           "currencies with at most 3 minor units are (money columns hold 3 decimals).", warnings=issues)
         if Decimal(str(getattr(doc, "shipping_amount", 0) or 0)) != 0 or Decimal(str(getattr(doc, "round_off", 0) or 0)) != 0:
             raise _Refusal(TaxQuoteStatus.UNSUPPORTED, "SHIPPING_OR_ROUND_OFF_UNSUPPORTED",
                            "Shipping and round-off on governed invoices need taxability rules and are not supported yet.",
@@ -410,6 +410,8 @@ class TaxDeterminationService:
                            "Tax could not be determined: " + "; ".join(routing_problems or ["no engine applies"]),
                            issues=activation_issues, warnings=[i for i in warnings if i not in activation_issues])
 
+        self._certification_gate(organization_id, doc, engine, lines, tax_date, warnings)
+
         # Provider engines fail closed: an open or suspended circuit, or any
         # provider error, is PROVIDER_UNAVAILABLE. Never a fallback (§4a-1).
         health = None
@@ -470,6 +472,13 @@ class TaxDeterminationService:
                            f"Engine {engine.name} {engine.version} does not declare a rounding mode.",
                            warnings=warnings)
         _apply_rates(lines, decimals, engine.rounding_rule, engine.rounding_mode)
+        # P1-1: tax reported in another currency needs an approved statutory FX policy and rate, or the
+        # quote is held for Tax review. The commercial display rate is never consulted.
+        # Tenant-config engines keep their existing behaviour (the tenant's own configured rates, in the
+        # document currency); the statutory conversion applies to native packs and providers (decision D-P1-1d).
+        if engine.kind != EngineKind.TENANT_CONFIG:
+            quote.fx_snapshot = self._statutory_fx(lines, doc.currency, tax_date, facts, decimals,
+                                                   engine.rounding_mode, warnings)
         # Phase 8 PR 4: the facts the pack read, for retroactive analysis.
         quote.decision_facts = {
             "seller_country": (facts.get("seller_entity") or {}).get("country_code"),
@@ -479,6 +488,23 @@ class TaxDeterminationService:
             "line_scopes": {str(k): v.get("registry_product_scope") for k, v in line_facts.items()},
         }
         self._persist(quote, organization_id, engine, lines, decimals, warnings)
+
+    def _certification_gate(self, organization_id: int, doc, engine, lines: list, tax_date, warnings) -> None:
+        """R2-2: the certification flag for the chosen engine (TAX_NATIVE, TAX_PROVIDER, or TENANT_MANAGED for
+        the governed tenant-configured engine only). Audit mode logs "would have blocked"; enforce mode
+        refuses the quote with the reason code (never a fallback, never 0%)."""
+        from app.modules.tax import certification_enforcement as cert
+
+        entries = [(a.jurisdiction_id, a.transaction_class, line.input.supply_category, a.registration_id)
+                   for line in lines if line.routing for a in line.routing[1]]
+        parts = cert.tax_parts(self.db, seller_entity_id=doc.seller_entity_id, kind=engine.kind,
+                               pack_version=cert.pack_version_of(engine.name, engine.version), entries=entries,
+                               currency=doc.currency, tax_date=tax_date)
+        outcome = cert.evaluate(self.db, cert.flag_for_engine_kind(engine.kind), "tax.determine", parts,
+                                organization_id=organization_id)
+        if outcome.blocked:
+            raise _Refusal(TaxQuoteStatus.UNSUPPORTED, outcome.code or "CERT_NO_SCOPE", outcome.message,
+                           warnings=warnings)
 
     def _exemption_claims(self, organization_id: int, facts: dict, activations: list, tax_date) -> tuple:
         """(claims, invalid reasons) for the buyer's certificates that cover a
@@ -525,6 +551,52 @@ class TaxDeterminationService:
             EntityTaxActivation.status == TenantApprovalStatus.APPROVED,
         ).order_by(EntityTaxActivation.id).all()
         return [a for a in candidates if self.tenant.effective_state(a, tax_date)["effective"]]
+
+    def _statutory_fx(self, lines: list, currency: str, tax_date, facts: dict, decimals: int, mode, warnings):
+        """FX snapshot per reporting country whose currency differs from the document's, or None.
+        Raises a REVIEW_REQUIRED refusal (a hold) when the policy or the rate is missing, stale or ambiguous."""
+        from app.modules.tax import fx_service
+        from app.modules.tax.registry_models import TaxJurisdiction
+
+        if tax_date is None:
+            return None
+        seller_country = ((facts.get("seller_entity") or {}).get("country_code") or "").upper() or None
+        country_of: dict = {}
+
+        def country(jurisdiction_id):
+            if jurisdiction_id is None:
+                return seller_country
+            if jurisdiction_id not in country_of:
+                j = self.db.get(TaxJurisdiction, jurisdiction_id)
+                country_of[jurisdiction_id] = ((j.country_code if j else None) or "").upper() or None
+            return country_of[jurisdiction_id]
+
+        groups: dict = {}
+        for line in lines:
+            seen = set()
+            for comp, tax_rounded in zip(line.result.components, line.component_rounded):
+                c = country(comp.jurisdiction_id)
+                to_currency = fx_service.reporting_currency(c)
+                if not c or not to_currency or to_currency == (currency or "").upper():
+                    continue
+                key = (c, line.input.transaction_class, line.input.supply_category)
+                g = groups.setdefault(key, {"to_currency": to_currency, "taxable": Decimal("0"), "tax": Decimal("0")})
+                g["tax"] += tax_rounded
+                if (key, id(line)) not in seen:
+                    seen.add((key, id(line)))
+                    g["taxable"] += _round(line.base, decimals, mode)
+        if not groups:
+            return None
+        items = []
+        for (c, cls, category), g in sorted(groups.items(), key=lambda kv: kv[0][0]):
+            resolved = fx_service.resolve_statutory_rate(
+                self.db, country_code=c, from_currency=currency, to_currency=g["to_currency"], tax_date=tax_date,
+                transaction_class=cls, supply_category=category, now=self.now())
+            if isinstance(resolved, fx_service.FxHold):
+                raise _Refusal(TaxQuoteStatus.REVIEW_REQUIRED, resolved.code, resolved.reason, warnings=warnings)
+            items.append(fx_service.snapshot(resolved, country_code=c, original_taxable=g["taxable"],
+                                             original_tax=g["tax"], mode=mode))
+        return {"items": items}
 
     def _persist(self, quote: TaxQuote, organization_id: int, engine, lines: list, decimals: int, warnings) -> None:
         """Compute every rounded figure first, then insert the quote once —
@@ -711,6 +783,7 @@ def view_quote(quote: TaxQuote) -> dict:
                    "tax_amount": quote.tax_amount, "total_amount": quote.total_amount},
         "totals_unrounded": {"subtotal": quote.subtotal_unrounded, "discount_amount": quote.discount_unrounded,
                              "tax_amount": quote.tax_unrounded, "total_amount": quote.total_unrounded},
+        "fx_snapshot": quote.fx_snapshot,
         "issues": quote.issues or [], "warnings": quote.warnings or [],
         "refusal": None if not quote.refusal_code else {"code": quote.refusal_code, "reason": quote.refusal_reason},
         "remote_commit_state": quote.remote_commit_state.name,

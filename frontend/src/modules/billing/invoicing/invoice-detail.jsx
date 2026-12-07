@@ -3,13 +3,14 @@ import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, FileText, RefreshCw, AlertCircle, Loader2, Send, CheckCircle, Ban, Repeat, Printer, Copy, CreditCard, Undo2, Mail, X, Receipt, Trash2, RotateCcw, Bell, ShieldAlert, Edit3 } from "lucide-react";
 import { PageHeader, Button, Modal, StickyFooter, OverflowMenu, ActivityTimeline, CommunicationHistory } from "../../../components/billing-ui";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
-import { invoiceApi, auditApi, paymentApi, stripeApi } from "../../../service/billingService";
+import { invoiceApi, auditApi, paymentApi, stripeApi, governedTaxApi } from "../../../service/billingService";
 import { isEntitlementLimitError } from "../../../service/api";
 import { SubscriptionLimitReached, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
 import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
 import GovernedTaxPanel from "../tax/governed-tax-panel";
+import DraftSellerEntityCard from "../tax/draft-seller-entity-card";
 
 function StatusBadge({ status }) {
   return <SharedStatusBadge status={status} />;
@@ -103,11 +104,25 @@ export default function InvoiceDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // R2-4: send the revision this screen loaded so a changed invoice is refused (409) instead of issued unseen.
+  const finalizeWithRevision = (invoiceId) =>
+    invoice?.revision != null
+      ? invoiceApi.finalize(invoiceId, { expectedRevision: invoice.revision })
+      : invoiceApi.finalize(invoiceId);
+
   const handleAction = async (action, actionFn) => {
     if (actionLoading) return;
     setActionLoading(action);
     try {
-      await actionFn();
+      const result = await actionFn();
+      if (result?.operation) {
+        // R2-4: 202 - issuing continues (tax authority or tax provider). Not an error and not yet issued.
+        setFlashMessage({
+          type: "warning",
+          polite: true,
+          text: `The invoice is not issued yet: ${result.operation.next_action || "issuing is still in progress."} (operation ${result.operation.operation_id})`,
+        });
+      }
       await fetchInvoice({ silent: true });
     } catch (err) {
       // `error` is only rendered when the invoice itself failed to load, so
@@ -247,7 +262,7 @@ export default function InvoiceDetailPage() {
       setFlashMessage({
         type: "warning",
         text: missingConnect ? `Online payment isn't available yet: ${msg}` : msg,
-        action: missingConnect ? { label: "Connect Stripe", href: "/billing/payments/stripe-connect" } : null,
+        action: missingConnect ? { label: "Connect Stripe", href: "/organization-admin/stripe-onboarding" } : null,
       });
       setActionLoading(null);
     }
@@ -443,7 +458,7 @@ export default function InvoiceDetailPage() {
         />
 
         {flashMessage && (
-          <div role={flashMessage.type === "warning" ? "alert" : "status"} className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-sm ${
+          <div role={flashMessage.type === "warning" && !flashMessage.polite ? "alert" : "status"} className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-sm ${
             flashMessage.type === "warning"
               ? "border-amber-200 bg-amber-50 text-amber-800"
               : "border-emerald-200 bg-emerald-50 text-emerald-800"
@@ -517,6 +532,7 @@ export default function InvoiceDetailPage() {
               </div>
             </div>
           </div>
+          <DraftSellerEntityCard invoice={invoice} onSaved={() => fetchInvoice({ silent: true })} />
           <div className="rounded-3xl border border-slate-200 bg-white p-5">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Quick Actions</p>
             <div className="mt-4 grid grid-cols-2 gap-2">
@@ -525,7 +541,7 @@ export default function InvoiceDetailPage() {
                   <Edit3 className="h-3.5 w-3.5" /> Edit
                 </button>
               )}
-              <button onClick={() => window.print()} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50" aria-label="Preview or download invoice as PDF">
+              <button onClick={async () => { try { await governedTaxApi.downloadInvoicePdf(invoice.id, `invoice-${invoice.invoice_number || invoice.id}.pdf`); } catch (err) { setError(err?.message || "The PDF could not be downloaded."); } }} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50" aria-label="Preview or download invoice as PDF">
                 <Printer className="h-3.5 w-3.5" /> {isDraft ? "Preview" : "Download"}
               </button>
               {isDraft && (
@@ -930,7 +946,7 @@ export default function InvoiceDetailPage() {
                 ]}
               />
               {isDraft && (
-                <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} onClick={() => handleAction("finalize", () => invoiceApi.finalize(id))} className="min-h-11 flex-1">
+                <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} onClick={() => handleAction("finalize", () => finalizeWithRevision(id))} className="min-h-11 flex-1">
                   Finalize
                 </Button>
               )}
@@ -943,7 +959,7 @@ export default function InvoiceDetailPage() {
           ) : (
           <div className="flex flex-wrap items-center gap-2">
             {isDraft && (
-              <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} onClick={() => handleAction("finalize", () => invoiceApi.finalize(id))}>
+              <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} onClick={() => handleAction("finalize", () => finalizeWithRevision(id))}>
                 Finalize
               </Button>
             )}

@@ -5,12 +5,12 @@ gating on every DRAFT -> SENT path, governed credit notes, Phase 0 fixes (a)-(d)
 plan changes A-E. SQLite, service level; Postgres-only guarantees are in
 test_tax_phase3a_pg.py.
 
-QA references: T01 (missing rate/address -> NOT_DETERMINED, issue fails),
-T03 (local legal date at effective boundaries), T08 (unverified tax ID never
-0%), T09 (inclusive/exclusive, discount allocation, rounding, credit balances
-to the cent), T10 (provider timeout after remote success: no duplicate commit),
-T15 (credit references the original calculation), T17 (DST / leap day),
-T18 (negative amounts keep direction), T19 (classification change -> stale).
+QA references: ARCH-T01 (missing rate/address -> NOT_DETERMINED, issue fails),
+ARCH-T03 (local legal date at effective boundaries), ARCH-T08 (unverified tax ID never
+0%), ARCH-T09 (inclusive/exclusive, discount allocation, rounding, credit balances
+to the cent), ARCH-T10 (provider timeout after remote success: no duplicate commit),
+ARCH-T15 (credit references the original calculation), ARCH-T17 (DST / leap day),
+ARCH-T18 (negative amounts keep direction), ARCH-T19 (classification change -> stale).
 
 Rates come from a TEST-ONLY rule pack fixture (tests/fixtures), never a real
 market pack. GOVERNED stays refused by the API in 3a; tests set the regime on
@@ -325,7 +325,7 @@ def test_test_only_pack_is_never_loadable_or_registered_by_the_app(w):
     assert engine is None and "No approved native rule pack" in reason
 
 
-# ── Happy path and T01 ──────────────────────────────────────────────────
+# ── Happy path and ARCH-T01 ──────────────────────────────────────────────────
 
 def test_governed_quote_and_issue_ignore_client_tax(w):
     inv = draft(w, [(w["svc_product"], 100, 2, False)], customer=buyer(w, verified=False, code="B2C"))
@@ -340,7 +340,7 @@ def test_governed_quote_and_issue_ignore_client_tax(w):
     assert w["db"].query(Tax).filter(Tax.invoice_id == inv.id).count() == 0  # snapshot = committed quote
 
 
-def test_t01_missing_rate_is_not_determined_and_blocks_issue(w):
+def test_arch_t01_missing_rate_is_not_determined_and_blocks_issue(w):
     w["rate"].status = "SUPERSEDED"                                    # the only reference rate is withdrawn
     w["rate"].superseded_at = NOW
     w["db"].commit()
@@ -356,7 +356,7 @@ def test_t01_missing_rate_is_not_determined_and_blocks_issue(w):
     assert inv.status == InvoiceStatus.DRAFT
 
 
-def test_t01_unresolved_buyer_address_blocks(w):
+def test_arch_t01_unresolved_buyer_address_blocks(w):
     customer = make_customer(w["db"], w["org"].id, code="NOADDR", email="noaddr@buyer.example")
     inv = draft(w, [(w["svc_product"], 100, 1, False)], customer=customer)
     q = quote(w, inv)
@@ -381,9 +381,9 @@ def test_missing_non_required_fact_is_a_warning_not_a_block(w):
     assert "BUYER_SUBDIVISION_MISSING" in {i["code"] for i in q.warnings}
 
 
-# ── T08: business status from evidence only ─────────────────────────────
+# ── ARCH-T08: business status from evidence only ─────────────────────────────
 
-def test_t08_unverified_tax_id_never_yields_zero(w):
+def test_arch_t08_unverified_tax_id_never_yields_zero(w):
     unverified = buyer(w, verified=False, code="UNVER")
     q = quote(w, draft(w, [(w["svc_product"], 100, 1, False)], customer=unverified))
     assert q.status == TaxQuoteStatus.QUOTED
@@ -394,7 +394,7 @@ def test_t08_unverified_tax_id_never_yields_zero(w):
     assert verified.lines[0].components[0].is_reverse_charge
 
 
-def test_t08_engine_without_consumer_rule_refuses_unresolved_buyer(w):
+def test_arch_t08_engine_without_consumer_rule_refuses_unresolved_buyer(w):
     unverified = buyer(w, verified=False, code="UNVER2")
     q = quote(w, draft(w, [(w["dig_product"], 100, 1, False)], customer=unverified))   # tenant-config engine
     assert q.status == TaxQuoteStatus.NEEDS_EVIDENCE
@@ -403,10 +403,14 @@ def test_t08_engine_without_consumer_rule_refuses_unresolved_buyer(w):
 
 # ── Plan changes B, D, E ────────────────────────────────────────────────
 
-@pytest.mark.parametrize("currency", ["KWD", "BHD", "JOD", "CLF", "UYW", "ZZZ", "XAU", "XDR", "HRK", "US"])
-def test_unknown_invalid_or_over_two_decimal_currencies_are_unsupported(w, currency):
+@pytest.mark.parametrize("currency", ["CLF", "UYW", "ZZZ", "XAU", "XDR", "HRK", "US"])
+def test_unknown_invalid_or_over_three_decimal_currencies_are_unsupported(w, currency, monkeypatch):
+    # R2-15: the document-creation currency guard (CURRENCY_NOT_SUPPORTED_YET) blocks CLF/UYW before tax is
+    # ever asked, so it is opened here to keep testing the TAX engine's own refusal of 4-decimal currencies.
+    from app.modules.billing.utils import currency_guard
+    monkeypatch.setattr(currency_guard, "is_currency_open_for_new_documents", lambda _c: True)
     # F1: an ISO 4217 allowlist. Unknown (ZZZ), withdrawn (HRK), no minor units
-    # (XAU, XDR), malformed (US) and 3/4-decimal codes are all UNSUPPORTED.
+    # (XAU, XDR), malformed (US) and 4-decimal codes are all UNSUPPORTED (3-decimal codes are supported since P2-5).
     q = quote(w, draft(w, [(w["svc_product"], 100, 1, False)], currency=currency))
     assert q.status == TaxQuoteStatus.UNSUPPORTED and q.refusal_code == "CURRENCY_MINOR_UNITS_UNSUPPORTED"
 
@@ -415,14 +419,31 @@ def test_currency_allowlist_unit():
     from app.modules.tax.currencies import ISO_4217_MINOR_UNITS, governed_currency_decimals
     assert governed_currency_decimals("gbp") == 2 and governed_currency_decimals(" AUD ") == 2
     assert governed_currency_decimals("JPY") == 0
-    for bad in (None, "", "ZZZ", "GBPX", "KWD", "CLF", "UYW"):
+    assert governed_currency_decimals("KWD") == 3 and governed_currency_decimals("JOD") == 3
+    for bad in (None, "", "ZZZ", "GBPX", "CLF", "UYW"):
         assert governed_currency_decimals(bad) is None
     assert all(len(c) == 3 and c.isalpha() and c.isupper() for c in ISO_4217_MINOR_UNITS)
     assert set(ISO_4217_MINOR_UNITS.values()) <= {0, 2, 3, 4}
 
 
+def _approved_fx_jpy_to_gbp(db, currency="JPY", rate="190"):
+    from datetime import datetime, timezone
+    from app.modules.tax.fx_models import (FxDateRule, FxPolicyStatus, FxSourceKind, FxWeekendRule, TaxFxPolicy,
+                                           TaxFxRate)
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    db.add(TaxFxPolicy(version=1, status=FxPolicyStatus.APPROVED, country_code="GB", from_currency=currency,
+                       to_currency="GBP", source_kind=FxSourceKind.AUTHORITY_FEED, source_code=f"FIXTURE-{currency}",
+                       source_name="Fixture", legal_basis="Fixture", date_rule=FxDateRule.TAX_POINT_DATE,
+                       weekend_rule=FxWeekendRule.NONE, rate_base="GBP", rate_quote=currency, valid_from=date(2020, 1, 1),
+                       created_at=now))
+    db.add(TaxFxRate(source_code=f"FIXTURE-{currency}", base_currency="GBP", quote_currency=currency, rate_date=TAX_DATE,
+                     rate=Decimal(rate), retrieved_at=now, source_hash="c" * 64, created_at=now))
+    db.commit()
+
+
 def test_zero_decimal_currency_rounds_to_whole_units(w):
     unverified = buyer(w, verified=False, code="JPY")
+    _approved_fx_jpy_to_gbp(w["db"])          # P1-1: tax reported in GBP needs an approved statutory policy and rate
     q = quote(w, draft(w, [(w["svc_product"], 1003, 1, False)], customer=unverified, currency="JPY"))
     assert q.status == TaxQuoteStatus.QUOTED and q.currency_decimals == 0
     assert q.tax_amount == Decimal("201") and q.tax_unrounded == Decimal("200.600000")
@@ -443,9 +464,9 @@ def test_unrounded_and_rounded_amounts_are_both_stored(w):
     assert q.tax_unrounded == Decimal("1.333400") and q.tax_amount == Decimal("1.33")
 
 
-# ── T09: discounts, inclusive prices, rounding, reconciliation ───────────
+# ── ARCH-T09: discounts, inclusive prices, rounding, reconciliation ───────────
 
-def test_t09_document_discount_is_allocated_before_tax(w):
+def test_arch_t09_document_discount_is_allocated_before_tax(w):
     unverified = buyer(w, verified=False, code="DISC")
     inv = draft(w, [(w["svc_product"], "33.33", 1, False)] * 3, customer=unverified, discount_pct="10")
     q = quote(w, inv)
@@ -454,7 +475,7 @@ def test_t09_document_discount_is_allocated_before_tax(w):
     assert sum(l.line_total for l in q.lines) == q.total_amount
 
 
-def test_t09_per_document_rounding_allocates_to_the_cent(w):
+def test_arch_t09_per_document_rounding_allocates_to_the_cent(w):
     w["rate"].status = "SUPERSEDED"                                    # replace 20% with 7.5% (new version)
     w["rate"].superseded_at = NOW
     registry_rate(w["db"], w["component"], "7.5", date(2011, 1, 4))
@@ -469,7 +490,7 @@ def test_t09_per_document_rounding_allocates_to_the_cent(w):
         assert q.subtotal - q.discount_amount + q.tax_amount == q.total_amount
 
 
-def test_t09_inclusive_prices_reconcile(w):
+def test_arch_t09_inclusive_prices_reconcile(w):
     unverified = buyer(w, verified=False, code="INCL")
     q = quote(w, draft(w, [(w["svc_product"], "120", 1, True), (w["svc_product"], "10", 1, True)], customer=unverified))
     first, second = q.lines
@@ -478,7 +499,7 @@ def test_t09_inclusive_prices_reconcile(w):
     assert q.total_amount == Decimal("130.00")
 
 
-def test_t09_credits_reconcile_to_the_cent(w):
+def test_arch_t09_credits_reconcile_to_the_cent(w):
     unverified = buyer(w, verified=False, code="CREDIT")
     inv = draft(w, [(w["svc_product"], "33.33", 1, False)] * 3, customer=unverified, discount_pct="10")
     quote(w, inv)
@@ -494,9 +515,9 @@ def test_t09_credits_reconcile_to_the_cent(w):
         credits.create(w["org"].id, w["maker"].id, inv.id, lines=[{"invoice_item_id": inv.items[0].id, "fraction": "0.01"}])
 
 
-# ── T15 and T18: credits from the original snapshot ─────────────────────
+# ── ARCH-T15 and ARCH-T18: credits from the original snapshot ─────────────────────
 
-def test_t15_credit_uses_the_original_calculation_after_a_rate_change(w):
+def test_arch_t15_credit_uses_the_original_calculation_after_a_rate_change(w):
     unverified = buyer(w, verified=False, code="T15")
     inv = draft(w, [(w["svc_product"], 100, 1, False)], customer=unverified)
     quote(w, inv)
@@ -511,7 +532,7 @@ def test_t15_credit_uses_the_original_calculation_after_a_rate_change(w):
     assert note.credit_note_type == CreditNoteType.PARTIAL_CREDIT
 
 
-def test_t15_generic_credit_flows_refuse_governed_invoices(w):
+def test_arch_t15_generic_credit_flows_refuse_governed_invoices(w):
     from app.modules.billing.services.credit_note_service import CreditNoteService
 
     unverified = buyer(w, verified=False, code="T15G")
@@ -531,7 +552,7 @@ def test_t15_generic_credit_flows_refuse_governed_invoices(w):
         CreditNoteService(w["db"]).bulk_delete_credit_notes(w["org"].id, [note.id], w["maker"].id)
 
 
-def test_t18_credits_are_signed_reversals_and_net_to_zero(w):
+def test_arch_t18_credits_are_signed_reversals_and_net_to_zero(w):
     """Invoices cannot carry negative lines (ck_invoice_items_qty/price), so
     negative amounts arise only as reversals: credit lines are signed and the
     original plus all its credits nets to exactly zero."""
@@ -550,7 +571,7 @@ def test_t18_credits_are_signed_reversals_and_net_to_zero(w):
         assert line.tax_amount + sum(r.credited_tax for r in line_rows) == 0
 
 
-def test_t18_money_path_handles_negative_bases():
+def test_arch_t18_money_path_handles_negative_bases():
     from app.modules.tax.determination_service import _Line, _apply_rates
     from app.modules.tax.engines import ComponentResult, LineInput, LineResult
 
@@ -623,9 +644,9 @@ def test_f4_credits_round_with_the_quotes_mode(w):
     assert (row.credited_base, row.credited_tax) == (Decimal("-0.62"), Decimal("-0.12"))
 
 
-# ── T03 / T17: legal dates ──────────────────────────────────────────────
+# ── ARCH-T03 / ARCH-T17: legal dates ──────────────────────────────────────────────
 
-def test_t03_effective_boundary_uses_the_local_legal_date(w):
+def test_arch_t03_effective_boundary_uses_the_local_legal_date(w):
     unverified = buyer(w, verified=False, code="T03")
     w["rate"].status = "SUPERSEDED"
     w["rate"].superseded_at = NOW
@@ -640,7 +661,7 @@ def test_t03_effective_boundary_uses_the_local_legal_date(w):
     assert (before.tax_amount, after.tax_amount) == (Decimal("20.00"), Decimal("25.00"))
 
 
-def test_t17_dst_and_leap_day(w):
+def test_arch_t17_dst_and_leap_day(w):
     assert legal_date_at(datetime(2026, 3, 29, 0, 30, tzinfo=timezone.utc), "Europe/London") == date(2026, 3, 29)
     assert legal_date_at(datetime(2026, 10, 24, 23, 30, tzinfo=timezone.utc), "Europe/London") == date(2026, 10, 25)
     unverified = buyer(w, verified=False, code="T17")
@@ -654,9 +675,9 @@ def test_t17_dst_and_leap_day(w):
     assert (eve.tax_amount, leap.tax_amount) == (Decimal("20.00"), Decimal("21.00"))
 
 
-# ── T19 and staleness ───────────────────────────────────────────────────
+# ── ARCH-T19 and staleness ───────────────────────────────────────────────────
 
-def test_t19_classification_change_makes_the_quote_stale(w):
+def test_arch_t19_classification_change_makes_the_quote_stale(w):
     inv = draft(w, [(w["svc_product"], 100, 1, False)])
     q = quote(w, inv)
     dig = next(c for c in active_code_set(w["db"]).codes if c.code == "DIG")
@@ -734,9 +755,9 @@ def test_committed_quote_is_frozen(w):
         w["db"].flush()
 
 
-# ── T10: provider commit reconciliation ─────────────────────────────────
+# ── ARCH-T10: provider commit reconciliation ─────────────────────────────────
 
-def test_t10_provider_timeout_after_remote_success_never_commits_twice(w):
+def test_arch_t10_provider_timeout_after_remote_success_never_commits_twice(w):
     w["provider"].fail_mode = "timeout_after_success"
     inv = draft(w, [(w["dig_product"], 100, 1, False)])                 # B2B digital -> provider
     q = quote(w, inv)
@@ -996,9 +1017,9 @@ def test_f3_overcollection_includes_fixed_document_discounts(w):
     assert "fixed document discounts" in platform["method"]
 
 
-# ── T20 (light): batch determinism and tenant isolation ─────────────────
+# ── ARCH-T20 (light): batch determinism and tenant isolation ─────────────────
 
-def test_t20_batch_quotes_are_deterministic_and_isolated(w):
+def test_arch_t20_batch_quotes_are_deterministic_and_isolated(w):
     unverified = buyer(w, verified=False, code="BATCH")
     invoices = [draft(w, [(w["svc_product"], 10 + n, 1, False)], customer=unverified) for n in range(10)]
     first = [quote(w, inv) for inv in invoices]

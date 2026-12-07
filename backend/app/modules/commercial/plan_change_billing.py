@@ -191,6 +191,16 @@ def complete_plan_change_for_invoice(
 
         TrialConversionService(db).complete_trial_conversion(subscription=subscription, actor_id=actor)
         converted_from_trial = subscription.id
+    else:
+        # A lapsed trial (SUSPENDED) or PENDING subscription buying its first
+        # plan: the cleared payment activates it and starts its first period.
+        from app.modules.commercial.trial_conversion_service import is_never_activated
+
+        if is_never_activated(subscription):
+            from app.modules.commercial.platform_stripe_service import PlatformStripeService
+
+            CommercialSubscriptionService(db).transition(subscription, CommercialSubscriptionStatus.ACTIVE)
+            PlatformStripeService(db)._stamp_first_period(subscription)
 
     if subscription is None or subscription.status != CommercialSubscriptionStatus.ACTIVE:
         _flag_unapplied(db, change, "the subscription is no longer ACTIVE")

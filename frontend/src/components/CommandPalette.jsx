@@ -29,6 +29,7 @@ const STATIC_COMMANDS = [
   { label: "Request tenant support access", route: "/super-admin/support-access", domain: "governance" },
   { label: "Open Reliability overview", route: "/super-admin/reliability", domain: "platform" },
   { label: "Open Tenant Health", route: "/super-admin/tenant-health", domain: "platform" },
+  { label: "Open Plan Management", route: "/super-admin/plan-management", domain: "platform" },
   { label: "Open Audit Logs", route: "/super-admin/audit-logs", domain: "governance" },
 ];
 

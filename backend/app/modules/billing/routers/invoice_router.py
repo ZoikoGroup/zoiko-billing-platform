@@ -6,8 +6,10 @@ modules/billing/routers/invoice_router.py
 from typing import Optional
 from datetime import date
 
-from fastapi import APIRouter, Depends, Header, Query, Request, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Body, Depends, Header, Query, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.rate_limiter import limit_route
@@ -387,15 +389,38 @@ def complete_save(
     return InvoiceService(db).complete_save(invoice_id, current_user.organization_id, current_user.id)
 
 
-@router.post("/{invoice_id}/finalize", response_model=InvoiceResponse)
+class FinalizeRequest(BaseModel):
+    """Optional body (R2-4). Sending expected_revision opts in to the operation contract: 409 when the invoice
+    changed since it was loaded, and 202 + an operation id when issuing continues asynchronously."""
+    expected_revision: Optional[int] = Field(None, ge=1)
+
+
+@router.post(
+    "/{invoice_id}/finalize", response_model=InvoiceResponse,
+    responses={202: {"description": "Issuing continues asynchronously (provider or tax authority). Body: operation, "
+                                    "invoice_id, invoice_status. Follow GET /api/v1/tax/operations/{operation_id}."},
+               409: {"description": "expected_revision no longer matches the invoice (error REVISION_CONFLICT)."}},
+)
 def finalize_invoice(
     invoice_id: int,
+    data: Optional[FinalizeRequest] = Body(None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     _admin=Depends(get_current_billing_admin),
     _revenue_gate=Depends(require_new_revenue_generation_allowed("billing")),
 ):
     svc = InvoiceService(db)
+    if data is not None and data.expected_revision is not None:
+        from app.modules.tax.operation_service import view_operation
+
+        invoice, operation = svc.finalize_with_operation(
+            invoice_id, current_user.organization_id, current_user.id, expected_revision=data.expected_revision)
+        if operation is None:
+            return invoice
+        return JSONResponse(
+            status_code=202, headers={"Location": f"/api/v1/tax/operations/{operation.operation_id}"},
+            content=jsonable_encoder({"operation": view_operation(operation), "invoice_id": invoice.id,
+                                      "invoice_status": invoice.status.value}))
     return svc.finalize_invoice(
         invoice_id=invoice_id,
         organization_id=current_user.organization_id,

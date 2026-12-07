@@ -7,6 +7,7 @@ from app.modules.billing.models import (
     RevenueRecognitionEntry,
     RevenueRecognitionSchedule,
 )
+from app.modules.billing.utils.currency_utils import money_json
 from app.modules.billing.repositories.base import BaseRepository
 
 
@@ -56,7 +57,7 @@ class RevenueRecognitionScheduleRepository(BaseRepository[RevenueRecognitionSche
             RevenueRecognitionSchedule.organization_id == organization_id,
             RevenueRecognitionSchedule.is_active == True,
         ).group_by(Invoice.currency).all()
-        return [{"currency": currency, "total_deferred": float(total)} for currency, total in rows]
+        return [{"currency": currency, "total_deferred": money_json(total, currency)} for currency, total in rows]
 
     def list_paginated(
         self,
@@ -122,4 +123,7 @@ class RevenueRecognitionEntryRepository(BaseRepository[RevenueRecognitionEntry])
         )
         query = self._org_filter(query, organization_id)
         result = query.scalar()
-        return float(result)
+        currency = self.db.query(Invoice.currency).join(
+            RevenueRecognitionSchedule, RevenueRecognitionSchedule.invoice_id == Invoice.id,
+        ).filter(RevenueRecognitionSchedule.id == schedule_id).scalar()
+        return money_json(result, currency)

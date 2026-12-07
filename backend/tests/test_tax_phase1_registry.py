@@ -2,10 +2,10 @@
 ----------------------------------
 ZB-TAX-ARCH-001 Phase 1: Global Tax Reference Registry (SQLite, service level).
 
-Handoff QA references: T02 (no overlapping ACTIVE intervals except cumulative
-components), T04 (corrections are new versions; history is never rewritten),
-T11 (a conflicting source stays unpublished and escalates; the prior version
-stays active), T13 / §12.1 (registry is non-tenant; no tenant data on
+Handoff QA references: ARCH-T02 (no overlapping ACTIVE intervals except cumulative
+components), ARCH-T04 (corrections are new versions; history is never rewritten),
+ARCH-T11 (a conflicting source stays unpublished and escalates; the prior version
+stays active), ARCH-T13 / §12.1 (registry is non-tenant; no tenant data on
 reference endpoints; tenants never reach privileged evidence).
 
 Postgres-only guarantees (triggers, EXCLUDE constraint) are covered by
@@ -375,16 +375,16 @@ def test_ai_proposal_needs_a_human_maker_before_approval(db_session, registry, p
     assert row.change_approval.detector == StagingOrigin.AI_PROPOSAL
 
 
-# ── T02: overlapping ACTIVE intervals ───────────────────────────────────
+# ── ARCH-T02: overlapping ACTIVE intervals ───────────────────────────────────
 
-def test_t02_overlap_with_different_rate_is_a_conflict(db_session, registry, people):
+def test_arch_t02_overlap_with_different_rate_is_a_conflict(db_session, registry, people):
     _publish(registry, people)
     row = _stage(registry, people["maker"], rate="17.5", valid_from=date(2020, 1, 1))
     registry["pipeline"].validate(actor_id=people["maker"].id, staged_id=row.id)
     assert row.status == StagedRateStatus.CONFLICT_ESCALATED
 
 
-def test_t02_overlap_with_same_rate_is_a_duplicate(db_session, registry, people):
+def test_arch_t02_overlap_with_same_rate_is_a_duplicate(db_session, registry, people):
     _publish(registry, people)
     row = _stage(registry, people["maker"], valid_from=date(2020, 1, 1))
     registry["pipeline"].validate(actor_id=people["maker"].id, staged_id=row.id)
@@ -392,19 +392,19 @@ def test_t02_overlap_with_same_rate_is_a_duplicate(db_session, registry, people)
     assert any("duplicate" in e for e in row.validation_errors)
 
 
-def test_t02_adjacent_intervals_do_not_overlap(db_session, registry, people):
+def test_arch_t02_adjacent_intervals_do_not_overlap(db_session, registry, people):
     _publish(registry, people, rate="17.5", valid_from=date(2008, 12, 1), valid_to=date(2010, 1, 1))
     version = _publish(registry, people, rate="15", valid_from=date(2010, 1, 1), valid_to=date(2011, 1, 4))
     assert version.status == RateVersionStatus.ACTIVE
 
 
-def test_t02_cumulative_components_may_overlap(db_session, registry, people):
+def test_arch_t02_cumulative_components_may_overlap(db_session, registry, people):
     _publish(registry, people, component=registry["cumulative"], rate="1")
     second = _publish(registry, people, component=registry["cumulative"], rate="0.5", valid_from=date(2015, 1, 1))
     assert second.status == RateVersionStatus.ACTIVE
 
 
-def test_t02_duplicate_staged_proposals_block_each_other(db_session, registry, people):
+def test_arch_t02_duplicate_staged_proposals_block_each_other(db_session, registry, people):
     p = registry["pipeline"]
     first = _stage(registry, people["maker"], rate="20")
     second = _stage(registry, people["maker"], rate="20", valid_from=date(2012, 1, 1))
@@ -416,7 +416,7 @@ def test_t02_duplicate_staged_proposals_block_each_other(db_session, registry, p
     assert first.status == StagedRateStatus.VALIDATED
 
 
-def test_t02_publish_rechecks_overlap(db_session, registry, people):
+def test_arch_t02_publish_rechecks_overlap(db_session, registry, people):
     p = registry["pipeline"]
     row = _stage(registry, people["maker"], rate="20")
     p.validate(actor_id=people["maker"].id, staged_id=row.id)
@@ -437,9 +437,9 @@ def test_t02_publish_rechecks_overlap(db_session, registry, people):
     assert row.status == StagedRateStatus.APPROVED
 
 
-# ── T11: conflicting source escalates, prior version stays active ───────
+# ── ARCH-T11: conflicting source escalates, prior version stays active ───────
 
-def test_t11_conflicting_source_escalates_and_keeps_prior_version(db_session, registry, people):
+def test_arch_t11_conflicting_source_escalates_and_keeps_prior_version(db_session, registry, people):
     original = _publish(registry, people)
     p = registry["pipeline"]
     feed = _stage(registry, None, rate="21", valid_from=date(2026, 1, 1), origin=StagingOrigin.OFFICIAL_FEED)
@@ -458,7 +458,7 @@ def test_t11_conflicting_source_escalates_and_keeps_prior_version(db_session, re
     assert result["items"][0]["rate_percent"] == Decimal("20")
 
 
-def test_t11_two_staged_sources_disagreeing_both_stay_unpublished(db_session, registry, people):
+def test_arch_t11_two_staged_sources_disagreeing_both_stay_unpublished(db_session, registry, people):
     p = registry["pipeline"]
     a = _stage(registry, None, rate="20", origin=StagingOrigin.OFFICIAL_FEED)
     b = _stage(registry, None, rate="21", origin=StagingOrigin.LICENSED_FEED)
@@ -469,9 +469,9 @@ def test_t11_two_staged_sources_disagreeing_both_stay_unpublished(db_session, re
     assert db_session.query(TaxRateVersion).count() == 0
 
 
-# ── T04: corrections are new versions; history is preserved ────────────
+# ── ARCH-T04: corrections are new versions; history is preserved ────────────
 
-def test_t04_correction_supersedes_without_rewriting(db_session, registry, people):
+def test_arch_t04_correction_supersedes_without_rewriting(db_session, registry, people):
     original = _publish(registry, people, rate="20")
     db_session.flush()
     before_correction = datetime.now(timezone.utc)
@@ -492,7 +492,7 @@ def test_t04_correction_supersedes_without_rewriting(db_session, registry, peopl
     assert then["items"][0]["rate_percent"] == Decimal("20")
 
 
-def test_t04_end_dating_is_a_new_version(db_session, registry, people):
+def test_arch_t04_end_dating_is_a_new_version(db_session, registry, people):
     original = _publish(registry, people, rate="20")
     ended = _publish(registry, people, rate="20", valid_to=date(2027, 1, 1), supersedes=original.id)
     successor = _publish(registry, people, rate="22", valid_from=date(2027, 1, 1))
@@ -593,7 +593,7 @@ def test_public_source_summary_is_an_allow_list(registry):
     }
 
 
-# ── Roles, capabilities, tenant isolation (T13) ─────────────────────────
+# ── Roles, capabilities, tenant isolation (ARCH-T13) ─────────────────────────
 
 def test_tax_capabilities_are_split_and_explicit_only(db_session, people):
     admin = _staff(db_session, "pa@tax.example", PlatformRole.PLATFORM_ADMINISTRATOR)

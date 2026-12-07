@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Union
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.security import signing_secret
 from app.core.exceptions import (
     AlreadyExistsException,
     BadRequestException,
@@ -39,7 +40,8 @@ from app.modules.billing.services.price_resolver import PriceResolver
 from app.modules.billing.services.customer_service import CustomerService
 from app.modules.billing.services.settings_service import BillingConfigurationService
 from app.modules.billing.services.exchange_rate_service import ExchangeRateService
-from app.modules.billing.utils.currency_utils import VALID_CURRENCY_CODES, round_money, convert_amount
+from app.modules.billing.utils.currency_guard import assert_currency_supported
+from app.modules.billing.utils.currency_utils import VALID_CURRENCY_CODES, format_amount, round_money, convert_amount
 from app.services.email_service import send_quote_email
 
 logger = logging.getLogger("zoiko_billing")
@@ -189,6 +191,7 @@ class QuoteService:
             or org_settings.quote_default_currency(self.config_service.repo.get_by_organization(organization_id))
             or self.config_service.get_default_currency(organization_id)
         )
+        assert_currency_supported(data["currency"], "quotes")
         # Issuing seller entity (ZB-TAX-ARCH-001 Phase 2), resolved exactly as
         # for invoices: the tenant's own active entity, or its default.
         from app.modules.tax.legal_entity_service import LegalEntityService
@@ -780,7 +783,7 @@ class QuoteService:
 
         customer = quote.customer
         name = (customer.display_name or customer.company_name) if customer else f"customer #{quote.customer_id}"
-        total = f"{round_money(quote.total_amount or 0, quote.currency):,.2f}"
+        total = format_amount(quote.total_amount or 0, quote.currency)
         kind = QUOTE_ACCEPTED if outcome == "accepted" else "quote_rejected"
         body = f"{name} {outcome} {quote.currency} {total}." + (f" Reason: {reason}" if reason else "")
         notify_and_commit(self.db, quote.organization_id, kind, f"Quote {quote.quote_number} {outcome}", body,
@@ -853,7 +856,7 @@ class QuoteService:
         ttl_days = getattr(settings, "PUBLIC_INVOICE_LINK_TTL_DAYS", 90) or 90
         now_utc = datetime.now(timezone.utc)
         expires_ts = int((now_utc + timedelta(days=ttl_days)).timestamp())
-        secret = settings.BILLING_SECRET_KEY or "change-me-billing-platform-secret"
+        secret = signing_secret()
 
         payload = f"v2|quote|{q_id}|{version}|{expires_ts}"
         sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
@@ -863,7 +866,7 @@ class QuoteService:
     def _resolve_public_quote(self, token: str) -> Quotation:
         if not token:
             raise NotFoundException("Quotation", 0)
-        secret = settings.BILLING_SECRET_KEY or "change-me-billing-platform-secret"
+        secret = signing_secret()
         now_ts = int(datetime.now(timezone.utc).timestamp())
 
         try:
@@ -1026,7 +1029,7 @@ class QuoteService:
         customer = quote.customer
         customer_name = (customer.display_name or customer.company_name) if customer else ""
         currency = quote.currency or self.config_service.get_default_currency(quote.organization_id)
-        total = f"{round_money(quote.total_amount or 0, currency):,.2f}"
+        total = format_amount(quote.total_amount or 0, currency)
         sent = 0
         for email in emails:
             try:

@@ -54,12 +54,25 @@ def _no_cooling_off(monkeypatch):
     monkeypatch.setattr(settings, "TAX_STEP_UP_NEW_FACTOR_DELAY_HOURS", 0)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_email(monkeypatch):
+    """Enrolment sends ZB-SEC notices; the sender opens its own SessionLocal
+    (a Postgres connection, which hangs where none is listening). Email is not
+    under test here (see test_tax_phase5d_f_mfa_hardening.py), so it is stubbed
+    the same way that suite does."""
+    from app.modules.notifications import service as notifications
+
+    monkeypatch.setattr(notifications, "dispatch_email", lambda **kw: None)
+
+
 @pytest.fixture()
 def w(db_session):
     w = build_world(db_session, org_code="P5D2")
     w["admin"] = _tenant_user(db_session, w["org"], UserRole.ORG_ADMIN, "admin@p5d2.example")
     w["admin2"] = _tenant_user(db_session, w["org"], UserRole.ORG_ADMIN, "admin2@p5d2.example")
     w["approver2"] = _tenant_user(db_session, w["org"], UserRole.FINANCE_APPROVER, "fa2@p5d2.example")
+    # P0-9: activations and regime changes are decided by Zoiko's tenant tax approver.
+    w["tta"] = make_super_admin(db_session, "tta@p5d2.example", PlatformRole.TENANT_TAX_APPROVER)
     return w
 
 
@@ -87,9 +100,9 @@ def test_a_tenant_user_enrols_over_http_and_events_stay_in_their_org_log(db_sess
 
 
 def test_a_recovery_code_works_once_for_step_up(db_session, client_for, w):
-    _secret, codes = enrol(db_session, w["checker"])
+    _secret, codes = enrol(db_session, w["tta"])
     change = _regime_change(w)
-    ok = client_for(w["checker"]).post(f"{T}/regime-changes/{change.id}/approve", json={"recovery_code": codes[0]})
+    ok = client_for(w["tta"]).post(f"{T}/regime-changes/{change.id}/approve", json={"recovery_code": codes[0]})
     assert ok.status_code == 200, ok.text
     from app.modules.auth.models import SuperAdminMFARecoveryCode
 
@@ -112,13 +125,23 @@ def _three_ways(db, client, url, w, approver_key="checker"):
     return third.json()
 
 
+def _approver_steps(db, client, url, w):
+    """Zoiko approver: no code -> step-up prompt; with a current code -> done."""
+    first = client.post(url, json={})
+    assert first.status_code == 400 and first.json()["error"] == STEP, first.text
+    secret, _codes = enrol(db, w["tta"])
+    third = client.post(url, json={"code": code(secret)})
+    assert third.status_code == 200, third.text
+    return third.json()
+
+
 def test_regime_switch_approval_needs_step_up(db_session, client_for, w):
     change = _regime_change(w)
-    body = _three_ways(db_session, client_for(w["checker"]), f"{T}/regime-changes/{change.id}/approve", w)
+    body = _approver_steps(db_session, client_for(w["tta"]), f"{T}/regime-changes/{change.id}/approve", w)
     assert body["status"] == "APPROVED"
 
 
-def test_provider_activation_approval_needs_step_up_native_does_not(db_session, client_for, w):
+def test_every_activation_approval_needs_step_up_native_and_provider(db_session, client_for, w):
     svc = TenantTaxService(db_session)
     from app.modules.tax.models import EntityTaxRegistration
 
@@ -128,15 +151,56 @@ def test_provider_activation_approval_needs_step_up_native_does_not(db_session, 
                                     transaction_class=TransactionClass.B2B_SERVICES,
                                     mode=TaxOperatingMode.NATIVE_RULEPACK_APPROVED,
                                     effective_from=date(2027, 1, 1), registration_id=reg.id)
-    plain = client_for(w["checker"]).post(f"{T}/activations/{native.id}/approve", json={})
-    assert plain.status_code == 200, plain.text                         # native: no step-up
+    plain = client_for(w["tta"]).post(f"{T}/activations/{native.id}/approve", json={})
+    assert plain.status_code == 400 and plain.json()["error"] == STEP        # P0-9: native needs it too now
     provider = svc.propose_activation(w["org"].id, w["maker"].id, seller_entity_id=w["entity"].id,
                                       jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
                                       transaction_class=TransactionClass.B2B_DIGITAL,
                                       mode=TaxOperatingMode.PROVIDER_APPROVED, effective_from=date(2027, 1, 1),
                                       registration_id=reg.id, provider_connection_id=w["connection"].id)
-    body = _three_ways(db_session, client_for(w["checker"]), f"{T}/activations/{provider.id}/approve", w)
+    body = _approver_steps(db_session, client_for(w["tta"]), f"{T}/activations/{provider.id}/approve", w)
     assert body["status"] == "APPROVED"
+
+
+def _proposal(w, kind):
+    """A pending proposal of each kind Zoiko's tenant tax approver decides."""
+    svc = TenantTaxService(w["db"])
+    if kind == "regime-changes":
+        return _regime_change(w)
+    if kind == "legal-bases":
+        return svc.propose_legal_basis(w["org"].id, w["maker"].id, seller_entity_id=w["entity"].id,
+                                       jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
+                                       legal_basis="Non-established taxable person, VATA 1994 Sch 1A",
+                                       evidence_ref="DMS-1", valid_from=date(2025, 1, 1))
+    from app.modules.tax.models import EntityTaxRegistration
+
+    reg = w["db"].query(EntityTaxRegistration).filter(EntityTaxRegistration.organization_id == w["org"].id).first()
+    return svc.propose_activation(w["org"].id, w["maker"].id, seller_entity_id=w["entity"].id,
+                                  jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
+                                  transaction_class=TransactionClass.B2B_SERVICES,
+                                  mode=TaxOperatingMode.NATIVE_RULEPACK_APPROVED,
+                                  effective_from=date(2027, 1, 1), registration_id=reg.id)
+
+
+@pytest.mark.parametrize("kind", ["legal-bases", "regime-changes", "activations"])
+@pytest.mark.parametrize("verb,final", [("approve", "APPROVED"), ("reject", "REJECTED")])
+def test_zoiko_approver_decides_each_kind_with_a_valid_step_up_code(db_session, client_for, w, kind, verb, final):
+    """R2-18 happy path: approve AND reject of legal bases, regime changes and
+    activations succeed for the tenant_tax_approver with a valid TOTP; the same
+    request without one is refused (step-up prompt) and changes nothing."""
+    proposal = _proposal(w, kind)
+    url = f"{T}/{kind}/{proposal.id}/{verb}"
+    client = client_for(w["tta"])
+    refused = client.post(url, json={"reason": "checked"})
+    assert refused.status_code == 400 and refused.json()["error"] == STEP, refused.text
+    db_session.refresh(proposal)
+    assert proposal.status.name == "PROPOSED"
+    secret, _codes = enrol(db_session, w["tta"])
+    ok = client.post(url, json={"code": code(secret), "reason": "checked"})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["status"] == final
+    db_session.refresh(proposal)
+    assert proposal.status.name == final
 
 
 def test_connection_mode_change_approval_needs_tenant_step_up(db_session, client_for, w):
@@ -182,7 +246,8 @@ def test_tenant_setting_off_does_not_turn_off_the_registry_and_vice_versa(db_ses
     with pytest.raises(TaxStepUpRequired):
         require_tax_step_up(db_session, staff, StepUpRequest())                   # registry still enforced
     change = _regime_change(w)
-    assert client_for(w["checker"]).post(f"{T}/regime-changes/{change.id}/approve", json={}).status_code == 200
+    # The tenant setting being off does not weaken the Zoiko approver's step-up (registry setting).
+    assert client_for(w["tta"]).post(f"{T}/regime-changes/{change.id}/approve", json={}).status_code == 400
 
     monkeypatch.setattr(settings, "TAX_TENANT_STEP_UP_REQUIRED", True)
     monkeypatch.setattr(settings, "TAX_REGISTRY_STEP_UP_REQUIRED", False)
@@ -233,7 +298,7 @@ def test_admins_see_who_is_enrolled_and_nothing_crosses_organizations(db_session
     assert client_for(stranger).post(f"{T}/mfa/users/{w['checker'].id}/reset-request",
                                      json={"reason": "x"}).status_code == 404
     staff = client_for(make_super_admin(db_session, "pa@p5d2.example", PlatformRole.PLATFORM_ADMINISTRATOR))
-    assert staff.get(f"{T}/mfa/users").status_code == 403                            # T13
+    assert staff.get(f"{T}/mfa/users").status_code == 403                            # ARCH-T13
 
 
 # ── finding 8 and login ─────────────────────────────────────────────────

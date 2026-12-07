@@ -133,10 +133,13 @@ def run_commercial_trial_expiry_job() -> Dict[str, Any]:
                 # §5: transition to TRIAL_RECOVERY, NOT directly to SUSPENDED.
                 # The subscription has its 14-day recovery window (recovery_
                 # ends_at) to be read/export-only and to still self-convert.
-                # Guarantee recovery_ends_at is set even for rows created
-                # before the column existed.
-                if subscription.recovery_ends_at is None and subscription.trial_ends_at is not None:
-                    subscription.recovery_ends_at = subscription.trial_ends_at + timedelta(days=14)
+                # A missing or already-passed deadline (rows created before the
+                # column existed, or a trial that ended long before this sweep
+                # ran) is reset to a full window from now, so the org is never
+                # suspended without the warning period.
+                from app.modules.commercial.trial_lifecycle import _recovery_deadline
+
+                subscription.recovery_ends_at = _recovery_deadline(subscription.recovery_ends_at, datetime.utcnow())
                 sub_svc.transition(subscription, CommercialSubscriptionStatus.TRIAL_RECOVERY)
                 audit.log_no_commit(
                     actor_id=None,

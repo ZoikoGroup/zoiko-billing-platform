@@ -1,0 +1,131 @@
+# Tax guide for organizations (Org Admin and Billing Admin)
+
+Dec 4, 2026
+
+This guide explains how to set up and run automatic tax for your organization, in the order you will meet the screens. It is written for Org Admins and Billing Admins. Menu names are the ones in the left-hand menu.
+
+The one rule to remember: if anything the tax needs is missing, the invoice shows "tax not determined" and cannot be issued. The system never guesses and never charges 0% on its own.
+
+## Who does what
+
+| Role | What you do |
+| --- | --- |
+| Org Admin | Registers your seller legal entities, proposes switching an entity to governed tax, sets up Stripe and the accounting export. |
+| Billing Admin | Records your tax registrations, customer tax addresses and tax IDs, proposes activations, classifies products, issues invoices and credit notes, and clears blocked invoices. |
+
+Zoiko's tax approver decides your proposals. You cannot approve your own proposals, and nobody at your organization approves them on Zoiko's behalf.
+
+## The set-up path in short
+
+1. Add your seller legal entity (Org Admin).
+2. Propose governed tax for that entity (Org Admin). Zoiko approves.
+3. Record the entity's tax registration (Billing Admin).
+4. Propose an activation for a market (Billing Admin). Zoiko approves.
+5. Classify your products (Billing Admin).
+6. Record customer addresses and tax IDs (Billing Admin).
+7. Create and issue invoices (Billing Admin).
+
+A market can only be activated if Zoiko has made it available. If the market you need is not offered, ask Zoiko.
+
+## Screens
+
+Most tax set-up lives under **Tax > Tax Governance** in the left-hand menu (path `/billing/tax/governance/overview`). The sections are tabs along the top of that page.
+
+### Legal entities
+
+- Screen: Tax > Tax Governance > **Legal entities** (`/billing/tax/governance/entities`).
+- A legal entity is the company that issues your invoices and answers to the tax authority. If you have more than one, add each one.
+- Enter its legal name, country and primary tax number. The tax number is stored securely and shown masked (only the last characters are visible).
+- Invoices are issued by one seller entity; pick the right one when you create an invoice.
+
+### Registrations
+
+- Screen: Tax > Tax Governance > **Registrations** (`/billing/tax/governance/registrations`).
+- A registration is a tax number your entity holds in a country or region (for example a UK VAT number), with a start date and, where it applies, an end date.
+- Enter the number exactly as issued. For India GST the GSTIN is checked as you type; a number that fails the check cannot be used for India GST invoices, so correct it and record it again.
+- Where you charge tax without a registration, you can record a legal basis instead, with the reason and validity dates. A legal basis is approved by Zoiko in the same way as an activation.
+
+### Activations
+
+- Screen: Tax > Tax Governance > **Activations** (`/billing/tax/governance/activations`).
+- An activation says: this entity charges tax in this market for this kind of sale (for example business services). Propose it, then it waits for Zoiko's approval.
+- Status "Waiting for Zoiko tax approval" means the proposal is with Zoiko. A rejected proposal comes back with the reason; fix it and propose again.
+
+### Approval by Zoiko
+
+- You do not need to do anything in a separate screen. Proposals (governed tax for an entity, activations, legal bases, e-invoice obligations) are decided by Zoiko's tax approver.
+- Zoiko sees only what is needed to decide: your organization name, the entity's legal name and country, the proposal itself and the status of the registration. Zoiko does not see your invoices, customers or amounts. Where you attach supporting evidence, the approver can view it while the proposal is pending, and every view is recorded.
+- The decision and the reason are visible to you on the same screen where you made the proposal.
+
+### Regime switch
+
+- Screen: Tax > Tax Governance > **Regime** (`/billing/tax/governance/regime`).
+- Each seller entity is either on the older manual tax setup or on governed tax. Switching an entity to governed tax is a proposal (Org Admin). When Zoiko approves, new invoices from that entity are taxed automatically from the approved markets.
+- The screen shows whether the entity qualifies yet. If it does not, it tells you what is missing.
+- Invoices already issued are never changed by a switch.
+
+### Product classification
+
+- Screen: Tax > Tax Governance > **Product classification** (`/billing/tax/governance/classification`).
+- Give each product or service a tax class so the right treatment applies. For India, add the HSN or SAC code (services: 6-digit SAC starting 99; goods: 4, 6 or 8-digit HSN).
+- Changing a classification makes any open quote stale: the invoice is recalculated before it can be issued.
+
+### Customer tax evidence
+
+- Screen: Tax > Tax Governance > **Customer tax evidence** (`/billing/tax/governance/customers`).
+- For each customer record the tax address, the buyer's tax ID (for example a VAT number or GSTIN) and any exemption certificate with its expiry date.
+- Tax IDs are stored securely and shown masked.
+- A certificate that has expired blocks issuing until you replace it. A buyer tax ID that is missing or could not be verified is never treated as a reason to charge 0%.
+
+### Exceptions
+
+- Screen: Tax > **Exceptions** (`/billing/tax/exceptions`).
+- This lists draft invoices that cannot be issued yet, why, and who can resolve it (for example "customer address missing" or "no active market for this entity").
+- Fix the cause, return to the invoice and issue it. If nothing is blocked the page says so.
+- Other helpful screens in the same menu group: Tax > **Review items** (inside Tax Governance) for items waiting for a person, and Tax > **Reports** for your own tax totals.
+
+### Issuing invoices and credit notes
+
+- Create the invoice as usual (Invoicing > Invoices). Choose the seller company, and the tax is worked out when you save. The tax shown is frozen at that point; issuing uses exactly that amount.
+- A credit note uses the tax of the original invoice, even if rates changed since. Credit notes, debit notes, refunds and cancellations are always available, whatever the state of your tax set-up.
+- Amounts follow the currency: for example three decimal places for KWD, none for JPY.
+
+### Accounting export
+
+- Screen: **Payments & Integrations > Accounting Export** (`/organization-admin/accounting-export`). Org Admin only.
+- Choose a period and a target:
+  - **JSON file download**: builds the whole period for your organization and downloads it to your computer. Nothing is sent anywhere. Each download holds the whole period.
+  - **ZoikoSuite**: shows "Not connected" until your ZoikoSuite connection is set up. Until then the option is disabled and cannot be selected.
+- A period with nothing to export says "Nothing to export for this period" and saves no file.
+- Re-running a period for ZoikoSuite does not create duplicates.
+- Past exports are listed in the history table with their readable target names.
+
+### Stripe
+
+- Screen: **Payments & Integrations > Stripe** (`/organization-admin/stripe-onboarding`). Org Admin only. This is the only Stripe screen; the old Billing > Payments > Stripe Connect address sends you here.
+- Connect your own Stripe account so customers pay you directly; Zoiko never holds your money.
+- Pick the seller legal entity, start the Stripe onboarding, and return. The status shown always comes from Stripe, not from the page you came back from. If Stripe still needs information, the lists "Missing items", "Overdue items", "Needed later" and "Being verified by Stripe" tell you what.
+- Use **Refresh status from Stripe** after you finish steps on Stripe's side.
+- Until onboarding is complete, customers cannot pay online. If you **Disconnect Stripe account** (you are asked to confirm first), new online payments stop at once. Your payment history, credit notes and refunds you record stay available.
+- The same menu group holds **Payout Reconciliation** (`/organization-admin/payout-reconciliation`), which compares Stripe payouts and fees with your invoices and flags differences without changing anything.
+- Stripe's own automatic tax is switched off for your payments: the tax on an invoice is the amount Zoiko calculated. If a customer is ever charged more than the invoice balance, the extra is kept as an unapplied payment for you to allocate or refund; it is never lost or refunded automatically.
+
+### India e-invoicing
+
+- If you issue invoices from an Indian entity, record the GSTIN under Registrations and the HSN or SAC codes under Product classification (see above). The invoice shows the tax split as CGST and SGST (same state), IGST (other state) or UTGST (union territory without legislature).
+- E-invoicing for India starts only after Zoiko approves an e-invoice obligation for your entity (a proposal like any other, with its effective dates and the document types it covers).
+- After it is approved, an invoice for a buyer with a GSTIN waits in "Statutory Pending" until the government portal returns the registration number (IRN) and signed QR code. Only then is it issued. Once issued, the IRN, acknowledgement and QR appear on the invoice and on its PDF.
+- If the portal rejects an invoice, it is held with the reason. Correct the cause and it is sent again. A registered invoice can be cancelled only inside the permitted time window; after that, use a credit note.
+- If the portal does not answer, the system checks whether the invoice was already registered before it tries again, so you never end up with two registrations.
+- A buyer without a GSTIN is not an e-invoice customer, and the normal invoice is used.
+
+## Who can see your tax data
+
+- Your tax data is visible only to your own organization. Zoiko's tax approver sees the limited view described above. Zoiko support staff can see more only through a time-limited access that you can review under **Platform Support Access** (`/organization-admin/privileged-access-log`).
+- Tax numbers (entity, registrations, customers, the numbers typed into billing settings) are stored securely and shown masked.
+
+## If something goes wrong
+
+- An invoice that cannot be issued: open Tax > Exceptions.
+- An error message may show a short "Reference" code. Quote it when you contact support.
+- Waiting for approval: check the proposal's status on its screen; approval is by Zoiko, so there is nothing to do at your end except answer a rejection.

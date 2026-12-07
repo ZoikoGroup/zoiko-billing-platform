@@ -21,6 +21,17 @@ from passlib.context import CryptContext
 from app.config import settings
 
 
+def signing_secret() -> str:
+    """The HMAC/JWT signing secret from settings. Never a hardcoded fallback:
+    an empty value raises (production boot also refuses it, see
+    app/core/startup_guards.py)."""
+    raw = settings.BILLING_SECRET_KEY
+    secret = raw.strip() if isinstance(raw, str) else ""
+    if not secret:
+        raise RuntimeError("BILLING_SECRET_KEY is empty; refusing to sign with a built-in default.")
+    return secret
+
+
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 

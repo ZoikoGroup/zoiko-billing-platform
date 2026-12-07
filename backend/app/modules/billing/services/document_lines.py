@@ -12,7 +12,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.modules.billing.utils.currency_utils import round_money
+from app.modules.billing.utils.currency_utils import format_amount, round_money
 
 
 def _money(value, currency: str) -> str:
@@ -21,7 +21,7 @@ def _money(value, currency: str) -> str:
     from app.modules.billing.utils.money_display import current_prefs, display_number
 
     if current_prefs()["precision"] is None:
-        return f"{round_money(value or 0, currency):,.2f}"
+        return format_amount(value or 0, currency)
     return display_number(value or 0, currency)
 
 

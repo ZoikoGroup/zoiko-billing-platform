@@ -11,9 +11,9 @@ const { svc, current } = vi.hoisted(() => ({
   svc: Object.fromEntries([
     "listJurisdictions", "listTaxTypes", "listPeople", "listCoverage", "listTaxCodes", "listLegalEntities",
     "createLegalEntity", "updateLegalEntity", "setDefaultLegalEntity", "getRegimeEligibility", "proposeRegimeChange",
-    "listRegimeChanges", "decideRegimeChange", "withdrawRegimeChange", "listRegistrations", "createRegistration",
-    "listLegalBases", "proposeLegalBasis", "decideLegalBasis", "withdrawLegalBasis", "uploadEvidence",
-    "listActivations", "proposeActivation", "decideActivation", "withdrawActivation", "getActivationEffective",
+    "listRegimeChanges", "withdrawRegimeChange", "listRegistrations", "createRegistration",
+    "listLegalBases", "proposeLegalBasis", "withdrawLegalBasis", "uploadEvidence",
+    "listActivations", "proposeActivation", "withdrawActivation", "getActivationEffective",
     "listProviderConnections", "listClassifications", "proposeClassification", "previewClassificationImpact",
     "decideClassification", "withdrawClassification", "searchProducts", "searchCustomers", "getCustomerTaxEvidence",
     "recordTaxAddress", "resolveTaxAddress", "proposeManualResolution", "listManualResolutions",
@@ -44,7 +44,7 @@ function renderAt(section) {
 }
 const WRITES = ["createLegalEntity", "updateLegalEntity", "setDefaultLegalEntity", "proposeRegimeChange", "createRegistration",
   "proposeLegalBasis", "proposeActivation", "proposeClassification", "uploadEvidence", "recordTaxAddress", "addTaxId",
-  "addCertificate", "decideActivation", "decideRegimeChange"];
+  "addCertificate"];
 
 beforeEach(() => {
   current.user = BILLING;
@@ -161,14 +161,17 @@ describe("registrations and legal bases (T3)", () => {
     expect(evidenceProblem(new File(["x"], "a.gif", { type: "image/gif" }))).toMatch(/PDF, PNG or JPEG/);
   });
 
-  it("disables approve for the proposer, with the reason as text", async () => {
-    current.user = { id: 3, role: "finance_approver" };
-    svc.listLegalBases.mockImplementation(() => page([{ id: 40, seller_entity_id: 10, jurisdiction_id: 1, tax_type_id: 4,
-      legal_basis: "Sch 1A", evidence_ref: "cab", valid_from: "2025-01-01", status: "PROPOSED", recorded_by: 3 }]));
-    renderAt("registrations");
-    const approve = await screen.findByRole("button", { name: "Approve" });
-    expect(approve).toBeDisabled();
-    expect(screen.getAllByText(/You proposed this; a different finance approver must decide it./).length).toBeGreaterThan(0);
+  it("waits for Zoiko's tax approver for a legal basis, no approve or reject for any tenant role (R2-3)", async () => {
+    for (const user of [APPROVER, ADMIN, { id: 3, role: "finance_approver" }]) {
+      current.user = user;
+      svc.listLegalBases.mockImplementation(() => page([{ id: 40, seller_entity_id: 10, jurisdiction_id: 1, tax_type_id: 4,
+        legal_basis: "Sch 1A", evidence_ref: "cab", valid_from: "2025-01-01", status: "PROPOSED", recorded_by: 3 }]));
+      const { unmount } = renderAt("registrations");
+      expect(await screen.findByText("Waiting for Zoiko tax approval")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+      unmount();
+    }
   });
 
   it("shows proposers by name, not user id", async () => {
@@ -186,18 +189,16 @@ describe("activations (T4)", () => {
   const proposed = { id: 50, jurisdiction_code: "GB", tax_type: "VAT", transaction_class: "B2B_SERVICES", mode: "NATIVE_RULEPACK_APPROVED",
                      effective_from: "2026-01-01", status: "PROPOSED", proposed_by: 2, registration_id: 30 };
 
-  it("lets a different finance approver approve, retrying once after step-up", async () => {
-    current.user = APPROVER;
-    svc.listActivations.mockImplementation(() => page([proposed]));
-    svc.decideActivation.mockRejectedValueOnce(STEP_UP).mockResolvedValueOnce({ ...proposed, status: "APPROVED" });
-    renderAt("activations");
-    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    const dialog = await screen.findByRole("dialog", { name: "Confirm with MFA" });
-    fireEvent.change(within(dialog).getByLabelText(/Authenticator code/), { target: { value: "654321" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(svc.decideActivation).toHaveBeenCalledTimes(2));
-    expect(svc.decideActivation.mock.calls[0]).toEqual([50, true, {}]);
-    expect(svc.decideActivation.mock.calls[1]).toEqual([50, true, { code: "654321" }]);
+  it("shows 'Waiting for Zoiko tax approval' and no approve or reject for any tenant role (P0-9)", async () => {
+    for (const user of [APPROVER, ADMIN]) {
+      current.user = user;
+      svc.listActivations.mockImplementation(() => page([proposed]));
+      const { unmount } = renderAt("activations");
+      expect(await screen.findByText("Waiting for Zoiko tax approval")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+      unmount();
+    }
   });
 
   it("offers only the mode the platform published for the market", async () => {
@@ -252,14 +253,13 @@ describe("regime (T5)", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it("lets a different finance approver decide; the proposer can't", async () => {
+  it("waits for Zoiko's tax approver instead of offering a decision (P0-9)", async () => {
     current.user = APPROVER;
     svc.listRegimeChanges.mockImplementation(() => page([{ id: 60, from_regime: "LEGACY_MANUAL", to_regime: "GOVERNED",
       status: "PROPOSED", proposed_by: 1, created_at: "2026-11-06T09:00:00Z" }]));
-    svc.decideRegimeChange.mockResolvedValue({ id: 60, status: "APPROVED" });
     renderAt("regime");
-    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(svc.decideRegimeChange).toHaveBeenCalledWith(60, true, {}));
+    expect(await screen.findByText("Waiting for Zoiko tax approval")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(screen.getByText(/Proposed by Ana Admin \(Org admin\)/)).toBeInTheDocument();
   });
 });
