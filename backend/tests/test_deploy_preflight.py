@@ -299,3 +299,15 @@ def test_database_revision_is_none_without_the_table():
     from app.core import schema_revision
 
     assert schema_revision.database_revision(create_engine("sqlite://")) is None
+
+
+@pytest.mark.parametrize("name", ["deploy.yml", "deploy-staging.yml"])
+def test_server_script_holds_no_github_expression_so_the_21000_char_limit_cannot_reject_the_workflow(name):
+    """GitHub refuses a workflow ("Exceeded max expression length 21000") when a string containing a ${{ }} expression
+    is longer than 21000 characters. The pre-flight change hit this on 7 Dec; values reach the script through env:."""
+    s = _script(_load(name))
+    assert "${{" not in s
+    assert len(s) < 21000
+    port_env = _load(name)["jobs"]["deploy"]["steps"][-1 if name == "deploy-staging.yml" else 0]
+    if name == "deploy.yml":
+        assert "BACKEND_HEALTH_PORT" in port_env["env"] and "BACKEND_HEALTH_PORT" in port_env["with"]["envs"]

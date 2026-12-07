@@ -47,6 +47,9 @@ jobs:
         env:
           DEPLOY_GIT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEPLOY_REPO: ${{ github.repository }}
+          # Passed through env (not written as an expression inside the script): GitHub refuses a workflow whose
+          # `script:` string contains an expression and is longer than 21000 characters.
+          BACKEND_HEALTH_PORT: ${{ vars.BACKEND_HEALTH_PORT }}
           # Platform Stripe secrets (Plane 1 — Zoiko's own Stripe account).
           # Injected into the VM's backend/.env on every deploy so the running
           # backend reads them via pydantic-settings' env_file loader.
@@ -69,7 +72,7 @@ jobs:
           host: ${{ secrets.GCP_SSH_HOST }}
           username: ${{ secrets.GCP_SSH_USER }}
           key: ${{ secrets.GCP_SSH_KEY }}
-          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID,TAX_IDENTIFIER_ENCRYPTION_KEY,TAX_IDENTIFIER_HASH_KEY
+          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,BACKEND_HEALTH_PORT,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID,TAX_IDENTIFIER_ENCRYPTION_KEY,TAX_IDENTIFIER_HASH_KEY
           script: |
             # Fail fast on any error so a bad install/build is never reported as a success.
             set -euo pipefail
@@ -120,7 +123,7 @@ jobs:
             # HTTP port of the backend on the VM, used by the post-deploy smoke test (/ready and the login
             # check). Set the GitHub Actions repository variable BACKEND_HEALTH_PORT (e.g. 8000). If it is empty
             # the port is read from the systemd unit's --port; if that fails too the smoke test fails loudly.
-            BACKEND_HEALTH_PORT="${{ vars.BACKEND_HEALTH_PORT }}"
+            BACKEND_HEALTH_PORT="${BACKEND_HEALTH_PORT:-}"
 
             # Bounded retry for transient install/build failures (registry/network/OOM).
             # Final failure still aborts the deployment; it never suppresses errors.
