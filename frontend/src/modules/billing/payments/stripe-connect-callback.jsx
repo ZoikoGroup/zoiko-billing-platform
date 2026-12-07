@@ -30,7 +30,11 @@ export default function StripeConnectCallbackPage() {
 
     if (stripeError) {
       setStatus("error");
-      setError(stripeError);
+      setError(
+        searchParams.get("error") === "access_denied"
+          ? "Stripe connection was cancelled. No account was connected."
+          : stripeError,
+      );
       return;
     }
     if (!code || !state) {
@@ -41,12 +45,22 @@ export default function StripeConnectCallbackPage() {
 
     (async () => {
       try {
-        await stripeConnectApi.completeOAuth(code, state);
-        setStatus("success");
-        setTimeout(() => navigate(SETTINGS_PATH, { replace: true }), 1500);
+        const result = await stripeConnectApi.completeOAuth(code, state);
+        // Account linked, but only "connected" once Stripe enables charges.
+        setStatus(result && result.connected === false ? "pending_verification" : "success");
+        setTimeout(() => navigate(SETTINGS_PATH, { replace: true }), 2500);
       } catch (err) {
         setStatus("error");
-        setError(err?.detail || err?.message || "Failed to complete Stripe Connect. The link may have expired — please try connecting again.");
+        const http = err?.status;
+        setError(
+          http === 400 || http === 404
+            ? (err?.message || "Stripe could not complete the connection.") + " Please start connecting again."
+            : http === 403
+              ? "Only a billing administrator can connect Stripe."
+              : http === 401
+                ? "Your session expired. Sign in and connect Stripe again."
+                : err?.message || "Failed to complete Stripe Connect. Please try connecting again.",
+        );
       }
     })();
   }, [searchParams, navigate]);
@@ -67,6 +81,14 @@ export default function StripeConnectCallbackPage() {
             <CheckCircle className="h-10 w-10 text-emerald-600 mx-auto mb-4" />
             <h2 className="text-lg font-semibold text-slate-900 mb-1">Stripe account connected</h2>
             <p className="text-sm text-slate-500">Redirecting you back to the Stripe page…</p>
+          </>
+        )}
+
+        {status === "pending_verification" && (
+          <>
+            <CheckCircle className="h-10 w-10 text-amber-500 mx-auto mb-4" />
+            <h2 className="text-lg font-semibold text-slate-900 mb-1">Stripe account linked — verification pending</h2>
+            <p className="text-sm text-slate-500">Stripe still needs to finish verifying the account before customers can pay online. Redirecting you to the Stripe page…</p>
           </>
         )}
 
