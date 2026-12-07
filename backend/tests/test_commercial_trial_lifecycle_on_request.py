@@ -6,12 +6,13 @@ prove an org's overdue trial is expired the moment its subscription is read
 or its access gate is evaluated, with the same transitions and emails:
 
   1. trial ended, recovery window still open -> TRIAL_RECOVERY + trial-expired email
-  2. trial ended long ago (recovery window over too) -> SUSPENDED in one call,
-     both emails
+  2. trial ended long ago (stored recovery window over too) -> TRIAL_RECOVERY
+     with a FULL window from now, never suspended on first contact
   3. a live trial is left untouched
   4. the ENABLE_COMMERCIAL_TRIAL_ENFORCEMENT switch is respected
-  5. the /billing access gate blocks an org whose trial ended long ago,
-     without any scheduler run
+  5. the /billing access gate keeps an org whose trial ended long ago working
+     (read/export) and blocks it once its recovery window is over, without
+     any scheduler run
   6. the Zoiko Subscription payload reports the enforced status
 """
 import asyncio
@@ -73,17 +74,44 @@ def test_ended_trial_enters_recovery_window(db_session, mails):
     assert recovery.call_count == 0
 
 
-def test_long_ended_trial_is_suspended_in_one_call(db_session, mails):
+def _expire_recovery_window(db, sub):
+    sub.recovery_ends_at = datetime.utcnow() - timedelta(minutes=1)
+    db.commit()
+
+
+def test_long_ended_trial_gets_a_full_recovery_window_not_suspension(db_session, mails):
     expired, recovery = mails
-    org, _, sub = _setup(db_session, code="LZR2", trial_ends_at=datetime.utcnow() - timedelta(days=40))
+    org, _, sub = _setup(
+        db_session, code="LZR2",
+        trial_ends_at=datetime.utcnow() - timedelta(days=40),
+        recovery_ends_at=datetime.utcnow() - timedelta(days=26),   # stale grant-time deadline
+    )
 
     assert enforce_trial_lifecycle_for_org(db_session, org.id) is True
 
     db_session.refresh(sub)
-    assert sub.status == S.SUSPENDED
-    assert expired.call_count == 1 and recovery.call_count == 1
+    assert sub.status == S.TRIAL_RECOVERY
+    assert sub.recovery_ends_at >= datetime.utcnow() + timedelta(days=13, hours=23)
+    assert expired.call_count == 1 and recovery.call_count == 0
     # Idempotent: nothing further to do on the next read.
     assert enforce_trial_lifecycle_for_org(db_session, org.id) is False
+
+    # Suspended only once that new window has passed.
+    _expire_recovery_window(db_session, sub)
+    assert enforce_trial_lifecycle_for_org(db_session, org.id) is True
+    db_session.refresh(sub)
+    assert sub.status == S.SUSPENDED and recovery.call_count == 1
+
+
+def test_recent_trial_end_keeps_its_original_deadline(db_session, mails):
+    original = datetime.utcnow() + timedelta(days=10)
+    org, _, sub = _setup(
+        db_session, code="LZR2B",
+        trial_ends_at=datetime.utcnow() - timedelta(days=4), recovery_ends_at=original,
+    )
+    assert enforce_trial_lifecycle_for_org(db_session, org.id) is True
+    db_session.refresh(sub)
+    assert sub.status == S.TRIAL_RECOVERY and abs((sub.recovery_ends_at - original).total_seconds()) < 1
 
 
 def test_overdue_recovery_window_is_suspended(db_session, mails):
@@ -116,9 +144,14 @@ def test_enforcement_switch_is_respected(db_session):
     assert sub.status == S.TRIALING
 
 
-def test_access_gate_blocks_long_expired_trial_without_scheduler(db_session, mails):
-    org, user, _ = _setup(db_session, code="LZR6", trial_ends_at=datetime.utcnow() - timedelta(days=40))
+def test_access_gate_keeps_long_expired_trial_working_then_blocks(db_session, mails):
+    org, user, sub = _setup(db_session, code="LZR6", trial_ends_at=datetime.utcnow() - timedelta(days=40))
     gate = require_active_subscription("billing")
+    assert asyncio.run(gate(current_user=user, db=db_session)) is user   # first contact: never locked out
+
+    db_session.refresh(sub)
+    _expire_recovery_window(db_session, sub)
+    invalidate_org_gate(org.id)
     with pytest.raises(ForbiddenException) as exc:
         asyncio.run(gate(current_user=user, db=db_session))
     assert "suspended" in str(exc.value.detail if hasattr(exc.value, "detail") else exc.value).lower()
@@ -139,7 +172,7 @@ def test_zoiko_subscription_payload_reports_enforced_status(db_session, mails):
     org, user, _ = _setup(db_session, code="LZR8", trial_ends_at=datetime.utcnow() - timedelta(days=40))
     cache_service.cache_delete(f"org:zoiko_sub:{org.id}")
     payload = get_zoiko_subscription(db=db_session, current_user=user)
-    assert payload["subscription"] is None or payload["subscription"]["status"] == "suspended"
+    assert payload["subscription"]["status"] == "trial_recovery"
 
 
 # ── Paying after the trial: a lapsed trial can still convert ────────────────
@@ -147,7 +180,11 @@ def test_zoiko_subscription_payload_reports_enforced_status(db_session, mails):
 def test_lapsed_trial_suspended_can_be_converted(db_session, mails):
     from app.modules.commercial.trial_conversion_service import TrialConversionService, is_never_activated
 
-    org, _, sub = _setup(db_session, code="LZR9", trial_ends_at=datetime.utcnow() - timedelta(days=40))
+    org, _, sub = _setup(
+        db_session, code="LZR9", status=S.TRIAL_RECOVERY,
+        trial_ends_at=datetime.utcnow() - timedelta(days=40),
+        recovery_ends_at=datetime.utcnow() - timedelta(days=1),
+    )
     enforce_trial_lifecycle_for_org(db_session, org.id)
     db_session.refresh(sub)
     assert sub.status == S.SUSPENDED and is_never_activated(sub)
@@ -182,20 +219,20 @@ def _close(db, sub, status):
     db.commit()
 
 
-def test_cancelled_trial_with_no_open_subscription_is_suspended_and_blocked(db_session, mails):
+def test_cancelled_trial_with_no_open_subscription_gets_recovery_then_blocked(db_session, mails):
     org, user, sub = _setup(db_session, code="LZC1", trial_ends_at=datetime.utcnow() - timedelta(days=36))
     _close(db_session, sub, S.CANCELLED)
     invalidate_org_gate(org.id)
 
     gate = require_active_subscription("billing")
-    with pytest.raises(ForbiddenException):
-        asyncio.run(gate(current_user=user, db=db_session))
+    assert asyncio.run(gate(current_user=user, db=db_session)) is user   # recovery window, not a lockout
 
     open_subs = db_session.query(CommercialSubscription).filter(
         CommercialSubscription.commercial_account_id == sub.commercial_account_id,
-        CommercialSubscription.status == S.SUSPENDED,
+        CommercialSubscription.status == S.TRIAL_RECOVERY,
     ).all()
     assert len(open_subs) == 1 and open_subs[0].commercial_plan_id == sub.commercial_plan_id
+    assert open_subs[0].recovery_ends_at > datetime.utcnow() + timedelta(days=13)
 
     from app.modules.commercial.trial_conversion_service import TrialConversionService
 
@@ -203,6 +240,11 @@ def test_cancelled_trial_with_no_open_subscription_is_suspended_and_blocked(db_s
     assert convertible is not None and convertible.id == open_subs[0].id     # it can pay to reactivate
     # Idempotent: a second read creates nothing more.
     assert enforce_trial_lifecycle_for_org(db_session, org.id) is False
+
+    _expire_recovery_window(db_session, open_subs[0])
+    invalidate_org_gate(org.id)
+    with pytest.raises(ForbiddenException):
+        asyncio.run(gate(current_user=user, db=db_session))
 
 
 def test_paid_then_cancelled_org_is_left_alone(db_session, mails):
@@ -223,7 +265,7 @@ def test_payload_reports_trial_eligibility_and_suspension(db_session, mails):
     cache_service.cache_delete(f"org:zoiko_sub:{org.id}")
     payload = get_zoiko_subscription(db=db_session, current_user=user)
     assert payload["account"]["trial_eligible"] is False
-    assert payload["subscription"]["status"] == "suspended"
+    assert payload["subscription"]["status"] == "trial_recovery"
 
 
 # ── Pay for any plan with no subscription at all ────────────────────────────
@@ -257,7 +299,7 @@ def test_paying_without_choosing_a_plan_still_needs_a_subscription(db_session):
         convert_trial_to_paid(TrialConvertRequest(), db=db_session, current_user=_fake_billing_admin(org.id))
 
 
-def test_lapsed_trial_on_an_archived_plan_is_suspended_onto_the_cheapest_active_plan(db_session, mails):
+def test_lapsed_trial_on_an_archived_plan_moves_onto_the_cheapest_active_plan(db_session, mails):
     from app.modules.commercial.enums import CommercialPlanStatus
     from app.modules.commercial.service import CommercialPlanService
     from tests.test_plan_change_orchestration import _plan_with_published_version
@@ -272,5 +314,5 @@ def test_lapsed_trial_on_an_archived_plan_is_suspended_onto_the_cheapest_active_
     db_session.commit()
 
     assert enforce_trial_lifecycle_for_org(db_session, org.id) is True
-    suspended = db_session.query(CommercialSubscription).filter(CommercialSubscription.status == S.SUSPENDED).one()
-    assert suspended.commercial_plan_id == pro.id
+    recovering = db_session.query(CommercialSubscription).filter(CommercialSubscription.status == S.TRIAL_RECOVERY).one()
+    assert recovering.commercial_plan_id == pro.id

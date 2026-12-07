@@ -392,7 +392,9 @@ class Settings(BaseSettings):
     # trial expires unpaid, commercial/tasks/trial_expiry.py acts on it (per
     # the subscription's expiry_action) and require_active_subscription
     # blocks /billing/* access until a super admin reactivates it or the org
-    # pays. OFF by default — nothing acts on an expired trial until enabled.
+    # pays. ON by default. An org always gets a full recovery window
+    # (COMMERCIAL_RECOVERY_WINDOW_DAYS) from the moment it enters
+    # TRIAL_RECOVERY before it can be suspended (trial_lifecycle.py).
     ENABLE_COMMERCIAL_TRIAL_ENFORCEMENT: bool = True
     COMMERCIAL_TRIAL_EXPIRY_CHECK_INTERVAL_MINUTES: int = 60
     # §5: how often the recovery-window expiry sweep

@@ -15,8 +15,13 @@ enforced regardless of the scheduler:
                                                  only, 14-day recovery window)
   TRIAL_RECOVERY with recovery_ends_at passed -> SUSPENDED (blocked until paid)
 
-Both steps can happen in one call (a trial that ended long ago goes straight
-through to SUSPENDED). The same ENABLE_COMMERCIAL_TRIAL_ENFORCEMENT switch
+An org is never suspended on first contact: whenever an org enters
+TRIAL_RECOVERY its recovery window is guaranteed to end no earlier than
+COMMERCIAL_RECOVERY_WINDOW_DAYS from that moment (see _recovery_deadline).
+A trial that ended long before enforcement first saw it (e.g. an org that
+predates enforcement going live) therefore gets the trial-expired email and
+a full read/export window to pay, instead of being locked out mid-session.
+The same ENABLE_COMMERCIAL_TRIAL_ENFORCEMENT switch
 and the same unimplemented-policy skips as the sweeps apply. Never raises:
 a failure is logged and rolled back so the calling request still proceeds.
 """
@@ -27,6 +32,20 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger("zoiko_billing.commercial.trial_lifecycle")
+
+
+def _recovery_deadline(current, now: datetime) -> datetime:
+    """The recovery_ends_at to store when a subscription enters TRIAL_RECOVERY.
+
+    Keeps a deadline still in the future (normally trial_ends_at + window, set
+    at grant time); a missing or already-passed one is reset to a full window
+    from now, so the org always gets the warning period the trial-expired
+    email promises before anything is suspended."""
+    from app.config import settings
+
+    if current is not None and current > now:
+        return current
+    return now + timedelta(days=getattr(settings, "COMMERCIAL_RECOVERY_WINDOW_DAYS", 14))
 
 
 def _org_admin_recipient(db: Session, organization_id: int):
@@ -58,11 +77,13 @@ def _notify(db: Session, organization_id: int, sender) -> None:
         logger.warning("Trial lifecycle email for org %s failed: %s", organization_id, exc)
 
 
-def _suspend_lapsed_trial_without_subscription(db, sub_svc, audit, account, organization_id, now) -> bool:
-    """Create a SUSPENDED subscription for an org whose (never-paid) trial
+def _recover_lapsed_trial_without_subscription(db, sub_svc, audit, account, organization_id, now) -> bool:
+    """Open a TRIAL_RECOVERY subscription for an org whose (never-paid) trial
     subscription was closed without a replacement. Only when its most recent
     subscription was a trial that never activated -- an org that once paid and
-    then cancelled is a deliberate cancellation, left alone."""
+    then cancelled is a deliberate cancellation, left alone. The org gets the
+    normal read/export recovery window (and can pay from it); Step 2 suspends
+    it only once that window has passed."""
     from app.modules.commercial.enums import CommercialPlanStatus
     from app.modules.commercial.enums import CommercialSubscriptionStatus as S
     from app.modules.commercial.models import CommercialPlan, CommercialSubscription
@@ -82,8 +103,8 @@ def _suspend_lapsed_trial_without_subscription(db, sub_svc, audit, account, orga
     plan = last.plan
     if plan is None or plan.status == CommercialPlanStatus.ARCHIVED:
         # The trial's plan can no longer take subscriptions (archived): use the
-        # cheapest ACTIVE self-serve plan with a real price, so the org is still
-        # suspended and can pay to reactivate.
+        # cheapest ACTIVE self-serve plan with a real price, so the org can
+        # still pay to reactivate.
         from app.modules.commercial.org_self_service_router import _resolve_target_plan_price
 
         candidates = []
@@ -97,38 +118,40 @@ def _suspend_lapsed_trial_without_subscription(db, sub_svc, audit, account, orga
                 candidates.append((price, p.id, p))
         plan = min(candidates)[2] if candidates else None
     if plan is None:
-        logger.warning("Org %s: lapsed trial has no plan to suspend onto; left as is.", organization_id)
+        logger.warning("Org %s: lapsed trial has no plan to move onto; left as is.", organization_id)
         return False
 
     replacement = sub_svc.create_subscription(account.id, plan, status=S.PENDING)
     replacement.trial_ends_at = last.trial_ends_at
-    replacement.recovery_ends_at = last.recovery_ends_at or now
+    replacement.recovery_ends_at = _recovery_deadline(last.recovery_ends_at, now)
     for field in ("evaluation_payment_requirement", "evaluation_conversion_policy", "evaluation_expiry_action"):
         if hasattr(last, field):
             setattr(replacement, field, getattr(last, field))
-    sub_svc.transition(replacement, S.SUSPENDED)
+    sub_svc.transition(replacement, S.TRIAL_RECOVERY)
     audit.log_no_commit(
         actor_id=None,
         action=PlatformAuditAction.UPDATE,
         entity_type="commercial_subscription",
         entity_id=replacement.id,
         new_values={
-            "status": "suspended",
+            "status": "trial_recovery",
             "reason": "trial_used_no_open_subscription",
             "previous_subscription_id": last.id,
             "previous_status": last.status.value,
+            "recovery_ends_at": replacement.recovery_ends_at.isoformat(),
             "enforced": "on_request",
         },
-        reason="Free trial already used and no paid subscription; workspace suspended until a plan is paid for.",
+        reason="Free trial already used and no paid subscription; entering the §5 recovery window.",
     )
     db.commit()
     logger.info(
-        "Org %s: trial used, last subscription %s %s and never paid -> SUSPENDED subscription %s (on request).",
-        organization_id, last.id, last.status.value, replacement.id,
+        "Org %s: trial used, last subscription %s %s and never paid -> TRIAL_RECOVERY subscription %s "
+        "until %s (on request).",
+        organization_id, last.id, last.status.value, replacement.id, replacement.recovery_ends_at,
     )
-    from app.services.email_service import send_recovery_window_expired_email
+    from app.services.email_service import send_trial_expired_email
 
-    _notify(db, organization_id, send_recovery_window_expired_email)
+    _notify(db, organization_id, send_trial_expired_email)
     return True
 
 
@@ -165,10 +188,11 @@ def enforce_trial_lifecycle_for_org(db: Session, organization_id: int) -> bool:
         # paid). Without this the org is neither blocked nor able to pay: the
         # access gate only blocks a SUSPENDED subscription, and start-trial
         # refuses a second trial. Put it in the same state as any lapsed
-        # trial: a SUSPENDED subscription on its last plan, which blocks
-        # access and which a payment activates (trial_conversion_service).
+        # trial: a TRIAL_RECOVERY subscription on its last plan, which a
+        # payment activates (trial_conversion_service) and which Step 2
+        # suspends once its recovery window is over.
         if sub_svc.get_active_subscription(account.id) is None and not sub_svc.is_trial_eligible(account.id):
-            if _suspend_lapsed_trial_without_subscription(db, sub_svc, audit, account, organization_id, now):
+            if _recover_lapsed_trial_without_subscription(db, sub_svc, audit, account, organization_id, now):
                 changed = True
 
         sub = (
@@ -189,10 +213,9 @@ def enforce_trial_lifecycle_for_org(db: Session, organization_id: int) -> bool:
                 return False  # not implemented by the sweep either; never silently suspend
             if (sub.evaluation_expiry_action or CommercialEvaluationExpiryAction.SUSPEND) == CommercialEvaluationExpiryAction.DOWNGRADE:
                 return False
-            if sub.recovery_ends_at is None:
-                sub.recovery_ends_at = sub.trial_ends_at + timedelta(
-                    days=getattr(settings, "COMMERCIAL_RECOVERY_WINDOW_DAYS", 14)
-                )
+            # Never straight to SUSPENDED: the org gets a full recovery window
+            # from the moment it is told, even if the trial ended long ago.
+            sub.recovery_ends_at = _recovery_deadline(sub.recovery_ends_at, now)
             sub_svc.transition(sub, S.TRIAL_RECOVERY)
             audit.log_no_commit(
                 actor_id=None,
@@ -214,7 +237,8 @@ def enforce_trial_lifecycle_for_org(db: Session, organization_id: int) -> bool:
 
             _notify(db, organization_id, send_trial_expired_email)
 
-        # Step 2 — recovery window over with no conversion: suspend.
+        # Step 2 — recovery window over with no conversion: suspend. Never in
+        # the same call as Step 1 (its deadline is always in the future).
         if sub.status == S.TRIAL_RECOVERY and sub.recovery_ends_at is not None and sub.recovery_ends_at <= now:
             sub_svc.transition(sub, S.SUSPENDED)
             audit.log_no_commit(

@@ -14,11 +14,12 @@ function Probe({ role }) {
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => cleanup());
 
-describe("isLockedPayload — when the trial is over the workspace is closed", () => {
+describe("isLockedPayload — only a suspended workspace is closed", () => {
   it.each([
     [{ subscription: { status: "suspended" } }, true],
-    [{ subscription: { status: "trial_recovery" } }, true],
-    [{ account: { id: 1, trial_eligible: false }, subscription: null }, true],
+    // Recovery window: read / export access, banner + pay CTA, not a lockout.
+    [{ subscription: { status: "trial_recovery" } }, false],
+    [{ account: { id: 1, trial_eligible: false }, subscription: null }, false],
     [{ subscription: { status: "trialing" } }, false],
     [{ subscription: { status: "active" } }, false],
     [{ subscription: { status: "pending" } }, false],
