@@ -62,6 +62,32 @@ def create_checkout_session(token: str, db: Session = Depends(get_db)):
         )
 
 
+@checkout_router.post(
+    "/{token}/confirm",
+    summary="Confirm a completed Stripe Checkout session for a platform invoice (success-page return)",
+)
+def confirm_checkout_session(token: str, session_id: str, db: Session = Depends(get_db)):
+    invoice_svc = PlatformInvoiceService(db)
+    try:
+        invoice = invoice_svc.get_public_invoice(token)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    try:
+        result = PlatformStripeService(db).confirm_checkout_session(invoice, session_id)
+    except BadRequestException as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.message)
+    except Exception as e:
+        if type(e).__module__.split(".")[0] != "stripe":
+            raise
+        logger.warning("Platform Stripe confirm failed for invoice %s: %s", invoice.id, e)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not reach the payment provider to confirm the payment.",
+        )
+    # Only the outcome goes back to the (unauthenticated) caller.
+    return {"status": result.get("status"), "invoice_status": invoice.status.value}
+
+
 @webhook_router.post("/webhook", status_code=status.HTTP_200_OK)
 async def platform_stripe_webhook(
     request: Request,
@@ -72,7 +98,7 @@ async def platform_stripe_webhook(
     try:
         result = svc.handle_webhook_event(await request.body(), stripe_signature)
     except BadRequestException as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.message)
     except Exception:
         # Signal Stripe to retry; internal error strings must not leak.
         raise HTTPException(

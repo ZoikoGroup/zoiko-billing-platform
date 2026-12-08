@@ -89,6 +89,16 @@ def _platform_secret_key() -> str:
     return settings.PLATFORM_STRIPE_SECRET_KEY
 
 
+def _is_missing_customer_error(exc: Exception) -> bool:
+    """A Stripe 'No such customer' error (stale stored Customer id)."""
+    if type(exc).__module__.split(".")[0] != "stripe":
+        return False
+    code = getattr(exc, "code", None)
+    param = getattr(exc, "param", None)
+    message = str(getattr(exc, "user_message", None) or exc).lower()
+    return (code == "resource_missing" and param in (None, "customer")) and "customer" in message
+
+
 def _stripe_module():
     try:
         import stripe
@@ -160,27 +170,49 @@ class PlatformStripeService:
         if invoice.balance_due is None or invoice.balance_due <= 0:
             raise BadRequestException("Invoice has no balance due")
 
-        customer_id = self.get_or_create_customer(account)
-
         metadata = {"platform_invoice_id": str(invoice.id)}
         base_url = settings.FRONTEND_URL.rstrip("/")
-        session = stripe.checkout.Session.create(
-            mode="payment",
-            customer=customer_id,
-            line_items=[{
-                "quantity": 1,
-                "price_data": {
-                    "currency": (invoice.currency or "USD").lower(),
-                    "unit_amount": _to_cents(invoice.balance_due),
-                    "product_data": {"name": f"Invoice {invoice.invoice_number}"},
-                },
-            }],
-            success_url=f"{base_url}/platform-invoice/{invoice.public_token}/success",
-            cancel_url=f"{base_url}/platform-invoice/{invoice.public_token}",
-            metadata=metadata,
-            payment_intent_data={"metadata": metadata},
-            idempotency_key=f"pcs-{invoice.id}-{uuid.uuid4().hex}",
-        )
+
+        def _create(customer_id: str):
+            return stripe.checkout.Session.create(
+                mode="payment",
+                customer=customer_id,
+                line_items=[{
+                    "quantity": 1,
+                    "price_data": {
+                        "currency": (invoice.currency or "USD").lower(),
+                        "unit_amount": _to_cents(invoice.balance_due),
+                        "product_data": {"name": f"Invoice {invoice.invoice_number}"},
+                    },
+                }],
+                # {CHECKOUT_SESSION_ID} is filled in by Stripe: the success page
+                # hands it back to /confirm so the payment is verified with
+                # Stripe directly, without depending on webhook delivery.
+                success_url=(
+                    f"{base_url}/platform-invoice/{invoice.public_token}/success"
+                    "?session_id={CHECKOUT_SESSION_ID}"
+                ),
+                cancel_url=f"{base_url}/platform-invoice/{invoice.public_token}",
+                metadata=metadata,
+                payment_intent_data={"metadata": metadata},
+                idempotency_key=f"pcs-{invoice.id}-{uuid.uuid4().hex}",
+            )
+
+        try:
+            session = _create(self.get_or_create_customer(account))
+        except Exception as exc:  # noqa: BLE001
+            if not _is_missing_customer_error(exc):
+                raise
+            # The stored Customer does not exist on this Stripe account (keys
+            # switched test -> live, or the customer was deleted): create a
+            # fresh one and retry once instead of failing every checkout.
+            logger.warning(
+                "Stripe customer %s for commercial account %s no longer exists; creating a new one",
+                account.stripe_customer_id, account.id,
+            )
+            account.stripe_customer_id = None
+            self.db.flush()
+            session = _create(self.get_or_create_customer(account))
 
         payment = PlatformPaymentService(self.db).record(
             account_id=account.id,
@@ -195,9 +227,68 @@ class PlatformStripeService:
 
         return {"checkout_url": session.url, "session_id": session.id}
 
+    # ── Return-from-Checkout confirmation ────────────────────────────────
+
+    def confirm_checkout_session(self, invoice: PlatformInvoice, session_id: str) -> Dict[str, Any]:
+        """Verify a Checkout Session directly with Stripe when the payer lands
+        on the success page, and apply it exactly as the webhook would.
+
+        The webhook stays the primary path; this makes activation independent
+        of webhook delivery (endpoint not registered, wrong signing secret,
+        delivery delay). Nothing from the browser is trusted: the session is
+        fetched server-side with the platform secret key, must belong to THIS
+        invoice and must be paid. Idempotent with the webhook (the payment row
+        is locked and an already-cleared payment is a no-op)."""
+        if not session_id or not str(session_id).startswith("cs_"):
+            raise BadRequestException("Invalid checkout session reference")
+        stripe = _stripe_module()
+        session = stripe.checkout.Session.retrieve(session_id)
+        session = session.to_dict() if hasattr(session, "to_dict") else dict(session)
+
+        if str((session.get("metadata") or {}).get("platform_invoice_id")) != str(invoice.id):
+            raise BadRequestException("This checkout session does not belong to this invoice")
+        if session.get("livemode") is not None and session.get("livemode") != _expected_livemode():
+            raise BadRequestException("Checkout session environment mismatch")
+
+        if session.get("payment_status") not in ("paid", "no_payment_required"):
+            return {"status": "pending", "payment_status": session.get("payment_status")}
+
+        try:
+            result = self._handle_checkout_completed(session)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        if result.get("trial_converted"):
+            self._dispatch_trial_converted_email(result["trial_converted"])
+        if result.get("action") in ("payment_recorded", "already_recorded"):
+            from app.core import cache_service
+
+            org_id = invoice.account.organization_id if invoice.account is not None else None
+            if org_id:
+                cache_service.invalidate_subscription_caches(org_id)
+        if result.get("action") == "ignored":
+            # Paid on Stripe, but no PlatformPayment row carries this session
+            # (e.g. created by another environment): leave it to the webhook /
+            # an operator rather than inventing a payment here.
+            logger.warning("Confirmed Checkout session %s for invoice %s matched no payment: %s",
+                           session_id, invoice.id, result.get("reason"))
+            return {"status": "unmatched", **result}
+        return {"status": "paid", **result}
+
     # ── Webhook ──────────────────────────────────────────────────────────
 
     def handle_webhook_event(self, payload: bytes, sig_header: str) -> Dict[str, Any]:
+        if not settings.PLATFORM_STRIPE_WEBHOOK_SECRET:
+            # Same late-.env adoption as the secret key: a signing secret added
+            # after boot must not reject every delivery until a restart.
+            try:
+                fresh = Settings().PLATFORM_STRIPE_WEBHOOK_SECRET
+            except Exception:  # noqa: BLE001
+                fresh = ""
+            if fresh:
+                settings.PLATFORM_STRIPE_WEBHOOK_SECRET = fresh
+                logger.info("Adopted PLATFORM_STRIPE_WEBHOOK_SECRET from .env after startup")
         if not settings.PLATFORM_STRIPE_WEBHOOK_SECRET:
             raise BadRequestException(
                 "Platform Stripe webhooks are not configured (PLATFORM_STRIPE_WEBHOOK_SECRET)"
@@ -283,13 +374,19 @@ class PlatformStripeService:
             return self._handle_payment_failed(data_object)
         return {"action": "ignored", "event_type": event_type}
 
-    def _find_pending_payment(self, data_object: dict) -> Optional[PlatformPayment]:
+    def _find_pending_payment(self, data_object: dict, *, lock: bool = False) -> Optional[PlatformPayment]:
         session_id = data_object.get("id")
         payment_intent_id = data_object.get("payment_intent") or (
             data_object.get("id") if data_object.get("object") == "payment_intent" else None
         )
+        query = self.db.query(PlatformPayment)
+        if lock:
+            # The webhook and the success-page confirmation can process the
+            # same session at the same moment; the row lock makes the second
+            # one wait and then see CLEARED, so the money is applied once.
+            query = query.with_for_update()
         return (
-            self.db.query(PlatformPayment)
+            query
             .filter(
                 or_(
                     PlatformPayment.gateway_checkout_session_id.in_(
@@ -304,7 +401,11 @@ class PlatformStripeService:
         )
 
     def _handle_checkout_completed(self, data_object: dict) -> Dict[str, Any]:
-        payment = self._find_pending_payment(data_object)
+        if data_object.get("payment_status") not in (None, "paid", "no_payment_required"):
+            # A completed session whose payment has not settled (delayed
+            # payment methods) must not grant credit.
+            return {"action": "ignored", "reason": f"payment_status={data_object.get('payment_status')}"}
+        payment = self._find_pending_payment(data_object, lock=True)
         if payment is None:
             return {"action": "ignored", "reason": "no matching PlatformPayment for session"}
         if payment.status == PlatformPaymentStatus.CLEARED:
