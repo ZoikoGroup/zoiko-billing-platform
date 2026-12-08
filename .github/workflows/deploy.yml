@@ -22,6 +22,8 @@ jobs:
   # server, leaving new code on disk against an un-migrated database). Names only are printed, never a value.
   preflight:
     runs-on: ubuntu-latest
+    # Waits for CI started by the same push (backend-tests takes ~40 min); see --ci-wait below.
+    timeout-minutes: 75
     permissions:
       contents: read
       checks: read
@@ -36,7 +38,9 @@ jobs:
           TAX_IDENTIFIER_ENCRYPTION_KEY: ${{ secrets.TAX_IDENTIFIER_ENCRYPTION_KEY }}
           TAX_IDENTIFIER_HASH_KEY: ${{ secrets.TAX_IDENTIFIER_HASH_KEY }}
           BILLING_SECRET_KEY: ${{ secrets.BILLING_SECRET_KEY }}
-        run: python3 backend/scripts/deploy_preflight.py all --repo "${{ github.repository }}" --sha "${{ github.sha }}"
+        # --ci-wait: a push to main starts this deploy and CI together, so CI is still running here. Wait for it
+        # (a failed check still refuses at once) instead of refusing a commit whose CI simply has not finished.
+        run: python3 backend/scripts/deploy_preflight.py all --repo "${{ github.repository }}" --sha "${{ github.sha }}" --ci-wait 3600
 
   deploy:
     needs: preflight
