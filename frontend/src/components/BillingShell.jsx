@@ -41,6 +41,7 @@ import {
   Mail,
   HelpCircle,
   Gauge,
+  Globe2,
   AlertTriangle,
   ChevronsLeft,
   ChevronsRight,
@@ -284,6 +285,10 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
       },
       {
         label: "Certification & Release", href: "/super-admin/tax-certification", icon: BadgeCheck,
+        visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
+      },
+      {
+        label: "Market capabilities", href: "/super-admin/market-capabilities", icon: Globe2,
         visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
       },
     ],

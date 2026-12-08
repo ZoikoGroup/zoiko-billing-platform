@@ -113,6 +113,17 @@ def latest_operation(document_id: int = Query(..., ge=1), document_type: str = Q
     return view_operation(row)
 
 
+@router.get("/market-capabilities/{country}", summary="What the platform supports in a country (states only)")
+def tenant_market_capabilities(country: str, db: Session = Depends(get_db),
+                               organization_id: int = Depends(get_organization_id)):
+    """A tenant sees only the state of each capability in one country: never scope details, sellers or other tenants."""
+    from app.modules.tax import market_capabilities as mc
+
+    if len(country) != 2 or not country.isalpha():
+        raise BadRequestException("Use a two-letter country code.")
+    return mc.public_view(mc.build(db, country)[0])
+
+
 @router.get("/legal-entities", response_model=SellerLegalEntityListResponse, summary="List seller legal entities")
 def list_legal_entities(
     include_inactive: bool = Query(False),

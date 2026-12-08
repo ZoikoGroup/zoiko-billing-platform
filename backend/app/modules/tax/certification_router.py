@@ -155,6 +155,15 @@ def list_scopes(db: Session = Depends(get_db), user=Depends(require_capability("
     return {"items": [svc.scope_view(db, s, user) for s in scopes], "my_gates": svc.assigned_gates(db, user.id)}
 
 
+@router.get("/market-capabilities", summary="Market capability registry: every country x capability, catalogued unless the register says otherwise")
+def market_capabilities(country: Optional[str] = None, db: Session = Depends(get_db),
+                        _u=Depends(require_capability("tax_certification.read"))):
+    from app.modules.tax import market_capabilities as mc
+
+    rows = mc.build(db, country)
+    return {"states": list(mc.STATES), "capabilities": list(mc.CAPABILITIES), "items": rows}
+
+
 @router.get("/scopes/{scope_id}", summary="One scope with its history")
 def get_scope(scope_id: int, db: Session = Depends(get_db), user=Depends(require_capability("tax_certification.read"))):
     return svc.scope_view(db, svc.get_scope(db, scope_id), user, detail=True)
