@@ -120,9 +120,9 @@ jobs:
             }
             trap on_exit EXIT
 
-            # HTTP port of the backend on the VM, used by the post-deploy smoke test (/ready and the login
-            # check). Set the GitHub Actions repository variable BACKEND_HEALTH_PORT (e.g. 8000). If it is empty
-            # the port is read from the systemd unit's --port; if that fails too the smoke test fails loudly.
+            # HTTP port of the backend on the VM for the post-deploy smoke test (/ready and the login check).
+            # scripts/backend_port.sh resolves it: BACKEND_HEALTH_PORT, the systemd unit, backend/.env, and
+            # finally the unit's listening socket; empty output means it truly could not be determined.
             BACKEND_HEALTH_PORT="${BACKEND_HEALTH_PORT:-}"
 
             # Bounded retry for transient install/build failures (registry/network/OOM).
@@ -368,12 +368,9 @@ jobs:
             # 1) /ready returns 200 and reports the database on the revision the new code expects;
             # 2) an unauthenticated login call is answered with a 4xx (an unknown user), never a 5xx.
             # A failure marks the deploy failed. Nothing is rolled back (the database is already migrated).
-            SMOKE_PORT="$BACKEND_HEALTH_PORT"
+            SMOKE_PORT="$(bash scripts/backend_port.sh zoiko-billing-backend "$ENV_FILE" || true)"
             if [ -z "$SMOKE_PORT" ]; then
-              SMOKE_PORT="$(systemctl cat zoiko-billing-backend 2>/dev/null | grep -oE -- '--port[ =][0-9]+' | head -1 | grep -oE '[0-9]+' || true)"
-            fi
-            if [ -z "$SMOKE_PORT" ]; then
-              echo "::error::Smoke test cannot run: set the BACKEND_HEALTH_PORT repository variable (the port the backend listens on, e.g. 8000)."
+              echo "::error::Smoke test cannot run: set the BACKEND_HEALTH_PORT repository variable (the port the backend listens on, e.g. 8001)."
               exit 1
             fi
             SMOKE_URL="http://127.0.0.1:${SMOKE_PORT}"

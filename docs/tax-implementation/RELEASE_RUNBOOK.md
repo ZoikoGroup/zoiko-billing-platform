@@ -10,7 +10,7 @@ Related: STAGING_REHEARSAL.md (do first), PR_DEPLOY_KEYS.md (PR text), RESTORE_D
 Tick every line; if one cannot be ticked, do not merge.
 - [ ] Staging rehearsal of ref `main` passed and its results table is filled in (STAGING_REHEARSAL.md), including the downgrade/upgrade of the high-risk migrations.
 - [ ] CI is green on main: backend-tests, frontend-tests, the Postgres round trip, the `*_pg.py` and race tests.
-- [ ] Branch protection on main is on (see "Repository admin settings" below). The repository variable `BACKEND_HEALTH_PORT` is set (the smoke test needs the backend port).
+- [ ] Branch protection on main is on (see "Repository admin settings" below). The repository variable `BACKEND_HEALTH_PORT` is optional (the smoke test also discovers the port from the unit, `backend/.env`, or the listening socket; set it only to override).
 - [ ] Keys: `TAX_IDENTIFIER_ENCRYPTION_KEY` and `TAX_IDENTIFIER_HASH_KEY` were generated on a trusted machine (never in chat or CI logs), are in the vault with a second approved backup copy, and are installed in GitHub Actions secrets of the same names (ONLY there: the deploy writes them into the server `backend/.env` and overwrites whatever is in it; never hand-edit secrets in the VM `.env`, a key that exists only on the VM is lost with the VM and the pre-flight refuses to deploy without the secret). The encryption key is different from `MFA_ENCRYPTION_KEY` and from both `TAX_PROVIDER_*` keys. The staging pair is a different pair. If the keys are lost after the migration, encrypted tax IDs cannot be recovered; never change them later.
 - [ ] `BILLING_SECRET_KEY` is set on the production server (production boot refuses without it). It is not in the workflow's secret list, so the server environment must hold it.
 - [ ] Fresh production database backup taken (snapshot or `pg_dump`), completion confirmed, its name and time written in the release log. You know how to restore it (section 5) and have read the restore note for the revision triggers in RESTORE_DRILL.md.
@@ -36,20 +36,20 @@ Trigger: a push to main (a merged PR) or "Run workflow". Only one deploy runs at
 4. `pip install -r requirements.txt` (retried once), then the key validity check (`validate_keys_at_startup`).
 5. `alembic upgrade head`: one transaction on Postgres, so a failure leaves the database unchanged. On success the script records the head the new code expects.
 6. Seeds (idempotent), worker unit installed, `zoiko-billing-backend` restarted (must be active), worker restarted (must be active after 5 s).
-7. Smoke test: `/ready` returns 200 and reports `schema.current` equal to the expected head; an unauthenticated `POST /api/auth/login` with a made-up user returns a 4xx (not a 5xx). The port is the repository variable `BACKEND_HEALTH_PORT`, else read from the systemd unit; if neither is found the deploy fails with that instruction.
+7. Smoke test: `/ready` returns 200 and reports `schema.current` equal to the expected head; an unauthenticated `POST /api/auth/login` with a made-up user returns a 4xx (not a 5xx). The port is resolved by `backend/scripts/backend_port.sh`: the repository variable `BACKEND_HEALTH_PORT` if set, else `--port`/`--bind`/`APP_PORT`/`PORT` from the systemd unit, else `backend/.env`, else the socket held by the unit's main process. The deploy fails only if all of those are unavailable.
 8. Frontend, in `/var/www/zoiko-billing-platform/app`: sync, `npm ci`, `npm run build`, verify `dist/index.html`, stage and atomically swap into `html/` (old hashed assets kept 14 days).
 Your log should end with "Deploy complete."
 
 **Rollback rule (why):** before step 5 commits, the files on the server are put back on the saved commit (and the old requirements reinstalled) and the OLD process, which was never restarted, keeps serving: new code is never left on disk against an old database. After step 5 commits, nothing is rolled back: the database is on the new schema and only the new code matches it; rolling the files back would run old code against a new schema (for example, old code reading encrypted columns as plain text), which is riskier than fixing forward. Instead the log prints what to do (section 5). The database is never downgraded automatically.
 
-The staging workflow (`deploy-staging.yml`) follows the same pattern with its own `STAGING_*` secrets; "CI green" is only a warning there because staging deploys arbitrary refs for rehearsal, and its smoke test is skipped with a warning if the backend port cannot be read from the unit.
+The staging workflow (`deploy-staging.yml`) follows the same pattern with its own `STAGING_*` secrets; "CI green" is only a warning there because staging deploys arbitrary refs for rehearsal, and its smoke test is skipped with a warning only if the backend port cannot be discovered (same `backend_port.sh`).
 
 ## Repository admin settings (must be turned on by a repo admin; Claude cannot and did not change them)
 Settings, Branches, rule for `main`:
 - Require a pull request before merging, with **1 approving review**; dismiss stale approvals on new commits.
 - Require status checks to pass: `backend-tests` and `frontend-tests` (workflow "CI — Test Gate"); require branches to be up to date before merging (this catches a second migration fork).
 - Do not allow bypassing the rules (include administrators); block force pushes and deletion.
-- Settings, Variables: `BACKEND_HEALTH_PORT` (the backend port on the VM).
+- Settings, Variables: `BACKEND_HEALTH_PORT` (optional override; the smoke test discovers the backend port itself).
 - Settings, Secrets: confirm `TAX_IDENTIFIER_ENCRYPTION_KEY`, `TAX_IDENTIFIER_HASH_KEY` exist. Optional now: `BILLING_SECRET_KEY` (no value is shared anywhere). No new secret names are required.
 - **Secrets are only set in GitHub Actions secrets, never hand-edited in the VM `.env`.** Production keys are backed up in the vault, with two people who can open it.
 
