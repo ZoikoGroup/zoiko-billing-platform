@@ -33,10 +33,10 @@ CI after the push. Run the local full suite only if CI is unavailable.
 | 4 | Release safety: pre-flight, rollback, smoke test | CI/CD | 1 | DONE in 7 Dec run — verify CI green |
 | 10 | **Close-out register** (the deliverable both close-out docs demand) | Analysis + docs | — | NEXT |
 | 2 | Close the acceptance-matrix gaps (now incl. close-out test IDs) | Code + tests | 10 | NEXT |
-| 11 | Stripe Connect webhooks & payment lifecycle (P01–P14) | Code + tests | — | NEXT |
-| 12 | Operational readiness: metrics, alerts, exceptions, drills | Code + docs | — | Soon |
-| 13 | Market capability registry + tax reporting screens | Code | 10 | Soon |
-| 3 | Certification enforcement rollout readiness | Code + docs | — | Soon |
+| 11 | Stripe Connect webhooks & payment lifecycle (P01–P14) | Code + tests | — | ENGINEERING DONE 8 Dec (P13 logic on fixtures); needs the human Stripe sandbox run |
+| 12 | Operational readiness: metrics, alerts, exceptions, drills | Code + docs | — | ENGINEERING DONE 8 Dec; thresholds provisional, drills are people work |
+| 13 | Market capability registry + tax reporting screens | Code | 10 | PARTLY DONE 8 Dec: registry, platform screen and tenant report API done; tenant screen for the three reports not built |
+| 3 | Certification enforcement rollout readiness | Code + docs | — | ENGINEERING DONE 8 Dec (report, dry-run, runbook); no flag mode changed |
 | 5 | Vendor readiness kits | Code + docs | — | Soon |
 | 6 | Architecture v2.0 gap map | Analysis | architecture document | BLOCKED — document not found |
 | 7 | Invoice approval workflow | Code | 6 + approval | BLOCKED |

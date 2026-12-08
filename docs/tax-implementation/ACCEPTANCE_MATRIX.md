@@ -214,6 +214,8 @@ Original 62 rows (Matrix A-D and ARCH-T), before and after the 8 Dec 2026 work (
 
 Why PARTIAL dropped by 13 and PROVEN rose by 6: six rows were closed by new tests (D03-T02, T10, T19, T20, R01, ARCH-T19; D03-S01 gained the non-tax billing IDOR matrix but stays PARTIAL), and seven rows whose remainder is purely a vendor or a person were re-labelled NEEDS VENDOR (D03-T04, D03-T05, D03-S04, ARCH-T06, ARCH-T07) or NEEDS PEOPLE (D03-T13, D03-T16) instead of PARTIAL. Re-labelling is not progress in proof; it says who must act.
 
+8 Dec afternoon (master prompt PM, Parts A to C): totals before and after are the same, 62 rows, PROVEN 48, PARTIAL 3, NOT PROVEN 1, NEEDS VENDOR 7, NEEDS PEOPLE 3. The new tests (ops metrics, period close, P13 reconciliation logic, market capabilities, tax liability report, would-have-blocked report) strengthen the evidence of existing rows; P13 stays NEEDS VENDOR because real balance transactions and settlement timing are not available without the Stripe sandbox run.
+
 Rows still PARTIAL (engineering work remains): D03-T07 (pack-version overlap test), D03-S01 (worker, storage, cache paths), D03-S03 (CI-artifact scan; vault evidence is people).
 
 Qualified PROVEN rows (not counted as strict): D03-T02 (context layer), D03-T09 (quote layer), D03-T14, D03-T15 (fake IRP), D03-T19 (tax basis), D03-T20 (tax record), D03-R03 (fake provider). Strict figure: 39 PROVEN with no qualifier.
