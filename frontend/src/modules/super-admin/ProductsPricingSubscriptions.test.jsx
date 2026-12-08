@@ -200,6 +200,26 @@ describe("UsageDiagnosticsPage", () => {
     expect(screen.queryByText(/unable to load usage diagnostics/i)).not.toBeInTheDocument();
   });
 
+  it("period filter says there are no periods yet instead of an empty list, and lists them once counters exist", async () => {
+    commercial.listCommercialUsageCounters.mockResolvedValue({ counters: [], total: 0 });
+    commercial.listOrganizations.mockResolvedValue({ organizations: [], total: 0 });
+    const { unmount } = render(<UsageDiagnosticsPage embedded />);
+    const empty = await screen.findByLabelText("Filter by period");
+    await waitFor(() => expect(empty).toBeDisabled());
+    expect(within(empty).getByRole("option")).toHaveTextContent("No periods yet");
+    unmount();
+
+    commercial.listCommercialUsageCounters.mockResolvedValue({
+      counters: [{ id: 1, organization_id: 7, entitlement_definition_id: 2, entitlement_key: "api_calls", window_key: "2026-11", count: 4, updated_at: "2026-11-02T00:00:00Z" }],
+      total: 1,
+    });
+    render(<UsageDiagnosticsPage embedded />);
+    await screen.findByText("api_calls");
+    const select = screen.getByLabelText("Filter by period");
+    expect(select).toBeEnabled();
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["All periods", "Nov 2026 (monthly)"]);
+  });
+
   it("pages through the organization directory past the 200-row API cap", async () => {
     commercial.listCommercialUsageCounters.mockResolvedValue({
       counters: [{ id: 1, organization_id: 250, entitlement_definition_id: 2, entitlement_key: "seats", window_key: "2026-11", count: 1, updated_at: "2026-11-02T00:00:00Z" }],

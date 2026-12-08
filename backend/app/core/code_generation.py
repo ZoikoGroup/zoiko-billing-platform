@@ -29,7 +29,7 @@ def generate_organization_code(name: str, db: Session) -> str:
     base_code = derive_organization_code(name)
     code = base_code
     suffix = 1
-    while db.query(Organization).filter(Organization.organization_code == code).first():
+    while db.query(Organization.id).filter(Organization.organization_code == code).first():
         code = f"{base_code}{suffix}"
         suffix += 1
     return code

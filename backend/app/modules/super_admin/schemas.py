@@ -725,6 +725,8 @@ class AttentionCountsResponse(BaseModel):
     total_open: int
     sla_breaches: int
     unread: int = 0
+    # Only when the request passes `since`: unread items opened/reopened after it.
+    new_since: int | None = None
 
 
 class AttentionAssignRequest(BaseModel):

@@ -498,12 +498,20 @@ export default function ReconciliationPage({ embedded = false, refreshSignal = 0
   // so a refresh never closes or resets them.
   const live = useLiveRefresh(loadRuns, { paused: running });
   const { refresh } = live;
+  // Bumped by the header Refresh (and the picker's Retry): re-fetch the
+  // organization list too, not just the run history, so a picker that
+  // failed to load can recover without reloading the page.
+  const [orgsNonce, setOrgsNonce] = useState(0);
   useEffect(() => {
-    if (refreshSignal) refresh();
+    if (refreshSignal) {
+      refresh();
+      setOrgsNonce((n) => n + 1);
+    }
   }, [refreshSignal, refresh]);
 
   useEffect(() => {
     let cancelled = false;
+    setOrgsError(null);
     (async () => {
       const all = [];
       try {
@@ -524,7 +532,7 @@ export default function ReconciliationPage({ embedded = false, refreshSignal = 0
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [orgsNonce]);
 
   const handleRunNow = useCallback(async () => {
     if (running) return; // belt-and-suspenders against a double-click race; the button is also disabled while running
@@ -611,7 +619,10 @@ export default function ReconciliationPage({ embedded = false, refreshSignal = 0
         </Field>
         {orgsError && (
           <p role="alert" className="mt-1 text-xs text-red-600">
-            {orgsError}
+            Organizations couldn&apos;t be loaded: {orgsError}{" "}
+            <button type="button" onClick={() => setOrgsNonce((n) => n + 1)} className="font-semibold underline">
+              Retry
+            </button>
           </p>
         )}
 

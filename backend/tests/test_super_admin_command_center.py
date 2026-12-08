@@ -495,3 +495,26 @@ def test_api_telemetry_route_surfaces_honest_slo_state(db_session):
     payload = get_api_telemetry(current_user=admin)
     assert payload["slo"]["status"] == "NOT_CONFIGURED"
     assert payload["slo"]["p95_budget_ms"] == api_metrics.P95_BUDGET_MS
+
+
+def test_attention_new_since_counts_only_unseen_open_items(db_session):
+    """The bell counts what appeared after the viewer last opened Notifications."""
+    from datetime import timezone
+
+    admin, _secret = _super_admin(db_session, email="bell@cmdcenter.example")
+    svc = AttentionService(db_session)
+    old = svc.report_or_update(source="manual", source_key="manual:bell-old", title="Old", base_severity=AttentionSeverity.P2)
+    old.opened_at = datetime.utcnow() - timedelta(hours=2)
+    db_session.flush()
+    seen_at = datetime.utcnow() - timedelta(hours=1)
+
+    new = svc.report_or_update(source="manual", source_key="manual:bell-new", title="New", base_severity=AttentionSeverity.P2)
+    acked = svc.report_or_update(source="manual", source_key="manual:bell-acked", title="Acked", base_severity=AttentionSeverity.P2)
+    svc.acknowledge(admin, acked.id)
+
+    assert svc.count_unread_since(seen_at) == 1
+    # An aware timestamp (what the browser sends) is compared as UTC.
+    assert svc.count_unread_since(seen_at.replace(tzinfo=timezone.utc)) == 1
+    # Viewing now clears it.
+    assert svc.count_unread_since(datetime.utcnow() + timedelta(seconds=1)) == 0
+    assert new.id != old.id
