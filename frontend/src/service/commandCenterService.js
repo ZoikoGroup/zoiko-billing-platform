@@ -10,8 +10,10 @@ import { api } from "./api";
 export const listAttentionItems = (limit = 50) =>
   api.get("/api/super-admin/attention", { params: { limit } });
 
-export const getAttentionCounts = () =>
-  api.get("/api/super-admin/attention/counts");
+// `since` (ISO time the viewer last opened Notifications) adds new_since,
+// the bell badge: open items that appeared after that moment.
+export const getAttentionCounts = (since) =>
+  api.get("/api/super-admin/attention/counts", since ? { params: { since } } : undefined);
 
 export const acknowledgeAttentionItem = (itemId) =>
   api.post(`/api/super-admin/attention/${itemId}/acknowledge`, {});

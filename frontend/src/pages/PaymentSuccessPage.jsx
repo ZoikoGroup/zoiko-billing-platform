@@ -24,6 +24,8 @@ export default function PaymentSuccessPage() {
   const [invoice, setInvoice] = useState(null);
   const [error, setError] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
+  // Paid, but the backend could not switch the plan on automatically.
+  const [activationPending, setActivationPending] = useState(false);
   const pollCount = useRef(0);
 
   const load = useCallback(async () => {
@@ -56,7 +58,11 @@ export default function PaymentSuccessPage() {
     const confirm = sessionId && token
       ? publicPlatformInvoiceApi.confirm(token, sessionId).catch(() => null) // the webhook may still settle it
       : Promise.resolve(null);
-    confirm.then(() => { if (!cancelled) load(); });
+    confirm.then((res) => {
+      if (cancelled) return;
+      if (res?.activation_pending_review) setActivationPending(true);
+      load();
+    });
     return () => { cancelled = true; };
   }, [load, sessionId, token]);
 
@@ -85,10 +91,17 @@ export default function PaymentSuccessPage() {
                 <p className="psp-amount-value">{fmtCcy(invoice.total_amount, invoice.currency)}</p>
               </div>
             )}
-            <p className="psp-hint">
-              Your Zoiko plan is now active — every billing feature is unlocked. A receipt has been (or will
-              shortly be) emailed to your organization's admin.
-            </p>
+            {activationPending ? (
+              <p className="psp-hint">
+                Your payment is recorded, but your plan couldn't be switched on automatically. Zoiko
+                support has been notified and will activate it — you don't need to pay again.
+              </p>
+            ) : (
+              <p className="psp-hint">
+                Your Zoiko plan is now active — every billing feature is unlocked. A receipt has been (or will
+                shortly be) emailed to your organization's admin.
+              </p>
+            )}
             <Link to="/billing/workspace/zoiko-subscription" className="psp-cta">
               Continue to your workspace →
             </Link>

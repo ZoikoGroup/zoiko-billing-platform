@@ -370,3 +370,19 @@ it("renders the per-tenant exception summary with masked cells, tenant links and
   expect(screen.getByTestId("support-access-note")).toHaveTextContent("Record-level detail requires approved support access");
   expect(screen.queryByText(/#77/)).not.toBeInTheDocument();
 });
+
+it("organization picker that failed to load recovers via Retry and via the header Refresh", async () => {
+  mockListOrganizations
+    .mockRejectedValueOnce(new Error("Something went wrong on the server."))
+    .mockResolvedValueOnce({ organizations: [{ id: 7, organization_name: "Acme Tenant", organization_code: "ACME" }], total: 1 })
+    .mockResolvedValue({ organizations: [{ id: 7, organization_name: "Acme Tenant", organization_code: "ACME" }], total: 1 });
+  const { rerender } = render(<MemoryRouter><ReconciliationPage refreshSignal={0} /></MemoryRouter>);
+  expect(await screen.findByText(/Organizations couldn.t be loaded/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(screen.queryByText(/Organizations couldn.t be loaded/)).toBeNull());
+  expect(mockListOrganizations).toHaveBeenCalledTimes(2);
+
+  rerender(<MemoryRouter><ReconciliationPage refreshSignal={1} /></MemoryRouter>);
+  await waitFor(() => expect(mockListOrganizations).toHaveBeenCalledTimes(3));
+});

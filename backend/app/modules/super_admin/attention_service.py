@@ -27,10 +27,10 @@ business-calendar engine (holidays, per-region hours) is out of scope here.
 
 import logging
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core import cache_service
@@ -495,6 +495,22 @@ class AttentionService:
         items = query.order_by(AttentionItem.opened_at.desc()).limit(500).all()
         items.sort(key=lambda i: (severity_rank.get(i.severity, 9), i.opened_at))
         return items[:limit]
+
+    def count_unread_since(self, since: datetime) -> int:
+        """Open, un-acknowledged items opened or reopened after `since`: what
+        is new to a viewer who last looked at `since`. An aware datetime is
+        converted to naive UTC, the form the columns hold."""
+        if since.tzinfo is not None:
+            since = since.astimezone(timezone.utc).replace(tzinfo=None)
+        return (
+            self.db.query(func.count(AttentionItem.id))
+            .filter(
+                AttentionItem.status == AttentionStatus.OPEN,
+                AttentionItem.acknowledged_at.is_(None),
+                or_(AttentionItem.opened_at > since, AttentionItem.reopened_at > since),
+            )
+            .scalar()
+        ) or 0
 
     def get_counts(self, include_unread: bool = False) -> dict:
         """Pure read: one GROUP BY severity aggregate (open-like items) plus

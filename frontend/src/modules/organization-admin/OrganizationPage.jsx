@@ -1,6 +1,10 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { getOrganizationDetails, updateOrganizationDetails } from "../../service/orgAdminService";
 import { stripeConnectApi } from "../../service/billingService";
+import {
+  STRIPE_CONNECT_CALLBACK_PATH,
+  rememberStripeConnectReturnPath,
+} from "../billing/payments/stripeConnectReturn";
 import { X, CheckCircle, AlertTriangle, Copy, Check, RefreshCw, Users, UserCheck, ShieldCheck, Pencil, ExternalLink } from "lucide-react";
 import { KPI_TONES, KpiCard } from "./KpiCard";
 import { useAuth } from "../../context/AuthContext";
@@ -741,7 +745,12 @@ export default function OrgAdminOrganizationPage() {
     setStripeBusy("connect");
     setStripeError(null);
     try {
-      const redirectUri = `${window.location.origin}${window.location.pathname}`;
+      // Stripe only redirects to URIs registered in the Connect settings, and
+      // the one registered is the dedicated callback page. Sending this page's
+      // own URL made Stripe stop on "Invalid redirect URI". The callback page
+      // completes the exchange and returns the admin here.
+      const redirectUri = `${window.location.origin}${STRIPE_CONNECT_CALLBACK_PATH}`;
+      rememberStripeConnectReturnPath(window.location.pathname);
       const result = await stripeConnectApi.getOnboardingUrl(redirectUri);
       if (result?.url) {
         window.location.href = result.url;

@@ -249,6 +249,14 @@ def test_production_smoke_test_runs_after_restart_and_checks_ready_revision_and_
     assert s.index("PHASE=backend_done") > s.index("/api/auth/login")
 
 
+@pytest.mark.parametrize("name", ["deploy.yml", "deploy-staging.yml"])
+def test_smoke_test_port_is_discovered_instead_of_requiring_a_variable(name):
+    """The port comes from backend/scripts/backend_port.sh (variable, unit, .env, then listening socket),
+    so a deploy no longer fails just because BACKEND_HEALTH_PORT was never configured."""
+    assert "scripts/backend_port.sh" in _script(_load(name))
+    assert (BACKEND / "scripts" / "backend_port.sh").is_file()
+
+
 def test_ci_runs_the_graph_guard_before_installing_dependencies():
     steps = _load("ci.yml")["jobs"]["backend-tests"]["steps"]
     names = [s.get("name", "") for s in steps]

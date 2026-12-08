@@ -5,6 +5,7 @@ import { getTriageSummary } from "../../service/commandCenterService";
 import { PageHeader, Button } from "../../components/billing-ui";
 import { ErrorState, Spinner, StatusBadge } from "../../components/billing-shared";
 import { formatDateTime } from "./constants";
+import { useCommandCenter } from "../../context/CommandCenterContext";
 
 const SEVERITY_BADGES = {
   p0: { label: "P0", color: "bg-red-100 text-red-700" },
@@ -80,6 +81,11 @@ export default function NotificationsPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Opening the feed marks what is open now as seen: the bell badge clears
+  // and counts only items that appear after this visit.
+  const markNotificationsSeen = useCommandCenter({ required: false })?.markNotificationsSeen;
+  useEffect(() => { markNotificationsSeen?.(); }, [markNotificationsSeen]);
 
   const openItems = summary?.incidents?.top_items || [];
   const criticalEvents = summary?.critical_events || [];

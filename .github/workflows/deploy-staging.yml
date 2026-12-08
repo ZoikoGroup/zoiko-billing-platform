@@ -219,9 +219,9 @@ jobs:
             sleep 5
             sudo systemctl is-active --quiet "$WORKER_UNIT" || { journalctl -u "$WORKER_UNIT" -n 30 --no-pager || true; exit 1; }
             # Smoke test: /ready is 200 and reports the expected migration; an unauthenticated login gets a 4xx.
-            SMOKE_PORT="$(systemctl cat "$BACKEND_UNIT" 2>/dev/null | grep -oE -- '--port[ =][0-9]+' | head -1 | grep -oE '[0-9]+' || true)"
+            SMOKE_PORT="$(bash scripts/backend_port.sh "$BACKEND_UNIT" "$(pwd)/.env" || true)"
             if [ -z "$SMOKE_PORT" ]; then
-              echo "::warning::Smoke test skipped on staging: the backend port could not be read from the systemd unit."
+              echo "::warning::Smoke test skipped on staging: the backend port could not be determined (set BACKEND_HEALTH_PORT or APP_PORT)."
             else
               READY_BODY=""
               for i in 1 2 3 4 5 6 7 8 9 10 11 12; do

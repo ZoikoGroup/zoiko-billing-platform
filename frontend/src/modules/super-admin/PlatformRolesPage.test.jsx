@@ -85,6 +85,40 @@ describe("PlatformRolesPage (R2-1)", () => {
     expect(svc.setPlatformRole.mock.calls[1][2]).toMatchObject({ code: "123456" });
   });
 
+  it("Cancel closes the editor without saving and returns focus to the row's button", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("radio", { name: /Auditor/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("heading", { name: /Platform role for sig@x.test/ })).toBeNull();
+    expect(svc.setPlatformRole).not.toHaveBeenCalled();
+    const rowButton = screen.getByRole("button", { name: "Change platform role for sig@x.test" });
+    expect(rowButton).toBeEnabled();
+    await waitFor(() => expect(rowButton).toHaveFocus());
+
+    // Reopening starts from the saved role, not the discarded choice.
+    fireEvent.click(rowButton);
+    expect(await screen.findByRole("radio", { name: /Support Operator/ })).toBeChecked();
+  });
+
+  it("the close button and Escape also close the editor", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Close role editor" }));
+    expect(screen.queryByRole("heading", { name: /Platform role for/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change platform role for sig@x.test" }));
+    const radio = await screen.findByRole("radio", { name: /Auditor/ });
+    fireEvent.keyDown(radio, { key: "Escape" });
+    expect(screen.queryByRole("heading", { name: /Platform role for/ })).toBeNull();
+  });
+
+  it("after a save the secondary button reads Close", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("radio", { name: /Auditor/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save platform role" }));
+    expect(await screen.findByRole("button", { name: "Close" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
   it("blocks assigning a tax role to yourself before calling the server", async () => {
     await open("admin@x.test");
     fireEvent.click(screen.getByRole("radio", { name: /Tenant Tax Approver/ }));

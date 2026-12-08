@@ -13,6 +13,7 @@ import {
   Repeat,
   Search,
   Users,
+  X,
 } from "lucide-react";
 import { PageHeader, Modal, Button } from "../../components/billing-ui";
 import { listPlanManagementOrganizations, assignOrganizationPlan } from "../../service/commercialService";
@@ -292,6 +293,8 @@ export default function PlanManagementPage() {
   const [search, setSearch] = useState("");
   const [planFilter, setPlanFilter] = useState("all");      // "all" | plan id | "none"
   const [statusFilter, setStatusFilter] = useState("all");
+  const filtersActive = search.trim() !== "" || planFilter !== "all" || statusFilter !== "all";
+  const clearFilters = () => { setSearch(""); setPlanFilter("all"); setStatusFilter("all"); };
   const [editing, setEditing] = useState(null);
   const [notice, setNotice] = useState(null);
 
@@ -451,6 +454,16 @@ export default function PlanManagementPage() {
           {statusOptions.map((s) => <option key={s} value={s}>{STATUS_META[s]?.label || s}</option>)}
           <option value="none">No plan</option>
         </select>
+        {filtersActive && (
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+            Clear filters
+          </button>
+        )}
         <span className="ml-auto text-xs font-medium text-slate-500" data-testid="plan-row-count">
           {rows.length} of {allOrgs.length} organizations
         </span>
@@ -478,7 +491,16 @@ export default function PlanManagementPage() {
               {!loading && rows.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-4 py-14 text-center text-sm text-slate-500">
-                    {allOrgs.length === 0 ? "No organizations yet." : "No organizations match these filters."}
+                    {allOrgs.length === 0 ? "No organizations yet." : (
+                      <>
+                        No organizations match these filters.{" "}
+                        {filtersActive && (
+                          <button type="button" onClick={clearFilters} className="font-semibold text-blue-600 hover:underline">
+                            Clear filters
+                          </button>
+                        )}
+                      </>
+                    )}
                   </td>
                 </tr>
               )}

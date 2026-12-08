@@ -1208,9 +1208,11 @@ def get_public_invoice(token: str, db: Session = Depends(get_db)):
         invoice = svc.get_public_invoice(token)
     except ValueError as e:  # unknown/expired link token
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    from app.modules.commercial.platform_stripe_service import _platform_secret_key
+    from app.modules.commercial.platform_stripe_service import PlatformStripeService
 
     # Lets the page show payment instructions instead of a Pay button that
-    # can only dead-end on "Online payment is not available yet". A boolean
-    # only — nothing about the key itself is exposed.
-    return {**_serialize_public_invoice(invoice), "online_payment_available": bool(_platform_secret_key())}
+    # can only dead-end (no platform key, or an organization the charging
+    # guards refuse). A boolean only — nothing about the key or the
+    # organization's classification is exposed.
+    available = PlatformStripeService(db).account_can_pay_online(invoice.account)
+    return {**_serialize_public_invoice(invoice), "online_payment_available": available}

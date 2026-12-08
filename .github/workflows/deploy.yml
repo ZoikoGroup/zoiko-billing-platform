@@ -120,9 +120,9 @@ jobs:
             }
             trap on_exit EXIT
 
-            # HTTP port of the backend on the VM, used by the post-deploy smoke test (/ready and the login
-            # check). Set the GitHub Actions repository variable BACKEND_HEALTH_PORT (e.g. 8000). If it is empty
-            # the port is read from the systemd unit's --port; if that fails too the smoke test fails loudly.
+            # HTTP port of the backend on the VM for the post-deploy smoke test (/ready and the login check).
+            # scripts/backend_port.sh resolves it: BACKEND_HEALTH_PORT, the systemd unit, backend/.env, and
+            # finally the unit's listening socket; empty output means it truly could not be determined.
             BACKEND_HEALTH_PORT="${BACKEND_HEALTH_PORT:-}"
 
             # Bounded retry for transient install/build failures (registry/network/OOM).
@@ -252,7 +252,17 @@ jobs:
             # Written from GitHub Actions secrets ONLY (checked present at the top of this script and by the
             # pre-flight job). Never hand-edit these in the VM .env: the next deploy overwrites them from the
             # secrets, and a key that exists only on the VM is lost with the VM.
+            # Changed secret: keep old key as _PREVIOUS (still readable); refuse if a 3rd key would be lost.
             for KEY in TAX_IDENTIFIER_ENCRYPTION_KEY TAX_IDENTIFIER_HASH_KEY; do
+              OLD="$(grep -m1 "^${KEY}=" "$ENV_FILE" | cut -d= -f2- || true)"
+              PRV="$(grep -m1 "^${KEY}_PREVIOUS=" "$ENV_FILE" | cut -d= -f2- || true)"
+              if [ -n "$OLD" ] && [ "$OLD" != "${!KEY}" ]; then
+                [ -z "$PRV" ] || [ "$PRV" = "$OLD" ] || [ "$PRV" = "${!KEY}" ] || { echo "::error::$KEY: secret differs and _PREVIOUS holds a 3rd key"; exit 1; }
+                cp -p "$ENV_FILE" "$ENV_FILE.bak.$(date +%s)"
+                sed -i "/^${KEY}_PREVIOUS=/d" "$ENV_FILE"
+                printf '%s_PREVIOUS=%s\n' "$KEY" "$OLD" >> "$ENV_FILE"
+                echo "::warning::$KEY changed; old key kept as _PREVIOUS"
+              fi
               sed -i "/^${KEY}=/d" "$ENV_FILE"
               printf '%s=%s\n' "$KEY" "${!KEY}" >> "$ENV_FILE"
             done
@@ -358,12 +368,9 @@ jobs:
             # 1) /ready returns 200 and reports the database on the revision the new code expects;
             # 2) an unauthenticated login call is answered with a 4xx (an unknown user), never a 5xx.
             # A failure marks the deploy failed. Nothing is rolled back (the database is already migrated).
-            SMOKE_PORT="$BACKEND_HEALTH_PORT"
+            SMOKE_PORT="$(bash scripts/backend_port.sh zoiko-billing-backend "$ENV_FILE" || true)"
             if [ -z "$SMOKE_PORT" ]; then
-              SMOKE_PORT="$(systemctl cat zoiko-billing-backend 2>/dev/null | grep -oE -- '--port[ =][0-9]+' | head -1 | grep -oE '[0-9]+' || true)"
-            fi
-            if [ -z "$SMOKE_PORT" ]; then
-              echo "::error::Smoke test cannot run: set the BACKEND_HEALTH_PORT repository variable (the port the backend listens on, e.g. 8000)."
+              echo "::error::Smoke test cannot run: set the BACKEND_HEALTH_PORT repository variable (the port the backend listens on, e.g. 8001)."
               exit 1
             fi
             SMOKE_URL="http://127.0.0.1:${SMOKE_PORT}"

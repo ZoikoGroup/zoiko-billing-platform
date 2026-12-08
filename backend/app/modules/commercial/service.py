@@ -145,6 +145,28 @@ class CommercialAccountService:
             and organization.billing_source == BillingSource.REGISTERED_VIA_STANDALONE
         )
 
+    def may_activate_charging(self, organization) -> bool:
+        """The gate the charging paths use (checkout, activation, plan change).
+
+        can_charge(), plus one exception: a QA_AUTOMATION organization may be
+        charged while the platform Stripe account is in TEST mode (sk_test_
+        key), so QA orgs can run the real checkout -> activation flow
+        end to end. Test mode moves no real money; with a live key QA orgs
+        stay blocked exactly as before. can_charge() itself is unchanged, so
+        dashboards and compliance evidence still report the strict rule."""
+        if organization is None:
+            return False
+        if self.can_charge(organization):
+            return True
+        from app.config import settings
+        from app.modules.commercial.enums import BillingClassification, BillingSource
+
+        return (
+            organization.billing_classification == BillingClassification.QA_AUTOMATION
+            and organization.billing_source == BillingSource.REGISTERED_VIA_STANDALONE
+            and (settings.PLATFORM_STRIPE_SECRET_KEY or "").startswith("sk_test_")
+        )
+
 
 class CommercialPlanService:
     def __init__(self, db: Session):
@@ -1013,7 +1035,7 @@ class CommercialSubscriptionService:
         if org is None:
             raise ValueError(f"Cannot activate: no Organization for account {account_id}.")
 
-        if not CommercialAccountService(self.db).can_charge(org):
+        if not CommercialAccountService(self.db).may_activate_charging(org):
             raise ValueError(
                 f"Organization {org.organization_code} cannot be charged by the standalone "
                 f"platform (billing_classification={org.billing_classification.value if hasattr(org.billing_classification, 'value') else org.billing_classification}, "
@@ -1695,7 +1717,7 @@ class CommercialSubscriptionService:
                 if account
                 else None
             )
-            if not CommercialAccountService(self.db).can_charge(org):
+            if not CommercialAccountService(self.db).may_activate_charging(org):
                 raise ValueError(
                     "Plan change would reactivate charging, but this "
                     "organization cannot be charged by the standalone platform "
@@ -1923,8 +1945,8 @@ class CommercialSubscriptionService:
                     send_commercial_plan_changed_email(
                         email=org_admin.email,
                         recipient_first_name=org_admin.first_name or "there",
-                        organization_name=getattr(account.organization, "name", "Your Organization"),
-                        plan_name=getattr(target_plan, "name", target_plan.plan_code),
+                        organization_name=getattr(account.organization, "organization_name", None) or "Your Organization",
+                        plan_name=getattr(target_plan, "plan_name", None) or target_plan.plan_code,
                         change_type="Update",
                         organization_id=account.organization_id,
                         db=self.db,

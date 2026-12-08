@@ -50,6 +50,26 @@ describe("PlanManagementPage", () => {
     expect(screen.getByTestId("plan-row-count")).toHaveTextContent("4 of 4");
   });
 
+  it("Clear filters resets search, plan and status and shows every organization again", async () => {
+    renderPage();
+    await screen.findByText("Acme");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Filter by plan"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "suspended" } });
+    fireEvent.change(screen.getByLabelText("Search organizations"), { target: { value: "zzz" } });
+    expect(screen.getByTestId("plan-row-count")).toHaveTextContent("0 of 4");
+    // One in the toolbar, one in the empty table.
+    expect(screen.getAllByRole("button", { name: "Clear filters" })).toHaveLength(2);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Clear filters" })[0]);
+    expect(screen.getByTestId("plan-row-count")).toHaveTextContent("4 of 4");
+    expect(screen.getByLabelText("Filter by plan")).toHaveValue("all");
+    expect(screen.getByLabelText("Filter by status")).toHaveValue("all");
+    expect(screen.getByLabelText("Search organizations")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
   it("summary tiles and filters narrow the table", async () => {
     renderPage();
     await screen.findByText("Acme");
