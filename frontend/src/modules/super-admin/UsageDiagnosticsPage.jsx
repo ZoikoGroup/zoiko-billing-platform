@@ -248,7 +248,11 @@ export default function UsageDiagnosticsPage({ embedded = false, onOpenKey } = {
             value={windowFilter}
             onChange={setWindowFilter}
             options={windows.map((w) => ({ value: w, label: describeWindow(w) }))}
-            placeholder="All periods"
+            // Periods come from the counters themselves: with none recorded
+            // there is nothing to pick, so say so instead of an empty list.
+            placeholder={windows.length ? "All periods" : "No periods yet"}
+            disabled={windows.length === 0}
+            title={windows.length ? undefined : "Periods appear once a limited feature has been used."}
             aria-label="Filter by period"
             className="w-full sm:w-52"
           />

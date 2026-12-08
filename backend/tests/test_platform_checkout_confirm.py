@@ -149,9 +149,10 @@ def test_checkout_recreates_a_missing_stripe_customer_and_sets_session_id_return
     ok = MagicMock(id="cs_test_c5", url="https://checkout.stripe.com/c/pay/cs_test_c5")
     ms.checkout.Session.create.side_effect = [missing, ok]
     ms.Customer.create.return_value = MagicMock(id="cus_new_live")
-    with patch(SETTINGS_PATH) as s, patch(STRIPE_MODULE_PATH, return_value=ms):
+    # The return URL comes from app.core.cors.checkout_return_base.
+    with patch(SETTINGS_PATH) as s, patch("app.core.cors.settings") as cs,             patch(STRIPE_MODULE_PATH, return_value=ms):
         s.PLATFORM_STRIPE_SECRET_KEY = "sk_test_x"
-        s.FRONTEND_URL = "https://app.example.test"
+        cs.FRONTEND_URL = "https://app.example.test"
         out = PlatformStripeService(db_session).create_checkout_session_for_invoice(invoice)
 
     assert out["checkout_url"].endswith("cs_test_c5")

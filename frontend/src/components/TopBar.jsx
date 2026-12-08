@@ -79,7 +79,10 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
   const { user, role, logout } = useAuth();
   const commandCenter = useCommandCenter({ required: false });
   const openAttention = role === "super_admin"
-    ? (commandCenter?.attentionCounts?.unread ?? commandCenter?.attentionCounts?.total_open ?? 0)
+    // new_since: open items that appeared since this admin last opened
+    // Notifications. Before the first visit there is no "since", so the
+    // badge falls back to every unread item.
+    ? (commandCenter?.attentionCounts?.new_since ?? commandCenter?.attentionCounts?.unread ?? commandCenter?.attentionCounts?.total_open ?? 0)
     : 0;
   const navigate = useNavigate();
 

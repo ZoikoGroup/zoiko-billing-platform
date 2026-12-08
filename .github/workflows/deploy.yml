@@ -252,7 +252,17 @@ jobs:
             # Written from GitHub Actions secrets ONLY (checked present at the top of this script and by the
             # pre-flight job). Never hand-edit these in the VM .env: the next deploy overwrites them from the
             # secrets, and a key that exists only on the VM is lost with the VM.
+            # Changed secret: keep old key as _PREVIOUS (still readable); refuse if a 3rd key would be lost.
             for KEY in TAX_IDENTIFIER_ENCRYPTION_KEY TAX_IDENTIFIER_HASH_KEY; do
+              OLD="$(grep -m1 "^${KEY}=" "$ENV_FILE" | cut -d= -f2- || true)"
+              PRV="$(grep -m1 "^${KEY}_PREVIOUS=" "$ENV_FILE" | cut -d= -f2- || true)"
+              if [ -n "$OLD" ] && [ "$OLD" != "${!KEY}" ]; then
+                [ -z "$PRV" ] || [ "$PRV" = "$OLD" ] || [ "$PRV" = "${!KEY}" ] || { echo "::error::$KEY: secret differs and _PREVIOUS holds a 3rd key"; exit 1; }
+                cp -p "$ENV_FILE" "$ENV_FILE.bak.$(date +%s)"
+                sed -i "/^${KEY}_PREVIOUS=/d" "$ENV_FILE"
+                printf '%s_PREVIOUS=%s\n' "$KEY" "$OLD" >> "$ENV_FILE"
+                echo "::warning::$KEY changed; old key kept as _PREVIOUS"
+              fi
               sed -i "/^${KEY}=/d" "$ENV_FILE"
               printf '%s=%s\n' "$KEY" "${!KEY}" >> "$ENV_FILE"
             done

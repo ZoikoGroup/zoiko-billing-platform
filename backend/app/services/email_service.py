@@ -2296,6 +2296,10 @@ def send_commercial_plan_changed_email(
         "fact_2_value": plan_name,
         "fact_3_label": "Change type",
         "fact_3_value": change_type,
+        # Required by the ZB-GAP-003 variable contract; without them every
+        # send failed validation and no plan-change email went out.
+        "organization_name": organization_name,
+        "plan_name": plan_name,
         "template_id": "ZB-GAP-003",
     }, db=db, organization_id=organization_id, event_name="commercial.plan_changed")
 

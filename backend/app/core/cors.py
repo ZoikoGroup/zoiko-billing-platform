@@ -18,6 +18,7 @@ that gap without duplicating the allow-list rule a second time.
 """
 
 import logging
+from contextvars import ContextVar
 
 from app.config import settings
 
@@ -57,3 +58,34 @@ def is_origin_allowed(origin: str) -> bool:
     if settings.DEBUG:
         return True
     return origin in ALLOWED_ORIGINS
+
+
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+# The current request's Origin header, set by RequestContextMiddleware. Lets
+# code several calls away from the endpoint (e.g. the plan-upgrade checkout)
+# build return URLs without threading the request through every layer.
+request_origin: ContextVar[str | None] = ContextVar("request_origin", default=None)
+
+
+def checkout_return_base(origin: str | None = None) -> str:
+    """Base URL Stripe Checkout sends the buyer back to.
+
+    Normally FRONTEND_URL. A frontend running locally (loopback host, listed
+    in BILLING_CORS_ORIGINS) gets its own origin back instead, so a local
+    test checkout returns to the local app rather than to whatever
+    FRONTEND_URL points at (often the deployed site). Any other Origin is
+    ignored: the redirect target is never taken from an untrusted header,
+    so it cannot become an open redirect."""
+    from urllib.parse import urlparse
+
+    default = settings.FRONTEND_URL.rstrip("/")
+    if origin is None:
+        origin = request_origin.get()
+    origin = (origin or "").strip().rstrip("/")
+    if not origin or origin not in ALLOWED_ORIGINS:
+        return default
+    parsed = urlparse(origin)
+    if parsed.scheme in ("http", "https") and (parsed.hostname or "") in _LOOPBACK_HOSTS:
+        return origin
+    return default

@@ -199,7 +199,18 @@ def mask_identifier(value: Optional[str]) -> str:
 
 class EncryptedIdentifier(TypeDecorator):
     """Transparent encryption column: the attribute is plaintext in Python, the
-    database only ever holds the Fernet envelope."""
+    database only ever holds the Fernet envelope.
+
+    A stored value that none of the configured keys can decrypt (written under
+    another environment's key, or a key that was replaced without rotation)
+    loads as None and is logged, instead of raising: raising here failed every
+    query that touched the row, so one bad ciphertext took down every
+    organization list and picker on the platform. Still closed: nothing of the
+    value is returned or logged, and the stored ciphertext is left untouched
+    (an unchanged attribute is never written back), so it can be recovered by
+    adding the right key as TAX_IDENTIFIER_ENCRYPTION_KEY_PREVIOUS. Find such
+    rows with scripts/find_undecryptable_tax_identifiers.py. Code that must
+    know (the re-hash job) calls decrypt_identifier, which still raises."""
     impl = Text
     cache_ok = True
 
@@ -207,4 +218,17 @@ class EncryptedIdentifier(TypeDecorator):
         return encrypt_identifier(value)
 
     def process_result_value(self, value, dialect):
-        return decrypt_identifier(value)
+        try:
+            return decrypt_identifier(value)
+        except IdentifierKeyError:
+            _log_undecryptable()
+            return None
+
+
+def _log_undecryptable() -> None:
+    import logging
+
+    logging.getLogger("app.tax.identifier_crypto").error(
+        "A stored tax identifier cannot be decrypted with the configured keys and was read as empty. "
+        "Run scripts/find_undecryptable_tax_identifiers.py to list the rows (ids only)."
+    )

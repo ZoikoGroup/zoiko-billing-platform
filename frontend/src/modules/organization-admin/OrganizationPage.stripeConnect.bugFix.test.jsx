@@ -85,7 +85,8 @@ describe("OrganizationPage Stripe Connect Bug Fixes & UI Corrections", () => {
     expect(scope.getAllByText("Disabled")).toHaveLength(2); // Charges & Payouts
   });
 
-  it("handles Connect Stripe button click and triggers onboarding with current origin and path", async () => {
+  it("starts onboarding with the registered callback URI and remembers this page to return to", async () => {
+    sessionStorage.clear();
     m.status.mockResolvedValue({
       connected: false,
       status: "pending_onboarding",
@@ -112,8 +113,11 @@ describe("OrganizationPage Stripe Connect Bug Fixes & UI Corrections", () => {
     fireEvent.click(connectBtn);
 
     await waitFor(() => {
-      expect(m.onboarding).toHaveBeenCalledWith("https://app.zoikobilling.com/organization-admin/organization");
+      // Stripe rejects any redirect URI not registered in the Connect
+      // settings; only the callback page is registered.
+      expect(m.onboarding).toHaveBeenCalledWith("https://app.zoikobilling.com/billing/payments/stripe-connect/callback");
     });
+    expect(sessionStorage.getItem("zoiko.stripeConnect.returnTo")).toBe("/organization-admin/organization");
 
     window.location = originalLocation;
   });

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Lock } from "lucide-react";
+import { Lock, X } from "lucide-react";
 import { Navigate } from "react-router-dom";
 
 import { getStoredUser } from "../../api/client";
@@ -30,7 +30,7 @@ function NoAccess() {
 
 const errText = (err, fallback) => err?.detail || err?.message || fallback;
 
-function RoleEditor({ target, onSaved }) {
+function RoleEditor({ target, onSaved, onClose }) {
   const [role, setRole] = useState(target.platform_role || "");
   const [gates, setGates] = useState([]);
   const [reason, setReason] = useState("");
@@ -40,6 +40,7 @@ function RoleEditor({ target, onSaved }) {
   const [done, setDone] = useState(null);
   const stepUp = useStepUp();
   const titleRef = useRef(null);
+  const sectionRef = useRef(null);
 
   // Opening the editor moves focus to its heading so keyboard and screen reader users land in it (2.4.3).
   useEffect(() => { titleRef.current?.focus(); }, [target.id]);
@@ -81,11 +82,28 @@ function RoleEditor({ target, onSaved }) {
     }
   };
 
+  // Escape closes the editor, but not while a save is running, and not for
+  // keys pressed inside the MFA dialog (rendered in a portal, so its events
+  // reach this handler through React without being inside this section).
+  const onKeyDown = (e) => {
+    if (e.key === "Escape" && !busy && sectionRef.current?.contains(e.target)) {
+      e.stopPropagation();
+      onClose();
+    }
+  };
+
   return (
-    <section aria-labelledby="role-editor-title" className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
-      <h2 id="role-editor-title" ref={titleRef} tabIndex={-1} className="text-base font-semibold text-slate-900 focus:outline-none">
-        Platform role for {target.email}
-      </h2>
+    <section ref={sectionRef} onKeyDown={onKeyDown} aria-labelledby="role-editor-title"
+             className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex items-start justify-between gap-3">
+        <h2 id="role-editor-title" ref={titleRef} tabIndex={-1} className="text-base font-semibold text-slate-900 focus:outline-none">
+          Platform role for {target.email}
+        </h2>
+        <button type="button" onClick={onClose} disabled={busy} aria-label="Close role editor"
+                className="-m-1 rounded-lg p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-50">
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{String(error)}</p> : null}
       {done ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{done}</p> : null}
       {info && info.pending_tenant_proposals > 0 && target.platform_role === "tenant_tax_approver"
@@ -135,9 +153,15 @@ function RoleEditor({ target, onSaved }) {
         <p className="text-sm text-amber-800">You cannot assign this role to yourself; another platform administrator must do it.</p>
       ) : null}
       {needsMfa ? <p className="text-xs text-slate-500">Changing a tax role needs a fresh MFA code; you will be asked on save.</p> : null}
-      <Button onClick={save} disabled={busy || !role || unchanged || selfBlocked}>
-        {busy ? "Saving" : "Save platform role"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="primary" onClick={save} disabled={busy || !role || unchanged || selfBlocked}>
+          {busy ? "Saving" : "Save platform role"}
+        </Button>
+        {/* Discards any unsaved selection; after a save there is nothing to discard. */}
+        <Button variant="secondary" onClick={onClose} disabled={busy}>
+          {done ? "Close" : "Cancel"}
+        </Button>
+      </div>
       {stepUp.modal}
     </section>
   );
@@ -169,6 +193,15 @@ export default function PlatformRolesPage() {
   if (!allowed) return <NoAccess />;
   const current = users.find((u) => u.id === selected) || null;
 
+  // Closing returns keyboard focus to the row's Change role button (2.4.3).
+  const closeEditor = () => {
+    const id = selected;
+    setSelected(null);
+    requestAnimationFrame(() => {
+      document.querySelector(`[data-role-row="${id}"] button`)?.focus();
+    });
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader title="Platform Roles" description="Set what each Super Admin may do. Tax roles need MFA and cannot be given to yourself." />
@@ -188,12 +221,16 @@ export default function PlatformRolesPage() {
               {users.length === 0 ? (
                 <tr><td colSpan={3} className="p-4 text-slate-500">No Super Admin accounts.</td></tr>
               ) : users.map((u) => (
-                <tr key={u.id} className="border-t border-slate-100">
+                <tr key={u.id} data-role-row={u.id}
+                    className={`border-t border-slate-100 ${u.id === selected ? "bg-blue-50/60" : ""}`}
+                    aria-current={u.id === selected ? "true" : undefined}>
                   <td className="p-3">{u.email}</td>
                   <td className="p-3">{PLATFORM_ROLE_LABELS[u.platform_role] || "None (no access)"}</td>
                   <td className="p-3">
                     <Button size="sm" variant="secondary" aria-label={`Change platform role for ${u.email}`}
-                            onClick={() => setSelected(u.id)}>Change role</Button>
+                            onClick={() => setSelected(u.id)} disabled={u.id === selected}>
+                      {u.id === selected ? "Editing" : "Change role"}
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -201,7 +238,7 @@ export default function PlatformRolesPage() {
           </table>
         </div>
       )}
-      {current ? <RoleEditor target={current} onSaved={load} /> : null}
+      {current ? <RoleEditor target={current} onSaved={load} onClose={closeEditor} /> : null}
     </div>
   );
 }

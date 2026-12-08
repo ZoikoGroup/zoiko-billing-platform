@@ -55,6 +55,14 @@ export function CommandCenterProvider({ children }) {
   const [triageSummary, setTriageSummary] = useState(null);
   const lastRefreshRef = useRef(0);
 
+  // When this Super Admin last opened Notifications (per user, per browser).
+  // The bell shows only what appeared after it, so viewing the feed clears it.
+  const seenKey = user?.id != null ? `zoiko.superAdmin.notificationsSeenAt.${user.id}` : null;
+  const readSeenAt = useCallback(() => {
+    if (!seenKey) return null;
+    try { return localStorage.getItem(seenKey); } catch { return null; }
+  }, [seenKey]);
+
   const updateContextScope = useCallback((field, value) => {
     setContextScope((prev) => ({ ...prev, [field]: value }));
   }, []);
@@ -68,7 +76,7 @@ export function CommandCenterProvider({ children }) {
     getActivePrivilegedAccess()
       .then((grant) => setActiveGrant(grant && grant.status === "active" ? grant : null))
       .catch(() => setActiveGrant(null));
-    getAttentionCounts()
+    getAttentionCounts(readSeenAt() || undefined)
       .then(setAttentionCounts)
       .catch(() => setAttentionCounts(null));
     // Single shared triage fetch per cycle: the cockpit strip reads this
@@ -82,7 +90,14 @@ export function CommandCenterProvider({ children }) {
         .then(setJobFreshness)
         .catch(() => setJobFreshness(null));
     }
-  }, [isSuperAdmin, canReadJobs]);
+  }, [isSuperAdmin, canReadJobs, readSeenAt]);
+
+  // Called by the Notifications page: everything currently open counts as seen.
+  const markNotificationsSeen = useCallback(() => {
+    if (!seenKey) return;
+    try { localStorage.setItem(seenKey, new Date().toISOString()); } catch { /* storage unavailable */ }
+    setAttentionCounts((c) => (c ? { ...c, new_since: 0 } : c));
+  }, [seenKey]);
 
   // Explicit operator action (Refresh button, poll-driven dashboard reload):
   // refreshes the shell strip AND signals heavy surfaces to reload.
@@ -179,6 +194,7 @@ export function CommandCenterProvider({ children }) {
     lastRefreshedAt,
     activeGrant,
     attentionCounts,
+    markNotificationsSeen,
     triageSummary,
     worstFreshness,
     environmentVerified,

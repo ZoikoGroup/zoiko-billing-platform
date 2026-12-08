@@ -4641,24 +4641,36 @@ def list_attention_items(
 
 @router.get("/attention/counts", response_model=AttentionCountsResponse)
 def get_attention_counts(
+    since: datetime | None = Query(
+        None,
+        description="When the caller last opened Notifications. Adds new_since: open, un-acknowledged "
+                    "items opened or reopened after it (the bell badge).",
+    ),
     current_user=Depends(require_capability('governance.read')),
     db: Session = Depends(get_db),
 ):
     # Not user-specific (capability-gated only) -> one global short-TTL entry.
+    # new_since depends on the caller's `since`, so it is computed per request
+    # (one COUNT) and never stored in the shared entry.
     from app.core import cache_service
     from app.modules.super_admin.attention_service import (
         ATTENTION_COUNTS_CACHE_KEY,
         POLLED_CACHE_TTL_SECONDS,
     )
 
+    counts = None
     cached = cache_service.cache_get(ATTENTION_COUNTS_CACHE_KEY)
     if cached is not None:
         try:
-            return AttentionCountsResponse(**cached)
+            counts = AttentionCountsResponse(**cached)
         except Exception:  # noqa: BLE001 - corrupt entry: recompute
-            pass
-    counts = AttentionCountsResponse(**AttentionService(db).get_counts(include_unread=True))
-    cache_service.cache_set(ATTENTION_COUNTS_CACHE_KEY, counts.model_dump(mode="json"), ttl=POLLED_CACHE_TTL_SECONDS)
+            counts = None
+    if counts is None:
+        counts = AttentionCountsResponse(**AttentionService(db).get_counts(include_unread=True))
+        cache_service.cache_set(ATTENTION_COUNTS_CACHE_KEY, counts.model_dump(mode="json"), ttl=POLLED_CACHE_TTL_SECONDS)
+    # isinstance, not "is not None": a direct call (tests, jobs) passes the Query() default.
+    if isinstance(since, datetime):
+        counts = counts.model_copy(update={"new_since": AttentionService(db).count_unread_since(since)})
     return counts
 
 

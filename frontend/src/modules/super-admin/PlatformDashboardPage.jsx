@@ -436,14 +436,14 @@ function MiniListRow({ org, detail, onOpen }) {
 }
 
 /** A panel whose source has never loaded: says so, instead of an empty or all-clear state. */
-function SourceUnavailable({ what, message, onRetry, className = "" }) {
+function SourceUnavailable({ what, message, onRetry, busy = false, className = "" }) {
   return (
     <Card className={`flex flex-col items-center justify-center gap-2 py-10 text-center ${className}`}>
       <AlertTriangle size={24} className="text-amber-500" />
       <p className="text-sm font-semibold text-slate-800">{what} couldn't be loaded</p>
       {message && <p className="max-w-md text-xs text-slate-500">{message}</p>}
-      <button type="button" onClick={onRetry} className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-        <RefreshCw size={13} /> Try again
+      <button type="button" onClick={onRetry} disabled={busy} aria-busy={busy} className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60">
+        <RefreshCw size={13} className={busy ? "animate-spin" : ""} /> {busy ? "Retrying…" : "Try again"}
       </button>
     </Card>
   );
@@ -680,7 +680,7 @@ export default function PlatformDashboardPage() {
         action={<LinkButton onClick={() => navigate("/super-admin/organizations")}>View all organizations</LinkButton>}
       >
         {r.orgs && !orgsLoaded ? (
-          <SourceUnavailable what="Organizations" message={sourceErrors.orgs} onRetry={retry} />
+          <SourceUnavailable what="Organizations" message={sourceErrors.orgs} onRetry={retry} busy={inFlight > 0} />
         ) : (
         <>
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
@@ -757,7 +757,7 @@ export default function PlatformDashboardPage() {
             [0, 1, 2, 3].map((i) => <PulseBlock key={i} className="h-40" />)
           ) : !finops ? (
             // Never a green "Everything is current" tile for data that didn't load.
-            <SourceUnavailable className="sm:col-span-2 xl:col-span-4" what="Billing health" message={sourceErrors.finops} onRetry={retry} />
+            <SourceUnavailable className="sm:col-span-2 xl:col-span-4" what="Billing health" message={sourceErrors.finops} onRetry={retry} busy={inFlight > 0} />
           ) : (
             <>
               <KpiTile icon={FileText} tone="blue" label="Invoices issued" value={totalInvoices} hint="Across all organizations" onClick={() => navigate("/super-admin/financial-operations")} delay={180} />
@@ -781,7 +781,7 @@ export default function PlatformDashboardPage() {
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
           {!r.triage ? <PulseBlock className="h-64 xl:col-span-2" /> : !triageData ? (
             // Not "Nothing needs attention" — the queue simply didn't load.
-            <SourceUnavailable className="xl:col-span-2" what="Incidents, safety controls and the processing pipeline" message={sourceErrors.triage} onRetry={retry} />
+            <SourceUnavailable className="xl:col-span-2" what="Incidents, safety controls and the processing pipeline" message={sourceErrors.triage} onRetry={retry} busy={inFlight > 0} />
           ) : (
             <Card className="xl:col-span-2">
               <div className="flex items-center justify-between">

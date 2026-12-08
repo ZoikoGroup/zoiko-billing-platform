@@ -17,7 +17,7 @@ suite) never fails to import this module when the package is missing.
 
 import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, Optional
 
@@ -25,6 +25,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.config import Settings, settings
+from app.core.cors import checkout_return_base
 from app.core.exceptions import BadRequestException
 from app.modules.commercial.enums import (
     CommercialSubscriptionStatus,
@@ -44,6 +45,9 @@ from app.modules.commercial.service import CommercialSubscriptionService
 
 logger = logging.getLogger("zoiko_billing.commercial.stripe")
 
+# Events whose Checkout Session carries a settled payment.
+_CHECKOUT_PAID_EVENTS = ("checkout.session.completed", "checkout.session.async_payment_succeeded")
+
 _NON_PAYABLE_INVOICE_STATUSES = {
     PlatformInvoiceStatus.DRAFT,
     PlatformInvoiceStatus.PAID,
@@ -57,6 +61,42 @@ def _to_cents(amount) -> int:
     if value < 0:
         raise BadRequestException("Amount cannot be negative")
     return int((value * Decimal("100")).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+# Stripe expects these currencies in whole units, not hundredths
+# (https://docs.stripe.com/currencies#zero-decimal).
+ZERO_DECIMAL_CURRENCIES = frozenset({
+    "bif", "clp", "djf", "gnf", "jpy", "kmf", "krw", "mga",
+    "pyg", "rwf", "ugx", "vnd", "vuv", "xaf", "xof", "xpf",
+})
+
+
+def to_minor_units(amount, currency) -> int:
+    """Amount in the smallest unit Stripe expects for `currency`."""
+    if (currency or "usd").lower() in ZERO_DECIMAL_CURRENCIES:
+        value = Decimal(str(amount))
+        if value < 0:
+            raise BadRequestException("Amount cannot be negative")
+        return int(value.to_integral_value(rounding=ROUND_HALF_UP))
+    return _to_cents(amount)
+
+
+def _as_dict(obj) -> Dict[str, Any]:
+    """A plain dict from a Stripe response. stripe-python 15+ objects are not
+    dicts and have no .get(); test doubles may already be dicts."""
+    if obj is None:
+        return {}
+    if isinstance(obj, dict):
+        return obj
+    if hasattr(obj, "to_dict"):
+        out = obj.to_dict()
+        return out if isinstance(out, dict) else {}
+    return {}
+
+
+# A Checkout Session stays open for 24 hours. Only sessions younger than this
+# are worth looking up again for reuse.
+_REUSABLE_SESSION_MAX_AGE = timedelta(hours=23)
 
 
 def _expected_livemode() -> bool:
@@ -120,6 +160,26 @@ def _stripe_module():
     return stripe
 
 
+def run_in_savepoint(db: Session, fn):
+    """Run fn() so that a ValueError undoes only fn's own changes.
+
+    Not `with db.begin_nested()`: some steps inside activation (email/audit
+    logging) commit the session themselves, which closes the savepoint early
+    and made the context manager fail with "Can't operate on closed
+    transaction". Here the savepoint is released/rolled back only if still
+    active."""
+    savepoint = db.begin_nested()
+    try:
+        result = fn()
+    except ValueError:
+        if savepoint.is_active:
+            savepoint.rollback()
+        raise
+    if savepoint.is_active:
+        savepoint.commit()
+    return result
+
+
 class PlatformStripeService:
     def __init__(self, db: Session):
         self.db = db
@@ -155,6 +215,39 @@ class PlatformStripeService:
 
     # ── Checkout ─────────────────────────────────────────────────────────
 
+    def _assert_account_chargeable(self, account: CommercialAccount) -> None:
+        """Run the same guards that activating the paid subscription will run
+        (billing kill switch, COM-04 billing classification) BEFORE sending
+        the payer to Stripe. Otherwise an organization that may not be
+        charged (e.g. billing_classification=qa_automation, or a Zoiko One
+        entitlement) could pay, and the payment could then never be applied."""
+        from app.modules.super_admin.kill_switch_service import BillingBlockedError
+
+        try:
+            CommercialSubscriptionService(self.db)._assert_may_charge_commercially(account.id)
+        except BillingBlockedError as exc:
+            raise BadRequestException(str(exc))
+        except ValueError as exc:
+            # The reason names internal classifications: log it for operators,
+            # show the payer (public page) a plain message.
+            logger.warning("Refusing platform checkout for commercial account %s: %s", account.id, exc)
+            raise BadRequestException(
+                "Online payment isn't available for this organization. "
+                "Please contact Zoiko support to complete payment."
+            )
+
+    def account_can_pay_online(self, account: Optional[CommercialAccount]) -> bool:
+        """Whether checkout would start for this account (key configured and
+        the charging guards allow it). For the public invoice page's Pay
+        button; never raises."""
+        if account is None or not _platform_secret_key():
+            return False
+        try:
+            CommercialSubscriptionService(self.db)._assert_may_charge_commercially(account.id)
+        except ValueError:
+            return False
+        return True
+
     def create_checkout_session_for_invoice(self, invoice: PlatformInvoice) -> Dict[str, Any]:
         """Create a Checkout Session for an invoice's balance_due, off the
         public invoice link. Records a PENDING PlatformPayment carrying the
@@ -169,9 +262,21 @@ class PlatformStripeService:
             raise BadRequestException(f"Invoice cannot be paid in status {invoice.status.value}")
         if invoice.balance_due is None or invoice.balance_due <= 0:
             raise BadRequestException("Invoice has no balance due")
+        self._assert_account_chargeable(account)
+
+        currency = (invoice.currency or "USD").lower()
+        amount_minor = to_minor_units(invoice.balance_due, currency)
+
+        # A second click on Pay (or a retry, or a second tab) must hand back
+        # the session that is already open, not a second payable session:
+        # two open sessions for one invoice let the payer be charged twice.
+        reusable = self._reusable_open_session(stripe, invoice, amount_minor, currency)
+        if reusable is not None:
+            return {"checkout_url": reusable["url"], "session_id": reusable["id"], "reused": True}
 
         metadata = {"platform_invoice_id": str(invoice.id)}
-        base_url = settings.FRONTEND_URL.rstrip("/")
+        # FRONTEND_URL, or the local app when checkout was started from one.
+        base_url = checkout_return_base()
 
         def _create(customer_id: str):
             return stripe.checkout.Session.create(
@@ -180,8 +285,8 @@ class PlatformStripeService:
                 line_items=[{
                     "quantity": 1,
                     "price_data": {
-                        "currency": (invoice.currency or "USD").lower(),
-                        "unit_amount": _to_cents(invoice.balance_due),
+                        "currency": currency,
+                        "unit_amount": amount_minor,
                         "product_data": {"name": f"Invoice {invoice.invoice_number}"},
                     },
                 }],
@@ -194,7 +299,10 @@ class PlatformStripeService:
                 ),
                 cancel_url=f"{base_url}/platform-invoice/{invoice.public_token}",
                 metadata=metadata,
-                payment_intent_data={"metadata": metadata},
+                # Keep the card on the Customer so renewal invoices can be
+                # charged automatically (commercial/tasks/renewal_reminder.py).
+                # Stripe Checkout shows the payer the matching consent text.
+                payment_intent_data={"metadata": metadata, "setup_future_usage": "off_session"},
                 idempotency_key=f"pcs-{invoice.id}-{uuid.uuid4().hex}",
             )
 
@@ -226,6 +334,83 @@ class PlatformStripeService:
         self.db.commit()
 
         return {"checkout_url": session.url, "session_id": session.id}
+
+    def _reusable_open_session(
+        self, stripe, invoice: PlatformInvoice, amount_minor: int, currency: str,
+    ) -> Optional[Dict[str, Any]]:
+        """The still-open Checkout Session for this invoice, if one exists
+        for the current balance. An open session for a stale amount (the
+        invoice changed since) is expired so the old amount cannot be paid."""
+        pending = (
+            self.db.query(PlatformPayment)
+            .filter(
+                PlatformPayment.commercial_account_id == invoice.commercial_account_id,
+                PlatformPayment.status == PlatformPaymentStatus.PENDING,
+                PlatformPayment.gateway_checkout_session_id.isnot(None),
+                PlatformPayment.created_at >= datetime.utcnow() - _REUSABLE_SESSION_MAX_AGE,
+            )
+            .order_by(PlatformPayment.id.desc())
+            .limit(10)
+            .all()
+        )
+        reuse = None
+        for payment in pending:
+            session_id = payment.gateway_checkout_session_id
+            try:
+                session = _as_dict(stripe.checkout.Session.retrieve(session_id))
+            except Exception as exc:  # noqa: BLE001
+                if getattr(exc, "code", None) == "resource_missing":
+                    continue  # made with other keys (test vs live); not payable here
+                logger.warning("Could not look up Checkout session %s: %s", session_id, exc)
+                # Cannot tell whether it is still payable: refuse rather than
+                # risk a second open session for the same invoice.
+                raise BadRequestException(
+                    "We couldn't verify an earlier checkout for this invoice. Please try again in a moment."
+                )
+            if str((session.get("metadata") or {}).get("platform_invoice_id")) != str(invoice.id):
+                continue
+            if session.get("status") != "open":
+                continue
+            if (
+                reuse is None
+                and session.get("amount_total") == amount_minor
+                and str(session.get("currency") or "").lower() == currency
+                and session.get("url")
+            ):
+                reuse = session
+                continue
+            # Open, but for an amount that is no longer owed, or a duplicate.
+            try:
+                stripe.checkout.Session.expire(session_id)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Could not expire stale Checkout session %s: %s", session_id, exc)
+                raise BadRequestException(
+                    "We couldn't close an earlier checkout for this invoice. Please try again in a moment."
+                )
+        return reuse
+
+    def _remember_payment_method(self, stripe, data_object: dict) -> None:
+        """Make the card just used the Customer's default, so the renewal job
+        can charge it off-session. Best effort: a failure here must never
+        undo a recorded payment."""
+        customer_id = data_object.get("customer")
+        payment_intent_id = data_object.get("payment_intent")
+        if not customer_id or not payment_intent_id:
+            return
+        try:
+            intent = _as_dict(stripe.PaymentIntent.retrieve(payment_intent_id))
+            payment_method = intent.get("payment_method")
+            if isinstance(payment_method, dict):
+                payment_method = payment_method.get("id")
+            if not payment_method or not isinstance(payment_method, str):
+                return
+            stripe.Customer.modify(
+                customer_id, invoice_settings={"default_payment_method": payment_method},
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Could not set default payment method for Stripe customer %s: %s", customer_id, exc,
+            )
 
     # ── Return-from-Checkout confirmation ────────────────────────────────
 
@@ -261,6 +446,8 @@ class PlatformStripeService:
             raise
         if result.get("trial_converted"):
             self._dispatch_trial_converted_email(result["trial_converted"])
+        if result.get("action") == "payment_recorded":
+            self._remember_payment_method(stripe, session)
         if result.get("action") in ("payment_recorded", "already_recorded"):
             from app.core import cache_service
 
@@ -349,6 +536,8 @@ class PlatformStripeService:
                 # ZB-COM-015 confirmation — only after the conversion is
                 # durably committed (see complete_trial_conversion).
                 self._dispatch_trial_converted_email(result["trial_converted"])
+            if result.get("action") == "payment_recorded" and event_type in _CHECKOUT_PAID_EVENTS:
+                self._remember_payment_method(stripe, data_object)
             return {"received": True, **result}
         except Exception as exc:
             self.db.rollback()
@@ -368,9 +557,15 @@ class PlatformStripeService:
             raise
 
     def _route_event(self, event_type: str, data_object: dict) -> Dict[str, Any]:
-        if event_type == "checkout.session.completed":
+        # async_payment_succeeded / _failed settle delayed payment methods
+        # (bank debits): their checkout.session.completed arrives unpaid.
+        if event_type in _CHECKOUT_PAID_EVENTS:
             return self._handle_checkout_completed(data_object)
-        if event_type in ("checkout.session.expired", "payment_intent.payment_failed"):
+        if event_type in (
+            "checkout.session.expired",
+            "checkout.session.async_payment_failed",
+            "payment_intent.payment_failed",
+        ):
             return self._handle_payment_failed(data_object)
         return {"action": "ignored", "event_type": event_type}
 
@@ -403,12 +598,28 @@ class PlatformStripeService:
     def _handle_checkout_completed(self, data_object: dict) -> Dict[str, Any]:
         if data_object.get("payment_status") not in (None, "paid", "no_payment_required"):
             # A completed session whose payment has not settled (delayed
-            # payment methods) must not grant credit.
+            # payment methods) must not grant credit. Mark it PROCESSING and
+            # keep the PaymentIntent id: checkout.session.async_payment_*
+            # settles it later.
+            waiting = self._find_pending_payment(data_object, lock=True)
+            if waiting is not None and waiting.status == PlatformPaymentStatus.PENDING:
+                waiting.status = PlatformPaymentStatus.PROCESSING
+                waiting.gateway_payment_intent_id = (
+                    data_object.get("payment_intent") or waiting.gateway_payment_intent_id
+                )
+                self.db.flush()
             return {"action": "ignored", "reason": f"payment_status={data_object.get('payment_status')}"}
         payment = self._find_pending_payment(data_object, lock=True)
         if payment is None:
             return {"action": "ignored", "reason": "no matching PlatformPayment for session"}
         if payment.status == PlatformPaymentStatus.CLEARED:
+            # A payment whose activation was refused earlier (flagged for
+            # review) is retried on the next confirm/webhook delivery, e.g.
+            # after the organization was made chargeable. Only flagged
+            # payments: re-running activation for any replay could revive a
+            # subscription suspended later for an unrelated reason.
+            if self._activation_flag_open(payment):
+                return self._retry_activation(payment, data_object)
             return {"action": "already_recorded", "payment_id": payment.id}
 
         payment.status = PlatformPaymentStatus.CLEARED
@@ -446,6 +657,23 @@ class PlatformStripeService:
                     actor_id=None,
                 )
 
+        # Recording + allocating the payment above must survive whatever happens
+        # next. Activation re-runs the charging guards (kill switch, COM-04
+        # billing classification); if one refuses now -- after the money was
+        # taken -- raising would roll the cleared payment back too, and every
+        # webhook retry / success-page confirm would fail the same way. Undo
+        # only the activation (savepoint) and flag it for a human instead.
+        try:
+            return run_in_savepoint(self.db, lambda: self._activate_after_checkout(payment, invoice, cleared_count))
+        except ValueError as exc:
+            self._flag_paid_not_activated(payment, invoice, exc)
+            return {"action": "payment_recorded", "payment_id": payment.id, "activation_pending_review": True}
+
+    def _activate_after_checkout(
+        self, payment: PlatformPayment, invoice: Optional[PlatformInvoice], cleared_count: int,
+    ) -> Dict[str, Any]:
+        """Activate / convert / upgrade whatever the cleared payment paid for."""
+        if invoice is not None:
             # A paid PLAN_CHANGE invoice is the payment half of a self-serve
             # upgrade: only now does the plan swap actually happen.
             if invoice is not None and not invoice.balance_due:
@@ -574,6 +802,82 @@ class PlatformStripeService:
                 self._stamp_first_period(subscription, now=now)
 
         return {"action": "payment_recorded", "payment_id": payment.id}
+
+    @staticmethod
+    def _activation_flag_key(payment) -> str:
+        return f"platform_payment:{payment.id}:paid_not_activated"
+
+    def _activation_flag_open(self, payment) -> bool:
+        from app.modules.super_admin.models import AttentionItem, AttentionStatus
+
+        return (
+            self.db.query(AttentionItem.id)
+            .filter(
+                AttentionItem.source_key == self._activation_flag_key(payment),
+                AttentionItem.status.notin_([
+                    AttentionStatus.RESOLVED, AttentionStatus.CLOSED, AttentionStatus.SUPPRESSED,
+                ]),
+            )
+            .first()
+            is not None
+        )
+
+    def _retry_activation(self, payment, data_object: dict) -> Dict[str, Any]:
+        invoice_id = (data_object.get("metadata") or {}).get("platform_invoice_id")
+        invoice = (
+            self.db.query(PlatformInvoice).filter(PlatformInvoice.id == int(invoice_id)).first()
+            if invoice_id else None
+        )
+        # Same "was this the account's first cleared payment" answer the
+        # original attempt saw: count cleared payments up to this one only.
+        cleared_count = (
+            self.db.query(PlatformPayment)
+            .filter(
+                PlatformPayment.commercial_account_id == payment.commercial_account_id,
+                PlatformPayment.status == PlatformPaymentStatus.CLEARED,
+                PlatformPayment.id <= payment.id,
+            )
+            .count()
+        )
+        try:
+            result = run_in_savepoint(self.db, lambda: self._activate_after_checkout(payment, invoice, cleared_count))
+        except ValueError as exc:
+            self._flag_paid_not_activated(payment, invoice, exc)
+            return {"action": "already_recorded", "payment_id": payment.id, "activation_pending_review": True}
+        from app.modules.super_admin.attention_service import AttentionService
+
+        AttentionService(self.db).auto_resolve(
+            "platform_payment", self._activation_flag_key(payment),
+            "Subscription activated on a later confirmation.",
+        )
+        logger.info("Platform payment %s: activation succeeded on retry", payment.id)
+        return {**result, "action": "payment_recorded", "activation_retried": True}
+
+    def _flag_paid_not_activated(self, payment, invoice, exc: Exception) -> None:
+        logger.error(
+            "Platform payment %s cleared but activation was refused (invoice %s): %s",
+            payment.id, getattr(invoice, "id", None), exc,
+        )
+        try:
+            from app.modules.super_admin.attention_service import AttentionService
+            from app.modules.super_admin.models import AttentionSeverity
+
+            org_id = invoice.account.organization_id if invoice is not None and invoice.account else None
+            AttentionService(self.db).report_or_update(
+                source="platform_payment",
+                source_key=self._activation_flag_key(payment),
+                title="Paid Zoiko subscription was not activated",
+                description=(
+                    f"Platform payment {payment.payment_number} cleared on Stripe"
+                    f"{f' for invoice {invoice.invoice_number}' if invoice is not None else ''}, "
+                    f"but the subscription could not be activated: {exc}. "
+                    "Activate it manually or refund the payment."
+                ),
+                organization_id=org_id,
+                base_severity=AttentionSeverity.P1,
+            )
+        except Exception:  # noqa: BLE001 - never let alerting break the payment path
+            logger.warning("Could not raise attention item for platform payment %s", payment.id, exc_info=True)
 
     def _stamp_first_period(self, subscription, now: Optional[datetime] = None) -> None:
         """Anchor the billing period on the first payment date (the canonical

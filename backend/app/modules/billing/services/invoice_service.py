@@ -1907,7 +1907,12 @@ class InvoiceService:
             # Return only to the configured application origin. Checkout's
             # redirect parameters are supplied by an unauthenticated browser,
             # so never trust them as destinations (open-redirect/phishing).
-            invoice_url = f"{settings.FRONTEND_URL.rstrip('/')}/invoice/{token}"
+            # FRONTEND_URL, or the local app when checkout was started from an
+            # allowed loopback origin (local development) -- see
+            # checkout_return_base; never an arbitrary Origin header.
+            from app.core.cors import checkout_return_base
+
+            invoice_url = f"{checkout_return_base()}/invoice/{token}"
             result = svc.create_checkout_session(
                 organization_id=inv.organization_id,
                 invoice_id=inv.id,
