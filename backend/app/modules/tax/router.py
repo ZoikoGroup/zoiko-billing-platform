@@ -1264,6 +1264,79 @@ def _report_response(db: Session, organization_id: int, user, name: str, report:
                              "Content-Disposition": f'attachment; filename="tax-{name}.csv"'})
 
 
+LIABILITY_CSV_COLUMNS = ["seller", "authority", "currency", "period", "documents", "tax_collected", "tax_credited",
+                         "net_liability", "reporting_currency"]
+
+
+def _default_range(date_from, date_to):
+    from datetime import date as _date
+
+    today = _date.today()
+    return date_from or _date(today.year, 1, 1), date_to or today
+
+
+@router.get("/reports/liabilities",
+            summary="Tax liabilities by seller, authority, currency and period (a liability, never revenue)")
+def tenant_tax_liabilities(
+    date_from: Optional[date] = Query(None), date_to: Optional[date] = Query(None),
+    format: str = Query("json", pattern="^(json|csv)$"),
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(require_tax_report_role),
+):
+    from app.modules.tax import liability_report as lr
+
+    start, end = _default_range(date_from, date_to)
+    report = lr.liabilities(db, organization_id, start, end)
+    if format != "csv":
+        return report
+    import csv
+    import io
+
+    from fastapi.responses import Response
+
+    from app.modules.billing.models import BillingAuditAction
+    from app.modules.billing.services.audit_service import BillingAuditService
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(LIABILITY_CSV_COLUMNS)
+    for row in report["rows"]:
+        writer.writerow([_csv_cell(row.get(c)) for c in LIABILITY_CSV_COLUMNS])
+    BillingAuditService(db).log_no_commit(organization_id, current_user.id, BillingAuditAction.EXPORT,
+                                          "TaxLiabilityReport", None,
+                                          new_values={"from": str(start), "to": str(end), "rows": len(report["rows"]),
+                                                      "evidence_sha256": report["evidence_sha256"]})
+    db.commit()
+    return Response(content=buffer.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Cache-Control": "no-store", "X-Evidence-SHA256": report["evidence_sha256"],
+                             "Content-Disposition": 'attachment; filename="tax-liabilities.csv"'})
+
+
+@router.get("/reports/rule-history", summary="Rate versions actually applied on issued documents in a period")
+def tenant_rule_history(
+    date_from: Optional[date] = Query(None), date_to: Optional[date] = Query(None),
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(require_tax_report_role),
+):
+    from app.modules.tax import liability_report as lr
+
+    start, end = _default_range(date_from, date_to)
+    return lr.rule_history(db, organization_id, start, end)
+
+
+@router.get("/reports/failed-calculations", summary="Failed tax calculation queue, grouped by reason with owner and severity")
+def tenant_failed_calculations(
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(require_tax_report_role),
+):
+    from app.modules.tax import liability_report as lr
+
+    return lr.failed_calculations(db, organization_id)
+
+
 @router.get("/reports/legacy-discount-overcollection",
             summary="Estimated tax over-collected by legacy discount-after-tax (this organization)")
 def tenant_overcollection_report(
