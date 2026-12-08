@@ -83,6 +83,7 @@ Most tax set-up lives under **Tax > Tax Governance** in the left-hand menu (path
 - This lists draft invoices that cannot be issued yet, why, and who can resolve it (for example "customer address missing" or "no active market for this entity").
 - Fix the cause, return to the invoice and issue it. If nothing is blocked the page says so.
 - Other helpful screens in the same menu group: Tax > **Review items** (inside Tax Governance) for items waiting for a person, and Tax > **Reports** for your own tax totals.
+- Three more reports sit in Tax Governance for organization admins and finance approvers: **Tax liabilities** (tax collected by seller, tax authority, currency and period, less credit notes; it is a liability owed to the authority, not revenue; pick a range of up to ten years and use Export CSV, which is recorded in the audit log, and note the evidence seal printed under the table), **Rule history** (the rate versions your issued documents actually used, with their valid dates) and **Failed calculations** (calculations that could not complete, grouped by reason, with the owner, severity and next action). Every figure comes from the system; nothing is recalculated on screen.
 
 ### Issuing invoices and credit notes
 

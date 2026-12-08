@@ -3,8 +3,8 @@ import {
 } from "lucide-react";
 import { NavLink, Navigate, useParams } from "react-router-dom";
 import {
-  AlertOctagon, BadgeCheck, BarChart3, Building2, ClipboardList, Copy, FileCheck2, KeyRound, LayoutDashboard, Package,
-  Percent, PlugZap, ShieldCheck, UserSquare2, Wrench,
+  AlertOctagon, AlertTriangle, BadgeCheck, BarChart3, Building2, ClipboardList, Copy, FileCheck2, KeyRound, LayoutDashboard, Package,
+  Percent, PlugZap, Scale, ScrollText, ShieldCheck, UserSquare2, Wrench,
 } from "lucide-react";
 
 import { getStoredUser } from "../../api/client";
@@ -15,7 +15,8 @@ import { EntitiesScreen, OverviewScreen, RegimeScreen } from "./EntityScreens";
 import { ActivationsScreen, ObligationsScreen } from "./ObligationScreens";
 import { ClassificationScreen, CustomerEvidenceScreen, ReviewItemsScreen } from "./EvidenceScreens";
 import { ProviderConnectionsScreen, ProviderTransactionsScreen } from "./ProviderScreens";
-import { ReportsScreen } from "./ReportsScreen";
+import { ReportsScreen, canReadTaxReports } from "./ReportsScreen";
+import { FailedCalculationsScreen, LiabilityScreen, RuleHistoryScreen } from "./LiabilityScreens";
 import { ReferenceRatesScreen } from "./ReferenceRatesScreen";
 import { MfaScreen } from "./MfaScreen";
 import { ShadowScreen } from "./ShadowScreen";
@@ -40,6 +41,9 @@ export const GOVERNANCE_SECTIONS = [
   { key: "transactions", label: "Provider transactions", icon: AlertOctagon, element: ProviderTransactionsScreen },
   { key: "rates", label: "Reference rates", icon: Percent, element: ReferenceRatesScreen },
   { key: "reports", label: "Reports", icon: BarChart3, element: ReportsScreen },
+  { key: "liabilities", label: "Tax liabilities", icon: Scale, element: LiabilityScreen, visibleTo: canReadTaxReports },
+  { key: "rule-history", label: "Rule history", icon: ScrollText, element: RuleHistoryScreen, visibleTo: canReadTaxReports },
+  { key: "failed-calculations", label: "Failed calculations", icon: AlertTriangle, element: FailedCalculationsScreen, visibleTo: canReadTaxReports },
   { key: "shadow", label: "Shadow compare", icon: Copy, element: ShadowScreen },
   { key: "remediation", label: "Remediation", icon: Wrench, element: RemediationScreen },
   { key: "retro", label: "Retroactive analysis", icon: History, element: RetroScreen },
@@ -63,7 +67,8 @@ export default function TaxGovernancePage() {
   const { section } = useParams();
   const user = getStoredUser();
   if (!canReadTenantTax(user?.role)) return <NoTenantAccess />;
-  const current = GOVERNANCE_SECTIONS.find((s) => s.key === section);
+  const visible = GOVERNANCE_SECTIONS.filter((s) => !s.visibleTo || s.visibleTo(user?.role));
+  const current = visible.find((s) => s.key === section);
   if (!current) return <Navigate to="/billing/tax/governance/overview" replace />;
   const Screen = current.element;
   return (
@@ -75,7 +80,7 @@ export default function TaxGovernancePage() {
         crumbs={[{ label: "Tax", href: "/billing/tax" }, { label: "Tax governance" }]}
       />
       <nav aria-label="Tax governance sections" className="flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-slate-50/60 p-1 dark:border-slate-700 dark:bg-slate-900">
-        {GOVERNANCE_SECTIONS.map(({ key, label, icon: Icon }) => (
+        {visible.map(({ key, label, icon: Icon }) => (
           <NavLink
             key={key}
             to={`/billing/tax/governance/${key}`}

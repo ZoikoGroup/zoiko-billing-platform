@@ -754,3 +754,4 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 
 ## 8 Dec evening master prompt (MASTER_PROMPT_2026-12-08_EVE.md)
 - Part 0 done: merged origin/main (2b51cb8: deploy pre-flight waits for CI of the same push; no migration touched); test_alembic_graph 5 passed, test_deploy_preflight passed. No CI result was pasted for cb1e255, so nothing to fix from CI yet.
+- Part A done (Task 13 remainder): tenant screens Tax liabilities, Rule history, Failed calculations in Tax Governance (menu items shown only to org_admin and finance_approver; backend figures only; CSV through the audited endpoint; empty/loading/error states). 6 new vitest tests; TAX_ROLES_GUIDE.md and TENANT_TAX_GUIDE.md updated.
