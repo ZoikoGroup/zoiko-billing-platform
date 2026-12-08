@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 // Customer Reports used to add up a 100-row page of invoices in the browser
@@ -65,9 +65,12 @@ describe("Customer Reports", () => {
       outstanding_by_customer: [{ customer_id: 8, customer_name: "Globex", outstanding: 300 }],
     });
     render(<MemoryRouter><CustomerReportsPage /></MemoryRouter>);
-    const tabs = await screen.findAllByRole("tab");
-    // Tabs now carry a count badge (ranked customers / customers owing) after the label.
-    expect(tabs.map((t) => t.textContent.trim())).toEqual(["Overview", "Top customers2", "Receivables1"]);
+    // Tabs carry a count badge (ranked customers / customers owing) after the label. The badges only appear once the
+    // KPI payload has loaded, while the tabs render immediately, so wait for them instead of reading the tabs at once
+    // (reading at once passed locally and failed on the slower CI runner).
+    await waitFor(() => {
+      expect(screen.getAllByRole("tab").map((t) => t.textContent.trim())).toEqual(["Overview", "Top customers2", "Receivables1"]);
+    });
     fireEvent.click(screen.getByRole("tab", { name: /Top customers/ }));
     const acme = await screen.findByRole("link", { name: /Acme/ });
     expect(acme).toHaveAttribute("href", "/billing/customers/7");

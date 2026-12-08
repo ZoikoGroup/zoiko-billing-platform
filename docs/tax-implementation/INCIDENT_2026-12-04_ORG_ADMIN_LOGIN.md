@@ -1,4 +1,33 @@
-# Incident analysis: Organization Admin cannot log in or reach the org (app.zoikobilling.com, from 5 Dec 2026)
+# Incident analysis: Organization Admin cannot log in or reach the org (app.zoikobilling.com, reported 5 Dec 2026, fixed 7 Dec 2026)
+
+**Status: RESOLVED (7 Dec 2026).** Formerly named `INCIDENT_2026-12-05_ORG_ADMIN_LOGIN.md` (renamed because the deploys were on Thu 3 / Fri 4 Dec). The sections below are the original pre-confirmation analysis (Task 0, read-only, written before server access); the resolution comes first.
+
+## 0. Resolution
+
+### Confirmed root cause
+The deploy job (`deploy.yml`) ran `git reset --hard` to the new code on the VM, then the key check `validate_keys_at_startup` raised `IdentifierKeyError: TAX_IDENTIFIER_ENCRYPTION_KEY is not set` and the job exited 1 **before** `alembic upgrade head` and before the restart. The old process kept serving, but the new code was already on disk. A later restart loaded the new code against the un-migrated database (`organizations.tax_no_hash` and `tax_no_last4` were missing), so every user that has an organization failed at login while Super Admin (no organization row) kept working. This is hypothesis H3-b in the analysis below, reached through the key check that H2 describes.
+
+### Fix
+New production-only keys were created and added as GitHub Actions secrets (values were never shared with anyone and appear in no document), a database backup was taken, the deploy was re-run and finished green.
+
+### Timeline (IST)
+| When | Event |
+|---|---|
+| 3 Dec 08:23 | deploy of #172 |
+| 3 Dec 18:43 | deploy of #174 |
+| 4 Dec 14:40 | deploy of #173 (keys supplied by the workflow only from here on) |
+| 4 Dec 16:52 | deploy of #176 |
+| 5 Dec | problem reported |
+| 7 Dec | root cause confirmed, keys created, deploy re-run, green |
+
+### Lessons (implemented in Part D of the 7 Dec master prompt, see RELEASE_RUNBOOK.md)
+1. Every check must run **before** the code on the server is replaced; a failed check must leave production 100% on the old version.
+2. After every restart a smoke test must prove the app is healthy and on the expected database revision.
+3. Branch protection on `main`: pull request required, green CI, one approval.
+4. Production keys must be backed up in a vault that two people can open. Keys are set only in GitHub Actions secrets, never hand-edited in the VM `.env`.
+5. Two Alembic heads on `main` also broke a deploy on 7 Dec (fixed in `0479017`); `test_alembic_graph.py` and the deploy pre-flight now check for it.
+
+---
 
 Task 0 of NEXT_MAJOR_TASKS.md. Read-only analysis of the code on `origin/main` (head `3a25f59`) and the git history. No code was run against production, nothing on the VM, the production database or GitHub secrets was touched, and no code was changed. Every statement below is from the repository; anything that depends on what is actually on the server is marked CANNOT TELL FROM CODE and has a command in section 5.
 

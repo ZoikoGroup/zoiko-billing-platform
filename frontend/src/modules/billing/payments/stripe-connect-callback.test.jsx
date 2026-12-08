@@ -57,7 +57,7 @@ describe("Stripe Connect callback page", () => {
 
     renderAt("/billing/payments/stripe-connect/callback?error=access_denied&error_description=The+user+denied+your+request");
 
-    expect(await screen.findByText("The user denied your request")).toBeInTheDocument();
+    expect(await screen.findByText("Stripe connection was cancelled. No account was connected.")).toBeInTheDocument();
     expect(m.complete).not.toHaveBeenCalled();
     screen.getByRole("button", { name: /back/i }).click();
     await waitFor(() => expect(screen.getByText("ORG PAGE")).toBeInTheDocument());

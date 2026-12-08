@@ -150,6 +150,11 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: backend/requirements.txt
+      - name: Migration graph guard (one Alembic head; fails a migration fork in seconds)
+        # Reads the migration files only (standard library, no install, no database). Two heads on main broke the
+        # production deploy on 7 Dec 2026; the same check runs in deploy.yml's pre-flight and in
+        # tests/test_alembic_graph.py.
+        run: python scripts/deploy_preflight.py heads --versions alembic/versions
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Apply Alembic migrations to the CI Postgres service
