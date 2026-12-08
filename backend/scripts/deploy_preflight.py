@@ -32,6 +32,7 @@ import binascii
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -53,6 +54,15 @@ REQUIRED_NOTE = (
 
 class Refusal(Exception):
     """A pre-flight check failed; the message is printed and the deploy stops."""
+
+
+class Pending(Refusal):
+    """CI is not decided yet: `running` (a required check has not finished) or `absent` (no runs registered yet).
+    check_ci waits for it when given time to; once the time is up it is an ordinary refusal."""
+
+    def __init__(self, message: str, kind: str):
+        super().__init__(message)
+        self.kind = kind
 
 
 # ── secrets ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -194,33 +204,66 @@ def _judge(runs: Iterable[dict], required: Sequence[str]) -> Tuple[Optional[bool
     return True, ""
 
 
-def check_ci(repo: str, sha: str, token: str, fetch: Fetch = github_fetch, required: Sequence[str] = REQUIRED_CHECKS) -> str:
-    """Returns a one-line description of the commit that proved CI green; raises Refusal otherwise."""
-    if not (repo and sha and token):
-        raise Refusal("cannot verify CI: repository, commit or token not provided (refusing: unknown is not green)")
+def _check_ci_once(repo: str, sha: str, token: str, fetch: Fetch, required: Sequence[str]) -> str:
     try:
         ok, reason = _judge(_check_runs(fetch, repo, sha, token), required)
         if ok:
             return f"CI green on {sha[:7]}"
         if ok is False:
+            if "not finished" in reason or "not found" in reason:
+                raise Pending(f"CI is not green on {sha[:7]}: {reason}", "running")
             raise Refusal(f"CI is not green on {sha[:7]}: {reason}")
         # No runs on the commit itself: a merge commit on main is judged by the pull request head (its second parent).
         commit = fetch(f"{GITHUB_API}/repos/{repo}/commits/{sha}", token)
         parents = [p.get("sha", "") for p in commit.get("parents") or []]
         if len(parents) < 2:
-            raise Refusal(f"CI status unknown for {sha[:7]}: {reason} and it is not a merge commit (refusing)")
+            raise Pending(f"CI status unknown for {sha[:7]}: {reason} and it is not a merge commit (refusing)", "absent")
         head = parents[1]
         ok, reason2 = _judge(_check_runs(fetch, repo, head, token), required)
         if ok:
             return f"CI green on pull request head {head[:7]} (parent of merge commit {sha[:7]})"
-        raise Refusal(f"CI is not proven green for {sha[:7]}: {reason}; pull request head {head[:7]}: {reason2}")
+        message = f"CI is not proven green for {sha[:7]}: {reason}; pull request head {head[:7]}: {reason2}"
+        if ok is False and ("not finished" in reason2 or "not found" in reason2):
+            raise Pending(message, "running")
+        raise Refusal(message)
     except Refusal:
         raise
     except (urllib.error.URLError, OSError, ValueError, KeyError) as exc:
         raise Refusal(f"cannot verify CI ({type(exc).__name__}); refusing: unknown is not green") from None
 
 
-# ── command line ───────────────────────────────────────────────────────────────────────────────────────────────────
+def check_ci(
+    repo: str,
+    sha: str,
+    token: str,
+    fetch: Fetch = github_fetch,
+    required: Sequence[str] = REQUIRED_CHECKS,
+    wait_seconds: float = 0,
+    absent_grace_seconds: float = 180,
+    poll_seconds: float = 30,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> str:
+    """Returns a one-line description of the commit that proved CI green; raises Refusal otherwise.
+
+    A push to main starts this deploy and CI at the same moment, so CI is usually still running (or not even
+    registered) when pre-flight starts. With wait_seconds it polls until CI is decided: up to wait_seconds while a
+    required check runs, and up to absent_grace_seconds for runs to appear at all (a commit CI never runs on
+    should not hold the deploy for the full wait). A failed check is refused at once, never waited on."""
+    if not (repo and sha and token):
+        raise Refusal("cannot verify CI: repository, commit or token not provided (refusing: unknown is not green)")
+    start = clock()
+    while True:
+        try:
+            return _check_ci_once(repo, sha, token, fetch, required)
+        except Pending as pending:
+            limit = wait_seconds if pending.kind == "running" else min(wait_seconds, absent_grace_seconds)
+            if clock() - start + poll_seconds > limit:
+                raise Refusal(str(pending)) from None
+            print(f"Waiting for CI: {pending}", flush=True)
+            sleep(poll_seconds)
+
+
 def _split(value: str) -> List[str]:
     return [item.strip() for item in (value or "").split(",") if item.strip()]
 
@@ -236,6 +279,8 @@ def run(argv: Optional[Sequence[str]] = None, env: Optional[Dict[str, str]] = No
     parser.add_argument("--versions", default="backend/alembic/versions")
     parser.add_argument("--repo", default=env.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--sha", default=env.get("GITHUB_SHA", ""))
+    parser.add_argument("--ci-wait", type=float, default=0,
+                        help="seconds to wait for CI that is still running on the commit (0: decide now)")
     parser.add_argument("--ci", choices=["require", "warn"], default="require",
                         help="`warn` is for staging, which deploys arbitrary refs for rehearsal")
     args = parser.parse_args(argv)
@@ -261,7 +306,7 @@ def run(argv: Optional[Sequence[str]] = None, env: Optional[Dict[str, str]] = No
 
     if args.command in ("all", "ci"):
         try:
-            print(check_ci(args.repo, args.sha, env.get("GITHUB_TOKEN", ""), fetch))
+            print(check_ci(args.repo, args.sha, env.get("GITHUB_TOKEN", ""), fetch, wait_seconds=args.ci_wait))
         except Refusal as exc:
             (warnings if args.ci == "warn" else problems).append(str(exc))
 

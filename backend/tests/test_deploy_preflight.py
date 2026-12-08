@@ -319,3 +319,76 @@ def test_server_script_holds_no_github_expression_so_the_21000_char_limit_cannot
     port_env = _load(name)["jobs"]["deploy"]["steps"][-1 if name == "deploy-staging.yml" else 0]
     if name == "deploy.yml":
         assert "BACKEND_HEALTH_PORT" in port_env["env"] and "BACKEND_HEALTH_PORT" in port_env["with"]["envs"]
+
+
+# ── waiting for CI started by the same push ──────────────────────────────────
+class _Clock:
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps = []
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def _sequence(*responses):
+    calls = {"n": 0}
+
+    def fetch(url, token):
+        value = responses[min(calls["n"], len(responses) - 1)]
+        calls["n"] += 1
+        return value
+    return fetch
+
+
+def test_running_ci_is_waited_for_until_green():
+    running = _runs(("backend-tests", "in_progress", None), ("frontend-tests", "completed", "success"))
+    clock = _Clock()
+    note = pf.check_ci("o/r", "a" * 40, "t", _sequence(running, running, GREEN),
+                       wait_seconds=3600, poll_seconds=30, sleep=clock.sleep, clock=clock)
+    assert "CI green" in note
+    assert clock.sleeps == [30, 30]
+
+
+def test_running_ci_that_turns_red_refuses_without_waiting_further():
+    running = _runs(("backend-tests", "in_progress", None), ("frontend-tests", "completed", "success"))
+    red = _runs(("backend-tests", "completed", "failure"), ("frontend-tests", "completed", "success"))
+    clock = _Clock()
+    with pytest.raises(pf.Refusal, match="concluded failure"):
+        pf.check_ci("o/r", "a" * 40, "t", _sequence(running, red),
+                    wait_seconds=3600, poll_seconds=30, sleep=clock.sleep, clock=clock)
+    assert clock.sleeps == [30]
+
+
+def test_ci_still_running_after_the_wait_refuses():
+    running = _runs(("backend-tests", "in_progress", None), ("frontend-tests", "completed", "success"))
+    clock = _Clock()
+    with pytest.raises(pf.Refusal, match="not finished") as exc:
+        pf.check_ci("o/r", "a" * 40, "t", _sequence(running),
+                    wait_seconds=120, poll_seconds=30, sleep=clock.sleep, clock=clock)
+    assert sum(clock.sleeps) <= 120
+
+
+def test_runs_not_registered_yet_get_only_a_short_grace():
+    sha = "a" * 40
+    clock = _Clock()
+    table = {"/check-runs": _runs(), f"/commits/{sha}": {"parents": [{"sha": "b" * 40}]}}
+    with pytest.raises(pf.Refusal, match="unknown"):
+        pf.check_ci("o/r", sha, "t", _fetch(table), wait_seconds=3600, absent_grace_seconds=180,
+                    poll_seconds=30, sleep=clock.sleep, clock=clock)
+    assert sum(clock.sleeps) <= 180
+
+
+def test_cli_passes_ci_wait(monkeypatch, capsys, tmp_path):
+    seen = {}
+
+    def fake_check_ci(repo, sha, token, fetch, wait_seconds=0, **_):
+        seen["wait"] = wait_seconds
+        return "CI green on aaaaaaa"
+    monkeypatch.setattr(pf, "check_ci", fake_check_ci)
+    assert pf.run(["ci", "--repo", "o/r", "--sha", "a" * 40, "--ci-wait", "3600"], env={"GITHUB_TOKEN": "t"}) == 0
+    assert seen["wait"] == 3600
