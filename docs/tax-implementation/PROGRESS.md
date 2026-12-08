@@ -751,3 +751,6 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 - Part C open: watch periods and who signs the end of each are owner decisions (OPEN in the runbook).
 - Part D not started (no room): India export/SEZ/OIDAR fail-closed paths and fixture slots remain NOT PROVEN / NEEDS PEOPLE (D03-T12, C04-T19), unchanged.
 - Part E done: CLOSEOUT_REGISTER regenerated (totals TESTED 126, IN_PROGRESS 33, BLOCKED 38, OPEN 13 of 210; before 117/40/36/17); ACCEPTANCE_MATRIX totals unchanged (62 rows, 48/3/1/7/3); NEXT_MAJOR_TASKS status column updated for Tasks 3, 11, 12, 13.
+
+## 8 Dec evening master prompt (MASTER_PROMPT_2026-12-08_EVE.md)
+- Part 0 done: merged origin/main (2b51cb8: deploy pre-flight waits for CI of the same push; no migration touched); test_alembic_graph 5 passed, test_deploy_preflight passed. No CI result was pasted for cb1e255, so nothing to fix from CI yet.
