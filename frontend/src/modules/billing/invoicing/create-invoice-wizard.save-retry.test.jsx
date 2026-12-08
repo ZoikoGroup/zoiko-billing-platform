@@ -256,3 +256,125 @@ describe("CreateInvoiceWizard — a failed line-item save is retry-safe", () => 
     expect(mockInvoiceSendEmail).not.toHaveBeenCalled();
   });
 });
+
+describe("CreateInvoiceWizard — idempotency across timeout, edit, refresh and repeated clicks", () => {
+  const keyOf = (call) => call[1].headers["Idempotency-Key"];
+
+  it("a create that times out is retried with the same Idempotency-Key and the same payload", async () => {
+    mockInvoiceCreate.mockRejectedValueOnce(new Error("Network timeout"));
+    renderWizard();
+    await selectCustomer();
+    await advanceToActionsStep();
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(mockInvoiceCreate).toHaveBeenCalledTimes(1));
+    await screen.findByText(/network timeout/i);
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(mockInvoiceCreate).toHaveBeenCalledTimes(2));
+    expect(keyOf(mockInvoiceCreate.mock.calls[1])).toBe(keyOf(mockInvoiceCreate.mock.calls[0]));
+    expect(mockInvoiceCreate.mock.calls[1][0]).toEqual(mockInvoiceCreate.mock.calls[0][0]);
+  });
+
+  it("editing the invoice after a timeout uses a NEW key (the server rejects one key for two different requests)", async () => {
+    mockInvoiceCreate.mockRejectedValueOnce(new Error("Network timeout"));
+    renderWizard();
+    await selectCustomer();
+    await advanceToActionsStep();
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await screen.findByText(/network timeout/i);
+    for (let i = 0; i < 5; i += 1) clickBack(); // step 7 -> 2
+    fireEvent.change(await screen.findByLabelText(/^notes$/i), { target: { value: "edited after timeout" } });
+    for (let i = 0; i < 5; i += 1) clickNext();
+    await screen.findByText(/Ready to Save/i);
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(mockInvoiceCreate).toHaveBeenCalledTimes(2));
+    expect(mockInvoiceCreate.mock.calls[1][0].notes).toBe("edited after timeout");
+    expect(keyOf(mockInvoiceCreate.mock.calls[1])).not.toBe(keyOf(mockInvoiceCreate.mock.calls[0]));
+  });
+
+  it("after a browser refresh the same unsent payload replays under the same persisted key; success clears it", async () => {
+    mockInvoiceCreate.mockRejectedValueOnce(new Error("Network timeout"));
+    renderWizard();
+    await selectCustomer();
+    await advanceToActionsStep();
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await screen.findByText(/network timeout/i);
+    const firstKey = keyOf(mockInvoiceCreate.mock.calls[0]);
+    expect(JSON.parse(localStorage.getItem("zoiko_invoice_save_attempt_v1")).key).toBe(firstKey);
+
+    cleanup(); // simulate the refresh: component state is gone, the save-attempt key stays in localStorage
+    localStorage.removeItem("zoiko_invoice_draft_v1"); // rebuild the same inputs by hand instead of the restore banner
+    renderWizard();
+    await selectCustomer();
+    await advanceToActionsStep();
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(mockInvoiceCreate).toHaveBeenCalledTimes(2));
+    expect(keyOf(mockInvoiceCreate.mock.calls[1])).toBe(firstKey);
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("zoiko_invoice_save_attempt_v1") || "null")).toBeNull());
+  });
+
+  it("repeated clicks on Save while the request is in flight create exactly one invoice", async () => {
+    let release;
+    mockInvoiceCreate.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve({ id: 501, invoice_number: "INV-000501" }); }));
+    renderWizard();
+    await selectCustomer();
+    await advanceToActionsStep();
+    const save = screen.getByRole("button", { name: /^save$/i });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await waitFor(() => expect(mockInvoiceCreate).toHaveBeenCalledTimes(1));
+    release();
+    await waitFor(() => expect(mockInvoiceBulkSetItems).toHaveBeenCalledTimes(1));
+    expect(mockInvoiceCreate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("CreateInvoiceWizard — a manual line through Review and PDF preview", () => {
+  it("shows the typed description and the same calculated amounts on the line, Review and PDF preview steps", async () => {
+    renderWizard();
+    await selectCustomer();
+    clickNext();
+    await screen.findByLabelText(/invoice date/i);
+    clickNext();
+    await addLineItem({ description: "mouse", quantity: "2", unitPrice: "344", tax: "18", discount: "5" });
+    // 2 x 344 = 688.00, 5% = 34.40, 653.60 + 18% (117.65) = 771.25 (the line "Amount" includes tax)
+    expect(screen.getByText(/Amount: .*771\.25/)).toBeTruthy();
+    clickNext(); // 4
+    await screen.findByLabelText(/global discount/i);
+    clickNext(); // 5 Review
+    await screen.findByText(/Line Items \(1\)/i);
+    expect(screen.getAllByText(/mouse/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/771\.25/).length).toBeGreaterThan(0);
+    clickNext(); // 6 PDF preview
+    await waitFor(() => expect(screen.getAllByText(/mouse/).length).toBeGreaterThan(0));
+    expect(screen.getAllByText(/771\.25/).length).toBeGreaterThan(0);
+  });
+
+  it("a manual line typed in the order quantity -> price -> description is still valid and submitted", async () => {
+    renderWizard();
+    await selectCustomer();
+    clickNext();
+    await screen.findByLabelText(/invoice date/i);
+    clickNext();
+    fireEvent.click(screen.getByRole("button", { name: /add line item/i }));
+    fireEvent.change(await screen.findByLabelText(/quantity for item 1/i), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText(/unit price for item 1/i), { target: { value: "10.5" } });
+    fireEvent.change(screen.getByLabelText(/description for item 1/i), { target: { value: "late description" } });
+    await waitForProductSelectorToSettle();
+    clickNext();
+    await screen.findByLabelText(/global discount/i);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("an empty description is rejected with a clear message and nothing is saved", async () => {
+    renderWizard();
+    await selectCustomer();
+    clickNext();
+    await screen.findByLabelText(/invoice date/i);
+    clickNext();
+    await addLineItem({ quantity: "1", unitPrice: "50" });
+    clickNext();
+    expect(await screen.findByText(/needs a description and quantity/i)).toBeTruthy();
+    expect(mockInvoiceCreate).not.toHaveBeenCalled();
+  });
+});

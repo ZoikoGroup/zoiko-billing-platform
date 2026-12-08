@@ -106,6 +106,7 @@ const uniqueById = (list) => {
 const RECENT_CUSTOMERS_KEY = "zoiko_recent_customers";
 const MAX_RECENT_CUSTOMERS = 5;
 const INVOICE_DRAFT_KEY = "zoiko_invoice_draft_v1";
+const SAVE_ATTEMPT_KEY = "zoiko_invoice_save_attempt_v1";
 
 // TaxRate.rate is a percentage (Numeric(5,2), 0-100: 18.00 = 18%, 0.50 = 0.5%)
 // and is applied to lines unchanged -- see parseTaxRatePercent. This wizard
@@ -945,14 +946,29 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
   // replace-all PUT) instead of creating a second invoice. The Idempotency-Key
   // also makes a retry after a lost response return the original invoice.
   const savedDraftRef = useRef(null); // { created, identity, idempotencyKey }
-  const idempotencyKeyRef = useRef(null);
-  const newIdempotencyKey = () => {
-    if (!idempotencyKeyRef.current) {
-      idempotencyKeyRef.current = (typeof crypto !== "undefined" && crypto.randomUUID)
-        ? crypto.randomUUID()
-        : `inv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    }
-    return idempotencyKeyRef.current;
+  // The create key is bound to the exact header payload it was first sent
+  // with (the server rejects one key reused for a different request), and is
+  // persisted so a browser refresh after a lost response replays the same
+  // invoice instead of creating another. Expires after 24h; cleared on success.
+  const idempotencyKeyRef = useRef(null); // { key, sig, at }
+  if (idempotencyKeyRef.current === null) {
+    const stored = loadJson(SAVE_ATTEMPT_KEY, null);
+    const fresh = stored && stored.key && stored.sig && Date.now() - (stored.at || 0) < 24 * 60 * 60 * 1000;
+    idempotencyKeyRef.current = fresh ? stored : false;
+  }
+  const idempotencyKeyFor = (sig) => {
+    const cur = idempotencyKeyRef.current;
+    if (cur && cur.sig === sig) return cur.key;
+    const key = (typeof crypto !== "undefined" && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : `inv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    idempotencyKeyRef.current = { key, sig, at: Date.now() };
+    saveJson(SAVE_ATTEMPT_KEY, idempotencyKeyRef.current);
+    return key;
+  };
+  const clearIdempotencyKey = () => {
+    idempotencyKeyRef.current = false;
+    saveJson(SAVE_ATTEMPT_KEY, null);
   };
   // Fields the update endpoint cannot change; if the user edits one after a
   // partial save, the earlier draft no longer matches and a new one is needed.
@@ -974,9 +990,8 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       const { customer_id, currency, issue_date, invoice_number, ...editable } = payload; // eslint-disable-line no-unused-vars
       await invoiceApi.update(created.id || created.invoice_id, editable);
     } else {
-      if (savedDraftRef.current) idempotencyKeyRef.current = null; // different invoice: new key
       onProgress?.("Saving invoice details", "Creating the invoice record.");
-      created = await invoiceApi.create(payload, { headers: { "Idempotency-Key": newIdempotencyKey() } });
+      created = await invoiceApi.create(payload, { headers: { "Idempotency-Key": idempotencyKeyFor(JSON.stringify(payload)) } });
       savedDraftRef.current = { created, identity };
     }
     const invoiceId = created.id || created.invoice_id;
@@ -999,7 +1014,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       }
     }
     savedDraftRef.current = null;
-    idempotencyKeyRef.current = null;
+    clearIdempotencyKey();
     return created;
   };
 

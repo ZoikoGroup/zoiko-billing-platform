@@ -156,3 +156,35 @@ def test_read_only_auditor_cannot_create_invoices(db_session, client_for, world)
     db_session.commit()
     r = client_for(viewer).post("/billing/invoices", json={**HEADER, "customer_id": world["customer"].id})
     assert r.status_code == 403, r.text
+
+
+@pytest.mark.parametrize("model,expected_total", [("volume", "1200.00"), ("graduated", "1400.00")])
+def test_tiered_and_graduated_lines_are_priced_by_the_server_at_the_saved_quantity(db_session, client_for, world, model, expected_total):
+    """The wizard previews a merged line from the quantity-1 unit price; the
+    server re-prices product lines at the quantity actually saved, so a merged
+    or edited quantity that crosses a tier is billed correctly."""
+    from datetime import date
+
+    from app.modules.billing.models import BillingPeriod, PlanTier, PricingModel
+    from app.modules.billing.schemas import PricingPlanCreate
+    from app.modules.billing.services.pricing_service import PricingService
+
+    org, product = world["org"], world["product"]
+    product.currency = "USD"
+    plan = PricingService(db_session).create_plan(org.id, world["admin"].id, **PricingPlanCreate(
+        product_id=product.id, name=f"{model} plan", pricing_model=PricingModel(model), unit_price=None,
+        billing_period=BillingPeriod.MONTHLY if model == "volume" else BillingPeriod.ANNUAL,
+        effective_from=date.today(), currency="USD").model_dump())
+    db_session.add_all([
+        PlanTier(organization_id=org.id, pricing_plan_id=plan.id, from_quantity=1, to_quantity=10, unit_price=Decimal("100")),
+        PlanTier(organization_id=org.id, pricing_plan_id=plan.id, from_quantity=11, to_quantity=None, unit_price=Decimal("80")),
+    ])
+    db_session.commit()
+
+    client = client_for(world["admin"])
+    inv = _create(client, world)
+    stale = _line(1, "Hosting", "100.00", qty=15, product_id=product.id)  # unit price as previewed at quantity 1
+    stale["pricing_plan_id"] = plan.id
+    r = _put(client, inv["id"], [stale])
+    assert r.status_code == 200, r.text
+    assert Decimal(r.json()[0]["total"]) == Decimal(expected_total)
