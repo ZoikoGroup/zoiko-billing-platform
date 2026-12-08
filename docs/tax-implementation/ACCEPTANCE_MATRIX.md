@@ -1,6 +1,6 @@
 # Acceptance matrix (R3-16): Doc 03 tests and handoff tests
 
-Dec 4, 2026. Branch tax/p0-gaps. This is the Engineering + QA (G4) evidence pack for the Global Tax & Payments programme.
+Dec 4, 2026, updated Dec 8, 2026 (Task 2: new tests, close-out ID rows, signed-fixture slot). Branch tax/p0-gaps. This is the Engineering + QA (G4) evidence pack for the Global Tax & Payments programme.
 
 How to read it. Every Doc 03 test (P01-P14, D03-T01 to T20, D03-S01 to S05, D03-R01 to R03) and every handoff test (ARCH-T01 to T20) has one row: a status, the tests that prove it as `file::name` (files are under `backend/tests/`), and what is missing. Evidence is recorded in PROGRESS.md sections R3-11 to R3-14 (and the earlier P0/P1 phases); every test name below was checked to exist with a search of `backend/tests`. The R3 test files were re-run for this document (see the last section).
 
@@ -37,15 +37,15 @@ Several PARTIAL rows are partial only because the last part needs a vendor or a 
 | ID | Scenario | Status | Proving tests (file::name) | Missing |
 | --- | --- | --- | --- | --- |
 | D03-T01 | UK standard/reduced/exempt, inclusive/exclusive | **PROVEN** | test_tax_treatments.py::test_uk_standard_reduced_zero_and_exempt, ::test_version_two_is_registered_by_version_and_not_the_catalogue_default, ::test_missing_registry_row_is_not_determined_never_zero, ::test_outside_coverage_is_unchanged; test_tax_phase3b_packs.py::test_uk_outside_coverage_is_not_determined | inclusive-price UK case not asserted |
-| D03-T02 | Australia GST-free / input-taxed, lookup unavailable | **PARTIAL** | test_tax_treatments.py::test_au_taxable_gst_free_and_input_taxed, ::test_missing_registry_row_is_not_determined_never_zero; test_tax_phase3b_packs.py::test_au_gst_ten_percent_rounded_per_document | "lookup unavailable, unknown status held when material" for AU not asserted |
+| D03-T02 | Australia GST-free / input-taxed, lookup unavailable | **PROVEN (context layer)** | test_tax_treatments.py::test_au_taxable_gst_free_and_input_taxed, ::test_missing_registry_row_is_not_determined_never_zero; test_tax_phase3b_packs.py::test_au_gst_ten_percent_rounded_per_document; test_tax_matrix_b_r316.py::test_d03_t02_an_unavailable_authority_answer_on_the_buyer_id_is_held_never_zero_rated; test_tax_verification_services.py::test_default_off_never_calls_and_is_unavailable_not_verified, ::test_abn_unknown_bad_checksum_and_outage | the hold is proven on the country-agnostic context layer and the ABN adapter against fakes; a real ABN lookup needs the ABN GUID (NEEDS VENDOR) |
 | D03-T03 | VIES valid, invalid, unavailable | **PROVEN** | test_tax_eu_vat.py::test_vies_valid_invalid_and_unavailable, ::test_reverse_charge_with_a_vies_valid_vat_id, ::test_vies_unavailable_fails_closed, ::test_vies_invalid_id_is_not_evidence, ::test_unresolved_buyer_is_never_treated_as_consumer | none |
-| D03-T04 | US obligation, address ambiguity, exempt product | **PARTIAL** | test_tax_phase4c_us.py::test_arch_t07_* and ::test_arch_t14_*, ::test_resolved_district_missing_from_registry_blocks | exact provider results need a live provider (NEEDS VENDOR); ambiguity and certificates proven |
-| D03-T05 | Canada federal/provincial, compound tax | **PARTIAL** | test_tax_phase4b_canada.py::test_arch_t06_plumbing_ontario_is_one_hst_component, ::test_arch_t06_plumbing_british_columbia_is_gst_plus_pst, ::test_arch_t06_plumbing_qst_without_a_qst_registration_is_review_required | Canada runs through the provider connection only; compound-tax (QC) values need vendor |
+| D03-T04 | US obligation, address ambiguity, exempt product | **NEEDS VENDOR** | test_tax_phase4c_us.py::test_arch_t07_* and ::test_arch_t14_*, ::test_resolved_district_missing_from_registry_blocks | exact provider results need a live provider (NEEDS VENDOR); ambiguity and certificates proven |
+| D03-T05 | Canada federal/provincial, compound tax | **NEEDS VENDOR** | test_tax_phase4b_canada.py::test_arch_t06_plumbing_ontario_is_one_hst_component, ::test_arch_t06_plumbing_british_columbia_is_gst_plus_pst, ::test_arch_t06_plumbing_qst_without_a_qst_registration_is_review_required | Canada runs through the provider connection only; compound-tax (QC) values need vendor |
 | D03-T06 | Effective-rate boundary before, at, after | **PROVEN** | test_tax_t09_recurring_r312.py::test_t09_renewal_before_the_effective_date_does_not_apply_the_new_rule_early; test_tax_phase3b_packs.py::test_arch_t05_uk_standard_rate_preserves_rate_and_source_version, ::test_uk_outside_coverage_is_not_determined[before_rate] | none |
-| D03-T07 | Overlapping equal-precedence rules; self-approval | **PARTIAL** | test_tax_phase1_registry.py::test_arch_t02_overlap_with_different_rate_is_a_conflict, ::test_arch_t02_publish_rechecks_overlap; test_tax_phase3b_packs.py::test_rule_pack_review_is_two_person_and_audited; test_tax_phase4a2.py::test_enabling_governed_is_also_two_person | overlapping equal-precedence policy rules (not rate rows) not located |
+| D03-T07 | Overlapping equal-precedence rules; self-approval | **PARTIAL** | test_tax_phase1_registry.py::test_arch_t02_overlap_with_different_rate_is_a_conflict, ::test_arch_t02_publish_rechecks_overlap; test_tax_phase3b_packs.py::test_rule_pack_review_is_two_person_and_audited; test_tax_phase4a2.py::test_enabling_governed_is_also_two_person | located: rule-pack version overlap guard policy_service.py `_before_activate` (no dedicated test yet) and FX policy overlap test_tax_fx_policy.py::test_maker_cannot_approve_own_policy_and_overlaps_are_refused; a test that two ACTIVE pack versions of one code cannot overlap is still to write |
 | D03-T08 | Pack removed, rule expired or FX missing | **PROVEN** | test_tax_phase3b_packs.py::test_draft_pack_is_never_used_and_never_backs_governed, ::test_unapproved_source_blocks_the_pack; test_tax_treatments.py::test_missing_registry_row_is_not_determined_never_zero; test_tax_fx_fence.py::test_foreign_document_currency_stays_undetermined_without_an_fx_lookup | none material |
 | D03-T09 | Recurring renewal re-resolves facts | **PROVEN** (quote layer) | test_tax_t09_recurring_r312.py::test_t09_renewal_across_a_rate_change_uses_the_rate_at_its_own_tax_point, ::test_t09_renewal_after_the_customer_moves_out_of_coverage_is_not_reused, ::test_t09_each_renewal_gets_its_own_fresh_quote | generate_invoice itself not driven end to end |
-| D03-T10 | Material change after quote; stale finalize | **PARTIAL** | test_tax_phase3a_governed.py::test_arch_t19_classification_change_makes_the_quote_stale | stale-quote rejection at finalize for changed pack or inputs: only the classification trigger located |
+| D03-T10 | Material change after quote; stale finalize | **PROVEN** | test_tax_phase3a_governed.py::test_arch_t19_classification_change_makes_the_quote_stale; test_tax_matrix_b_r316.py::test_d03_t10_a_changed_relevant_input_makes_the_quote_unusable_at_finalize (buyer address, discount, tax date, unit price, inclusive flag, tax id verification outcome), ::test_d03_t10_a_fresh_quote_after_the_change_issues_and_the_old_one_is_never_reused | none (a pack-version change is covered by D03-R01 scope matching) |
 
 ### Matrix C: India, FX and corrections (D03-T11 to T20)
 
@@ -53,25 +53,25 @@ Several PARTIAL rows are partial only because the last part needs a vendor or a 
 | --- | --- | --- | --- | --- |
 | D03-T11 | India intra-state, inter-state, UTGST | **PROVEN** | test_tax_india_gst.py::test_intra_state_splits_cgst_sgst_inr_fixture, ::test_inter_state_is_igst_inr_fixture, ::test_union_territory_without_legislature_uses_utgst, ::test_delhi_uses_sgst; privacy/test_india_documents.py::test_igst_shows_as_one_line | rates and place-of-supply values are fixtures, not signed law (NEEDS PEOPLE for sign-off) |
 | D03-T12 | Export/SEZ with and without evidence | **NOT PROVEN** | none | no export/SEZ relief logic or evidence gate exists. Decision 2026-12-04: **needs Tax Lead rules before building** (India SEZ / export relief: which supplies qualify, the evidence required, the LUT / bond position, the invoice wording); not built, not to be built until they are written down |
-| D03-T13 | PAN turnover threshold and mandate | **PARTIAL** | test_tax_india_einvoice.py::test_obligation_needs_a_different_approver_evidence_and_is_effective_dated, ::test_without_an_approved_obligation_nothing_is_sent, ::test_a_buyer_without_a_gstin_is_not_an_irn_invoice | the mandate is a signed, approved obligation with a turnover evidence reference; PAN turnover threshold computation not built (NEEDS PEOPLE: signed law) |
+| D03-T13 | PAN turnover threshold and mandate | **NEEDS PEOPLE** | test_tax_india_einvoice.py::test_obligation_needs_a_different_approver_evidence_and_is_effective_dated, ::test_without_an_approved_obligation_nothing_is_sent, ::test_a_buyer_without_a_gstin_is_not_an_irn_invoice | PAN-level turnover threshold computation needs the Tax Lead's signed law and evidence format; the obligation approval mechanism is proven |
 | D03-T14 | IRP accepts, response lost, worker restarts | **PROVEN** (fake IRP) | test_tax_india_einvoice.py::test_timeout_after_acceptance_recovers_by_lookup_without_resubmitting, ::test_timeout_before_acceptance_stays_pending_then_retry_looks_up_first, ::test_authority_unreachable_for_lookup_blocks_resubmission, ::test_duplicate_submission_adopts_the_existing_registration, ::test_the_payload_cannot_change_while_an_attempt_may_be_registered | real GSP/IRP sandbox (NEEDS VENDOR) |
 | D03-T15 | IRP rejects, deadline exceeded, QR fails | **PROVEN** (fake IRP) | test_tax_india_einvoice.py::test_rejection_holds_then_a_corrected_retry_issues_with_the_same_operation, ::test_signed_qr_mismatch_is_held_for_review_and_never_issued, ::test_cancel_inside_the_window_then_the_identity_is_never_reused, ::test_cancel_after_the_window_is_refused_locally; test_tax_matrix_c_r313.py::test_t15_cancelled_irn_then_a_credit_note_is_still_possible_and_the_invoice_stays_cancelled, ::test_t15_after_the_cancel_window_the_correction_route_is_credit_note_and_works | deadline-exceeded timer and escalation alert not asserted; real QR verification (NEEDS VENDOR) |
-| D03-T16 | India goods vs services FX source/date | **PARTIAL** | test_tax_fx_policy.py::test_reference_date_rules, ::test_the_more_specific_policy_wins; test_tax_fx_fence.py::test_foreign_document_currency_stays_undetermined_without_an_fx_lookup | goods vs services statutory source/date per supply class: policies are per country and currency, no supply-class dimension (NEEDS PEOPLE) |
+| D03-T16 | India goods vs services FX source/date | **NEEDS PEOPLE** | test_tax_fx_policy.py::test_reference_date_rules, ::test_the_more_specific_policy_wins; test_tax_fx_fence.py::test_foreign_document_currency_stays_undetermined_without_an_fx_lookup | no supply-class dimension in FX policy; the Tax Lead must decide goods vs services source/date per jurisdiction (decision 08); fixture slot tests/fixtures/golden_signed/ |
 | D03-T17 | FX missing, stale, holiday | **PROVEN** | test_tax_fx_policy.py::test_no_policy_is_a_hold_not_a_rate, ::test_missing_rate_holds, ::test_stale_rate_holds_when_fallback_is_prohibited, ::test_fallback_within_the_window_is_allowed_and_recorded, ::test_fallback_beyond_the_window_is_stale, ::test_a_foreign_currency_quote_without_a_policy_is_held_not_zero_and_not_converted, ::test_the_commercial_rate_service_is_never_consulted; test_tax_fx_fence.py | holiday calendar covered only via weekend rule and fallback window |
 | D03-T18 | Reverse conversion, exponent, rounding | **PROVEN** | test_tax_money_decimals.py::test_d03_t18_minor_units_follow_iso_4217, ::test_d03_t18_three_decimal_quote_keeps_exact_amounts; test_tax_fx_policy.py::test_multiply_and_divide_directions_with_the_doc_example, ::test_converted_amounts_round_to_the_reporting_currency_minor_units; test_tax_matrix_c_r313.py::test_t18_kwd_quote_invoice_and_credit_keep_three_decimals; test_tax_phase3a_governed.py::test_arch_t18_credits_are_signed_reversals_and_net_to_zero | none |
-| D03-T19 | Credit note after rate change; PSP refund | **PARTIAL** | test_tax_phase3a_governed.py::test_arch_t15_credit_uses_the_original_calculation_after_a_rate_change, ::test_arch_t09_credits_reconcile_to_the_cent, ::test_f4_credits_round_with_the_quotes_mode; test_tax_phase4a_outbox.py::test_arch_t15_credit_adjusts_the_original_provider_transaction_by_reference | credit uses the original snapshot (proven); lawful basis per signed rule and the balanced journal link not asserted; refund is separate (R3-11 P12) |
-| D03-T20 | Historical re-render after rule/FX/provider update | **PARTIAL** | test_tax_phase4a_outbox.py::test_arch_t16_revocation_freezes_new_quotes_but_not_committed_snapshots; privacy/test_india_documents.py::test_invoice_pdf_carries_the_split_irn_ack_and_signed_qr | no explicit test that re-rendering a historical PDF after a rule/FX/provider update is identical |
+| D03-T19 | Credit note after rate change; PSP refund | **PROVEN (tax basis)** | test_tax_phase3a_governed.py::test_arch_t15_credit_uses_the_original_calculation_after_a_rate_change, ::test_arch_t09_credits_reconcile_to_the_cent, ::test_f4_credits_round_with_the_quotes_mode; test_tax_phase4a_outbox.py::test_arch_t15_credit_adjusts_the_original_provider_transaction_by_reference; test_tax_matrix_b_r316.py::test_d03_t19_credit_names_the_original_quote_and_components_after_a_rate_change, ::test_d03_t19_a_refund_is_recorded_separately_and_does_not_change_the_credit_tax | Billing keeps no ledger (decision P1-7), so there is no journal to link; the posting route is the accounting export (file sink only). Lawful basis per market is the Tax Lead's signed rule (NEEDS PEOPLE) |
+| D03-T20 | Historical re-render after rule/FX/provider update | **PROVEN (tax record)** | test_tax_phase4a_outbox.py::test_arch_t16_revocation_freezes_new_quotes_but_not_committed_snapshots; privacy/test_india_documents.py::test_invoice_pdf_carries_the_split_irn_ack_and_signed_qr; test_tax_matrix_b_r316.py::test_d03_t20_a_committed_invoice_reads_back_identically_after_rate_pack_and_provider_updates, ::test_d03_t20_the_tax_record_has_no_dependence_on_a_later_registry_state | byte-identity of a re-rendered PDF is not asserted (the tax record it renders from is) |
 
 ### Matrix D: security and release (S01-S05, R01-R03)
 
 | ID | Scenario | Status | Proving tests (file::name) | Missing |
 | --- | --- | --- | --- | --- |
-| D03-S01 | Cross-tenant substitution (API, exports, cache, storage, workers) | **PARTIAL** | privacy/test_idor_r314.py (all), privacy/test_tenant_isolation_sweep.py, privacy/test_accounting_export_api.py, privacy/test_finalize_operation.py::test_the_operation_lookup_is_tenant_scoped | worker jobs, object storage and cache paths not driven; non-tax billing ids not enumerated |
+| D03-S01 | Cross-tenant substitution (API, exports, cache, storage, workers) | **PARTIAL** | privacy/test_idor_r314.py (all), privacy/test_tenant_isolation_sweep.py, privacy/test_accounting_export_api.py, privacy/test_finalize_operation.py::test_the_operation_lookup_is_tenant_scoped; privacy/test_idor_billing_r314b.py::test_tenant_b_cannot_reach_or_detect_tenant_a_billing_records (every non-tax /billing route with an id: no 2xx, no data, identical answer to a missing id), ::test_positive_control_tenant_a_reaches_its_own_billing_records, ::test_every_billing_route_with_an_id_is_covered | worker jobs, object storage and cache paths are not driven (no test harness for them); three child-list routes answer 200 with an empty list instead of 404 (indistinguishable from a missing parent; recorded in C04-T29) |
 | D03-S02 | Super Admin default deny; time-bound access | **PROVEN** | privacy/test_idor_r314.py::test_platform_routes_refuse_tenant_users; privacy/test_tax_phase4c_api.py::test_platform_roles_cannot_resolve_tenant_addresses; ARCH-T13 tests; privacy/test_privileged_access_governance.py | none |
 | D03-S03 | Secrets/PII in logs, traces, CI artifacts | **PARTIAL** | identifier masking and no-plaintext-in-logs tests (R3-2, R3-10) | no repo-wide scan of CI artifacts and traces; vault permission and rotation evidence is NEEDS PEOPLE |
-| D03-S04 | Provider timeout, invalid payload, authority down | **PARTIAL** | test_tax_india_einvoice.py (timeout, unreachable), test_tax_phase4a_outbox.py (circuit, suspended provider), test_tax_fx_policy.py holds | proven with fakes; live provider or authority outage NEEDS VENDOR |
+| D03-S04 | Provider timeout, invalid payload, authority down | **NEEDS VENDOR** | test_tax_india_einvoice.py (timeout, unreachable), test_tax_phase4a_outbox.py (circuit, suspended provider), test_tax_fx_policy.py holds | proven with fakes; live provider or authority outage NEEDS VENDOR |
 | D03-S05 | Restore backup and replay events | **NEEDS PEOPLE** | docs/tax-implementation/RESTORE_DRILL.md (procedure) | a restore drill needs real backup and restore infrastructure; replay and dedupe proven locally (ARCH-T10, P07) |
-| D03-R01 | Approved scope only; adjacent seller/market denied | **PARTIAL** | privacy/test_cert_flag_enforcement.py::test_native_quote_audit_enforce_live_pack_mismatch_and_expired_gate, ::test_exact_match_a_new_pack_version_or_other_seller_is_a_new_scope; test_tax_phase2_policy.py::test_arch_t12_tenant_cannot_activate_a_market_the_platform_has_not_made_available | adjacent seller/market end to end only for TAX_NATIVE and PAYMENTS |
+| D03-R01 | Approved scope only; adjacent seller/market denied | **PROVEN** | privacy/test_cert_flag_enforcement.py::test_native_quote_audit_enforce_live_pack_mismatch_and_expired_gate, ::test_exact_match_a_new_pack_version_or_other_seller_is_a_new_scope; test_tax_phase2_policy.py::test_arch_t12_tenant_cannot_activate_a_market_the_platform_has_not_made_available; test_tax_matrix_b_r316.py::test_d03_r01_only_the_exact_scope_and_flag_is_allowed_for_every_flag (all six flags x nine adjacent scopes) | per-flag endpoint wiring is in privacy/test_cert_flag_enforcement.py (all flags in audit mode, none enforcing) |
 | D03-R02 | Suspended scope; corrections and reporting remain | **PROVEN** | privacy/test_scope_suspension_r314.py::test_r02_suspended_scope_blocks_new_documents_but_allows_credit_debit_and_void, ::test_r02_suspended_scope_still_allows_a_refund_of_a_cleared_payment, ::test_r02_mutation_new_documents_are_blocked_only_because_the_scope_is_suspended; privacy/test_cert_flag_enforcement.py::test_credit_notes_debit_notes_and_cancellation_pass_with_every_flag_enforced_and_no_scope | reporting/export screens of historical data after suspension not asserted |
 | D03-R03 | Provider write accepted, worker crashes | **PROVEN** (fake) | test_tax_india_einvoice.py::test_timeout_after_acceptance_recovers_by_lookup_without_resubmitting; test_tax_phase4a_outbox.py::test_arch_t10_crash_between_steps_is_finished_by_reconciliation, ::test_arch_t10_timeout_after_remote_success_commits_once | real provider (NEEDS VENDOR) |
 
@@ -84,8 +84,8 @@ Several PARTIAL rows are partial only because the last part needs a vendor or a 
 | ARCH-T03 | Local-midnight effective boundary | **PROVEN** | privacy/test_tax_phase8_rollback.py::test_arch_t03_boundary_at_local_midnight, test_tax_phase3a_governed.py::test_arch_t03_effective_boundary_uses_the_local_legal_date, privacy/test_tax_phase8_scheduled_activation.py::test_arch_t03_the_tax_date_picks_the_pack_version | none |
 | ARCH-T04 | Retroactive source: new revision, history unchanged | **PROVEN** | test_tax_phase1_registry.py::test_arch_t04_correction_supersedes_without_rewriting, test_tax_phase1_registry.py::test_arch_t04_end_dating_is_a_new_version | none |
 | ARCH-T05 | UK standard rate with rate/source version | **PROVEN** | test_tax_phase3b_packs.py::test_arch_t05_uk_standard_rate_preserves_rate_and_source_version, ::test_arch_t05_business_and_consumer_buyers_are_both_standard_rated | none |
-| ARCH-T06 | Canada Ontario/BC GST/HST/PST | **PARTIAL** | test_tax_phase4b_canada.py::test_arch_t06_plumbing_* | provider-backed; real values NEEDS VENDOR |
-| ARCH-T07 | US same ZIP, different district | **PARTIAL** | test_tax_phase4c_us.py::test_arch_t07_* | fake address resolver; real resolver NEEDS VENDOR |
+| ARCH-T06 | Canada Ontario/BC GST/HST/PST | **NEEDS VENDOR** | test_tax_phase4b_canada.py::test_arch_t06_plumbing_* | provider-backed; real values NEEDS VENDOR |
+| ARCH-T07 | US same ZIP, different district | **NEEDS VENDOR** | test_tax_phase4c_us.py::test_arch_t07_* | fake address resolver; real resolver NEEDS VENDOR |
 | ARCH-T08 | EU unverified tax ID never 0% | **PROVEN** | test_tax_phase3a_governed.py::test_arch_t08_unverified_tax_id_never_yields_zero, ::test_arch_t08_engine_without_consumer_rule_refuses_unresolved_buyer | none |
 | ARCH-T09 | Inclusive/exclusive, discount, rounding, credit balances | **PROVEN** | test_tax_phase3a_governed.py::test_arch_t09_* (discount, per-document rounding, inclusive, credits) | none |
 | ARCH-T10 | Provider timeout after remote success | **PROVEN** | test_tax_phase4a_outbox.py::test_arch_t10_* (6 tests: crash, duplicate, timeout) | none |
@@ -97,29 +97,134 @@ Several PARTIAL rows are partial only because the last part needs a vendor or a 
 | ARCH-T16 | Source licence revocation freezes feed | **PROVEN** | test_tax_phase4a_outbox.py::test_arch_t16_* (3 tests) | none |
 | ARCH-T17 | Timezone/DST and leap date | **PROVEN** | privacy/test_tax_phase8_scheduled_activation.py::test_arch_t17_a_version_can_start_on_a_leap_day, test_tax_phase3a_governed.py::test_arch_t17_dst_and_leap_day | none |
 | ARCH-T18 | Negative amounts and refunds | **PROVEN** | test_tax_phase3a_governed.py::test_arch_t18_credits_are_signed_reversals_and_net_to_zero, ::test_arch_t18_money_path_handles_negative_bases; test_tax_phase4a_outbox.py::test_arch_t18_full_credit_nets_the_provider_record_to_zero | none |
-| ARCH-T19 | Tax-code change invalidates stale quote | **PARTIAL** | test_tax_phase3a_governed.py::test_arch_t19_classification_change_makes_the_quote_stale | only the classification trigger (see D03-T10) |
+| ARCH-T19 | Tax-code change invalidates stale quote | **PROVEN** | test_tax_phase3a_governed.py::test_arch_t19_classification_change_makes_the_quote_stale; test_tax_matrix_b_r316.py::test_d03_t10_* (six triggers) | none |
 | ARCH-T20 | Batch isolation and idempotency | **PROVEN** | test_tax_phase4a_outbox.py::test_arch_t20_batch_issuance_is_idempotent_and_isolated, ::test_arch_t20_batch_quotes_are_deterministic_and_isolated | none |
+
+### Matrix E: spec 05 close-out test IDs (same behaviour as the rows above; no duplicate tests)
+
+Spec 05 "Engineering acceptance & recovery" numbers its tests P01-P14, T01-T20, S01-S05, R01-R03. They map one to one to the Doc 03 rows, so each row below points at its base row and carries that row's status and gap. Each needs "expected result, actual result, evidence reference, build/version, tester and independent reviewer" before G4: that record is a people step.
+
+| ID | Spec 05 wording | Base row | Status | Missing |
+| --- | --- | --- | --- | --- |
+| CL-P01 | OAuth state mismatch/replay rejected | P01 | **PROVEN** | none |
+| CL-P02 | Hosted return not ready until capabilities | P02 | **PROVEN** | none |
+| CL-P03 | Cross-seller mapping denied | P03 | **PROVEN** | none |
+| CL-P04 | Sandbox/live separation | P04 | **PROVEN** | none |
+| CL-P05 | Disconnected account stops new charges | P05 | **PARTIAL** | no test that history and credit notes stay available after deauthorization (card refunds cannot go to a disconnected account; manual refunds and credit notes are not account-gated but untested here) |
+| CL-P06 | Invalid signature rejected | P06 | **PROVEN** | none |
+| CL-P07 | Duplicate posts once | P07 | **PROVEN** | none |
+| CL-P08 | Out-of-order state safe | P08 | **PROVEN** | handlers decide from local object state; no live retrieve of Stripe's authoritative state |
+| CL-P09 | Async failure not paid | P09 | **PROVEN** | checkout.session.completed with an unpaid payment_status is ignored (no payment, AR stays outstanding); that branch has no dedicated test |
+| CL-P10 | Real connected-account context captured and verified | P10 | **NEEDS VENDOR** | a real connected-account sandbox event needs a Stripe test account |
+| CL-P11 | Partial/overpayment allocation controlled | P11 | **PROVEN** | no UI test of the unapplied list |
+| CL-P12 | Partial refund and dispute reconcile | P12 | **PARTIAL** | journal-to-processor-record match for partial refund plus dispute not asserted |
+| CL-P13 | Fee and payout match | P13 | **PARTIAL** | settlement-timing case and real balance transactions need vendor data |
+| CL-P14 | No duplicate invoice/Stripe tax | P14 | **PROVEN** | account-level Stripe Tax setting not readable without a live key (neutralised per session) |
+| CL-T01 | UK inclusive/exclusive vs golden fixtures | D03-T01 | **PROVEN** | inclusive-price UK case not asserted |
+| CL-T02 | AU GST status | D03-T02 | **PROVEN** | the hold is proven on the country-agnostic context layer and the ABN adapter against fakes; a real ABN lookup needs the ABN GUID (NEEDS VENDOR) |
+| CL-T03 | VIES valid/invalid/unavailable | D03-T03 | **PROVEN** | none |
+| CL-T04 | US nexus/local address | D03-T04 | **NEEDS VENDOR** | exact provider results need a live provider (NEEDS VENDOR); ambiguity and certificates proven |
+| CL-T05 | CA provincial obligations | D03-T05 | **NEEDS VENDOR** | Canada runs through the provider connection only; compound-tax (QC) values need vendor |
+| CL-T06 | Rate boundary before/after | D03-T06 | **PROVEN** | none |
+| CL-T07 | Overlapping rules rejected | D03-T07 | **PARTIAL** | located: rule-pack version overlap guard policy_service.py `_before_activate` (no dedicated test yet) and FX policy overlap test_tax_fx_policy.py::test_maker_cannot_approve_own_policy_and_overlaps_are_refused; a test that two ACTIVE pack versions of one code cannot overlap is still to write |
+| CL-T08 | Missing effective pack blocked | D03-T08 | **PROVEN** | none material |
+| CL-T09 | Recurring renewal recalculated | D03-T09 | **PROVEN** | generate_invoice itself not driven end to end |
+| CL-T10 | Quote changes require review | D03-T10 | **PROVEN** | none (a pack-version change is covered by D03-R01 scope matching) |
+| CL-T11 | India intra/inter/UTGST fixtures | D03-T11 | **PROVEN** | rates and place-of-supply values are fixtures, not signed law (NEEDS PEOPLE for sign-off) |
+| CL-T12 | Export evidence missing blocked | D03-T12 | **NOT PROVEN** | no export/SEZ relief logic or evidence gate exists. Decision 2026-12-04: **needs Tax Lead rules before building** (India SEZ / export relief: which supplies qualify, the evidence required, the LUT / bond position, the invoice wording); not built, not to be built until they are written down |
+| CL-T13 | PAN threshold/exemption decision | D03-T13 | **NEEDS PEOPLE** | PAN-level turnover threshold computation needs the Tax Lead's signed law and evidence format; the obligation approval mechanism is proven |
+| CL-T14 | IRP timeout: retrieve before retry | D03-T14 | **PROVEN** | real GSP/IRP sandbox (NEEDS VENDOR) |
+| CL-T15 | Rejected IRN cannot issue final | D03-T15 | **PROVEN** | deadline-exceeded timer and escalation alert not asserted; real QR verification (NEEDS VENDOR) |
+| CL-T16 | Goods vs service FX | D03-T16 | **NEEDS PEOPLE** | no supply-class dimension in FX policy; the Tax Lead must decide goods vs services source/date per jurisdiction (decision 08); fixture slot tests/fixtures/golden_signed/ |
+| CL-T17 | Missing FX source held | D03-T17 | **PROVEN** | holiday calendar covered only via weekend rule and fallback window |
+| CL-T18 | Reverse direction/rounding | D03-T18 | **PROVEN** | none |
+| CL-T19 | Credit note uses lawful original tax basis | D03-T19 | **PROVEN** | Billing keeps no ledger (decision P1-7), so there is no journal to link; the posting route is the accounting export (file sink only). Lawful basis per market is the Tax Lead's signed rule (NEEDS PEOPLE) |
+| CL-T20 | Historical invoice replay identical | D03-T20 | **PROVEN** | byte-identity of a re-rendered PDF is not asserted (the tax record it renders from is) |
+| CL-S01 | Cross-tenant read/write/cache/job denied | D03-S01 | **PARTIAL** | worker jobs, object storage and cache paths are not driven (no test harness for them); three child-list routes answer 200 with an empty list instead of 404 (indistinguishable from a missing parent; recorded in C04-T29) |
+| CL-S02 | Privileged access time-limited and audited | D03-S02 | **PROVEN** | none |
+| CL-S03 | Secrets/log redaction | D03-S03 | **PARTIAL** | no repo-wide scan of CI artifacts and traces; vault permission and rotation evidence is NEEDS PEOPLE |
+| CL-S04 | Provider outage: no zero/manual fallback | D03-S04 | **NEEDS VENDOR** | proven with fakes; live provider or authority outage NEEDS VENDOR |
+| CL-S05 | Backup restore/reconciliation | D03-S05 | **NEEDS PEOPLE** | a restore drill needs real backup and restore infrastructure; replay and dedupe proven locally (ARCH-T10, P07) |
+| CL-R01 | One scoped activation only | D03-R01 | **PROVEN** | per-flag endpoint wiring is in privacy/test_cert_flag_enforcement.py (all flags in audit mode, none enforcing) |
+| CL-R02 | Kill switch keeps correction/reporting | D03-R02 | **PROVEN** | reporting/export screens of historical data after suspension not asserted |
+| CL-R03 | Pending provider job recovered without duplicate fiscal record | D03-R03 | **PROVEN** | real provider (NEEDS VENDOR) |
+
+### Matrix F: spec 04 QA evidence T01-T30 (section 9)
+
+Spec 04's thirty scenarios are different from Doc 03's. Tests that already prove the behaviour are named; a scenario with no test is NOT PROVEN or NEEDS VENDOR / NEEDS PEOPLE with the reason.
+
+| ID | Spec 04 scenario | Existing test(s) | Status | Missing |
+| --- | --- | --- | --- | --- |
+| C04-T01 | UK standard inclusive/exclusive | D03-T01 (test_tax_treatments.py) | **PROVEN** | inclusive-price UK case not asserted |
+| C04-T02 | UK cross-border B2B | test_tax_phase3b_packs.py::test_uk_outside_coverage_is_not_determined (fails closed) | **PARTIAL** | reverse-charge B2B result needs the Tax Lead's signed rule; today it is NOT_DETERMINED, never zero |
+| C04-T03 | UK B2C digital, location evidence | ARCH-T01 (unresolved address blocks) | **PARTIAL** | two-piece location evidence rule for digital B2C not asserted by name |
+| C04-T04 | Australia consumer taxable | test_tax_phase3b_packs.py::test_au_gst_ten_percent_rounded_per_document | **PROVEN** | values are fixtures until the Tax Lead signs them (slot: tests/fixtures/golden_signed/) |
+| C04-T05 | AU GST-registered business evidence; nonresident regime | D03-T02 (UNAVAILABLE hold), test_tax_verification_services.py (ABN) | **PARTIAL** | nonresident / simplified registration path not built or tested |
+| C04-T06 | US SaaS taxable vs not taxable | D03-T04 | **NEEDS VENDOR** | needs a live provider |
+| C04-T07 | US multi-district address | ARCH-T07 | **NEEDS VENDOR** | fake resolver only |
+| C04-T08 | US physical/economic nexus changes | none | **NOT PROVEN** | nexus is a Tax Lead decision stored as registration data; no nexus-change test or rule |
+| C04-T09 | US exemption certificate validity | ARCH-T14 | **PROVEN** | none |
+| C04-T10 | US no sales-tax obligation with approved reason | privacy/test_legal_basis_approver.py | **PARTIAL** | map to a determination test that issues with the approved basis |
+| C04-T11 | CA GST/HST place of supply | ARCH-T06 | **NEEDS VENDOR** | provider values |
+| C04-T12 | CA BC/SK PST and MB RST | ARCH-T06 | **NEEDS VENDOR** | provider values |
+| C04-T13 | CA QST | test_tax_phase4b_canada.py::test_arch_t06_plumbing_qst_without_a_qst_registration_is_review_required | **NEEDS VENDOR** | compound QST values need the provider |
+| C04-T14 | CA simplified vs normal registration | none | **NOT PROVEN** | registration scheme data exists; no test |
+| C04-T15 | CA Nova Scotia historical rate transition | none | **NEEDS PEOPLE** | needs the Tax Lead's historical rate source; D03-T06 proves the boundary mechanism |
+| C04-T16 | EU VIES valid/invalid/unavailable | D03-T03 | **PROVEN** | none |
+| C04-T17 | EU B2C destination and OSS | test_tax_eu_vat.py | **PARTIAL** | OSS B2C destination case not asserted by name; member-state packs need the Tax Lead |
+| C04-T18 | India domestic intra/inter-state | D03-T11 | **PROVEN** | fixtures not signed law |
+| C04-T19 | India OIDAR / unregistered buyer | none | **NOT PROVEN** | nonresident OIDAR regime not built (needs Tax Lead rules) |
+| C04-T20 | Mandatory e-invoice gate | D03-T13, D03-T14 | **PARTIAL** | PAN threshold not computed (NEEDS PEOPLE) |
+| C04-T21 | Recurring renewal across rate change | D03-T09 (+ test_tax_matrix_b_r316.py::test_c04_t25_*) | **PROVEN** | quote layer; generate_invoice not driven end to end |
+| C04-T22 | Prorations and discounts | ARCH-T09 | **PROVEN** | none |
+| C04-T23 | Rounding and multiple currencies | D03-T18 | **PROVEN** | none |
+| C04-T24 | Partial refunds and credit notes | D03-T19, D03-P12 | **PARTIAL** | P12 journal/processor match is Task 11 |
+| C04-T25 | Tax point versus payment date | test_tax_matrix_b_r316.py::test_c04_t25_the_tax_point_fixes_the_rate_whatever_the_payment_date | **PROVEN** | none |
+| C04-T26 | Duplicate request/webhook | D03-P07, ARCH-T20 | **PROVEN** | none |
+| C04-T27 | Provider timeout after commit | ARCH-T10 | **PROVEN** | fake provider; real one needs vendor |
+| C04-T28 | Outage / unsupported scope | D03-S04 | **NEEDS VENDOR** | live outage |
+| C04-T29 | Cross-tenant leakage / privilege escalation | D03-S01, D03-S02, privacy/test_idor_billing_r314b.py | **PARTIAL** | worker/storage/cache paths; three child-list routes answer 200 [] not 404 |
+| C04-T30 | Historical replay and invoice/GL/provider reconciliation | D03-T20; privacy/test_accounting_export_api.py | **PARTIAL** | no ledger in Billing; export is a file sink; provider reconciliation vs fakes only |
+
+### Fixture slots for Tax-Lead-signed golden data
+
+`backend/tests/fixtures/golden_signed/` is the slot and `backend/tests/test_golden_signed_fixtures.py` the harness (proven with a synthetic fixture built inside the test; synthetic or unsigned files are refused as evidence). While the folder holds no signed file the slot test is skipped as NEEDS PEOPLE (Tax Lead). Rows that need it: D03-T01, T02, T04, T05, T11, T13, T16 and C04-T01, T04, T05, T15, T18, T19.
 
 ## Totals by status
 
+Original 62 rows (Matrix A-D and ARCH-T), before and after the 8 Dec 2026 work (Task 2 and Part B of the 8 Dec master prompt):
+
+| Status | Before (4 Dec) | After (8 Dec, Part B) |
+| --- | ---: | ---: |
+| PROVEN | 40 | **46** |
+| PARTIAL | 19 | **6** |
+| NOT PROVEN | 1 | **1** |
+| NEEDS VENDOR | 1 | **6** |
+| NEEDS PEOPLE | 1 | **3** |
+| Total | 62 | **62** |
+
 | Status | Matrix A (P) | Matrix B (T01-T10) | Matrix C (T11-T20) | Matrix D (S, R) | Handoff (ARCH-T) | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| PROVEN | 10 | 5 | 5 | 3 | 17 | **40** |
-| PARTIAL | 3 | 5 | 4 | 4 | 3 | **19** |
+| PROVEN | 10 | 7 | 7 | 4 | 18 | **46** |
+| PARTIAL | 3 | 1 | 0 | 2 | 0 | **6** |
 | NOT PROVEN | 0 | 0 | 1 | 0 | 0 | **1** |
-| NEEDS VENDOR | 1 | 0 | 0 | 0 | 0 | **1** |
-| NEEDS PEOPLE | 0 | 0 | 0 | 1 | 0 | **1** |
+| NEEDS VENDOR | 1 | 2 | 0 | 1 | 2 | **6** |
+| NEEDS PEOPLE | 0 | 0 | 2 | 1 | 0 | **3** |
 | Total | 14 | 10 | 10 | 8 | 20 | **62** |
 
-Of the 40 PROVEN rows, four are qualified: D03-T09 (quote layer; the subscription invoice generator itself is not driven end to end), D03-T14 and D03-T15 (fake IRP), D03-R03 (fake provider). If those four are counted as partial for the vendor side, the strict figure is 36 PROVEN with no qualifier.
+Why PARTIAL dropped by 13 and PROVEN rose by 6: six rows were closed by new tests (D03-T02, T10, T19, T20, R01, ARCH-T19; D03-S01 gained the non-tax billing IDOR matrix but stays PARTIAL), and seven rows whose remainder is purely a vendor or a person were re-labelled NEEDS VENDOR (D03-T04, D03-T05, D03-S04, ARCH-T06, ARCH-T07) or NEEDS PEOPLE (D03-T13, D03-T16) instead of PARTIAL. Re-labelling is not progress in proof; it says who must act.
+
+Rows still PARTIAL (engineering work remains): P05, P12, P13 (Task 11, payments), D03-T07 (pack-version overlap test), D03-S01 (worker, storage, cache paths), D03-S03 (CI-artifact scan; vault evidence is people).
+
+Qualified PROVEN rows (not counted as strict): D03-T02 (context layer), D03-T09 (quote layer), D03-T14, D03-T15 (fake IRP), D03-T19 (tax basis), D03-T20 (tax record), D03-R03 (fake provider). Strict figure: 39 PROVEN with no qualifier.
+
+Close-out IDs (new, same behaviour mapped, not added to the totals above): Matrix E, 42 rows (CL-P/T/S/R), statuses follow the base rows. Matrix F, 30 rows (C04-T01 to T30): PROVEN 11 (T01, T04, T09, T16, T18, T21, T22, T23, T25, T26, T27), PARTIAL 9 (T02, T03, T05, T10, T17, T20, T24, T29, T30), NEEDS VENDOR 6 (T06, T07, T11, T12, T13, T28), NOT PROVEN 3 (T08, T14, T19), NEEDS PEOPLE 1 (T15).
 
 Open rows at a glance:
-- NOT PROVEN: D03-T12 (India SEZ/export relief). Decision 2026-12-04: needs Tax Lead rules before building; no logic and no evidence gate exist and none are to be built until the rules are supplied.
-- NEEDS VENDOR: P10 (real connected-account sandbox event).
-- NEEDS PEOPLE: D03-S05 (restore drill on real backup and restore infrastructure; the procedure is in RESTORE_DRILL.md).
-- PARTIAL with a vendor remainder: D03-T04, D03-T05, D03-S04, P13, ARCH-T06, ARCH-T07.
-- PARTIAL with a people remainder: D03-T13 and D03-T16 (signed law and supply-class rules), D03-S03 (vault permission and rotation evidence).
-- PARTIAL with a test gap we could close: P05, P12, D03-T02, D03-T07, D03-T10, ARCH-T19, D03-T19, D03-T20, D03-S01, D03-R01.
+- NOT PROVEN: D03-T12 (India SEZ/export relief). Decision 2026-12-04: needs Tax Lead rules before building. Also C04-T08 (US nexus change), C04-T14 (CA registration scheme), C04-T19 (India OIDAR).
+- NEEDS VENDOR: P10 (real connected-account sandbox event), D03-T04, D03-T05, D03-S04, ARCH-T06, ARCH-T07.
+- NEEDS PEOPLE: D03-S05 (restore drill on real infrastructure), D03-T13, D03-T16 (signed law and supply-class rules).
+- PARTIAL with a test gap we can close: P05, P12, P13 (Task 11), D03-T07, D03-S01, D03-S03.
 
 ## G4 (Engineering + QA) evidence pack: what this document does and does not prove
 
@@ -137,3 +242,7 @@ It does not prove:
 ## Re-run for this document
 
 Run on 2026-12-04, SQLite and fakes, keys generated per run: `tests/test_payments_matrix_r311.py`, `tests/test_tax_t09_recurring_r312.py`, `tests/test_tax_matrix_c_r313.py`, `tests/privacy/test_scope_suspension_r314.py`, `tests/privacy/test_idor_r314.py`, `tests/test_tax_money_decimals.py`, `tests/test_tax_phase1_registry.py`: **152 passed**, 0 failed. The other cited files were checked for existence of every named test, not re-run here; they passed in the full run of 2026-12-03 except the four known baseline failures listed in FINAL_REPORT.md (none is cited as evidence above).
+
+## Re-run for the 8 Dec update
+
+SQLite and fakes, keys generated per run: `tests/privacy/test_idor_billing_r314b.py` (4), `tests/test_tax_matrix_b_r316.py` (19), `tests/test_golden_signed_fixtures.py` (4 passed, 1 skipped: NEEDS PEOPLE, no signed fixture yet). Mutation check on the IDOR matrix: removing the organization filter for BillingCustomer from `repositories/base.py` made it fail (including a real LEAK on `DELETE /billing/customers/{id}/hard-delete`); restored. The full suite runs in GitHub CI after the push.
