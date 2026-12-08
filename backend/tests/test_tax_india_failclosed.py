@@ -79,6 +79,7 @@ OK = {
     ie.FOREIGN_RECEIPT: dict(invoice_id=1, reference="RCPT-FIXTURE", currency="usd", amount="100.00"),
     ie.SEZ_AUTH: dict(customer_id=1, reference="SEZ-FIXTURE"),
     ie.OIDAR_STATUS: dict(customer_id=1, buyer_status="UNREGISTERED"),
+    ie.SEZ_FLAG: dict(customer_id=1, buyer_status="YES"),
 }
 
 
@@ -91,7 +92,7 @@ def test_each_kind_validates_when_complete(kind):
     (ie.LUT_BOND, dict(valid_to=date(2026, 1, 1))), (ie.LUT_BOND, dict(reference="")), (ie.LUT_BOND, dict(seller_entity_id=None)),
     (ie.FOREIGN_RECEIPT, dict(currency="INR")), (ie.FOREIGN_RECEIPT, dict(amount="-1")), (ie.FOREIGN_RECEIPT, dict(amount="x")),
     (ie.SEZ_AUTH, dict(reference=None)), (ie.SEZ_AUTH, dict(invoice_id=5)),
-    (ie.OIDAR_STATUS, dict(buyer_status="MAYBE")), (ie.OIDAR_STATUS, dict(customer_id=None)),
+    (ie.OIDAR_STATUS, dict(buyer_status="MAYBE")), (ie.SEZ_FLAG, dict(buyer_status="MAYBE")), (ie.OIDAR_STATUS, dict(customer_id=None)),
 ])
 def test_incomplete_or_misplaced_evidence_is_refused(kind, patch):
     with pytest.raises(BadRequestException):

@@ -2,7 +2,7 @@
 
 Written for: the person who will open, review and merge the Round 3 pull request, and the people who watch the staging rehearsal and the production deploy.
 
-Status: **prepared 8 Dec 2026. Nothing was opened, merged or deployed by writing this.** Every statement about the branch comes from `git diff origin/main...tax/p0-gaps` (24 commits, 88 files, about 6,800 lines added) at commit 274d8a8 plus the docs commit that adds this file. Names of people, dates for the window and any production values are left blank for the owners to fill in.
+Status: **prepared 8 Dec 2026. Nothing was opened, merged or deployed by writing this.** Every statement about the branch comes from `git diff origin/main...tax/p0-gaps` and was re-checked against the branch on 8 Dec evening after the India evidence API and screens were added (the migration list, setting names and workflow facts below were re-read from the files, not from memory). Names of people, dates for the window and any production values are left blank for the owners to fill in.
 
 ## 1. What tax/p0-gaps contains compared with main
 
@@ -20,7 +20,8 @@ Status: **prepared 8 Dec 2026. Nothing was opened, merged or deployed by writing
 - Would-have-blocked report (read-only: release signatory, tax publisher, auditor), grandfathering dry-run (platform administrator, MFA, creates nothing), FLAG_ROLLOUT_RUNBOOK.md. **No flag mode was changed.**
 
 ### India (Part B)
-- Export, SEZ and OIDAR supplies fail closed with INDIA_EXPORT_/SEZ_/OIDAR_RULES_NOT_APPROVED (no tax is calculated; shown on the Exceptions page). Evidence slots (LUT/bond, foreign-currency receipt, SEZ authorisation, OIDAR buyer status) exist as data and validation only.
+- Export, SEZ and OIDAR supplies fail closed with INDIA_EXPORT_/SEZ_/OIDAR_RULES_NOT_APPROVED (no tax is calculated; shown on the Exceptions page).
+- Tenant API and screen (Tax Governance > India evidence, org admin and finance approver only, audited, tenant-scoped) to record LUT/bond, foreign-currency receipt, SEZ authorisation and OIDAR buyer status, and a "Buyer is an SEZ unit: Yes / No" field on the customer tax evidence screen for customers with an Indian address. A Yes holds the invoice (INDIA_SEZ_RULES_NOT_APPROVED); a later No releases it. Recording changes no tax result.
 
 ### Security and test hardening
 - Cross-tenant matrix for non-tax billing endpoints, acceptance-matrix test additions, signed-fixture slot and harness (no signed files yet).
@@ -35,24 +36,32 @@ Status: **prepared 8 Dec 2026. Nothing was opened, merged or deployed by writing
 - Close-out register (210 records), acceptance matrix, next-task list, runbooks, guides.
 
 ## 2. New migrations, in order
-Alembic head before this branch: `b5d7f9a1c3e6` (read the production `alembic_version` before the window to confirm what production has; this pack does not know it).
+Chain checked from the files: `b5d7f9a1c3e6` (already on main) then `d7a2c4e6f8b1`, then `e8b3d5f7a9c2`, then `f9c4e6a8b0d2` (the head). The three below are the only migrations on this branch that main does not have, and **none was added after `f9c4e6a8b0d2`**: the India API and the SEZ yes/no answer store text values in the existing `india_supply_evidence` table. Read the production `alembic_version` before the window to confirm what production has; this pack does not know it. Migrations from main that production may still lack (for example the tax identifier migrations such as `e1a7c3d9b5f2`) run in the same upgrade and need the tax keys in section 4a.
 
 | # | Revision | What it does | Downgrade |
 | --- | --- | --- | --- |
 | 1 | `d7a2c4e6f8b1` tax_provider_call_samples | New platform table for provider call timing (14-day samples) | Drops the table. Safe: only short-lived metrics are lost |
 | 2 | `e8b3d5f7a9c2` reconciliation_period_closes | New tenant table: period close records and overrides | Drops the table. Loses close records; safe only if no period has been closed yet |
-| 3 | `f9c4e6a8b0d2` india_supply_evidence | New tenant table for India evidence slots | Drops the table. Safe today: nothing records into it (no screen or API yet) |
+| 3 | `f9c4e6a8b0d2` india_supply_evidence | New tenant table for India evidence (LUT/bond, receipt, SEZ authorisation, OIDAR status, SEZ yes/no answers) | Drops the table. **Loses every India evidence record and SEZ answer**, and a buyer answered Yes would then be taxed as domestic. Safe only while nothing has been recorded; once tenants use it, roll code forward instead |
 
-All three are additive (create a table, guarded by "already exists"), take no lock on existing tables, and have a single head (`test_alembic_graph.py`). Rule for production: **do not run a downgrade in production**; roll the code back and leave the extra tables (they are unused by old code).
+All three are additive (create a table, guarded by "already exists"), take no lock on existing tables, and have a single head (`test_alembic_graph.py`). If a downgrade is ever run on a copy, undo them in reverse order: `f9c4e6a8b0d2`, then `e8b3d5f7a9c2`, then `d7a2c4e6f8b1`. Rule for production: **do not run a downgrade in production**; roll the code back and leave the extra tables (they are unused by old code).
 
 ## 3. New settings, secrets, roles, flags
-- Settings (names only; defaults are safe): `TAX_OPS_THRESHOLD_OVERRIDES`, `STRIPE_WEBHOOK_CONNECT_SECRET`, `STRIPE_WEBHOOK_TOLERANCE_SECONDS` (300), `STRIPE_SETTLEMENT_GRACE_DAYS` (7, provisional), `WEBHOOK_REPLAY_STEP_UP_REQUIRED` (true). No new deploy secret is required by the workflows. `STRIPE_WEBHOOK_CONNECT_SECRET` is needed only when a separate Connect destination is created in Stripe (blank = legacy single-secret mode).
+- Settings (names only; defaults are safe; this is the complete list of new names in `backend/app/config.py` on the branch, and no new `os.getenv` name was added to application code): `TAX_OPS_THRESHOLD_OVERRIDES`, `STRIPE_WEBHOOK_CONNECT_SECRET`, `STRIPE_WEBHOOK_TOLERANCE_SECONDS` (300), `STRIPE_SETTLEMENT_GRACE_DAYS` (7, provisional), `WEBHOOK_REPLAY_STEP_UP_REQUIRED` (true). No new deploy secret and no workflow change comes from this branch (the workflows differ from main only by main's own pre-flight change). `STRIPE_WEBHOOK_CONNECT_SECRET` is needed only when a separate Connect destination is created in Stripe (blank = legacy single-secret mode).
 - Test-only variables (never set on a server): `VENDOR_SANDBOX`, `VENDOR_RECORD`, `VENDOR_FACTORY_*`, `VENDOR_*` credentials.
 - New capabilities, no new roles: `ops_health.read` (reliability operator, auditor), `reconciliation_period.close` (security operator), `reconciliation_period.override` (platform administrator only). The would-have-blocked report and grandfathering dry-run reuse `tax_certification.read` and `tax_certification.backfill`.
 - Flags and default modes, unchanged: PAYMENTS, TAX_NATIVE, TAX_PROVIDER, TENANT_MANAGED, REPORTING in audit; E_INVOICE enforce. Vendor switches (HMRC, ABN, VIES, IRP, Stripe Tax comparator) stay OFF.
 
+## 4a. Before the rehearsal: staging needs its OWN tax keys
+The staging rehearsal must not use production keys. Before clicking Run workflow, in GitHub, Settings, Environments, **staging** (not the production environment, and not repository-level secrets):
+1. `STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY` and `STAGING_TAX_IDENTIFIER_HASH_KEY` are set, **generated fresh for staging and different from the production values** (`TAX_IDENTIFIER_ENCRYPTION_KEY`, `TAX_IDENTIFIER_HASH_KEY`). A person generates them on a trusted machine; nobody pastes a key into chat, a ticket or a log. The encryption key is a valid Fernet key; the two staging keys differ from each other.
+2. The other staging secrets the workflow reads are also set (names only): `STAGING_BILLING_DATABASE_URL` (the staging database, never production), `STAGING_BILLING_SECRET_KEY`, `STAGING_MFA_ENCRYPTION_KEY`, `STAGING_TAX_PROVIDER_ENCRYPTION_KEY`, `STAGING_TAX_PROVIDER_PSEUDONYM_KEY`, `STAGING_SSH_HOST`, `STAGING_SSH_USER`, `STAGING_SSH_KEY`; `STAGING_STRIPE_*` only if staging uses Stripe test mode.
+3. `STAGING_SSH_HOST` is a different machine from the production host (`GCP_SSH_HOST`); the workflow refuses if they match.
+4. Know what the automatic check does and does not do: the pre-flight prints `NAME: SET` or `MISSING`, checks the encryption key's format and that the two staging keys differ. **It cannot tell whether a staging key equals a production key.** A person with access to both vaults confirms they differ (compare fingerprints or generation records, never the values).
+Why: the tax identifier migrations encrypt stored tax IDs under these keys, so staging data would be readable with production keys, and a staging leak would expose production keys. If a staging key is changed after the first rehearsal, the staging database must be rebuilt, because identifiers already stored cannot be decrypted with a new key.
+
 ## 4. Staging rehearsal
-Run it before any production step. Fill in the result table in STAGING_REHEARSAL.md.
+Run it before any production step (and only after section 4a). Fill in the result table in STAGING_REHEARSAL.md.
 
 1. GitHub, Actions, **Deploy Staging**, Run workflow. Branch: `tax/p0-gaps` (or enter the ref). Tick **seed_rehearsal** to create the pilot test tenant and users (idempotent).
 2. Job **preflight** (runs on the runner first): secrets are SET (never a value), exactly one Alembic head, CI status. On staging, "CI not green" is a warning, not a refusal; read it anyway. Expect: all `NAME: SET`, `one head`, a CI line for the commit.
@@ -60,7 +69,7 @@ Run it before any production step. Fill in the result table in STAGING_REHEARSAL
 4. **Smoke test** in the log: `/ready` returns 200 and reports the expected migration `f9c4e6a8b0d2`; an unauthenticated login with a made-up user returns a 4xx. Expect "Smoke passed: revision f9c4e6a8b0d2, login 4xx." If the port cannot be found it warns and skips: set `BACKEND_HEALTH_PORT` and rerun.
 5. Run the manual checks below with the rehearsal users. Record each as pass or fail with a screenshot path.
 
-### 20-item manual check list
+### 22-item manual check list
 Org Admin (rehearsal tenant)
 1. Sign in with MFA; the dashboard loads.
 2. Tax Governance opens; Overview, Legal entities and Registrations load without errors.
@@ -85,12 +94,15 @@ Super Admin (rehearsal platform staff)
 17. Operations health loads for the reliability operator and auditor with provisional thresholds labelled as such.
 18. The grandfathering dry-run (platform administrator, MFA) returns a preview and creates no scope (scope count unchanged).
 19. Webhook inbox: replaying a quarantined row asks for an authenticator code.
+India evidence
+20. Tax Governance > India evidence opens for an org admin; record a LUT/bond for a seller entity and see it listed. A billing admin does not see the menu item.
+21. On Customer tax evidence, an Indian customer shows "Buyer is an SEZ unit"; answer Yes, then try to quote an invoice to that buyer: it is held with INDIA_SEZ_RULES_NOT_APPROVED on Taxes > Exceptions; answer No and the hold clears. A UK customer does not show the question.
 Tenancy
-20. Sign in as a second tenant: none of the first tenant's liabilities, rule history, failed calculations or evidence appear.
+22. Sign in as a second tenant: none of the first tenant's liabilities, rule history, failed calculations or India evidence appear.
 
 ### Pass / fail criteria
-- **Pass:** the deploy and smoke test succeed; all 20 items pass; no 5xx in the backend log during the checks; no flag mode changed; `alembic current` is `f9c4e6a8b0d2`; a downgrade of the three new migrations and an upgrade back succeeds on a staging copy (same round trip CI runs).
-- **Fail (stop, do not merge):** any item fails; any new 5xx; a secret or full tax ID in a log or screenshot; a flag mode different from section 3; a cross-tenant leak (item 20).
+- **Pass:** the deploy and smoke test succeed; all 22 items pass; no 5xx in the backend log during the checks; no flag mode changed; `alembic current` is `f9c4e6a8b0d2`; a downgrade of the three new migrations and an upgrade back succeeds on a staging copy (same round trip CI runs).
+- **Fail (stop, do not merge):** any item fails; any new 5xx; a secret or full tax ID in a log or screenshot; a flag mode different from section 3; a cross-tenant leak (item 22).
 
 ## 5. Production plan
 Before the window
@@ -127,7 +139,7 @@ First-hour checks
 - Operations: per-scope health metrics with provisional thresholds, exception owner/severity, reconciliation period close with second-person override.
 - Reporting: market capability registry (every country catalogued), tenant tax liability, rule-history and failed-calculation reports with screens in Tax Governance; CSV export is audited.
 - Certification: would-have-blocked report, grandfathering dry-run, flag rollout runbook. No flag mode changes.
-- India: export, SEZ and OIDAR fail closed with explicit reason codes; evidence slots added as data only.
+- India: export, SEZ and OIDAR fail closed with explicit reason codes; tenant API and screen to record evidence and a "Buyer is an SEZ unit" answer (Yes holds the invoice).
 - Payments controls P01 to P14 and P13 reconciliation logic (Stripe testing is owned by someone else).
 - Vendor readiness kits (contract suites, recorder, vendor docs) for seven vendors; no calls, no credentials.
 - Docs: close-out register, acceptance matrix, runbooks, this release pack.
@@ -138,7 +150,8 @@ First-hour checks
 ## Test plan
 - [ ] CI green (backend-tests, frontend-tests, Postgres round trip, `*_pg.py`)
 - [ ] Deploy Staging of this branch with seed_rehearsal; smoke test passes
-- [ ] The 20-item manual check list in ROUND3_RELEASE_PACK.md passes
+- [ ] The 22-item manual check list in ROUND3_RELEASE_PACK.md passes
+- [ ] Staging used its own tax identifier keys (ROUND3_RELEASE_PACK.md section 4a)
 - [ ] Flag modes unchanged after the rehearsal
 
 ## Not in this PR

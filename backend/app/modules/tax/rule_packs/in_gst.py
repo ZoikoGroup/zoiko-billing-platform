@@ -68,7 +68,7 @@ class IndiaGstDomesticServices(DomesticStandardRatedServicesPack):
         supply = ((buyer.get("place_of_supply") or {}).get("address") or {}).get("country_code")
         buyer_countries = {c for c in (billing, supply) if c}
         evidence = {e.get("kind") for e in buyer.get("india_supply_evidence") or []}
-        if "SEZ_AUTHORISATION" in evidence:
+        if "SEZ_AUTHORISATION" in evidence or "SEZ_BUYER_FLAG" in evidence:
             return cls.SEZ, "the buyer is recorded as a SEZ unit; SEZ supply rules are not approved"
         b2c = str(getattr(request.line.transaction_class, "value", request.line.transaction_class) or "").startswith("b2c")
         if seller_country and seller_country != "IN" and "IN" in buyer_countries and (b2c or "OIDAR_BUYER_STATUS" in evidence):

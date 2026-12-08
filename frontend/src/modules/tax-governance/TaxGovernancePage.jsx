@@ -3,7 +3,7 @@ import {
 } from "lucide-react";
 import { NavLink, Navigate, useParams } from "react-router-dom";
 import {
-  AlertOctagon, AlertTriangle, BadgeCheck, BarChart3, Building2, ClipboardList, Copy, FileCheck2, KeyRound, LayoutDashboard, Package,
+  AlertOctagon, AlertTriangle, BadgeCheck, BarChart3, Building2, ClipboardList, Copy, FileCheck2, Globe2, KeyRound, LayoutDashboard, Package,
   Percent, PlugZap, Scale, ScrollText, ShieldCheck, UserSquare2, Wrench,
 } from "lucide-react";
 
@@ -16,6 +16,7 @@ import { ActivationsScreen, ObligationsScreen } from "./ObligationScreens";
 import { ClassificationScreen, CustomerEvidenceScreen, ReviewItemsScreen } from "./EvidenceScreens";
 import { ProviderConnectionsScreen, ProviderTransactionsScreen } from "./ProviderScreens";
 import { ReportsScreen, canReadTaxReports } from "./ReportsScreen";
+import { IndiaEvidenceScreen } from "./IndiaEvidenceScreen";
 import { FailedCalculationsScreen, LiabilityScreen, RuleHistoryScreen } from "./LiabilityScreens";
 import { ReferenceRatesScreen } from "./ReferenceRatesScreen";
 import { MfaScreen } from "./MfaScreen";
@@ -43,6 +44,7 @@ export const GOVERNANCE_SECTIONS = [
   { key: "reports", label: "Reports", icon: BarChart3, element: ReportsScreen },
   { key: "liabilities", label: "Tax liabilities", icon: Scale, element: LiabilityScreen, visibleTo: canReadTaxReports },
   { key: "rule-history", label: "Rule history", icon: ScrollText, element: RuleHistoryScreen, visibleTo: canReadTaxReports },
+  { key: "india-evidence", label: "India evidence", icon: Globe2, element: IndiaEvidenceScreen, visibleTo: canReadTaxReports },
   { key: "failed-calculations", label: "Failed calculations", icon: AlertTriangle, element: FailedCalculationsScreen, visibleTo: canReadTaxReports },
   { key: "shadow", label: "Shadow compare", icon: Copy, element: ShadowScreen },
   { key: "remediation", label: "Remediation", icon: Wrench, element: RemediationScreen },

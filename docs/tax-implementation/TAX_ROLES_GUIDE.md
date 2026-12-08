@@ -86,6 +86,7 @@ The specs are explicit on this:
 | Product classification | Billing Admin | Org Admin → Tax governance → Product classification |
 | Customer tax evidence and exemption certificates | Billing Admin | Org Admin → Tax governance → Customer tax evidence |
 | Tax liabilities, effective rule history, failed calculations | Org Admin / Finance Approver | Org Admin → Tax governance → Tax liabilities, Rule history, Failed calculations (menu items hidden from other tenant roles; the API refuses them too) |
+| India supply evidence (LUT/bond, foreign-currency receipt, SEZ authorisation, OIDAR buyer status) and the customer answer "Buyer is an SEZ unit" | Org Admin / Finance Approver | Org Admin → Tax governance → India evidence; Customer tax evidence (the SEZ question shows only for customers with an Indian address). Audited, tenant-scoped; menu item hidden from other tenant roles |
 
 Why registrations should not move to Super Admin:
 
