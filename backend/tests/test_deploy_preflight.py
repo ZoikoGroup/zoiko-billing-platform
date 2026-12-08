@@ -424,8 +424,36 @@ def test_ci_required_backend_check_covers_every_gate_shard():
     jobs = _load("ci.yml")["jobs"]
     summary = jobs["backend-tests"]
     assert set(summary["needs"]) == {"backend-checks", "backend-gate"}
-    assert summary["if"] == "always()"
+    assert summary["if"] == "${{ !cancelled() }}"
     shards = jobs["backend-gate"]["strategy"]["matrix"]["shard"]
     run = "\n".join(s.get("run", "") for s in jobs["backend-gate"]["steps"])
     assert f"ci_shard.py ${{{{ matrix.shard }}}} {len(shards)}" in run
     assert shards == list(range(1, len(shards) + 1))
+
+
+def _timed(*rows):
+    return {"check_runs": [{"name": n, "status": s, "conclusion": c, "started_at": t} for n, s, c, t in rows]}
+
+
+FRONT_OK = ("frontend-tests", "completed", "success", "2026-12-08T08:58:58Z")
+
+
+def test_red_run_superseded_by_a_newer_green_run_passes():
+    # 8 Dec 2026: the cancelled push run's summary job went red at 08:58:51; the PR run went green later.
+    runs = _timed(("backend-tests", "completed", "failure", "2026-12-08T08:58:51Z"),
+                  ("backend-tests", "completed", "success", "2026-12-08T09:12:00Z"), FRONT_OK)
+    assert "CI green" in pf.check_ci("o/r", "a" * 40, "t", _fetch({"check-runs": runs}))
+
+
+def test_red_run_with_a_newer_run_still_going_is_waited_for():
+    runs = _timed(("backend-tests", "completed", "failure", "2026-12-08T08:58:51Z"),
+                  ("backend-tests", "in_progress", None, "2026-12-08T08:58:58Z"), FRONT_OK)
+    with pytest.raises(pf.Pending, match="not finished"):
+        pf._check_ci_once("o/r", "a" * 40, "t", _fetch({"check-runs": runs}), pf.REQUIRED_CHECKS)
+
+
+def test_newer_red_run_beats_an_older_green_one():
+    runs = _timed(("backend-tests", "completed", "success", "2026-12-08T08:00:00Z"),
+                  ("backend-tests", "completed", "failure", "2026-12-08T09:00:00Z"), FRONT_OK)
+    with pytest.raises(pf.Refusal, match="concluded failure"):
+        pf.check_ci("o/r", "a" * 40, "t", _fetch({"check-runs": runs}))
