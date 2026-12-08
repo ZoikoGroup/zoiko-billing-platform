@@ -347,4 +347,12 @@ def readiness_check(response: Response):
 
     db_ok = check_connection()
     response.status_code = status.HTTP_200_OK if db_ok else status.HTTP_503_SERVICE_UNAVAILABLE
-    return {"status": "ready" if db_ok else "not_ready", "checks": {"database": "ok" if db_ok else "unavailable"}}
+    body = {"status": "ready" if db_ok else "not_ready", "checks": {"database": "ok" if db_ok else "unavailable"}}
+    if db_ok:
+        # Which migration the database is on versus the one this code ships. Informational: it does not change the
+        # status code (the deploy smoke test compares them and fails the deploy loudly on a mismatch).
+        from app.core.schema_revision import schema_status
+        from app.database import engine
+
+        body["schema"] = schema_status(engine)
+    return body

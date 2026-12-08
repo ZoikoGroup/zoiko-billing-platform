@@ -17,7 +17,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Runs on the GitHub runner BEFORE the server is contacted. If any check fails the SSH job never starts and
+  # production stays 100% on the old version (4 Dec 2026: the key check used to run AFTER `git reset --hard` on the
+  # server, leaving new code on disk against an un-migrated database). Names only are printed, never a value.
+  preflight:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: Check out the code being deployed
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Pre-flight (secrets, one Alembic head, green CI)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAX_IDENTIFIER_ENCRYPTION_KEY: ${{ secrets.TAX_IDENTIFIER_ENCRYPTION_KEY }}
+          TAX_IDENTIFIER_HASH_KEY: ${{ secrets.TAX_IDENTIFIER_HASH_KEY }}
+          BILLING_SECRET_KEY: ${{ secrets.BILLING_SECRET_KEY }}
+        run: python3 backend/scripts/deploy_preflight.py all --repo "${{ github.repository }}" --sha "${{ github.sha }}"
+
   deploy:
+    needs: preflight
     runs-on: ubuntu-latest
     steps:
       - name: SSH and deploy backend + frontend
@@ -25,6 +47,9 @@ jobs:
         env:
           DEPLOY_GIT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEPLOY_REPO: ${{ github.repository }}
+          # Passed through env (not written as an expression inside the script): GitHub refuses a workflow whose
+          # `script:` string contains an expression and is longer than 21000 characters.
+          BACKEND_HEALTH_PORT: ${{ vars.BACKEND_HEALTH_PORT }}
           # Platform Stripe secrets (Plane 1 — Zoiko's own Stripe account).
           # Injected into the VM's backend/.env on every deploy so the running
           # backend reads them via pydantic-settings' env_file loader.
@@ -47,16 +72,58 @@ jobs:
           host: ${{ secrets.GCP_SSH_HOST }}
           username: ${{ secrets.GCP_SSH_USER }}
           key: ${{ secrets.GCP_SSH_KEY }}
-          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID,TAX_IDENTIFIER_ENCRYPTION_KEY,TAX_IDENTIFIER_HASH_KEY
+          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,BACKEND_HEALTH_PORT,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID,TAX_IDENTIFIER_ENCRYPTION_KEY,TAX_IDENTIFIER_HASH_KEY
           script: |
             # Fail fast on any error so a bad install/build is never reported as a success.
             set -euo pipefail
 
-            # Optional HTTP readiness-probe port for the backend on the VM.
-            # Set a GitHub Actions repository variable named BACKEND_HEALTH_PORT to enable
-            # the HTTP /ready probe (e.g. 8000 or 8001). If empty, backend health is
-            # verified authoritatively via `systemctl is-active`.
-            BACKEND_HEALTH_PORT="${{ vars.BACKEND_HEALTH_PORT }}"
+            # Defence in depth: the pre-flight job already refused to start without these. Checked again BEFORE
+            # anything on this server changes. Keys come from GitHub Actions secrets only (never hand-edited .env).
+            : "${TAX_IDENTIFIER_ENCRYPTION_KEY:?TAX_IDENTIFIER_ENCRYPTION_KEY is not provided by GitHub Actions secrets}"
+            : "${TAX_IDENTIFIER_HASH_KEY:?TAX_IDENTIFIER_HASH_KEY is not provided by GitHub Actions secrets}"
+
+            # ── Safe rollback ────────────────────────────────────────────────────────────────────────────────
+            # PHASE records how far the backend got. On any failure the EXIT trap decides:
+            #  * before the migration committed (sync, .env, pip, key check, alembic): Postgres applies the whole
+            #    upgrade in ONE transaction, so the database is unchanged. The files are put back on the previous
+            #    commit and the OLD process (still running, never restarted) keeps serving. New code is NEVER left
+            #    on disk against an old database (that is how a later restart broke login on 4 Dec).
+            #  * after the migration committed (seeds, restart, smoke test): the database is already on the new
+            #    schema, so the new code is what matches it. Rolling the files back would run old code against the
+            #    new schema, which is riskier than fixing forward. Nothing is rolled back; instructions are printed.
+            PHASE=start
+            PREV_BACKEND_SHA=""
+            BACKEND_APP_DIR=/var/www/zoiko-billing-backend/app
+            on_exit() {
+              rc=$?
+              [ "$rc" -ne 0 ] || return 0
+              trap - EXIT
+              case "$PHASE" in
+                synced|env|pip|premigrate)
+                  echo "::error::Deploy failed before the database migration committed (phase: $PHASE). The database is unchanged."
+                  if [ -n "$PREV_BACKEND_SHA" ]; then
+                    ( cd "$BACKEND_APP_DIR" \
+                      && git reset --hard "$PREV_BACKEND_SHA" \
+                      && (cd backend && source venv/bin/activate && pip install -q -r requirements.txt && deactivate) \
+                      || true ) >/dev/null 2>&1 || true
+                    echo "::error::Backend files restored to $PREV_BACKEND_SHA. The previous process was not restarted and keeps serving. Fix the cause and re-run the deploy."
+                  fi
+                  ;;
+                migrated|restarted)
+                  echo "::error::Deploy failed AFTER the database migration committed (phase: $PHASE). The database is on the new schema and the new code matches it, so nothing was rolled back."
+                  echo "::error::Do NOT re-run blindly. On the server: systemctl status zoiko-billing-backend; journalctl -u zoiko-billing-backend -n 100. If it cannot be fixed forward quickly, follow the restore path in docs/tax-implementation/RELEASE_RUNBOOK.md (restore the backup, then revert the merge)."
+                  ;;
+                backend_done)
+                  echo "::error::Backend is deployed and healthy but the frontend step failed. The old frontend is still being served (the swap is atomic). Fix the build error and re-run; both deploys are idempotent."
+                  ;;
+              esac
+            }
+            trap on_exit EXIT
+
+            # HTTP port of the backend on the VM, used by the post-deploy smoke test (/ready and the login
+            # check). Set the GitHub Actions repository variable BACKEND_HEALTH_PORT (e.g. 8000). If it is empty
+            # the port is read from the systemd unit's --port; if that fails too the smoke test fails loudly.
+            BACKEND_HEALTH_PORT="${BACKEND_HEALTH_PORT:-}"
 
             # Bounded retry for transient install/build failures (registry/network/OOM).
             # Final failure still aborts the deployment; it never suppresses errors.
@@ -134,10 +201,14 @@ jobs:
             # 1. BACKEND  (systemd unit: zoiko-billing-backend)
             # =========================================================================
             echo "::group::Backend deploy"
-            cd /var/www/zoiko-billing-backend/app
+            cd "$BACKEND_APP_DIR"
             echo "Backend working dir: $(pwd)"
+            PREV_BACKEND_SHA="$(git rev-parse HEAD)"
+            echo "Previous backend commit (rollback target): $PREV_BACKEND_SHA"
+            PHASE=synced
             git_sync_to_main
             cd backend
+            PHASE=env
             echo "Python: $(python --version 2>&1)"
             # ── Inject Stripe configuration into backend/.env ─────────────────────
             # backend/.env is gitignored (never committed) and excluded from the
@@ -177,23 +248,14 @@ jobs:
               printf 'STRIPE_WEBHOOK_SECRET=%s\n' "${STRIPE_WEBHOOK_SECRET:-}" >> "$ENV_FILE"
               echo "Plane 2 Stripe credentials written to backend/.env (values redacted)"
             fi
-            # ── Tax identifier keys (P0-2) ────────────────────────────────────────
-            # Written from GitHub Actions secrets when provided. A key already present in
-            # backend/.env is kept when the secret is empty. If either key is missing the
-            # deploy stops HERE, before migrations, with a clear message (values never echoed).
-            TAX_KEYS_MISSING=0
+            # ── Tax identifier keys (P0-2) ────────────────────────────────────────────────────────────────────
+            # Written from GitHub Actions secrets ONLY (checked present at the top of this script and by the
+            # pre-flight job). Never hand-edit these in the VM .env: the next deploy overwrites them from the
+            # secrets, and a key that exists only on the VM is lost with the VM.
             for KEY in TAX_IDENTIFIER_ENCRYPTION_KEY TAX_IDENTIFIER_HASH_KEY; do
-              VAL="${!KEY:-}"
-              if [ -n "$VAL" ]; then
-                sed -i "/^${KEY}=/d" "$ENV_FILE"
-                printf '%s=%s\n' "$KEY" "$VAL" >> "$ENV_FILE"
-              fi
-              if ! grep -q "^${KEY}=." "$ENV_FILE"; then
-                echo "::error::${KEY} is not set (GitHub Actions secret or backend/.env on the VM). Create it once and back it up before deploying migration e1a7c3d9b5f2."
-                TAX_KEYS_MISSING=1
-              fi
+              sed -i "/^${KEY}=/d" "$ENV_FILE"
+              printf '%s=%s\n' "$KEY" "${!KEY}" >> "$ENV_FILE"
             done
-            [ "$TAX_KEYS_MISSING" = 0 ] || exit 1
             chmod 600 "$ENV_FILE"
             # Every secret listed in `envs:` is exported to this script, EMPTY when
             # the GitHub secret is not set. pydantic-settings ranks environment
@@ -209,7 +271,9 @@ jobs:
             # ─────────────────────────────────────────────────────────────────────
             source venv/bin/activate
             echo "pip: $(pip --version 2>&1)"
+            PHASE=pip
             retry 2 pip install -r requirements.txt
+            PHASE=premigrate
             # Apply pending schema migrations BEFORE the restart picks up new code.
             # Without this, a PR that ships a new Alembic revision deploys code that
             # expects the new schema while the database stays on the old one -- the
@@ -224,6 +288,10 @@ jobs:
             # (not a Fernet key, or equal to the MFA key). Same check the migration and app boot run.
             python -c "from app.modules.tax.identifier_crypto import validate_keys_at_startup as v; v()" || { echo "::error::Tax identifier keys are missing or invalid (the exception above names which; key values are never printed)."; exit 1; }
             alembic upgrade head
+            PHASE=migrated
+            EXPECTED_HEAD="$(alembic heads | awk '{print $1}')"
+            [ "$(printf '%s\n' "$EXPECTED_HEAD" | wc -l)" = 1 ] || { echo "::error::alembic reports several heads after upgrade: $EXPECTED_HEAD"; exit 1; }
+            echo "Alembic head the new code expects: $EXPECTED_HEAD"
             # Phase 16 go-live rehearsal finding: a freshly migrated database
             # (new environment, disaster-recovery restore-to-empty, etc.) has
             # no commercial-plan/entitlement catalog rows, and
@@ -285,24 +353,50 @@ jobs:
               exit 1
             fi
             echo "systemd unit ${WORKER_UNIT} active: YES"
-            if [ -n "$BACKEND_HEALTH_PORT" ]; then
-              ready=0
-              for i in 1 2 3 4 5 6; do
-                if curl -fsS "http://127.0.0.1:${BACKEND_HEALTH_PORT}/ready" >/dev/null 2>&1; then
-                  ready=1
-                  echo "Backend HTTP /ready OK (port ${BACKEND_HEALTH_PORT})"
-                  break
-                fi
-                echo "Waiting for backend /ready (attempt ${i}/6)..."
-                sleep 5
-              done
-              if [ "$ready" -ne 1 ]; then
-                echo "::error::Backend /ready did not return 200 after restart"
-                exit 1
-              fi
-            else
-              echo "BACKEND_HEALTH_PORT unset; backend health verified via systemctl is-active"
+            PHASE=restarted
+            # ── Post-deploy smoke test ───────────────────────────────────────────────────────────────────────
+            # 1) /ready returns 200 and reports the database on the revision the new code expects;
+            # 2) an unauthenticated login call is answered with a 4xx (an unknown user), never a 5xx.
+            # A failure marks the deploy failed. Nothing is rolled back (the database is already migrated).
+            SMOKE_PORT="$BACKEND_HEALTH_PORT"
+            if [ -z "$SMOKE_PORT" ]; then
+              SMOKE_PORT="$(systemctl cat zoiko-billing-backend 2>/dev/null | grep -oE -- '--port[ =][0-9]+' | head -1 | grep -oE '[0-9]+' || true)"
             fi
+            if [ -z "$SMOKE_PORT" ]; then
+              echo "::error::Smoke test cannot run: set the BACKEND_HEALTH_PORT repository variable (the port the backend listens on, e.g. 8000)."
+              exit 1
+            fi
+            SMOKE_URL="http://127.0.0.1:${SMOKE_PORT}"
+            READY_BODY=""
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              if READY_BODY="$(curl -fsS --max-time 10 "${SMOKE_URL}/ready" 2>/dev/null)"; then
+                break
+              fi
+              READY_BODY=""
+              echo "Waiting for backend /ready (attempt ${i}/12)..."
+              sleep 5
+            done
+            if [ -z "$READY_BODY" ]; then
+              echo "::error::Smoke test failed: /ready did not return 200 after restart. Look at: journalctl -u zoiko-billing-backend -n 100"
+              exit 1
+            fi
+            DB_REVISION="$(printf '%s' "$READY_BODY" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("schema") or {}).get("current") or "")')"
+            if [ "$DB_REVISION" != "$EXPECTED_HEAD" ]; then
+              echo "::error::Smoke test failed: the app reports database revision '${DB_REVISION:-unknown}' but the new code expects '${EXPECTED_HEAD}'. Look at: alembic current (in backend/, venv active), journalctl -u zoiko-billing-backend -n 100"
+              exit 1
+            fi
+            echo "Smoke: /ready 200, database revision ${DB_REVISION} matches the expected head."
+            LOGIN_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST "${SMOKE_URL}/api/auth/login" \
+              -H 'Content-Type: application/json' \
+              -d '{"email":"deploy-smoke@invalid.example","password":"not-a-real-password"}' || true)"
+            case "$LOGIN_CODE" in
+              4[0-9][0-9]) echo "Smoke: unauthenticated login answered ${LOGIN_CODE} (expected 4xx)." ;;
+              *)
+                echo "::error::Smoke test failed: an unauthenticated login call returned '${LOGIN_CODE:-no response}' (expected a 4xx). Login is broken. Look at: journalctl -u zoiko-billing-backend -n 100"
+                exit 1
+                ;;
+            esac
+            PHASE=backend_done
             echo "::endgroup::"
 
             # =========================================================================
@@ -369,4 +463,5 @@ jobs:
             echo "Backend  : zoiko-billing-backend restarted and active"
             echo "Frontend : dist staged and swapped into $TARGET_BASE/html"
             echo "::endgroup::"
+            PHASE=done
             echo "Deploy complete."
