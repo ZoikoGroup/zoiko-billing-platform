@@ -156,6 +156,7 @@ const GovernancePage = lazyRoute(() => import("./modules/super-admin/GovernanceP
 const ConfigurationGovernancePage = lazyRoute(() => import("./modules/super-admin/ConfigurationGovernancePage"));
 const ReliabilityPage = lazyRoute(() => import("./modules/super-admin/ReliabilityPage"));
 const WebhookInboxPage = lazyRoute(() => import("./modules/super-admin/WebhookInboxPage"));
+const OpsHealthPage = lazyRoute(() => import("./modules/super-admin/OpsHealthPage"));
 const PlatformRolesPage = lazyRoute(() => import("./modules/super-admin/PlatformRolesPage"));
 const TenantApprovalsPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.TenantApprovalsPage })));
 const ComplianceDashboardPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.ComplianceDashboardPage })));
@@ -302,6 +303,7 @@ const SUPER_ADMIN_ROUTES = [
   { path: "/super-admin/governance/configuration", element: <ConfigurationGovernancePage /> },
   { path: "/super-admin/reliability", element: <ReliabilityPage /> },
   { path: "/super-admin/webhook-inbox", element: <WebhookInboxPage /> },
+  { path: "/super-admin/ops-health", element: <OpsHealthPage /> },
   { path: "/super-admin/platform-roles", element: <PlatformRolesPage /> },
   { path: "/super-admin/tax-approvals", element: <TenantApprovalsPage /> },
   { path: "/super-admin/tax-compliance", element: <ComplianceDashboardPage /> },

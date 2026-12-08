@@ -244,6 +244,13 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
         icon: Link2,
         visibleTo: (user) => user?.platform_role === "reliability_operator",
       },
+      // Task 12: ops_health.read (reliability_operator, auditor); the backend is the authority.
+      {
+        label: "Operations health",
+        href: "/super-admin/ops-health",
+        icon: Activity,
+        visibleTo: (user) => ["reliability_operator", "auditor"].includes(user?.platform_role),
+      },
     ],
   },
   {

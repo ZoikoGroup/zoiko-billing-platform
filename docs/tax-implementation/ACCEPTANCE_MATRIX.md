@@ -251,3 +251,7 @@ SQLite and fakes, keys generated per run: `tests/privacy/test_idor_billing_r314b
 ## Part C addendum (Task 11, 8 Dec 2026)
 
 New file backend/tests/test_stripe_controls_p01_p14.py (23 tests). P05 and P12 moved PARTIAL to PROVEN (original 62 rows: PROVEN 48, PARTIAL 4, NOT PROVEN 1, NEEDS VENDOR 6, NEEDS PEOPLE 3). P10 stays NEEDS VENDOR: see STRIPE_SANDBOX_EVIDENCE.md. Known gaps: the MFA step-up on replay has no router-level test yet; no live re-query of Stripe on payment_intent events (decision OPEN, the event is signed); balance.available is not handled.
+
+## Part D addendum (Task 12, 8 Dec 2026)
+
+New file backend/tests/privacy/test_ops_health_task12.py (12 tests): per-scope health collector and thresholds, role access to the endpoint, exception owner/severity/next action/evidence, and suspend-then-resume keeps the issued document and never reuses its number (spec 05 S05 / R02-R03 engineering part). Not done: period-close block (no period model; OPEN decision in OPERATIONS_RUNBOOK.md); provider latency and verification-outage metrics (not recorded today); drills are checklists only (NOT RUN).

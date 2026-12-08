@@ -87,9 +87,17 @@ def _aware(value: Optional[datetime]) -> Optional[datetime]:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+#: Severity of an exception. Every one blocks issuing (that is why it is listed); HIGH ones also risk a wrong or
+#: duplicate fiscal record, so someone must look first. Unknown codes are MEDIUM.
+HIGH_SEVERITY = frozenset({"PROVIDER_REVIEW_REQUIRED", "ISSUING_OVERDUE", "PROVIDER_CONTRADICTS_CONTEXT",
+                           "PROVIDER_UNAVAILABLE", "OUTSIDE_PACK_COVERAGE", "NO_APPROVED_RATE"})
+
+
 def _owner(code: str) -> dict:
+    """Owner, severity, next action and the evidence code for an exception (spec 05: every exception has all four)."""
     owner, resolution = OWNERS.get(code, ("billing_admin", "Review the reason and request a new tax quote."))
-    return {"owner": owner, "resolution": resolution}
+    return {"owner": owner, "resolution": resolution, "next_action": resolution,
+            "severity": "HIGH" if code in HIGH_SEVERITY else "MEDIUM", "evidence_code": code or "UNKNOWN"}
 
 
 def engine_label(quote: TaxQuote) -> Optional[str]:

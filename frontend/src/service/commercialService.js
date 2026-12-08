@@ -277,3 +277,6 @@ export const assignOrganizationPlan = (organizationId, { planId, reason, activat
     reason,
     activation,
   });
+
+// ── Operations health (Task 12; aggregate per-scope metrics, no customer data) ──
+export const getOpsHealth = () => api.get("/api/v1/super-admin/ops-health");

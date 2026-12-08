@@ -161,6 +161,9 @@ class Settings(BaseSettings):
     # ZB-TAX-ARCH-001 Phase 8 PR 2: scheduled activation.
     TAX_ACTIVATION_INTERVAL_MINUTES: int = 1
     TAX_ALERT_ACTIVATION_LATE_MINUTES: int = 10
+    # Task 12: per-scope overrides for tax/ops_health.py, JSON like {"IN": {"irp_pending_age_minutes": 120}}.
+    # Defaults there are provisional (set from a real workload baseline).
+    TAX_OPS_THRESHOLD_OVERRIDES: str = ""
     # Phase 7 PR 1: shadow compare (app/modules/tax/shadow_service.py).
     TAX_SHADOW_ENABLED: bool = True
     TAX_SHADOW_INTERVAL_MINUTES: int = 15

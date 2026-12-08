@@ -142,6 +142,8 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     # bodies are never exposed and a replay re-runs money-affecting handlers.
     "webhook_inbox.read": {PlatformRole.RELIABILITY_OPERATOR},
     "webhook_inbox.replay": {PlatformRole.RELIABILITY_OPERATOR},
+    # Task 12: aggregate per-scope health (no customer data). Read-only for both roles.
+    "ops_health.read": {PlatformRole.RELIABILITY_OPERATOR, PlatformRole.AUDITOR},
     # ── Tenant tax approvals (P0-9): Zoiko's approver decides a tenant's tax
     # activation / regime change from a redacted view. Explicit-only.
     "tenant_tax.read": {PlatformRole.TENANT_TAX_APPROVER},
@@ -178,6 +180,7 @@ EXPLICIT_ONLY_CAPABILITIES: frozenset[str] = frozenset({
     "tax_registry.approve",
     "webhook_inbox.read",
     "webhook_inbox.replay",
+    "ops_health.read",
     "tenant_tax.read",
     "tenant_tax.decide",
     "tax_compliance.read",
