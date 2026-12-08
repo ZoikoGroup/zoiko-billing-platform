@@ -234,6 +234,9 @@ class Settings(BaseSettings):
     STRIPE_WEBHOOK_CONNECT_SECRET: str = ""
     # Signature timestamp tolerance (seconds). Stripe's default is 300; stated here so it is a visible control.
     STRIPE_WEBHOOK_TOLERANCE_SECONDS: int = 300
+    # P13: a cleared card payment older than this many days that is in none of the listed payouts is flagged
+    # UNSETTLED_PAYMENT. PROVISIONAL: set it from real Stripe settlement timing for the account's country and method.
+    STRIPE_SETTLEMENT_GRACE_DAYS: int = 7
     # Replaying a failed / dead-letter / quarantined webhook moves money state: a fresh MFA factor is required.
     WEBHOOK_REPLAY_STEP_UP_REQUIRED: bool = True
     STRIPE_CURRENCY_DEFAULT: str = "usd"

@@ -15,19 +15,21 @@ Per-scope thresholds: defaults live in `backend/app/modules/tax/ops_health.py` (
 | unmatched_oldest_age_hours | ALL | 24 h | As above; escalate the oldest. | finance operations | HIGH |
 | quote_error_rate | market | 20 percent, at least 10 quotes in the window | Check the provider circuit and credentials (Provider operations). Quotes fail closed, nothing is taxed at 0 percent. | tax operations | HIGH |
 | missing_rule_quotes | market | 1 | A supply had no effective rate or activation. Tax team publishes a rate or the tenant requests an activation. Do not widen coverage to silence it. | zoiko_tax_team | HIGH |
+| provider_latency_p95_ms | ALL | 5000 ms, at least 10 calls | Slowest provider p95 over the window. Check the provider's status page and the circuit; quotes fail closed when it errors. | tax operations | MEDIUM |
+| verification_unavailable_rate | GB, AU, EU | 50 percent, at least 5 lookups | An authority lookup service (HMRC, ABN Lookup, VIES) is failing. Nothing is verified or erased during an outage; buyers stay unverified. | tax operations | MEDIUM |
 | fx_stale_policies | market | 1 | Load the missing statutory rate (Statutory FX policy). Documents needing it are held, not guessed. | tax operations | MEDIUM |
 | irp_pending_age_minutes | IN | 60 min | An e-invoice has an unknown outcome. Run the status check; do not resubmit with a new document identity. | tax operations | HIGH |
 | irp_rejected_count | IN | 1 | Correct the pre-issue facts and resubmit the same document identity. | tax operations | MEDIUM |
 
-## Not measured today (shown as "not recorded", never as healthy)
-- Provider latency: response times are not stored. Needs a timing column before an alert is meaningful.
-- Verification outage: an UNAVAILABLE authority answer is not stored, so an outage cannot be counted.
+## Not measured today
+Nothing. Provider latency is stored per call (`tax_provider_call_samples`, 14 days) and verification outage is counted from the stored UNAVAILABLE attempts. An earlier version of this runbook said verification outages were not stored; that was wrong (UNAVAILABLE attempts are recorded). `not_recorded` in the payload lists any metric that cannot be measured and is empty today.
 
 ## Exceptions
 Every governed-tax exception carries an owner role, severity (HIGH or MEDIUM), next action and an evidence code (`TaxExceptionService`). Reconciliation exceptions carry an owner (acknowledge) and a resolution note.
 
 ## Closing a reconciliation period
-**OPEN decision.** The platform has reconciliation *runs* and exceptions but no "period" that is opened or closed, so a block on closing a period with unresolved discrepancies cannot be implemented without a new model and migration. Needed from the owner: define the period, who may close it, and the maker-checker for a documented override. Until then, finance should not treat a period as closed while `unmatched_items` is above zero.
+Built (Task 12, spec 05). `POST /api/super-admin/reconciliation-periods/{org_id}/close` with a period start and end. A period whose organization has unresolved reconciliation exceptions (from runs started inside the period) stays **blocked**: nothing closes by default. Resolve the items and ask again, or a **second authorised user** (platform administrator, not the person who asked) records an override at `.../{period_id}/override` with a documented reason (at least 20 characters) and a current authenticator code. The override is audited (`recon_period_override`) and the row keeps who asked, who overrode, why, and how many items were open. A closed period cannot be closed or overridden again.
+**Still OPEN, for Finance:** the business policy: which items may ever be overridden, who the second approver should be, and whether a period can be reopened. The mechanism is in place; the policy is not decided.
 
 ## Kill switch
 Suspending a certification scope stops new quotes and issuing for that scope (refusal `CERT_HELD`). Credit notes, debit notes, voids and refunds on existing documents keep working. Resuming does not renumber or reissue anything. Tests: `tests/privacy/test_scope_suspension_r314.py`, `tests/privacy/test_ops_health_task12.py`.

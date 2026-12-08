@@ -17,6 +17,8 @@ const LABELS = {
   fx_stale_policies: "Stale FX policies",
   irp_pending_age_minutes: "Oldest IRP pending (min)",
   irp_rejected_count: "IRP rejected",
+  provider_latency_p95_ms: "Slowest provider p95 latency (ms)",
+  verification_unavailable_rate: "Authority lookups unavailable",
 };
 
 export default function OpsHealthPage() {

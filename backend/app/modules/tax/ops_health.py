@@ -38,13 +38,18 @@ DEFAULT_THRESHOLDS = {
     "missing_rule_quotes": 1,
     "fx_stale_policies": 1,
     "quote_error_rate": 0.2,
+    "provider_latency_p95_ms": 5000,
+    "provider_min_calls": 10,
+    "verification_unavailable_rate": 0.5,
+    "verification_min_attempts": 5,
 }
 
-#: Metrics we cannot measure today, with the reason. Shown so nobody reads a missing number as a good one.
-NOT_RECORDED = {
-    "provider_latency": "response times are not stored; add a timing column before this can be alerted on",
-    "verification_outage": "an UNAVAILABLE authority answer is not stored (only decided answers are), so an outage cannot be counted",
-}
+#: Metrics we cannot measure, with the reason, so nobody reads a missing number as a good one. Empty today: provider
+#: latency (tax_provider_call_samples) and verification outage (tax_verification_attempts, UNAVAILABLE rows) are both stored.
+NOT_RECORDED: dict = {}
+
+#: The market each authority lookup serves (verification_services).
+VERIFICATION_SCOPE = {"hmrc_vat": "GB", "abn_lookup": "AU", "vies": "EU"}
 
 #: Codes that mean no effective rule covered the supply.
 _MISSING_RULE_MARKERS = ("no_approved_rate", "no_effective_activation", "outside_pack_coverage", "no effective")
@@ -151,6 +156,47 @@ def _missing_rules(db: Session, since: datetime) -> dict:
     return out
 
 
+def _p95(values: list) -> Optional[int]:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return int(ordered[min(len(ordered) - 1, max(0, -(-95 * len(ordered) // 100) - 1))])   # nearest rank
+
+
+def _provider_latency(db: Session, since: datetime) -> dict:
+    from app.modules.tax.provider_models import TaxProviderCallSample
+
+    out: dict = {}
+    for name, kind, ms, ok in db.query(TaxProviderCallSample.provider_name, TaxProviderCallSample.call_kind,
+                                       TaxProviderCallSample.duration_ms, TaxProviderCallSample.ok).filter(
+            TaxProviderCallSample.created_at >= since):
+        row = out.setdefault(name, {"calls": 0, "errors": 0, "_ms": []})
+        row["calls"] += 1
+        row["errors"] += 0 if ok else 1
+        row["_ms"].append(ms)
+    for row in out.values():
+        row["p95_ms"] = _p95(row["_ms"])
+        row["max_ms"] = max(row["_ms"])
+        del row["_ms"]
+    return out
+
+
+def _verification(db: Session, since: datetime) -> dict:
+    from app.modules.tax.verification_models import VerificationAttempt
+
+    out: dict = {}
+    for service, outcome, n in db.query(VerificationAttempt.service, VerificationAttempt.outcome,
+                                        func.count(VerificationAttempt.id)).filter(
+            VerificationAttempt.created_at >= since).group_by(VerificationAttempt.service, VerificationAttempt.outcome):
+        code = VERIFICATION_SCOPE.get(service, "UNKNOWN")
+        row = out.setdefault(code, {"attempts": 0, "unavailable": 0})
+        row["attempts"] += int(n)
+        row["unavailable"] += int(n) if outcome == "UNAVAILABLE" else 0
+    for row in out.values():
+        row["unavailable_rate"] = round(row["unavailable"] / row["attempts"], 4) if row["attempts"] else 0.0
+    return out
+
+
 def _flag(metric, value, limit, label):
     firing = value is not None and value >= limit
     return {"metric": metric, "value": value, "threshold": limit, "firing": bool(firing), "label": label,
@@ -167,6 +213,7 @@ def collect(db: Session, now: Callable = _now) -> dict:
     since = current - timedelta(minutes=window)
     webhooks, unmatched, einv = _webhooks(db, current), _unmatched(db, current), _einvoice(db, current)
     fx, missing = _fx(db, current.date()), _missing_rules(db, since)
+    latency, verification = _provider_latency(db, since), _verification(db, since)
 
     scopes: dict = {}
 
@@ -180,10 +227,11 @@ def collect(db: Session, now: Callable = _now) -> dict:
     allm["outbox"] = mon["outbox"]
     allm["reconciliation_heartbeat"] = mon["reconciliation"]
     allm["open_circuits"] = mon["open_circuits"]
+    allm["provider_latency"] = {"window_minutes": window, "providers": latency}
     allm["not_recorded"] = dict(NOT_RECORDED)
 
     # per market
-    codes = set(mon["by_market"]) | set(fx) | set(missing)
+    codes = set(mon["by_market"]) | set(fx) | set(missing) | set(verification)
     codes.update(c for c in ("IN",) if einv["pending"] or einv["rejected"] or einv["review_required"])
     for code in sorted(codes):
         m = scope(code)["metrics"]
@@ -194,6 +242,7 @@ def collect(db: Session, now: Callable = _now) -> dict:
                        if q["quotes"] else 0.0}
         m["missing_effective_rule_quotes"] = int(missing.get(code, 0))
         m["fx"] = fx.get(code, {"policies": 0, "stale": 0})
+        m["verification"] = verification.get(code, {"attempts": 0, "unavailable": 0, "unavailable_rate": 0.0})
         if code == "IN":                                  # IRP is India only
             m["irp"] = einv
 
@@ -213,6 +262,10 @@ def collect(db: Session, now: Callable = _now) -> dict:
             ua = mm["unmatched_items"]["oldest_age_seconds"]
             alerts.append(_flag("unmatched_oldest_age_hours", None if ua is None else ua // 3600,
                                 t["unmatched_oldest_age_hours"], "Oldest unresolved item"))
+            slow = [p["p95_ms"] for p in mm["provider_latency"]["providers"].values()
+                    if p["calls"] >= t["provider_min_calls"] and p["p95_ms"] is not None]
+            alerts.append(_flag("provider_latency_p95_ms", max(slow) if slow else None, t["provider_latency_p95_ms"],
+                                "Slowest provider p95 latency (ms)"))
         else:
             n = mm["quotes"]
             enough = n["quotes"] >= mon["thresholds"]["rate_min_quotes"]
@@ -220,6 +273,10 @@ def collect(db: Session, now: Callable = _now) -> dict:
                                 "Quote error rate"))
             alerts.append(_flag("missing_rule_quotes", mm["missing_effective_rule_quotes"],
                                 t["missing_rule_quotes"], "Quotes with no effective rule"))
+            v = mm["verification"]
+            alerts.append(_flag("verification_unavailable_rate",
+                                v["unavailable_rate"] if v["attempts"] >= t["verification_min_attempts"] else None,
+                                t["verification_unavailable_rate"], "Authority lookups unavailable"))
             alerts.append(_flag("fx_stale_policies", mm["fx"]["stale"], t["fx_stale_policies"], "FX policies stale"))
             if "irp" in mm:
                 age = mm["irp"]["pending_oldest_age_seconds"]

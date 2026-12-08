@@ -30,6 +30,7 @@ Rules for the person running it:
 | 10 | Open and close a test dispute (`stripe trigger charge.dispute.created`, then close) | Dispute recorded and closed, journal consistent | P12 |
 | 11 | Deauthorize the connected account from Stripe | History and credit notes stay readable, new card charges blocked | P05 |
 | 12 | With the connected account of tenant A, check tenant B's data in the app | No data from A visible to B | P14 |
+| 13 | Complete a test payment, a partial refund and a test dispute on the connected account, wait for a real test payout, then run payout reconciliation (`POST` account-link reconcile with a created_gte range) | The payout matches gross, fee and net; the refund and dispute adjustment match Billing records; no UNSETTLED_PAYMENT after the account's real settlement delay | P13 |
 
 ## Evidence table (to be filled by the person who ran it)
 | # | Date (UTC) | Run by | Account (last 4) | Event id (first 8) | Result | Screenshot or log path |
@@ -46,8 +47,12 @@ Rules for the person running it:
 | 10 | | | | | | |
 | 11 | | | | | | |
 | 12 | | | | | | |
+| 13 | | | | | | |
 
 ## Open items
 - OPEN: payment events are trusted on their signature; the app does not re-query Stripe for the PaymentIntent (decision for the owner).
 - OPEN: `balance.available` is not handled; P13 settlement timing needs real balance transactions from this run.
 - Nothing in this file is an approval. A completed table moves P10 to evidence-collected; approval is a human decision.
+
+## P13: exact evidence needed
+The reconciliation logic is built and tested on synthetic fixtures (test_stripe_p13_reconciliation.py). From the run above, record: (1) the real fee Stripe charged on a test charge, to check it against the stored fee; (2) one real refund and one real dispute adjustment balance transaction and that both match; (3) the number of days from charge to payout on this account, to set `STRIPE_SETTLEMENT_GRACE_DAYS` (default 7, provisional) from real timing. Redact ids as above.

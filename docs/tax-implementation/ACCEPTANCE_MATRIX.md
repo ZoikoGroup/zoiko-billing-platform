@@ -29,7 +29,7 @@ Several PARTIAL rows are partial only because the last part needs a vendor or a 
 | P10 | Real connected-account sandbox event | **NEEDS VENDOR** | test_stripe_plane2_gap1.py::TestConnectWebhookRouting::test_connect_webhook_resolves_tenant_via_envelope_account, ::test_unmapped_connect_account_records_null_org_without_guessing; test_stripe_payout_events.py::test_tenant_comes_from_the_connected_account_not_the_event_body | a real connected-account sandbox event needs a Stripe test account |
 | P11 | Partial then overpayment | **PROVEN** | test_payments_matrix_r311.py::test_p11_overpayment_keeps_excess_as_unapplied_payment, ::test_p11_partial_then_overpayment_exact_allocation, ::test_p11_payment_after_invoice_already_settled_is_all_unapplied, ::test_p11_session_without_total_keeps_balance_behaviour, ::test_p11_session_in_other_currency_is_not_trusted, ::test_p11_payment_intent_overpayment_also_leaves_unapplied | no UI test of the unapplied list |
 | P12 | Partial refund and dispute open/close | **PROVEN** | test_stripe_plane2.py::TestRefundAllocatedPayment, ::TestDisputes; test_stripe_plane2_phase_gaps.py::TestLostDisputeAdjustment; test_stripe_webhook_inbox.py::test_refund_failed_*; test_stripe_controls_p01_p14.py (partial refunds and a dispute booked separately from credit notes; refund currency mismatch not booked; cross-tenant dispute ignored) | real Stripe objects are P10 (vendor) |
-| P13 | Processor fee and payout reconcile | **PARTIAL** | test_stripe_account_links.py::test_a_clean_payout_matches_gross_fee_and_net, ::test_every_difference_is_flagged_and_nothing_is_changed; test_stripe_payout_events.py::test_payout_paid_updates_the_reconciliation_of_the_connected_accounts_tenant | settlement-timing case and real balance transactions need vendor data |
+| P13 | Processor fee and payout reconcile | **NEEDS VENDOR** | test_stripe_account_links.py::test_a_clean_payout_matches_gross_fee_and_net, ::test_every_difference_is_flagged_and_nothing_is_changed; test_stripe_payout_events.py::test_payout_paid_updates_the_reconciliation_of_the_connected_accounts_tenant; test_stripe_p13_reconciliation.py (SYNTHETIC test-mode-shaped balance transactions: charge, refund, dispute adjustment, fees, settlement timing UNSETTLED_PAYMENT) | engineering done. Needs real test-mode data: balance transactions and payouts from a test connected account with a real fee, a refund, a dispute adjustment and a payout, plus the account's real settlement delay to set STRIPE_SETTLEMENT_GRACE_DAYS (7, provisional) |
 | P14 | Zoiko tax plus PSP automatic tax | **PROVEN** | test_payments_matrix_r311.py::test_p14_checkout_session_disables_stripe_automatic_tax_and_charges_frozen_balance, ::test_p14_psp_tax_in_session_total_never_changes_invoice_tax_or_total | account-level Stripe Tax setting not readable without a live key (neutralised per session) |
 
 ### Matrix B: tax facts and rules (D03-T01 to T10)
@@ -118,7 +118,7 @@ Spec 05 "Engineering acceptance & recovery" numbers its tests P01-P14, T01-T20, 
 | CL-P10 | Real connected-account context captured and verified | P10 | **NEEDS VENDOR** | a real connected-account sandbox event needs a Stripe test account |
 | CL-P11 | Partial/overpayment allocation controlled | P11 | **PROVEN** | no UI test of the unapplied list |
 | CL-P12 | Partial refund and dispute reconcile | P12 | **PROVEN** | test_stripe_controls_p01_p14.py |
-| CL-P13 | Fee and payout match | P13 | **PARTIAL** | settlement-timing case and real balance transactions need vendor data |
+| CL-P13 | Fee and payout match | P13 | **NEEDS VENDOR** | logic built and tested on synthetic fixtures; real test-mode balance transactions and settlement timing still needed |
 | CL-P14 | No duplicate invoice/Stripe tax | P14 | **PROVEN** | account-level Stripe Tax setting not readable without a live key (neutralised per session) |
 | CL-T01 | UK inclusive/exclusive vs golden fixtures | D03-T01 | **PROVEN** | inclusive-price UK case not asserted |
 | CL-T02 | AU GST status | D03-T02 | **PROVEN** | the hold is proven on the country-agnostic context layer and the ABN adapter against fakes; a real ABN lookup needs the ABN GUID (NEEDS VENDOR) |
@@ -197,24 +197,24 @@ Original 62 rows (Matrix A-D and ARCH-T), before and after the 8 Dec 2026 work (
 | Status | Before (4 Dec) | After (8 Dec, Part B) |
 | --- | ---: | ---: |
 | PROVEN | 40 | **48** |
-| PARTIAL | 19 | **4** |
+| PARTIAL | 19 | **3** |
 | NOT PROVEN | 1 | **1** |
-| NEEDS VENDOR | 1 | **6** |
+| NEEDS VENDOR | 1 | **7** |
 | NEEDS PEOPLE | 1 | **3** |
 | Total | 62 | **62** |
 
 | Status | Matrix A (P) | Matrix B (T01-T10) | Matrix C (T11-T20) | Matrix D (S, R) | Handoff (ARCH-T) | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | PROVEN | 12 | 7 | 7 | 4 | 18 | **48** |
-| PARTIAL | 1 | 1 | 0 | 2 | 0 | **4** |
+| PARTIAL | 0 | 1 | 0 | 2 | 0 | **3** |
 | NOT PROVEN | 0 | 0 | 1 | 0 | 0 | **1** |
-| NEEDS VENDOR | 1 | 2 | 0 | 1 | 2 | **6** |
+| NEEDS VENDOR | 2 | 2 | 0 | 1 | 2 | **7** |
 | NEEDS PEOPLE | 0 | 0 | 2 | 1 | 0 | **3** |
 | Total | 14 | 10 | 10 | 8 | 20 | **62** |
 
 Why PARTIAL dropped by 13 and PROVEN rose by 6: six rows were closed by new tests (D03-T02, T10, T19, T20, R01, ARCH-T19; D03-S01 gained the non-tax billing IDOR matrix but stays PARTIAL), and seven rows whose remainder is purely a vendor or a person were re-labelled NEEDS VENDOR (D03-T04, D03-T05, D03-S04, ARCH-T06, ARCH-T07) or NEEDS PEOPLE (D03-T13, D03-T16) instead of PARTIAL. Re-labelling is not progress in proof; it says who must act.
 
-Rows still PARTIAL (engineering work remains): P13 (settlement timing needs vendor data), D03-T07 (pack-version overlap test), D03-S01 (worker, storage, cache paths), D03-S03 (CI-artifact scan; vault evidence is people).
+Rows still PARTIAL (engineering work remains): D03-T07 (pack-version overlap test), D03-S01 (worker, storage, cache paths), D03-S03 (CI-artifact scan; vault evidence is people).
 
 Qualified PROVEN rows (not counted as strict): D03-T02 (context layer), D03-T09 (quote layer), D03-T14, D03-T15 (fake IRP), D03-T19 (tax basis), D03-T20 (tax record), D03-R03 (fake provider). Strict figure: 39 PROVEN with no qualifier.
 
@@ -222,9 +222,9 @@ Close-out IDs (new, same behaviour mapped, not added to the totals above): Matri
 
 Open rows at a glance:
 - NOT PROVEN: D03-T12 (India SEZ/export relief). Decision 2026-12-04: needs Tax Lead rules before building. Also C04-T08 (US nexus change), C04-T14 (CA registration scheme), C04-T19 (India OIDAR).
-- NEEDS VENDOR: P10 (real connected-account sandbox event), D03-T04, D03-T05, D03-S04, ARCH-T06, ARCH-T07.
+- NEEDS VENDOR: P10 (real connected-account sandbox event), P13 (real balance transactions and settlement timing), D03-T04, D03-T05, D03-S04, ARCH-T06, ARCH-T07.
 - NEEDS PEOPLE: D03-S05 (restore drill on real infrastructure), D03-T13, D03-T16 (signed law and supply-class rules).
-- PARTIAL with a test gap we can close: P13 (Task 11, vendor data), D03-T07, D03-S01, D03-S03.
+- PARTIAL with a test gap we can close: D03-T07, D03-S01, D03-S03.
 
 ## G4 (Engineering + QA) evidence pack: what this document does and does not prove
 
@@ -255,3 +255,7 @@ New file backend/tests/test_stripe_controls_p01_p14.py (23 tests). P05 and P12 m
 ## Part D addendum (Task 12, 8 Dec 2026)
 
 New file backend/tests/privacy/test_ops_health_task12.py (12 tests): per-scope health collector and thresholds, role access to the endpoint, exception owner/severity/next action/evidence, and suspend-then-resume keeps the issued document and never reuses its number (spec 05 S05 / R02-R03 engineering part). Not done: period-close block (no period model; OPEN decision in OPERATIONS_RUNBOOK.md); provider latency and verification-outage metrics (not recorded today); drills are checklists only (NOT RUN).
+
+## Afternoon addendum, Part A (8 Dec 2026)
+
+Original 62 rows now: PROVEN 48, PARTIAL 3, NOT PROVEN 1, NEEDS VENDOR 7, NEEDS PEOPLE 3. P13 moved PARTIAL to NEEDS VENDOR: the reconciliation logic is built and tested on synthetic fixtures (backend/tests/test_stripe_p13_reconciliation.py); only real test-mode data is missing. New tests: test_ops_metrics_part_a.py (provider latency, verification outage), privacy/test_recon_period_close.py (period close maker-checker).

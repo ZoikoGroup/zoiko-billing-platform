@@ -51,7 +51,7 @@ def test_thresholds_are_provisional_and_overridable_per_scope(db_session, monkey
 
 def test_unmeasurable_metrics_are_declared_not_silently_green(db_session):
     allm = ops_health.collect(db_session)["scopes"][0]["metrics"]
-    assert set(allm["not_recorded"]) == {"provider_latency", "verification_outage"}
+    assert allm["not_recorded"] == {}
 
 
 def test_unresolved_reconciliation_items_count_and_age(db_session):

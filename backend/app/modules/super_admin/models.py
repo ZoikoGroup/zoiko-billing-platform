@@ -24,6 +24,7 @@ from sqlalchemy import (
     JSON,
     Boolean,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -90,6 +91,9 @@ class PlatformAuditAction(str, enum.Enum):
     PLATFORM_ACCESS_DENIED = "platform_access_denied"
     # P0-6: a platform operator re-drove a failed/dead-letter webhook inbox row.
     WEBHOOK_REPLAYED = "webhook_replayed"
+    # Task 12: a tenant reconciliation period was closed / closed over unresolved items by a second user.
+    RECON_PERIOD_CLOSED = "recon_period_closed"
+    RECON_PERIOD_OVERRIDE = "recon_period_override"
     # P0-9: tenant tax approver approved/rejected a tenant tax proposal.
     TENANT_TAX_DECISION = "tenant_tax_decision"
     # P0-10: certification register change (scope, gate signature, flag, state).
@@ -687,3 +691,29 @@ class ReconciliationException(Base):
 
     run = relationship("ReconciliationRun", back_populates="exceptions")
     owner = relationship("User", foreign_keys=[owner_user_id])
+
+
+class ReconciliationPeriodClose(Base):
+    """Task 12 (spec 05): closing a tenant's reconciliation period. A period with unresolved financial discrepancies
+    cannot be closed; it stays "blocked" until they are resolved, or until a SECOND authorised user records a
+    documented override (reason, MFA, audited). One row per (organization, period). Never edited once closed."""
+
+    __tablename__ = "reconciliation_period_closes"
+    __table_args__ = (
+        sa.UniqueConstraint("organization_id", "period_start", "period_end", name="uq_recon_period_org_range"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    period_start = Column(Date, nullable=False)
+    period_end = Column(Date, nullable=False)
+    status = Column(String(30), nullable=False)               # blocked | closed | closed_with_override
+    unresolved_count = Column(Integer, nullable=False, default=0)
+    unresolved_summary = Column(JSON, nullable=True)           # {kind: count}; no entity ids, amounts or names
+    requested_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    requested_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    closed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    closed_at = Column(DateTime, nullable=True)
+    override_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    override_reason = Column(String(500), nullable=True)
+    override_at = Column(DateTime, nullable=True)

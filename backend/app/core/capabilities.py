@@ -144,6 +144,10 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     "webhook_inbox.replay": {PlatformRole.RELIABILITY_OPERATOR},
     # Task 12: aggregate per-scope health (no customer data). Read-only for both roles.
     "ops_health.read": {PlatformRole.RELIABILITY_OPERATOR, PlatformRole.AUDITOR},
+    # Task 12 (spec 05): close a tenant reconciliation period (the "maker", same role as other reconciliation writes) and
+    # the second-person override over unresolved items (platform administrator only; MFA; never the same user).
+    "reconciliation_period.close": {PlatformRole.SECURITY_OPERATOR},
+    "reconciliation_period.override": set(),
     # ── Tenant tax approvals (P0-9): Zoiko's approver decides a tenant's tax
     # activation / regime change from a redacted view. Explicit-only.
     "tenant_tax.read": {PlatformRole.TENANT_TAX_APPROVER},
