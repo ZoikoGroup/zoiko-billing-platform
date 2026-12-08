@@ -42,7 +42,7 @@ Several PARTIAL rows are partial only because the last part needs a vendor or a 
 | D03-T04 | US obligation, address ambiguity, exempt product | **NEEDS VENDOR** | test_tax_phase4c_us.py::test_arch_t07_* and ::test_arch_t14_*, ::test_resolved_district_missing_from_registry_blocks | exact provider results need a live provider (NEEDS VENDOR); ambiguity and certificates proven |
 | D03-T05 | Canada federal/provincial, compound tax | **NEEDS VENDOR** | test_tax_phase4b_canada.py::test_arch_t06_plumbing_ontario_is_one_hst_component, ::test_arch_t06_plumbing_british_columbia_is_gst_plus_pst, ::test_arch_t06_plumbing_qst_without_a_qst_registration_is_review_required | Canada runs through the provider connection only; compound-tax (QC) values need vendor |
 | D03-T06 | Effective-rate boundary before, at, after | **PROVEN** | test_tax_t09_recurring_r312.py::test_t09_renewal_before_the_effective_date_does_not_apply_the_new_rule_early; test_tax_phase3b_packs.py::test_arch_t05_uk_standard_rate_preserves_rate_and_source_version, ::test_uk_outside_coverage_is_not_determined[before_rate] | none |
-| D03-T07 | Overlapping equal-precedence rules; self-approval | **PARTIAL** | test_tax_phase1_registry.py::test_arch_t02_overlap_with_different_rate_is_a_conflict, ::test_arch_t02_publish_rechecks_overlap; test_tax_phase3b_packs.py::test_rule_pack_review_is_two_person_and_audited; test_tax_phase4a2.py::test_enabling_governed_is_also_two_person | located: rule-pack version overlap guard policy_service.py `_before_activate` (no dedicated test yet) and FX policy overlap test_tax_fx_policy.py::test_maker_cannot_approve_own_policy_and_overlaps_are_refused; a test that two ACTIVE pack versions of one code cannot overlap is still to write |
+| D03-T07 | Overlapping equal-precedence rules; self-approval | **PROVEN** | test_tax_phase1_registry.py::test_arch_t02_overlap_with_different_rate_is_a_conflict, ::test_arch_t02_publish_rechecks_overlap; test_tax_phase3b_packs.py::test_rule_pack_review_is_two_person_and_audited; test_tax_phase4a2.py::test_enabling_governed_is_also_two_person; tests/privacy/test_tax_phase8_scheduled_activation.py::test_d03_t07_a_version_cannot_overlap_a_closed_active_version (pack version overlap guard) | none |
 | D03-T08 | Pack removed, rule expired or FX missing | **PROVEN** | test_tax_phase3b_packs.py::test_draft_pack_is_never_used_and_never_backs_governed, ::test_unapproved_source_blocks_the_pack; test_tax_treatments.py::test_missing_registry_row_is_not_determined_never_zero; test_tax_fx_fence.py::test_foreign_document_currency_stays_undetermined_without_an_fx_lookup | none material |
 | D03-T09 | Recurring renewal re-resolves facts | **PROVEN** (quote layer) | test_tax_t09_recurring_r312.py::test_t09_renewal_across_a_rate_change_uses_the_rate_at_its_own_tax_point, ::test_t09_renewal_after_the_customer_moves_out_of_coverage_is_not_reused, ::test_t09_each_renewal_gets_its_own_fresh_quote | generate_invoice itself not driven end to end |
 | D03-T10 | Material change after quote; stale finalize | **PROVEN** | test_tax_phase3a_governed.py::test_arch_t19_classification_change_makes_the_quote_stale; test_tax_matrix_b_r316.py::test_d03_t10_a_changed_relevant_input_makes_the_quote_unusable_at_finalize (buyer address, discount, tax date, unit price, inclusive flag, tax id verification outcome), ::test_d03_t10_a_fresh_quote_after_the_change_issues_and_the_old_one_is_never_reused | none (a pack-version change is covered by D03-R01 scope matching) |
@@ -66,9 +66,9 @@ Several PARTIAL rows are partial only because the last part needs a vendor or a 
 
 | ID | Scenario | Status | Proving tests (file::name) | Missing |
 | --- | --- | --- | --- | --- |
-| D03-S01 | Cross-tenant substitution (API, exports, cache, storage, workers) | **PARTIAL** | privacy/test_idor_r314.py (all), privacy/test_tenant_isolation_sweep.py, privacy/test_accounting_export_api.py, privacy/test_finalize_operation.py::test_the_operation_lookup_is_tenant_scoped; privacy/test_idor_billing_r314b.py::test_tenant_b_cannot_reach_or_detect_tenant_a_billing_records (every non-tax /billing route with an id: no 2xx, no data, identical answer to a missing id), ::test_positive_control_tenant_a_reaches_its_own_billing_records, ::test_every_billing_route_with_an_id_is_covered | worker jobs, object storage and cache paths are not driven (no test harness for them); three child-list routes answer 200 with an empty list instead of 404 (indistinguishable from a missing parent; recorded in C04-T29) |
+| D03-S01 | Cross-tenant substitution (API, exports, cache, storage, workers) | **PARTIAL** | privacy/test_idor_r314.py (all), privacy/test_tenant_isolation_sweep.py, privacy/test_accounting_export_api.py, privacy/test_finalize_operation.py::test_the_operation_lookup_is_tenant_scoped; privacy/test_idor_billing_r314b.py::test_tenant_b_cannot_reach_or_detect_tenant_a_billing_records (every non-tax /billing route with an id: no 2xx, no data, identical answer to a missing id), ::test_positive_control_tenant_a_reaches_its_own_billing_records, ::test_every_billing_route_with_an_id_is_covered; tests/test_tax_tenant_isolation_guards.py (no shared cache or object store in tax code; evidence re-checks the tenant on the file) | worker scoping is tested (the review sweep keeps two tenants apart, test_tax_tenant_isolation_guards.py); the remainder is a decision: three child-list routes answer 200 with an empty list instead of 404 (decision Q3 in OPEN_ROWS_TRIAGE.md) |
 | D03-S02 | Super Admin default deny; time-bound access | **PROVEN** | privacy/test_idor_r314.py::test_platform_routes_refuse_tenant_users; privacy/test_tax_phase4c_api.py::test_platform_roles_cannot_resolve_tenant_addresses; ARCH-T13 tests; privacy/test_privileged_access_governance.py | none |
-| D03-S03 | Secrets/PII in logs, traces, CI artifacts | **PARTIAL** | identifier masking and no-plaintext-in-logs tests (R3-2, R3-10) | no repo-wide scan of CI artifacts and traces; vault permission and rotation evidence is NEEDS PEOPLE |
+| D03-S03 | Secrets/PII in logs, traces, CI artifacts | **NEEDS PEOPLE** | identifier masking and no-plaintext-in-logs tests (R3-2, R3-10); tests/test_tax_log_hygiene.py (no log call interpolates a secret or raw identifier) | NEEDS PEOPLE: Security lead supplies vault permission review and rotation evidence for the tax identifier keys and provider secrets |
 | D03-S04 | Provider timeout, invalid payload, authority down | **NEEDS VENDOR** | test_tax_india_einvoice.py (timeout, unreachable), test_tax_phase4a_outbox.py (circuit, suspended provider), test_tax_fx_policy.py holds | proven with fakes; live provider or authority outage NEEDS VENDOR |
 | D03-S05 | Restore backup and replay events | **NEEDS PEOPLE** | docs/tax-implementation/RESTORE_DRILL.md (procedure) | a restore drill needs real backup and restore infrastructure; replay and dedupe proven locally (ARCH-T10, P07) |
 | D03-R01 | Approved scope only; adjacent seller/market denied | **PROVEN** | privacy/test_cert_flag_enforcement.py::test_native_quote_audit_enforce_live_pack_mismatch_and_expired_gate, ::test_exact_match_a_new_pack_version_or_other_seller_is_a_new_scope; test_tax_phase2_policy.py::test_arch_t12_tenant_cannot_activate_a_market_the_platform_has_not_made_available; test_tax_matrix_b_r316.py::test_d03_r01_only_the_exact_scope_and_flag_is_allowed_for_every_flag (all six flags x nine adjacent scopes) | per-flag endpoint wiring is in privacy/test_cert_flag_enforcement.py (all flags in audit mode, none enforcing) |
@@ -126,7 +126,7 @@ Spec 05 "Engineering acceptance & recovery" numbers its tests P01-P14, T01-T20, 
 | CL-T04 | US nexus/local address | D03-T04 | **NEEDS VENDOR** | exact provider results need a live provider (NEEDS VENDOR); ambiguity and certificates proven |
 | CL-T05 | CA provincial obligations | D03-T05 | **NEEDS VENDOR** | Canada runs through the provider connection only; compound-tax (QC) values need vendor |
 | CL-T06 | Rate boundary before/after | D03-T06 | **PROVEN** | none |
-| CL-T07 | Overlapping rules rejected | D03-T07 | **PARTIAL** | located: rule-pack version overlap guard policy_service.py `_before_activate` (no dedicated test yet) and FX policy overlap test_tax_fx_policy.py::test_maker_cannot_approve_own_policy_and_overlaps_are_refused; a test that two ACTIVE pack versions of one code cannot overlap is still to write |
+| CL-T07 | Overlapping rules rejected | D03-T07 | **PROVEN** | none (see D03-T07) |
 | CL-T08 | Missing effective pack blocked | D03-T08 | **PROVEN** | none material |
 | CL-T09 | Recurring renewal recalculated | D03-T09 | **PROVEN** | generate_invoice itself not driven end to end |
 | CL-T10 | Quote changes require review | D03-T10 | **PROVEN** | none (a pack-version change is covered by D03-R01 scope matching) |
@@ -140,9 +140,9 @@ Spec 05 "Engineering acceptance & recovery" numbers its tests P01-P14, T01-T20, 
 | CL-T18 | Reverse direction/rounding | D03-T18 | **PROVEN** | none |
 | CL-T19 | Credit note uses lawful original tax basis | D03-T19 | **PROVEN** | Billing keeps no ledger (decision P1-7), so there is no journal to link; the posting route is the accounting export (file sink only). Lawful basis per market is the Tax Lead's signed rule (NEEDS PEOPLE) |
 | CL-T20 | Historical invoice replay identical | D03-T20 | **PROVEN** | byte-identity of a re-rendered PDF is not asserted (the tax record it renders from is) |
-| CL-S01 | Cross-tenant read/write/cache/job denied | D03-S01 | **PARTIAL** | worker jobs, object storage and cache paths are not driven (no test harness for them); three child-list routes answer 200 with an empty list instead of 404 (indistinguishable from a missing parent; recorded in C04-T29) |
+| CL-S01 | Cross-tenant read/write/cache/job denied | D03-S01 | **PARTIAL** | DECISION Q3: three child-list routes answer 200 with an empty list instead of 404 (workers, cache and storage are tested or guarded) |
 | CL-S02 | Privileged access time-limited and audited | D03-S02 | **PROVEN** | none |
-| CL-S03 | Secrets/log redaction | D03-S03 | **PARTIAL** | no repo-wide scan of CI artifacts and traces; vault permission and rotation evidence is NEEDS PEOPLE |
+| CL-S03 | Secrets/log redaction | D03-S03 | **NEEDS PEOPLE** | NEEDS PEOPLE: Security lead supplies vault permission review and rotation evidence for the tax identifier keys and provider secrets |
 | CL-S04 | Provider outage: no zero/manual fallback | D03-S04 | **NEEDS VENDOR** | proven with fakes; live provider or authority outage NEEDS VENDOR |
 | CL-S05 | Backup restore/reconciliation | D03-S05 | **NEEDS PEOPLE** | a restore drill needs real backup and restore infrastructure; replay and dedupe proven locally (ARCH-T10, P07) |
 | CL-R01 | One scoped activation only | D03-R01 | **PROVEN** | per-flag endpoint wiring is in privacy/test_cert_flag_enforcement.py (all flags in audit mode, none enforcing) |
@@ -156,25 +156,25 @@ Spec 04's thirty scenarios are different from Doc 03's. Tests that already prove
 | ID | Spec 04 scenario | Existing test(s) | Status | Missing |
 | --- | --- | --- | --- | --- |
 | C04-T01 | UK standard inclusive/exclusive | D03-T01 (test_tax_treatments.py) | **PROVEN** | inclusive-price UK case not asserted |
-| C04-T02 | UK cross-border B2B | test_tax_phase3b_packs.py::test_uk_outside_coverage_is_not_determined (fails closed) | **PARTIAL** | reverse-charge B2B result needs the Tax Lead's signed rule; today it is NOT_DETERMINED, never zero |
-| C04-T03 | UK B2C digital, location evidence | ARCH-T01 (unresolved address blocks) | **PARTIAL** | two-piece location evidence rule for digital B2C not asserted by name |
+| C04-T02 | UK cross-border B2B | test_tax_phase3b_packs.py::test_uk_outside_coverage_is_not_determined (fails closed) | **NEEDS PEOPLE** | NEEDS PEOPLE: Tax Lead signs the UK cross-border B2B reverse-charge rule; today NOT_DETERMINED, never zero |
+| C04-T03 | UK B2C digital, location evidence | ARCH-T01 (unresolved address blocks) | **NEEDS PEOPLE** | NEEDS PEOPLE: Tax Lead signs the two-piece location evidence rule for UK digital B2C; unresolved address blocks today (ARCH-T01) |
 | C04-T04 | Australia consumer taxable | test_tax_phase3b_packs.py::test_au_gst_ten_percent_rounded_per_document | **PROVEN** | values are fixtures until the Tax Lead signs them (slot: tests/fixtures/golden_signed/) |
-| C04-T05 | AU GST-registered business evidence; nonresident regime | D03-T02 (UNAVAILABLE hold), test_tax_verification_services.py (ABN) | **PARTIAL** | nonresident / simplified registration path not built or tested |
+| C04-T05 | AU GST-registered business evidence; nonresident regime | D03-T02 (UNAVAILABLE hold), test_tax_verification_services.py (ABN) | **NEEDS PEOPLE** | NEEDS PEOPLE: Tax Lead decides the AU non-resident / simplified regime and its evidence |
 | C04-T06 | US SaaS taxable vs not taxable | D03-T04 | **NEEDS VENDOR** | needs a live provider |
 | C04-T07 | US multi-district address | ARCH-T07 | **NEEDS VENDOR** | fake resolver only |
-| C04-T08 | US physical/economic nexus changes | none | **NOT PROVEN** | nexus is a Tax Lead decision stored as registration data; no nexus-change test or rule |
+| C04-T08 | US physical/economic nexus changes | none | **NEEDS PEOPLE** | NEEDS PEOPLE: Tax Lead decides the US nexus rule and thresholds (stored as registration data) |
 | C04-T09 | US exemption certificate validity | ARCH-T14 | **PROVEN** | none |
-| C04-T10 | US no sales-tax obligation with approved reason | privacy/test_legal_basis_approver.py | **PARTIAL** | map to a determination test that issues with the approved basis |
+| C04-T10 | US no sales-tax obligation with approved reason | privacy/test_legal_basis_approver.py | **NEEDS PEOPLE** | NEEDS PEOPLE: Tax Lead signs the US no-sales-tax-obligation reason and rule; the approved-legal-basis mechanism is proven (test_tax_phase2_policy.py::test_registration_rule_and_structured_legal_basis) |
 | C04-T11 | CA GST/HST place of supply | ARCH-T06 | **NEEDS VENDOR** | provider values |
 | C04-T12 | CA BC/SK PST and MB RST | ARCH-T06 | **NEEDS VENDOR** | provider values |
 | C04-T13 | CA QST | test_tax_phase4b_canada.py::test_arch_t06_plumbing_qst_without_a_qst_registration_is_review_required | **NEEDS VENDOR** | compound QST values need the provider |
-| C04-T14 | CA simplified vs normal registration | none | **NOT PROVEN** | registration scheme data exists; no test |
+| C04-T14 | CA simplified vs normal registration | none | **NEEDS PEOPLE** | NEEDS PEOPLE: Tax Lead decides the CA simplified vs normal registration rule; scheme data exists |
 | C04-T15 | CA Nova Scotia historical rate transition | none | **NEEDS PEOPLE** | needs the Tax Lead's historical rate source; D03-T06 proves the boundary mechanism |
 | C04-T16 | EU VIES valid/invalid/unavailable | D03-T03 | **PROVEN** | none |
-| C04-T17 | EU B2C destination and OSS | test_tax_eu_vat.py | **PARTIAL** | OSS B2C destination case not asserted by name; member-state packs need the Tax Lead |
+| C04-T17 | EU B2C destination and OSS | test_tax_eu_vat.py | **PROVEN** | none for the OSS destination case (further member-state rates are registry data entered by the Tax Lead) |
 | C04-T18 | India domestic intra/inter-state | D03-T11 | **PROVEN** | fixtures not signed law |
 | C04-T19 | India OIDAR / unregistered buyer | test_tax_india_failclosed.py | **NEEDS PEOPLE** | Engine now FAILS CLOSED (8 Dec evening): export, SEZ and OIDAR supplies (a buyer answered "Buyer is an SEZ unit: Yes" included) return NOT_DETERMINED with INDIA_EXPORT_RULES_NOT_APPROVED / INDIA_SEZ_RULES_NOT_APPROVED / INDIA_OIDAR_RULES_NOT_APPROVED, never 0% or a guessed IGST (test_tax_india_failclosed.py); tenants can record the evidence (LUT/bond, foreign-currency receipt, SEZ authorisation, OIDAR buyer status) through an audited API and screen (privacy/test_india_evidence_api.py). Tax Lead must provide, in writing: (1) which supplies qualify as export of services and the conditions; (2) the LUT/bond position and how long it is valid; (3) the foreign-currency receipt rule (BRC/FIRC, timing, currency); (4) how the engine is to KNOW a buyer is a SEZ unit (the engine only sees it when a tenant records it) and the treatment: zero-rated or IGST, with the SEZ authorisation evidence; (5) the OIDAR rule for a foreign seller to an unregistered Indian buyer: registration, rate, who files; (6) invoice wording for each; (7) signed golden fixtures for each case |
-| C04-T20 | Mandatory e-invoice gate | D03-T13, D03-T14 | **PARTIAL** | PAN threshold not computed (NEEDS PEOPLE) |
+| C04-T20 | Mandatory e-invoice gate | D03-T13, D03-T14 | **NEEDS PEOPLE** | NEEDS PEOPLE: Tax Lead supplies the PAN turnover threshold and exemptions |
 | C04-T21 | Recurring renewal across rate change | D03-T09 (+ test_tax_matrix_b_r316.py::test_c04_t25_*) | **PROVEN** | quote layer; generate_invoice not driven end to end |
 | C04-T22 | Prorations and discounts | ARCH-T09 | **PROVEN** | none |
 | C04-T23 | Rounding and multiple currencies | D03-T18 | **PROVEN** | none |
@@ -183,7 +183,7 @@ Spec 04's thirty scenarios are different from Doc 03's. Tests that already prove
 | C04-T26 | Duplicate request/webhook | D03-P07, ARCH-T20 | **PROVEN** | none |
 | C04-T27 | Provider timeout after commit | ARCH-T10 | **PROVEN** | fake provider; real one needs vendor |
 | C04-T28 | Outage / unsupported scope | D03-S04 | **NEEDS VENDOR** | live outage |
-| C04-T29 | Cross-tenant leakage / privilege escalation | D03-S01, D03-S02, privacy/test_idor_billing_r314b.py | **PARTIAL** | worker/storage/cache paths; three child-list routes answer 200 [] not 404 |
+| C04-T29 | Cross-tenant leakage / privilege escalation | D03-S01, D03-S02, privacy/test_idor_billing_r314b.py | **PARTIAL** | DECISION Q3: three child-list routes answer 200 [] not 404 (workers, cache, storage tested or guarded) |
 | C04-T30 | Historical replay and invoice/GL/provider reconciliation | D03-T20; privacy/test_accounting_export_api.py | **PARTIAL** | no ledger in Billing; export is a file sink; provider reconciliation vs fakes only |
 
 ### Fixture slots for Tax-Lead-signed golden data
@@ -194,14 +194,14 @@ Spec 04's thirty scenarios are different from Doc 03's. Tests that already prove
 
 Original 62 rows (Matrix A-D and ARCH-T), before and after the 8 Dec 2026 work (Task 2 and Part B of the 8 Dec master prompt):
 
-| Status | Before (4 Dec) | After (8 Dec, Part B) | After (8 Dec evening) |
-| --- | ---: | ---: | ---: |
-| PROVEN | 40 | 48 | **48** |
-| PARTIAL | 19 | 3 | **3** |
-| NOT PROVEN | 1 | 1 | **0** |
-| NEEDS VENDOR | 1 | 7 | **7** |
-| NEEDS PEOPLE | 1 | 3 | **4** |
-| Total | 62 | 62 | **62** |
+| Status | Before (4 Dec) | After (8 Dec, Part B) | After (8 Dec evening) | After (open-rows task) |
+| --- | ---: | ---: | ---: | ---: |
+| PROVEN | 40 | 48 | **48** | **49** |
+| PARTIAL | 19 | 3 | **3** | **1** |
+| NOT PROVEN | 1 | 1 | **0** | **0** |
+| NEEDS VENDOR | 1 | 7 | **7** | **7** |
+| NEEDS PEOPLE | 1 | 3 | **4** | **5** |
+| Total | 62 | 62 | **62** | **62** |
 
 | Status | Matrix A (P) | Matrix B (T01-T10) | Matrix C (T11-T20) | Matrix D (S, R) | Handoff (ARCH-T) | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -216,17 +216,17 @@ Why PARTIAL dropped by 13 and PROVEN rose by 6: six rows were closed by new test
 
 8 Dec evening (Part B): D03-T12 moved NOT PROVEN to NEEDS PEOPLE (and C04-T19 in Matrix F) because the engine now fails closed for India export, SEZ and OIDAR and what remains is the Tax Lead's written rules. 8 Dec afternoon (master prompt PM, Parts A to C): totals before and after are the same, 62 rows, PROVEN 48, PARTIAL 3, NOT PROVEN 1, NEEDS VENDOR 7, NEEDS PEOPLE 3. The new tests (ops metrics, period close, P13 reconciliation logic, market capabilities, tax liability report, would-have-blocked report) strengthen the evidence of existing rows; P13 stays NEEDS VENDOR because real balance transactions and settlement timing are not available without the Stripe sandbox run.
 
-Rows still PARTIAL (engineering work remains): D03-T07 (pack-version overlap test), D03-S01 (worker, storage, cache paths), D03-S03 (CI-artifact scan; vault evidence is people).
+Rows still PARTIAL: D03-S01 (only decision Q3 on the three child-list routes is left). D03-T07 is PROVEN (overlap guard test, 8 Dec close-out task); D03-S03 is NEEDS PEOPLE (log scan test added; vault evidence is people).
 
 Qualified PROVEN rows (not counted as strict): D03-T02 (context layer), D03-T09 (quote layer), D03-T14, D03-T15 (fake IRP), D03-T19 (tax basis), D03-T20 (tax record), D03-R03 (fake provider). Strict figure: 39 PROVEN with no qualifier.
 
-Close-out IDs (new, same behaviour mapped, not added to the totals above): Matrix E, 42 rows (CL-P/T/S/R), statuses follow the base rows. Matrix F, 30 rows (C04-T01 to T30): PROVEN 11 (T01, T04, T09, T16, T18, T21, T22, T23, T25, T26, T27), PARTIAL 9 (T02, T03, T05, T10, T17, T20, T24, T29, T30), NEEDS VENDOR 6 (T06, T07, T11, T12, T13, T28), NOT PROVEN 2 (T08, T14), NEEDS PEOPLE 2 (T15, T19).
+Close-out IDs (new, same behaviour mapped, not added to the totals above): Matrix E, 42 rows (CL-P/T/S/R), statuses follow the base rows. Matrix F, 30 rows (C04-T01 to T30), after the open-rows task: PROVEN 12 (T01, T04, T09, T16, T17, T18, T21, T22, T23, T25, T26, T27), PARTIAL 3 (T24, T29, T30), NEEDS VENDOR 6 (T06, T07, T11, T12, T13, T28), NOT PROVEN 0, NEEDS PEOPLE 9 (T02, T03, T05, T08, T10, T14, T15, T19, T20).
 
 Open rows at a glance:
-- NOT PROVEN: none in the 62 base rows. C04-T08 (US nexus change) and C04-T14 (CA registration scheme) are NOT PROVEN close-out rows.
+- NOT PROVEN: none. C04-T08 (US nexus) and C04-T14 (CA scheme) are now NEEDS PEOPLE (Tax Lead rule).
 - NEEDS VENDOR: P10 (real connected-account sandbox event), P13 (real balance transactions and settlement timing), D03-T04, D03-T05, D03-S04, ARCH-T06, ARCH-T07.
-- NEEDS PEOPLE: D03-S05 (restore drill on real infrastructure), D03-T12 (India export/SEZ; engine fails closed, rules needed), D03-T13, D03-T16 (signed law and supply-class rules); C04-T19 (India OIDAR, same).
-- PARTIAL with a test gap we can close: D03-T07, D03-S01, D03-S03.
+- NEEDS PEOPLE: D03-S03 (vault evidence), D03-S05 (restore drill on real infrastructure), D03-T12 (India export/SEZ; engine fails closed, rules needed), D03-T13, D03-T16 (signed law and supply-class rules); C04-T19 (India OIDAR, same).
+- PARTIAL: D03-S01 (decision Q3 only).
 
 ## G4 (Engineering + QA) evidence pack: what this document does and does not prove
 

@@ -41,3 +41,36 @@ def test_every_tax_model_with_a_tenant_column_is_queried_with_it_in_the_tenant_s
     for name in ("tenant_tax_service.py", "india_evidence.py", "liability_report.py"):
         text = (TAX / name).read_text(encoding="utf-8")
         assert not re.search(r"organization_id\s*(:\s*\w+)?\s*=\s*None", text), name
+
+
+# ── worker jobs ─────────────────────────────────────────────────────────
+
+from datetime import date, datetime, timezone  # noqa: E402
+
+from app.modules.tax.buyer_evidence_service import BuyerEvidenceService  # noqa: E402
+from app.modules.tax.models import TaxReviewItem  # noqa: E402
+from app.modules.tax.review_service import TaxReviewService  # noqa: E402
+from tests.conftest import make_customer  # noqa: E402
+from tests.test_tax_phase2_policy import w  # noqa: E402,F401  (fixture: two organizations)
+
+
+def test_the_review_sweep_files_each_tenants_items_under_that_tenant_only(w):
+    """The daily sweep runs once across every tenant. Each expiring record must produce an item owned by its own
+    organization, visible only to it, and never name another tenant's record."""
+    db = w["db"]
+    now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    cert = {}
+    for key in ("org", "other"):
+        org, user = w[key], w["proposer"] if key == "org" else w["other_user"]
+        customer = make_customer(db, org.id)
+        cert[key] = BuyerEvidenceService(db).add_certificate(
+            org.id, user.id, customer.id, certificate_number=f"C-{key}", jurisdiction_id=w["gb"].id,
+            scope_description="s", valid_from=date(2025, 1, 1), expires_at=date(2026, 5, 1), evidence_ref="e")
+    db.commit()
+    assert TaxReviewService(db).sweep(now=now, window_days=30) == 2
+    db.commit()
+    for key, rival in (("org", "other"), ("other", "org")):
+        items = db.query(TaxReviewItem).filter(TaxReviewItem.organization_id == w[key].id).all()
+        assert [i.subject_id for i in items] == [cert[key].id]
+        assert all(i.subject_id != cert[rival].id for i in items)
+        assert {i.subject_id for i in TaxReviewService(db).list_items(w[key].id)} == {cert[key].id}
