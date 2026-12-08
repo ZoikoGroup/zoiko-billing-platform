@@ -195,22 +195,32 @@ def _judge(runs: Iterable[dict], required: Sequence[str]) -> Tuple[Optional[bool
         return None, "no CI check runs on this commit"
     if missing:
         return False, f"required check(s) not found: {', '.join(missing)}"
-    # CI runs the same commit more than once (on the branch push and on the pull request). One green run proves the
-    # commit; a duplicate still running must not hold the deploy (8 Dec 2026: pre-flight waited 48 min on a second
-    # copy after the first had passed). Any failed run still refuses; cancelled/skipped duplicates are ignored.
+    # CI runs the same commit more than once (on the branch push and on the pull request, and on a re-run). One green
+    # run proves the commit, so a duplicate still running does not hold the deploy (8 Dec 2026: pre-flight waited
+    # 48 min on a second copy after the first had passed). Between a failed and a green run the later one decides,
+    # as GitHub itself treats re-runs: a red run superseded by a newer green one (or a newer one still running) is
+    # not a verdict on the code. A tie counts as red. Cancelled/skipped runs are ignored.
     for name in required:
         runs_for_name = by_name[name]
-        for run in runs_for_name:
-            conclusion = run.get("conclusion")
-            if run.get("status") == "completed" and conclusion not in ("success",) + _IGNORED_CONCLUSIONS:
-                return False, f"check {name} concluded {conclusion}"
-        if any(r.get("status") == "completed" and r.get("conclusion") == "success" for r in runs_for_name):
+        done = [r for r in runs_for_name if r.get("status") == "completed"]
+        green = [_started(r) for r in done if r.get("conclusion") == "success"]
+        red = [r for r in done if r.get("conclusion") not in ("success",) + _IGNORED_CONCLUSIONS]
+        running = [_started(r) for r in runs_for_name if r.get("status") != "completed"]
+        last_red = max((_started(r) for r in red), default=None)
+        if green and (last_red is None or max(green) > last_red):
             continue
-        unfinished = [r for r in runs_for_name if r.get("status") != "completed"]
-        if unfinished:
-            return False, f"check {name} has not finished ({unfinished[0].get('status')})"
+        if red and not (running and max(running) > last_red):
+            latest = max(red, key=_started)
+            return False, f"check {name} concluded {latest.get('conclusion')}"
+        if running:
+            return False, f"check {name} has not finished (in_progress)"
         return False, f"check {name} concluded {runs_for_name[0].get('conclusion')}"
     return True, ""
+
+
+def _started(run: dict) -> str:
+    """ISO-8601 start time (sorts as text); runs without one sort first."""
+    return run.get("started_at") or ""
 
 
 # A superseded or duplicate run, not a verdict on the code.
