@@ -361,7 +361,10 @@ class TaxContextBuilder:
                 issue(ContextIssueKind.EXPIRED, "EXEMPTION_CERTIFICATE_EXPIRED", f"buyer.exemption_certificates[{c.id}]",
                       f"Exemption certificate {c.id} expired before the tax date.")
 
-        return {
+        from app.modules.tax import india_evidence
+
+        india = india_evidence.buyer_facts(self.db, organization_id, customer.id)
+        facts = {
             "customer_id": customer.id,
             "addresses": address_facts,
             "place_of_supply": place_of_supply,
@@ -372,6 +375,9 @@ class TaxContextBuilder:
             "tenant_declared_customer_type": customer.customer_type,
             "exemption_certificates": cert_facts,
         }
+        if india:                       # only when present, so no existing quote's facts change
+            facts["india_supply_evidence"] = india
+        return facts
 
     def _jurisdictions(self, buyer: dict, issue) -> list:
         billing = (buyer.get("place_of_supply") or {}).get("address")

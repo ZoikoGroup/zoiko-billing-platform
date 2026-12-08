@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile, status
+from pydantic import BaseModel as _PydBase, ConfigDict as _PydConfig, Field
 from sqlalchemy.orm import Session
 
 from app.core.capabilities import get_current_tenant_tax_approver
@@ -111,6 +112,17 @@ def latest_operation(document_id: int = Query(..., ge=1), document_type: str = Q
     if row is None:
         raise NotFoundException("Operation")
     return view_operation(row)
+
+
+@router.get("/market-capabilities/{country}", summary="What the platform supports in a country (states only)")
+def tenant_market_capabilities(country: str, db: Session = Depends(get_db),
+                               organization_id: int = Depends(get_organization_id)):
+    """A tenant sees only the state of each capability in one country: never scope details, sellers or other tenants."""
+    from app.modules.tax import market_capabilities as mc
+
+    if len(country) != 2 or not country.isalpha():
+        raise BadRequestException("Use a two-letter country code.")
+    return mc.public_view(mc.build(db, country)[0])
 
 
 @router.get("/legal-entities", response_model=SellerLegalEntityListResponse, summary="List seller legal entities")
@@ -1253,6 +1265,79 @@ def _report_response(db: Session, organization_id: int, user, name: str, report:
                              "Content-Disposition": f'attachment; filename="tax-{name}.csv"'})
 
 
+LIABILITY_CSV_COLUMNS = ["seller", "authority", "currency", "period", "documents", "tax_collected", "tax_credited",
+                         "net_liability", "reporting_currency"]
+
+
+def _default_range(date_from, date_to):
+    from datetime import date as _date
+
+    today = _date.today()
+    return date_from or _date(today.year, 1, 1), date_to or today
+
+
+@router.get("/reports/liabilities",
+            summary="Tax liabilities by seller, authority, currency and period (a liability, never revenue)")
+def tenant_tax_liabilities(
+    date_from: Optional[date] = Query(None), date_to: Optional[date] = Query(None),
+    format: str = Query("json", pattern="^(json|csv)$"),
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(require_tax_report_role),
+):
+    from app.modules.tax import liability_report as lr
+
+    start, end = _default_range(date_from, date_to)
+    report = lr.liabilities(db, organization_id, start, end)
+    if format != "csv":
+        return report
+    import csv
+    import io
+
+    from fastapi.responses import Response
+
+    from app.modules.billing.models import BillingAuditAction
+    from app.modules.billing.services.audit_service import BillingAuditService
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(LIABILITY_CSV_COLUMNS)
+    for row in report["rows"]:
+        writer.writerow([_csv_cell(row.get(c)) for c in LIABILITY_CSV_COLUMNS])
+    BillingAuditService(db).log_no_commit(organization_id, current_user.id, BillingAuditAction.EXPORT,
+                                          "TaxLiabilityReport", None,
+                                          new_values={"from": str(start), "to": str(end), "rows": len(report["rows"]),
+                                                      "evidence_sha256": report["evidence_sha256"]})
+    db.commit()
+    return Response(content=buffer.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Cache-Control": "no-store", "X-Evidence-SHA256": report["evidence_sha256"],
+                             "Content-Disposition": 'attachment; filename="tax-liabilities.csv"'})
+
+
+@router.get("/reports/rule-history", summary="Rate versions actually applied on issued documents in a period")
+def tenant_rule_history(
+    date_from: Optional[date] = Query(None), date_to: Optional[date] = Query(None),
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(require_tax_report_role),
+):
+    from app.modules.tax import liability_report as lr
+
+    start, end = _default_range(date_from, date_to)
+    return lr.rule_history(db, organization_id, start, end)
+
+
+@router.get("/reports/failed-calculations", summary="Failed tax calculation queue, grouped by reason with owner and severity")
+def tenant_failed_calculations(
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(require_tax_report_role),
+):
+    from app.modules.tax import liability_report as lr
+
+    return lr.failed_calculations(db, organization_id)
+
+
 @router.get("/reports/legacy-discount-overcollection",
             summary="Estimated tax over-collected by legacy discount-after-tax (this organization)")
 def tenant_overcollection_report(
@@ -1791,3 +1876,80 @@ router.add_api_route("/einvoice-obligations/{obligation_id}/approve", _decide_ei
                      methods=["POST"], summary="Approve an e-invoice obligation (Zoiko tenant tax approver, MFA)")
 router.add_api_route("/einvoice-obligations/{obligation_id}/reject", _decide_einvoice_obligation(False),
                      methods=["POST"], summary="Reject an e-invoice obligation (Zoiko tenant tax approver, MFA)")
+
+
+# ── India supply evidence (export / SEZ / OIDAR slots; data only, rules not approved) ─────────────────────
+
+class _PydanticStrict(_PydBase):
+    model_config = _PydConfig(extra="forbid")
+
+
+class IndiaEvidenceCreate(_PydanticStrict):
+    kind: str = Field(..., max_length=40)
+    customer_id: Optional[int] = Field(None, ge=1)
+    seller_entity_id: Optional[int] = Field(None, ge=1)
+    invoice_id: Optional[int] = Field(None, ge=1)
+    reference: Optional[str] = Field(None, max_length=100)
+    buyer_status: Optional[str] = Field(None, max_length=30)
+    currency: Optional[str] = Field(None, max_length=3)
+    amount: Optional[str] = Field(None, max_length=40)
+    valid_from: Optional[date] = None
+    valid_to: Optional[date] = None
+
+
+class SezAnswer(_PydanticStrict):
+    is_sez: bool
+
+
+def _audit_india_evidence(db, organization_id, user, row):
+    from app.modules.billing.models import BillingAuditAction
+    from app.modules.billing.services.audit_service import BillingAuditService
+
+    BillingAuditService(db).log_no_commit(organization_id, user.id, BillingAuditAction.CREATE, "IndiaSupplyEvidence", row.id,
+                                          new_values={"kind": row.kind, "customer_id": row.customer_id,
+                                                      "seller_entity_id": row.seller_entity_id, "invoice_id": row.invoice_id,
+                                                      "buyer_status": row.buyer_status})
+
+
+@router.get("/india-evidence", summary="India supply evidence records (this organization)")
+def list_india_evidence(kind: Optional[str] = Query(None, max_length=40), customer_id: Optional[int] = Query(None, ge=1),
+                        db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                        _user=Depends(require_tax_report_role)):
+    from app.modules.tax import india_evidence as ie
+
+    return {"kinds": list(ie.KINDS), "items": ie.list_for_tenant(db, organization_id, kind=kind, customer_id=customer_id)}
+
+
+@router.post("/india-evidence", status_code=status.HTTP_201_CREATED,
+             summary="Record India supply evidence (changes no tax result; export, SEZ and OIDAR stay held)")
+def create_india_evidence(data: IndiaEvidenceCreate, db: Session = Depends(get_db),
+                          organization_id: int = Depends(get_organization_id), current_user=Depends(require_tax_report_role)):
+    from app.modules.tax import india_evidence as ie
+
+    values = data.model_dump(exclude={"kind"})
+    row = ie.record_for_tenant(db, organization_id, current_user.id, data.kind, **values)
+    _audit_india_evidence(db, organization_id, current_user, row)
+    db.commit()
+    return ie.view(row)
+
+
+@router.get("/customers/{customer_id}/india-sez", summary="Buyer is an SEZ unit: the latest answer")
+def get_customer_sez(customer_id: int, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                     _user=Depends(require_tax_report_role)):
+    from app.modules.tax import india_evidence as ie
+
+    ie._check_subjects(db, organization_id, {"customer_id": customer_id})
+    return {"customer_id": customer_id, "is_sez": {"YES": True, "NO": False}.get(ie.sez_flag(db, organization_id, customer_id)),
+            "indian_address": ie.has_indian_address(db, organization_id, customer_id)}
+
+
+@router.put("/customers/{customer_id}/india-sez", summary="Answer 'Buyer is an SEZ unit' (Yes holds the invoice)")
+def set_customer_sez(customer_id: int, data: SezAnswer, db: Session = Depends(get_db),
+                     organization_id: int = Depends(get_organization_id), current_user=Depends(require_tax_report_role)):
+    from app.modules.tax import india_evidence as ie
+
+    row = ie.record_for_tenant(db, organization_id, current_user.id, ie.SEZ_FLAG, customer_id=customer_id,
+                               buyer_status="YES" if data.is_sez else "NO")
+    _audit_india_evidence(db, organization_id, current_user, row)
+    db.commit()
+    return {"customer_id": customer_id, "is_sez": data.is_sez}

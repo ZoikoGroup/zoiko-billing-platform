@@ -1,0 +1,18 @@
+{
+  "id": "<SCOPE>-<NNN>",
+  "scope": "GB",
+  "title": "<what the Tax Lead is certifying>",
+  "signed": {
+    "role": "Tax Lead",
+    "signature_ref": "<reference to the signed record>",
+    "signed_on": "<YYYY-MM-DD>",
+    "status": "TEMPLATE"
+  },
+  "registry": {"component_code": "GB-VAT", "tax_code": "standard", "rate_percent": "<signed rate>", "valid_from": "<YYYY-MM-DD>"},
+  "case": {
+    "id": "<SCOPE>-<NNN>", "pack": "<rule pack code>", "seller_country": "GB", "buyer_country": "GB",
+    "business": true, "currency": "GBP", "tax_date": "<YYYY-MM-DD>", "transaction_class": "B2B_SERVICES",
+    "lines": [{"net": "<amount>"}]
+  },
+  "expected": {"tax": "<signed document tax>", "lines": [{"outcome": "<STANDARD|ZERO_RATED|EXEMPT|...>", "rate": "<rate>", "tax": "<signed line tax>"}]}
+}

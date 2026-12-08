@@ -262,8 +262,8 @@ export const getCommercialFailedPlanTransitions = () =>
 export const getWebhookInboxSummary = () => api.get("/api/super-admin/webhook-inbox/summary");
 export const getWebhookInboxEvents = (status) =>
   api.get("/api/super-admin/webhook-inbox/events", { params: status ? { status } : {} });
-export const replayWebhookInboxEvent = (id) =>
-  api.post(`/api/super-admin/webhook-inbox/events/${id}/replay`);
+export const replayWebhookInboxEvent = (id, stepUp = {}) =>
+  api.post(`/api/super-admin/webhook-inbox/events/${id}/replay`, stepUp);
 
 // ── Plan Management (Super Admin) ────────────────────────────────────────
 // Every organization next to its current Zoiko plan, and a single audited
@@ -277,3 +277,6 @@ export const assignOrganizationPlan = (organizationId, { planId, reason, activat
     reason,
     activation,
   });
+
+// ── Operations health (Task 12; aggregate per-scope metrics, no customer data) ──
+export const getOpsHealth = () => api.get("/api/v1/super-admin/ops-health");

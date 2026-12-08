@@ -8,13 +8,14 @@ import {
   useReferenceList,
 } from "../tax-control-center/shared";
 import { GstinFeedback } from "./GstinInput";
+import { canReadTaxReports } from "./ReportsScreen";
 import { HSN_SAC_MESSAGES, checkHsnSac, isGstinType } from "./indiaGst";
 import { DecisionBar, EvidenceUpload, SectionTitle, TenantEvidenceExport, canPropose, useTenantNames } from "./common";
 import {
   addCertificate, addTaxId, decideClassification, decideManualResolution, getCustomerTaxEvidence, listJurisdictions,
   listClassifications, listManualResolutions, listReviewItems, listTaxCodes, previewClassificationImpact,
   proposeClassification, proposeManualResolution, recordTaxAddress, resolveReviewItem, resolveTaxAddress,
-  retireTaxId, revokeCertificate, searchCustomers, searchProducts, withdrawClassification, withdrawManualResolution,
+  getCustomerSez, retireTaxId, revokeCertificate, searchCustomers, setCustomerSez, searchProducts, withdrawClassification, withdrawManualResolution,
 } from "./governanceService";
 
 /* T6 Product classification, T7 Customer tax evidence, T8 Review items (Phase 5b). */
@@ -22,7 +23,7 @@ import {
 const itemsOf = (data) => data?.items || (Array.isArray(data) ? data : []);
 const today = () => new Date().toISOString().slice(0, 10);
 
-function SearchPicker({ label, search, describe, onPick }) {
+export function SearchPicker({ label, search, describe, onPick }) {
   const id = useId();
   const [term, setTerm] = useState("");
   const [results, setResults] = useState([]);
@@ -257,6 +258,39 @@ function AddForm({ title, fields, onSubmit, submitLabel }) {
   );
 }
 
+/* Indian B2B customers: "Buyer is an SEZ unit: Yes / No". Yes holds the invoice (INDIA_SEZ_RULES_NOT_APPROVED) until the
+ * Tax Lead approves SEZ rules; the answer is audited. Org admins and finance approvers only. */
+function SezField({ customerId }) {
+  const id = useId();
+  const [answer, setAnswer] = useState(undefined);       // undefined = loading, null = never answered
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    getCustomerSez(customerId).then((r) => alive && setAnswer(r.is_sez)).catch((e) => alive && setError(e?.message));
+    return () => { alive = false; };
+  }, [customerId]);
+  const choose = async (value) => {
+    setBusy(true); setError(null);
+    try { await setCustomerSez(customerId, value); setAnswer(value); } catch (e) { setError(e?.message || "Couldn't save the answer."); } finally { setBusy(false); }
+  };
+  return (
+    <fieldset className="rounded-xl border border-slate-200 p-3 dark:border-slate-700" aria-labelledby={id} disabled={busy}>
+      <legend id={id} className={`px-1 text-sm font-bold ${STRONG}`}>Buyer is an SEZ unit</legend>
+      <div className="flex flex-wrap items-center gap-4">
+        {[["Yes", true], ["No", false]].map(([label, value]) => (
+          <label key={label} className={`flex items-center gap-2 text-sm ${STRONG}`}>
+            <input type="radio" name={id} checked={answer === value} onChange={() => choose(value)} /> {label}
+          </label>
+        ))}
+        {answer === null && <span className={`text-xs ${MUTED}`}>Not answered yet.</span>}
+      </div>
+      {answer === true && <p className={`mt-2 text-sm ${MUTED}`}>Invoices to this buyer are held (INDIA_SEZ_RULES_NOT_APPROVED) until the Tax Lead approves the SEZ rules. No tax is calculated.</p>}
+      <InlineError message={error} />
+    </fieldset>
+  );
+}
+
 export function CustomerEvidenceScreen({ user }) {
   const [customer, setCustomer] = useState(null);
   const [evidence, setEvidence] = useState(null);
@@ -287,6 +321,9 @@ export function CustomerEvidenceScreen({ user }) {
       {customer && evidence && (
         <div className="mt-4 space-y-5">
           <p className={`font-semibold ${STRONG}`}>{customer.display_name || customer.company_name}</p>
+          {canReadTaxReports(user?.role) && (evidence.addresses || []).some((a) => a.country_code === "IN") && (
+            <SezField customerId={customer.id} />
+          )}
           <div>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h3 className={`text-sm font-bold ${STRONG}`}>Addresses</h3>

@@ -446,11 +446,17 @@ class TaxDeterminationService:
             _, acts = line.routing
             request = EngineRequest(db=self.db, tax_date=tax_date, currency=doc.currency, facts=facts, line=line.input,
                                     activations=acts, business_buyer=True if business else None)
+            from app.modules.tax import provider_call_samples as _samples
+
+            _t0 = _samples.start()
             try:
                 result = engine.determine(request)
+                if engine.is_remote:
+                    _samples.record(self.db, engine.name, "determine", _t0, True)
             except Exception as exc:                      # any provider failure fails closed
                 if not engine.is_remote:
                     raise
+                _samples.record(self.db, engine.name, "determine", _t0, False)
                 if health is not None:
                     health.record_failure(engine.name)
                 raise _Refusal(TaxQuoteStatus.PROVIDER_UNAVAILABLE, "PROVIDER_UNAVAILABLE",

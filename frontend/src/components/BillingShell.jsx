@@ -41,6 +41,7 @@ import {
   Mail,
   HelpCircle,
   Gauge,
+  Globe2,
   AlertTriangle,
   ChevronsLeft,
   ChevronsRight,
@@ -244,6 +245,13 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
         icon: Link2,
         visibleTo: (user) => user?.platform_role === "reliability_operator",
       },
+      // Task 12: ops_health.read (reliability_operator, auditor); the backend is the authority.
+      {
+        label: "Operations health",
+        href: "/super-admin/ops-health",
+        icon: Activity,
+        visibleTo: (user) => ["reliability_operator", "auditor"].includes(user?.platform_role),
+      },
     ],
   },
   {
@@ -277,6 +285,14 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
       },
       {
         label: "Certification & Release", href: "/super-admin/tax-certification", icon: BadgeCheck,
+        visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
+      },
+      {
+        label: "Market capabilities", href: "/super-admin/market-capabilities", icon: Globe2,
+        visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
+      },
+      {
+        label: "Would have blocked", href: "/super-admin/would-have-blocked", icon: ShieldAlert,
         visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
       },
     ],

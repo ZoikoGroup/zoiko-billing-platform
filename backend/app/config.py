@@ -161,6 +161,9 @@ class Settings(BaseSettings):
     # ZB-TAX-ARCH-001 Phase 8 PR 2: scheduled activation.
     TAX_ACTIVATION_INTERVAL_MINUTES: int = 1
     TAX_ALERT_ACTIVATION_LATE_MINUTES: int = 10
+    # Task 12: per-scope overrides for tax/ops_health.py, JSON like {"IN": {"irp_pending_age_minutes": 120}}.
+    # Defaults there are provisional (set from a real workload baseline).
+    TAX_OPS_THRESHOLD_OVERRIDES: str = ""
     # Phase 7 PR 1: shadow compare (app/modules/tax/shadow_service.py).
     TAX_SHADOW_ENABLED: bool = True
     TAX_SHADOW_INTERVAL_MINUTES: int = 15
@@ -224,6 +227,18 @@ class Settings(BaseSettings):
     STRIPE_SECRET_KEY: str = ""
     STRIPE_PUBLISHABLE_KEY: str = ""
     STRIPE_WEBHOOK_SECRET: str = ""
+    # Spec 05 s5: platform-account events and connected-account (Connect) events arrive on SEPARATE destinations
+    # with separate signing secrets. STRIPE_WEBHOOK_SECRET signs the platform destination; this signs the Connect
+    # destination. Blank = legacy single-secret mode (either kind of event verifies with STRIPE_WEBHOOK_SECRET).
+    # Once set, a platform-signed event may not carry an account and a Connect-signed event must carry one.
+    STRIPE_WEBHOOK_CONNECT_SECRET: str = ""
+    # Signature timestamp tolerance (seconds). Stripe's default is 300; stated here so it is a visible control.
+    STRIPE_WEBHOOK_TOLERANCE_SECONDS: int = 300
+    # P13: a cleared card payment older than this many days that is in none of the listed payouts is flagged
+    # UNSETTLED_PAYMENT. PROVISIONAL: set it from real Stripe settlement timing for the account's country and method.
+    STRIPE_SETTLEMENT_GRACE_DAYS: int = 7
+    # Replaying a failed / dead-letter / quarantined webhook moves money state: a fresh MFA factor is required.
+    WEBHOOK_REPLAY_STEP_UP_REQUIRED: bool = True
     STRIPE_CURRENCY_DEFAULT: str = "usd"
     STRIPE_PAYMENT_METHOD_TYPES: str = "card"
     STRIPE_BILLING_ADDRESS_COLLECTION: str = "auto"

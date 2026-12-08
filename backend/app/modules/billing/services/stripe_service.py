@@ -700,16 +700,30 @@ class StripeService:
         return min(3600, 30 * (2 ** max(0, attempts - 1)))
 
     def _verify_event(self, payload: bytes, signature: str) -> Dict[str, Any]:
-        webhook_secret = resolve_stripe_setting("STRIPE_WEBHOOK_SECRET", settings)
-        if not webhook_secret:
+        def _text(name):                       # a configured secret is a non-empty string, nothing else
+            value = resolve_stripe_setting(name, settings)
+            return value if isinstance(value, str) else ""
+
+        platform_secret = _text("STRIPE_WEBHOOK_SECRET")
+        connect_secret = _text("STRIPE_WEBHOOK_CONNECT_SECRET")
+        if not platform_secret and not connect_secret:
             raise BadRequestException("Stripe webhooks are not configured (STRIPE_WEBHOOK_SECRET)")
+        tolerance = getattr(settings, "STRIPE_WEBHOOK_TOLERANCE_SECONDS", 300)
+        tolerance = tolerance if isinstance(tolerance, int) and not isinstance(tolerance, bool) and tolerance > 0 else 300
         stripe = _stripe_module()
-        try:
-            event = stripe.Webhook.construct_event(
-                payload, signature, webhook_secret,
-            )
-        except Exception as e:
-            raise BadRequestException(f"Invalid Stripe webhook signature: {e}")
+        event, matched, last_error = None, None, None
+        # Verified on the raw body with the official SDK and a bounded timestamp tolerance (replay window).
+        for name, secret in (("platform", platform_secret), ("connect", connect_secret)):
+            if not secret:
+                continue
+            try:
+                event = stripe.Webhook.construct_event(payload, signature, secret, tolerance=tolerance)
+                matched = name
+                break
+            except Exception as e:
+                last_error = e
+        if event is None:
+            raise BadRequestException(f"Invalid Stripe webhook signature: {last_error}")
 
         # stripe>=10 SDK: Event is a StripeObject exposing __getitem__ but
         # NOT .get() -- converting to a plain dict up front keeps every
@@ -717,6 +731,15 @@ class StripeService:
         # version (Phase 4.1 remediation: this crashed with AttributeError
         # on every real webhook call before test coverage caught it).
         event = event.to_dict() if hasattr(event, "to_dict") else event
+        # Separate destinations (spec 05 s5): with a Connect secret configured, which secret signed the event must
+        # agree with the event's own shape. A platform-signed event never carries a connected account; a
+        # Connect-signed event always does. A mismatch is a misconfigured or hostile destination: refused, not stored.
+        if connect_secret and platform_secret:
+            has_account = bool(event.get("account"))
+            if (matched == "platform" and has_account) or (matched == "connect" and not has_account):
+                logger.warning("[stripe] Rejected event %s: signed by the %s destination secret but %s an account",
+                               event.get("id"), matched, "carries" if has_account else "has no")
+                raise BadRequestException("Stripe event does not match the destination that signed it")
         # P04: a test-mode event must never act in live and vice versa. Stripe
         # always sends livemode on a real event; an event that states a mode
         # different from this environment is refused (and not stored).
@@ -735,12 +758,11 @@ class StripeService:
         ).first()
 
     def _resolve_event_org(self, event: Dict[str, Any], environment) -> Optional[int]:
+        """Tenant for an event. A Connect event (event.account set) resolves ONLY through the connected-account map
+        for this environment; metadata is never allowed to name the tenant for it (spec 05 s5: never resolve the
+        tenant from metadata alone). A platform event (no account) may use the metadata organization_id."""
         data_object = (event.get("data") or {}).get("object") or {}
         event_account = event.get("account") or None
-        org_id = None
-        # Connect envelope: event.account -> stripe_connected_accounts row
-        # (same environment) -> organization_id [authoritative]; else the
-        # event metadata organization_id [legacy signal].
         if event_account:
             mapped = (
                 self.db.query(StripeConnectedAccount)
@@ -750,11 +772,16 @@ class StripeService:
                 )
                 .first()
             )
-            if mapped is not None:
-                org_id = mapped.organization_id
-        if org_id is None:
-            org_id = self._extract_org_id(data_object)
-        return org_id
+            return mapped.organization_id if mapped is not None else None
+        return self._extract_org_id(data_object)
+
+    def _quarantine_reason(self, event: Dict[str, Any], org_id: Optional[int]) -> Optional[str]:
+        """Why an event must not run a handler, or None: a connected account that is not mapped to a tenant in this
+        environment. (Metadata that names another tenant is simply ignored for a Connect event: the account map is
+        the only authority, so the event runs for the mapped tenant or not at all.)"""
+        if event.get("account") and org_id is None:
+            return "Connected account is not mapped to a tenant in this environment"
+        return None
 
     def _store_event(self, event: Dict[str, Any]):
         """Insert the inbox row. Returns (row, created). A duplicate delivery
@@ -765,12 +792,15 @@ class StripeService:
         existing = self._inbox_lookup(event_id, event_account, environment)
         if existing is not None:
             return existing, False
+        org_id = self._resolve_event_org(event, environment)
+        quarantine = self._quarantine_reason(event, org_id)
         row = StripeEvent(
             provider="stripe",
             event_id=event_id,
             event_type=event.get("type"),
-            organization_id=self._resolve_event_org(event, environment),
-            status="received",
+            organization_id=org_id,
+            status="quarantined" if quarantine else "received",
+            error=quarantine,
             payload=event,
             connected_account_id=event_account,
             account_key=event_account or "platform",
@@ -834,13 +864,26 @@ class StripeService:
         row = self.db.query(StripeEvent).filter(StripeEvent.id == inbox_id).first()
         if row is None:
             raise BadRequestException("Webhook inbox event not found")
-        if row.status not in ("failed", "dead_letter"):
+        if row.status not in ("failed", "dead_letter", "quarantined"):
             raise BadRequestException(
-                f"Only a failed or dead-letter event can be replayed (current status: {row.status})"
+                f"Only a failed, dead-letter or quarantined event can be replayed (current status: {row.status})"
             )
         if not row.payload:
             raise BadRequestException("Stored event payload is missing; cannot replay")
         previous = row.status
+        if previous == "quarantined":
+            # The account map may have been fixed since: resolve again, and stay quarantined if it still disagrees.
+            env = row.environment or _resolve_environment()
+            org_id = self._resolve_event_org(row.payload, env)
+            reason = self._quarantine_reason(row.payload, org_id)
+            row.organization_id = org_id
+            if reason:
+                row.error = reason
+                row.replayed_by = actor_id
+                row.replayed_at = datetime.utcnow()
+                self._audit_replay(row, actor_id, previous, outcome="still_quarantined")
+                self.db.commit()
+                return {"status": "quarantined"}
         row.status = "received"
         row.next_attempt_at = None
         row.dead_lettered_at = None
@@ -848,15 +891,21 @@ class StripeService:
         row.error = None
         row.replayed_by = actor_id
         row.replayed_at = datetime.utcnow()
-        PlatformAuditService(self.db).log_no_commit(
-            actor_id=actor_id,
-            action=PlatformAuditAction.WEBHOOK_REPLAYED,
-            entity_type="stripe_event",
-            entity_id=row.id,
-            metadata={"event_id": row.event_id, "event_type": row.event_type, "previous_status": previous},
-        )
+        self._audit_replay(row, actor_id, previous)
         self.db.commit()
         return self.process_inbox_row(row.id) or {"status": row.status}
+
+    def _audit_replay(self, row, actor_id: int, previous: str, outcome: Optional[str] = None) -> None:
+        from app.modules.super_admin.audit_service import PlatformAuditService
+        from app.modules.super_admin.models import PlatformAuditAction
+
+        meta = {"event_id": row.event_id, "event_type": row.event_type, "previous_status": previous}
+        if outcome:
+            meta["outcome"] = outcome
+        PlatformAuditService(self.db).log_no_commit(
+            actor_id=actor_id, action=PlatformAuditAction.WEBHOOK_REPLAYED, entity_type="stripe_event",
+            entity_id=row.id, metadata=meta,
+        )
 
     def _claim_row(self, row_id: int) -> Optional[StripeEvent]:
         """Atomically move a due row to `processing` with a lease; None if
@@ -949,6 +998,9 @@ class StripeService:
                     "processing_attempts": row.processing_attempts,
                 }
         else:
+            if row.status == "quarantined":            # unknown/mismatched tenant: no handler, visible in the inbox
+                return {"received": True, "quarantined": True, "type": event_type, "status": "quarantined",
+                        "event_id": row.event_id, "error": row.error}
             row.status = "processing"
             self.db.commit()
         return self._run_row(row)
@@ -1710,6 +1762,10 @@ class StripeService:
         payment = self._find_payment_by_intent(organization_id, payment_intent_id)
         if payment is None:
             return {"refund_id": refund_id, "action": "ignored", "reason": "no matching payment"}
+        refund_currency = (refund.get("currency") or "").upper()
+        if refund_currency and refund_currency != (payment.currency or "").upper():
+            # Totals/currency that disagree with the local payment are never booked (spec 05: quarantine mismatches).
+            return {"refund_id": refund_id, "action": "ignored", "reason": "refund currency differs from the payment currency"}
         amount = _from_cents(refund.get("amount") or 0, payment.currency)
         if amount <= 0:
             return {"refund_id": refund_id, "action": "ignored", "reason": "zero amount"}
@@ -1802,6 +1858,10 @@ class StripeService:
                     .first()
                 )
 
+        if payment is not None and event_account and organization_id is not None and payment.organization_id != organization_id:
+            # Cross-tenant guard: the charge belongs to another tenant than the connected account that sent the event.
+            logger.warning("[stripe] charge.dispute event %s: payment belongs to a different tenant than the event account", dispute_id)
+            return {"action": "ignored", "reason": "payment belongs to a different tenant than the event's connected account"}
         resolved_org_id = (payment.organization_id if payment else None) or organization_id
         if resolved_org_id is None:
             logger.warning(

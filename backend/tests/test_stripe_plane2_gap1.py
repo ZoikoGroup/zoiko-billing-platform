@@ -422,9 +422,10 @@ class TestConnectWebhookRouting:
             "account": "acct_ghost",
             "data": {"object": {"id": "pi_y", "metadata": {}}},
         })
-        assert result["status"] == "processed"
+        # spec 05 s5: an unknown connected account is QUARANTINED (stored, visible, no handler), never guessed
+        assert result["status"] == "quarantined" and result.get("quarantined") is True
         row = db.query(StripeEvent).filter_by(event_id="evt_ghost" if False else "evt_env2").one()
-        assert row.organization_id is None       # never guessed
+        assert row.organization_id is None and row.status == "quarantined"
 
     def test_account_updated_updates_correct_connection(self, db):
         _org(db, 1, "A"); _org(db, 2, "B")

@@ -19,7 +19,7 @@ Certification & Release (P0-10, decision D6), Super Admin.
     POST /grandfathers/{id}/sign-publisher|sign-signatory|revoke   two different people, MFA step-up
 The tax publisher and auditor never write here.
 """
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, status
@@ -27,10 +27,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.core.capabilities import require_any_capability, require_capability
-from app.core.exceptions import NotFoundException
+from app.core.exceptions import BadRequestException, NotFoundException
 from app.database import get_db
 from app.modules.auth.models import PlatformRole, User, UserRole
 from app.modules.tax import certification_service as svc
+from app.modules.tax.certification_models import FLAG_COLUMNS
 
 router = APIRouter(prefix="/api/v1/super-admin/tax-certification", tags=["Tax Certification & Release"])
 
@@ -153,6 +154,15 @@ def admin_backfill_identity(data: AdminIdentityBackfill, db: Session = Depends(g
 def list_scopes(db: Session = Depends(get_db), user=Depends(require_capability("tax_certification.read"))):
     scopes = svc.list_scopes(db)
     return {"items": [svc.scope_view(db, s, user) for s in scopes], "my_gates": svc.assigned_gates(db, user.id)}
+
+
+@router.get("/market-capabilities", summary="Market capability registry: every country x capability, catalogued unless the register says otherwise")
+def market_capabilities(country: Optional[str] = None, db: Session = Depends(get_db),
+                        _u=Depends(require_capability("tax_certification.read"))):
+    from app.modules.tax import market_capabilities as mc
+
+    rows = mc.build(db, country)
+    return {"states": list(mc.STATES), "capabilities": list(mc.CAPABILITIES), "items": rows}
 
 
 @router.get("/scopes/{scope_id}", summary="One scope with its history")
@@ -294,3 +304,34 @@ def sign_signatory(grandfather_id: int, data: GrandfatherSign, db: Session = Dep
 def revoke_grandfather(grandfather_id: int, data: GrandfatherRevoke, db: Session = Depends(get_db),
                        user=Depends(require_capability("tax_certification.manage"))):
     return svc.grandfather_view(svc.revoke_grandfather(db, user, grandfather_id, data.reason))
+
+
+# ── Task 3: would-have-blocked report, grandfathering dry-run ────────────
+
+
+@router.get("/would-have-blocked", summary="Read-only: requests an enforce mode would have refused, per flag per day "
+                                           "(release signatory, tax publisher, auditor)")
+def would_have_blocked_report(date_from: date, date_to: date, flag: Optional[str] = None, db: Session = Depends(get_db),
+                              _user=Depends(require_capability("tax_certification.read"))):
+    from app.modules.tax import would_have_blocked as whb
+
+    if flag is not None and flag.upper() not in FLAG_COLUMNS:
+        raise BadRequestException(f"Unknown flag. Choose one of: {', '.join(sorted(FLAG_COLUMNS))}.")
+    return whb.would_have_blocked(db, date_from, date_to, flag)
+
+
+class GrandfatherBaseline(_Strict):
+    dry_run: bool = True
+    reason: str = Field(..., min_length=10, max_length=2000)
+    code: Optional[str] = Field(None, min_length=6, max_length=8)
+    recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+
+
+@router.post("/grandfather-baseline", summary="Platform administrator: dry-run of the grandfathered scopes a baseline "
+                                              "would cover. Creates nothing; MFA and audited.")
+def grandfather_baseline(data: GrandfatherBaseline, db: Session = Depends(get_db),
+                         user=Depends(require_capability("tax_certification.backfill"))):
+    from app.modules.tax import would_have_blocked as whb
+
+    return whb.grandfather_baseline(db, user, dry_run=data.dry_run, reason=data.reason,
+                                    before_change=_step_up(db, user, data))
