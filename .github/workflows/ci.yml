@@ -31,8 +31,18 @@ on:
   push:
     branches-ignore: [main] # push to main is covered by deploy.yml's own path; avoid double-running the same commit here.
 
+# One CI run per branch: a push to a branch with an open pull request starts this workflow twice (push and
+# pull_request) for the same commit, and every new push left the previous runs going, so runs queued for runners and
+# the deploy pre-flight waited behind them. The newest run for a branch cancels the older ones (deploy pre-flight
+# ignores cancelled duplicates and accepts the commit on its green run).
+concurrency:
+  group: ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
-  backend-tests:
+  # Migration checks, the PostgreSQL-only tax suites and the privacy controls. The bulk of the gate runs in
+  # backend-gate (parallel shards); backend-tests at the end is the single required check over both.
+  backend-checks:
     runs-on: ubuntu-latest
     # A REAL, ephemeral Postgres service container -- not a fake/unreachable
     # URL -- because this repo genuinely needs one for CI, for three
@@ -205,11 +215,6 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
           python -m pytest tests/test_tax_rule_pack_retention.py -v
-      - name: Plane 2 / shared-infra release gate (must be 0 failures, 0 errors)
-        run: python -m pytest tests/ --ignore=tests/ai_assistant -q
-      - name: AI-assistant suite (informational — known cross-file state issue when combined with the line above; tracked separately, does not block the Plane 2 gate)
-        run: python -m pytest tests/ai_assistant/ -q
-        continue-on-error: true
       - name: Run privacy control tests (ZB-SEC-PRIV-001 E05)
         run: python -m pytest tests/privacy/ -m control -v
       - name: Upload privacy control evidence report
@@ -218,6 +223,118 @@ jobs:
         with:
           name: privacy-control-evidence
           path: backend/evidence/privacy_control_report.json
+
+  # The Plane 2 / shared-infra release gate (`pytest tests/ --ignore=tests/ai_assistant`, must be 0 failures,
+  # 0 errors). It took ~32 min as one step, which held every deploy (pre-flight waits for this check), so it runs as
+  # 8 parallel shards, each with its own Postgres. scripts/ci_shard.py puts every gate file in exactly one shard
+  # (tests/test_ci_shard.py proves it); env and service are the same as backend-checks above (reasons there).
+  backend-gate:
+    name: backend-gate (${{ matrix.shard }}/8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      BILLING_DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci?sslmode=disable"
+      MFA_ENCRYPTION_KEY: "_Ihi7doCMnJ1O5YmFODJluXhQiSsHgcPhHpXSt8peoo="
+      TAX_IDENTIFIER_ENCRYPTION_KEY: "vc_0059JX2PDGTSiZl2Z8zDFR4-GJfHEtw6gIOW10NM="
+      TAX_IDENTIFIER_HASH_KEY: "dfT5WvX1B6jQldevURrhXUJKEL18iTvEIRzcK4W4dl0"
+      STRIPE_SECRET_KEY: "sk_test_ci_placeholder"
+      STRIPE_PUBLISHABLE_KEY: "pk_test_ci_placeholder"
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ci"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Apply Alembic migrations to the CI Postgres service
+        run: python -m alembic upgrade head
+      - name: Release gate shard ${{ matrix.shard }}/8 (must be 0 failures, 0 errors)
+        run: |
+          set -euo pipefail
+          python scripts/ci_shard.py ${{ matrix.shard }} 8 > shard-files.txt
+          echo "$(wc -l < shard-files.txt) test files in this shard"
+          python -m pytest -q $(cat shard-files.txt)
+
+  # Informational only (known cross-file state issue when combined with the gate; tracked separately). Its own job so
+  # it no longer delays the required backend-tests check by ~10 min.
+  ai-assistant-tests:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      BILLING_DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci?sslmode=disable"
+      MFA_ENCRYPTION_KEY: "_Ihi7doCMnJ1O5YmFODJluXhQiSsHgcPhHpXSt8peoo="
+      TAX_IDENTIFIER_ENCRYPTION_KEY: "vc_0059JX2PDGTSiZl2Z8zDFR4-GJfHEtw6gIOW10NM="
+      TAX_IDENTIFIER_HASH_KEY: "dfT5WvX1B6jQldevURrhXUJKEL18iTvEIRzcK4W4dl0"
+      STRIPE_SECRET_KEY: "sk_test_ci_placeholder"
+      STRIPE_PUBLISHABLE_KEY: "pk_test_ci_placeholder"
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ci"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Apply Alembic migrations to the CI Postgres service
+        run: python -m alembic upgrade head
+      - name: AI-assistant suite (informational, does not block the Plane 2 gate)
+        run: python -m pytest tests/ai_assistant/ -q
+
+  # The required check (branch protection and deploy pre-flight look for this name): green only when
+  # backend-checks and every gate shard succeeded.
+  backend-tests:
+    runs-on: ubuntu-latest
+    needs: [backend-checks, backend-gate]
+    if: always()
+    steps:
+      - name: All backend checks and gate shards passed
+        env:
+          CHECKS: ${{ needs.backend-checks.result }}
+          GATE: ${{ needs.backend-gate.result }}
+        run: |
+          echo "backend-checks: $CHECKS, backend-gate: $GATE"
+          [ "$CHECKS" = success ] && [ "$GATE" = success ]
 
   frontend-tests:
     runs-on: ubuntu-latest
