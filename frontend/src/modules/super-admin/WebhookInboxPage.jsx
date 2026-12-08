@@ -10,9 +10,10 @@ import { ErrorState, Spinner } from "../../components/billing-shared";
 import { formatDateTime } from "./constants";
 
 // Webhook inbox: counts and event metadata only (no payloads, no tenant data).
-// Replay is offered for failed and dead-letter events and is audited server-side.
-const STATES = ["received", "processing", "processed", "failed", "dead_letter"];
-const REPLAYABLE = ["failed", "dead_letter"];
+// Replay is offered for failed, dead-letter and quarantined events, needs a fresh authenticator code, and is audited
+// server-side. Quarantined = a connected account that maps to no tenant: it never ran a handler.
+const STATES = ["received", "processing", "processed", "failed", "dead_letter", "quarantined"];
+const REPLAYABLE = ["failed", "dead_letter", "quarantined"];
 
 export default function WebhookInboxPage() {
   const [summary, setSummary] = useState(null);
@@ -21,6 +22,7 @@ export default function WebhookInboxPage() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
+  const [code, setCode] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -41,7 +43,8 @@ export default function WebhookInboxPage() {
   const replay = async (id) => {
     setBusyId(id);
     try {
-      await replayWebhookInboxEvent(id);
+      await replayWebhookInboxEvent(id, { code: code.trim() || undefined });
+      setCode("");
       await load();
     } catch (err) {
       setError(err?.detail || err?.message || "Replay failed.");
@@ -54,7 +57,21 @@ export default function WebhookInboxPage() {
     <div className="space-y-6">
       <PageHeader title="Webhook Inbox" subtitle="Received provider events, retries and dead letters (metadata only)" />
       {error ? <ErrorState message={String(error)} onRetry={load} /> : null}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5" role="group" aria-label="Filter events by status">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="text-sm text-slate-700">
+          <span className="block">Authenticator code (needed to replay an event)</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={8}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            className="mt-1 min-h-11 w-40 rounded-lg border border-slate-300 px-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+          />
+        </label>
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-6" role="group" aria-label="Filter events by status">
         {STATES.map((s) => (
           <button
             key={s}

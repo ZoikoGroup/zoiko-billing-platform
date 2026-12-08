@@ -17,15 +17,15 @@ This is the one consolidated close-out register that spec 04 ("Direction to engi
 
 | Status | Records |
 | --- | ---: |
-| TESTED | 112 |
-| IN_PROGRESS | 45 |
+| TESTED | 117 |
+| IN_PROGRESS | 40 |
 | BLOCKED | 36 |
 | OPEN | 17 |
 | APPROVED | 0 |
 | LIVE | 0 |
 | **Total** | **210** |
 
-Of these, 134 are acceptance-test rows (ARCH-T, D03, CL, C04-T): TESTED 85, IN_PROGRESS 21, BLOCKED 23, OPEN 5. Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
+Of these, 134 are acceptance-test rows (ARCH-T, D03, CL, C04-T): TESTED 90, IN_PROGRESS 16, BLOCKED 23, OPEN 5. Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
 
 ## Decisions and ownership register (spec 05, nine decisions)
 
@@ -60,7 +60,7 @@ Payments (all markets): Connect OAuth, Account Links, webhook inbox, handlers, r
 
 | Milestone | Meaning | Status today | Evidence |
 | --- | --- | --- | --- |
-| 1. Technical completion | Engineering controls built and tested for the certified-scope functionality | **112 of 210 records TESTED** (45 IN_PROGRESS, 36 BLOCKED, 17 OPEN). Engineering work remaining is listed below; vendor-dependent and people-dependent items cannot be completed by engineering. | This register; ACCEPTANCE_MATRIX.md (46 PROVEN, 6 PARTIAL, 1 NOT PROVEN, 6 NEEDS VENDOR, 3 NEEDS PEOPLE of 62 on 8 Dec) |
+| 1. Technical completion | Engineering controls built and tested for the certified-scope functionality | **117 of 210 records TESTED** (40 IN_PROGRESS, 36 BLOCKED, 17 OPEN). Engineering work remaining is listed below; vendor-dependent and people-dependent items cannot be completed by engineering. | This register; ACCEPTANCE_MATRIX.md (46 PROVEN, 6 PARTIAL, 1 NOT PROVEN, 6 NEEDS VENDOR, 3 NEEDS PEOPLE of 62 on 8 Dec) |
 | 2. Certified readiness | Per scope: gates G1 Legal, G2 Finance, G3 Tax, G4 Engineering+QA, G5 Security, G6 Operations, G7 Procurement, G8 CTO+Release signed | **No scope has any gate signature on record.** G4 (engineering) has a partial evidence pack; G1-G3, G5-G8 are not started or need people. Scope flags are not enforcing. | privacy/test_tax_certification_register.py (mechanism only) |
 | 3. Live operation | A scope in PILOT_LIVE/LIVE with reconciliation, monitoring, filing evidence | **None. Nothing is live for tax or payments.** Platform availability is not tax certification (spec 04). | none |
 
@@ -190,14 +190,14 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | D03-P02 | 03 Playbook matrix A | Incomplete onboarding return | Global | see ACCEPTANCE_MATRIX.md row P02 | none | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P02 | Keep |
 | D03-P03 | 03 Playbook matrix A | Account already assigned to another seller | Global | see ACCEPTANCE_MATRIX.md row P03 | none | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P03 | Keep |
 | D03-P04 | 03 Playbook matrix A | Test credentials/event on the live route | Global | see ACCEPTANCE_MATRIX.md row P04 | none | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P04 | Keep |
-| D03-P05 | 03 Playbook matrix A | Deauthorize or lose charge capability | Global | see ACCEPTANCE_MATRIX.md row P05 | no test that history and credit notes stay available after deauthorization (card refunds cannot go to a disconnected account; manual refunds and credit notes are not account-gated but untested here) | DevOps / Payments owner | - | P0 | IN_PROGRESS | ACCEPTANCE_MATRIX.md P05 | Task 11 |
+| D03-P05 | 03 Playbook matrix A | Deauthorize or lose charge capability | Global | see ACCEPTANCE_MATRIX.md row P05 | none for engineering | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P05 | Task 11 |
 | D03-P06 | 03 Playbook matrix A | Altered body or wrong webhook signature | Global | see ACCEPTANCE_MATRIX.md row P06 | none | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P06 | Keep |
 | D03-P07 | 03 Playbook matrix A | Replayed and distinct events for one payment | Global | see ACCEPTANCE_MATRIX.md row P07 | none | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P07 | Keep |
 | D03-P08 | 03 Playbook matrix A | Old event after newer success | Global | see ACCEPTANCE_MATRIX.md row P08 | handlers decide from local object state; no live retrieve of Stripe's authoritative state | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P08 | Keep |
-| D03-P09 | 03 Playbook matrix A | Delayed method then async failure | Global | see ACCEPTANCE_MATRIX.md row P09 | checkout.session.completed with an unpaid payment_status is ignored (no payment, AR stays outstanding); that branch has no dedicated test | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P09 | Keep |
+| D03-P09 | 03 Playbook matrix A | Delayed method then async failure | Global | see ACCEPTANCE_MATRIX.md row P09 | checkout.session.completed with an unpaid payment_status is ignored (no payment, AR stays outstanding); covered by test_stripe_controls_p01_p14.py (unpaid session records nothing) | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P09 | Keep |
 | D03-P10 | 03 Playbook matrix A | Real connected-account sandbox event | Global | see ACCEPTANCE_MATRIX.md row P10 | a real connected-account sandbox event needs a Stripe test account | DevOps / Payments owner | Vendor / people | P0 | BLOCKED | ACCEPTANCE_MATRIX.md P10 | People/vendor input in ACCEPTANCE_MATRIX.md |
 | D03-P11 | 03 Playbook matrix A | Partial then overpayment | Global | see ACCEPTANCE_MATRIX.md row P11 | no UI test of the unapplied list | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P11 | Keep |
-| D03-P12 | 03 Playbook matrix A | Partial refund and dispute open/close | Global | see ACCEPTANCE_MATRIX.md row P12 | journal-to-processor-record match for partial refund plus dispute not asserted | DevOps / Payments owner | - | P0 | IN_PROGRESS | ACCEPTANCE_MATRIX.md P12 | Task 11 |
+| D03-P12 | 03 Playbook matrix A | Partial refund and dispute open/close | Global | see ACCEPTANCE_MATRIX.md row P12 | real Stripe objects are P10 (vendor) | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P12 | Task 11 |
 | D03-P13 | 03 Playbook matrix A | Processor fee and payout reconcile | Global | see ACCEPTANCE_MATRIX.md row P13 | settlement-timing case and real balance transactions need vendor data | DevOps / Payments owner | - | P0 | IN_PROGRESS | ACCEPTANCE_MATRIX.md P13 | Task 11 |
 | D03-P14 | 03 Playbook matrix A | Zoiko tax plus PSP automatic tax | Global | see ACCEPTANCE_MATRIX.md row P14 | account-level Stripe Tax setting not readable without a live key (neutralised per session) | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P14 | Keep |
 | D03-T01 | 03 Playbook matrix B/C | UK standard/reduced/exempt, inclusive/exclusive | UK | see ACCEPTANCE_MATRIX.md row D03-T01 | inclusive-price UK case not asserted | QA lead | - | P1 | TESTED | ACCEPTANCE_MATRIX.md D03-T01 | Keep |
@@ -232,14 +232,14 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | CL-P02 | 05 Engineering Close-out s11 | Hosted return not ready until capabilities | Global | same behaviour as D03-P02 | none | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P02 | see D03-P02 |
 | CL-P03 | 05 Engineering Close-out s11 | Cross-seller mapping denied | Global | same behaviour as D03-P03 | none | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P03 | see D03-P03 |
 | CL-P04 | 05 Engineering Close-out s11 | Sandbox/live separation | Global | same behaviour as D03-P04 | none | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P04 | see D03-P04 |
-| CL-P05 | 05 Engineering Close-out s11 | Disconnected account stops new charges | Global | same behaviour as D03-P05 | no test that history and credit notes stay available after deauthorization (card refunds cannot go to a disconnected account; manual refunds and credit notes are not account-gated but untested here) | QA lead | - | P0 | IN_PROGRESS | ACCEPTANCE_MATRIX.md D03-P05 | see D03-P05 |
+| CL-P05 | 05 Engineering Close-out s11 | Disconnected account stops new charges | Global | same behaviour as D03-P05 | no test that history and credit notes stay available after deauthorization (card refunds cannot go to a disconnected account; manual refunds and credit notes are not account-gated but untested here) | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P05 | see D03-P05 |
 | CL-P06 | 05 Engineering Close-out s11 | Invalid signature rejected | Global | same behaviour as D03-P06 | none | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P06 | see D03-P06 |
 | CL-P07 | 05 Engineering Close-out s11 | Duplicate posts once | Global | same behaviour as D03-P07 | none | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P07 | see D03-P07 |
 | CL-P08 | 05 Engineering Close-out s11 | Out-of-order state safe | Global | same behaviour as D03-P08 | handlers decide from local object state; no live retrieve of Stripe's authoritative state | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P08 | see D03-P08 |
 | CL-P09 | 05 Engineering Close-out s11 | Async failure not paid | Global | same behaviour as D03-P09 | checkout.session.completed with an unpaid payment_status is ignored (no payment, AR stays outstanding); that branch has no dedicated test | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P09 | see D03-P09 |
 | CL-P10 | 05 Engineering Close-out s11 | Real connected-account context captured and verified | Global | same behaviour as D03-P10 | a real connected-account sandbox event needs a Stripe test account | QA lead | Vendor / people | P0 | BLOCKED | ACCEPTANCE_MATRIX.md D03-P10 | see D03-P10 |
 | CL-P11 | 05 Engineering Close-out s11 | Partial/overpayment allocation controlled | Global | same behaviour as D03-P11 | no UI test of the unapplied list | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P11 | see D03-P11 |
-| CL-P12 | 05 Engineering Close-out s11 | Partial refund and dispute reconcile | Global | same behaviour as D03-P12 | journal-to-processor-record match for partial refund plus dispute not asserted | QA lead | - | P0 | IN_PROGRESS | ACCEPTANCE_MATRIX.md D03-P12 | see D03-P12 |
+| CL-P12 | 05 Engineering Close-out s11 | Partial refund and dispute reconcile | Global | same behaviour as D03-P12 | test_stripe_controls_p01_p14.py | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P12 | see D03-P12 |
 | CL-P13 | 05 Engineering Close-out s11 | Fee and payout match | Global | same behaviour as D03-P13 | settlement-timing case and real balance transactions need vendor data | QA lead | - | P0 | IN_PROGRESS | ACCEPTANCE_MATRIX.md D03-P13 | see D03-P13 |
 | CL-P14 | 05 Engineering Close-out s11 | No duplicate invoice/Stripe tax | Global | same behaviour as D03-P14 | account-level Stripe Tax setting not readable without a live key (neutralised per session) | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P14 | see D03-P14 |
 | CL-T01 | 05 Engineering Close-out s11 | UK inclusive/exclusive vs golden fixtures | Global | same behaviour as D03-T01 | inclusive-price UK case not asserted | QA lead | - | P1 | TESTED | ACCEPTANCE_MATRIX.md D03-T01 | see D03-T01 |
@@ -293,7 +293,7 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | C04-T21 | 04 Global Close-out s9 | Recurring renewal across rate change | Global | see ACCEPTANCE_MATRIX.md (to be added as row C04-T21) | quote layer; generate_invoice not driven end to end | QA lead | - | P1 | TESTED | D03-T09 | Task 2 |
 | C04-T22 | 04 Global Close-out s9 | Prorations and discounts | Global | see ACCEPTANCE_MATRIX.md (to be added as row C04-T22) | none | QA lead | - | P1 | TESTED | ARCH-T09 | Task 2 |
 | C04-T23 | 04 Global Close-out s9 | Rounding and multiple currencies | Global | see ACCEPTANCE_MATRIX.md (to be added as row C04-T23) | none | QA lead | - | P1 | TESTED | D03-T18 | Task 2 |
-| C04-T24 | 04 Global Close-out s9 | Partial refunds and credit notes | Global | see ACCEPTANCE_MATRIX.md (to be added as row C04-T24) | P12 journal/processor match is Task 11 | QA lead | - | P1 | IN_PROGRESS | D03-T19, D03-P12 | Task 2 |
+| C04-T24 | 04 Global Close-out s9 | Partial refunds and credit notes | Global | see ACCEPTANCE_MATRIX.md (to be added as row C04-T24) | test_stripe_controls_p01_p14.py | QA lead | - | P1 | TESTED | D03-T19, D03-P12 | Task 2 |
 | C04-T25 | 04 Global Close-out s9 | Tax point versus payment date | Global | see ACCEPTANCE_MATRIX.md (to be added as row C04-T25) | none | QA lead | - | P1 | TESTED | none yet | Task 2 |
 | C04-T26 | 04 Global Close-out s9 | Duplicate request/webhook | Global | see ACCEPTANCE_MATRIX.md (to be added as row C04-T26) | none | QA lead | - | P1 | TESTED | D03-P07, ARCH-T20 | Task 2 |
 | C04-T27 | 04 Global Close-out s9 | Provider timeout after commit | Global | see ACCEPTANCE_MATRIX.md (to be added as row C04-T27) | fake provider; real one needs vendor | QA lead | - | P1 | TESTED | ARCH-T10 | Task 2 |

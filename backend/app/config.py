@@ -224,6 +224,15 @@ class Settings(BaseSettings):
     STRIPE_SECRET_KEY: str = ""
     STRIPE_PUBLISHABLE_KEY: str = ""
     STRIPE_WEBHOOK_SECRET: str = ""
+    # Spec 05 s5: platform-account events and connected-account (Connect) events arrive on SEPARATE destinations
+    # with separate signing secrets. STRIPE_WEBHOOK_SECRET signs the platform destination; this signs the Connect
+    # destination. Blank = legacy single-secret mode (either kind of event verifies with STRIPE_WEBHOOK_SECRET).
+    # Once set, a platform-signed event may not carry an account and a Connect-signed event must carry one.
+    STRIPE_WEBHOOK_CONNECT_SECRET: str = ""
+    # Signature timestamp tolerance (seconds). Stripe's default is 300; stated here so it is a visible control.
+    STRIPE_WEBHOOK_TOLERANCE_SECONDS: int = 300
+    # Replaying a failed / dead-letter / quarantined webhook moves money state: a fresh MFA factor is required.
+    WEBHOOK_REPLAY_STEP_UP_REQUIRED: bool = True
     STRIPE_CURRENCY_DEFAULT: str = "usd"
     STRIPE_PAYMENT_METHOD_TYPES: str = "card"
     STRIPE_BILLING_ADDRESS_COLLECTION: str = "auto"

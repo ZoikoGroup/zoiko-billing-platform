@@ -21,14 +21,14 @@ Several PARTIAL rows are partial only because the last part needs a vendor or a 
 | P02 | Incomplete onboarding return | **PROVEN** | test_online_payment_readiness.py::test_onboarding_incomplete, ::test_charges_disabled; test_stripe_plane2_gap1.py::TestFailSafeGating::test_inactive_connection_blocks_payment, ::test_charges_disabled_blocks_even_if_marked_active; test_stripe_account_links.py::test_return_url_alone_proves_nothing_status_comes_from_stripe; test_stripe_public_checkout_e2e.py::test_pay_online_follows_connect_readiness_not_the_payment_methods_list | none |
 | P03 | Account already assigned to another seller | **PROVEN** | test_stripe_account_links.py::test_a_seller_of_another_organization_is_refused_and_urls_must_be_https, ::test_an_active_connection_is_not_relinked; test_stripe_plane2.py::TestStripeConnect::test_account_id_unique_across_orgs | none |
 | P04 | Test credentials or event on the live route | **PROVEN** | test_stripe_webhook_inbox.py::test_test_mode_event_in_live_environment_is_rejected_and_not_stored, ::test_live_key_rejects_test_mode_event; test_stripe_payout_events.py::test_livemode_mismatch_is_rejected_before_anything_is_stored | none |
-| P05 | Deauthorize or lose charge capability | **PARTIAL** | test_stripe_webhook_inbox.py::test_deauthorization_blocks_new_payment_sessions_at_once, ::test_stale_account_updated_cannot_reactivate_a_deauthorized_connection, ::test_deauthorization_only_affects_the_event_account | no test that history and credit notes stay available after deauthorization (card refunds cannot go to a disconnected account; manual refunds and credit notes are not account-gated but untested here) |
+| P05 | Deauthorize or lose charge capability | **PROVEN** | test_stripe_webhook_inbox.py::test_deauthorization_blocks_new_payment_sessions_at_once, ::test_stale_account_updated_cannot_reactivate_a_deauthorized_connection, ::test_deauthorization_only_affects_the_event_account; test_stripe_controls_p01_p14.py (history kept, new charges blocked, card refund refused after deauthorization) | none for engineering |
 | P06 | Altered body or wrong webhook signature | **PROVEN** | test_stripe_plane2.py::TestWebhookSecurity::test_invalid_signature_raises, ::test_missing_webhook_secret_raises; test_stripe_webhook_inbox.py::test_receive_stores_before_processing_and_runs_no_handler | none |
 | P07 | Replayed and distinct events for one payment | **PROVEN** | test_stripe_webhook_inbox.py::test_duplicate_delivery_is_idempotent, ::test_same_event_id_on_different_accounts_are_distinct_rows; test_stripe_plane2.py::TestIdempotency::test_stripe_event_dedup, ::TestInvoicePaymentFlow::test_checkout_completed_idempotent; test_stripe_plane2_phase_gaps.py::TestInvoicePaidDedupWithoutPaymentIntent | none |
 | P08 | Old event after newer success | **PROVEN** | test_payments_matrix_r311.py::test_p08_old_failure_after_newer_success_does_not_regress_cleared_payment, ::test_p08_late_duplicate_success_events_add_no_duplicate_effect, ::test_p08_processing_event_after_success_is_skipped; test_stripe_webhook_inbox.py::test_out_of_order_processing_never_regresses_a_cleared_payment | handlers decide from local object state; no live retrieve of Stripe's authoritative state |
-| P09 | Delayed method then async failure | **PROVEN** | test_stripe_webhook_inbox.py::test_async_payment_failed_marks_payment_failed_but_never_a_cleared_one, ::test_async_payment_succeeded_is_routed_to_the_checkout_handler | checkout.session.completed with an unpaid payment_status is ignored (no payment, AR stays outstanding); that branch has no dedicated test |
+| P09 | Delayed method then async failure | **PROVEN** | test_stripe_webhook_inbox.py::test_async_payment_failed_marks_payment_failed_but_never_a_cleared_one, ::test_async_payment_succeeded_is_routed_to_the_checkout_handler | checkout.session.completed with an unpaid payment_status is ignored (no payment, AR stays outstanding); covered by test_stripe_controls_p01_p14.py (unpaid session records nothing) |
 | P10 | Real connected-account sandbox event | **NEEDS VENDOR** | test_stripe_plane2_gap1.py::TestConnectWebhookRouting::test_connect_webhook_resolves_tenant_via_envelope_account, ::test_unmapped_connect_account_records_null_org_without_guessing; test_stripe_payout_events.py::test_tenant_comes_from_the_connected_account_not_the_event_body | a real connected-account sandbox event needs a Stripe test account |
 | P11 | Partial then overpayment | **PROVEN** | test_payments_matrix_r311.py::test_p11_overpayment_keeps_excess_as_unapplied_payment, ::test_p11_partial_then_overpayment_exact_allocation, ::test_p11_payment_after_invoice_already_settled_is_all_unapplied, ::test_p11_session_without_total_keeps_balance_behaviour, ::test_p11_session_in_other_currency_is_not_trusted, ::test_p11_payment_intent_overpayment_also_leaves_unapplied | no UI test of the unapplied list |
-| P12 | Partial refund and dispute open/close | **PARTIAL** | test_stripe_plane2.py::TestRefundAllocatedPayment, ::TestDisputes; test_stripe_plane2_phase_gaps.py::TestLostDisputeAdjustment; test_stripe_webhook_inbox.py::test_refund_failed_* | journal-to-processor-record match for partial refund plus dispute not asserted |
+| P12 | Partial refund and dispute open/close | **PROVEN** | test_stripe_plane2.py::TestRefundAllocatedPayment, ::TestDisputes; test_stripe_plane2_phase_gaps.py::TestLostDisputeAdjustment; test_stripe_webhook_inbox.py::test_refund_failed_*; test_stripe_controls_p01_p14.py (partial refunds and a dispute booked separately from credit notes; refund currency mismatch not booked; cross-tenant dispute ignored) | real Stripe objects are P10 (vendor) |
 | P13 | Processor fee and payout reconcile | **PARTIAL** | test_stripe_account_links.py::test_a_clean_payout_matches_gross_fee_and_net, ::test_every_difference_is_flagged_and_nothing_is_changed; test_stripe_payout_events.py::test_payout_paid_updates_the_reconciliation_of_the_connected_accounts_tenant | settlement-timing case and real balance transactions need vendor data |
 | P14 | Zoiko tax plus PSP automatic tax | **PROVEN** | test_payments_matrix_r311.py::test_p14_checkout_session_disables_stripe_automatic_tax_and_charges_frozen_balance, ::test_p14_psp_tax_in_session_total_never_changes_invoice_tax_or_total | account-level Stripe Tax setting not readable without a live key (neutralised per session) |
 
@@ -110,14 +110,14 @@ Spec 05 "Engineering acceptance & recovery" numbers its tests P01-P14, T01-T20, 
 | CL-P02 | Hosted return not ready until capabilities | P02 | **PROVEN** | none |
 | CL-P03 | Cross-seller mapping denied | P03 | **PROVEN** | none |
 | CL-P04 | Sandbox/live separation | P04 | **PROVEN** | none |
-| CL-P05 | Disconnected account stops new charges | P05 | **PARTIAL** | no test that history and credit notes stay available after deauthorization (card refunds cannot go to a disconnected account; manual refunds and credit notes are not account-gated but untested here) |
+| CL-P05 | Disconnected account stops new charges | P05 | **PROVEN** | no test that history and credit notes stay available after deauthorization (card refunds cannot go to a disconnected account; manual refunds and credit notes are not account-gated but untested here) |
 | CL-P06 | Invalid signature rejected | P06 | **PROVEN** | none |
 | CL-P07 | Duplicate posts once | P07 | **PROVEN** | none |
 | CL-P08 | Out-of-order state safe | P08 | **PROVEN** | handlers decide from local object state; no live retrieve of Stripe's authoritative state |
 | CL-P09 | Async failure not paid | P09 | **PROVEN** | checkout.session.completed with an unpaid payment_status is ignored (no payment, AR stays outstanding); that branch has no dedicated test |
 | CL-P10 | Real connected-account context captured and verified | P10 | **NEEDS VENDOR** | a real connected-account sandbox event needs a Stripe test account |
 | CL-P11 | Partial/overpayment allocation controlled | P11 | **PROVEN** | no UI test of the unapplied list |
-| CL-P12 | Partial refund and dispute reconcile | P12 | **PARTIAL** | journal-to-processor-record match for partial refund plus dispute not asserted |
+| CL-P12 | Partial refund and dispute reconcile | P12 | **PROVEN** | test_stripe_controls_p01_p14.py |
 | CL-P13 | Fee and payout match | P13 | **PARTIAL** | settlement-timing case and real balance transactions need vendor data |
 | CL-P14 | No duplicate invoice/Stripe tax | P14 | **PROVEN** | account-level Stripe Tax setting not readable without a live key (neutralised per session) |
 | CL-T01 | UK inclusive/exclusive vs golden fixtures | D03-T01 | **PROVEN** | inclusive-price UK case not asserted |
@@ -178,7 +178,7 @@ Spec 04's thirty scenarios are different from Doc 03's. Tests that already prove
 | C04-T21 | Recurring renewal across rate change | D03-T09 (+ test_tax_matrix_b_r316.py::test_c04_t25_*) | **PROVEN** | quote layer; generate_invoice not driven end to end |
 | C04-T22 | Prorations and discounts | ARCH-T09 | **PROVEN** | none |
 | C04-T23 | Rounding and multiple currencies | D03-T18 | **PROVEN** | none |
-| C04-T24 | Partial refunds and credit notes | D03-T19, D03-P12 | **PARTIAL** | P12 journal/processor match is Task 11 |
+| C04-T24 | Partial refunds and credit notes | D03-T19, D03-P12 | **PROVEN** | test_stripe_controls_p01_p14.py |
 | C04-T25 | Tax point versus payment date | test_tax_matrix_b_r316.py::test_c04_t25_the_tax_point_fixes_the_rate_whatever_the_payment_date | **PROVEN** | none |
 | C04-T26 | Duplicate request/webhook | D03-P07, ARCH-T20 | **PROVEN** | none |
 | C04-T27 | Provider timeout after commit | ARCH-T10 | **PROVEN** | fake provider; real one needs vendor |
@@ -196,8 +196,8 @@ Original 62 rows (Matrix A-D and ARCH-T), before and after the 8 Dec 2026 work (
 
 | Status | Before (4 Dec) | After (8 Dec, Part B) |
 | --- | ---: | ---: |
-| PROVEN | 40 | **46** |
-| PARTIAL | 19 | **6** |
+| PROVEN | 40 | **48** |
+| PARTIAL | 19 | **4** |
 | NOT PROVEN | 1 | **1** |
 | NEEDS VENDOR | 1 | **6** |
 | NEEDS PEOPLE | 1 | **3** |
@@ -205,8 +205,8 @@ Original 62 rows (Matrix A-D and ARCH-T), before and after the 8 Dec 2026 work (
 
 | Status | Matrix A (P) | Matrix B (T01-T10) | Matrix C (T11-T20) | Matrix D (S, R) | Handoff (ARCH-T) | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| PROVEN | 10 | 7 | 7 | 4 | 18 | **46** |
-| PARTIAL | 3 | 1 | 0 | 2 | 0 | **6** |
+| PROVEN | 12 | 7 | 7 | 4 | 18 | **48** |
+| PARTIAL | 1 | 1 | 0 | 2 | 0 | **4** |
 | NOT PROVEN | 0 | 0 | 1 | 0 | 0 | **1** |
 | NEEDS VENDOR | 1 | 2 | 0 | 1 | 2 | **6** |
 | NEEDS PEOPLE | 0 | 0 | 2 | 1 | 0 | **3** |
@@ -214,7 +214,7 @@ Original 62 rows (Matrix A-D and ARCH-T), before and after the 8 Dec 2026 work (
 
 Why PARTIAL dropped by 13 and PROVEN rose by 6: six rows were closed by new tests (D03-T02, T10, T19, T20, R01, ARCH-T19; D03-S01 gained the non-tax billing IDOR matrix but stays PARTIAL), and seven rows whose remainder is purely a vendor or a person were re-labelled NEEDS VENDOR (D03-T04, D03-T05, D03-S04, ARCH-T06, ARCH-T07) or NEEDS PEOPLE (D03-T13, D03-T16) instead of PARTIAL. Re-labelling is not progress in proof; it says who must act.
 
-Rows still PARTIAL (engineering work remains): P05, P12, P13 (Task 11, payments), D03-T07 (pack-version overlap test), D03-S01 (worker, storage, cache paths), D03-S03 (CI-artifact scan; vault evidence is people).
+Rows still PARTIAL (engineering work remains): P13 (settlement timing needs vendor data), D03-T07 (pack-version overlap test), D03-S01 (worker, storage, cache paths), D03-S03 (CI-artifact scan; vault evidence is people).
 
 Qualified PROVEN rows (not counted as strict): D03-T02 (context layer), D03-T09 (quote layer), D03-T14, D03-T15 (fake IRP), D03-T19 (tax basis), D03-T20 (tax record), D03-R03 (fake provider). Strict figure: 39 PROVEN with no qualifier.
 
@@ -224,7 +224,7 @@ Open rows at a glance:
 - NOT PROVEN: D03-T12 (India SEZ/export relief). Decision 2026-12-04: needs Tax Lead rules before building. Also C04-T08 (US nexus change), C04-T14 (CA registration scheme), C04-T19 (India OIDAR).
 - NEEDS VENDOR: P10 (real connected-account sandbox event), D03-T04, D03-T05, D03-S04, ARCH-T06, ARCH-T07.
 - NEEDS PEOPLE: D03-S05 (restore drill on real infrastructure), D03-T13, D03-T16 (signed law and supply-class rules).
-- PARTIAL with a test gap we can close: P05, P12, P13 (Task 11), D03-T07, D03-S01, D03-S03.
+- PARTIAL with a test gap we can close: P13 (Task 11, vendor data), D03-T07, D03-S01, D03-S03.
 
 ## G4 (Engineering + QA) evidence pack: what this document does and does not prove
 
@@ -246,3 +246,8 @@ Run on 2026-12-04, SQLite and fakes, keys generated per run: `tests/test_payment
 ## Re-run for the 8 Dec update
 
 SQLite and fakes, keys generated per run: `tests/privacy/test_idor_billing_r314b.py` (4), `tests/test_tax_matrix_b_r316.py` (19), `tests/test_golden_signed_fixtures.py` (4 passed, 1 skipped: NEEDS PEOPLE, no signed fixture yet). Mutation check on the IDOR matrix: removing the organization filter for BillingCustomer from `repositories/base.py` made it fail (including a real LEAK on `DELETE /billing/customers/{id}/hard-delete`); restored. The full suite runs in GitHub CI after the push.
+
+
+## Part C addendum (Task 11, 8 Dec 2026)
+
+New file backend/tests/test_stripe_controls_p01_p14.py (23 tests). P05 and P12 moved PARTIAL to PROVEN (original 62 rows: PROVEN 48, PARTIAL 4, NOT PROVEN 1, NEEDS VENDOR 6, NEEDS PEOPLE 3). P10 stays NEEDS VENDOR: see STRIPE_SANDBOX_EVIDENCE.md. Known gaps: the MFA step-up on replay has no router-level test yet; no live re-query of Stripe on payment_intent events (decision OPEN, the event is signed); balance.available is not handled.
