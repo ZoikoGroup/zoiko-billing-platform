@@ -17,7 +17,7 @@ suite) never fails to import this module when the package is missing.
 
 import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, Optional
 
@@ -45,6 +45,9 @@ from app.modules.commercial.service import CommercialSubscriptionService
 
 logger = logging.getLogger("zoiko_billing.commercial.stripe")
 
+# Events whose Checkout Session carries a settled payment.
+_CHECKOUT_PAID_EVENTS = ("checkout.session.completed", "checkout.session.async_payment_succeeded")
+
 _NON_PAYABLE_INVOICE_STATUSES = {
     PlatformInvoiceStatus.DRAFT,
     PlatformInvoiceStatus.PAID,
@@ -58,6 +61,42 @@ def _to_cents(amount) -> int:
     if value < 0:
         raise BadRequestException("Amount cannot be negative")
     return int((value * Decimal("100")).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+# Stripe expects these currencies in whole units, not hundredths
+# (https://docs.stripe.com/currencies#zero-decimal).
+ZERO_DECIMAL_CURRENCIES = frozenset({
+    "bif", "clp", "djf", "gnf", "jpy", "kmf", "krw", "mga",
+    "pyg", "rwf", "ugx", "vnd", "vuv", "xaf", "xof", "xpf",
+})
+
+
+def to_minor_units(amount, currency) -> int:
+    """Amount in the smallest unit Stripe expects for `currency`."""
+    if (currency or "usd").lower() in ZERO_DECIMAL_CURRENCIES:
+        value = Decimal(str(amount))
+        if value < 0:
+            raise BadRequestException("Amount cannot be negative")
+        return int(value.to_integral_value(rounding=ROUND_HALF_UP))
+    return _to_cents(amount)
+
+
+def _as_dict(obj) -> Dict[str, Any]:
+    """A plain dict from a Stripe response. stripe-python 15+ objects are not
+    dicts and have no .get(); test doubles may already be dicts."""
+    if obj is None:
+        return {}
+    if isinstance(obj, dict):
+        return obj
+    if hasattr(obj, "to_dict"):
+        out = obj.to_dict()
+        return out if isinstance(out, dict) else {}
+    return {}
+
+
+# A Checkout Session stays open for 24 hours. Only sessions younger than this
+# are worth looking up again for reuse.
+_REUSABLE_SESSION_MAX_AGE = timedelta(hours=23)
 
 
 def _expected_livemode() -> bool:
@@ -225,6 +264,16 @@ class PlatformStripeService:
             raise BadRequestException("Invoice has no balance due")
         self._assert_account_chargeable(account)
 
+        currency = (invoice.currency or "USD").lower()
+        amount_minor = to_minor_units(invoice.balance_due, currency)
+
+        # A second click on Pay (or a retry, or a second tab) must hand back
+        # the session that is already open, not a second payable session:
+        # two open sessions for one invoice let the payer be charged twice.
+        reusable = self._reusable_open_session(stripe, invoice, amount_minor, currency)
+        if reusable is not None:
+            return {"checkout_url": reusable["url"], "session_id": reusable["id"], "reused": True}
+
         metadata = {"platform_invoice_id": str(invoice.id)}
         # FRONTEND_URL, or the local app when checkout was started from one.
         base_url = checkout_return_base()
@@ -236,8 +285,8 @@ class PlatformStripeService:
                 line_items=[{
                     "quantity": 1,
                     "price_data": {
-                        "currency": (invoice.currency or "USD").lower(),
-                        "unit_amount": _to_cents(invoice.balance_due),
+                        "currency": currency,
+                        "unit_amount": amount_minor,
                         "product_data": {"name": f"Invoice {invoice.invoice_number}"},
                     },
                 }],
@@ -250,7 +299,10 @@ class PlatformStripeService:
                 ),
                 cancel_url=f"{base_url}/platform-invoice/{invoice.public_token}",
                 metadata=metadata,
-                payment_intent_data={"metadata": metadata},
+                # Keep the card on the Customer so renewal invoices can be
+                # charged automatically (commercial/tasks/renewal_reminder.py).
+                # Stripe Checkout shows the payer the matching consent text.
+                payment_intent_data={"metadata": metadata, "setup_future_usage": "off_session"},
                 idempotency_key=f"pcs-{invoice.id}-{uuid.uuid4().hex}",
             )
 
@@ -282,6 +334,83 @@ class PlatformStripeService:
         self.db.commit()
 
         return {"checkout_url": session.url, "session_id": session.id}
+
+    def _reusable_open_session(
+        self, stripe, invoice: PlatformInvoice, amount_minor: int, currency: str,
+    ) -> Optional[Dict[str, Any]]:
+        """The still-open Checkout Session for this invoice, if one exists
+        for the current balance. An open session for a stale amount (the
+        invoice changed since) is expired so the old amount cannot be paid."""
+        pending = (
+            self.db.query(PlatformPayment)
+            .filter(
+                PlatformPayment.commercial_account_id == invoice.commercial_account_id,
+                PlatformPayment.status == PlatformPaymentStatus.PENDING,
+                PlatformPayment.gateway_checkout_session_id.isnot(None),
+                PlatformPayment.created_at >= datetime.utcnow() - _REUSABLE_SESSION_MAX_AGE,
+            )
+            .order_by(PlatformPayment.id.desc())
+            .limit(10)
+            .all()
+        )
+        reuse = None
+        for payment in pending:
+            session_id = payment.gateway_checkout_session_id
+            try:
+                session = _as_dict(stripe.checkout.Session.retrieve(session_id))
+            except Exception as exc:  # noqa: BLE001
+                if getattr(exc, "code", None) == "resource_missing":
+                    continue  # made with other keys (test vs live); not payable here
+                logger.warning("Could not look up Checkout session %s: %s", session_id, exc)
+                # Cannot tell whether it is still payable: refuse rather than
+                # risk a second open session for the same invoice.
+                raise BadRequestException(
+                    "We couldn't verify an earlier checkout for this invoice. Please try again in a moment."
+                )
+            if str((session.get("metadata") or {}).get("platform_invoice_id")) != str(invoice.id):
+                continue
+            if session.get("status") != "open":
+                continue
+            if (
+                reuse is None
+                and session.get("amount_total") == amount_minor
+                and str(session.get("currency") or "").lower() == currency
+                and session.get("url")
+            ):
+                reuse = session
+                continue
+            # Open, but for an amount that is no longer owed, or a duplicate.
+            try:
+                stripe.checkout.Session.expire(session_id)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Could not expire stale Checkout session %s: %s", session_id, exc)
+                raise BadRequestException(
+                    "We couldn't close an earlier checkout for this invoice. Please try again in a moment."
+                )
+        return reuse
+
+    def _remember_payment_method(self, stripe, data_object: dict) -> None:
+        """Make the card just used the Customer's default, so the renewal job
+        can charge it off-session. Best effort: a failure here must never
+        undo a recorded payment."""
+        customer_id = data_object.get("customer")
+        payment_intent_id = data_object.get("payment_intent")
+        if not customer_id or not payment_intent_id:
+            return
+        try:
+            intent = _as_dict(stripe.PaymentIntent.retrieve(payment_intent_id))
+            payment_method = intent.get("payment_method")
+            if isinstance(payment_method, dict):
+                payment_method = payment_method.get("id")
+            if not payment_method or not isinstance(payment_method, str):
+                return
+            stripe.Customer.modify(
+                customer_id, invoice_settings={"default_payment_method": payment_method},
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Could not set default payment method for Stripe customer %s: %s", customer_id, exc,
+            )
 
     # ── Return-from-Checkout confirmation ────────────────────────────────
 
@@ -317,6 +446,8 @@ class PlatformStripeService:
             raise
         if result.get("trial_converted"):
             self._dispatch_trial_converted_email(result["trial_converted"])
+        if result.get("action") == "payment_recorded":
+            self._remember_payment_method(stripe, session)
         if result.get("action") in ("payment_recorded", "already_recorded"):
             from app.core import cache_service
 
@@ -405,6 +536,8 @@ class PlatformStripeService:
                 # ZB-COM-015 confirmation — only after the conversion is
                 # durably committed (see complete_trial_conversion).
                 self._dispatch_trial_converted_email(result["trial_converted"])
+            if result.get("action") == "payment_recorded" and event_type in _CHECKOUT_PAID_EVENTS:
+                self._remember_payment_method(stripe, data_object)
             return {"received": True, **result}
         except Exception as exc:
             self.db.rollback()
@@ -424,9 +557,15 @@ class PlatformStripeService:
             raise
 
     def _route_event(self, event_type: str, data_object: dict) -> Dict[str, Any]:
-        if event_type == "checkout.session.completed":
+        # async_payment_succeeded / _failed settle delayed payment methods
+        # (bank debits): their checkout.session.completed arrives unpaid.
+        if event_type in _CHECKOUT_PAID_EVENTS:
             return self._handle_checkout_completed(data_object)
-        if event_type in ("checkout.session.expired", "payment_intent.payment_failed"):
+        if event_type in (
+            "checkout.session.expired",
+            "checkout.session.async_payment_failed",
+            "payment_intent.payment_failed",
+        ):
             return self._handle_payment_failed(data_object)
         return {"action": "ignored", "event_type": event_type}
 
@@ -459,7 +598,16 @@ class PlatformStripeService:
     def _handle_checkout_completed(self, data_object: dict) -> Dict[str, Any]:
         if data_object.get("payment_status") not in (None, "paid", "no_payment_required"):
             # A completed session whose payment has not settled (delayed
-            # payment methods) must not grant credit.
+            # payment methods) must not grant credit. Mark it PROCESSING and
+            # keep the PaymentIntent id: checkout.session.async_payment_*
+            # settles it later.
+            waiting = self._find_pending_payment(data_object, lock=True)
+            if waiting is not None and waiting.status == PlatformPaymentStatus.PENDING:
+                waiting.status = PlatformPaymentStatus.PROCESSING
+                waiting.gateway_payment_intent_id = (
+                    data_object.get("payment_intent") or waiting.gateway_payment_intent_id
+                )
+                self.db.flush()
             return {"action": "ignored", "reason": f"payment_status={data_object.get('payment_status')}"}
         payment = self._find_pending_payment(data_object, lock=True)
         if payment is None:

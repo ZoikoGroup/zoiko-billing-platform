@@ -53,6 +53,15 @@ describe("PlatformCheckoutPage", () => {
       expect(view.hint).toContain("Check the invoice status");
     });
 
+    it("maps a retryable 400 (earlier checkout not verifiable) to Checkout Unavailable", () => {
+      const view = checkoutErrorView({
+        status: 400,
+        message: "We couldn't verify an earlier checkout for this invoice. Please try again in a moment.",
+      });
+      expect(view.title).toBe("Checkout Unavailable");
+      expect(view.hint).toContain("Please try again shortly");
+    });
+
     it("maps generic/unknown failure to fallback view", () => {
       const view = checkoutErrorView({ status: 500, message: "Server error" });
       expect(view.title).toBe("Checkout Unavailable");

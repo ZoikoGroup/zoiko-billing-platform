@@ -28,6 +28,11 @@ export function checkoutErrorView(err) {
       hint: "Online payment isn't set up yet for this account. Zoiko Billing Accounts will follow up separately with payment instructions.",
     };
   }
+  if (status === 400 && /try again in a moment/i.test(message)) {
+    // An earlier checkout for this invoice could not be checked with Stripe;
+    // nothing is wrong with the invoice itself.
+    return { title: "Checkout Unavailable", message, hint: "Please try again shortly. If this keeps happening, contact Zoiko Billing Accounts." };
+  }
   if (status === 400) {
     return { title: "This Invoice Can't Be Paid Online", message, hint: "Check the invoice status, or contact Zoiko Billing Accounts." };
   }

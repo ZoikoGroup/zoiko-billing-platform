@@ -28,7 +28,9 @@ import json
 import logging
 import secrets
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
@@ -48,6 +50,28 @@ from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.models import BillingAuditAction
 
 logger = logging.getLogger("zoiko_billing")
+
+
+def stripe_rejects_redirect_uri(authorize_url: str, timeout: float = 3.0) -> bool:
+    """True only when Stripe's OAuth endpoint explicitly answers "Invalid
+    redirect URI" for this authorize URL (the redirect is not registered in
+    the platform's Connect settings). Opening the authorize page changes
+    nothing on Stripe. Any other outcome (network error, timeout, a page
+    that renders) is False: this check must never block a working flow."""
+    request = urllib.request.Request(authorize_url, headers={"User-Agent": "Mozilla/5.0 (Zoiko Billing)"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout):  # noqa: S310 - fixed https Stripe URL
+            return False
+    except urllib.error.HTTPError as exc:
+        if exc.code != 400:
+            return False
+        try:
+            body = exc.read(4096).decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001
+            return False
+        return "invalid redirect uri" in body.lower()
+    except Exception:  # noqa: BLE001 - network trouble: let the browser try
+        return False
 
 # ── Resilient tenant Stripe credential resolution ────────────────────────────
 #
@@ -480,6 +504,19 @@ class StripeConnectService:
         }
         base = "https://connect.stripe.com/oauth/authorize"
         url = base + "?" + urllib.parse.urlencode(params)
+        if stripe_rejects_redirect_uri(url):
+            # Stripe would stop the admin on a raw JSON error page. Say what
+            # is wrong here instead; registering the URI is an operator task.
+            logger.warning(
+                "Stripe Connect rejects redirect_uri %s for org %s: add it under Stripe Dashboard > "
+                "Settings > Connect > Onboarding options > OAuth > Redirects (same mode as client_id %s)",
+                redirect_uri, organization_id, client_id,
+            )
+            origin = urllib.parse.urlsplit(redirect_uri)
+            raise BadRequestException(
+                f"Stripe isn't set up to return to this site ({origin.scheme}://{origin.netloc}) yet. "
+                "Please contact Zoiko support to enable Stripe Connect for it."
+            )
         return {"url": url, "client_id": client_id, "state": params["state"]}
 
     # ── OAuth callback (exchange code for account_id) ────────────────────
