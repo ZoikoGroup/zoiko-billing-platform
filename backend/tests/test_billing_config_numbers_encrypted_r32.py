@@ -150,7 +150,10 @@ def test_migration_is_chained_from_the_previous_head_with_a_single_head():
 
     backend = Path(__file__).resolve().parent.parent
     script = ScriptDirectory.from_config(Config(str(backend / "alembic.ini")))
-    assert script.get_heads() == ["b5d7f9a1c3e6"]
+    heads = script.get_heads()
+    assert len(heads) == 1                                   # a single head; later migrations chain from this one
+    assert "b5d7f9a1c3e6" in {r.revision for r in script.walk_revisions()}
+    assert "b5d7f9a1c3e6" in {r.revision for r in script.iterate_revisions(heads[0], "base")}
     assert _migration().down_revision == "c5e7a9b1d3f4"
 
 
