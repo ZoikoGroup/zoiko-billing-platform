@@ -252,22 +252,16 @@ jobs:
             # Written from GitHub Actions secrets ONLY (checked present at the top of this script and by the
             # pre-flight job). Never hand-edit these in the VM .env: the next deploy overwrites them from the
             # secrets, and a key that exists only on the VM is lost with the VM.
-            # A secret that differs from the key already in .env would make every value stored under the
-            # old key unreadable. Keep the old key as <KEY>_PREVIOUS (the app decrypts/hashes with both), and
-            # refuse to deploy when a different _PREVIOUS is already there: there is room for one old key only,
-            # and dropping either would lose data. Key values are never printed.
+            # Changed secret: keep old key as _PREVIOUS (still readable); refuse if a 3rd key would be lost.
             for KEY in TAX_IDENTIFIER_ENCRYPTION_KEY TAX_IDENTIFIER_HASH_KEY; do
-              OLD_VALUE="$(grep -m1 "^${KEY}=" "$ENV_FILE" | cut -d= -f2- || true)"
-              PREV_VALUE="$(grep -m1 "^${KEY}_PREVIOUS=" "$ENV_FILE" | cut -d= -f2- || true)"
-              if [ -n "$OLD_VALUE" ] && [ "$OLD_VALUE" != "${!KEY}" ]; then
-                if [ -n "$PREV_VALUE" ] && [ "$PREV_VALUE" != "$OLD_VALUE" ] && [ "$PREV_VALUE" != "${!KEY}" ]; then
-                  echo "::error::The ${KEY} GitHub secret differs from the key in backend/.env, and ${KEY}_PREVIOUS already holds a third key. Deploying would make stored tax identifiers unreadable. Restore the secret to the key in .env, or finish the earlier rotation first."
-                  exit 1
-                fi
-                cp -p "$ENV_FILE" "${ENV_FILE}.bak.$(date +%Y%m%d%H%M%S)"
+              OLD="$(grep -m1 "^${KEY}=" "$ENV_FILE" | cut -d= -f2- || true)"
+              PRV="$(grep -m1 "^${KEY}_PREVIOUS=" "$ENV_FILE" | cut -d= -f2- || true)"
+              if [ -n "$OLD" ] && [ "$OLD" != "${!KEY}" ]; then
+                [ -z "$PRV" ] || [ "$PRV" = "$OLD" ] || [ "$PRV" = "${!KEY}" ] || { echo "::error::$KEY: secret differs and _PREVIOUS holds a 3rd key"; exit 1; }
+                cp -p "$ENV_FILE" "$ENV_FILE.bak.$(date +%s)"
                 sed -i "/^${KEY}_PREVIOUS=/d" "$ENV_FILE"
-                printf '%s_PREVIOUS=%s\n' "$KEY" "$OLD_VALUE" >> "$ENV_FILE"
-                echo "::warning::${KEY} changed: the previous key was kept as ${KEY}_PREVIOUS so stored values stay readable (a backup of .env was saved next to it)."
+                printf '%s_PREVIOUS=%s\n' "$KEY" "$OLD" >> "$ENV_FILE"
+                echo "::warning::$KEY changed; old key kept as _PREVIOUS"
               fi
               sed -i "/^${KEY}=/d" "$ENV_FILE"
               printf '%s=%s\n' "$KEY" "${!KEY}" >> "$ENV_FILE"
