@@ -195,13 +195,26 @@ def _judge(runs: Iterable[dict], required: Sequence[str]) -> Tuple[Optional[bool
         return None, "no CI check runs on this commit"
     if missing:
         return False, f"required check(s) not found: {', '.join(missing)}"
+    # CI runs the same commit more than once (on the branch push and on the pull request). One green run proves the
+    # commit; a duplicate still running must not hold the deploy (8 Dec 2026: pre-flight waited 48 min on a second
+    # copy after the first had passed). Any failed run still refuses; cancelled/skipped duplicates are ignored.
     for name in required:
-        for run in by_name[name]:
-            if run.get("status") != "completed":
-                return False, f"check {name} has not finished ({run.get('status')})"
-            if run.get("conclusion") != "success":
-                return False, f"check {name} concluded {run.get('conclusion')}"
+        runs_for_name = by_name[name]
+        for run in runs_for_name:
+            conclusion = run.get("conclusion")
+            if run.get("status") == "completed" and conclusion not in ("success",) + _IGNORED_CONCLUSIONS:
+                return False, f"check {name} concluded {conclusion}"
+        if any(r.get("status") == "completed" and r.get("conclusion") == "success" for r in runs_for_name):
+            continue
+        unfinished = [r for r in runs_for_name if r.get("status") != "completed"]
+        if unfinished:
+            return False, f"check {name} has not finished ({unfinished[0].get('status')})"
+        return False, f"check {name} concluded {runs_for_name[0].get('conclusion')}"
     return True, ""
+
+
+# A superseded or duplicate run, not a verdict on the code.
+_IGNORED_CONCLUSIONS = ("cancelled", "skipped", "stale")
 
 
 def _check_ci_once(repo: str, sha: str, token: str, fetch: Fetch, required: Sequence[str]) -> str:

@@ -258,7 +258,7 @@ def test_smoke_test_port_is_discovered_instead_of_requiring_a_variable(name):
 
 
 def test_ci_runs_the_graph_guard_before_installing_dependencies():
-    steps = _load("ci.yml")["jobs"]["backend-tests"]["steps"]
+    steps = _load("ci.yml")["jobs"]["backend-checks"]["steps"]
     names = [s.get("name", "") for s in steps]
     guard = next(i for i, n in enumerate(names) if n.startswith("Migration graph guard"))
     install = names.index("Install dependencies")
@@ -392,3 +392,40 @@ def test_cli_passes_ci_wait(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(pf, "check_ci", fake_check_ci)
     assert pf.run(["ci", "--repo", "o/r", "--sha", "a" * 40, "--ci-wait", "3600"], env={"GITHUB_TOKEN": "t"}) == 0
     assert seen["wait"] == 3600
+
+
+# ── duplicate CI runs of the same commit (branch push + pull request) ─────────
+def test_one_green_run_proves_the_commit_while_a_duplicate_still_runs():
+    runs = _runs(("backend-tests", "completed", "success"), ("backend-tests", "in_progress", None),
+                 ("frontend-tests", "completed", "success"), ("frontend-tests", "completed", "success"))
+    assert "CI green" in pf.check_ci("o/r", "a" * 40, "t", _fetch({"check-runs": runs}))
+
+
+def test_a_failed_duplicate_still_refuses():
+    runs = _runs(("backend-tests", "completed", "success"), ("backend-tests", "completed", "failure"),
+                 ("frontend-tests", "completed", "success"))
+    with pytest.raises(pf.Refusal, match="concluded failure"):
+        pf.check_ci("o/r", "a" * 40, "t", _fetch({"check-runs": runs}))
+
+
+def test_a_cancelled_duplicate_is_ignored():
+    runs = _runs(("backend-tests", "completed", "cancelled"), ("backend-tests", "completed", "success"),
+                 ("frontend-tests", "completed", "success"))
+    assert "CI green" in pf.check_ci("o/r", "a" * 40, "t", _fetch({"check-runs": runs}))
+
+
+def test_only_cancelled_runs_refuse():
+    runs = _runs(("backend-tests", "completed", "cancelled"), ("frontend-tests", "completed", "success"))
+    with pytest.raises(pf.Refusal, match="cancelled"):
+        pf.check_ci("o/r", "a" * 40, "t", _fetch({"check-runs": runs}))
+
+
+def test_ci_required_backend_check_covers_every_gate_shard():
+    jobs = _load("ci.yml")["jobs"]
+    summary = jobs["backend-tests"]
+    assert set(summary["needs"]) == {"backend-checks", "backend-gate"}
+    assert summary["if"] == "always()"
+    shards = jobs["backend-gate"]["strategy"]["matrix"]["shard"]
+    run = "\n".join(s.get("run", "") for s in jobs["backend-gate"]["steps"])
+    assert f"ci_shard.py ${{{{ matrix.shard }}}} {len(shards)}" in run
+    assert shards == list(range(1, len(shards) + 1))
