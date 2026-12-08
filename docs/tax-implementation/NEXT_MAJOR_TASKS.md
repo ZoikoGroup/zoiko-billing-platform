@@ -35,9 +35,9 @@ CI after the push. Run the local full suite only if CI is unavailable.
 | 2 | Close the acceptance-matrix gaps (now incl. close-out test IDs) | Code + tests | 10 | NEXT |
 | 11 | Stripe Connect webhooks & payment lifecycle (P01–P14) | Code + tests | — | ENGINEERING DONE 8 Dec (P13 logic on fixtures); needs the human Stripe sandbox run |
 | 12 | Operational readiness: metrics, alerts, exceptions, drills | Code + docs | — | ENGINEERING DONE 8 Dec; thresholds provisional, drills are people work |
-| 13 | Market capability registry + tax reporting screens | Code | 10 | PARTLY DONE 8 Dec: registry, platform screen and tenant report API done; tenant screen for the three reports not built |
+| 13 | Market capability registry + tax reporting screens | Code | 10 | DONE 8 Dec (registry, platform screen, tenant report API and screens) |
 | 3 | Certification enforcement rollout readiness | Code + docs | — | ENGINEERING DONE 8 Dec (report, dry-run, runbook); no flag mode changed |
-| 5 | Vendor readiness kits | Code + docs | — | Soon |
+| 5 | Vendor readiness kits | Code + docs | — | ENGINEERING DONE 8 Dec for AvaTax, Vertex, IRP, HMRC, ABN, VIES, ZoikoSuite; Stripe owned elsewhere; real clients wait for contracts |
 | 6 | Architecture v2.0 gap map | Analysis | architecture document | BLOCKED — document not found |
 | 7 | Invoice approval workflow | Code | 6 + approval | BLOCKED |
 | 8 | ZoikoSuite connection | Code | ZoikoSuite answers | BLOCKED |
