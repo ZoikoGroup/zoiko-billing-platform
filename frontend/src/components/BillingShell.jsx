@@ -291,6 +291,10 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
         label: "Market capabilities", href: "/super-admin/market-capabilities", icon: Globe2,
         visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
       },
+      {
+        label: "Would have blocked", href: "/super-admin/would-have-blocked", icon: ShieldAlert,
+        visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
+      },
     ],
   },
   {
