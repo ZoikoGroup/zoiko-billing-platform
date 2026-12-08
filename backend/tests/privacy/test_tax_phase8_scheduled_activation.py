@@ -7,6 +7,7 @@ switches at activate_at regardless of tax date.
 from datetime import date, datetime, timezone
 
 import pytest
+from sqlalchemy import update as sa_update
 
 from app.core.exceptions import BadRequestException, ForbiddenException
 from app.modules.auth.models import PlatformRole, UserRole
@@ -363,3 +364,20 @@ def test_http_schedule_cancel_and_inbox(w, v2, client_for, monkeypatch):
     assert listed["items"][0]["id"] == cid
     db.expire_all()
     assert db.get(TaxRulePackVersion, row.id).status == PlatformVersionStatus.APPROVED
+
+
+def test_d03_t07_a_version_cannot_overlap_a_closed_active_version(w, v2):
+    """D03-T07 / CL-T07: two ACTIVE pack versions never share a day. Here v1 is closed to 1 Sep, so a version
+    starting 1 Jun would overlap it and is refused (publish and schedule share the guard)."""
+    db = w["db"]
+    v1 = published_pack(w, valid_from=date(2031, 1, 1), version="1")
+    db.execute(sa_update(TaxRulePackVersion).where(TaxRulePackVersion.id == v1.id).values(valid_to=date(2031, 9, 1)))
+    db.commit()
+    db.expire_all()
+    late = approved_pack(w, valid_from=date(2031, 6, 1), version="2")
+    db.commit()
+    with pytest.raises(RegistryStateError, match="would overlap v1"):
+        RulePackService(db).publish(actor_id=w["publisher"].id, version_id=late.id)
+    db.rollback()
+    db.refresh(late)
+    assert late.status != PlatformVersionStatus.ACTIVE
