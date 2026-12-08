@@ -9,7 +9,8 @@ Coverage (everything else is NOT_DETERMINED, never 0%):
   * the line carries a well-formed SAC (6 digits starting 99): without it, NOT_DETERMINED;
   * seller and place-of-supply states both known: same state = CGST + SGST (UTGST for a union territory
     without a legislature), different states = IGST.
-Export, SEZ, goods, composition and RCM are outside the pack (they need evidence the engine does not hold).
+Export, SEZ and OIDAR are refused with INDIA_EXPORT_/SEZ_/OIDAR_RULES_NOT_APPROVED (no rules approved yet; evidence slots in india_evidence.py).
+Goods, composition and RCM are outside the pack (they need evidence the engine does not hold).
 
 The pack holds no rate: it reads the published STANDARD rates of the components IN-CGST, IN-SGST, IN-UTGST
 and IN-IGST from the registry. Fixture: INR 1,000.00 at 9% + 9% = 90.00 + 90.00, or IGST 18% = 180.00.
@@ -53,7 +54,33 @@ class IndiaGstDomesticServices(DomesticStandardRatedServicesPack):
         second = "IN-UTGST" if is_union_territory_without_legislature(seller) else "IN-SGST"
         return ["IN-CGST", second], f"intra-state (CGST + {second[3:]})"
 
+    #: Supplies whose treatment the Tax Lead has not approved. They are refused with their own reason code so the
+    #: Exceptions page can say why, instead of a generic "outside coverage". Never 0%, never IGST as a guess.
+    SEZ, OIDAR, EXPORT = ("INDIA_SEZ_RULES_NOT_APPROVED", "INDIA_OIDAR_RULES_NOT_APPROVED",
+                          "INDIA_EXPORT_RULES_NOT_APPROVED")
+
+    @classmethod
+    def _unapproved_supply(cls, request: EngineRequest):
+        facts = request.facts or {}
+        buyer = facts.get("buyer") or {}
+        seller_country = (facts.get("seller_entity") or {}).get("country_code")
+        billing = ((buyer.get("addresses") or {}).get("BILLING") or {}).get("country_code")
+        supply = ((buyer.get("place_of_supply") or {}).get("address") or {}).get("country_code")
+        buyer_countries = {c for c in (billing, supply) if c}
+        evidence = {e.get("kind") for e in buyer.get("india_supply_evidence") or []}
+        if "SEZ_AUTHORISATION" in evidence:
+            return cls.SEZ, "the buyer is recorded as a SEZ unit; SEZ supply rules are not approved"
+        b2c = str(getattr(request.line.transaction_class, "value", request.line.transaction_class) or "").startswith("b2c")
+        if seller_country and seller_country != "IN" and "IN" in buyer_countries and (b2c or "OIDAR_BUYER_STATUS" in evidence):
+            return cls.OIDAR, "a foreign seller supplying a consumer in India (OIDAR); the rules are not approved"
+        if seller_country == "IN" and buyer_countries and buyer_countries != {"IN"}:
+            return cls.EXPORT, "an Indian seller supplying a buyer or place of supply outside India (export); the rules are not approved"
+        return None
+
     def determine(self, request: EngineRequest) -> LineResult:
+        unapproved = self._unapproved_supply(request)
+        if unapproved:
+            return LineResult.not_determined(unapproved[0], f"{self.code}: {unapproved[1]}. Nothing is calculated until the Tax Lead approves the rules.")
         reason = self._outside(request)
         if reason:
             return LineResult.not_determined(OUTSIDE, f"{self.code}: outside pack coverage: {reason}.")

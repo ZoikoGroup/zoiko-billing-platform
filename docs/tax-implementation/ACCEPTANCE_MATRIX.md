@@ -52,7 +52,7 @@ Several PARTIAL rows are partial only because the last part needs a vendor or a 
 | ID | Scenario | Status | Proving tests (file::name) | Missing |
 | --- | --- | --- | --- | --- |
 | D03-T11 | India intra-state, inter-state, UTGST | **PROVEN** | test_tax_india_gst.py::test_intra_state_splits_cgst_sgst_inr_fixture, ::test_inter_state_is_igst_inr_fixture, ::test_union_territory_without_legislature_uses_utgst, ::test_delhi_uses_sgst; privacy/test_india_documents.py::test_igst_shows_as_one_line | rates and place-of-supply values are fixtures, not signed law (NEEDS PEOPLE for sign-off) |
-| D03-T12 | Export/SEZ with and without evidence | **NOT PROVEN** | none | no export/SEZ relief logic or evidence gate exists. Decision 2026-12-04: **needs Tax Lead rules before building** (India SEZ / export relief: which supplies qualify, the evidence required, the LUT / bond position, the invoice wording); not built, not to be built until they are written down |
+| D03-T12 | Export/SEZ with and without evidence | **NEEDS PEOPLE** | test_tax_india_failclosed.py | Engine now FAILS CLOSED (8 Dec evening): export, SEZ and OIDAR supplies return NOT_DETERMINED with INDIA_EXPORT_RULES_NOT_APPROVED / INDIA_SEZ_RULES_NOT_APPROVED / INDIA_OIDAR_RULES_NOT_APPROVED, never 0% or a guessed IGST (test_tax_india_failclosed.py); evidence slots exist (LUT/bond, foreign-currency receipt, SEZ authorisation, OIDAR buyer status). Tax Lead must provide, in writing: (1) which supplies qualify as export of services and the conditions; (2) the LUT/bond position and how long it is valid; (3) the foreign-currency receipt rule (BRC/FIRC, timing, currency); (4) how the engine is to KNOW a buyer is a SEZ unit (the engine only sees it when a tenant records it) and the treatment: zero-rated or IGST, with the SEZ authorisation evidence; (5) the OIDAR rule for a foreign seller to an unregistered Indian buyer: registration, rate, who files; (6) invoice wording for each; (7) signed golden fixtures for each case |
 | D03-T13 | PAN turnover threshold and mandate | **NEEDS PEOPLE** | test_tax_india_einvoice.py::test_obligation_needs_a_different_approver_evidence_and_is_effective_dated, ::test_without_an_approved_obligation_nothing_is_sent, ::test_a_buyer_without_a_gstin_is_not_an_irn_invoice | PAN-level turnover threshold computation needs the Tax Lead's signed law and evidence format; the obligation approval mechanism is proven |
 | D03-T14 | IRP accepts, response lost, worker restarts | **PROVEN** (fake IRP) | test_tax_india_einvoice.py::test_timeout_after_acceptance_recovers_by_lookup_without_resubmitting, ::test_timeout_before_acceptance_stays_pending_then_retry_looks_up_first, ::test_authority_unreachable_for_lookup_blocks_resubmission, ::test_duplicate_submission_adopts_the_existing_registration, ::test_the_payload_cannot_change_while_an_attempt_may_be_registered | real GSP/IRP sandbox (NEEDS VENDOR) |
 | D03-T15 | IRP rejects, deadline exceeded, QR fails | **PROVEN** (fake IRP) | test_tax_india_einvoice.py::test_rejection_holds_then_a_corrected_retry_issues_with_the_same_operation, ::test_signed_qr_mismatch_is_held_for_review_and_never_issued, ::test_cancel_inside_the_window_then_the_identity_is_never_reused, ::test_cancel_after_the_window_is_refused_locally; test_tax_matrix_c_r313.py::test_t15_cancelled_irn_then_a_credit_note_is_still_possible_and_the_invoice_stays_cancelled, ::test_t15_after_the_cancel_window_the_correction_route_is_credit_note_and_works | deadline-exceeded timer and escalation alert not asserted; real QR verification (NEEDS VENDOR) |
@@ -131,7 +131,7 @@ Spec 05 "Engineering acceptance & recovery" numbers its tests P01-P14, T01-T20, 
 | CL-T09 | Recurring renewal recalculated | D03-T09 | **PROVEN** | generate_invoice itself not driven end to end |
 | CL-T10 | Quote changes require review | D03-T10 | **PROVEN** | none (a pack-version change is covered by D03-R01 scope matching) |
 | CL-T11 | India intra/inter/UTGST fixtures | D03-T11 | **PROVEN** | rates and place-of-supply values are fixtures, not signed law (NEEDS PEOPLE for sign-off) |
-| CL-T12 | Export evidence missing blocked | D03-T12 | **NOT PROVEN** | no export/SEZ relief logic or evidence gate exists. Decision 2026-12-04: **needs Tax Lead rules before building** (India SEZ / export relief: which supplies qualify, the evidence required, the LUT / bond position, the invoice wording); not built, not to be built until they are written down |
+| CL-T12 | Export evidence missing blocked | D03-T12 | **NEEDS PEOPLE** | Engine now FAILS CLOSED (8 Dec evening): export, SEZ and OIDAR supplies return NOT_DETERMINED with INDIA_EXPORT_RULES_NOT_APPROVED / INDIA_SEZ_RULES_NOT_APPROVED / INDIA_OIDAR_RULES_NOT_APPROVED, never 0% or a guessed IGST (test_tax_india_failclosed.py); evidence slots exist (LUT/bond, foreign-currency receipt, SEZ authorisation, OIDAR buyer status). Tax Lead must provide, in writing: (1) which supplies qualify as export of services and the conditions; (2) the LUT/bond position and how long it is valid; (3) the foreign-currency receipt rule (BRC/FIRC, timing, currency); (4) how the engine is to KNOW a buyer is a SEZ unit (the engine only sees it when a tenant records it) and the treatment: zero-rated or IGST, with the SEZ authorisation evidence; (5) the OIDAR rule for a foreign seller to an unregistered Indian buyer: registration, rate, who files; (6) invoice wording for each; (7) signed golden fixtures for each case |
 | CL-T13 | PAN threshold/exemption decision | D03-T13 | **NEEDS PEOPLE** | PAN-level turnover threshold computation needs the Tax Lead's signed law and evidence format; the obligation approval mechanism is proven |
 | CL-T14 | IRP timeout: retrieve before retry | D03-T14 | **PROVEN** | real GSP/IRP sandbox (NEEDS VENDOR) |
 | CL-T15 | Rejected IRN cannot issue final | D03-T15 | **PROVEN** | deadline-exceeded timer and escalation alert not asserted; real QR verification (NEEDS VENDOR) |
@@ -173,7 +173,7 @@ Spec 04's thirty scenarios are different from Doc 03's. Tests that already prove
 | C04-T16 | EU VIES valid/invalid/unavailable | D03-T03 | **PROVEN** | none |
 | C04-T17 | EU B2C destination and OSS | test_tax_eu_vat.py | **PARTIAL** | OSS B2C destination case not asserted by name; member-state packs need the Tax Lead |
 | C04-T18 | India domestic intra/inter-state | D03-T11 | **PROVEN** | fixtures not signed law |
-| C04-T19 | India OIDAR / unregistered buyer | none | **NOT PROVEN** | nonresident OIDAR regime not built (needs Tax Lead rules) |
+| C04-T19 | India OIDAR / unregistered buyer | test_tax_india_failclosed.py | **NEEDS PEOPLE** | Engine now FAILS CLOSED (8 Dec evening): export, SEZ and OIDAR supplies return NOT_DETERMINED with INDIA_EXPORT_RULES_NOT_APPROVED / INDIA_SEZ_RULES_NOT_APPROVED / INDIA_OIDAR_RULES_NOT_APPROVED, never 0% or a guessed IGST (test_tax_india_failclosed.py); evidence slots exist (LUT/bond, foreign-currency receipt, SEZ authorisation, OIDAR buyer status). Tax Lead must provide, in writing: (1) which supplies qualify as export of services and the conditions; (2) the LUT/bond position and how long it is valid; (3) the foreign-currency receipt rule (BRC/FIRC, timing, currency); (4) how the engine is to KNOW a buyer is a SEZ unit (the engine only sees it when a tenant records it) and the treatment: zero-rated or IGST, with the SEZ authorisation evidence; (5) the OIDAR rule for a foreign seller to an unregistered Indian buyer: registration, rate, who files; (6) invoice wording for each; (7) signed golden fixtures for each case |
 | C04-T20 | Mandatory e-invoice gate | D03-T13, D03-T14 | **PARTIAL** | PAN threshold not computed (NEEDS PEOPLE) |
 | C04-T21 | Recurring renewal across rate change | D03-T09 (+ test_tax_matrix_b_r316.py::test_c04_t25_*) | **PROVEN** | quote layer; generate_invoice not driven end to end |
 | C04-T22 | Prorations and discounts | ARCH-T09 | **PROVEN** | none |
@@ -194,38 +194,38 @@ Spec 04's thirty scenarios are different from Doc 03's. Tests that already prove
 
 Original 62 rows (Matrix A-D and ARCH-T), before and after the 8 Dec 2026 work (Task 2 and Part B of the 8 Dec master prompt):
 
-| Status | Before (4 Dec) | After (8 Dec, Part B) |
-| --- | ---: | ---: |
-| PROVEN | 40 | **48** |
-| PARTIAL | 19 | **3** |
-| NOT PROVEN | 1 | **1** |
-| NEEDS VENDOR | 1 | **7** |
-| NEEDS PEOPLE | 1 | **3** |
-| Total | 62 | **62** |
+| Status | Before (4 Dec) | After (8 Dec, Part B) | After (8 Dec evening) |
+| --- | ---: | ---: | ---: |
+| PROVEN | 40 | 48 | **48** |
+| PARTIAL | 19 | 3 | **3** |
+| NOT PROVEN | 1 | 1 | **0** |
+| NEEDS VENDOR | 1 | 7 | **7** |
+| NEEDS PEOPLE | 1 | 3 | **4** |
+| Total | 62 | 62 | **62** |
 
 | Status | Matrix A (P) | Matrix B (T01-T10) | Matrix C (T11-T20) | Matrix D (S, R) | Handoff (ARCH-T) | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | PROVEN | 12 | 7 | 7 | 4 | 18 | **48** |
 | PARTIAL | 0 | 1 | 0 | 2 | 0 | **3** |
-| NOT PROVEN | 0 | 0 | 1 | 0 | 0 | **1** |
+| NOT PROVEN | 0 | 0 | 0 | 0 | 0 | **0** |
 | NEEDS VENDOR | 2 | 2 | 0 | 1 | 2 | **7** |
-| NEEDS PEOPLE | 0 | 0 | 2 | 1 | 0 | **3** |
+| NEEDS PEOPLE | 0 | 0 | 3 | 1 | 0 | **4** |
 | Total | 14 | 10 | 10 | 8 | 20 | **62** |
 
 Why PARTIAL dropped by 13 and PROVEN rose by 6: six rows were closed by new tests (D03-T02, T10, T19, T20, R01, ARCH-T19; D03-S01 gained the non-tax billing IDOR matrix but stays PARTIAL), and seven rows whose remainder is purely a vendor or a person were re-labelled NEEDS VENDOR (D03-T04, D03-T05, D03-S04, ARCH-T06, ARCH-T07) or NEEDS PEOPLE (D03-T13, D03-T16) instead of PARTIAL. Re-labelling is not progress in proof; it says who must act.
 
-8 Dec afternoon (master prompt PM, Parts A to C): totals before and after are the same, 62 rows, PROVEN 48, PARTIAL 3, NOT PROVEN 1, NEEDS VENDOR 7, NEEDS PEOPLE 3. The new tests (ops metrics, period close, P13 reconciliation logic, market capabilities, tax liability report, would-have-blocked report) strengthen the evidence of existing rows; P13 stays NEEDS VENDOR because real balance transactions and settlement timing are not available without the Stripe sandbox run.
+8 Dec evening (Part B): D03-T12 moved NOT PROVEN to NEEDS PEOPLE (and C04-T19 in Matrix F) because the engine now fails closed for India export, SEZ and OIDAR and what remains is the Tax Lead's written rules. 8 Dec afternoon (master prompt PM, Parts A to C): totals before and after are the same, 62 rows, PROVEN 48, PARTIAL 3, NOT PROVEN 1, NEEDS VENDOR 7, NEEDS PEOPLE 3. The new tests (ops metrics, period close, P13 reconciliation logic, market capabilities, tax liability report, would-have-blocked report) strengthen the evidence of existing rows; P13 stays NEEDS VENDOR because real balance transactions and settlement timing are not available without the Stripe sandbox run.
 
 Rows still PARTIAL (engineering work remains): D03-T07 (pack-version overlap test), D03-S01 (worker, storage, cache paths), D03-S03 (CI-artifact scan; vault evidence is people).
 
 Qualified PROVEN rows (not counted as strict): D03-T02 (context layer), D03-T09 (quote layer), D03-T14, D03-T15 (fake IRP), D03-T19 (tax basis), D03-T20 (tax record), D03-R03 (fake provider). Strict figure: 39 PROVEN with no qualifier.
 
-Close-out IDs (new, same behaviour mapped, not added to the totals above): Matrix E, 42 rows (CL-P/T/S/R), statuses follow the base rows. Matrix F, 30 rows (C04-T01 to T30): PROVEN 11 (T01, T04, T09, T16, T18, T21, T22, T23, T25, T26, T27), PARTIAL 9 (T02, T03, T05, T10, T17, T20, T24, T29, T30), NEEDS VENDOR 6 (T06, T07, T11, T12, T13, T28), NOT PROVEN 3 (T08, T14, T19), NEEDS PEOPLE 1 (T15).
+Close-out IDs (new, same behaviour mapped, not added to the totals above): Matrix E, 42 rows (CL-P/T/S/R), statuses follow the base rows. Matrix F, 30 rows (C04-T01 to T30): PROVEN 11 (T01, T04, T09, T16, T18, T21, T22, T23, T25, T26, T27), PARTIAL 9 (T02, T03, T05, T10, T17, T20, T24, T29, T30), NEEDS VENDOR 6 (T06, T07, T11, T12, T13, T28), NOT PROVEN 2 (T08, T14), NEEDS PEOPLE 2 (T15, T19).
 
 Open rows at a glance:
-- NOT PROVEN: D03-T12 (India SEZ/export relief). Decision 2026-12-04: needs Tax Lead rules before building. Also C04-T08 (US nexus change), C04-T14 (CA registration scheme), C04-T19 (India OIDAR).
+- NOT PROVEN: none in the 62 base rows. C04-T08 (US nexus change) and C04-T14 (CA registration scheme) are NOT PROVEN close-out rows.
 - NEEDS VENDOR: P10 (real connected-account sandbox event), P13 (real balance transactions and settlement timing), D03-T04, D03-T05, D03-S04, ARCH-T06, ARCH-T07.
-- NEEDS PEOPLE: D03-S05 (restore drill on real infrastructure), D03-T13, D03-T16 (signed law and supply-class rules).
+- NEEDS PEOPLE: D03-S05 (restore drill on real infrastructure), D03-T12 (India export/SEZ; engine fails closed, rules needed), D03-T13, D03-T16 (signed law and supply-class rules); C04-T19 (India OIDAR, same).
 - PARTIAL with a test gap we can close: D03-T07, D03-S01, D03-S03.
 
 ## G4 (Engineering + QA) evidence pack: what this document does and does not prove

@@ -61,6 +61,12 @@ OWNERS = {
     "NO_APPROVED_RATE": ("zoiko_tax_team", "No published rate covers the tax date; Zoiko's tax team must publish one."),
     "OUTSIDE_PACK_COVERAGE": ("zoiko_tax_team", "This supply is outside governed coverage; it cannot be issued in "
                                                 "governed mode yet."),
+    "INDIA_EXPORT_RULES_NOT_APPROVED": ("zoiko_tax_team", "Export of services from India: the Tax Lead has not approved the rules yet. "
+                                                          "Do not issue a governed invoice; record the LUT/bond and receipt evidence for later."),
+    "INDIA_SEZ_RULES_NOT_APPROVED": ("zoiko_tax_team", "Supply to a SEZ unit: the Tax Lead has not approved the rules yet. "
+                                                       "Do not issue a governed invoice."),
+    "INDIA_OIDAR_RULES_NOT_APPROVED": ("zoiko_tax_team", "Online services from a foreign seller to a consumer in India (OIDAR): "
+                                                         "the Tax Lead has not approved the rules yet."),
     "CURRENCY_MINOR_UNITS_UNSUPPORTED": ("billing_admin", "Invoice in a supported currency (ISO 4217, at most 2 decimals)."),
     "SHIPPING_OR_ROUND_OFF_UNSUPPORTED": ("billing_admin", "Remove shipping or round-off from the governed invoice."),
     "MIXED_ENGINES": ("billing_admin", "Split the invoice so every line uses the same tax engine."),
@@ -90,7 +96,9 @@ def _aware(value: Optional[datetime]) -> Optional[datetime]:
 #: Severity of an exception. Every one blocks issuing (that is why it is listed); HIGH ones also risk a wrong or
 #: duplicate fiscal record, so someone must look first. Unknown codes are MEDIUM.
 HIGH_SEVERITY = frozenset({"PROVIDER_REVIEW_REQUIRED", "ISSUING_OVERDUE", "PROVIDER_CONTRADICTS_CONTEXT",
-                           "PROVIDER_UNAVAILABLE", "OUTSIDE_PACK_COVERAGE", "NO_APPROVED_RATE"})
+                           "PROVIDER_UNAVAILABLE", "OUTSIDE_PACK_COVERAGE", "NO_APPROVED_RATE",
+                           "INDIA_EXPORT_RULES_NOT_APPROVED", "INDIA_SEZ_RULES_NOT_APPROVED",
+                           "INDIA_OIDAR_RULES_NOT_APPROVED"})
 
 
 def _owner(code: str) -> dict:
