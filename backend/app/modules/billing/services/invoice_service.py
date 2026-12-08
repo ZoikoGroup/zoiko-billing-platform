@@ -834,31 +834,41 @@ class InvoiceService:
         invoice_currency = inv.currency or self.config_service.get_default_currency(organization_id)
         from app.modules.billing.services.line_tax import apply_default_line_tax
         
-        self.item_repo.delete_by_invoice(organization_id, invoice_id)
-        created_items = []
-        for idx, it in enumerate(items):
-            item_data = filter_allowed(it, ITEM_ALLOWED_FIELDS)
-            self._validate_tax_rate_ownership(organization_id, item_data.get("tax_rate_id"))
-            apply_default_line_tax(self.db, organization_id, item_data, invoice_currency)
-            self._validate_product_ownership(organization_id, item_data.get("product_id"))
-            # Product lines are priced by the pricing engine (drafts only --
-            # this method refuses issued invoices); a hand-entered price is
-            # sent as price_source "negotiated" and kept.
-            if item_data.get("product_id") is not None and \
-                    (item_data.get("price_source") or "").lower() != PriceSource.NEGOTIATED.value:
-                self._price_line(inv, organization_id, item_data, it.get("discount_code"))
+        # Replace-all in ONE transaction: every line is validated, priced and
+        # inserted before anything is committed (recalculate_invoice commits
+        # last). Previously the delete and each insert committed on their own,
+        # so a failure on line N left the invoice with the old lines deleted
+        # and only lines 1..N-1 saved.
+        try:
+            self.item_repo.delete_by_invoice(organization_id, invoice_id, commit=False)
+            created_items = []
+            for idx, it in enumerate(items):
+                item_data = filter_allowed(it, ITEM_ALLOWED_FIELDS)
+                self._validate_tax_rate_ownership(organization_id, item_data.get("tax_rate_id"))
+                apply_default_line_tax(self.db, organization_id, item_data, invoice_currency)
+                self._validate_product_ownership(organization_id, item_data.get("product_id"))
+                # Product lines are priced by the pricing engine (drafts only --
+                # this method refuses issued invoices); a hand-entered price is
+                # sent as price_source "negotiated" and kept. A line with no
+                # product_id is a manual (free-text) line: its description and
+                # price are kept as entered.
+                if item_data.get("product_id") is not None and                         (item_data.get("price_source") or "").lower() != PriceSource.NEGOTIATED.value:
+                    self._price_line(inv, organization_id, item_data, it.get("discount_code"))
 
-            # Handle currency conversion if product currency differs from invoice currency
-            if item_data.get("original_currency") and item_data.get("original_amount"):
-                item_data = self._apply_currency_conversion(item_data, invoice_currency, organization_id)
-            
-            # Recalculate financials to be 100% correct in DB
-            item_data = self._calculate_populate_item_financials_or_use(item_data, invoice_currency)
-            item_data["line_number"] = idx + 1
-            created_items.append(self.item_repo.create(organization_id, invoice_id=invoice_id, **item_data))
-        
-        # Recalculate invoice totals after items are set
-        self.recalculate_invoice(invoice_id, organization_id)
+                # Handle currency conversion if product currency differs from invoice currency
+                if item_data.get("original_currency") and item_data.get("original_amount"):
+                    item_data = self._apply_currency_conversion(item_data, invoice_currency, organization_id)
+
+                # Recalculate financials to be 100% correct in DB
+                item_data = self._calculate_populate_item_financials_or_use(item_data, invoice_currency)
+                item_data["line_number"] = idx + 1
+                created_items.append(self.item_repo.create_no_commit(organization_id, invoice_id=invoice_id, **item_data))
+
+            # Recalculate invoice totals after items are set (commits the whole replace)
+            self.recalculate_invoice(invoice_id, organization_id)
+        except Exception:
+            self.db.rollback()
+            raise
         return created_items
 
     def _calculate_populate_item_financials_or_use(self, item_data: Dict[str, Any], currency: Optional[str] = None) -> Dict[str, Any]:

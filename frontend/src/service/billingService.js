@@ -481,7 +481,8 @@ export const subscriptionApi = {
 export const invoiceApi = {
   list: (params, opts) => api.get(buildUrl(ENDPOINTS.INVOICES, params), opts),
   get: (id) => api.get(ENDPOINTS.INVOICE(id)),
-  create: (data) => api.post(ENDPOINTS.INVOICES, data),
+  // opts.headers may carry an Idempotency-Key so a retried create returns the original invoice.
+  create: (data, opts) => api.post(ENDPOINTS.INVOICES, data, opts),
   update: (id, data) => api.put(ENDPOINTS.INVOICE(id), data),
   listOverdue: () => api.get(ENDPOINTS.INVOICES_OVERDUE),
   getOutstandingTotal: () => api.get(ENDPOINTS.INVOICES_OUTSTANDING_TOTAL),
