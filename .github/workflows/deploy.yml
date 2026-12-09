@@ -389,6 +389,11 @@ jobs:
             done
             if [ -z "$READY_BODY" ]; then
               echo "::error::Smoke test failed: /ready did not return 200 after restart. Look at: journalctl -u zoiko-billing-backend -n 100"
+              # Print what the server says, so the cause is in this log (names and errors only; the unit never logs secret values).
+              echo "::group::Backend unit status and last 100 log lines"
+              sudo systemctl status zoiko-billing-backend --no-pager -n 0 2>&1 | head -20 || true
+              sudo journalctl -u zoiko-billing-backend -n 100 --no-pager 2>&1 | tail -100 || true
+              echo "::endgroup::"
               exit 1
             fi
             DB_REVISION="$(printf '%s' "$READY_BODY" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("schema") or {}).get("current") or "")')"
