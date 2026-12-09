@@ -159,6 +159,8 @@ const WebhookInboxPage = lazyRoute(() => import("./modules/super-admin/WebhookIn
 const OpsHealthPage = lazyRoute(() => import("./modules/super-admin/OpsHealthPage"));
 const MarketCapabilitiesPage = lazyRoute(() => import("./modules/tax-control-center/MarketCapabilitiesPage"));
 const WouldHaveBlockedPage = lazyRoute(() => import("./modules/tax-control-center/WouldHaveBlockedPage"));
+const PilotReadinessPage = lazyRoute(() => import("./modules/tax-control-center/PilotReadinessPage"));
+const ReleaseEvidencePage = lazyRoute(() => import("./modules/tax-control-center/ReleaseEvidencePage"));
 const PlatformRolesPage = lazyRoute(() => import("./modules/super-admin/PlatformRolesPage"));
 const TenantApprovalsPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.TenantApprovalsPage })));
 const ComplianceDashboardPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.ComplianceDashboardPage })));
@@ -312,6 +314,8 @@ const SUPER_ADMIN_ROUTES = [
   { path: "/super-admin/tax-certification", element: <CertificationPage /> },
   { path: "/super-admin/market-capabilities", element: <MarketCapabilitiesPage /> },
   { path: "/super-admin/would-have-blocked", element: <WouldHaveBlockedPage /> },
+  { path: "/super-admin/release-evidence", element: <ReleaseEvidencePage /> },
+  { path: "/super-admin/pilot-readiness", element: <PilotReadinessPage /> },
   { path: "/super-admin/certification-modes", element: <CertificationModesPage /> },
   { path: "/super-admin/email-delivery", element: <EmailDeliveryPage /> },
   { path: "/super-admin/reliability/incidents", element: <TriagePage /> },

@@ -17,6 +17,7 @@ Certification & Release (P0-10, decision D6), Super Admin.
     GET  /grandfathers                    exceptions with days left
     POST /scopes/{id}/grandfathers        tax_certification.manage: request an exception (<= 90 days)
     POST /grandfathers/{id}/sign-publisher|sign-signatory|revoke   two different people, MFA step-up
+    GET  /gate-evidence, /scopes/{id}/release-evidence[/summary]   tax_certification.evidence (release_signatory, auditor)
 The tax publisher and auditor never write here.
 """
 from datetime import date, datetime
@@ -163,6 +164,31 @@ def market_capabilities(country: Optional[str] = None, db: Session = Depends(get
 
     rows = mc.build(db, country)
     return {"states": list(mc.STATES), "capabilities": list(mc.CAPABILITIES), "items": rows}
+
+
+@router.get("/gate-evidence", summary="Per scope: which of G1-G8 have evidence attached and which are missing")
+def gate_evidence(db: Session = Depends(get_db), _u=Depends(require_capability("tax_certification.evidence"))):
+    from app.modules.tax import release_evidence_bundle as reb
+
+    return {"items": reb.gate_view_all(db)}
+
+
+@router.get("/scopes/{scope_id}/release-evidence", summary="Read-only sealed release evidence bundle for one scope "
+            "(audited; people-only fields stay REQUIRED)")
+def release_evidence(scope_id: int, db: Session = Depends(get_db),
+                     user=Depends(require_capability("tax_certification.evidence"))):
+    from app.modules.tax import release_evidence_bundle as reb
+
+    return reb.build_bundle(db, scope_id, user)
+
+
+@router.get("/scopes/{scope_id}/release-evidence/summary", summary="Printable HTML summary of the bundle (print to PDF)")
+def release_evidence_summary(scope_id: int, db: Session = Depends(get_db),
+                             user=Depends(require_capability("tax_certification.evidence"))):
+    from fastapi.responses import HTMLResponse
+    from app.modules.tax import release_evidence_bundle as reb
+
+    return HTMLResponse(reb.render_summary_html(reb.build_bundle(db, scope_id, user)))
 
 
 @router.get("/scopes/{scope_id}", summary="One scope with its history")
@@ -335,3 +361,78 @@ def grandfather_baseline(data: GrandfatherBaseline, db: Session = Depends(get_db
 
     return whb.grandfather_baseline(db, user, dry_run=data.dry_run, reason=data.reason,
                                     before_change=_step_up(db, user, data))
+
+
+# ── Part C: pilot readiness (UK, AU), pilot tenants, daily reconciliation, filing preview ──────────────────
+
+class PilotTenantRequest(_Strict):
+    organization_id: int = Field(..., ge=1)
+    reason: str = Field(..., min_length=10, max_length=2000)
+
+
+@router.get("/pilot/{country}/readiness", summary="Pilot readiness for UK or AU: every precondition, status and owner "
+            "(read-only; approves nothing)")
+def pilot_readiness(country: str, db: Session = Depends(get_db), _u=Depends(require_capability("tax_certification.read"))):
+    from app.modules.tax import pilot_service
+
+    return pilot_service.readiness(db, country)
+
+
+@router.get("/pilot/tenants", summary="Pilot tenant allow-list")
+def pilot_tenants(scope_id: Optional[int] = None, include_revoked: bool = False, db: Session = Depends(get_db),
+                  _u=Depends(require_capability("tax_certification.read"))):
+    from app.modules.tax import pilot_service
+
+    return {"items": pilot_service.list_pilot_tenants(db, scope_id, include_revoked)}
+
+
+@router.post("/scopes/{scope_id}/pilot-tenants", status_code=status.HTTP_201_CREATED,
+             summary="Request a pilot tenant for one scope (two signatures to take effect)")
+def request_pilot_tenant(scope_id: int, data: PilotTenantRequest, db: Session = Depends(get_db),
+                         user=Depends(require_capability("tax_certification.manage"))):
+    from app.modules.tax import pilot_service
+
+    return pilot_service.pilot_view(pilot_service.add_pilot_tenant(db, user, scope_id, data.organization_id, data.reason))
+
+
+@router.post("/pilot-tenants/{pilot_id}/sign-publisher", summary="The tax publisher's (Tax Lead) signature (MFA)")
+def sign_pilot_publisher(pilot_id: int, data: GrandfatherSign, db: Session = Depends(get_db),
+                         user=Depends(require_capability("tax_certification.grandfather_publish"))):
+    from app.modules.tax import pilot_service
+
+    return pilot_service.pilot_view(pilot_service.sign_pilot_tenant(db, user, pilot_id, "publisher",
+                                                                    before_change=_step_up(db, user, data)))
+
+
+@router.post("/pilot-tenants/{pilot_id}/sign-signatory", summary="The release signatory's (G8) signature (MFA)")
+def sign_pilot_signatory(pilot_id: int, data: GrandfatherSign, db: Session = Depends(get_db),
+                         user=Depends(require_capability("tax_certification.sign"))):
+    from app.modules.tax import pilot_service
+
+    return pilot_service.pilot_view(pilot_service.sign_pilot_tenant(db, user, pilot_id, "signatory",
+                                                                    before_change=_step_up(db, user, data)))
+
+
+@router.post("/pilot-tenants/{pilot_id}/revoke", summary="Revoke a pilot tenant entry")
+def revoke_pilot_tenant(pilot_id: int, data: GrandfatherRevoke, db: Session = Depends(get_db),
+                        user=Depends(require_capability("tax_certification.manage"))):
+    from app.modules.tax import pilot_service
+
+    return pilot_service.pilot_view(pilot_service.revoke_pilot_tenant(db, user, pilot_id, data.reason))
+
+
+@router.get("/pilot/reconciliations", summary="Daily pilot reconciliation results (counts and exceptions)")
+def pilot_reconciliations(scope_id: Optional[int] = None, db: Session = Depends(get_db),
+                          _u=Depends(require_capability("tax_certification.read"))):
+    from app.modules.tax import pilot_service
+
+    return {"items": pilot_service.list_reconciliations(db, scope_id)}
+
+
+@router.get("/scopes/{scope_id}/filing-preview", summary="Simulation: UK VAT / AU BAS period totals from issued "
+            "documents. Not a filing, not submitted.")
+def filing_preview(scope_id: int, period_start: date, period_end: date, db: Session = Depends(get_db),
+                   _u=Depends(require_capability("tax_certification.read"))):
+    from app.modules.tax import pilot_service
+
+    return pilot_service.filing_preview(db, scope_id, period_start, period_end)

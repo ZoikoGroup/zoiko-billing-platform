@@ -40,3 +40,10 @@ Register totals: before TESTED 126, IN_PROGRESS 33, BLOCKED 41, OPEN 10 (210). A
 | 6 | ARCH-08-QUOTE finding | Finalize is refused for an invoice with no seller entity when the organization has a GOVERNED seller (400 `SELLER_ENTITY_MISSING`); legacy organizations unchanged | Refusal holds the operation and the draft is listed in Exceptions (owner: org admin); also on the email-send path | Tax Lead / CTO |
 
 Register after the 9 Dec work: TESTED 141, IN_PROGRESS 0, BLOCKED 69, OPEN 0 (210). The eight rows that were IN_PROGRESS (ARCH-09-API, ARCH-12-TENANT, E02-MODEL, C04-SECURITY, D03-S01, CL-S01, C04-T29, C04-T30) are TESTED; their "pending confirmation" notes are in the Gap column. BLOCKED rows are unchanged (people, vendor or Stripe).
+
+## (d) Added 9 Dec after the decisions (tools only; no row changed status)
+
+- Release evidence bundle and gate evidence view (`release_evidence_bundle.py`, screen "Release evidence"): lets the Release Manager see per scope which of G1-G8 have evidence. It does not close C04-A06 / C04-A07 / D03-GATES: those stay BLOCKED until people sign.
+- UK/AU pilot readiness, pilot tenant allow-list, daily reconciliation, simulated filing preview (`pilot_service.py`, migration `b6d8f0a2c4e7`, `PILOT_RUNBOOK_UK_AU.md`): the tooling for C04-A06 (pilot tenants) exists; naming tenants and signing remain people actions.
+- Automated accessibility scan extended to the two new screens (`Round4Screens.a11y.test.jsx`). ARCH-11-A11Y / C04-A05 stay BLOCKED on the browser audit by the QA lead.
+- Register totals unchanged: TESTED 141, IN_PROGRESS 0, BLOCKED 69, OPEN 0 (210). Matrix unchanged: PROVEN 50, NEEDS VENDOR 7, NEEDS PEOPLE 5.

@@ -158,6 +158,8 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     # auditor; only the release signatory signs, and only gates assigned to them.
     "tax_certification.read": {PlatformRole.RELEASE_SIGNATORY, PlatformRole.TAX_PUBLISHER, PlatformRole.AUDITOR},
     "tax_certification.sign": {PlatformRole.RELEASE_SIGNATORY},
+    # Release evidence bundle and gate evidence view (read-only, audited): release signatory and auditor.
+    "tax_certification.evidence": {PlatformRole.RELEASE_SIGNATORY, PlatformRole.AUDITOR},
     # Registering scopes, moving state, reopening, switching flags (G8 only). The
     # tax publisher and auditor stay read-only on this screen.
     "tax_certification.manage": {PlatformRole.RELEASE_SIGNATORY},
@@ -190,6 +192,7 @@ EXPLICIT_ONLY_CAPABILITIES: frozenset[str] = frozenset({
     "tax_compliance.read",
     "tax_certification.read",
     "tax_certification.sign",
+    "tax_certification.evidence",
     "tax_certification.manage",
     "tax_certification.grandfather_publish",
 })
