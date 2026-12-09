@@ -135,6 +135,23 @@ class InvoiceService:
 
         return is_governed(self.db, inv)
 
+    def _refuse_missing_seller(self, inv: Invoice, organization_id: int, actor_id: Optional[int]) -> None:
+        """Decision 6 (9 Dec): a GOVERNED organization cannot issue a seller-less invoice through the legacy path.
+        The refusal is a stable 400 (SELLER_ENTITY_MISSING) and appears in the tax Exceptions list."""
+        from app.core.exceptions import ZoikoException
+        from app.modules.tax.issuance_gate import requires_seller_entity
+
+        if not requires_seller_entity(self.db, inv):
+            return
+        message = ("This organization issues tax through governed seller entities, so the invoice needs an issuing "
+                   "seller legal entity before it can be issued. Set the seller entity and issue again.")
+        from app.modules.tax.operation_service import OperationService
+
+        operations = OperationService(self.db)
+        operations.begin(organization_id, "invoice", inv.id, actor_id)
+        operations.record_hold(organization_id, "invoice", inv.id, "SELLER_ENTITY_MISSING", message)
+        raise ZoikoException(status_code=400, error_code="SELLER_ENTITY_MISSING", message=message)
+
     def complete_governed_issue(self, inv: Invoice, quote, actor_id: Optional[int], commit: bool = True,
                                 reason: Optional[str] = None) -> Invoice:
         """DRAFT -> SENT from a validated governed quote, as ONE unit: tax
@@ -317,6 +334,24 @@ class InvoiceService:
         # Duplicate prevention in the real flow: a number already taken (manual entry) is skipped on issue.
         return {"next_number": preview, "prefix": use_prefix, "format": fmt.value, "sequence_reset": reset.value,
                 "padding": 5, "auto_generate": bool(getattr(config, "auto_generate_invoice_number", True))}
+
+    def _governed_document_number(self, organization_id: int, data: Dict[str, Any], document_type: str):
+        """The governed number for a document of this seller, or None for a legacy seller (numbering unchanged)."""
+        from app.modules.billing.services import document_numbering
+        from app.modules.billing.utils.org_time import org_today
+        from app.modules.tax.enums import EntityTaxRegime
+
+        entity_id = data.get("seller_entity_id")
+        if entity_id is None:
+            return None
+        entity = self._legal_entities().get_entity(entity_id, organization_id)
+        if entity.tax_regime != EntityTaxRegime.GOVERNED:
+            return None
+        day = data.get("issue_date") or org_today(self.db, organization_id)
+        try:
+            return document_numbering.allocate_document_number(self.db, entity, document_type, day)
+        except ValueError as exc:
+            raise BadRequestException(str(exc))
 
     def _generate_invoice_number(self, organization_id: int) -> str:
         """Generate invoice number using billing configuration format.
@@ -526,7 +561,17 @@ class InvoiceService:
                 "Enter an invoice number (automatic numbering is off in Billing Configuration → Invoicing)."
             )
 
-        if auto_numbering:
+        governed_number = self._governed_document_number(organization_id, data, "invoice")
+        if governed_number is not None and auto_numbering:
+            # E02-MODEL (decided 9 Dec): a GOVERNED seller numbers per seller + series + period. The number is drawn
+            # in this transaction and committed with the invoice, so there is no gap and no reuse.
+            invoice_number = governed_number.number
+            data.update(governed_number.columns())
+            if self.repo.exists(organization_id, invoice_number=invoice_number):
+                raise BadRequestException(
+                    f"Invoice number {invoice_number} is already used by another seller of this organization. Give each "
+                    "governed seller its own invoice series.")
+        elif auto_numbering:
             # Auto-generated numbers must never fail on a collision. The
             # sequence can drift behind existing invoices (e.g. rows seeded
             # before document_sequences existed, or a stale counter), so if the
@@ -569,6 +614,9 @@ class InvoiceService:
                 )
                 if existing is not None:
                     return existing
+            if governed_number is not None and auto_numbering:
+                raise BadRequestException(
+                    f"Invoice number {invoice_number} is already used. Give each governed seller its own invoice series.")
             if not auto_numbering:
                 # Manual number: exists() passed but the DB unique constraint
                 # (organization_id, invoice_number) fired between check and insert.
@@ -1060,6 +1108,7 @@ class InvoiceService:
         self._validate_status_transition(inv.status, InvoiceStatus.SENT)
         self._require_line_items(invoice_id, organization_id)
         self._require_customer_tax_id(inv, organization_id)
+        self._refuse_missing_seller(inv, organization_id, updated_by)
         old_status = inv.status.value
         if self._is_governed(inv):
             # Tax comes from the committed governed quote, never from the
@@ -1390,6 +1439,7 @@ class InvoiceService:
 
         self._require_line_items(invoice_id, organization_id)
         if inv.status == InvoiceStatus.DRAFT:
+            self._refuse_missing_seller(inv, organization_id, sent_by)
             self._enforce_credit_limit(inv)  # emailing a draft issues it
         governed_quote = None
         if inv.status == InvoiceStatus.DRAFT and self._is_governed(inv):

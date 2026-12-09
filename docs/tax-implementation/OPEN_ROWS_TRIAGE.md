@@ -28,11 +28,15 @@ Register totals: before TESTED 126, IN_PROGRESS 33, BLOCKED 41, OPEN 10 (210). A
 | Engineering lead | CL-S12-REGISTER, E02-DONE | Named owners and due dates; E02-DONE closes when the rest close |
 | Stripe owner | E02-WEBHOOK, CL-S05-EVENTS | balance.available decision; sandbox run |
 
-## (c) Needs a decision (rows stay IN_PROGRESS)
+## (c) Decisions: taken on 9 December (pending CTO / Tax Lead confirmation where noted)
 
-1. **ARCH-09-API**: should commit, void and adjust be separate endpoints, and `expected_revision` mandatory on finalize? (with the CTO)
-2. **E02-MODEL**: should invoice and credit-note numbers be unique per seller/series/period (today per organization)?
-3. **D03-S01, CL-S01, C04-T29, ARCH-12-TENANT, C04-SECURITY**: should the three child-list routes (`/billing/contracts/{id}/amendments`, `/billing/currency-pricing/by-product/{id}`, `/billing/customers/{id}/activity`) return 404 instead of 200 with an empty list for a parent that is not the caller's? (No data leaks today.)
-4. **C04-T30**: does Billing need its own ledger/GL reconciliation, or is the ZoikoSuite file export the boundary?
-5. **Stripe owner**: balance.available handling (routed to E02-WEBHOOK / CL-S05-EVENTS, BLOCKED).
-6. **ARCH-08-QUOTE finding**: an invoice with no seller entity falls to the legacy path and finalizes after a governed quote. Should that be refused?
+| # | Row | Decision | Built | Confirmation |
+| --- | --- | --- | --- | --- |
+| 1 | ARCH-09-API | Separate commit, void and adjust endpoints; the existing ones keep working. `expected_revision` stays optional on finalize, with a warning log and a metric when it is missing; the UI sends it everywhere; mandatory later (ROUND3_RELEASE_PACK.md section 7) | `POST /api/v1/tax/invoices/{id}/commit`, `/void`, `/adjust`; `core/revision_metrics.py`; bulk finalize in the list sends the revision | CTO: the date it becomes mandatory |
+| 2 | E02-MODEL | Numbering per seller entity + series + period for GOVERNED sellers only; legacy sellers and existing numbers untouched; period rules configurable per seller | Migration `a4c6e8b0d2f3`, partial unique indexes, `document_numbering.allocate_document_number`, `GET/PUT /legal-entities/{id}/numbering`, concurrency test on Postgres (CI) | Tax Lead: the period rules and default series (shown as PENDING_TAX_LEAD_CONFIRMATION) |
+| 3 | D03-S01, CL-S01, C04-T29, ARCH-12-TENANT, C04-SECURITY | The three child-list routes answer 404 for another tenant's parent (no existence signal); an owner's empty parent still answers 200 | Routes changed; the cross-tenant matrix no longer allows an empty 200; explicit test | CTO |
+| 4 | C04-T30 | No Billing ledger; the ZoikoSuite export is the boundary | `test_accounting_export_boundary.py` (no ledger tables, reconciliation per record type and currency, revisions name the key they replace) | CTO |
+| 5 | E02-WEBHOOK, CL-S05-EVENTS | `balance.available` handling stays with the Stripe owner | none (not touched) | Stripe owner |
+| 6 | ARCH-08-QUOTE finding | Finalize is refused for an invoice with no seller entity when the organization has a GOVERNED seller (400 `SELLER_ENTITY_MISSING`); legacy organizations unchanged | Refusal holds the operation and the draft is listed in Exceptions (owner: org admin); also on the email-send path | Tax Lead / CTO |
+
+Register after the 9 Dec work: TESTED 141, IN_PROGRESS 0, BLOCKED 69, OPEN 0 (210). The eight rows that were IN_PROGRESS (ARCH-09-API, ARCH-12-TENANT, E02-MODEL, C04-SECURITY, D03-S01, CL-S01, C04-T29, C04-T30) are TESTED; their "pending confirmation" notes are in the Gap column. BLOCKED rows are unchanged (people, vendor or Stripe).

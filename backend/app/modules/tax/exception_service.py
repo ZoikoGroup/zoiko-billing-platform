@@ -235,9 +235,13 @@ class TaxExceptionService:
         governed_entities = [e.id for e in self.db.query(SellerLegalEntity.id).filter(
             SellerLegalEntity.organization_id == organization_id,
             SellerLegalEntity.tax_regime == EntityTaxRegime.GOVERNED)]
+        from sqlalchemy import or_
+
+        # Decision 6 (9 Dec): in a GOVERNED organization a draft with no seller entity cannot issue, so it is listed.
+        seller_less = Invoice.seller_entity_id.is_(None) if governed_entities else Invoice.id < 0
         query = (self.db.query(Invoice)
                  .filter(Invoice.organization_id == organization_id, Invoice.status == InvoiceStatus.DRAFT,
-                         Invoice.seller_entity_id.in_(governed_entities or [0])))
+                         or_(Invoice.seller_entity_id.in_(governed_entities or [0]), seller_less)))
         if after_invoice_id is not None:
             query = query.filter(Invoice.id > int(after_invoice_id))
         drafts = query.order_by(Invoice.id).limit(limit + 1).all()
@@ -245,6 +249,15 @@ class TaxExceptionService:
         drafts = drafts[:limit]
         items = []
         for invoice in drafts:
+            if invoice.seller_entity_id is None:
+                items.append({
+                    "invoice_id": invoice.id, "invoice_number": invoice.invoice_number,
+                    "customer_id": invoice.customer_id, "currency": invoice.currency, "tax_date": invoice.tax_date,
+                    "quote_id": None, "quote_status": None, "freshness": NONE, "code": "SELLER_ENTITY_MISSING",
+                    "reason": "The invoice has no issuing seller legal entity.", "missing": [],
+                    **_owner("SELLER_ENTITY_MISSING"), "requote": None,
+                })
+                continue
             quote = self._latest_quote(organization_id, invoice.id)
             issuing = self.provider_issuance(invoice.id)
             if issuing is not None:

@@ -769,3 +769,12 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 - CI for 6a66ff6 failed on two tests caused by our work, both fixed in 14e01c0: the IDOR matrix now lists `/customers/{id}/india-sez` (GET and PUT, cross-tenant 404) and exempts the country-keyed `/market-capabilities/{country}`; the single-head migration test now checks one head that descends from `b5d7f9a1c3e6` (our three migrations chain from it by design). The backend-gate failure followed from those.
 - Open rows triaged in OPEN_ROWS_TRIAGE.md: (a) finished, (b) moved to BLOCKED with owner and exact input, (c) six decisions. New tests: test_tax_quote_staleness.py, pack overlap test, test_tax_tenant_isolation_guards.py (cache, storage, workers), test_tax_log_hygiene.py.
 - Register: before TESTED 126, IN_PROGRESS 33, BLOCKED 41, OPEN 10; after TESTED 133, IN_PROGRESS 8, BLOCKED 69, OPEN 0 (210). Base matrix 62 rows: PROVEN 49, PARTIAL 1, NEEDS VENDOR 7, NEEDS PEOPLE 5.
+
+## 9 Dec: decisions built (branch tax/p0-gaps, after PR #183 merged and deployed)
+- Merged origin/main (CI sharding and deploy preflight); `test_alembic_graph.py` passes with head `a4c6e8b0d2f3`.
+- Decision 1 (ARCH-09-API): commit, void and adjust endpoints under /api/v1/tax/invoices/{id}/; `expected_revision` optional with warning log and metric (`core/revision_metrics.py`); bulk finalize in the invoice list sends the revision. Tests: `privacy/test_tax_commit_void_adjust.py` (7).
+- Decision 2 (E02-MODEL): governed sellers number invoices and credit notes per seller + series + period; migration `a4c6e8b0d2f3` (additive, safe downgrade), partial unique indexes, numbering settings API, Postgres concurrency test for CI. Tests: `test_governed_numbering.py`, `test_governed_numbering_migration.py`, `privacy/test_governed_numbering_api.py`, `test_governed_numbering_pg.py`.
+- Decision 3: three child-list routes answer 404 for another tenant's parent; cross-tenant matrix updated; D03-S01, CL-S01, C04-T29, ARCH-12-TENANT, C04-SECURITY closed.
+- Decision 4 (C04-T30): no Billing ledger; `test_accounting_export_boundary.py`.
+- Decision 6: finalize refused (400 `SELLER_ENTITY_MISSING`) for a seller-less invoice in a GOVERNED org; Exceptions entry; legacy unchanged. Tests: `test_tax_seller_required.py`.
+- Register: TESTED 141, IN_PROGRESS 0, BLOCKED 69, OPEN 0 (210). Base matrix: PROVEN 50, PARTIAL 0, NEEDS VENDOR 7, NEEDS PEOPLE 5.

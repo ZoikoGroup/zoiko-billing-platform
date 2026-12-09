@@ -24,6 +24,7 @@ from app.core.dependencies import (
     get_current_user,
     get_organization_id,
     require_active_subscription,
+    require_new_revenue_generation_allowed,
 )
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 from app.database import get_db
@@ -180,6 +181,35 @@ def update_legal_entity(
     return LegalEntityService(db).update_entity(
         entity_id, organization_id, current_user.id, expected_version=expected_version, **payload,
     )
+
+
+class NumberingUpdate(_PydBase):
+    model_config = _PydConfig(extra="forbid")
+    invoice_series_code: Optional[str] = Field(None, max_length=8)
+    credit_note_series_code: Optional[str] = Field(None, max_length=8)
+    numbering_period: Optional[str] = Field(None, max_length=24)
+
+
+@router.get("/legal-entities/{entity_id}/numbering", summary="A seller's numbering rules (per seller, series and period)",
+            dependencies=[Depends(get_current_org_admin)])
+def get_entity_numbering(entity_id: int, db: Session = Depends(get_db),
+                         organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.legal_entity_service import view_numbering
+
+    return view_numbering(db, LegalEntityService(db).get_entity(entity_id, organization_id))
+
+
+@router.put("/legal-entities/{entity_id}/numbering",
+            summary="Set a seller's invoice and credit note series and period rule (governed sellers)",
+            dependencies=[Depends(get_current_org_admin)])
+def set_entity_numbering(entity_id: int, data: NumberingUpdate, db: Session = Depends(get_db),
+                         organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.billing.services.audit_service import BillingAuditService
+    from app.modules.tax.legal_entity_service import set_numbering, view_numbering
+
+    entity = set_numbering(db, BillingAuditService(db), entity_id, organization_id, current_user.id,
+                           **data.model_dump(exclude_unset=True))
+    return view_numbering(db, entity)
 
 
 @router.post(
@@ -1210,6 +1240,72 @@ def create_governed_credit_note(
             "status": credit_note.status.name, "subtotal": credit_note.subtotal,
             "tax_amount": credit_note.tax_amount, "total_amount": credit_note.total_amount,
             "tax_lines": view_credit_lines(db, credit_note.id)}
+
+
+# ── ARCH-09-API (decided 9 Dec, pending CTO confirmation): commit / void / adjust as their own endpoints ──
+# The existing billing routes keep working. These are the tax-API names for the same operations and share their code.
+
+class InvoiceCommitRequest(_PydBase):
+    """expected_revision is optional for now; a commit without it is counted and logged (see RELEASE notes)."""
+    model_config = _PydConfig(extra="forbid")
+    expected_revision: Optional[int] = Field(None, ge=1)
+
+
+class InvoiceVoidRequest(_PydBase):
+    model_config = _PydConfig(extra="forbid")
+    reason: str = Field(..., min_length=3, max_length=2000)
+
+
+class InvoiceAdjustRequest(_PydBase):
+    """kind CREDIT issues a governed credit note; DEBIT a governed debit note. Both take their tax from the invoice's
+    committed snapshot, exactly as POST .../credit-notes and .../debit-notes do."""
+    model_config = _PydConfig(extra="forbid")
+    kind: str = Field(..., pattern="^(CREDIT|DEBIT)$")
+    lines: list[dict] = Field(..., min_length=1, max_length=500)
+    reason: Optional[str] = Field(None, max_length=2000)
+    credit_note_type: str = Field("partial_credit", max_length=30)
+    issue_date: Optional[date] = None
+
+
+@router.post("/invoices/{invoice_id}/commit",
+             summary="Commit (issue) a quoted invoice: the tax figures are fixed from its committed quote",
+             dependencies=[Depends(get_current_billing_admin), Depends(require_new_revenue_generation_allowed("billing"))])
+def commit_governed_invoice(invoice_id: int, data: Optional[InvoiceCommitRequest] = None, db: Session = Depends(get_db),
+                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.billing.routers.invoice_router import commit_invoice
+
+    return commit_invoice(db, invoice_id, current_user, data.expected_revision if data is not None else None, via="tax")
+
+
+@router.post("/invoices/{invoice_id}/void", summary="Void an invoice (its number is never reused)",
+             dependencies=[Depends(get_current_billing_admin)])
+def void_governed_invoice(invoice_id: int, data: InvoiceVoidRequest, db: Session = Depends(get_db),
+                          organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.billing.services import InvoiceService
+    from app.modules.billing.schemas import InvoiceResponse
+
+    invoice = InvoiceService(db).void_invoice(invoice_id=invoice_id, organization_id=organization_id,
+                                              reason=data.reason, updated_by=current_user.id)
+    return InvoiceResponse.model_validate(invoice)
+
+
+@router.post("/invoices/{invoice_id}/adjust", status_code=status.HTTP_201_CREATED,
+             summary="Adjust an issued invoice with a credit or debit note (tax from its snapshot)",
+             dependencies=[Depends(get_current_billing_admin)])
+def adjust_governed_invoice(invoice_id: int, data: InvoiceAdjustRequest, db: Session = Depends(get_db),
+                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    if data.kind == "CREDIT":
+        return create_governed_credit_note(
+            invoice_id, GovernedCreditCreate(lines=data.lines, credit_note_type=data.credit_note_type,
+                                             reason=data.reason, issue_date=data.issue_date),
+            db, organization_id, current_user)
+    from app.modules.tax.policy_schemas import GovernedDebitCreate
+
+    if not data.reason:
+        raise BadRequestException("A debit adjustment needs a reason.")
+    return create_governed_debit_note(
+        invoice_id, GovernedDebitCreate(lines=data.lines, reason=data.reason, issue_date=data.issue_date),
+        db, organization_id, current_user)
 
 
 REPORT_CSV_COLUMNS = {

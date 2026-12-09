@@ -168,6 +168,8 @@ ENDPOINTS = [
     ("legal entity default", "POST", T + "/legal-entities/{entity_id}/set-default", None),
     ("legal entity regime", "POST", T + "/legal-entities/{entity_id}/regime",
      {"target_regime": "LEGACY_MANUAL", "reason": "x"}),
+    ("legal entity numbering read", "GET", T + "/legal-entities/{entity_id}/numbering", None),
+    ("legal entity numbering set", "PUT", T + "/legal-entities/{entity_id}/numbering", {"invoice_series_code": "ZZ"}),
     ("legal entity eligibility", "GET", T + "/legal-entities/{entity_id}/regime-eligibility", None),
     ("provider connection get", "GET", T + "/provider-connections/{connection_id}", None),
     ("provider connection test", "POST", T + "/provider-connections/{connection_id}/test", None),
@@ -263,6 +265,11 @@ def test_platform_routes_refuse_tenant_users(client_for, world):
 
 # Tax routes with an id placeholder that this module does not drive, and why.
 COVERAGE_EXEMPT = {
+    "mutating tax-API names for billing operations (commit, void, adjust); driven in test_tax_commit_void_adjust.py "
+    "(another tenant gets 404 on each, and the invoice is untouched)": [
+        "/api/v1/tax/invoices/{invoice_id}/commit", "/api/v1/tax/invoices/{invoice_id}/void",
+        "/api/v1/tax/invoices/{invoice_id}/adjust",
+    ],
     "keyed by country code, not by a tenant record (states only, no tenant data)": [
         "/api/v1/tax/market-capabilities/{country}",
     ],

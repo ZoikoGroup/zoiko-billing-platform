@@ -28,7 +28,7 @@ from sqlalchemy import (
     Text, ForeignKey, JSON, Time, UniqueConstraint,
     Index, CheckConstraint, false,
 )
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.schema import FetchedValue
 from sqlalchemy.orm import Session, relationship
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -1721,7 +1721,17 @@ class Invoice(Base):
     credit_note_applications = relationship("CreditNoteApplication", back_populates="invoice")
     communications           = relationship("InvoiceCommunication", back_populates="invoice")
 
+    # E02-MODEL (decided 9 Dec): numbers of GOVERNED sellers come from a per seller + series + period sequence.
+    # NULL for every legacy invoice; the partial unique index below keeps each sequence number single-use.
+    numbering_series_code = Column(String(8), nullable=True)
+    numbering_period_key  = Column(String(7), nullable=True)
+    numbering_sequence    = Column(Integer, nullable=True)
+
     __table_args__ = (
+        Index("uq_invoices_seller_series_period_seq", "seller_entity_id", "numbering_series_code",
+              "numbering_period_key", "numbering_sequence", unique=True,
+              sqlite_where=text("numbering_sequence IS NOT NULL"),
+              postgresql_where=text("numbering_sequence IS NOT NULL")),
         UniqueConstraint("organization_id", "invoice_number", name="uq_invoices_org_number"),
         UniqueConstraint("organization_id", "idempotency_key", name="uq_invoices_org_idempotency_key"),
         CheckConstraint("total_amount >= 0", name="ck_invoices_total"),
@@ -2140,7 +2150,17 @@ class CreditNote(Base):
     status_history       = relationship("CreditNoteStatusHistory", back_populates="credit_note")
     communications       = relationship("CreditNoteCommunication", back_populates="credit_note")
 
+    # E02-MODEL (decided 9 Dec): as on invoices; the seller is the invoice's seller entity.
+    seller_entity_id      = Column(Integer, ForeignKey("seller_legal_entities.id", ondelete="RESTRICT"), nullable=True)
+    numbering_series_code = Column(String(8), nullable=True)
+    numbering_period_key  = Column(String(7), nullable=True)
+    numbering_sequence    = Column(Integer, nullable=True)
+
     __table_args__ = (
+        Index("uq_credit_notes_seller_series_period_seq", "seller_entity_id", "numbering_series_code",
+              "numbering_period_key", "numbering_sequence", unique=True,
+              sqlite_where=text("numbering_sequence IS NOT NULL"),
+              postgresql_where=text("numbering_sequence IS NOT NULL")),
         UniqueConstraint("organization_id", "credit_note_number", name="uq_credit_notes_org_number"),
         CheckConstraint("total_amount > 0", name="ck_credit_notes_total"),
     )

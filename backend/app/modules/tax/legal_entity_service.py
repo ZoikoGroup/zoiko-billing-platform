@@ -305,3 +305,76 @@ class LegalEntityService:
         self.db.commit()
         self.db.refresh(entity)
         return entity
+
+
+def _numbering_audit(entity) -> dict:
+    return {"invoice_series_code": entity.invoice_series_code, "credit_note_series_code": entity.credit_note_series_code,
+            "numbering_period": entity.numbering_period}
+
+
+def view_numbering(db, entity) -> dict:
+    """The seller's numbering rules as they apply today, with an example number. No document is numbered."""
+    from datetime import date
+
+    from app.modules.billing.services import document_numbering as dn
+
+    today = date.today()
+    return {
+        "entity_id": entity.id, "regime": entity.tax_regime.name,
+        "invoice_series_code": dn.series_for(entity, "invoice"), "credit_note_series_code": dn.series_for(entity, "credit_note"),
+        "period_rule": entity.numbering_period or "COUNTRY_DEFAULT", "period_key": dn.period_for(entity, today),
+        "example_invoice_number": dn.render_number(dn.series_for(entity, "invoice"), dn.period_for(entity, today), 1),
+        "applies": entity.tax_regime == EntityTaxRegime.GOVERNED,
+        "confirmed_by_tax_lead_at": entity.numbering_confirmed_at,
+        "confirmation": "CONFIRMED" if entity.numbering_confirmed_at else "PENDING_TAX_LEAD_CONFIRMATION",
+    }
+
+
+def set_numbering(db, audit, entity_id: int, organization_id: int, updated_by: int, *, invoice_series_code=None,
+                  credit_note_series_code=None, numbering_period=None):
+    """Configure a seller's numbering (E02-MODEL, decided 9 Dec). Refused once the seller has drawn numbers: a changed
+    series or period would silently start a second count. The rules stay PENDING_TAX_LEAD_CONFIRMATION until the Tax
+    Lead confirms them (not settable here)."""
+    from app.modules.billing.debit_note_models import DocumentNumberSeries
+    from app.modules.billing.services import document_numbering as dn
+
+    entity = LegalEntityService(db).get_entity(entity_id, organization_id)
+    if db.query(DocumentNumberSeries.id).filter(
+            DocumentNumberSeries.organization_id == organization_id, DocumentNumberSeries.seller_entity_id == entity.id,
+            DocumentNumberSeries.document_type.in_(("invoice", "credit_note"))).first() is not None:
+        raise BadRequestException("This seller has already issued numbered documents, so its series and period "
+                                  "can no longer change.")
+    changes = {}
+    try:
+        if invoice_series_code is not None:
+            changes["invoice_series_code"] = dn.validate_series(invoice_series_code)
+        if credit_note_series_code is not None:
+            changes["credit_note_series_code"] = dn.validate_series(credit_note_series_code)
+    except ValueError as exc:
+        raise BadRequestException(str(exc))
+    if numbering_period is not None:
+        if numbering_period not in dn.PERIOD_RULES:
+            raise BadRequestException(f"numbering_period must be one of {', '.join(dn.PERIOD_RULES)}.")
+        changes["numbering_period"] = numbering_period
+    if not changes:
+        return entity
+    old = _numbering_audit(entity)
+    for key, value in changes.items():
+        setattr(entity, key, value)
+    entity.numbering_confirmed_at = None
+    entity.updated_by = updated_by
+    entity.version = (entity.version or 1) + 1
+    for kind in ("invoice", "credit_note"):                 # reject a configuration that cannot render a legal number
+        try:
+            from datetime import date as _d
+
+            if len(dn.render_number(dn.series_for(entity, kind), dn.period_for(entity, _d.today()), 99999)) > dn.MAX_STATUTORY_LENGTH:
+                raise ValueError(f"The {kind.replace('_', ' ')} series gives numbers longer than {dn.MAX_STATUTORY_LENGTH} characters.")
+        except ValueError as exc:
+            db.rollback()
+            raise BadRequestException(str(exc))
+    audit.log_no_commit(organization_id, updated_by, BillingAuditAction.UPDATE, "SellerLegalEntity", entity_id,
+                        old_values=old, new_values=_numbering_audit(entity))
+    db.commit()
+    db.refresh(entity)
+    return entity

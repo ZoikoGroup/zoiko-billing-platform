@@ -50,6 +50,21 @@ def is_governed(db: Session, invoice: Invoice) -> bool:
     return entity_regime(db, invoice.organization_id, invoice.seller_entity_id) == EntityTaxRegime.GOVERNED
 
 
+def org_has_governed_seller(db: Session, organization_id: int) -> bool:
+    """True when any seller entity of the organization is GOVERNED (E02 / decision 6, 9 Dec)."""
+    from app.modules.tax.models import SellerLegalEntity
+
+    return db.query(SellerLegalEntity.id).filter(
+        SellerLegalEntity.organization_id == organization_id,
+        SellerLegalEntity.tax_regime == EntityTaxRegime.GOVERNED).first() is not None
+
+
+def requires_seller_entity(db: Session, invoice: Invoice) -> bool:
+    """A DRAFT with no seller entity must not issue through the legacy path once the organization is GOVERNED:
+    the governed gate cannot run without a seller. Legacy-regime organizations are unchanged."""
+    return invoice.seller_entity_id is None and org_has_governed_seller(db, invoice.organization_id)
+
+
 class GovernedIssuanceGate:
     def __init__(self, db: Session, provider_issuance=None,
                  determination: Optional[TaxDeterminationService] = None, now=None):

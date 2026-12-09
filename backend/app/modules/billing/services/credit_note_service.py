@@ -87,6 +87,33 @@ class CreditNoteService:
     ) -> CreditNoteStatusHistory:
         return self.history_repo.log_status_change(organization_id, cn_id, from_status, to_status, changed_by, reason)
 
+    def _governed_document_number(self, organization_id: int, data: Dict[str, Any], issue_date):
+        """The governed number for a credit note on an invoice of a GOVERNED seller; None means legacy numbering.
+        Also records the seller on the credit note so the unique index can see it."""
+        from app.modules.billing.services import document_numbering
+        from app.modules.tax.enums import EntityTaxRegime
+
+        invoice_id = data.get("invoice_id")
+        if not invoice_id:
+            return None
+        invoice = self.invoice_service.get_invoice(invoice_id, organization_id)
+        entity_id = getattr(invoice, "seller_entity_id", None)
+        if entity_id is None:
+            return None
+        from app.modules.tax.legal_entity_service import LegalEntityService
+
+        entity = LegalEntityService(self.db).get_entity(entity_id, organization_id)
+        if entity.tax_regime != EntityTaxRegime.GOVERNED:
+            return None
+        data["seller_entity_id"] = entity.id
+        try:
+            from datetime import datetime, timezone
+
+            return document_numbering.allocate_document_number(
+                self.db, entity, "credit_note", issue_date or datetime.now(timezone.utc).date())
+        except ValueError as exc:
+            raise BadRequestException(str(exc))
+
     def _generate_credit_note_number(self, organization_id: int) -> str:
         from app.modules.billing.services.settings_service import BillingConfigurationService
         from app.modules.billing.services.document_sequence import DocumentSequenceService
@@ -182,9 +209,19 @@ class CreditNoteService:
         )
 
         self.customer_service.get_customer(customer_id, organization_id)
-        if not credit_note_number or credit_note_number.strip().lower() in ("auto", "auto-generated", ""):
+        auto_number = not credit_note_number or credit_note_number.strip().lower() in ("auto", "auto-generated", "")
+        governed_number = self._governed_document_number(organization_id, data, issue_date) if auto_number else None
+        if governed_number is not None:
+            # E02-MODEL (decided 9 Dec): a GOVERNED seller numbers credit notes per seller + series + period.
+            credit_note_number = governed_number.number
+            data.update(governed_number.columns())
+        elif auto_number:
             credit_note_number = self._generate_credit_note_number(organization_id)
         if self.repo.exists(organization_id, credit_note_number=credit_note_number):
+            if governed_number is not None:
+                raise BadRequestException(
+                    f"Credit note number {credit_note_number} is already used by another seller of this organization. "
+                    "Give each governed seller its own credit note series.")
             raise AlreadyExistsException("CreditNote", "credit_note_number")
 
         cn = self.repo.create(
