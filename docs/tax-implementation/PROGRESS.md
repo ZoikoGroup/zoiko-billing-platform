@@ -778,3 +778,6 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 - Decision 4 (C04-T30): no Billing ledger; `test_accounting_export_boundary.py`.
 - Decision 6: finalize refused (400 `SELLER_ENTITY_MISSING`) for a seller-less invoice in a GOVERNED org; Exceptions entry; legacy unchanged. Tests: `test_tax_seller_required.py`.
 - Register: TESTED 141, IN_PROGRESS 0, BLOCKED 69, OPEN 0 (210). Base matrix: PROVEN 50, PARTIAL 0, NEEDS VENDOR 7, NEEDS PEOPLE 5.
+
+## 9 Dec, Part B
+- Release evidence bundle per scope (`tax/release_evidence_bundle.py`): sealed JSON + printable HTML summary, gate evidence view G1–G8 with owner role, redacted by construction, people-only fields REQUIRED, every export audited. New capability `tax_certification.evidence` (release_signatory, auditor). Routes `/gate-evidence`, `/scopes/{id}/release-evidence[/summary]`; screen "Release evidence". Tests: `tests/privacy/test_release_evidence_bundle.py`, `ReleaseEvidencePage.test.jsx`.

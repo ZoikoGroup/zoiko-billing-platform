@@ -17,6 +17,7 @@ Certification & Release (P0-10, decision D6), Super Admin.
     GET  /grandfathers                    exceptions with days left
     POST /scopes/{id}/grandfathers        tax_certification.manage: request an exception (<= 90 days)
     POST /grandfathers/{id}/sign-publisher|sign-signatory|revoke   two different people, MFA step-up
+    GET  /gate-evidence, /scopes/{id}/release-evidence[/summary]   tax_certification.evidence (release_signatory, auditor)
 The tax publisher and auditor never write here.
 """
 from datetime import date, datetime
@@ -163,6 +164,31 @@ def market_capabilities(country: Optional[str] = None, db: Session = Depends(get
 
     rows = mc.build(db, country)
     return {"states": list(mc.STATES), "capabilities": list(mc.CAPABILITIES), "items": rows}
+
+
+@router.get("/gate-evidence", summary="Per scope: which of G1-G8 have evidence attached and which are missing")
+def gate_evidence(db: Session = Depends(get_db), _u=Depends(require_capability("tax_certification.evidence"))):
+    from app.modules.tax import release_evidence_bundle as reb
+
+    return {"items": reb.gate_view_all(db)}
+
+
+@router.get("/scopes/{scope_id}/release-evidence", summary="Read-only sealed release evidence bundle for one scope "
+            "(audited; people-only fields stay REQUIRED)")
+def release_evidence(scope_id: int, db: Session = Depends(get_db),
+                     user=Depends(require_capability("tax_certification.evidence"))):
+    from app.modules.tax import release_evidence_bundle as reb
+
+    return reb.build_bundle(db, scope_id, user)
+
+
+@router.get("/scopes/{scope_id}/release-evidence/summary", summary="Printable HTML summary of the bundle (print to PDF)")
+def release_evidence_summary(scope_id: int, db: Session = Depends(get_db),
+                             user=Depends(require_capability("tax_certification.evidence"))):
+    from fastapi.responses import HTMLResponse
+    from app.modules.tax import release_evidence_bundle as reb
+
+    return HTMLResponse(reb.render_summary_html(reb.build_bundle(db, scope_id, user)))
 
 
 @router.get("/scopes/{scope_id}", summary="One scope with its history")

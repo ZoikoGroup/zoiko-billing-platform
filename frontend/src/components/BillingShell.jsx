@@ -295,6 +295,10 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
         label: "Would have blocked", href: "/super-admin/would-have-blocked", icon: ShieldAlert,
         visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
       },
+      {
+        label: "Release evidence", href: "/super-admin/release-evidence", icon: BadgeCheck,
+        visibleTo: (user) => ["release_signatory", "auditor"].includes(user?.platform_role),
+      },
     ],
   },
   {
