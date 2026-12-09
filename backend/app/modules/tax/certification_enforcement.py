@@ -174,7 +174,7 @@ def evaluate(db: Session, flag, point: str, parts_list: Iterable[dict], *, organ
     parts_list = list(parts_list) or [dict()]
     worst = None
     for parts in parts_list:
-        decision = resolver.resolve_scope(db, capability=flag, **parts)
+        decision = resolver.resolve_scope(db, capability=flag, organization_id=organization_id, **parts)
         if not decision.allowed:
             worst = decision
             break
@@ -197,7 +197,7 @@ def audit_only(db: Session, flag, point: str, parts_list: Iterable[dict], *, org
     if get_mode(db, flag) == "off":
         return
     for parts in list(parts_list) or [dict()]:
-        decision = resolver.resolve_scope(db, capability=flag, **parts)
+        decision = resolver.resolve_scope(db, capability=flag, organization_id=organization_id, **parts)
         if not decision.allowed:
             _record(db, Outcome(flag, "audit", decision, blocked=False), point, organization_id)
             return

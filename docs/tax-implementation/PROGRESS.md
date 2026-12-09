@@ -781,3 +781,7 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 
 ## 9 Dec, Part B
 - Release evidence bundle per scope (`tax/release_evidence_bundle.py`): sealed JSON + printable HTML summary, gate evidence view G1–G8 with owner role, redacted by construction, people-only fields REQUIRED, every export audited. New capability `tax_certification.evidence` (release_signatory, auditor). Routes `/gate-evidence`, `/scopes/{id}/release-evidence[/summary]`; screen "Release evidence". Tests: `tests/privacy/test_release_evidence_bundle.py`, `ReleaseEvidencePage.test.jsx`.
+
+## 9 Dec, Part C (UK / AU pilot)
+- Pilot readiness view (nine preconditions per scope, status and owner, computed from real data, nothing auto-approved), pilot tenant allow-list (two signatures, MFA; PILOT_LIVE scope active only for allow-listed tenants, resolver `_pilot_filter`), daily pilot reconciliation job (`tax_pilot_reconciliation_job`, off unless a scope has active pilot tenants; exceptions with owner and severity), simulated UK VAT / AU BAS preview (no submission code, box mapping pending Tax Lead). New code: `tax/pilot_service.py`; screen "Pilot readiness".
+- Migration `b6d8f0a2c4e7` (two new tables, additive; downgrade drops only them). Tests: `tests/privacy/test_pilot_uk_au.py`, `tests/test_pilot_migration.py`, `PilotReadinessPage.test.jsx`. Runbook: `PILOT_RUNBOOK_UK_AU.md`.
