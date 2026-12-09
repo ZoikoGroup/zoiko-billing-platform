@@ -261,3 +261,5 @@ New file backend/tests/privacy/test_ops_health_task12.py (12 tests): per-scope h
 ## Afternoon addendum, Part A (8 Dec 2026)
 
 Original 62 rows now: PROVEN 48, PARTIAL 3, NOT PROVEN 1, NEEDS VENDOR 7, NEEDS PEOPLE 3. P13 moved PARTIAL to NEEDS VENDOR: the reconciliation logic is built and tested on synthetic fixtures (backend/tests/test_stripe_p13_reconciliation.py); only real test-mode data is missing. New tests: test_ops_metrics_part_a.py (provider latency, verification outage), privacy/test_recon_period_close.py (period close maker-checker).
+
+_9 Dec addendum: no row changed status. The release evidence bundle and pilot readiness tools support the NEEDS PEOPLE rows (gate signatures, pilot tenants) but do not replace the signatures._

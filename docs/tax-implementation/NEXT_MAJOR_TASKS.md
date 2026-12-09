@@ -1,5 +1,7 @@
 # Zoiko Billing — next major tasks (updated 8 December 2026)
 
+> **Status 9 Dec 2026:** Tools for the release evidence bundle (spec 04 §9.2) and UK/AU pilot readiness are built (Parts B and C of the 9 Dec prompt; see PILOT_RUNBOOK_UK_AU.md). The people inputs they need (gate signatures, pilot tenants, verified registrations, box-mapping confirmation) are still open.
+
 Save as docs/tax-implementation/NEXT_MAJOR_TASKS.md (replace the old one).
 
 Sources these tasks are taken from (all in docs/tax-implementation/specs/):
