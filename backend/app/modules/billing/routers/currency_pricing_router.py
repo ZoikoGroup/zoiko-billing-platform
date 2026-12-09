@@ -76,6 +76,13 @@ def list_currency_pricing(
 
 @router.get("/by-product/{product_id}", response_model=list[CurrencyPricingResponse], summary="List currency pricing by product")
 def list_currency_pricing_by_product(product_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    from app.core.exceptions import NotFoundException
+    from app.modules.billing.models import Product
+
+    # C04-T29 (decided 9 Dec): another tenant's product answers 404, the same as an id that exists nowhere.
+    if db.query(Product.id).filter(Product.id == product_id,
+                                   Product.organization_id == current_user.organization_id).first() is None:
+        raise NotFoundException("Product", product_id)
     svc = CurrencyPricingService(db)
     return svc.list_by_product(organization_id=current_user.organization_id, product_id=product_id)
 

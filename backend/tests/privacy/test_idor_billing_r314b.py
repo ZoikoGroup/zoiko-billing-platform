@@ -66,15 +66,15 @@ PARAM = {
     "document_id": bm.CustomerDocument, "member_id": bm.TaxGroupMember, "event_id": bm.StripeEvent,
 }
 
-# Read routes that list children of a parent id and answer 200 with an EMPTY list for any parent that is not the
-# caller's (organization-scoped query, no parent lookup). Pass: the body is exactly the empty list, identical to the
-# answer for an id that exists nowhere, so there is no data and no existence signal. They do not return 404 (known,
-# recorded in ACCEPTANCE_MATRIX.md C04-T29); changing that is a product decision.
-EMPTY_LIST_OK = {
+# Child-list routes used to answer 200 with an empty list for another tenant's parent. Decided 9 Dec (C04-T29,
+# pending CTO confirmation): they now answer 404 like every other route, so nothing is allowed here any more.
+# A 200 for another tenant's parent is a failure. Kept as an empty set so the check below stays strict.
+EMPTY_LIST_OK = set()
+CHILD_LIST_ROUTES = (
     ("GET", "/billing/contracts/{contract_id}/amendments"),
     ("GET", "/billing/currency-pricing/by-product/{product_id}"),
     ("GET", "/billing/customers/{customer_id}/activity"),
-}
+)
 
 # Routes with an id that this module does not drive, and why.
 EXEMPT = {
@@ -399,3 +399,21 @@ def test_every_billing_route_with_an_id_is_covered():
         assert any(re.search(pat, p) for pats in EXEMPT.values() for pat in pats)
     assert not [r for r in left_out if norm(r) not in {norm(p) for p in raw_left}], left_out
     assert len(driven) > 150
+
+
+def test_child_list_routes_answer_404_for_another_tenants_parent_and_200_for_your_own(client_for, world):
+    """C04-T29: no existence signal. Another tenant's parent and an id that exists nowhere answer the same 404; the
+    owner's own parent with no children still answers 200 with an empty list."""
+    ids_a = {v for v in world["ids"].values() if v is not None}
+    for method, path in CHILD_LIST_ROUTES:
+        (param,) = re.findall(r"{(\w+)}", path)
+        real_id = world["ids"].get((path, param))
+        assert real_id is not None, path
+        for user in world["b_users"]:
+            client = client_for(user)
+            theirs = _call(client, method, _fill(path, {param: real_id}), None)
+            gone = _call(client, method, _fill(path, {param: MISSING_ID}), None)
+            assert theirs.status_code == 404 and gone.status_code == 404, (path, theirs.status_code, gone.status_code)
+            assert _normalised(theirs, ids_a) == _normalised(gone, ids_a), path
+        owner = _call(client_for(world["a_users"][0]), method, _fill(path, {param: real_id}), None)
+        assert owner.status_code == 200 and isinstance(owner.json(), list), (path, owner.status_code)
