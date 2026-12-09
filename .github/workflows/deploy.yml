@@ -391,6 +391,12 @@ jobs:
               echo "::error::Smoke test failed: /ready did not return 200 after restart. Look at: journalctl -u zoiko-billing-backend -n 100"
               # Print what the server says, so the cause is in this log (names and errors only; the unit never logs secret values).
               echo "::group::Backend unit status and last 100 log lines"
+              echo "Last /ready answer (HTTP code and body):"
+              curl -sS --max-time 10 -w '
+HTTP %{http_code}
+' "${SMOKE_URL}/ready" 2>&1 | head -20 || true
+              echo "Listening sockets:"
+              (ss -ltnp 2>/dev/null || true) | head -20
               sudo systemctl status zoiko-billing-backend --no-pager -n 0 2>&1 | head -20 || true
               sudo journalctl -u zoiko-billing-backend -n 100 --no-pager 2>&1 | tail -100 || true
               echo "::endgroup::"
