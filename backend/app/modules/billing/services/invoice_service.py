@@ -335,6 +335,24 @@ class InvoiceService:
         return {"next_number": preview, "prefix": use_prefix, "format": fmt.value, "sequence_reset": reset.value,
                 "padding": 5, "auto_generate": bool(getattr(config, "auto_generate_invoice_number", True))}
 
+    def _governed_document_number(self, organization_id: int, data: Dict[str, Any], document_type: str):
+        """The governed number for a document of this seller, or None for a legacy seller (numbering unchanged)."""
+        from app.modules.billing.services import document_numbering
+        from app.modules.billing.utils.org_time import org_today
+        from app.modules.tax.enums import EntityTaxRegime
+
+        entity_id = data.get("seller_entity_id")
+        if entity_id is None:
+            return None
+        entity = self._legal_entities().get_entity(entity_id, organization_id)
+        if entity.tax_regime != EntityTaxRegime.GOVERNED:
+            return None
+        day = data.get("issue_date") or org_today(self.db, organization_id)
+        try:
+            return document_numbering.allocate_document_number(self.db, entity, document_type, day)
+        except ValueError as exc:
+            raise BadRequestException(str(exc))
+
     def _generate_invoice_number(self, organization_id: int) -> str:
         """Generate invoice number using billing configuration format.
 
@@ -543,7 +561,17 @@ class InvoiceService:
                 "Enter an invoice number (automatic numbering is off in Billing Configuration → Invoicing)."
             )
 
-        if auto_numbering:
+        governed_number = self._governed_document_number(organization_id, data, "invoice")
+        if governed_number is not None and auto_numbering:
+            # E02-MODEL (decided 9 Dec): a GOVERNED seller numbers per seller + series + period. The number is drawn
+            # in this transaction and committed with the invoice, so there is no gap and no reuse.
+            invoice_number = governed_number.number
+            data.update(governed_number.columns())
+            if self.repo.exists(organization_id, invoice_number=invoice_number):
+                raise BadRequestException(
+                    f"Invoice number {invoice_number} is already used by another seller of this organization. Give each "
+                    "governed seller its own invoice series.")
+        elif auto_numbering:
             # Auto-generated numbers must never fail on a collision. The
             # sequence can drift behind existing invoices (e.g. rows seeded
             # before document_sequences existed, or a stale counter), so if the
@@ -586,6 +614,9 @@ class InvoiceService:
                 )
                 if existing is not None:
                     return existing
+            if governed_number is not None and auto_numbering:
+                raise BadRequestException(
+                    f"Invoice number {invoice_number} is already used. Give each governed seller its own invoice series.")
             if not auto_numbering:
                 # Manual number: exists() passed but the DB unique constraint
                 # (organization_id, invoice_number) fired between check and insert.

@@ -183,6 +183,35 @@ def update_legal_entity(
     )
 
 
+class NumberingUpdate(_PydBase):
+    model_config = _PydConfig(extra="forbid")
+    invoice_series_code: Optional[str] = Field(None, max_length=8)
+    credit_note_series_code: Optional[str] = Field(None, max_length=8)
+    numbering_period: Optional[str] = Field(None, max_length=24)
+
+
+@router.get("/legal-entities/{entity_id}/numbering", summary="A seller's numbering rules (per seller, series and period)",
+            dependencies=[Depends(get_current_org_admin)])
+def get_entity_numbering(entity_id: int, db: Session = Depends(get_db),
+                         organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.legal_entity_service import view_numbering
+
+    return view_numbering(db, LegalEntityService(db).get_entity(entity_id, organization_id))
+
+
+@router.put("/legal-entities/{entity_id}/numbering",
+            summary="Set a seller's invoice and credit note series and period rule (governed sellers)",
+            dependencies=[Depends(get_current_org_admin)])
+def set_entity_numbering(entity_id: int, data: NumberingUpdate, db: Session = Depends(get_db),
+                         organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.billing.services.audit_service import BillingAuditService
+    from app.modules.tax.legal_entity_service import set_numbering, view_numbering
+
+    entity = set_numbering(db, BillingAuditService(db), entity_id, organization_id, current_user.id,
+                           **data.model_dump(exclude_unset=True))
+    return view_numbering(db, entity)
+
+
 @router.post(
     "/legal-entities/{entity_id}/set-default", response_model=SellerLegalEntityResponse,
     summary="Make this the default issuing entity", dependencies=[Depends(get_current_org_admin)],

@@ -168,6 +168,8 @@ ENDPOINTS = [
     ("legal entity default", "POST", T + "/legal-entities/{entity_id}/set-default", None),
     ("legal entity regime", "POST", T + "/legal-entities/{entity_id}/regime",
      {"target_regime": "LEGACY_MANUAL", "reason": "x"}),
+    ("legal entity numbering read", "GET", T + "/legal-entities/{entity_id}/numbering", None),
+    ("legal entity numbering set", "PUT", T + "/legal-entities/{entity_id}/numbering", {"invoice_series_code": "ZZ"}),
     ("legal entity eligibility", "GET", T + "/legal-entities/{entity_id}/regime-eligibility", None),
     ("provider connection get", "GET", T + "/provider-connections/{connection_id}", None),
     ("provider connection test", "POST", T + "/provider-connections/{connection_id}/test", None),
