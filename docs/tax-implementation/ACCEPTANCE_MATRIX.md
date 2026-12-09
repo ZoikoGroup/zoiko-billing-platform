@@ -66,7 +66,7 @@ Several PARTIAL rows are partial only because the last part needs a vendor or a 
 
 | ID | Scenario | Status | Proving tests (file::name) | Missing |
 | --- | --- | --- | --- | --- |
-| D03-S01 | Cross-tenant substitution (API, exports, cache, storage, workers) | **PARTIAL** | privacy/test_idor_r314.py (all), privacy/test_tenant_isolation_sweep.py, privacy/test_accounting_export_api.py, privacy/test_finalize_operation.py::test_the_operation_lookup_is_tenant_scoped; privacy/test_idor_billing_r314b.py::test_tenant_b_cannot_reach_or_detect_tenant_a_billing_records (every non-tax /billing route with an id: no 2xx, no data, identical answer to a missing id), ::test_positive_control_tenant_a_reaches_its_own_billing_records, ::test_every_billing_route_with_an_id_is_covered; tests/test_tax_tenant_isolation_guards.py (no shared cache or object store in tax code; evidence re-checks the tenant on the file) | worker scoping is tested (the review sweep keeps two tenants apart, test_tax_tenant_isolation_guards.py); the remainder is a decision: three child-list routes answer 200 with an empty list instead of 404 (decision Q3 in OPEN_ROWS_TRIAGE.md) |
+| D03-S01 | Cross-tenant substitution (API, exports, cache, storage, workers) | **PROVEN** | privacy/test_idor_r314.py (all), privacy/test_tenant_isolation_sweep.py, privacy/test_accounting_export_api.py, privacy/test_finalize_operation.py::test_the_operation_lookup_is_tenant_scoped; privacy/test_idor_billing_r314b.py::test_tenant_b_cannot_reach_or_detect_tenant_a_billing_records (every non-tax /billing route with an id: no 2xx, no data, identical answer to a missing id), ::test_positive_control_tenant_a_reaches_its_own_billing_records, ::test_every_billing_route_with_an_id_is_covered; tests/test_tax_tenant_isolation_guards.py (no shared cache or object store in tax code; evidence re-checks the tenant on the file); privacy/test_idor_billing_r314b.py::test_child_list_routes_answer_404_for_another_tenants_parent_and_200_for_your_own (decided 9 Dec, pending CTO confirmation: 404, no existence signal) | none (decided 9 Dec, pending CTO confirmation) |
 | D03-S02 | Super Admin default deny; time-bound access | **PROVEN** | privacy/test_idor_r314.py::test_platform_routes_refuse_tenant_users; privacy/test_tax_phase4c_api.py::test_platform_roles_cannot_resolve_tenant_addresses; ARCH-T13 tests; privacy/test_privileged_access_governance.py | none |
 | D03-S03 | Secrets/PII in logs, traces, CI artifacts | **NEEDS PEOPLE** | identifier masking and no-plaintext-in-logs tests (R3-2, R3-10); tests/test_tax_log_hygiene.py (no log call interpolates a secret or raw identifier) | NEEDS PEOPLE: Security lead supplies vault permission review and rotation evidence for the tax identifier keys and provider secrets |
 | D03-S04 | Provider timeout, invalid payload, authority down | **NEEDS VENDOR** | test_tax_india_einvoice.py (timeout, unreachable), test_tax_phase4a_outbox.py (circuit, suspended provider), test_tax_fx_policy.py holds | proven with fakes; live provider or authority outage NEEDS VENDOR |
@@ -140,7 +140,7 @@ Spec 05 "Engineering acceptance & recovery" numbers its tests P01-P14, T01-T20, 
 | CL-T18 | Reverse direction/rounding | D03-T18 | **PROVEN** | none |
 | CL-T19 | Credit note uses lawful original tax basis | D03-T19 | **PROVEN** | Billing keeps no ledger (decision P1-7), so there is no journal to link; the posting route is the accounting export (file sink only). Lawful basis per market is the Tax Lead's signed rule (NEEDS PEOPLE) |
 | CL-T20 | Historical invoice replay identical | D03-T20 | **PROVEN** | byte-identity of a re-rendered PDF is not asserted (the tax record it renders from is) |
-| CL-S01 | Cross-tenant read/write/cache/job denied | D03-S01 | **PARTIAL** | DECISION Q3: three child-list routes answer 200 with an empty list instead of 404 (workers, cache and storage are tested or guarded) |
+| CL-S01 | Cross-tenant read/write/cache/job denied | D03-S01 | **PROVEN** | none (see D03-S01) |
 | CL-S02 | Privileged access time-limited and audited | D03-S02 | **PROVEN** | none |
 | CL-S03 | Secrets/log redaction | D03-S03 | **NEEDS PEOPLE** | NEEDS PEOPLE: Security lead supplies vault permission review and rotation evidence for the tax identifier keys and provider secrets |
 | CL-S04 | Provider outage: no zero/manual fallback | D03-S04 | **NEEDS VENDOR** | proven with fakes; live provider or authority outage NEEDS VENDOR |
@@ -183,8 +183,8 @@ Spec 04's thirty scenarios are different from Doc 03's. Tests that already prove
 | C04-T26 | Duplicate request/webhook | D03-P07, ARCH-T20 | **PROVEN** | none |
 | C04-T27 | Provider timeout after commit | ARCH-T10 | **PROVEN** | fake provider; real one needs vendor |
 | C04-T28 | Outage / unsupported scope | D03-S04 | **NEEDS VENDOR** | live outage |
-| C04-T29 | Cross-tenant leakage / privilege escalation | D03-S01, D03-S02, privacy/test_idor_billing_r314b.py | **PARTIAL** | DECISION Q3: three child-list routes answer 200 [] not 404 (workers, cache, storage tested or guarded) |
-| C04-T30 | Historical replay and invoice/GL/provider reconciliation | D03-T20; privacy/test_accounting_export_api.py | **PARTIAL** | no ledger in Billing; export is a file sink; provider reconciliation vs fakes only |
+| C04-T29 | Cross-tenant leakage / privilege escalation | D03-S01, D03-S02, privacy/test_idor_billing_r314b.py | **PROVEN** | none (see D03-S01) |
+| C04-T30 | Historical replay and invoice/GL/provider reconciliation | D03-T20; privacy/test_accounting_export_api.py | **PROVEN** | none: decided 9 Dec (pending CTO confirmation) that Billing keeps no ledger and the ZoikoSuite export is the boundary; real ZoikoSuite sandbox is a vendor step |
 
 ### Fixture slots for Tax-Lead-signed golden data
 
@@ -196,8 +196,8 @@ Original 62 rows (Matrix A-D and ARCH-T), before and after the 8 Dec 2026 work (
 
 | Status | Before (4 Dec) | After (8 Dec, Part B) | After (8 Dec evening) | After (open-rows task) |
 | --- | ---: | ---: | ---: | ---: |
-| PROVEN | 40 | 48 | **48** | **49** |
-| PARTIAL | 19 | 3 | **3** | **1** |
+| PROVEN | 40 | 48 | **48** | **50** |
+| PARTIAL | 19 | 3 | **3** | **0** |
 | NOT PROVEN | 1 | 1 | **0** | **0** |
 | NEEDS VENDOR | 1 | 7 | **7** | **7** |
 | NEEDS PEOPLE | 1 | 3 | **4** | **5** |
@@ -216,17 +216,17 @@ Why PARTIAL dropped by 13 and PROVEN rose by 6: six rows were closed by new test
 
 8 Dec evening (Part B): D03-T12 moved NOT PROVEN to NEEDS PEOPLE (and C04-T19 in Matrix F) because the engine now fails closed for India export, SEZ and OIDAR and what remains is the Tax Lead's written rules. 8 Dec afternoon (master prompt PM, Parts A to C): totals before and after are the same, 62 rows, PROVEN 48, PARTIAL 3, NOT PROVEN 1, NEEDS VENDOR 7, NEEDS PEOPLE 3. The new tests (ops metrics, period close, P13 reconciliation logic, market capabilities, tax liability report, would-have-blocked report) strengthen the evidence of existing rows; P13 stays NEEDS VENDOR because real balance transactions and settlement timing are not available without the Stripe sandbox run.
 
-Rows still PARTIAL: D03-S01 (only decision Q3 on the three child-list routes is left). D03-T07 is PROVEN (overlap guard test, 8 Dec close-out task); D03-S03 is NEEDS PEOPLE (log scan test added; vault evidence is people).
+No row is PARTIAL. D03-S01 closed on 9 Dec: the three child-list routes now answer 404 for another tenant's parent (decision 3, pending CTO confirmation). D03-T07 is PROVEN (overlap guard test, 8 Dec close-out task); D03-S03 is NEEDS PEOPLE (log scan test added; vault evidence is people).
 
 Qualified PROVEN rows (not counted as strict): D03-T02 (context layer), D03-T09 (quote layer), D03-T14, D03-T15 (fake IRP), D03-T19 (tax basis), D03-T20 (tax record), D03-R03 (fake provider). Strict figure: 39 PROVEN with no qualifier.
 
-Close-out IDs (new, same behaviour mapped, not added to the totals above): Matrix E, 42 rows (CL-P/T/S/R), statuses follow the base rows. Matrix F, 30 rows (C04-T01 to T30), after the open-rows task: PROVEN 12 (T01, T04, T09, T16, T17, T18, T21, T22, T23, T25, T26, T27), PARTIAL 3 (T24, T29, T30), NEEDS VENDOR 6 (T06, T07, T11, T12, T13, T28), NOT PROVEN 0, NEEDS PEOPLE 9 (T02, T03, T05, T08, T10, T14, T15, T19, T20).
+Close-out IDs (new, same behaviour mapped, not added to the totals above): Matrix E, 42 rows (CL-P/T/S/R), statuses follow the base rows. Matrix F, 30 rows (C04-T01 to T30), after the 9 Dec decisions: PROVEN 15 (T01, T04, T09, T16, T17, T18, T21, T22, T23, T24, T25, T26, T27, T29, T30), PARTIAL 0, NEEDS VENDOR 6 (T06, T07, T11, T12, T13, T28), NOT PROVEN 0, NEEDS PEOPLE 9 (T02, T03, T05, T08, T10, T14, T15, T19, T20).
 
 Open rows at a glance:
 - NOT PROVEN: none. C04-T08 (US nexus) and C04-T14 (CA scheme) are now NEEDS PEOPLE (Tax Lead rule).
 - NEEDS VENDOR: P10 (real connected-account sandbox event), P13 (real balance transactions and settlement timing), D03-T04, D03-T05, D03-S04, ARCH-T06, ARCH-T07.
 - NEEDS PEOPLE: D03-S03 (vault evidence), D03-S05 (restore drill on real infrastructure), D03-T12 (India export/SEZ; engine fails closed, rules needed), D03-T13, D03-T16 (signed law and supply-class rules); C04-T19 (India OIDAR, same).
-- PARTIAL: D03-S01 (decision Q3 only).
+- PARTIAL: none.
 
 ## G4 (Engineering + QA) evidence pack: what this document does and does not prove
 

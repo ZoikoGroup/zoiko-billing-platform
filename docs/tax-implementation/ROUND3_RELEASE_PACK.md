@@ -158,3 +158,35 @@ First-hour checks
 No live vendor connection, no certification sign-off, no flag moved to enforce, no real Stripe sandbox evidence (P10, P13 open), no India tax rules (D03-T12, C04-T19 need the Tax Lead).
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+## 7. 9 December follow-up (PR #183 is merged and deployed; this is the next release)
+
+Decisions taken on 9 Dec, each recorded in OPEN_ROWS_TRIAGE.md and the register as "decided 9 Dec, pending CTO / Tax Lead confirmation".
+
+### New migration (head after this release: `a4c6e8b0d2f3`, down from `f9c4e6a8b0d2`)
+| Migration | What it does | Downgrade |
+| --- | --- | --- |
+| `a4c6e8b0d2f3` governed_numbering | Adds nullable columns: series, period and confirmation settings on `seller_legal_entities`; series, period and sequence on `invoices` and `credit_notes`; `seller_entity_id` on `credit_notes`; and two partial unique indexes (`uq_invoices_seller_series_period_seq`, `uq_credit_notes_seller_series_period_seq`, only where a sequence exists) | Drops the indexes and the columns. Existing numbers stay valid because `uq_invoices_org_number` and `uq_credit_notes_org_number` still hold. Loses only the record of which series and period a governed number came from. Still: do not run a downgrade in production |
+
+Additive, idempotent (`test_governed_numbering_migration.py`), no data rewrite, no lock beyond the column additions. Update every "expected revision" in this pack to `a4c6e8b0d2f3` after this release; the smoke test reads it from `alembic heads`.
+
+### Behaviour changes (what an operator or tenant may notice)
+1. **Commit, void and adjust endpoints** (ARCH-09-API): `POST /api/v1/tax/invoices/{id}/commit`, `/void`, `/adjust` (kind CREDIT or DEBIT). The billing routes are unchanged and share the same code.
+2. **`expected_revision` stays optional on finalize.** A finalize without it logs a warning (`zoiko_billing.invoice.finalize_revision`) and is counted (`app/core/revision_metrics.py`, in-process, resets on restart). The Billing UI sends it everywhere it can (invoice detail, bulk finalize in the list). **Plan to make it mandatory:** after one full release in which the "without revision" share is near zero for every tenant integration, announce a date, make the field required on both finalize routes, and return 422 with a message that names the fix. The CTO confirms the date.
+3. **Child-list routes answer 404** for another tenant's parent (`/billing/contracts/{id}/amendments`, `/billing/currency-pricing/by-product/{id}`, `/billing/customers/{id}/activity`). An owner's own parent with no children still answers 200 with an empty list. A client that treated a 200 as "parent exists" must now handle 404.
+4. **Finalize is refused (400 `SELLER_ENTITY_MISSING`)** for an invoice with no seller entity when the organization has any GOVERNED seller. The refusal holds the finalize operation and the draft appears in the tax Exceptions list (owner: org admin). Legacy-regime organizations are unchanged.
+5. **Governed numbering** (E02-MODEL): invoices and credit notes of a GOVERNED seller are numbered `SERIES/PERIOD/00001` per seller, series and period (default series `INV`, `IV` for India, `CN`; period = calendar year, or April to March for India). Legacy sellers and every existing number are untouched. Two governed sellers of one organization must use different series (the second is refused with a clear message, because the organization-wide number must stay unique). Settings: `GET/PUT /api/v1/tax/legal-entities/{id}/numbering` (org admin, audited); locked once the seller has drawn numbers; shows `PENDING_TAX_LEAD_CONFIRMATION` until the Tax Lead confirms the period rules.
+6. **C04-T30 decision:** Billing keeps no ledger; the ZoikoSuite export and its reconciliation (per record type and currency) are the boundary.
+
+### Extra checks for the rehearsal
+- [ ] `alembic current` is `a4c6e8b0d2f3`; a downgrade and upgrade round trip on a staging copy succeeds (CI runs it).
+- [ ] A governed seller issues two invoices and a credit note: numbers are consecutive per series and period; the number in the PDF matches.
+- [ ] A legacy organization issues an invoice: its number follows the organization's own format.
+- [ ] Another tenant's contract, product and customer ids answer 404 on the three child-list routes.
+- [ ] Finalize of a seller-less draft in a governed organization is refused and listed in Exceptions.
+- [ ] The finalize warning and counter move when a call has no `expected_revision`.
+- [ ] Concurrent finalizes on one governed seller produce distinct numbers (CI `test_governed_numbering_pg.py` runs with `TAX_PG_RACE_COMMITS=1`).
+
+### Open confirmations
+- Tax Lead: the period rules per seller (calendar year, April to March) and the default series codes.
+- CTO: the date `expected_revision` becomes mandatory; the 404 answer on child lists; the no-ledger boundary.
