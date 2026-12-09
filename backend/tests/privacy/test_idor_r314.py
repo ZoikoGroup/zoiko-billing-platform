@@ -263,6 +263,11 @@ def test_platform_routes_refuse_tenant_users(client_for, world):
 
 # Tax routes with an id placeholder that this module does not drive, and why.
 COVERAGE_EXEMPT = {
+    "mutating tax-API names for billing operations (commit, void, adjust); driven in test_tax_commit_void_adjust.py "
+    "(another tenant gets 404 on each, and the invoice is untouched)": [
+        "/api/v1/tax/invoices/{invoice_id}/commit", "/api/v1/tax/invoices/{invoice_id}/void",
+        "/api/v1/tax/invoices/{invoice_id}/adjust",
+    ],
     "keyed by country code, not by a tenant record (states only, no tenant data)": [
         "/api/v1/tax/market-capabilities/{country}",
     ],
