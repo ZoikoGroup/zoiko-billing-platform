@@ -1433,6 +1433,31 @@ class OrganizationPurgeRequest(BaseModel):
 
     reason: str = Field(..., min_length=3, description="Mandatory human-readable justification")
     confirmation: str = Field(..., min_length=1, description="Exact organization_code to confirm")
+    delete_financial_records: bool = Field(
+        False,
+        description=(
+            "Must be true to purge an organization that has invoices or payments "
+            "(a data-erasure request). Otherwise such an organization is refused "
+            "and should be deactivated instead, keeping its billing history."
+        ),
+    )
+
+
+class OrganizationPurgePreview(BaseModel):
+    """What a purge of this organization would destroy, shown before confirming."""
+
+    organization_id: int
+    organization_code: str
+    organization_name: str
+    users: int
+    invoices: int
+    payments: int
+    platform_invoices: int
+    platform_payments: int
+    has_financial_records: bool
+    financial_summary: str = ""
+    deletable: bool
+    blocked_reason: Optional[str] = None
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

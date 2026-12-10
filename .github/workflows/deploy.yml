@@ -54,6 +54,9 @@ jobs:
           # Passed through env (not written as an expression inside the script): GitHub refuses a workflow whose
           # `script:` string contains an expression and is longer than 21000 characters.
           BACKEND_HEALTH_PORT: ${{ vars.BACKEND_HEALTH_PORT }}
+          # Background jobs (billing runs, reminders, webhook retries, alert upkeep). On unless the
+          # ENABLE_RECURRING_BILLING_SCHEDULER repository variable is set to "false".
+          ENABLE_RECURRING_BILLING_SCHEDULER: ${{ vars.ENABLE_RECURRING_BILLING_SCHEDULER || 'true' }}
           # Platform Stripe secrets (Plane 1 — Zoiko's own Stripe account).
           # Injected into the VM's backend/.env on every deploy so the running
           # backend reads them via pydantic-settings' env_file loader.
@@ -76,7 +79,7 @@ jobs:
           host: ${{ secrets.GCP_SSH_HOST }}
           username: ${{ secrets.GCP_SSH_USER }}
           key: ${{ secrets.GCP_SSH_KEY }}
-          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,BACKEND_HEALTH_PORT,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID,TAX_IDENTIFIER_ENCRYPTION_KEY,TAX_IDENTIFIER_HASH_KEY
+          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,BACKEND_HEALTH_PORT,ENABLE_RECURRING_BILLING_SCHEDULER,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID,TAX_IDENTIFIER_ENCRYPTION_KEY,TAX_IDENTIFIER_HASH_KEY
           script: |
             # Fail fast on any error so a bad install/build is never reported as a success.
             set -euo pipefail
@@ -252,6 +255,7 @@ jobs:
               printf 'STRIPE_WEBHOOK_SECRET=%s\n' "${STRIPE_WEBHOOK_SECRET:-}" >> "$ENV_FILE"
               echo "Plane 2 Stripe credentials written to backend/.env (values redacted)"
             fi
+            bash scripts/set_scheduler_flag.sh "$ENV_FILE"; unset ENABLE_RECURRING_BILLING_SCHEDULER
             # ── Tax identifier keys (P0-2) ────────────────────────────────────────────────────────────────────
             # Written from GitHub Actions secrets ONLY (checked present at the top of this script and by the
             # pre-flight job). Never hand-edit these in the VM .env: the next deploy overwrites them from the

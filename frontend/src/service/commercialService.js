@@ -38,12 +38,19 @@ export const createOrganization = (data) =>
 // PERMANENT tenant hard-delete. The backend re-checks that `confirmation`
 // equals the organization code and stores `reason` on the platform audit
 // trail. Large tenants take a while to unwind, hence the longer timeout.
-export const purgeOrganization = (organizationId, { reason, confirmation }) =>
+// An organization with invoices or payments is refused unless
+// `deleteFinancialRecords` confirms a data-erasure request.
+export const purgeOrganization = (organizationId, { reason, confirmation, deleteFinancialRecords = false }) =>
   api.post(
     `/api/super-admin/organizations/${organizationId}/purge`,
-    { reason, confirmation },
+    { reason, confirmation, delete_financial_records: deleteFinancialRecords },
     { timeout: 120000 }
   );
+
+// Read-only: user/invoice/payment counts a purge would destroy, and whether
+// this actor may delete the organization at all.
+export const getOrganizationPurgePreview = (organizationId) =>
+  api.get(`/api/super-admin/organizations/${organizationId}/purge-preview`);
 
 // The backend's authoritative country → default-currency map (the same one
 // registration uses), so New Organization can offer only countries and

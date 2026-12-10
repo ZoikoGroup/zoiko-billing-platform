@@ -1,7 +1,7 @@
-import React, { useState } from "react";
-import { AlertTriangle, Trash2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { AlertTriangle, Loader2, ReceiptText, Trash2 } from "lucide-react";
 import { Modal, Field, Button } from "../../components/billing-ui";
-import { purgeOrganization } from "../../service/commercialService";
+import { getOrganizationPurgePreview, purgeOrganization } from "../../service/commercialService";
 
 // The platform's own commercial organization (backend
 // organization_purge_service.PLATFORM_ORGANIZATION_CODE). The backend refuses
@@ -27,18 +27,39 @@ const REMOVED_DATA = [
  * typed and a reason is given; the backend re-validates both, refuses the
  * platform organization and the actor's own organization, and records the
  * reason on the platform audit trail. Any refusal is shown inside the dialog.
+ *
+ * An organization with invoices or payments is refused unless the admin
+ * explicitly confirms its billing history should be erased too (a
+ * data-erasure request); the preview loaded on open says whether that applies.
  */
 export default function DeleteOrganizationModal({ organization, onClose, onDeleted }) {
   const [reason, setReason] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [eraseBilling, setEraseBilling] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // null while loading; { failed: true } if the preview couldn't load (the
+  // backend still enforces every rule, so deleting stays possible).
+  const [preview, setPreview] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    getOrganizationPurgePreview(organization.id).then(
+      (p) => live && setPreview(p || { failed: true }),
+      () => live && setPreview({ failed: true }),
+    );
+    return () => { live = false; };
+  }, [organization.id]);
 
   const code = organization?.organization_code || "";
   const name = organization?.organization_name || `Organization #${organization?.id}`;
   const codeMatches = code !== "" && confirmation.trim() === code;
   const reasonValid = reason.trim().length >= 3;
-  const canSubmit = codeMatches && reasonValid && !busy;
+  const loadingPreview = preview === null;
+  const blocked = preview?.deletable === false;
+  const hasBilling = Boolean(preview?.has_financial_records);
+  const billingOk = !hasBilling || eraseBilling;
+  const canSubmit = codeMatches && reasonValid && billingOk && !blocked && !loadingPreview && !busy;
 
   function close() {
     if (!busy) onClose();
@@ -53,6 +74,9 @@ export default function DeleteOrganizationModal({ organization, onClose, onDelet
       const res = await purgeOrganization(organization.id, {
         reason: reason.trim(),
         confirmation: confirmation.trim(),
+        // Sent whenever the box is ticked, so a preview that failed to load
+        // can still go through once the backend's refusal explains why.
+        deleteFinancialRecords: eraseBilling,
       });
       onDeleted(res?.message || `Organization "${name}" (${code}) was permanently deleted.`);
     } catch (err) {
@@ -61,7 +85,10 @@ export default function DeleteOrganizationModal({ organization, onClose, onDelet
     }
   }
 
-  const users = organization?.total_users;
+  const users = preview?.users ?? organization?.total_users;
+  // When the preview failed, a refusal mentioning billing history unlocks the
+  // erasure checkbox so the admin can still confirm it.
+  const offerErasure = hasBilling || (preview?.failed && /billing history/i.test(error || ""));
 
   return (
     <Modal
@@ -82,7 +109,7 @@ export default function DeleteOrganizationModal({ organization, onClose, onDelet
             variant="destructive"
             icon={Trash2}
             loading={busy}
-            disabled={!codeMatches || !reasonValid}
+            disabled={!canSubmit}
           >
             {busy ? "Deleting…" : "Delete permanently"}
           </Button>
@@ -110,6 +137,42 @@ export default function DeleteOrganizationModal({ organization, onClose, onDelet
             detail page instead.
           </p>
         </div>
+
+        {loadingPreview && (
+          <p className="flex items-center gap-2 text-xs text-slate-500" aria-live="polite">
+            <Loader2 size={13} className="animate-spin" aria-hidden="true" /> Checking what this organization holds…
+          </p>
+        )}
+
+        {blocked && (
+          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
+            <p className="font-semibold">This organization can't be deleted.</p>
+            <p className="mt-0.5">{preview.blocked_reason}</p>
+          </div>
+        )}
+
+        {!blocked && offerErasure && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900" data-testid="delete-org-billing">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <ReceiptText size={14} aria-hidden="true" />
+              {preview?.financial_summary ? `This organization has ${preview.financial_summary}.` : "This organization has billing history."}
+            </p>
+            <p className="mt-1">
+              Deleting it also erases that billing history for good. Only do this for a data-erasure request;
+              otherwise deactivate the organization, which keeps its records.
+            </p>
+            <label className="mt-2 flex items-start gap-2 font-medium">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded border-amber-400 text-red-600 focus:ring-red-200"
+                checked={eraseBilling}
+                disabled={busy}
+                onChange={(e) => setEraseBilling(e.target.checked)}
+              />
+              <span>I confirm this is a data-erasure request and the billing history must be permanently deleted.</span>
+            </label>
+          </div>
+        )}
 
         <Field label="Reason" htmlFor="delete-org-reason" required hint="Stored verbatim in the platform audit trail (at least 3 characters).">
           <textarea

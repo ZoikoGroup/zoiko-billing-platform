@@ -38,9 +38,10 @@ from tests.conftest import make_customer, make_organization
 
 
 class _PurgeSchema:
-    def __init__(self, reason="Test cleanup", confirmation=""):
+    def __init__(self, reason="Test cleanup", confirmation="", delete_financial_records=False):
         self.reason = reason
         self.confirmation = confirmation
+        self.delete_financial_records = delete_financial_records
 
 
 def _sa_user(db):
@@ -137,7 +138,7 @@ def test_purge_removes_org_graph_and_audits(db_session):
     org_id = org.id
     result = purge_super_admin_organization(
         organization_id=org_id,
-        data=_PurgeSchema(reason="Demo tenant", confirmation="PURGE1"),
+        data=_PurgeSchema(reason="Demo tenant", confirmation="PURGE1", delete_financial_records=True),
         current_user=sa,
         db=db_session,
     )
@@ -169,7 +170,7 @@ def test_purge_leaves_other_organizations_untouched(db_session):
 
     purge_super_admin_organization(
         organization_id=doomed.id,
-        data=_PurgeSchema(confirmation="DOOMED"),
+        data=_PurgeSchema(confirmation="DOOMED", delete_financial_records=True),
         current_user=sa,
         db=db_session,
     )
@@ -255,7 +256,7 @@ def test_purge_orders_children_first_with_fk_enforcement(db_session):
 
     purge_super_admin_organization(
         organization_id=org_id,
-        data=_PurgeSchema(confirmation="FKDEL"),
+        data=_PurgeSchema(confirmation="FKDEL", delete_financial_records=True),
         current_user=sa,
         db=db_session,
     )
@@ -263,3 +264,67 @@ def test_purge_orders_children_first_with_fk_enforcement(db_session):
     assert db_session.query(Organization).filter(Organization.id == org_id).first() is None
     assert db_session.query(InvoiceItem).filter(InvoiceItem.organization_id == org_id).count() == 0
     assert db_session.query(Payment).filter(Payment.organization_id == org_id).count() == 0
+
+
+def test_purge_refuses_org_with_billing_history_unless_erasure_confirmed(db_session):
+    sa = _sa_user(db_session)
+    org = make_organization(db_session, code="HASFIN", name="Has Finance")
+    _org_user(db_session, org.id, "admin@hasfin.example")
+    _, invoice, _, payment = _seed_billing(db_session, org.id, "HF")
+    db_session.commit()
+    org_id, invoice_id, payment_id = org.id, invoice.id, payment.id
+
+    with pytest.raises(BadRequestException) as exc:
+        purge_super_admin_organization(
+            organization_id=org_id,
+            data=_PurgeSchema(confirmation="HASFIN"),
+            current_user=sa,
+            db=db_session,
+        )
+    message = str(getattr(exc.value, "detail", exc.value))
+    assert "1 invoice and 1 payment" in message
+    assert "Deactivate it instead" in message
+    # Nothing was removed and nothing was audited as deleted.
+    assert db_session.get(Organization, org_id) is not None
+    assert db_session.get(Invoice, invoice_id) is not None
+    assert db_session.get(Payment, payment_id) is not None
+    assert db_session.query(PlatformAuditLog).filter(PlatformAuditLog.action == PlatformAuditAction.DELETE).count() == 0
+
+
+def test_purge_without_billing_history_needs_no_erasure_flag(db_session):
+    sa = _sa_user(db_session)
+    org = make_organization(db_session, code="EMPTY1", name="Empty Org")
+    _org_user(db_session, org.id, "admin@empty1.example")
+    db_session.commit()
+    org_id = org.id
+
+    purge_super_admin_organization(
+        organization_id=org_id,
+        data=_PurgeSchema(confirmation="EMPTY1"),
+        current_user=sa,
+        db=db_session,
+    )
+    assert db_session.query(Organization).filter(Organization.id == org_id).first() is None
+
+
+def test_purge_preview_reports_what_would_be_destroyed(db_session):
+    from app.modules.super_admin.router import preview_super_admin_organization_purge
+
+    sa = _sa_user(db_session)
+    org = make_organization(db_session, code="PREV1", name="Preview Org")
+    _org_user(db_session, org.id, "admin@prev1.example")
+    _seed_billing(db_session, org.id, "PV")
+    platform = make_organization(db_session, code="ZOIKO_PLATFORM", name="Zoiko Platform")
+    db_session.commit()
+
+    preview = preview_super_admin_organization_purge(organization_id=org.id, current_user=sa, db=db_session)
+    assert preview.users == 1
+    assert preview.invoices == 1 and preview.payments == 1
+    assert preview.has_financial_records is True
+    assert preview.financial_summary == "1 invoice and 1 payment"
+    assert preview.deletable is True and preview.blocked_reason is None
+    assert db_session.get(Organization, org.id) is not None  # read-only
+
+    blocked = preview_super_admin_organization_purge(organization_id=platform.id, current_user=sa, db=db_session)
+    assert blocked.deletable is False
+    assert "cannot be deleted" in blocked.blocked_reason

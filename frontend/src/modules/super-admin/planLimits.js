@@ -49,11 +49,20 @@ function validateWholeNumber(value, label, min, max) {
   return null;
 }
 
+// Plans saved before these limits existed may hold 0. Enforcement reads 0 as
+// "nobody allowed", so it is never silently turned into "no limit": the form
+// says what 0 does and asks for a real value or a blank.
+const isZero = (v) => !isBlank(v) && Number(String(v).trim()) === 0;
+
 export const validatePlanMaxUsers = (value) =>
-  validateWholeNumber(value, "Max users", PLAN_MAX_USERS_MIN, PLAN_MAX_USERS_MAX);
+  isZero(value)
+    ? "0 users would stop every organization on this plan from adding users. Enter at least 1, or leave blank for no limit."
+    : validateWholeNumber(value, "Max users", PLAN_MAX_USERS_MIN, PLAN_MAX_USERS_MAX);
 
 export const validatePlanMaxStorageGb = (value) =>
-  validateWholeNumber(value, "Max storage (GB)", PLAN_MAX_STORAGE_GB_MIN, PLAN_MAX_STORAGE_GB_MAX);
+  isZero(value)
+    ? "0 GB would leave organizations on this plan no storage. Enter at least 1, or leave blank for no limit."
+    : validateWholeNumber(value, "Max storage (GB)", PLAN_MAX_STORAGE_GB_MIN, PLAN_MAX_STORAGE_GB_MAX);
 
 /** Per-field error messages ({} when everything is valid or blank). */
 export function planLimitErrors(form) {

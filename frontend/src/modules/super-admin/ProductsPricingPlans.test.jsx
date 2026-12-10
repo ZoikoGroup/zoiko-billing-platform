@@ -327,7 +327,16 @@ describe("Plan price and limit validation", () => {
     expect(svc.createCommercialPlan).not.toHaveBeenCalled();
   });
 
-  it.each(["0", "2.5", "100001", "-1"])("rejects max users %s as not a whole number in range", async (value) => {
+  it("explains what a max-users limit of 0 would do instead of a generic range error", async () => {
+    const dialog = await openCreate();
+    fireEvent.change(within(dialog).getByLabelText(/max users/i), { target: { value: "0" } });
+    expect(
+      await within(dialog).findByText(/0 users would stop every organization on this plan from adding users/)
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /create plan/i })).toBeDisabled();
+  });
+
+  it.each(["2.5", "100001", "-1"])("rejects max users %s as not a whole number in range", async (value) => {
     const dialog = await openCreate();
     fireEvent.change(within(dialog).getByLabelText(/max users/i), { target: { value } });
     expect(
