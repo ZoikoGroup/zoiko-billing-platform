@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 from app.config import step_up_required
 from app.modules.auth.models import UserRole
+from app.modules.commercial.plan_limits import PlanMaxStorageGb, PlanMaxUsers, PlanPrice
 
 # Platform Settings can legitimately hold operational overrides (e.g. an SMTP
 # password override under category="email"), but this table has no secret
@@ -288,11 +289,11 @@ class CommercialPlanVersionCreate(BaseModel):
     description: Optional[str] = None
     billing_interval: Optional[str] = None
     currency: Optional[str] = None
-    price_amount: Optional[Decimal] = None
+    price_amount: PlanPrice = None
     effective_from: Optional[date] = None
     effective_to: Optional[date] = None
-    max_users: Optional[int] = None
-    max_storage_gb: Optional[int] = None
+    max_users: PlanMaxUsers = None
+    max_storage_gb: PlanMaxStorageGb = None
     features: Optional[dict] = None
 
 

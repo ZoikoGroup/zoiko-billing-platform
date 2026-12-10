@@ -755,21 +755,50 @@ def list_reconciliation_runs(
 # seeded; activating one is a deliberate business decision made here, by a
 # platform_administrator, not by this codebase on anyone's behalf.
 
-def _serialize_evaluation_program(program: CommercialEvaluationProgram) -> dict:
+def _evaluation_program_actors(db: Session, programs) -> dict:
+    """{user_id: {"name", "email"}} for every created_by / approved_by in
+    ``programs`` — one query, so the UI can show a person instead of
+    "user #2"."""
+    from app.modules.auth.models import User
+
+    ids = {uid for p in programs for uid in (p.created_by, p.approved_by) if uid is not None}
+    if not ids:
+        return {}
+    actors = {}
+    for user in db.query(User).filter(User.id.in_(ids)).all():
+        name = " ".join(part for part in (user.first_name, user.last_name) if part and part.strip()).strip()
+        actors[user.id] = {"name": name or None, "email": user.email}
+    return actors
+
+
+def _serialize_evaluation_program(program: CommercialEvaluationProgram, actors: Optional[dict] = None) -> dict:
     caps = program.caps or []
+    if actors is None:
+        from sqlalchemy.orm import object_session
+
+        session = object_session(program)
+        actors = _evaluation_program_actors(session, [program]) if session is not None else {}
+    created_by_actor = actors.get(program.created_by) or {}
+    approved_by_actor = actors.get(program.approved_by) or {}
     return {
         "id": program.id,
         "plan_id": program.plan_id,
         "plan_code": program.plan.plan_code if program.plan else None,
+        "plan_name": program.plan.plan_name if program.plan else None,
         "granted_plan_id": program.granted_plan_id,
         "granted_plan_code": program.granted_plan.plan_code if program.granted_plan else None,
+        "granted_plan_name": program.granted_plan.plan_name if program.granted_plan else None,
         "is_active": program.is_active,
         "duration_days": program.duration_days,
         "payment_requirement": program.payment_requirement.value,
         "conversion_policy": program.conversion_policy.value,
         "expiry_action": program.expiry_action.value,
         "created_by": program.created_by,
+        "created_by_name": created_by_actor.get("name"),
+        "created_by_email": created_by_actor.get("email"),
         "approved_by": program.approved_by,
+        "approved_by_name": approved_by_actor.get("name"),
+        "approved_by_email": approved_by_actor.get("email"),
         "created_at": program.created_at.isoformat() if program.created_at else None,
         "caps": [
             {
@@ -845,7 +874,8 @@ def create_evaluation_program(
 )
 def list_evaluation_programs(db: Session = Depends(get_db)):
     programs = db.query(CommercialEvaluationProgram).order_by(CommercialEvaluationProgram.id.desc()).all()
-    return [_serialize_evaluation_program(p) for p in programs]
+    actors = _evaluation_program_actors(db, programs)
+    return [_serialize_evaluation_program(p, actors) for p in programs]
 
 
 @router.patch(

@@ -68,7 +68,10 @@ from app.modules.organizations.models import Organization, TenantLifecycleState
 from app.modules.super_admin.attention_service import AttentionService
 from app.modules.super_admin.lifecycle_service import TenantLifecycleService
 from app.modules.super_admin.organization_service import OrganizationDirectoryService
-from app.modules.super_admin.organization_purge_service import OrganizationPurgeService
+from app.modules.super_admin.organization_purge_service import (
+    PLATFORM_ORGANIZATION_CODE,
+    OrganizationPurgeService,
+)
 from app.modules.super_admin.models import PrivilegedAccessStatus
 from app.modules.super_admin.privileged_access_service import PrivilegedAccessService
 from app.modules.super_admin.saas_reporting_service import SaasReportingService
@@ -1851,10 +1854,21 @@ def withdraw_commercial_override(
 def list_commercial_usage_counters(
     organization_id: int = None,
     entitlement_key: str = "",
+    period: str = "",
     current_user=Depends(get_current_super_admin),
     db: Session = Depends(get_db),
 ):
+    """``period`` narrows to one usage period: "YYYY-MM" matches that month's
+    monthly counter AND its daily counters ("YYYY-MM-DD"); "YYYY-MM-DD"
+    matches that one day. Blank = every period."""
+    import re as _re
+
+    from app.core.exceptions import BadRequestException
     from app.modules.commercial.models import EntitlementDefinition, UsageCounter
+
+    period = (period or "").strip()
+    if period and not _re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", period):
+        raise BadRequestException("period must be YYYY-MM (a month) or YYYY-MM-DD (a day).")
 
     query = db.query(UsageCounter, EntitlementDefinition).join(
         EntitlementDefinition, EntitlementDefinition.id == UsageCounter.entitlement_definition_id,
@@ -1863,6 +1877,13 @@ def list_commercial_usage_counters(
         query = query.filter(UsageCounter.organization_id == organization_id)
     if entitlement_key:
         query = query.filter(EntitlementDefinition.key == entitlement_key)
+    if period:
+        if len(period) == 7:
+            query = query.filter(
+                (UsageCounter.window_key == period) | UsageCounter.window_key.like(f"{period}-%")
+            )
+        else:
+            query = query.filter(UsageCounter.window_key == period)
     rows = query.order_by(UsageCounter.updated_at.desc()).all()
     counters = [
         UsageCounterResponse(
@@ -5007,6 +5028,21 @@ def purge_super_admin_organization(
     org = db.query(Organization).filter(Organization.id == organization_id).first()
     if org is None:
         raise NotFoundException("Organization", "id")
+
+    # The platform's own commercial organization anchors Super Admin AI
+    # conversations and Plane-2 records; deleting it would break the platform
+    # itself, not offboard a tenant.
+    if org.organization_code == PLATFORM_ORGANIZATION_CODE:
+        raise BadRequestException(
+            "The Zoiko platform organization cannot be deleted. It holds platform-level "
+            "records that every Super Admin depends on."
+        )
+    # An actor purging the tenant their own account belongs to would delete
+    # their own user row mid-request.
+    if getattr(current_user, "organization_id", None) == org.id:
+        raise BadRequestException(
+            "You cannot delete the organization your own account belongs to."
+        )
 
     if data.confirmation.strip() != org.organization_code:
         raise BadRequestException(

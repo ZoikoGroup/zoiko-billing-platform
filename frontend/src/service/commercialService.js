@@ -35,6 +35,16 @@ export const getOrganizationProfile = (organizationId) =>
 export const createOrganization = (data) =>
   api.post("/api/organizations/", data);
 
+// PERMANENT tenant hard-delete. The backend re-checks that `confirmation`
+// equals the organization code and stores `reason` on the platform audit
+// trail. Large tenants take a while to unwind, hence the longer timeout.
+export const purgeOrganization = (organizationId, { reason, confirmation }) =>
+  api.post(
+    `/api/super-admin/organizations/${organizationId}/purge`,
+    { reason, confirmation },
+    { timeout: 120000 }
+  );
+
 // The backend's authoritative country → default-currency map (the same one
 // registration uses), so New Organization can offer only countries and
 // currencies the backend will accept.

@@ -1,0 +1,221 @@
+"""Super Admin notification feed + unread count (bell badge).
+
+Bug: the Super Admin bell never showed how many notifications had arrived.
+Its badge counted only attention items opened since the last visit to
+Notifications (and that visit zeroed it at once); the platform audit events
+the page lists were never counted, and nothing had a read state. The feed in
+super_admin/notification_feed.py gives each Super Admin a real unread count,
+per-item read and "Mark all as read".
+"""
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.core.capabilities import require_capability
+from app.core.exceptions import ForbiddenException, NotFoundException
+from app.main import app
+from app.modules.auth.models import PlatformRole, User, UserRole
+from app.modules.super_admin.models import (
+    AttentionItem,
+    AttentionSeverity,
+    AttentionStatus,
+    PlatformAuditAction,
+    PlatformAuditLog,
+    PlatformNotificationRead,
+)
+from app.modules.super_admin.notification_feed import FEED_WINDOW_DAYS
+from app.modules.super_admin.notification_router import (
+    get_platform_notification_unread_count,
+    list_platform_notifications,
+    mark_all_platform_notifications_read,
+    mark_platform_notification_read,
+)
+
+
+def _now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _admin(db, email, role=PlatformRole.SUPPORT_OPERATOR):
+    user = User(
+        email=email, hashed_password="x", role=UserRole.SUPER_ADMIN, organization_id=None,
+        first_name="S", last_name="A", is_active=True, is_verified=True, platform_role=role,
+    )
+    db.add(user)
+    db.flush()
+    return user
+
+
+def _attention(db, title, status=AttentionStatus.OPEN, opened_ago=timedelta(minutes=5)):
+    item = AttentionItem(
+        source="job_failure", source_key=f"k:{title}", title=title, description=f"{title} details",
+        severity=AttentionSeverity.P1, status=status, correlation_id=f"c:{title}",
+        opened_at=_now() - opened_ago, last_seen_at=_now(),
+    )
+    db.add(item)
+    db.flush()
+    return item
+
+
+def _audit(db, actor_id, ago=timedelta(minutes=1), action=PlatformAuditAction.UPDATE):
+    event = PlatformAuditLog(
+        actor_id=actor_id, action=action, entity_type="commercial_plan", entity_id=7,
+        reason="price change", created_at=datetime.now(timezone.utc) - ago,
+    )
+    db.add(event)
+    db.flush()
+    return event
+
+
+def _count(db, user):
+    return get_platform_notification_unread_count(current_user=user, db=db)["unread_count"]
+
+
+def test_unread_count_counts_open_attention_and_others_audit_events(db_session):
+    me = _admin(db_session, "me@sa.example")
+    other = _admin(db_session, "other@sa.example")
+    _attention(db_session, "Payment job failing")
+    _attention(db_session, "Old resolved", status=AttentionStatus.RESOLVED)
+    _audit(db_session, other.id)
+    _audit(db_session, None)  # system event
+    _audit(db_session, me.id)  # my own action: not a notification for me
+    _audit(db_session, other.id, ago=timedelta(days=FEED_WINDOW_DAYS + 1))  # outside the window
+
+    counts = get_platform_notification_unread_count(current_user=me, db=db_session)
+    assert counts == {"unread_count": 3, "attention_unread": 1, "audit_unread": 2}
+    # The other admin sees my action, not their own.
+    assert _count(db_session, other) == 3
+
+
+def test_feed_lists_newest_first_with_read_flags_and_unread_filter(db_session):
+    me = _admin(db_session, "me@sa.example")
+    other = _admin(db_session, "other@sa.example")
+    item = _attention(db_session, "Payment job failing", opened_ago=timedelta(minutes=10))
+    event = _audit(db_session, other.id, ago=timedelta(minutes=1))
+
+    feed = list_platform_notifications(unread_only=False, limit=50, current_user=me, db=db_session)
+    assert [i["key"] for i in feed["items"]] == [f"audit:{event.id}", f"attention:{item.id}"]
+    assert feed["unread_count"] == 2 and feed["total"] == 2
+    audit_row = feed["items"][0]
+    assert audit_row["title"] == "Update"
+    assert audit_row["actor_email"] == "other@sa.example"
+    assert audit_row["link"] == "/super-admin/audit-logs"
+    assert audit_row["created_at"].endswith("Z")
+    assert all(i["read"] is False for i in feed["items"])
+
+    mark_platform_notification_read(source="audit", item_id=event.id, current_user=me, db=db_session)
+    feed = list_platform_notifications(unread_only=False, limit=50, current_user=me, db=db_session)
+    assert {i["key"]: i["read"] for i in feed["items"]} == {f"audit:{event.id}": True, f"attention:{item.id}": False}
+    unread = list_platform_notifications(unread_only=True, limit=50, current_user=me, db=db_session)
+    assert [i["key"] for i in unread["items"]] == [f"attention:{item.id}"]
+    assert unread["unread_count"] == 1
+
+
+def test_mark_one_read_returns_new_count_and_is_per_user(db_session):
+    me = _admin(db_session, "me@sa.example")
+    other = _admin(db_session, "other@sa.example")
+    item = _attention(db_session, "Payment job failing")
+
+    counts = mark_platform_notification_read(source="attention", item_id=item.id, current_user=me, db=db_session)
+    assert counts["unread_count"] == 0
+    assert _count(db_session, other) == 1
+
+    with pytest.raises(NotFoundException):
+        mark_platform_notification_read(source="attention", item_id=999999, current_user=me, db=db_session)
+
+
+def test_reopened_attention_item_is_unread_again(db_session):
+    me = _admin(db_session, "me@sa.example")
+    item = _attention(db_session, "Payment job failing", opened_ago=timedelta(hours=2))
+    db_session.add(PlatformNotificationRead(
+        user_id=me.id, source="attention", source_id=item.id, read_at=_now() - timedelta(hours=1),
+    ))
+    db_session.flush()
+    assert _count(db_session, me) == 0
+
+    item.reopened_at = _now() - timedelta(minutes=1)
+    db_session.flush()
+    assert _count(db_session, me) == 1
+
+
+def test_mark_all_read_clears_badge_and_new_items_count_again(db_session):
+    me = _admin(db_session, "me@sa.example")
+    other = _admin(db_session, "other@sa.example")
+    first = _attention(db_session, "First")
+    _audit(db_session, other.id)
+    mark_platform_notification_read(source="attention", item_id=first.id, current_user=me, db=db_session)
+
+    counts = mark_all_platform_notifications_read(current_user=me, db=db_session)
+    assert counts["unread_count"] == 0
+    # Per-item rows are folded into the one "all" row.
+    rows = db_session.query(PlatformNotificationRead).filter_by(user_id=me.id).all()
+    assert [(r.source, r.source_id) for r in rows] == [("all", 0)]
+
+    # Arrivals after "Mark all as read" count.
+    later = rows[0].read_at + timedelta(seconds=5)
+    db_session.add(AttentionItem(
+        source="job_failure", source_key="k:new", title="New failure", severity=AttentionSeverity.P0,
+        status=AttentionStatus.OPEN, correlation_id="c:new", opened_at=later, last_seen_at=later,
+    ))
+    _audit(db_session, other.id, ago=timedelta(seconds=-5))
+    db_session.flush()
+    assert _count(db_session, me) == 2
+
+
+def test_feed_is_gated_by_triage_read():
+    finance = User(email="fin@sa.example", role=UserRole.SUPER_ADMIN, platform_role=PlatformRole.FINANCE_READONLY)
+    with pytest.raises(ForbiddenException):
+        require_capability("triage.read")(current_user=finance)
+
+
+def test_http_endpoints_end_to_end():
+    """Over HTTP: badge count, feed, mark one read, mark all read, role gate."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from app.core.dependencies import get_current_user
+    from app.database import Base, get_db
+
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(bind=engine)
+    db = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)()
+    try:
+        me = _admin(db, "me@http.example")
+        other = _admin(db, "other@http.example")
+        finance = _admin(db, "fin@http.example", PlatformRole.FINANCE_READONLY)
+        item = _attention(db, "Payment job failing")
+        _audit(db, other.id)
+        db.commit()
+
+        current = {"user": me}
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[get_current_user] = lambda: current["user"]
+        client = TestClient(app, raise_server_exceptions=False)
+        base = "/api/super-admin/notifications"
+
+        r = client.get(f"{base}/unread-count")
+        assert r.status_code == 200, r.text
+        assert r.json() == {"unread_count": 2, "attention_unread": 1, "audit_unread": 1}
+
+        r = client.get(base, params={"unread_only": "true"})
+        assert r.status_code == 200, r.text
+        assert r.json()["unread_count"] == 2 and len(r.json()["items"]) == 2
+
+        r = client.post(f"{base}/attention/{item.id}/read")
+        assert r.status_code == 200 and r.json()["unread_count"] == 1
+        assert client.post(f"{base}/bogus/{item.id}/read").status_code == 422
+
+        r = client.post(f"{base}/read-all")
+        assert r.status_code == 200 and r.json()["unread_count"] == 0
+        assert client.get(f"{base}/unread-count").json()["unread_count"] == 0
+
+        current["user"] = finance
+        assert client.get(f"{base}/unread-count").status_code == 403
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
+        db.close()
+        engine.dispose()

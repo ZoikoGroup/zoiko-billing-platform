@@ -194,6 +194,43 @@ def test_purge_rejects_wrong_confirmation(db_session):
     assert db_session.get(Organization, org.id) is not None
 
 
+def test_purge_refuses_platform_organization(db_session):
+    sa = _sa_user(db_session)
+    org = make_organization(db_session, code="ZOIKO_PLATFORM", name="Zoiko Platform")
+    db_session.commit()
+
+    with pytest.raises(BadRequestException, match="platform organization cannot be deleted"):
+        purge_super_admin_organization(
+            organization_id=org.id,
+            data=_PurgeSchema(confirmation="ZOIKO_PLATFORM"),
+            current_user=sa,
+            db=db_session,
+        )
+    assert db_session.get(Organization, org.id) is not None
+    assert (
+        db_session.query(PlatformAuditLog)
+        .filter(PlatformAuditLog.action == PlatformAuditAction.DELETE)
+        .count()
+        == 0
+    )
+
+
+def test_purge_refuses_actors_own_organization(db_session):
+    org = make_organization(db_session, code="MYORG", name="Mine")
+    actor = _org_user(db_session, org.id, "sa-in-org@purge.example")
+    actor.role = UserRole.SUPER_ADMIN
+    db_session.commit()
+
+    with pytest.raises(BadRequestException, match="your own account belongs to"):
+        purge_super_admin_organization(
+            organization_id=org.id,
+            data=_PurgeSchema(confirmation="MYORG"),
+            current_user=actor,
+            db=db_session,
+        )
+    assert db_session.get(Organization, org.id) is not None
+
+
 def test_purge_unknown_org_is_404(db_session):
     sa = _sa_user(db_session)
     with pytest.raises(NotFoundException):

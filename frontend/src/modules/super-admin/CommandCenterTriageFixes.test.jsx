@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent, cleanup, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 
 // Regression coverage for the Command Center / Triage-area fixes:
-// Hub source-error counting + honest "—" tiles, Notifications truncation,
+// Hub source-error counting + honest "—" tiles, Notifications paging,
 // Kill Switch auto-expiry + naive-UTC dates + inline refresh errors, Tenant
 // Health independent sources + filters, Launch Readiness re-run failures,
 // and the lens components' fabricated-green states.
@@ -113,20 +113,16 @@ describe("CommandCenterHubPage", () => {
 });
 
 describe("NotificationsPage", () => {
-  it("says when the feed is only the top slice of a larger open queue, and rows are buttons", async () => {
-    cc.getTriageSummary.mockResolvedValue(
-      summary({
-        incidents: {
-          counts: { p0: 1, p1: 0, p2: 0, p3: 0, total_open: 12, sla_breaches: 0 },
-          top_items: [{ id: 1, title: "Payment job failing", severity: "p0", status: "open", opened_at: "2026-01-01T10:00:00", occurrence_count: 1 }],
-        },
-      })
-    );
+  it("offers Load more when the feed fills a page, and rows are buttons", async () => {
+    const items = Array.from({ length: 50 }, (_, i) => ({
+      key: `audit:${i + 1}`, source: "audit", id: i + 1, title: `Event ${i + 1}`, body: "commercial_plan #7",
+      actor_email: "ops@example.com", link: "/super-admin/audit-logs", created_at: "2026-01-01T10:00:00Z", read: true,
+    }));
+    apiMock.get.mockResolvedValue({ items, unread_count: 0, attention_unread: 0, audit_unread: 0, total: 120, window_days: 30 });
     wrap(<NotificationsPage />);
-    expect(await screen.findByText(/Showing the 1 highest-priority of 12 open items/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Payment job failing/ })).toBeInTheDocument();
-    // Naive UTC timestamp rendered as UTC, not local time.
-    expect(screen.getByText(new RegExp(formatDateTime(new Date("2026-01-01T10:00:00Z")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Load more" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Event 1\b/ })).toBeInTheDocument();
+    expect(apiMock.get).toHaveBeenCalledWith("/api/super-admin/notifications", { params: { unread_only: false, limit: 50 } });
   });
 });
 

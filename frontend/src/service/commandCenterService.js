@@ -10,8 +10,9 @@ import { api } from "./api";
 export const listAttentionItems = (limit = 50) =>
   api.get("/api/super-admin/attention", { params: { limit } });
 
-// `since` (ISO time the viewer last opened Notifications) adds new_since,
-// the bell badge: open items that appeared after that moment.
+// Optional `since` (ISO time) adds new_since: open items that appeared after
+// it. The Super Admin bell no longer uses this; it reads the unread count
+// from superAdminNotificationsService.
 export const getAttentionCounts = (since) =>
   api.get("/api/super-admin/attention/counts", since ? { params: { since } } : undefined);
 

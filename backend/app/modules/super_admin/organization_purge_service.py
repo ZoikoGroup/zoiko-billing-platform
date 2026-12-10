@@ -62,6 +62,10 @@ _UNION_CHUNK = 80
 
 _Pk = Tuple[int, ...]
 
+# The platform's own commercial organization (see chatbot/context/ai_context.py,
+# which creates it on demand for Super Admin conversations). Never purgeable.
+PLATFORM_ORGANIZATION_CODE = "ZOIKO_PLATFORM"
+
 
 class PurgeDependencyError(RuntimeError):
     """Raised when the FK graph cannot be unwound (unexpected RESTRICT cycle)."""

@@ -719,7 +719,11 @@ def get_organization(
     org = db.query(Organization).filter(Organization.id == organization_id).first()
     if org is None:
         raise NotFoundException("Organization", "id")
-    return org
+    # Tenants usually enter their company identity in Billing Settings / the
+    # tax legal entity, not on the Organization row; fill the empty columns
+    # from there (read-only; tax identifiers stay masked).
+    from app.modules.organizations.profile_fallback import compose_super_admin_profile
+    return OrganizationResponse(**compose_super_admin_profile(db, org))
 
 
 @router.post("/", response_model=OrganizationResponse)

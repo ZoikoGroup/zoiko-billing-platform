@@ -281,6 +281,7 @@ class AttentionService:
             action=PlatformAuditAction.ATTENTION_ACKNOWLEDGED,
             entity_type="AttentionItem", entity_id=item.id,
             organization_id=item.organization_id, correlation_id=item.correlation_id,
+            metadata={"from_status": AttentionStatus.OPEN.value, "to_status": AttentionStatus.ACKNOWLEDGED.value},
         )
         self.db.flush()
         invalidate_polled_caches()
@@ -347,6 +348,7 @@ class AttentionService:
             raise BadRequestException("A resolution code is required to resolve an attention item.")
 
         now = datetime.utcnow()
+        from_status = item.status
         item.status = to_status
         if to_status == AttentionStatus.MITIGATING:
             item.mitigating_at = now
@@ -365,7 +367,7 @@ class AttentionService:
             action=action,
             entity_type="AttentionItem", entity_id=item.id,
             organization_id=item.organization_id, correlation_id=item.correlation_id,
-            metadata={"to_status": to_status.value, "resolution_code": resolution_code},
+            metadata={"from_status": from_status.value, "to_status": to_status.value, "resolution_code": resolution_code},
         )
         self.db.flush()
         invalidate_polled_caches()
@@ -411,6 +413,44 @@ class AttentionService:
             self.db.flush()
             invalidate_polled_caches()
         return len(expired)
+
+    def resolve_provisioned_registrations(self) -> int:
+        """Close "registered without a subscription" items for organizations
+        that now have a subscription (the org started its trial itself, or a
+        Super Admin assigned a plan). Subscription creation clears its own
+        item as it happens; this sweep catches items raised before that
+        existed, so a provisioned org never keeps a stale warning."""
+        from app.modules.commercial.models import CommercialAccount, CommercialSubscription
+
+        open_items = (
+            self.db.query(AttentionItem)
+            .filter(
+                AttentionItem.source == "registration",
+                AttentionItem.source_key.like("registration:no_subscription:%"),
+                AttentionItem.status.in_([AttentionStatus.OPEN, AttentionStatus.ACKNOWLEDGED]),
+                AttentionItem.organization_id.isnot(None),
+            )
+            .all()
+        )
+        if not open_items:
+            return 0
+        provisioned = {
+            org_id
+            for (org_id,) in self.db.query(CommercialAccount.organization_id)
+            .join(CommercialSubscription, CommercialSubscription.commercial_account_id == CommercialAccount.id)
+            .filter(CommercialAccount.organization_id.in_({i.organization_id for i in open_items}))
+            .distinct()
+            .all()
+        }
+        resolved = 0
+        for item in open_items:
+            if item.organization_id in provisioned and self.auto_resolve(
+                source="registration",
+                source_key=item.source_key,
+                resolution_note="A subscription now exists for this organization.",
+            ) is not None:
+                resolved += 1
+        return resolved
 
     def check_overdue_break_glass_reviews(self) -> int:
         """Step 5 (AUD-04, PRV-04, AT-16): any break-glass grant past review_due_at

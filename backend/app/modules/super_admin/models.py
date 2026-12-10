@@ -687,3 +687,29 @@ class ReconciliationException(Base):
 
     run = relationship("ReconciliationRun", back_populates="exceptions")
     owner = relationship("User", foreign_keys=[owner_user_id])
+
+
+class PlatformNotificationRead(Base):
+    """Per-Super-Admin read state for the platform notification feed
+    (super_admin/notification_feed.py): open attention items plus recent
+    platform audit events.
+
+    One row per item read: source "attention" or "audit", source_id the item
+    id, read_at when (naive UTC). A reopened attention item is unread again
+    when it was reopened after read_at. The row with source "all" and
+    source_id 0 is the "Mark all as read" time: everything that arrived
+    before it counts as read, so marking all read replaces the per-item rows
+    with that one row (the table stays small).
+    """
+
+    __tablename__ = "platform_notification_reads"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    source = Column(String(20), nullable=False)
+    source_id = Column(Integer, nullable=False)
+    read_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        sa.UniqueConstraint("user_id", "source", "source_id", name="uq_platform_notification_reads_item"),
+    )

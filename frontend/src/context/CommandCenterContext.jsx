@@ -3,6 +3,7 @@ import { useAuth } from "./AuthContext";
 import { canReadReliabilityTelemetry } from "../config/roles";
 import { getActivePrivilegedAccess, getJobTelemetry } from "../service/privilegedAccessService";
 import { getAttentionCounts, getConfigurationInventory, getTriageSummary } from "../service/commandCenterService";
+import { getPlatformNotificationUnreadCount } from "../service/superAdminNotificationsService";
 import usePolling from "../hooks/usePolling";
 import { setExportSuppressed } from "../utils/export-helpers";
 
@@ -55,13 +56,18 @@ export function CommandCenterProvider({ children }) {
   const [triageSummary, setTriageSummary] = useState(null);
   const lastRefreshRef = useRef(0);
 
-  // When this Super Admin last opened Notifications (per user, per browser).
-  // The bell shows only what appeared after it, so viewing the feed clears it.
-  const seenKey = user?.id != null ? `zoiko.superAdmin.notificationsSeenAt.${user.id}` : null;
-  const readSeenAt = useCallback(() => {
-    if (!seenKey) return null;
-    try { return localStorage.getItem(seenKey); } catch { return null; }
-  }, [seenKey]);
+  // Top-bar bell badge: this Super Admin's unread platform notifications
+  // (open attention items + other admins' audit events; read state is kept
+  // server-side per user). null = unknown (not loaded, or the account lacks
+  // triage.read) -> no badge.
+  const [notificationUnreadCount, setNotificationUnreadCount] = useState(null);
+
+  const refreshNotificationUnread = useCallback(() => {
+    if (!isSuperAdmin) return Promise.resolve();
+    return getPlatformNotificationUnreadCount()
+      .then((res) => setNotificationUnreadCount(Number(res?.unread_count) || 0))
+      .catch(() => setNotificationUnreadCount(null));
+  }, [isSuperAdmin]);
 
   const updateContextScope = useCallback((field, value) => {
     setContextScope((prev) => ({ ...prev, [field]: value }));
@@ -76,9 +82,10 @@ export function CommandCenterProvider({ children }) {
     getActivePrivilegedAccess()
       .then((grant) => setActiveGrant(grant && grant.status === "active" ? grant : null))
       .catch(() => setActiveGrant(null));
-    getAttentionCounts(readSeenAt() || undefined)
+    getAttentionCounts()
       .then(setAttentionCounts)
       .catch(() => setAttentionCounts(null));
+    refreshNotificationUnread();
     // Single shared triage fetch per cycle: the cockpit strip reads this
     // instead of polling the endpoint itself (getTriageSummary de-dupes
     // concurrent callers such as the Hub / Platform dashboard pages).
@@ -90,14 +97,7 @@ export function CommandCenterProvider({ children }) {
         .then(setJobFreshness)
         .catch(() => setJobFreshness(null));
     }
-  }, [isSuperAdmin, canReadJobs, readSeenAt]);
-
-  // Called by the Notifications page: everything currently open counts as seen.
-  const markNotificationsSeen = useCallback(() => {
-    if (!seenKey) return;
-    try { localStorage.setItem(seenKey, new Date().toISOString()); } catch { /* storage unavailable */ }
-    setAttentionCounts((c) => (c ? { ...c, new_since: 0 } : c));
-  }, [seenKey]);
+  }, [isSuperAdmin, canReadJobs, refreshNotificationUnread]);
 
   // Explicit operator action (Refresh button, poll-driven dashboard reload):
   // refreshes the shell strip AND signals heavy surfaces to reload.
@@ -112,6 +112,7 @@ export function CommandCenterProvider({ children }) {
       setAttentionCounts(null);
       setJobFreshness(null);
       setTriageSummary(null);
+      setNotificationUnreadCount(null);
       return;
     }
     refresh();
@@ -194,7 +195,9 @@ export function CommandCenterProvider({ children }) {
     lastRefreshedAt,
     activeGrant,
     attentionCounts,
-    markNotificationsSeen,
+    notificationUnreadCount,
+    setNotificationUnreadCount,
+    refreshNotificationUnread,
     triageSummary,
     worstFreshness,
     environmentVerified,

@@ -52,7 +52,7 @@ import SubscriptionsPage from "./SubscriptionsPage";
 import OverridesPage from "./OverridesPage";
 import UsageDiagnosticsPage from "./UsageDiagnosticsPage";
 import PlanChangesPage from "./PlanChangesPage";
-import { currencyStep } from "../../utils/currency";
+import { PLAN_LIMIT_HINTS, PLAN_LIMIT_INPUT_PROPS, planLimitErrors } from "./planLimits";
 
 // The hub's own name, matching its sidebar label (BillingShell.jsx). The old
 // header read "Commercial Plans" unconditionally — wrong for the sidebar
@@ -92,7 +92,7 @@ const TABS = [
     label: "Evaluation Programs",
     icon: Clock,
     description:
-      "ZB-COM-ENT-001 · §B3 · bounded trial configurations. A program exists only when deliberately created, and grants trials only once activated. Per-§5 the trial grants the granted_plan's entitlement bundle.",
+      "Custom free-trial terms for specific signup plans: how long the trial lasts, which plan's features trial users get, and whether a card is needed. A program is only offered to customers once it is approved and activated.",
   },
   {
     key: "subscriptions",
@@ -113,7 +113,7 @@ const TABS = [
     label: "Usage Diagnostics",
     icon: Gauge,
     description:
-      "ZB-COM-ENT-001 · Part 3 §16 · UsageCounter values per organization, for keys enforced with a numeric limit. Threshold percentages require the org's resolved limit — click a key below to open it in the Entitlement Catalog.",
+      "How much each organization has used of the features that have a usage limit (for example, API calls per month), period by period. Click a feature to see its limits in the Entitlement Catalog.",
   },
   {
     key: "plan-changes",
@@ -196,13 +196,9 @@ function buildPayload(form) {
   if (payload.currency && !/^[A-Z]{3}$/.test(payload.currency)) {
     return { error: "Currency must be a 3-letter ISO code, e.g. USD." };
   }
-  if (payload.price_amount !== null && !(Number.isFinite(payload.price_amount) && payload.price_amount >= 0)) {
-    return { error: "Price must be a number of 0 or more." };
-  }
-  for (const key of ["max_users", "max_storage_gb"]) {
-    const v = payload[key];
-    if (v !== null && !(Number.isInteger(v) && v >= 0)) return { error: `${FIELD_LABELS[key]} must be a whole number of 0 or more.` };
-  }
+  // Same bounds the backend enforces (planLimits.js mirrors plan_limits.py).
+  const limitErrors = Object.values(planLimitErrors(form));
+  if (limitErrors.length > 0) return { error: limitErrors[0] };
   if (payload.effective_from && payload.effective_to && payload.effective_to < payload.effective_from) {
     return { error: "“Effective to” must be on or after “Effective from”." };
   }
@@ -247,6 +243,12 @@ function buildUpdate(plan, form, payload) {
 function PlanForm({ form, setForm, submitting, error, onCancel, onSubmit, editing }) {
   const set = (key) => (e) => setForm((prev) => ({ ...prev, [key]: e.target.value }));
   const setCheck = (key) => (e) => setForm((prev) => ({ ...prev, [key]: e.target.checked }));
+  // Live, per-field: shown under the input as the operator types, and the
+  // submit button stays disabled while any of them is set. Blank is valid.
+  const limitErrors = planLimitErrors(form);
+  const hasLimitErrors = Object.keys(limitErrors).length > 0;
+  const invalidProps = (key) =>
+    limitErrors[key] ? { "aria-invalid": true } : {};
   return (
     <form
       noValidate
@@ -294,14 +296,14 @@ function PlanForm({ form, setForm, submitting, error, onCancel, onSubmit, editin
       <Field label="Currency" htmlFor="pp-currency" hint="3-letter ISO code, e.g. USD">
         <input id="pp-currency" value={form.currency} onChange={set("currency")} maxLength={3} placeholder="USD" className={`${FORM_CONTROL_CLASS} uppercase`} />
       </Field>
-      <Field label="Price" htmlFor="pp-price" hint="Leave blank until an approved catalogue supplies a price.">
-        <input id="pp-price" type="number" min="0" step={currencyStep(form.currency)} value={form.price_amount} onChange={set("price_amount")} className={FORM_CONTROL_CLASS} />
+      <Field label="Price" htmlFor="pp-price" hint={PLAN_LIMIT_HINTS.price_amount} error={limitErrors.price_amount}>
+        <input id="pp-price" type="number" {...PLAN_LIMIT_INPUT_PROPS.price_amount} {...invalidProps("price_amount")} value={form.price_amount} onChange={set("price_amount")} className={FORM_CONTROL_CLASS} />
       </Field>
-      <Field label="Max users" htmlFor="pp-users" hint="Blank means not set.">
-        <input id="pp-users" type="number" min="0" step="1" value={form.max_users} onChange={set("max_users")} className={FORM_CONTROL_CLASS} />
+      <Field label="Max users" htmlFor="pp-users" hint={PLAN_LIMIT_HINTS.max_users} error={limitErrors.max_users}>
+        <input id="pp-users" type="number" {...PLAN_LIMIT_INPUT_PROPS.max_users} {...invalidProps("max_users")} value={form.max_users} onChange={set("max_users")} className={FORM_CONTROL_CLASS} />
       </Field>
-      <Field label="Max storage (GB)" htmlFor="pp-storage" hint="Blank means not set.">
-        <input id="pp-storage" type="number" min="0" step="1" value={form.max_storage_gb} onChange={set("max_storage_gb")} className={FORM_CONTROL_CLASS} />
+      <Field label="Max storage (GB)" htmlFor="pp-storage" hint={PLAN_LIMIT_HINTS.max_storage_gb} error={limitErrors.max_storage_gb}>
+        <input id="pp-storage" type="number" {...PLAN_LIMIT_INPUT_PROPS.max_storage_gb} {...invalidProps("max_storage_gb")} value={form.max_storage_gb} onChange={set("max_storage_gb")} className={FORM_CONTROL_CLASS} />
       </Field>
       <div className="hidden sm:block" aria-hidden="true" />
       <Field label="Effective from" htmlFor="pp-from">
@@ -342,7 +344,7 @@ function PlanForm({ form, setForm, submitting, error, onCancel, onSubmit, editin
       )}
       <div className="flex items-center justify-end gap-2 sm:col-span-2">
         <Button variant="secondary" onClick={onCancel} disabled={submitting}>Cancel</Button>
-        <Button type="submit" variant="primary" loading={submitting}>
+        <Button type="submit" variant="primary" loading={submitting} disabled={hasLimitErrors}>
           {editing ? "Save changes" : "Create plan"}
         </Button>
       </div>

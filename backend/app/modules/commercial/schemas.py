@@ -23,6 +23,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.modules.commercial.plan_limits import PlanMaxStorageGb, PlanMaxUsers, PlanPrice
 from app.modules.commercial.enums import (
     BillingClassification,
     BillingSource,
@@ -117,11 +118,11 @@ class CommercialPlanCreate(BaseModel):
     is_default: bool = False
     billing_interval: Optional[CommercialBillingInterval] = None
     currency: Optional[str] = None
-    price_amount: Optional[Decimal] = None
+    price_amount: PlanPrice = None
     effective_from: Optional[date] = None
     effective_to: Optional[date] = None
-    max_users: Optional[int] = None
-    max_storage_gb: Optional[int] = None
+    max_users: PlanMaxUsers = None
+    max_storage_gb: PlanMaxStorageGb = None
     features: Optional[dict] = None
 
 
@@ -136,11 +137,11 @@ class CommercialPlanUpdate(BaseModel):
     description: Optional[str] = None
     billing_interval: Optional[CommercialBillingInterval] = None
     currency: Optional[str] = None
-    price_amount: Optional[Decimal] = None
+    price_amount: PlanPrice = None
     effective_from: Optional[date] = None
     effective_to: Optional[date] = None
-    max_users: Optional[int] = None
-    max_storage_gb: Optional[int] = None
+    max_users: PlanMaxUsers = None
+    max_storage_gb: PlanMaxStorageGb = None
     features: Optional[dict] = None
 
 
@@ -407,11 +408,11 @@ class CommercialPlanVersionUpdate(BaseModel):
     description: Optional[str] = None
     billing_interval: Optional[CommercialBillingInterval] = None
     currency: Optional[str] = None
-    price_amount: Optional[Decimal] = None
+    price_amount: PlanPrice = None
     effective_from: Optional[date] = None
     effective_to: Optional[date] = None
-    max_users: Optional[int] = None
-    max_storage_gb: Optional[int] = None
+    max_users: PlanMaxUsers = None
+    max_storage_gb: PlanMaxStorageGb = None
     features: Optional[dict] = None
 
 

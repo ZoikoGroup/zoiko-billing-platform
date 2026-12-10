@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   ScrollText,
@@ -33,6 +33,12 @@ import {
   formatDateTime,
   displayValue,
 } from "./constants";
+import {
+  buildDiffRows,
+  summarizeAuditChange,
+  metadataRows,
+  NO_CHANGES_TOOLTIP,
+} from "./auditChangeSummary";
 import GovernancePage from "./GovernancePage";
 import ConfigurationGovernancePage from "./ConfigurationGovernancePage";
 
@@ -49,27 +55,6 @@ const FOCUS_RING = "focus:outline-none focus-visible:ring-2 focus-visible:ring-b
  * Before/after evidence diff
  * ------------------------------------------------------------------ */
 
-// Field names the raw payload uses that a reader shouldn't have to decode.
-const FIELD_LABELS = {
-  plan_id: "Plan",
-  organization_id: "Organization",
-  organization_name: "Organization name",
-  organization_code: "Organization code",
-  entity_id: "Entity",
-  entity_type: "Entity type",
-  subscription_id: "Subscription",
-  commercial_plan_id: "Plan",
-};
-
-function humanizeField(key) {
-  if (FIELD_LABELS[key]) return FIELD_LABELS[key];
-  return String(key)
-    .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^\w/, (c) => c.toUpperCase());
-}
-
 function formatDiffValue(value) {
   if (value === null) return "null";
   if (value === undefined) return "—";
@@ -78,36 +63,12 @@ function formatDiffValue(value) {
   return String(value);
 }
 
-function sameValue(a, b) {
-  if (a === b) return true;
-  if (typeof a === "object" || typeof b === "object") {
-    try {
-      return JSON.stringify(a) === JSON.stringify(b);
-    } catch {
-      return false;
-    }
-  }
-  return false;
-}
-
 const CHANGE_META = {
   added: { label: "Added", chip: "bg-emerald-100 text-emerald-700", before: "not set" },
   removed: { label: "Removed", chip: "bg-red-100 text-red-700", after: "removed" },
   changed: { label: "Changed", chip: "bg-amber-100 text-amber-700" },
   unchanged: { label: "Unchanged", chip: "bg-slate-100 text-slate-600" },
 };
-
-function buildDiffRows(oldValues, newValues) {
-  const oldObj = oldValues && typeof oldValues === "object" ? oldValues : {};
-  const newObj = newValues && typeof newValues === "object" ? newValues : {};
-  const keys = Array.from(new Set([...Object.keys(oldObj), ...Object.keys(newObj)]));
-  return keys.map((key) => {
-    const inOld = Object.prototype.hasOwnProperty.call(oldObj, key);
-    const inNew = Object.prototype.hasOwnProperty.call(newObj, key);
-    const change = !inOld ? "added" : !inNew ? "removed" : sameValue(oldObj[key], newObj[key]) ? "unchanged" : "changed";
-    return { key, label: humanizeField(key), change, oldValue: oldObj[key], newValue: newObj[key] };
-  });
-}
 
 /**
  * The evidence view for a single audit record: one row per field in the union
@@ -226,20 +187,48 @@ function DetailSummary({ children }) {
   );
 }
 
-function ChangeSummary({ log }) {
-  const hasNew = log.new_values && Object.keys(log.new_values).length > 0;
-  const hasOld = log.old_values && Object.keys(log.old_values).length > 0;
-  if (!hasNew && !hasOld) {
-    return <span className="text-xs text-slate-500">—</span>;
-  }
-  const keys = buildDiffRows(log.old_values, log.new_values).filter((r) => r.change !== "unchanged");
-  if (keys.length === 0) {
-    return <span className="text-xs text-slate-500">—</span>;
+// Field diffs for mutations; for event records (no old/new state) a summary
+// built from metadata + reason. "—" only when the record carries nothing.
+function ChangeSummary({ log, resolveUser }) {
+  const summary = summarizeAuditChange(log, { resolveUser });
+  if (!summary) {
+    return (
+      <span className="text-xs text-slate-400" title={NO_CHANGES_TOOLTIP} aria-label={NO_CHANGES_TOOLTIP}>
+        —
+      </span>
+    );
   }
   return (
-    <span className="text-xs text-slate-500" title={keys.map((k) => k.key).join(", ")}>
-      {keys.map((k) => k.label).join(", ")}
+    <span className="line-clamp-2 text-xs text-slate-600" title={summary.title}>
+      {summary.text}
     </span>
+  );
+}
+
+// The drawer's readable view of an event's context: reason + metadata,
+// humanized. The literal JSON stays in the Raw JSON disclosure below it.
+function AuditEventDetails({ log, resolveUser }) {
+  const rows = metadataRows(log.metadata);
+  const summary = summarizeAuditChange(log, { resolveUser });
+  const hasReason = Boolean(log.reason && String(log.reason).trim());
+  if (rows.length === 0 && !hasReason && !(summary && summary.kind === "event")) return null;
+  return (
+    <SectionCard variant="standard" accent="slate" title="Event details" meta={summary?.kind === "event" ? summary.text : null}>
+      <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[minmax(0,180px)_1fr]">
+        {hasReason && (
+          <>
+            <dt className="font-semibold text-slate-700">Reason</dt>
+            <dd className="whitespace-pre-wrap break-words text-slate-700">{log.reason}</dd>
+          </>
+        )}
+        {rows.map((row) => (
+          <React.Fragment key={row.key}>
+            <dt className="font-semibold text-slate-700" title={row.key}>{row.label}</dt>
+            <dd className="break-words text-slate-700">{row.value}</dd>
+          </React.Fragment>
+        ))}
+      </dl>
+    </SectionCard>
   );
 }
 
@@ -288,6 +277,89 @@ function detectPreset(dateFrom, dateTo) {
   return match ? match.key : "custom";
 }
 
+// How long a typed date sits before it is applied as a filter.
+export const DATE_FILTER_DEBOUNCE_MS = 400;
+
+// A native date input reports a full yyyy-mm-dd value as soon as every
+// segment holds *something* — so typing the year 2026 digit by digit emits
+// 0002-…, 0020-…, 0202-… before 2026-…. Only a 4-digit year in a sane range
+// counts as a finished date; anything else is still being typed.
+export function isCompleteFilterDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+  if (!match) return false;
+  const year = Number(match[1]);
+  if (year < 1900 || year > 9999) return false;
+  const parsed = new Date(Date.UTC(year, Number(match[2]) - 1, Number(match[3])));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === Number(match[2]) - 1 &&
+    parsed.getUTCDate() === Number(match[3])
+  );
+}
+
+const DATE_INPUT_CLASS =
+  "w-full rounded-xl border bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30";
+
+/**
+ * One From/To bound. Holds its own draft of what is being typed and only hands
+ * a value up (debounced) once it is a complete date or deliberately cleared,
+ * so keyboard entry of DD, MM, YYYY never round-trips half a date through the
+ * filter state — and never fires a request for one.
+ */
+function DateBoundInput({ id, label, value, onDraftChange, onCommit, error }) {
+  const [draft, setDraft] = useState(value || "");
+  const [incomplete, setIncomplete] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const draftRef = useRef(value || "");
+  const timerRef = useRef(null);
+
+  // An external change (a preset) wins over the draft and cancels any pending
+  // commit of what was typed before. (Reset remounts this input instead, so
+  // half-typed segments the browser holds outside `value` are cleared too.)
+  useEffect(() => {
+    const external = value || "";
+    if (external === draftRef.current) return;
+    clearTimeout(timerRef.current);
+    draftRef.current = external;
+    setDraft(external);
+    setIncomplete(false);
+    setTouched(false);
+  }, [value]);
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const handleChange = (e) => {
+    const next = e.target.value;
+    // badInput: some segments filled, others not (the browser reports "").
+    const partial = Boolean(e.target.validity?.badInput) || (next !== "" && !isCompleteFilterDate(next));
+    draftRef.current = next;
+    setDraft(next);
+    setIncomplete(partial);
+    onDraftChange?.(partial ? null : next);
+    clearTimeout(timerRef.current);
+    if (partial) return;
+    timerRef.current = setTimeout(() => onCommit(next), DATE_FILTER_DEBOUNCE_MS);
+  };
+
+  const fieldError = error || (touched && incomplete ? "Enter a full date (DD-MM-YYYY)." : null);
+
+  return (
+    <Field label={label} htmlFor={id} error={fieldError}>
+      <input
+        id={id}
+        type="date"
+        min="1900-01-01"
+        max="9999-12-31"
+        value={draft}
+        onChange={handleChange}
+        onBlur={() => setTouched(true)}
+        aria-invalid={fieldError ? true : undefined}
+        className={`${DATE_INPUT_CLASS} ${fieldError ? "border-amber-300" : "border-slate-200"}`}
+      />
+    </Field>
+  );
+}
+
 /* ------------------------------------------------------------------ *
  * Shared filter bar — used by both audit tabs
  * ------------------------------------------------------------------ */
@@ -326,14 +398,71 @@ function AuditFilterBar({
   optionsError = null,
   onRetryOptions,
 }) {
-  const activePreset = detectPreset(dateFrom, dateTo);
+  // The selected preset is explicit state, not re-derived from the dates on
+  // every render: deriving it hid the From/To inputs (unmounting the one being
+  // typed in) the moment a typed range happened to equal a preset, and made
+  // "Custom" a no-op once a preset was active, so the bounds could not be
+  // typed at all.
+  const [presetMode, setPresetMode] = useState(() => detectPreset(dateFrom, dateTo));
+  const activePreset = presetMode;
+  const [dateInputsKey, setDateInputsKey] = useState(0);
+
+  // What the two inputs currently hold: a complete date, "" (cleared) or null
+  // (partially typed). Kept in a ref so a debounced commit sees both bounds.
+  const draftsRef = useRef({ from: dateFrom || "", to: dateTo || "" });
+  const appliedRef = useRef({ from: dateFrom || "", to: dateTo || "" });
+  const [rangeInvalid, setRangeInvalid] = useState(false);
+
+  // A preset whose bounds no longer hold (e.g. after Reset) is no longer
+  // that preset.
+  useEffect(() => {
+    appliedRef.current = { from: dateFrom || "", to: dateTo || "" };
+    setPresetMode((mode) => {
+      if (mode === "custom") return mode;
+      const bounds = presetBounds(mode);
+      return bounds && bounds.from === dateFrom && bounds.to === dateTo ? mode : "custom";
+    });
+  }, [dateFrom, dateTo]);
+
+  const updateRangeValidity = () => {
+    const { from, to } = draftsRef.current;
+    const invalid = Boolean(from && to && from > to);
+    setRangeInvalid(invalid);
+    return invalid;
+  };
+
+  const commitTypedRange = () => {
+    if (updateRangeValidity()) return; // never send a range that cannot match
+    const { from, to } = draftsRef.current;
+    if (from !== null && from !== appliedRef.current.from) onDateFromChange(from);
+    if (to !== null && to !== appliedRef.current.to) onDateToChange(to);
+  };
+
+  const setDraft = (bound) => (value) => {
+    draftsRef.current = { ...draftsRef.current, [bound]: value };
+    // Typing (or picking) a bound by hand is a custom range by definition.
+    setPresetMode("custom");
+  };
 
   const applyPreset = (presetKey) => {
-    if (presetKey === "custom") return;
+    setPresetMode(presetKey);
+    if (presetKey === "custom") return; // keep the current bounds, show the inputs
     const bounds = presetBounds(presetKey);
     if (!bounds) return;
+    draftsRef.current = { from: bounds.from, to: bounds.to };
+    setRangeInvalid(false);
     onDateFromChange(bounds.from);
     onDateToChange(bounds.to);
+  };
+
+  const handleReset = () => {
+    setPresetMode("custom");
+    draftsRef.current = { from: "", to: "" };
+    setRangeInvalid(false);
+    // Remount the date inputs so segments the browser holds outside `value`
+    // (a half-typed date) are cleared too.
+    setDateInputsKey((k) => k + 1);
+    onReset?.();
   };
 
   return (
@@ -357,7 +486,7 @@ function AuditFilterBar({
           >
             {exporting ? "Exporting…" : "Export CSV"}
           </Button>
-          <Button size="sm" variant="ghost" icon={RotateCcw} onClick={onReset}>
+          <Button size="sm" variant="ghost" icon={RotateCcw} onClick={handleReset}>
             Reset
           </Button>
         </div>
@@ -409,12 +538,6 @@ function AuditFilterBar({
         )}
       </div>
 
-      {dateFrom && dateTo && dateFrom > dateTo && (
-        <p role="alert" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          The From date is after the To date, so nothing can match. Swap or adjust the dates.
-        </p>
-      )}
-
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <Field label="Search" htmlFor={`${idPrefix}-search`}>
           <SearchInput id={`${idPrefix}-search`} value={search} onChange={onSearchChange} placeholder={searchPlaceholder} />
@@ -459,28 +582,25 @@ function AuditFilterBar({
             placeholder="All actors"
           />
         </Field>
-        {activePreset === "custom" && (
-          <>
-            <Field label="From" htmlFor={`${idPrefix}-date-from`}>
-              <input
-                id={`${idPrefix}-date-from`}
-                type="date"
-                value={dateFrom}
-                onChange={(e) => onDateFromChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30"
-              />
-            </Field>
-            <Field label="To" htmlFor={`${idPrefix}-date-to`}>
-              <input
-                id={`${idPrefix}-date-to`}
-                type="date"
-                value={dateTo}
-                onChange={(e) => onDateToChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30"
-              />
-            </Field>
-          </>
-        )}
+        {/* Always rendered: a preset fills them, and typing in either one
+            switches the preset to Custom without the input going away. */}
+        <DateBoundInput
+          key={`from-${dateInputsKey}`}
+          id={`${idPrefix}-date-from`}
+          label="From"
+          value={dateFrom}
+          onDraftChange={setDraft("from")}
+          onCommit={commitTypedRange}
+        />
+        <DateBoundInput
+          key={`to-${dateInputsKey}`}
+          id={`${idPrefix}-date-to`}
+          label="To"
+          value={dateTo}
+          onDraftChange={setDraft("to")}
+          onCommit={commitTypedRange}
+          error={rangeInvalid ? "To is before From — adjust the dates. This range was not applied." : null}
+        />
       </div>
     </SectionCard>
   );
@@ -784,6 +904,13 @@ export default function AuditLogsPage() {
     setPage(1);
   };
 
+  // user id → email, from the Actor dropdown's options, so an assignment
+  // event can say who it was assigned to without showing a raw id.
+  const resolveUser = useCallback(
+    (id) => actorOptions.find((option) => String(option.value) === String(id))?.label || null,
+    [actorOptions]
+  );
+
   const columns = useMemo(
     () => [
       {
@@ -827,7 +954,7 @@ export default function AuditLogsPage() {
         key: "changes",
         label: "Changes",
         hideBelow: "xl",
-        render: (row) => <ChangeSummary log={row} />,
+        render: (row) => <ChangeSummary log={row} resolveUser={resolveUser} />,
       },
       {
         key: "view",
@@ -840,7 +967,7 @@ export default function AuditLogsPage() {
         ),
       },
     ],
-    []
+    [resolveUser]
   );
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -952,7 +1079,7 @@ export default function AuditLogsPage() {
         key: "changes",
         label: "Changes",
         hideBelow: "xl",
-        render: (row) => <ChangeSummary log={row} />,
+        render: (row) => <ChangeSummary log={row} resolveUser={resolveUser} />,
       },
       {
         key: "view",
@@ -965,7 +1092,7 @@ export default function AuditLogsPage() {
         ),
       },
     ],
-    []
+    [resolveUser]
   );
 
   const subTotalPages = Math.max(1, Math.ceil(subTotal / PAGE_SIZE));
@@ -1355,9 +1482,9 @@ export default function AuditLogsPage() {
               <span><span className="font-semibold text-slate-700">Organization:</span> {selected.organization_name || "Platform"}</span>
               <span><span className="font-semibold text-slate-700">Actor:</span> {selected.actor_email || "System"}{selected.actor_role ? ` (${selected.actor_role})` : ""}</span>
               <span><span className="font-semibold text-slate-700">Timestamp:</span> {formatDateTime(selected.created_at)}</span>
-              {selected.reason && <span><span className="font-semibold text-slate-700">Reason:</span> {selected.reason}</span>}
               {selected.correlation_id && <span><span className="font-semibold text-slate-700">Correlation ID:</span> {selected.correlation_id}</span>}
             </DetailSummary>
+            <AuditEventDetails log={selected} resolveUser={resolveUser} />
             <AuditValueDiff oldValues={selected.old_values} newValues={selected.new_values} />
             <RawJsonDisclosure
               blocks={[

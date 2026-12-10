@@ -286,3 +286,97 @@ describe("Plan change history", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });
+
+describe("Plan price and limit validation", () => {
+  async function openCreate() {
+    renderPlans();
+    fireEvent.click(await screen.findByRole("button", { name: /create plan/i }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/plan code/i), { target: { value: "pro" } });
+    fireEvent.change(within(dialog).getByLabelText(/plan name/i), { target: { value: "Pro" } });
+    return dialog;
+  }
+
+  it("states the allowed ranges and puts matching min/max/step on the inputs", async () => {
+    const dialog = await openCreate();
+    const price = within(dialog).getByLabelText(/^price/i);
+    expect(price).toHaveAttribute("min", "0");
+    expect(price).toHaveAttribute("max", "1000000");
+    expect(price).toHaveAttribute("step", "0.01");
+    const users = within(dialog).getByLabelText(/max users/i);
+    expect(users).toHaveAttribute("min", "1");
+    expect(users).toHaveAttribute("max", "100000");
+    expect(users).toHaveAttribute("step", "1");
+    expect(within(dialog).getByLabelText(/max storage/i)).toHaveAttribute("max", "100000");
+    expect(within(dialog).getByText(/0 to 1,000,000, up to 2 decimal places/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/whole number from 1 to 100,000\. leave blank/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["-5", /price must be between 0 and 1,000,000/i],
+    ["99999999999", /price must be between 0 and 1,000,000/i],
+    ["1.12345678901234567890123456789012345678901234567890", /at most 2 decimal places/i],
+  ])("flags price %s inline and blocks submit", async (value, message) => {
+    const dialog = await openCreate();
+    fireEvent.change(within(dialog).getByLabelText(/^price/i), { target: { value } });
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^price/i)).toHaveAttribute("aria-invalid", "true");
+    const submit = within(dialog).getByRole("button", { name: /create plan/i });
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest("form"));
+    expect(svc.createCommercialPlan).not.toHaveBeenCalled();
+  });
+
+  it.each(["0", "2.5", "100001", "-1"])("rejects max users %s as not a whole number in range", async (value) => {
+    const dialog = await openCreate();
+    fireEvent.change(within(dialog).getByLabelText(/max users/i), { target: { value } });
+    expect(
+      await within(dialog).findByText("Max users must be a whole number between 1 and 100,000.")
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /create plan/i })).toBeDisabled();
+  });
+
+  it("rejects an out-of-range storage limit", async () => {
+    const dialog = await openCreate();
+    fireEvent.change(within(dialog).getByLabelText(/max storage/i), { target: { value: "100001" } });
+    expect(
+      await within(dialog).findByText("Max storage (GB) must be a whole number between 1 and 100,000.")
+    ).toBeInTheDocument();
+  });
+
+  it("still allows blank price and limits, and submits valid values", async () => {
+    svc.createCommercialPlan.mockResolvedValue({ plan_code: "pro" });
+    const dialog = await openCreate();
+    fireEvent.change(within(dialog).getByLabelText(/^price/i), { target: { value: "1000000" } });
+    fireEvent.change(within(dialog).getByLabelText(/max users/i), { target: { value: "100000" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /create plan/i }));
+    await waitFor(() =>
+      expect(svc.createCommercialPlan).toHaveBeenCalledWith(
+        expect.objectContaining({ price_amount: 1000000, max_users: 100000, max_storage_gb: null })
+      )
+    );
+  });
+
+  it("the edit form applies the same limits", async () => {
+    renderPlans();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit std" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/max users/i), { target: { value: "1.5" } });
+    expect(await within(dialog).findByText(/max users must be a whole number/i)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /save changes/i })).toBeDisabled();
+    expect(svc.updateCommercialPlan).not.toHaveBeenCalled();
+  });
+
+  it("the draft-version form applies the same limits", async () => {
+    svc.listCommercialPlanVersions.mockResolvedValue({
+      versions: [{ id: 50, version_number: 1, status: "draft", plan_name: "Standard", price_amount: null }],
+    });
+    renderVersions();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit details of v1" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/^price/i), { target: { value: "-1" } });
+    expect(await within(dialog).findByText(/price must be between 0 and 1,000,000/i)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /save draft/i })).toBeDisabled();
+    expect(svc.updateCommercialPlanVersion).not.toHaveBeenCalled();
+  });
+});
