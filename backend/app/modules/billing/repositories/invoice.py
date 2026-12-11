@@ -613,13 +613,18 @@ class InvoiceItemRepository(BaseRepository[InvoiceItem]):
             self.db.refresh(obj)
         return objs
 
-    def delete_by_invoice(self, organization_id: int, invoice_id: int) -> int:
+    def delete_by_invoice(self, organization_id: int, invoice_id: int, commit: bool = True) -> int:
+        """commit=False leaves the delete inside the caller's transaction (used
+        by bulk_set_items so a failed replace never leaves the invoice empty)."""
         query = self.db.query(InvoiceItem).filter(
             InvoiceItem.invoice_id == invoice_id,
         )
         query = self._org_filter(query, organization_id)
         deleted = query.delete(synchronize_session="fetch")
-        self.db.commit()
+        if commit:
+            self.db.commit()
+        else:
+            self.db.flush()
         return deleted
 
 
