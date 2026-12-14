@@ -19,11 +19,11 @@ This is the one consolidated close-out register that spec 04 ("Direction to engi
 | --- | ---: |
 | TESTED | 157 |
 | IN_PROGRESS | 2 |
-| BLOCKED | 84 |
+| BLOCKED | 85 |
 | OPEN | 0 |
 | APPROVED | 0 |
 | LIVE | 0 |
-| **Total** | **243** |
+| **Total** | **244** |
 
 Of these, 134 are acceptance-test rows (ARCH-T, D03, CL, C04-T): TESTED 97, IN_PROGRESS 0, BLOCKED 37, OPEN 0. Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
 
@@ -333,6 +333,7 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | DR-09 | docs/tax-implementation/E2E_DRY_RUN_UK_AU.md | End-to-end governed UK/AU dry run ties out (quote, issue, PDF, credit note, liability report, VAT/BAS preview, export v2) | UK, AU | test_e2e_governed_uk_au.py | report vs preview count an APPROVED-but-unissued credit note differently (recorded, not changed) | Engineering lead | - | P0 | TESTED | test_e2e_governed_uk_au.py | Owner decides observation 1 |
 | DR-10 | docs/tax-implementation/vendors/FREE_SANDBOX_SETUP.md | One command to run the HMRC, ABN and VIES contract suites against the real sandbox once credentials exist | UK, AU, EU | tests/vendor_kits/http_transports.py; scripts/free_sandbox.py | proven against a local server only | Engineering lead | - | P1 | TESTED | test_free_sandbox_transports.py | Keep |
 | DR-11 | docs/tax-implementation/vendors/FREE_SANDBOX_SETUP.md | Register for HMRC sandbox, ABN GUID, copy VIES endpoint; run the command | UK, AU, EU | DevOps | needs registrations (people) | DevOps / Payments owner | DevOps | P1 | BLOCKED | - | DevOps follows FREE_SANDBOX_SETUP.md |
+| UX-004 | docs/ux/UX_GAP_REPORT.md (UX-004) | Billing Admin sees Payments > Stripe in the menu but the route guard sends them to the dashboard | Tenant | frontend/src/components/BillingShell.jsx; ProtectedRoute.jsx | menu and route guard disagree; TENANT_TAX_GUIDE says Stripe is Org Admin only | Product owner | Decision: hide the menu item or grant the role | P1 | BLOCKED | docs/ux/screenshots/org-stripe/billing-1440.png | Product owner decides (UX_GAP_REPORT decision question 1) |
 
 ## How this register is maintained
 

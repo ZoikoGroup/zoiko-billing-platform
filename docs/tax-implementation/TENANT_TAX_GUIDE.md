@@ -131,3 +131,9 @@ Most tax set-up lives under **Tax > Tax Governance** in the left-hand menu (path
 - An invoice that cannot be issued: open Tax > Exceptions.
 - An error message may show a short "Reference" code. Quote it when you contact support.
 - Waiting for approval: check the proposal's status on its screen; approval is by Zoiko, so there is nothing to do at your end except answer a rejection.
+
+## What the screens now do (UX review, 14 Dec 2026)
+
+- **Issuing, approving and revoking ask first.** Finalizing an invoice, approving or issuing a credit note, approving or withdrawing a proposal, retiring a tax ID and revoking an exemption certificate open a short confirmation that says what will happen. Nothing is sent until you confirm.
+- **"Not determined" is not zero.** While tax has not been determined for a governed invoice (no quote, or the quote is out of date), the Tax boxes say "Not determined". The Governed tax panel below them says why and who resolves it.
+- **Pages your role cannot open.** You are taken to your start page with a message naming the page you asked for. Ask an organization admin if you need it. (Billing Admin still sees a Stripe link that leads to this message; see decision question 1 in `docs/ux/UX_GAP_REPORT.md`.)

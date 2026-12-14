@@ -808,3 +808,10 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 - Part 4: existing review flow checked and pinned (maker `tax_reviewer`, checker/publisher `tax_publisher` with MFA, reject with reason); `TAX_LEAD_REVIEW_PACK_UK_AU.md` with 13 questions. Gaps not built: per-rule comments and in-app fixture signature (the pack says how to work around them).
 - Part 5: `test_e2e_governed_uk_au.py` (5 tests): quote, issue, PDF, credit note, liability report, VAT/BAS preview and export v2 tie out for UK and AU. Part 6: `http_transports.py`, `scripts/free_sandbox.py` and `FREE_SANDBOX_SETUP.md` (local-server tests only; nothing registered or called).
 - Part 7: register 243 rows (TESTED 157, IN_PROGRESS 2, BLOCKED 84, OPEN 0); 7 rows wait only for the Tax Lead (UK). Base matrix unchanged.
+
+## 14 Dec 2026 UX review (docs/ux)
+- Part 0-1: synthetic local seed (`backend/scripts/seed_ux_review.py`, refuses non-local DB, 9 tests); `SCREEN_INVENTORY.md` 155 routes, 9 duplicates, 28 orphans.
+- Part 2-4: 322 role x screen visits and 13 form probes (`WALKTHROUGH_RESULTS.md`); `UX_GAP_REPORT.md` 20 rows (P0 2, P1 10, P2 7, 1 not an issue); pushed `718c4d2`.
+- Part 5: fixed UX-001, 002, 003, 005, 006, 007, 008, 009, 011, 012, 019 (no tax result, permission or API change); UX-010 partly. Each fix has a frontend test. Open: UX-004 (decision, register row `UX-004`), UX-013..017 need decisions, UX-018 open.
+- Not verified: a full re-run of the walkthrough after the fixes; contrast on seven platform/credit-note screens.
+
