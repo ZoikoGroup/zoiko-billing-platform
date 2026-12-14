@@ -345,8 +345,24 @@ class AccountingExportService:
 
     # ── reads (organization scoped) ───────────────────────────────────────
 
+    @staticmethod
+    def derived_states(b) -> dict:
+        """Server-derived delivery and reconciliation states (INT-002 section 05). Billing has no read-back from the
+        destination yet, so a batch is never reported as verified: POSTED and MATCHED_AS_OF need that evidence."""
+        sent, failed = b.records_sent or 0, b.records_failed or 0
+        by_type = (b.reconciliation or {}).get("by_type") or {}
+        if failed:
+            delivery = "BLOCKED"
+        elif sent:
+            delivery = "SUBMITTED_PENDING"
+        else:
+            delivery = "READY"
+        recon = "NOTHING_TO_EXPORT" if (not by_type and not sent and not failed) else "NOT_VERIFIED"
+        return {"delivery_state": delivery, "reconciliation_state": recon,
+                "reconciliation_basis": "billing_records_only", "verified_by_destination": False}
+
     def view(self, b: AccountingExportBatch) -> dict:
-        return {"id": b.id, "target": b.target, "batch_ref": f"batch-{b.batch_key[:24]}",
+        return {**self.derived_states(b), "id": b.id, "target": b.target, "batch_ref": f"batch-{b.batch_key[:24]}",
                 "period_start": b.period_start.isoformat(), "period_end": b.period_end.isoformat(),
                 "status": b.status, "runs": b.runs, "records_sent": b.records_sent, "records_failed": b.records_failed,
                 "reconciled": bool(b.reconciled), "reconciliation": b.reconciliation,
