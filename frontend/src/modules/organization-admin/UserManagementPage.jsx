@@ -33,7 +33,7 @@ import { formatRelativeTime } from "../../utils/billing-helpers";
 
 const INK = "#0F172A";
 const INK_SOFT = "#374151";
-const INK_FAINT = "#9CA3AF";
+const INK_FAINT = "#5B6B80";
 const PRIMARY = "#2563EB";
 const SUCCESS = "#059669";
 const DANGER = "#DC2626";

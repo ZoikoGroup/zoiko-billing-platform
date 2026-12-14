@@ -527,7 +527,7 @@ export default function InvoiceDetailPage() {
                 {invoice.paid_at && <p className="text-xs text-emerald-500 mt-0.5">{formatDisplayDate(invoice.paid_at)}</p>}
               </div>
               <div className="rounded-lg bg-amber-50 p-4">
-                <p className="text-xs font-medium text-amber-600">Balance Due</p>
+                <p className="text-xs font-medium text-amber-700">Balance Due</p>
                 <p className="mt-1 text-lg font-bold text-amber-700 whitespace-nowrap">{formatDisplayCurrency(balanceDue, "\u2014", currency)}</p>
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
@@ -605,7 +605,7 @@ export default function InvoiceDetailPage() {
                 </button>
               )}
               {canRecordPayment && (
-                <button onClick={() => setShowMarkPaidModal(true)} disabled={actionLoading === "mark-paid"} className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
+                <button onClick={() => setShowMarkPaidModal(true)} disabled={actionLoading === "mark-paid"} className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50">
                   {actionLoading === "mark-paid" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />} Mark as Paid
                 </button>
               )}
