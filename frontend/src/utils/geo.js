@@ -37,6 +37,28 @@ const RULE_WORDS = {
   value_error: () => "This value is not valid.",
 };
 
+/** Rewrites validator wording ("Legal name: String should have at most 255 characters, ...") into plain words. */
+export function plainMessage(message) {
+  if (!message) return message;
+  return String(message)
+    .split(/,\s+(?=[A-Z][\w ]*:\s)/)
+    .map((part) => {
+      const m = part.match(/^([^:]+):\s*(.*)$/);
+      const label = m ? m[1] : "";
+      const rule = m ? m[2] : part;
+      let text = null;
+      let n;
+      if ((n = rule.match(/^String should have at most (\d+) characters?/i))) text = `must be ${n[1]} characters or fewer`;
+      else if (/^String should have at least/i.test(rule) || /^Field required/i.test(rule)) text = "is required";
+      else if (/^Value error/i.test(rule) || /^Input should/i.test(rule)) text = "is not valid";
+      if (text === null) return part;
+      return label ? `${label} ${text}` : `This ${text}`;
+    })
+    .join("; ");
+}
+
+const VALIDATOR_WORDING = /(^|:\s)(String should|Field required|Value error|Input should)/i;
+
 /** Turns an API error into { field: plain message }. `_form` carries anything that belongs to no single field. */
 export function plainFieldErrors(err) {
   const out = {};
@@ -45,10 +67,12 @@ export function plainFieldErrors(err) {
       const f = e.field;
       if (f) out[f] = (RULE_WORDS[e.type] || (() => "This value is not valid."))(f);
     }
-  } else if (err?.serverFields?.length === 1 && err.message && !/^String should|^Field required|^Value error/i.test(err.message)) {
+  } else if (err?.serverFields?.length === 1 && err.message && !VALIDATOR_WORDING.test(err.message)) {
     out[err.serverFields[0]] = err.message;
   }
-  if (!Object.keys(out).length) out._form = err?.message && !/^String should|^Field required|^Value error|^Input should/i.test(err.message)
-    ? err.message : "Check the highlighted fields and try again.";
+  if (!Object.keys(out).length) out._form = err?.message
+    ? (!VALIDATOR_WORDING.test(err.message) ? err.message
+      : /^(String should|Field required|Value error|Input should)/i.test(err.message) ? "Check the highlighted fields and try again." : plainMessage(err.message))
+    : "Check the highlighted fields and try again.";
   return out;
 }

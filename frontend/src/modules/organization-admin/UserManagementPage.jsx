@@ -406,6 +406,7 @@ export default function OrgAdminUserManagementPage() {
             </div>
             <div className="relative">
               <select
+                aria-label="Filter by role"
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value)}
                 className="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border appearance-none cursor-pointer outline-none transition-colors focus:border-blue-400"
