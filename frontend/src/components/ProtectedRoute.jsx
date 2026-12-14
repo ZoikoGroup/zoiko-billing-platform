@@ -51,7 +51,7 @@ export default function ProtectedRoute() {
   if (role && ROLE_PATH_RULES[role]) {
     const isAllowed = ROLE_PATH_RULES[role](location.pathname);
     if (!isAllowed) {
-      return <Navigate to={ROLE_DEFAULT_REDIRECT[role] || "/login"} replace />;
+      return <Navigate to={ROLE_DEFAULT_REDIRECT[role] || "/login"} replace state={{ noAccess: location.pathname }} />;
     }
   }
   return <Outlet />;

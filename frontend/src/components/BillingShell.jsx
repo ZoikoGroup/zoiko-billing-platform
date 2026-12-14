@@ -1,3 +1,4 @@
+import NoAccessNotice from "./NoAccessNotice";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { prefetchHandlers } from "../routePrefetch";
 import { Link, NavLink, Navigate, useLocation, useNavigate } from "react-router-dom";
@@ -1076,6 +1077,7 @@ export default function BillingShell({ children }) {
               which would prevent sticky page bars from pinning to <main>. */}
           <div className="min-w-0 max-w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip px-4 pt-6 pb-24 sm:px-6 lg:px-8">
             {/* Super-admin page headers all take the sidebar's navy. */}
+            <NoAccessNotice />
             <PageHeaderAccentContext.Provider value={isSuperAdmin ? "navy" : null}>
               <Suspense fallback={<ContentSkeleton />}>
                 {lock.checking ? (

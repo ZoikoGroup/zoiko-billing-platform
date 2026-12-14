@@ -1,7 +1,7 @@
 import {
   History, Lock,
 } from "lucide-react";
-import { NavLink, Navigate, useParams } from "react-router-dom";
+import { NavLink, Navigate, useLocation, useParams } from "react-router-dom";
 import {
   AlertOctagon, AlertTriangle, BadgeCheck, BarChart3, Building2, ClipboardList, Copy, FileCheck2, Globe2, KeyRound, LayoutDashboard, Package,
   Percent, PlugZap, Scale, ScrollText, ShieldCheck, UserSquare2, Wrench,
@@ -67,11 +67,12 @@ function NoTenantAccess() {
 
 export default function TaxGovernancePage() {
   const { section } = useParams();
+  const location = useLocation();
   const user = getStoredUser();
   if (!canReadTenantTax(user?.role)) return <NoTenantAccess />;
   const visible = GOVERNANCE_SECTIONS.filter((s) => !s.visibleTo || s.visibleTo(user?.role));
   const current = visible.find((s) => s.key === section);
-  if (!current) return <Navigate to="/billing/tax/governance/overview" replace />;
+  if (!current) return <Navigate to="/billing/tax/governance/overview" replace state={GOVERNANCE_SECTIONS.some((s) => s.key === section) ? { noAccess: location.pathname } : undefined} />;
   const Screen = current.element;
   return (
     <div className="space-y-5">
