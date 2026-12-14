@@ -78,7 +78,7 @@ export default function TaxGovernancePage() {
     <div className="space-y-5">
       <PageHeader
         title="Tax governance"
-        description="Entities, registrations, activations and evidence for governed tax. Every proposal is approved by Zoiko's tax approver."
+        description="Entities, registrations, activations and evidence for governed tax. Activations and regime changes are approved by Zoiko's tax approver; other proposals by a different finance approver in your organization."
         icon={ShieldCheck}
         crumbs={[{ label: "Tax", href: "/billing/tax" }, { label: "Tax governance" }]}
       />

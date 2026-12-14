@@ -96,7 +96,7 @@ Why registrations should not move to Super Admin:
 
 If the Zoiko Payroll compliance centre is the model, the parts that carry over are the Super Admin approval queue, cross-tenant monitoring by counts, and the global reference data. Tenant data entry stays with the tenant.
 
-UI text to update when the Tenant Tax Approver lands: the Tax governance header now says "Every proposal needs a different finance approver"; it should say "Every proposal is approved by Zoiko's tax approver".
+UI text (updated 14 Dec 2026, UX-019): the Tax governance header now reads "Activations and regime changes are approved by Zoiko's tax approver; other proposals by a different finance approver in your organization." Both statements are true today: activations and regime changes go to Zoiko, classifications and provider connections stay with the tenant's finance approver.
 
 ## What changes after the planned implementation
 
