@@ -53,6 +53,15 @@ describe("Product List dialogs", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("New Product: every visible field is reachable by its label (UX-008)", async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Add Product" }));
+    const dialog = await screen.findByRole("dialog", { name: "New Product" });
+    for (const label of ["Product Name *", "Description", "Category", "Brand", "Product Type *", "Status", "Default Price *", "Preferred Currency", "Billing Frequency", "Default Discount (%)", "Invoice Description"]) {
+      expect(within(dialog).getByLabelText(label)).toBeInTheDocument();
+    }
+  });
+
   it("New Product: the code field says it auto-generates and previews the next code", async () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Add Product" }));
