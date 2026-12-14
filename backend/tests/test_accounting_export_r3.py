@@ -138,3 +138,34 @@ def test_internal_service_path_still_writes_the_file_sink(w, tmp_path):
     finally:
         contract.register_sink("file_json", contract.FileJsonSink)
     assert out["status"] == "completed" and len(list(tmp_path.glob("*.json"))) == 1
+
+
+# ── Part 5 (14 Dec): truthful states ──────────────────────────────────────────
+
+def test_connection_card_is_not_connected_by_default_and_fails_closed(w):
+    c = contract.connection_status(w["org"].id)
+    assert c["state"] == "NOT_CONNECTED" and c["detail"] == "Connection unavailable" and c["controls_enabled"] is False
+    assert router.targets(organization_id=w["org"].id)["connection"]["state"] == "NOT_CONNECTED"
+
+
+def test_connection_card_connected_only_with_a_reviewed_transport(w, zs):
+    assert contract.connection_status(w["org"].id)["state"] == "CONNECTED"
+
+
+def test_batch_states_never_claim_verification(w, zs):
+    world_with_documents(w)
+    out = run(w)
+    assert out is not None
+    assert out["delivery_state"] in {"SUBMITTED_PENDING", "BLOCKED", "READY"}
+    assert out["delivery_state"] != "POSTED"
+    assert out["reconciliation_state"] == "NOT_VERIFIED" and out["verified_by_destination"] is False
+
+
+def test_empty_batch_is_nothing_to_export_not_matched():
+    s = AccountingExportService.derived_states(SimpleNamespace(records_sent=0, records_failed=0, reconciliation={"matched": True, "by_type": {}}))
+    assert s["reconciliation_state"] == "NOTHING_TO_EXPORT" and s["delivery_state"] == "READY"
+
+
+def test_failed_records_mean_blocked():
+    s = AccountingExportService.derived_states(SimpleNamespace(records_sent=3, records_failed=1, reconciliation={"by_type": {"invoice": {}}}))
+    assert s["delivery_state"] == "BLOCKED" and s["reconciliation_state"] == "NOT_VERIFIED"

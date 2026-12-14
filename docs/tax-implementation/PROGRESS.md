@@ -789,3 +789,22 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 ## 9 Dec, Part D and E
 - Part D: `Round4Screens.a11y.test.jsx` (axe) for Release evidence and Pilot readiness; the existing tax and Round 2 axe tests already cover the other screens and run in CI through the full vitest step. No new findings; colour contrast, focus visibility and target size remain a manual browser audit (QA lead).
 - Part E: register and matrix totals unchanged (141 / 0 / 69 / 0; 50 / 0 / 7 / 5). Migrations to apply in production, in order: `a4c6e8b0d2f3` then `b6d8f0a2c4e7` (both additive, downgrade-safe).
+
+## 14 Dec, Parts 0-4
+- Part 0: merged `origin/main` (PR #191) into `tax/p0-gaps` without conflicts; migration graph test passes; all of the 9 Dec prompt was already done.
+- Part 1: `TAX_CONFORMANCE_REVIEW.md` (every register row checked; referenced test files all exist). Two gaps found: no test that frozen tax snapshot rows cannot change (CONF-IMMUTABLE), and no dedicated test for the unpaid Checkout branch (CL-P09).
+- Part 2: added `test_tax_snapshot_immutable.py` (3) and `test_checkout_unpaid_never_paid.py` (6). Test files only; no Stripe source touched.
+- Part 3: `tax/issued_tax_facts.py`, a read-only accessor (`issued_tax_facts/1`) that returns the tax facts stored on an issued invoice, credit note or debit note and never recomputes. Missing data shows as `NOT_RECORDED`. Tests: `test_issued_tax_facts.py` (7).
+- Part 4: `docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md` (UX01-UX10, source events, binding register B01-B12 and OP01-OP08 all OPEN, Suite-team questions). `.gitignore` now un-ignores `docs/zoikosuite/`.
+
+## 14 Dec, Parts 5-10 (ZoikoSuite, Billing side only)
+- Part 5: Accounting Export page shows a "Not connected - Connection unavailable" card with disabled controls, a context header, and delivery / reconciliation states derived by the server. A batch is never shown as Matched or Posted: Billing has no read-back from ZoikoSuite.
+- Part 6: versioned CSV + JSON ZIP with manifest (`POST /accounting-export/v2/download`), formula-safe, privacy allowlist, audited, "not posted to ZoikoSuite". Part 7: stable `effect_id`, canonical hash, envelope, conflict quarantine (migration `c8e0a2b4d6f9`). Part 8: outbox behind `ZOIKOSUITE_OUTBOX_RECORDING` (default OFF), worker, bindings, pause, MFA redrive (migration `e6b8d0f2a4c7`). Part 9: SYNTHETIC double, F01-F12, reconciliation layer 1 (migration `f8a0c2e4b6d9`).
+- Part 10: `docs/zoikosuite/ZS_INTEGRATION_STATUS.md`. Register now 232 rows: TESTED 152, IN_PROGRESS 2 (ZS-INT-06 wiring, ZS-INT-19 backfill), BLOCKED 78, OPEN 0. Base matrix unchanged. Not done: wiring the outbox into issuing code, legacy backfill, worker schedule, UI for exceptions / bindings / pause.
+
+## 14 Dec (tax), Parts 0-7: everything up to the Tax Lead's signature
+- Part 0: merged main (no conflicts), ZoikoSuite specs 06-09 and both 14 Dec prompts committed. Part 1: `sources/SOURCE_REGISTER.md/.csv` (34 rows, all DRAFT, reviewer empty). UK 7 rows verified from GOV.UK, 2 leads unread, 1 refused; all 9 AU rows refused by the ATO/ABR sites, so AU values are EMPTY. Existing sources S9-S12 and S16 reused by reference; nothing written to the database.
+- Part 2: `draft_rules_uk_au.py` (24 rules, each citing register rows; values only from verified rows; never imported by the engine). Tests prove an unpublished or approved-but-unpublished pack resolves to no engine. Part 3: 12 draft fixtures (8 with expected values, 4 blocked on unreadable sources); every one with an expected value matches the code; none edited to fit.
+- Part 4: existing review flow checked and pinned (maker `tax_reviewer`, checker/publisher `tax_publisher` with MFA, reject with reason); `TAX_LEAD_REVIEW_PACK_UK_AU.md` with 13 questions. Gaps not built: per-rule comments and in-app fixture signature (the pack says how to work around them).
+- Part 5: `test_e2e_governed_uk_au.py` (5 tests): quote, issue, PDF, credit note, liability report, VAT/BAS preview and export v2 tie out for UK and AU. Part 6: `http_transports.py`, `scripts/free_sandbox.py` and `FREE_SANDBOX_SETUP.md` (local-server tests only; nothing registered or called).
+- Part 7: register 243 rows (TESTED 157, IN_PROGRESS 2, BLOCKED 84, OPEN 0); 7 rows wait only for the Tax Lead (UK). Base matrix unchanged.

@@ -27,13 +27,16 @@ const { current, tcc, exportSvc, commercial } = vi.hoisted(() => ({
     "listFxPolicies", "getFxStatus", "listFxRates", "approveFxPolicy", "retireFxPolicy", "createFxPolicy", "loadFxRate",
     "getSourceLicences", "getVerificationStatus",
   ].map((k) => [k, vi.fn()])),
-  exportSvc: { listExportBatches: vi.fn(), listExportTargets: vi.fn(), runExport: vi.fn() },
+  exportSvc: { getExportContext: vi.fn(), downloadExportPackage: vi.fn(), downloadExportJson: vi.fn(), listExportBatches: vi.fn(), listExportTargets: vi.fn(), runExport: vi.fn() },
   commercial: { getWebhookInboxSummary: vi.fn(), getWebhookInboxEvents: vi.fn(), replayWebhookInboxEvent: vi.fn() },
 }));
 
 vi.mock("../../api/client", async (importOriginal) => ({ ...(await importOriginal()), getStoredUser: () => current.user }));
 vi.mock("./taxComplianceService", () => Object.fromEntries(Object.keys(tcc).map((k) => [k, (...a) => tcc[k](...a)])));
 vi.mock("../../service/accountingExportService", () => ({
+  getExportContext: (...a) => exportSvc.getExportContext(...a),
+  downloadExportPackage: (...a) => exportSvc.downloadExportPackage(...a),
+  downloadExportJson: (...a) => exportSvc.downloadExportJson(...a),
   listExportBatches: (...a) => exportSvc.listExportBatches(...a),
   listExportTargets: (...a) => exportSvc.listExportTargets(...a),
   runExport: (...a) => exportSvc.runExport(...a),
@@ -65,6 +68,7 @@ const scope = (myGates = []) => ({
 beforeEach(() => {
   Object.values(tcc).forEach((f) => f.mockReset());
   Object.values(exportSvc).forEach((f) => f.mockReset());
+  exportSvc.getExportContext.mockResolvedValue({ organization: "Acme Ltd", seller: "Not recorded", destination: "ZoikoSuite", environment: "development", data_as_of: "2026-12-14T10:00:00+00:00" });
   Object.values(commercial).forEach((f) => f.mockReset());
 });
 afterEach(() => cleanup());
