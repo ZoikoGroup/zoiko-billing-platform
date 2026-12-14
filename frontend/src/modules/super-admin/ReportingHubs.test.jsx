@@ -562,13 +562,40 @@ describe("ReliabilityPage", () => {
     // The stopped/failing job must be read first, not buried under the healthy one.
     expect(screen.getByText("Failing job").compareDocumentPosition(screen.getByText("Healthy job")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("boom")).toBeInTheDocument();
-    expect(screen.getByText(/1 failed/)).toBeInTheDocument();
+    expect(screen.getByText(/1 failing/)).toBeInTheDocument();
     // No fabricated "Integration Health" / "SLO" module tiles: this codebase
     // has no connector abstraction and no SLO policy engine to report on, so
     // the honest choice is to not render them at all (the header description
     // says so explicitly instead of showing a green lie).
     expect(screen.queryByText("Integration Health")).not.toBeInTheDocument();
     expect(screen.queryByText(/SLO \/ Error Budget/)).not.toBeInTheDocument();
+  });
+
+  it("explains when the scheduler is off and turns a raw SQL error into a plain sentence", async () => {
+    getJobTelemetry.mockResolvedValue({
+      scheduler_enabled: false,
+      jobs: [
+        {
+          job_name: "stripe_event_inbox_job",
+          display_name: "Stripe Webhook Inbox Worker (retries and dead-letter)",
+          last_status: "failed",
+          freshness: "unknown",
+          expected_interval_minutes: 1,
+          last_started_at: "2026-01-01T00:00:00Z",
+          last_error: '(psycopg.errors.UndefinedColumn) column stripe_events.next_attempt_at does not exist LINE 1: SELECT ...',
+        },
+      ],
+    });
+    render(
+      <Wrapper initialEntries={["/super-admin/reliability"]}>
+        <ReliabilityPage />
+      </Wrapper>
+    );
+    await waitFor(() => expect(screen.getByText("Stripe Webhook Inbox Worker")).toBeInTheDocument());
+    expect(screen.getByText(/Background jobs are switched off on this server/)).toBeInTheDocument();
+    expect(screen.getByText(/missing the "stripe_events.next_attempt_at" column/)).toBeInTheDocument();
+    expect(screen.getByText("Technical details")).toBeInTheDocument();
+    expect(screen.getByText(/normally runs every 1 min/)).toBeInTheDocument();
   });
 
   it("renders a retryable error — not the empty state — when job telemetry fails", async () => {

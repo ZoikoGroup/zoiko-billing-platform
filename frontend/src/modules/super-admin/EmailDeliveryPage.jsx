@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, HelpCircle, Mail, RefreshCw, Send, XCircle } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, HelpCircle, Info, Mail, RefreshCw, Send, XCircle } from "lucide-react";
 import {
   getEmailDeliveryOverview,
   listEmailDeliveryFailures,
@@ -9,6 +9,7 @@ import {
 import { PageHeader, DataTable, Button, SectionCard, Modal, Field, FORM_CONTROL_CLASS } from "../../components/billing-ui";
 import { ErrorState, EmptyState, StatusBadge, Pagination, SuccessMessage } from "../../components/billing-shared";
 import { formatDateTime } from "./constants";
+import { describeEmail, explainFailure, explainNoResend, parseServerDate } from "./emailDeliveryText";
 
 /**
  * B3 — real operational visibility into email/SMTP delivery health.
@@ -18,80 +19,100 @@ import { formatDateTime } from "./constants";
  * than hidden: the audit log does not store the full render context of a
  * send, so "resend" only works for template families this codebase already
  * has a proper business-record resend path for (invoice / credit note /
- * refund / write-off). Everything else shows as "not resendable from here".
+ * refund / write-off). Everything else shows as "can't resend".
  */
 
 const PAGE_SIZE = 20;
 
+// "Suppressed" is the log's word; to an operator it means we chose not to send.
 const EMAIL_STATUS_OPTIONS = [
   { value: "FAILED", label: "Failed", color: "bg-red-100 text-red-700" },
-  { value: "SUPPRESSED", label: "Suppressed", color: "bg-amber-100 text-amber-700" },
+  { value: "SUPPRESSED", label: "Blocked", color: "bg-amber-100 text-amber-700" },
 ];
+
+const fmtWhen = (value) => formatDateTime(parseServerDate(value));
 
 const HEALTH_META = {
   healthy: {
-    label: "Healthy",
+    label: "Working",
     icon: CheckCircle2,
     card: "border-emerald-200 bg-emerald-50/60",
     text: "text-emerald-700",
-    detail: "Recent send attempts are mostly succeeding.",
+    detail: "Most recent emails are going out. Older failures below may already be fixed.",
   },
   degraded: {
-    label: "Degraded",
+    label: "Having problems",
     icon: XCircle,
     card: "border-red-200 bg-red-50/60",
     text: "text-red-700",
-    detail: "More than half of the last 20 tracked attempts failed. This is also raised in the Attention Queue.",
+    detail: "More than half of the last 20 emails failed. The failures below say why. This is also raised in Triage & Attention.",
   },
   unknown: {
     label: "Not enough data",
     icon: HelpCircle,
     card: "border-slate-200 bg-white",
     text: "text-slate-600",
-    detail: "Too few recent send attempts to judge health either way. Send a test email to check SMTP now.",
+    detail: "Too few recent emails to tell. Send a test email to check the email server now.",
   },
 };
 
-function fmtPct(value) {
-  return value == null ? "—" : `${value}%`;
-}
-
-function Metric({ label, value, tone = "text-slate-900" }) {
-  return (
-    <div>
-      <span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</span>
-      <strong className={`text-lg ${tone}`}>{value}</strong>
-    </div>
-  );
-}
+// Every send attempt ends in exactly one of these, so the rows add up to the
+// total — the old card showed Attempts 48 / Sent 22 / Failed 1 and left the
+// other 25 in a footnote, which read as if numbers were missing.
+const OUTCOMES = [
+  { key: "sent", label: "Delivered", help: "Handed to the email server successfully.", bar: "bg-emerald-500", text: "text-emerald-700" },
+  { key: "failed", label: "Failed", help: "The email server refused or errored.", bar: "bg-red-500", text: "text-red-600" },
+  { key: "suppressed", label: "Blocked", help: "Deliberately not sent (bounced or unsubscribed address).", bar: "bg-amber-400", text: "text-amber-700" },
+  { key: "duplicate", label: "Skipped, already sent", help: "The same email had already gone out, so it wasn't sent twice.", bar: "bg-slate-300", text: "text-slate-600" },
+  { key: "superseded", label: "Skipped, replaced", help: "A newer version of the email was sent instead.", bar: "bg-slate-200", text: "text-slate-600" },
+  { key: "queued", label: "Waiting to send", help: "Queued and not attempted yet.", bar: "bg-sky-400", text: "text-sky-700" },
+];
 
 function VolumeStatCard({ title, stats }) {
+  const problems = stats ? stats.failed + stats.suppressed : 0;
   const highFailure = stats?.failure_rate_pct != null && stats.failure_rate_pct > 10;
+  const total = stats?.total_attempts || 0;
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
         {stats && (
-          <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${highFailure ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-600"}`}>
-            {fmtPct(stats.failure_rate_pct)} failure
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+              stats.failed === 0 ? "bg-emerald-50 text-emerald-700" : highFailure ? "bg-red-100 text-red-700" : "bg-amber-50 text-amber-800"
+            }`}
+          >
+            {stats.failed === 0 ? "No failures" : `${stats.failed} failed (${stats.failure_rate_pct}%)`}
           </span>
         )}
       </div>
       {!stats ? (
         <p className="mt-3 text-sm text-slate-500">Unavailable</p>
+      ) : total === 0 ? (
+        <p className="mt-3 text-sm text-slate-500">No emails were attempted in this period.</p>
       ) : (
         <>
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Metric label="Attempts" value={stats.total_attempts} />
-            <Metric label="Sent" value={stats.sent} tone="text-emerald-700" />
-            <Metric label="Failed" value={stats.failed} tone={stats.failed > 0 ? "text-red-600" : "text-slate-900"} />
-            <Metric label="Suppressed" value={stats.suppressed} tone={stats.suppressed > 0 ? "text-amber-700" : "text-slate-900"} />
+          <p className="mt-3 text-sm text-slate-600">
+            <strong className="text-2xl font-extrabold text-slate-900">{total}</strong>{" "}
+            {total === 1 ? "email" : "emails"} attempted
+            {problems === 0 ? " — all went out or were safely skipped." : ""}
+          </p>
+          <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+            {OUTCOMES.map((o) =>
+              stats[o.key] > 0 ? <div key={o.key} className={o.bar} style={{ width: `${(stats[o.key] / total) * 100}%` }} /> : null
+            )}
           </div>
-          {(stats.queued > 0 || stats.duplicate > 0 || stats.superseded > 0) && (
-            <p className="mt-3 text-xs text-slate-500">
-              Also {stats.queued} queued · {stats.duplicate} duplicate · {stats.superseded} superseded
-            </p>
-          )}
+          <dl className="mt-3 space-y-1.5">
+            {OUTCOMES.filter((o) => stats[o.key] > 0 || o.key === "sent" || o.key === "failed").map((o) => (
+              <div key={o.key} className="flex items-center justify-between gap-3 text-xs" title={o.help}>
+                <dt className="flex items-center gap-2 text-slate-600">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${o.bar}`} aria-hidden="true" />
+                  {o.label}
+                </dt>
+                <dd className={`font-semibold tabular-nums ${stats[o.key] > 0 ? o.text : "text-slate-400"}`}>{stats[o.key]}</dd>
+              </div>
+            ))}
+          </dl>
         </>
       )}
     </div>
@@ -126,7 +147,7 @@ function TestEmailModal({ open, onClose }) {
       open={open}
       onClose={onClose}
       title="Send a test email"
-      description="Sends one message right now using the platform's current SMTP settings."
+      description="Sends one message right now using the platform's current email server (SMTP) settings."
       icon={Send}
       size="sm"
       footer={
@@ -166,15 +187,18 @@ function TestEmailModal({ open, onClose }) {
   );
 }
 
+const orgLabel = (r) => r.organization_name || (r.organization_id ? `Org #${r.organization_id}` : "Platform email (no organization)");
+
 function FailureDetailModal({ row, onClose, onResend, resending }) {
   if (!row) return null;
-  const reason = row.error_message || row.suppression_reason;
+  const raw = row.error_message || row.suppression_reason;
+  const { cause, fix } = explainFailure(row);
   return (
     <Modal
       open
       onClose={onClose}
-      title="Failed send"
-      description={row.recipient}
+      title={row.status === "SUPPRESSED" ? "Email blocked" : "Email failed"}
+      description={`${describeEmail(row)} to ${row.recipient}`}
       icon={Mail}
       size="md"
       footer={
@@ -189,6 +213,14 @@ function FailureDetailModal({ row, onClose, onResend, resending }) {
       }
     >
       <div className="space-y-4">
+        <div className={`rounded-2xl border p-4 ${row.status === "SUPPRESSED" ? "border-amber-200 bg-amber-50/60" : "border-red-100 bg-red-50/60"}`}>
+          <p className="text-sm font-semibold text-slate-900">{cause}</p>
+          <p className="mt-1 text-sm leading-6 text-slate-700">
+            <span className="font-semibold">What to do: </span>
+            {fix}
+          </p>
+        </div>
+
         <dl className="grid grid-cols-1 gap-x-6 gap-y-3 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-xs sm:grid-cols-2">
           <div>
             <dt className="font-semibold text-slate-500">Status</dt>
@@ -196,32 +228,41 @@ function FailureDetailModal({ row, onClose, onResend, resending }) {
           </div>
           <div>
             <dt className="font-semibold text-slate-500">When</dt>
-            <dd className="mt-1 text-slate-800">{formatDateTime(row.sent_at)}</dd>
+            <dd className="mt-1 text-slate-800">{fmtWhen(row.sent_at)}</dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-slate-500">Recipient</dt>
+            <dd className="mt-1 break-all text-slate-800">{row.recipient}</dd>
           </div>
           <div>
             <dt className="font-semibold text-slate-500">Organization</dt>
-            <dd className="mt-1 text-slate-800">{row.organization_name || (row.organization_id ? `Org #${row.organization_id}` : "Platform (no org)")}</dd>
-          </div>
-          <div>
-            <dt className="font-semibold text-slate-500">Event</dt>
-            <dd className="mt-1 text-slate-800">{row.event_name}</dd>
-          </div>
-          <div className="sm:col-span-2">
-            <dt className="font-semibold text-slate-500">Template</dt>
-            <dd className="mt-1 break-all font-mono text-slate-800">{row.template_id}</dd>
+            <dd className="mt-1 text-slate-800">{orgLabel(row)}</dd>
           </div>
         </dl>
-        <div>
-          <p className="text-xs font-semibold text-slate-500">{row.error_message ? "Error" : "Suppression reason"}</p>
-          <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-700">
-            {reason || "No reason recorded."}
-          </pre>
-        </div>
+
         {!row.resendable && (
-          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            {row.resend_note || "This email can't be resent from here — there is no resend path for its record type."}
+          <p className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs leading-5 text-slate-600">
+            <Info size={14} className="mt-0.5 shrink-0 text-slate-400" />
+            {explainNoResend(row)}
           </p>
         )}
+
+        <details className="rounded-xl border border-slate-200 bg-white">
+          <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-600">Technical details</summary>
+          <div className="space-y-3 border-t border-slate-100 px-3 py-3 text-xs">
+            <div>
+              <p className="font-semibold text-slate-500">{row.error_message ? "Error from the email server" : "Suppression reason"}</p>
+              <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-2 leading-5 text-slate-700">
+                {raw || "No reason recorded."}
+              </pre>
+            </div>
+            <p className="text-slate-500">
+              Event <span className="font-mono text-slate-700">{row.event_name}</span> · Template{" "}
+              <span className="font-mono text-slate-700">{row.template_id}</span>
+            </p>
+            {!row.resendable && row.resend_note && <p className="leading-5 text-slate-500">{row.resend_note}</p>}
+          </div>
+        </details>
       </div>
     </Modal>
   );
@@ -288,17 +329,32 @@ export default function EmailDeliveryPage() {
   }
 
   const totalPages = failures ? Math.max(1, Math.ceil(failures.total / PAGE_SIZE)) : 1;
+  const rows = useMemo(() => failures?.items || [], [failures]);
+
+  // When most of the listed failures share one cause (in practice: the SMTP
+  // login being rejected), say so once above the table instead of leaving the
+  // operator to read the same raw error twenty times.
+  const commonCause = useMemo(() => {
+    if (rows.length < 2) return null;
+    const tally = new Map();
+    for (const r of rows) {
+      const ex = explainFailure(r);
+      const entry = tally.get(ex.key) || { ...ex, count: 0 };
+      entry.count += 1;
+      tally.set(ex.key, entry);
+    }
+    const top = [...tally.values()].sort((a, b) => b.count - a.count)[0];
+    return top.count / rows.length >= 0.5 ? top : null;
+  }, [rows]);
 
   const columns = [
     {
       key: "recipient",
-      label: "Recipient",
+      label: "Sent to",
       render: (r) => (
         <span className="block min-w-0">
           <span className="block truncate font-medium text-slate-800">{r.recipient}</span>
-          <span className="block truncate text-[11px] text-slate-500">
-            {r.organization_name || (r.organization_id ? `Org #${r.organization_id}` : "Platform (no org)")}
-          </span>
+          <span className="block truncate text-[11px] text-slate-500">{orgLabel(r)}</span>
         </span>
       ),
     },
@@ -306,25 +362,20 @@ export default function EmailDeliveryPage() {
       key: "event_name",
       label: "Email",
       hideBelow: "lg",
-      render: (r) => (
-        <span className="block">
-          <span className="block text-xs text-slate-700">{r.event_name}</span>
-          <span className="block font-mono text-[11px] text-slate-500">{r.template_id}</span>
-        </span>
-      ),
+      render: (r) => <span className="block text-xs text-slate-700">{describeEmail(r)}</span>,
     },
     { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} options={EMAIL_STATUS_OPTIONS} /> },
     {
       key: "reason",
-      label: "Reason",
+      label: "What went wrong",
       hideBelow: "md",
       render: (r) => (
-        <span className="line-clamp-2 text-xs text-slate-600" title={r.error_message || r.suppression_reason || ""}>
-          {r.error_message || r.suppression_reason || "—"}
+        <span className="text-xs text-slate-700" title={r.error_message || r.suppression_reason || ""}>
+          {explainFailure(r).cause}
         </span>
       ),
     },
-    { key: "sent_at", label: "When", render: (r) => <span className="whitespace-nowrap text-xs text-slate-500">{formatDateTime(r.sent_at)}</span> },
+    { key: "sent_at", label: "When", render: (r) => <span className="whitespace-nowrap text-xs text-slate-500">{fmtWhen(r.sent_at)}</span> },
     {
       key: "actions",
       label: "",
@@ -345,8 +396,8 @@ export default function EmailDeliveryPage() {
             Resend
           </Button>
         ) : (
-          <span className="text-[11px] text-slate-500" title={r.resend_note || "Not resendable from here."}>
-            Not resendable
+          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400" title={explainNoResend(r)}>
+            <Info size={12} /> Can't resend
           </span>
         ),
     },
@@ -355,15 +406,16 @@ export default function EmailDeliveryPage() {
   const health = overview?.smtp_health || "unknown";
   const healthMeta = HEALTH_META[health] || HEALTH_META.unknown;
   const HealthIcon = healthMeta.icon;
+  const updatedAt = parseServerDate(overview?.generated_at);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
       <PageHeader
         title="Email Delivery"
-        description="Every email the platform tries to send — volume, failure rate, and the sends that didn't go out. Resend is available where the underlying record supports it."
+        description="Is the platform's email going out? See how many emails were sent recently, which ones didn't go out and why, and resend them where possible."
         icon={Mail}
         accent="brand"
-        meta={overview?.generated_at ? `Updated ${formatDateTime(overview.generated_at)}` : null}
+        meta={updatedAt ? `Updated ${formatDateTime(updatedAt)}` : null}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" icon={Send} onClick={() => setTestOpen(true)}>
@@ -394,7 +446,7 @@ export default function EmailDeliveryPage() {
         ) : (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div className={`rounded-2xl border p-5 ${healthMeta.card}`}>
-              <h3 className="text-sm font-semibold text-slate-800">SMTP health</h3>
+              <h3 className="text-sm font-semibold text-slate-800">Email server (SMTP)</h3>
               {loading && !overview ? (
                 <div className="mt-3 h-8 w-32 animate-pulse rounded-lg bg-slate-200/70" aria-hidden="true" />
               ) : (
@@ -402,7 +454,7 @@ export default function EmailDeliveryPage() {
                   <HealthIcon size={22} /> {healthMeta.label}
                 </p>
               )}
-              <p className="mt-2 text-xs text-slate-600">{healthMeta.detail}</p>
+              <p className="mt-2 text-xs leading-5 text-slate-600">{healthMeta.detail}</p>
             </div>
             <VolumeStatCard title="Last 24 hours" stats={overview?.last_24h} />
             <VolumeStatCard title="Last 7 days" stats={overview?.last_7d} />
@@ -413,23 +465,42 @@ export default function EmailDeliveryPage() {
           variant="standard"
           accent="brand"
           icon={Mail}
-          title="Failed and suppressed sends"
-          description="Newest first. Select a row for the full error. Resend is offered only for invoices, credit notes, refunds and write-offs."
+          title="Emails that didn't go out"
+          description="All time, newest first. Failed means the email server refused or errored; Blocked means the platform deliberately didn't send it. Click a row to see what to do."
           actions={
             failures?.total > 0 ? (
-              <span className="rounded-full bg-red-100 px-2.5 py-1 text-xs font-bold text-red-700">{failures.total} total</span>
+              <span className="rounded-full bg-red-100 px-2.5 py-1 text-xs font-bold text-red-700">{failures.total} in total</span>
             ) : null
           }
         >
           {failuresError ? (
             <ErrorState title="Unable to load recent failures" message={failuresError} onRetry={load} />
-          ) : !loading && (failures?.items || []).length === 0 ? (
-            <EmptyState icon={CheckCircle2} title="No failed sends" message="Every tracked email send attempt has succeeded." />
+          ) : !loading && rows.length === 0 ? (
+            <EmptyState icon={CheckCircle2} title="No failed emails" message="Every email the platform tried to send went out." />
           ) : (
             <>
+              {commonCause && (
+                <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" />
+                    <div className="text-sm">
+                      <p className="font-semibold text-amber-900">
+                        {commonCause.count === rows.length ? "All" : `${commonCause.count} of the ${rows.length}`} emails listed
+                        {totalPages > 1 ? " on this page" : ""}: {commonCause.cause.charAt(0).toLowerCase() + commonCause.cause.slice(1)}
+                      </p>
+                      <p className="mt-0.5 text-xs leading-5 text-amber-900/80">{commonCause.fix}</p>
+                    </div>
+                  </div>
+                  {commonCause.key.startsWith("smtp_") && (
+                    <Button size="sm" variant="secondary" icon={Send} onClick={() => setTestOpen(true)}>
+                      Send test email
+                    </Button>
+                  )}
+                </div>
+              )}
               <DataTable
                 columns={columns}
-                data={failures?.items || []}
+                data={rows}
                 loading={loading}
                 rowKey={(r) => r.id}
                 onRowClick={(row) => setSelected(row)}
@@ -438,7 +509,7 @@ export default function EmailDeliveryPage() {
               {failures && failures.total > PAGE_SIZE && (
                 <div className="mt-4">
                   <Pagination page={page} totalPages={totalPages} onPageChange={setPage}>
-                    {failures.total} failure(s)
+                    {failures.total} {failures.total === 1 ? "email" : "emails"} didn't go out
                   </Pagination>
                 </div>
               )}

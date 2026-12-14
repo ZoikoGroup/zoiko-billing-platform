@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   Activity,
   Database,
   Zap,
-  HelpCircle,
   CheckCircle2,
   XCircle,
+  Clock,
+  PauseCircle,
+  Workflow,
   ClipboardList,
   ClipboardCheck,
   RefreshCw,
@@ -18,6 +20,7 @@ import { ErrorState } from "../../components/billing-shared";
 import { formatDateTime } from "./constants";
 import TriagePage from "./TriagePage";
 import ProductionAcceptancePage from "./ProductionAcceptancePage";
+import { jobDescription, jobDisplayName } from "./dashboardActivity";
 
 /**
  * ZB-SA-CMD-003 §12 Lens 4 — Reliability.
@@ -42,22 +45,63 @@ import ProductionAcceptancePage from "./ProductionAcceptancePage";
  * it. Nothing reachable from the current UI linked to it.
  */
 
-const FRESHNESS_STYLES = {
-  fresh: { className: "text-emerald-700", icon: CheckCircle2, label: "Fresh" },
-  stale: { className: "text-amber-600", icon: HelpCircle, label: "Stale" },
-  unknown: { className: "text-slate-500", icon: HelpCircle, label: "Unknown" },
+// Worst-first ordering for the job list, so a stopped or failing job is the
+// first thing read rather than the twentieth.
+const JOB_SEVERITY_ORDER = { failed: 0, unknown: 1, stale: 2, fresh: 3 };
+// Plain-language job states. Backend freshness: "stale" = late (more than 2x
+// its interval since the last run), "unknown" = more than 4x, or never ran.
+const JOB_SEVERITY_STYLES = {
+  failed: {
+    chip: "bg-red-100 text-red-700", row: "bg-red-50/70", text: "text-red-600", icon: XCircle,
+    label: "failing", title: "Failing",
+    help: "Its last run ended with an error.",
+  },
+  unknown: {
+    chip: "bg-slate-200 text-slate-700", row: "bg-slate-50", text: "text-slate-600", icon: PauseCircle,
+    label: "not running", title: "Not running",
+    help: "It hasn't run for much longer than its schedule (or never ran). Usually the scheduler is off or the server restarted.",
+  },
+  stale: {
+    chip: "bg-amber-100 text-amber-700", row: "bg-amber-50/40", text: "text-amber-700", icon: Clock,
+    label: "running late", title: "Running late",
+    help: "It missed its usual schedule but ran recently.",
+  },
+  fresh: {
+    chip: "bg-emerald-100 text-emerald-700", row: "", text: "text-emerald-700", icon: CheckCircle2,
+    label: "healthy", title: "Healthy",
+    help: "Running on schedule with no errors.",
+  },
 };
 
-// Worst-first ordering for the job list, so a stopped or failing job is the
-// first thing read rather than the twentieth. Mirrors the P0-first convention
-// used by the Command Center's AttentionModule.
-const JOB_SEVERITY_ORDER = { failed: 0, unknown: 1, stale: 2, fresh: 3 };
-const JOB_SEVERITY_STYLES = {
-  failed: { chip: "bg-red-100 text-red-700", label: "failed" },
-  unknown: { chip: "bg-slate-100 text-slate-600", label: "unknown" },
-  stale: { chip: "bg-amber-100 text-amber-700", label: "stale" },
-  fresh: { chip: "bg-emerald-100 text-emerald-700", label: "healthy" },
-};
+function everyLabel(minutes) {
+  if (!minutes) return null;
+  if (minutes < 60) return `every ${minutes} min`;
+  if (minutes % 1440 === 0) return minutes === 1440 ? "once a day" : `every ${minutes / 1440} days`;
+  if (minutes % 60 === 0) return minutes === 60 ? "every hour" : `every ${minutes / 60} hours`;
+  return `every ${minutes} min`;
+}
+
+function sinceLabel(value) {
+  if (!value) return null;
+  const s = String(value);
+  const t = new Date(s.includes("T") && !/([zZ]|[+-]\d{2}:?\d{2})$/.test(s) ? `${s}Z` : s);
+  return Number.isNaN(t.getTime()) ? null : formatAge(t);
+}
+
+// Turn a raw exception string (often a long, truncated SQL error) into one
+// sentence an operator can act on. The raw text stays under "Technical details".
+export function summarizeJobError(raw) {
+  const text = String(raw || "");
+  const column = text.match(/column\s+"?([\w.]+)"?\s+does not exist/i);
+  if (column) return `The database is missing the "${column[1]}" column. A database migration hasn't been applied on this server; run "alembic upgrade head".`;
+  const table = text.match(/relation\s+"?([\w.]+)"?\s+does not exist/i);
+  if (table) return `The database is missing the "${table[1]}" table. A database migration hasn't been applied on this server; run "alembic upgrade head".`;
+  if (/could not connect|connection refused|server closed the connection|OperationalError.*connect/i.test(text)) return "The job couldn't connect to the database.";
+  if (/timed? ?out|timeout/i.test(text)) return "The job took too long and was stopped.";
+  if (/stripe/i.test(text) && /(auth|api key|permission)/i.test(text)) return "Stripe rejected the request; check the Stripe API keys.";
+  const firstLine = text.split("\n")[0].replace(/^\(?[\w.]+\.\w+(Error|Exception|Column)\)?\s*/, "").trim();
+  return firstLine.length > 160 ? `${firstLine.slice(0, 157)}…` : firstLine || "The last run ended with an error.";
+}
 
 function jobSeverity(job) {
   if (job.last_status === "failed") return "failed";
@@ -94,7 +138,7 @@ const HUB_TABS = [
     icon: Activity,
     title: "System Health",
     description:
-      "Service health, background job health and freshness. Integration health and SLO/error-budget modules are not shown — no connector abstraction or SLO policy engine exists yet in this codebase (see docs/SUPER_ADMIN_CURRENT_STATE.md).",
+      "Is the platform working right now? Checks the database, the shared cache and every automated background job, with what each one does and what to do if it isn't healthy.",
   },
   {
     key: "incidents",
@@ -102,7 +146,7 @@ const HUB_TABS = [
     icon: ClipboardList,
     title: "Incidents & Processing Failures",
     description:
-      "Real-time incident response, 7-stage processing pipeline telemetry, circuit-breaker safety controls, and retry of failed background jobs.",
+      "Open incidents, failed background processing you can retry, and the safety controls that pause parts of billing during an incident.",
   },
   {
     key: "release-control",
@@ -110,7 +154,7 @@ const HUB_TABS = [
     icon: ClipboardCheck,
     title: "Release Control",
     description:
-      "The ZB-COM-BILL-001 §26 mandatory production acceptance checklist — a point-in-time architecture assessment, not live monitoring.",
+      "The go-live checklist: every requirement Zoiko Billing must meet before launch, whether it is done, and what is still missing.",
   },
 ];
 const VALID_HUB_TABS = HUB_TABS.map((t) => t.key);
@@ -134,6 +178,7 @@ function CountChip({ count, severity, active, onToggle }) {
       aria-pressed={active}
       onClick={() => onToggle(severity)}
       disabled={count === 0 && !active}
+      title={`${JOB_SEVERITY_STYLES[severity].title}: ${JOB_SEVERITY_STYLES[severity].help} Click to show only these.`}
       className={`rounded-full px-2.5 py-0.5 text-xs font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:cursor-default disabled:opacity-50 ${
         JOB_SEVERITY_STYLES[severity].chip
       } ${active ? "ring-2 ring-slate-700 ring-offset-1" : ""}`}
@@ -167,6 +212,7 @@ export default function ReliabilityPage() {
   const [healthCheckedAt, setHealthCheckedAt] = useState(null);
   const [healthLatencyMs, setHealthLatencyMs] = useState(null);
   const [jobs, setJobs] = useState(null);
+  const [schedulerEnabled, setSchedulerEnabled] = useState(null);
   const [jobsError, setJobsError] = useState(null);
   const [jobsCheckedAt, setJobsCheckedAt] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -207,6 +253,7 @@ export default function ReliabilityPage() {
 
     if (j.status === "fulfilled") {
       setJobs(j.value?.jobs || []);
+      setSchedulerEnabled(typeof j.value?.scheduler_enabled === "boolean" ? j.value.scheduler_enabled : null);
       setJobsCheckedAt(new Date());
     } else {
       // Never leave `jobs` null on failure: null is the "not loaded yet" value
@@ -244,13 +291,16 @@ export default function ReliabilityPage() {
     const ordered = [...(jobs || [])].sort((a, b) => {
       const bySeverity = JOB_SEVERITY_ORDER[jobSeverity(a)] - JOB_SEVERITY_ORDER[jobSeverity(b)];
       if (bySeverity !== 0) return bySeverity;
-      return String(a.display_name || a.job_name).localeCompare(String(b.display_name || b.job_name));
+      return jobDisplayName(a).localeCompare(jobDisplayName(b));
     });
     const needle = jobFilter.trim().toLowerCase();
     return ordered.filter(
       (job) =>
         (!severityFilter || jobSeverity(job) === severityFilter) &&
-        (!needle || `${job.display_name || ""} ${job.job_name || ""}`.toLowerCase().includes(needle))
+        (!needle ||
+          `${jobDisplayName(job)} ${job.display_name || ""} ${job.job_name || ""} ${jobDescription(job)}`
+            .toLowerCase()
+            .includes(needle))
     );
   }, [jobs, jobFilter, severityFilter]);
 
@@ -258,16 +308,20 @@ export default function ReliabilityPage() {
   const dbConnected = health?.database === "connected";
   const redisConnected = health?.redis === "connected";
 
-  // One sentence the operator can read before any card: is anything wrong?
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  // One sentence the operator can read before any card: is anything wrong,
+  // and what should they do about it?
   const overall = healthError || !dbConnected
-    ? { tone: "red", title: "Service health check failing", detail: healthError ? "The health endpoint could not be reached." : "The database is not reachable from the API." }
+    ? { tone: "red", title: "The platform can't reach its database", detail: healthError ? "The health check itself didn't respond, so the backend may be down. Check the server and try again." : "The backend is running but can't connect to the database, so most pages will fail. Check the database server." }
     : jobsError
-    ? { tone: "amber", title: "Job telemetry unavailable", detail: "The API is up, but background job health could not be read." }
+    ? { tone: "amber", title: "Background job status couldn't be loaded", detail: "The platform is up, but the job status check didn't respond. Try Refresh." }
+    : schedulerEnabled === false
+    ? { tone: "amber", title: "Background jobs are switched off on this server", detail: `The scheduler is off, so billing runs, reminders, payment syncing and health checks aren't running. That's why ${plural(counts.unknown + counts.stale, "job shows", "jobs show")} as not running. Turn on ENABLE_RECURRING_BILLING_SCHEDULER and redeploy.` }
     : counts.failed > 0
-    ? { tone: "red", title: `${counts.failed} background job${counts.failed === 1 ? " is" : "s are"} failing`, detail: "Open the Incidents tab to retry failed jobs with a recorded reason." }
+    ? { tone: "red", title: `${plural(counts.failed, "background job is", "background jobs are")} failing`, detail: "See the error under each failing job below, then retry it from the Incidents tab once the cause is fixed." }
     : counts.stale + counts.unknown > 0
-    ? { tone: "amber", title: "Some jobs are overdue or have no recent runs", detail: `${counts.stale} overdue · ${counts.unknown} without a recent run.` }
-    : { tone: "emerald", title: "All systems operational", detail: "Database connected and every tracked job ran on schedule." };
+    ? { tone: "amber", title: "Some background jobs are behind schedule", detail: `${plural(counts.unknown, "job hasn't", "jobs haven't")} run for a long time and ${plural(counts.stale, "job is", "jobs are")} running late.` }
+    : { tone: "emerald", title: "Everything is working normally", detail: "The database is connected and every background job is running on schedule." };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
@@ -315,15 +369,15 @@ export default function ReliabilityPage() {
             </div>
             {counts.failed > 0 && !jobsError && (
               <Button size="sm" variant="secondary" onClick={() => setActiveHubTab("incidents")}>
-                Go to Incidents
+                Retry failed jobs
               </Button>
             )}
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <SectionCard variant="hero" accent="teal" icon={Database} title="Database Connectivity">
+            <SectionCard variant="hero" accent="teal" icon={Database} title="Database" description="Where all billing data is stored. If it's down, the platform is down.">
               {healthError ? (
-                <ErrorState message={healthError} onRetry={handleRefresh} title="Health check unreachable" />
+                <ErrorState message={healthError} onRetry={handleRefresh} title="Health check didn't respond" />
               ) : (
                 <>
                   <p className={`flex items-center gap-2 text-xl font-extrabold ${dbConnected ? "text-emerald-700" : "text-red-600"}`}>
@@ -331,9 +385,9 @@ export default function ReliabilityPage() {
                     {dbConnected ? "Connected" : "Unavailable"}
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
-                    {health?.status
-                      ? `Service reports "${health.status}".`
-                      : "The health endpoint returned no status field."}
+                    {dbConnected
+                      ? "Reading and saving data normally."
+                      : "The backend can't reach the database. Most pages will fail until it's back."}
                   </p>
                   <FreshnessStamp checkedAt={healthCheckedAt} latencyMs={healthLatencyMs} />
                 </>
@@ -348,26 +402,26 @@ export default function ReliabilityPage() {
                 means dashboard reads are still uncached / not shared across
                 instances. */}
             {!healthError && health?.redis && (
-              <SectionCard variant="standard" accent="teal" icon={Zap} title="Cache (Redis)">
+              <SectionCard variant="standard" accent="teal" icon={Zap} title="Shared cache (Redis)" description="Speeds up dashboards by remembering recent results. Optional.">
                 <p className={`flex items-center gap-2 text-xl font-extrabold ${redisConnected ? "text-emerald-700" : "text-amber-600"}`}>
                   {redisConnected ? <CheckCircle2 size={20} /> : <XCircle size={20} />}
                   {redisConnected ? "Connected" : "Not connected"}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
                   {redisConnected
-                    ? "Dashboard reads across this hub are served from Redis, shared across every backend instance."
-                    : "Falling back to a per-instance in-process cache — set REDIS_URL on this deployment to share cached reads across instances."}
+                    ? "Every server shares one cache, so all admins see the same numbers."
+                    : "Nothing is broken: each server keeps its own cache instead, so dashboards can be slightly slower and briefly differ between servers. To fix, set REDIS_URL on this deployment."}
                 </p>
+                <FreshnessStamp checkedAt={healthCheckedAt} />
               </SectionCard>
             )}
 
-            <SectionCard variant="hero" accent="teal" title="Queues & Jobs">
+            <SectionCard variant="hero" accent="teal" icon={Workflow} title="Background jobs" description="Automated tasks: billing runs, reminders, payment syncing, health checks.">
               {jobsError ? (
                 <>
-                  <p className="text-sm font-semibold text-red-600">Job telemetry unavailable</p>
+                  <p className="text-sm font-semibold text-red-600">Status couldn't be loaded</p>
                   <p className="mt-1 text-xs text-slate-500">
-                    The scheduler telemetry endpoint could not be reached, so job health cannot be claimed — this is a
-                    failed request, not an idle scheduler. Retry to re-request it.
+                    The job status check didn't respond. This doesn't mean the jobs stopped; we just can't see them right now.
                   </p>
                   <div className="mt-3">
                     <Button size="sm" variant="secondary" icon={RefreshCw} onClick={handleRefresh}>
@@ -377,12 +431,17 @@ export default function ReliabilityPage() {
                 </>
               ) : (
                 <>
-                  <Link
-                    to="/super-admin/tenant-health"
-                    className="block text-sm font-semibold text-slate-800 hover:text-brand-700"
-                  >
-                    {failing.length > 0 ? `${failing.length} job(s) need attention →` : "All tracked jobs healthy →"}
-                  </Link>
+                  <p className={`flex items-center gap-2 text-xl font-extrabold ${failing.length === 0 ? "text-emerald-700" : counts.failed > 0 ? "text-red-600" : "text-amber-600"}`}>
+                    {failing.length === 0 ? <CheckCircle2 size={20} /> : <XCircle size={20} />}
+                    {failing.length === 0 ? "All healthy" : `${failing.length} of ${(jobs || []).length} need attention`}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {schedulerEnabled === false
+                      ? "Scheduler is off on this server, so no job is running."
+                      : schedulerEnabled
+                        ? "Scheduler is running."
+                        : "See the list below for each job."}
+                  </p>
                   <FreshnessStamp checkedAt={jobsCheckedAt} />
                 </>
               )}
@@ -391,7 +450,8 @@ export default function ReliabilityPage() {
 
           <SectionCard
             variant="standard"
-            title="Job Freshness Summary"
+            title="All background jobs"
+            description="Problems are listed first. Click a count to show only those jobs; hover a status to see what it means."
             actions={
               jobs !== null && !jobsError ? (
                 <div className="flex flex-wrap gap-1.5" aria-label="Job health counts">
@@ -413,15 +473,15 @@ export default function ReliabilityPage() {
                 <ErrorState
                   message={jobsError}
                   onRetry={handleRefresh}
-                  title="Job telemetry could not be loaded"
+                  title="Background job status couldn't be loaded"
                 />
               </div>
             ) : jobs === null ? (
-              <p className="text-xs text-slate-500">Loading job telemetry…</p>
+              <p className="text-xs text-slate-500">Loading background jobs…</p>
             ) : jobs.length === 0 ? (
               <p className="text-xs text-slate-500">
-                No job runs recorded yet — the telemetry request succeeded and the scheduler has no run history to report
-                (expected while the scheduler is disabled or before its first run).
+                No background job has run on this server yet. That's expected right after a deploy or while the scheduler
+                is switched off.
               </p>
             ) : (
               <>
@@ -433,7 +493,7 @@ export default function ReliabilityPage() {
                     <SearchInput
                       value={jobFilter}
                       onChange={setJobFilter}
-                      placeholder="Filter jobs…"
+                      placeholder="Search jobs by name…"
                       aria-label="Filter jobs by name"
                     />
                   </div>
@@ -450,40 +510,56 @@ export default function ReliabilityPage() {
                     </button>
                   </p>
                 ) : (
-                  <div className="space-y-1">
+                  <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200">
                     {visibleJobs.map((job) => {
                       const severity = jobSeverity(job);
-                      const style = FRESHNESS_STYLES[job.freshness] || FRESHNESS_STYLES.unknown;
-                      const FreshnessIcon = style.icon;
+                      const style = JOB_SEVERITY_STYLES[severity];
+                      const StatusIcon = style.icon;
+                      const since = sinceLabel(job.last_started_at);
+                      const every = everyLabel(job.expected_interval_minutes);
+                      const errorSummary = job.last_error ? summarizeJobError(job.last_error) : null;
                       return (
-                        <div
+                        <li
                           key={job.job_name}
-                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm ${
-                            severity === "failed" ? "bg-red-50/70" : severity === "fresh" ? "" : "bg-amber-50/40"
-                          }`}
+                          data-testid={`job-row-${job.job_name}`}
+                          className={`flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm ${style.row}`}
                         >
-                          <span className="min-w-0">
-                            <span className="font-medium text-slate-700">{job.display_name || job.job_name}</span>
-                            {job.last_error && <span className="mt-0.5 block text-xs text-red-600">{job.last_error}</span>}
-                            {job.last_started_at && (
-                              <span className="mt-0.5 block text-[11px] text-slate-400">
-                                Last run {formatDateTime(job.last_started_at)}
-                              </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-slate-800">{jobDisplayName(job)}</p>
+                            <p className="mt-0.5 text-xs text-slate-500">{jobDescription(job)}</p>
+                            <p className="mt-1 text-[11px] text-slate-400">
+                              {since ? (
+                                <span title={formatDateTime(job.last_started_at)}>Last ran {since}</span>
+                              ) : (
+                                "Has never run on this server"
+                              )}
+                              {every ? ` · normally runs ${every}` : ""}
+                            </p>
+                            {errorSummary && (
+                              <div className="mt-2 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs">
+                                <p className="font-semibold text-red-700">What went wrong: {errorSummary}</p>
+                                <details className="mt-1">
+                                  <summary className="cursor-pointer text-slate-500 hover:text-slate-700">
+                                    Technical details
+                                  </summary>
+                                  <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-slate-600">
+                                    {job.last_error}
+                                  </pre>
+                                </details>
+                              </div>
                             )}
-                          </span>
+                          </div>
                           <span
-                            className={`flex items-center gap-1.5 text-xs font-semibold ${
-                              severity === "failed" ? "text-red-600" : style.className
-                            }`}
+                            title={style.help}
+                            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${style.chip}`}
                           >
-                            {severity === "failed" ? <XCircle size={13} /> : <FreshnessIcon size={13} />}{" "}
-                            {severity === "failed" ? "Failed" : style.label}
-                            {job.expected_interval_minutes ? ` (every ${job.expected_interval_minutes}m)` : ""}
+                            <StatusIcon size={13} aria-hidden="true" />
+                            {style.title}
                           </span>
-                        </div>
+                        </li>
                       );
                     })}
-                  </div>
+                  </ul>
                 )}
               </>
             )}

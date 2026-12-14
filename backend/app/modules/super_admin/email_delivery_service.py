@@ -82,6 +82,14 @@ _HEALTH_MIN_SAMPLE = 5
 _HEALTH_FAILURE_RATIO = 0.5
 
 
+def _template_label(template_id: Optional[str]) -> Optional[str]:
+    """The registry's human description for a template id, if it has one."""
+    from app.services.email_foundation.registries import TEMPLATE_REGISTRY
+
+    definition = TEMPLATE_REGISTRY.get(template_id or "")
+    return (definition.description or None) if definition else None
+
+
 class EmailDeliveryService:
     def __init__(self, db: Session):
         self.db = db
@@ -175,6 +183,7 @@ class EmailDeliveryService:
                     "sent_at": r.sent_at,
                     "resendable": resendable,
                     "resend_note": note,
+                    "template_label": _template_label(r.template_id),
                 }
             )
         return {"items": items, "total": total}
