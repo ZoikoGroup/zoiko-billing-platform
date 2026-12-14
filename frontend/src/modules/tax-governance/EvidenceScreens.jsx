@@ -12,7 +12,7 @@ import {
 import { GstinFeedback } from "./GstinInput";
 import { canReadTaxReports } from "./ReportsScreen";
 import { HSN_SAC_MESSAGES, checkHsnSac, isGstinType } from "./indiaGst";
-import { DecisionBar, EvidenceUpload, SectionTitle, TenantEvidenceExport, canPropose, useTenantNames } from "./common";
+import { DecisionBar, EvidenceUpload, useConfirm, SectionTitle, TenantEvidenceExport, canPropose, useTenantNames } from "./common";
 import {
   addCertificate, addTaxId, decideClassification, decideManualResolution, getCustomerTaxEvidence, listJurisdictions,
   listClassifications, listManualResolutions, listReviewItems, listTaxCodes, previewClassificationImpact,
@@ -326,9 +326,11 @@ export function CustomerEvidenceScreen({ user }) {
     try { await fn(); await load(); } catch (err) { setError(err?.message || "The action failed."); } finally { setBusy(null); }
   };
   const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== "" && v != null));
+  const confirm = useConfirm();
 
   return (
     <section className={PANEL} aria-labelledby="t7-title">
+      {confirm.dialog}
       <SectionTitle id="t7-title" title="Customer tax evidence">
         Addresses (with district resolution), tax IDs and exemption certificates that decide how a customer is taxed.
       </SectionTitle>
@@ -403,7 +405,7 @@ export function CustomerEvidenceScreen({ user }) {
                   </span>
                   <span className="flex items-center gap-2">
                     <TaxStatusBadge status={t.verification_status} />
-                    {writer && <Button size="sm" loading={busy === `retire-${t.id}`} onClick={() => act(`retire-${t.id}`, () => retireTaxId(t.id))}>Retire</Button>}
+                    {writer && <Button size="sm" loading={busy === `retire-${t.id}`} onClick={() => confirm.ask({ title: "Retire this tax ID?", message: "It will no longer be used on new invoices for this customer. Invoices already issued are not changed. To use a corrected number, add it as a new tax ID.", confirmLabel: "Retire tax ID" }, () => act(`retire-${t.id}`, () => retireTaxId(t.id)))}>Retire</Button>}
                   </span>
                 </li>
               ))}
@@ -439,7 +441,7 @@ export function CustomerEvidenceScreen({ user }) {
                       <EvidenceUpload kind="exemption-certificates" id={c.id} label="Certificate document" onDone={() => load()} />
                     )}
                     {writer && c.status === "ACTIVE" && (
-                      <Button size="sm" className="mt-2" loading={busy === `revoke-${c.id}`} onClick={() => act(`revoke-${c.id}`, () => revokeCertificate(c.id))}>Revoke</Button>
+                      <Button size="sm" className="mt-2" loading={busy === `revoke-${c.id}`} onClick={() => confirm.ask({ title: "Revoke this exemption certificate?", message: "From now on the customer is taxed as if they had no exemption. Invoices already issued are not changed. This cannot be undone; the customer would need a new certificate.", confirmLabel: "Revoke certificate", tone: "danger" }, () => act(`revoke-${c.id}`, () => revokeCertificate(c.id)))}>Revoke</Button>
                     )}
                   </li>
                 );

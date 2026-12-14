@@ -197,6 +197,8 @@ describe("provider connections", () => {
     current.user = { id: 4, role: "finance_approver", organization_id: 5 };
     renderAt("providers");
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    // UX-002: approving asks first.
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(svc.decideProviderConnection).toHaveBeenCalledWith(40, true, {}));
   });
 
@@ -586,6 +588,8 @@ describe("shadow compare (tenant)", () => {
     current.user = APPROVER;
     renderAt("shadow");
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    // UX-002: approving asks first.
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(svc.decideShadow).toHaveBeenCalledWith(5, true, {}));
   });
 
@@ -652,6 +656,8 @@ describe("remediation", () => {
     current.user = APPROVER;
     renderAt("remediation");
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    // UX-002: approving asks first.
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(svc.decideRemediation).toHaveBeenCalledWith(4, true, {}));
     expect(screen.getByText(/1 row\(s\) removed and archived · 1 not identical, left alone/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reverse from archive" })).not.toBeInTheDocument();   // finance can't
