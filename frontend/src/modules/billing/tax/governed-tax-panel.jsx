@@ -8,7 +8,7 @@ import GovernedDebitNoteModal from "./governed-debit-note";
 import EInvoicePanel, { GstSplit, componentsOfSummary } from "./india-statutory";
 import { governedTaxApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
-import { OWNER_LABELS, TaxStatusBadge } from "./governed-tax-status";
+import { TaxStatusBadge, ownerLabel } from "./governed-tax-status";
 
 const titleize = (value) => String(value || "").replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 
@@ -194,7 +194,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
               <li key={`${b.code}-${i}`}>
                 <span>{b.reason}</span>
                 <span className="block text-xs">
-                  Who resolves it: {OWNER_LABELS[b.owner] || b.owner}. {b.resolution}
+                  Who resolves it: {ownerLabel(b.owner)}. {b.resolution}
                 </span>
               </li>
             ))}
