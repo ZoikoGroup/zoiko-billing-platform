@@ -13,6 +13,7 @@ import {
   GitBranch,
   ScrollText,
   LifeBuoy,
+  Trash2,
 } from "lucide-react";
 import {
   getCommercialOrganizationDetail,
@@ -22,6 +23,7 @@ import {
   transitionOrganizationLifecycle,
   getCommercialAccountTrialStatus,
 } from "../../service/commercialService";
+import DeleteOrganizationModal, { canDeleteOrganization } from "./DeleteOrganizationModal";
 import { PageHeader, DataTable, Modal, Field, Select, Button } from "../../components/billing-ui";
 import { StatusBadge, ErrorState, PageSkeleton, EmptyState, SuccessMessage } from "../../components/billing-shared";
 import {
@@ -311,6 +313,7 @@ export default function OrganizationDetailPage() {
   const [notice, setNotice] = useState(null);
   const [classificationModalOpen, setClassificationModalOpen] = useState(false);
   const [transitionModalOpen, setTransitionModalOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   // `silent` refreshes after a mutation without swapping the page for a
   // skeleton — and a failed silent refresh is reported inline, never by
@@ -426,7 +429,20 @@ export default function OrganizationDetailPage() {
   const org = overview.organization || {};
   const readiness = overview.onboarding_readiness || {};
 
-  const profileRow = (label, value) => <InfoRow label={label} value={displayValue(value)} />;
+  // A value missing everywhere (Organization row, billing settings, legal
+  // entity — the API already merges those) reads as a muted "Not provided".
+  const profileRow = (label, value) => (
+    <InfoRow
+      label={label}
+      value={
+        value === null || value === undefined || String(value).trim() === "" ? (
+          <span className="font-normal italic text-slate-400">Not provided</span>
+        ) : (
+          displayValue(value)
+        )
+      }
+    />
+  );
 
   const subscription = detail?.current_subscription || null;
   const plan = detail?.plan || null;
@@ -642,8 +658,8 @@ export default function OrganizationDetailPage() {
                 {profileRow("Currency", profile?.currency ?? org.currency)}
                 {profileRow("Timezone", profile?.timezone)}
                 {profileRow("Registration number", profile?.registration_number)}
-                {profileRow("Tax number", profile?.tax_no)}
-                {profileRow("Fiscal year", profile?.fiscal_year_start ? `${profile?.fiscal_year_start} — ${profile?.fiscal_year_end}` : "—")}
+                {profileRow(profile?.tax_no_label ? `Tax number (${profile.tax_no_label})` : "Tax number", profile?.tax_no)}
+                {profileRow("Fiscal year", profile?.fiscal_year_start ? `${profile?.fiscal_year_start} — ${profile?.fiscal_year_end}` : null)}
               </div>
             </div>
           </SectionCard>
@@ -833,7 +849,35 @@ export default function OrganizationDetailPage() {
             />
           </SectionCard>
         )}
+
+        {canDeleteOrganization({ organization_code: orgCode }) && (
+          <section aria-label="Danger zone" className="rounded-2xl border border-red-200 bg-red-50/40 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-red-800"><AlertTriangle size={15} aria-hidden="true" /> Danger zone</h3>
+                <p className="mt-1 max-w-2xl text-xs text-red-900/80">
+                  Permanently delete {orgName} and everything that belongs to it, including users, invoices and payment history.
+                  This cannot be undone. To stop access but keep its records, deactivate the organization instead.
+                </p>
+              </div>
+              <Button variant="destructive" icon={Trash2} onClick={() => setDeleteOpen(true)}>
+                Delete organization
+              </Button>
+            </div>
+          </section>
+        )}
       </div>
+
+      {deleteOpen && (
+        <DeleteOrganizationModal
+          organization={{ ...org, id: org.id ?? Number(organizationId), organization_name: orgName, organization_code: orgCode }}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={(message) => {
+            setDeleteOpen(false);
+            navigate("/super-admin/organizations", { state: { notice: message } });
+          }}
+        />
+      )}
     </div>
   );
 }

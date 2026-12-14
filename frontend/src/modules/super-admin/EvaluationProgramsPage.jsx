@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Clock, Plus, RefreshCw, ShieldCheck, Timer } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Info, Plus, Power, RefreshCw, ShieldCheck, Timer } from "lucide-react";
 import { listCommercialPlans } from "../../service/commercialService";
 import {
   listEvaluationPrograms,
@@ -58,6 +58,83 @@ const optionLabel = (options, value) => options.find((o) => o.value === value)?.
 
 const planLabel = (row) => row.plan_code || `plan #${row.plan_id}`;
 
+// "essentials" -> "Essentials", "pro_plus" -> "Pro Plus".
+const titleCase = (code) =>
+  String(code || "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+
+// Human plan names: the backend's plan_name, else the loaded catalogue, else
+// the code made readable.
+function planDisplayName(name, code, id, plansById) {
+  return name || plansById?.[id]?.plan_name || titleCase(code) || (id != null ? `Plan #${id}` : "");
+}
+
+const signupPlanName = (program, plansById) =>
+  planDisplayName(program.plan_name, program.plan_code, program.plan_id, plansById);
+
+// No granted plan = the default trial bundle, which is Professional's.
+const trialFeaturesName = (program, plansById) =>
+  program.granted_plan_id == null && !program.granted_plan_code
+    ? "Professional"
+    : planDisplayName(program.granted_plan_name, program.granted_plan_code, program.granted_plan_id, plansById);
+
+// "Ava Admin" (with the email as a tooltip), else the email, else the id.
+function actorText(id, name, email) {
+  if (id == null) return null;
+  return name || email || `User #${id}`;
+}
+
+const CAP_TYPE_LABELS = {
+  integer: "Number limit — lowers the plan's limit",
+  boolean: "On/off — can switch the feature off",
+};
+const capTypeLabel = (type) =>
+  CAP_TYPE_LABELS[type] || `${type ? titleCase(type) : "Other"} — not applied during trials`;
+
+/**
+ * A one-paragraph, plain-English description of what a program does,
+ * generated from its stored terms. Older programs may hold end-of-trial
+ * settings the system doesn't carry out; those are described honestly.
+ */
+function describeProgram(program, plansById) {
+  const signup = signupPlanName(program, plansById);
+  const features = trialFeaturesName(program, plansById);
+  const days = Number(program.duration_days);
+  const length = Number.isFinite(days) && days > 0 ? `${days}-day` : "";
+  const parts = [`New ${signup} customers get a ${length ? `${length} ` : ""}free trial with ${features} features.`];
+  parts.push(
+    program.payment_requirement === "card_required_upfront"
+      ? "A card is required at sign-up."
+      : "No card is needed to start the trial."
+  );
+  const manual = program.conversion_policy === "manual";
+  const suspend = program.expiry_action === "suspend";
+  if (manual && suspend) {
+    parts.push(
+      "When the trial ends, the customer must pay to continue; if they don't, the account becomes read-only for a short recovery window and is then suspended."
+    );
+  } else {
+    parts.push(
+      `This program uses an older end-of-trial setting (${optionLabel(CONVERSION_POLICY_OPTIONS, program.conversion_policy)}, ${optionLabel(EXPIRY_ACTION_OPTIONS, program.expiry_action)}) that the system doesn't carry out automatically, so these trials are left as they are when they end.`
+    );
+  }
+  return parts.join(" ");
+}
+
+// Short help text for each term in the details view.
+const TERM_HELP = {
+  length: "How long the free trial lasts, counted from sign-up.",
+  features: "Trial users get this plan's features while the trial runs.",
+  card: "Whether customers must add a payment card before the trial starts.",
+  trialEnd: "What the customer needs to do to keep using the product.",
+  noPay: "What happens to the account if the trial ends without payment.",
+  approvedBy: "An administrator must approve a program before it can be switched on.",
+  createdBy: "Who set up this program.",
+  created: "When this program was set up.",
+};
+
 // cap_value is a JSON column — it may be a number, boolean, string or object.
 function formatCapValue(value) {
   if (value === null || value === undefined) return "—";
@@ -110,7 +187,8 @@ export default function EvaluationProgramsPage({ embedded = false } = {}) {
   // replaces the whole table — a rejected toggle must not hide the list.
   const [actionError, setActionError] = useState(null);
   const [notice, setNotice] = useState(null);
-  const [detail, setDetail] = useState(null);
+  const [detailId, setDetailId] = useState(null);
+  const setDetail = useCallback((row) => setDetailId(row ? row.id : null), []);
   const { confirm, ConfirmationDialog } = useConfirmationDialog();
 
   const load = useCallback(async () => {
@@ -157,6 +235,14 @@ export default function EvaluationProgramsPage({ embedded = false } = {}) {
     }
     return m;
   }, [programs]);
+
+  const plansById = useMemo(() => {
+    const m = {};
+    for (const p of plans) m[p.id] = p;
+    return m;
+  }, [plans]);
+
+  const detail = useMemo(() => programs.find((p) => p.id === detailId) || null, [programs, detailId]);
 
   const counts = useMemo(() => {
     const c = {};
@@ -279,11 +365,12 @@ export default function EvaluationProgramsPage({ embedded = false } = {}) {
         label: "Signup Plan",
         render: (row) => (
           <span>
-            <span className="block font-medium text-slate-700">{planLabel(row)}</span>
+            <span className="block font-medium text-slate-700">
+              {signupPlanName(row, plansById)}{" "}
+              <span className="font-mono text-xs font-normal text-slate-400">{planLabel(row)}</span>
+            </span>
             <span className="block text-xs text-slate-500">
-              {row.granted_plan_code
-                ? <>grants <span className="font-semibold">{row.granted_plan_code}</span> features</>
-                : "grants default (Professional) features"}
+              Trial includes <span className="font-semibold">{trialFeaturesName(row, plansById)}</span> features
             </span>
           </span>
         ),
@@ -314,7 +401,7 @@ export default function EvaluationProgramsPage({ embedded = false } = {}) {
       },
       {
         key: "payment_requirement",
-        label: "Card",
+        label: "Card at Sign-up",
         render: (row) => <PolicyText options={PAYMENT_REQUIREMENT_OPTIONS} value={row.payment_requirement} />,
       },
       {
@@ -332,7 +419,9 @@ export default function EvaluationProgramsPage({ embedded = false } = {}) {
         label: "Approved By",
         render: (row) =>
           row.approved_by ? (
-            <span className="text-xs text-slate-600">user #{row.approved_by}</span>
+            <span className="text-xs text-slate-600" title={row.approved_by_email || undefined}>
+              {actorText(row.approved_by, row.approved_by_name, row.approved_by_email)}
+            </span>
           ) : (
             <span className="text-xs font-medium text-amber-700">Not approved</span>
           ),
@@ -358,7 +447,7 @@ export default function EvaluationProgramsPage({ embedded = false } = {}) {
                 loading={approvingId === row.id}
                 disabled={busy}
                 onClick={() => handleApprove(row)}
-                title="Record your approval (§B3) so this program can be activated"
+                title="Approve this program so it can be switched on for new signups"
               >
                 Approve
               </Button>
@@ -379,7 +468,7 @@ export default function EvaluationProgramsPage({ embedded = false } = {}) {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [togglingId, approvingId, activeByPlan, busy]
+    [togglingId, approvingId, activeByPlan, busy, plansById]
   );
 
   const selectedPlan = plans.find((p) => String(p.id) === String(form.plan_id));
@@ -463,7 +552,7 @@ export default function EvaluationProgramsPage({ embedded = false } = {}) {
             accent="violet"
             icon={Clock}
             title="Configured Trial Programs"
-            description="Click a row to see its details and per-feature trial caps."
+            description="Click a row to see the program in plain words, its status and any feature limits during the trial."
             actions={
               programs.length > 0 ? (
                 <SearchInput value={search} onChange={setSearch} placeholder="Search by plan or program #…" className="w-full sm:w-64" />
@@ -591,69 +680,160 @@ export default function EvaluationProgramsPage({ embedded = false } = {}) {
       <Modal
         open={!!detail}
         onClose={() => setDetail(null)}
-        title={detail ? `Program #${detail.id} — ${planLabel(detail)}` : ""}
-        description="Trial terms plus any per-feature caps. When a trial starts, number caps lower the granted limit and on/off caps can switch a feature off; other cap types are not applied."
-        icon={ShieldCheck}
+        title={
+          detail ? (
+            <span>
+              {signupPlanName(detail, plansById)} trial program{" "}
+              <span className="ml-1 align-middle text-xs font-medium text-slate-400">#{detail.id}</span>
+            </span>
+          ) : ""
+        }
+        ariaLabel={detail ? `${signupPlanName(detail, plansById)} trial program #${detail.id}` : undefined}
+        description={detail ? `Trial terms for new ${signupPlanName(detail, plansById)} signups.` : ""}
+        icon={Clock}
         size="lg"
       >
         {detail && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              {programStatusPill(detail.is_active)}
-              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-600">Trial length: {displayValue(detail.duration_days)} days</span>
-              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-600">
-                Features from: {detail.granted_plan_code || "Default (Professional)"}
-              </span>
-            </div>
-            <dl className="grid gap-x-6 gap-y-3 rounded-2xl border border-slate-200 p-4 text-xs sm:grid-cols-2">
-              {[
-                ["Card requirement", optionLabel(PAYMENT_REQUIREMENT_OPTIONS, detail.payment_requirement)],
-                ["When the trial ends", optionLabel(CONVERSION_POLICY_OPTIONS, detail.conversion_policy)],
-                ["If the customer doesn't pay", optionLabel(EXPIRY_ACTION_OPTIONS, detail.expiry_action)],
-                ["Approved by", detail.approved_by ? `user #${detail.approved_by}` : "Not approved"],
-                ["Created by", detail.created_by ? `user #${detail.created_by}` : "—"],
-                ["Created", detail.created_at ? formatDateTime(detail.created_at) : "—"],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <dt className="font-semibold uppercase tracking-wide text-slate-500">{label}</dt>
-                  <dd className="mt-0.5 text-sm text-slate-700">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Caps ({displayValue(detail.caps?.length || 0)})</p>
-              {(detail.caps || []).length === 0 ? (
-                <p className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-500">
-                  No per-feature caps configured for this program.
-                </p>
-              ) : (
-                <div className="overflow-x-auto rounded-2xl border border-slate-200">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50">
-                      <tr>
-                        <th className="px-3 py-2 font-semibold text-slate-500">Entitlement</th>
-                        <th className="px-3 py-2 font-semibold text-slate-500">Type</th>
-                        <th className="px-3 py-2 font-semibold text-slate-500">Cap Value</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {detail.caps.map((cap) => (
-                        <tr key={cap.id} className="border-t border-slate-100">
-                          <td className="px-3 py-2 font-mono text-slate-700">{cap.entitlement_key || `definition #${cap.entitlement_definition_id}`}</td>
-                          <td className="px-3 py-2 text-slate-500">{cap.value_type || "—"}</td>
-                          <td className="px-3 py-2 text-slate-700">{formatCapValue(cap.cap_value)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
+          <ProgramDetails
+            program={detail}
+            plansById={plansById}
+            busy={busy}
+            approving={approvingId === detail.id}
+            toggling={togglingId === detail.id}
+            onApprove={() => handleApprove(detail)}
+            onToggle={() => handleToggle(detail)}
+          />
         )}
       </Modal>
 
       {ConfirmationDialog}
+    </div>
+  );
+}
+
+function StatusCallout({ program, signupName, busy, approving, toggling, onApprove, onToggle }) {
+  if (program.is_active) {
+    return (
+      <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+        <p className="flex items-start gap-2 text-sm text-emerald-800">
+          <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>
+            <span className="font-semibold">Active — offered to customers.</span> New {signupName} signups get these trial
+            terms.
+          </span>
+        </p>
+        <Button size="sm" variant="secondary" icon={Power} loading={toggling} disabled={busy} onClick={onToggle}>
+          Deactivate
+        </Button>
+      </div>
+    );
+  }
+  const approved = program.approved_by != null;
+  return (
+    <div role="status" className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+      <p className="flex items-start gap-2 text-sm text-amber-800">
+        <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <span>
+          <span className="font-semibold">Not offered to customers.</span>{" "}
+          {approved
+            ? `This program is approved but switched off. Activate it so new ${signupName} signups get these terms.`
+            : `This program needs to be approved and then activated before new ${signupName} signups get these terms. Until then they get the standard free trial.`}
+        </span>
+      </p>
+      {approved ? (
+        <Button size="sm" variant="primary" icon={Power} loading={toggling} disabled={busy} onClick={onToggle}>
+          Activate
+        </Button>
+      ) : (
+        <Button size="sm" variant="primary" icon={ShieldCheck} loading={approving} disabled={busy} onClick={onApprove}>
+          Approve
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function ProgramDetails({ program, plansById, busy, approving, toggling, onApprove, onToggle }) {
+  const signupName = signupPlanName(program, plansById);
+  const featuresName = trialFeaturesName(program, plansById);
+  const caps = program.caps || [];
+  const createdBy = actorText(program.created_by, program.created_by_name, program.created_by_email);
+  const approvedBy = actorText(program.approved_by, program.approved_by_name, program.approved_by_email);
+  const terms = [
+    ["Trial length", `${displayValue(program.duration_days)} days`, TERM_HELP.length],
+    ["Trial features", `${featuresName}${program.granted_plan_id == null && !program.granted_plan_code ? " (default)" : ""}`, TERM_HELP.features],
+    ["Card at sign-up", optionLabel(PAYMENT_REQUIREMENT_OPTIONS, program.payment_requirement), TERM_HELP.card],
+    ["When the trial ends", optionLabel(CONVERSION_POLICY_OPTIONS, program.conversion_policy), TERM_HELP.trialEnd],
+    ["If the customer doesn't pay", optionLabel(EXPIRY_ACTION_OPTIONS, program.expiry_action), TERM_HELP.noPay],
+    ["Approved by", approvedBy || "Not approved yet", TERM_HELP.approvedBy, program.approved_by_email],
+    ["Created by", createdBy || "—", TERM_HELP.createdBy, program.created_by_email],
+    ["Created", program.created_at ? formatDateTime(program.created_at) : "—", TERM_HELP.created],
+  ];
+  return (
+    <div className="space-y-4">
+      <p className="text-sm leading-6 text-slate-700" data-testid="program-summary">
+        {describeProgram(program, plansById)}
+      </p>
+
+      <StatusCallout
+        program={program}
+        signupName={signupName}
+        busy={busy}
+        approving={approving}
+        toggling={toggling}
+        onApprove={onApprove}
+        onToggle={onToggle}
+      />
+
+      <dl className="grid gap-x-6 gap-y-4 rounded-2xl border border-slate-200 p-4 sm:grid-cols-2">
+        {terms.map(([label, value, help, email]) => (
+          <div key={label}>
+            <dt className="flex items-center gap-1 text-xs font-semibold text-slate-500" title={help}>
+              {label}
+              <Info size={12} className="text-slate-400" aria-hidden="true" />
+            </dt>
+            <dd className="mt-0.5 text-sm text-slate-800">
+              {value}
+              {email && email !== value && <span className="block text-xs text-slate-500">{email}</span>}
+            </dd>
+            <dd className="mt-0.5 text-xs text-slate-500">{help}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div>
+        <h3 className="text-sm font-semibold text-slate-800">Feature limits during trial</h3>
+        <p className="mb-2 text-xs text-slate-500">
+          Optional limits that apply only while the trial runs — for example fewer users, or a feature switched off.
+          They can only reduce what the {featuresName} plan includes.
+        </p>
+        {caps.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-sm text-slate-600">
+            No extra limits — trial users get the full {featuresName} features.
+          </p>
+        ) : (
+          <div className="overflow-x-auto rounded-2xl border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="px-3 py-2 font-semibold text-slate-500">Feature</th>
+                  <th className="px-3 py-2 font-semibold text-slate-500">Kind of limit</th>
+                  <th className="px-3 py-2 font-semibold text-slate-500">Limit during trial</th>
+                </tr>
+              </thead>
+              <tbody>
+                {caps.map((cap) => (
+                  <tr key={cap.id} className="border-t border-slate-100">
+                    <td className="px-3 py-2 font-mono text-slate-700">{cap.entitlement_key || `definition #${cap.entitlement_definition_id}`}</td>
+                    <td className="px-3 py-2 text-slate-500">{capTypeLabel(cap.value_type)}</td>
+                    <td className="px-3 py-2 text-slate-700">{formatCapValue(cap.cap_value)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

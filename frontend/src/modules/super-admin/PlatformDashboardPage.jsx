@@ -41,6 +41,7 @@ import {
   TrialProgressBar,
   formatTrialRemaining,
 } from "./constants";
+import { groupActivity, jobDescription, jobDisplayName, jobStatus, sortJobs } from "./dashboardActivity";
 
 const POLL_INTERVAL_MS = 60000;
 // Headline sources run first; below-the-fold sources are deferred and queued
@@ -351,8 +352,12 @@ function OrgCard({ org, onOpen, index }) {
           </span>
         ) : null}
         {(org.open_incident_count || 0) > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-600">
-            <AlertTriangle size={11} /> {org.open_incident_count}
+          <span
+            className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200"
+            title={`${org.open_incident_count} unresolved item${org.open_incident_count === 1 ? "" : "s"} in the Attention queue for this organization. Open the organization or Triage to review.`}
+          >
+            <AlertTriangle size={11} aria-hidden="true" />
+            {org.open_incident_count} open alert{org.open_incident_count === 1 ? "" : "s"}
           </span>
         )}
       </div>
@@ -531,7 +536,9 @@ export default function PlatformDashboardPage() {
       triage: [PRIORITY_HEADLINE, () => getTriageSummary(), "Triage unavailable", (v) => setTriageData(v)],
       finops: [PRIORITY_HEADLINE, () => getFinancialOperationsSummary(), "Financial operations unavailable", (v) => setFinops(v)],
       mrr: [PRIORITY_HEADLINE, () => getSaasCommercialReporting(), "Commercial reporting unavailable", (v) => setMrr(v?.mrr ?? null)],
-      activity: [PRIORITY_DEFERRED, () => listPlatformAuditLogs({ limit: 8, date_from: periodDateFrom }), "Activity unavailable", (v) => setActivity(v ? v.logs || [] : null)],
+      // Fetch more rows than are shown: one customer action writes several
+      // audit rows, which groupActivity() folds into a single entry.
+      activity: [PRIORITY_DEFERRED, () => listPlatformAuditLogs({ limit: 40, date_from: periodDateFrom }), "Activity unavailable", (v) => setActivity(v ? v.logs || [] : null)],
     };
     const [priority, call, fallbackMessage, apply] = defs[key];
     const id = (seqRef.current[key] = (seqRef.current[key] || 0) + 1);
@@ -590,7 +597,9 @@ export default function PlatformDashboardPage() {
 
   // ── Derived values (every figure traces to a real backend signal) ──────
   const incidents = triageData?.incidents?.top_items || [];
-  const pipeline = triageData?.pipeline_stages || [];
+  const pipeline = useMemo(() => sortJobs(triageData?.pipeline_stages || []), [triageData]);
+  const jobProblems = pipeline.filter((s) => jobStatus(s).key !== "healthy").length;
+  const activityEvents = useMemo(() => (activity ? groupActivity(activity) : null), [activity]);
   const controls = triageData?.safety_controls || [];
   const schedulerEnabled = triageData?.scheduler_enabled ?? false;
 
@@ -837,32 +846,80 @@ export default function PlatformDashboardPage() {
 
           {!r.triage ? <PulseBlock className="h-56 xl:col-span-2" /> : !triageData ? null : (
             <Card className="xl:col-span-2">
-              <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800"><Activity size={15} className="text-brand-600" /> Processing pipeline</h3>
-                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${schedulerEnabled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-                  {schedulerEnabled ? "Scheduler active" : "Scheduler off"}
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800"><Activity size={15} className="text-brand-600" /> Background jobs</h3>
+                  <p className="mt-0.5 text-xs text-slate-500">Automated tasks the platform runs on a schedule: billing runs, reminders, payment syncing and health checks.</p>
+                </div>
+                <span
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${schedulerEnabled ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}
+                  title={schedulerEnabled ? "This server runs scheduled jobs automatically." : "This server is not running scheduled jobs."}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${schedulerEnabled ? "bg-emerald-500" : "bg-amber-500"}`} aria-hidden="true" />
+                  {schedulerEnabled ? "Scheduler running" : "Scheduler paused"}
                 </span>
               </div>
+              {!schedulerEnabled && (
+                <p role="status" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    Automatic jobs are paused on this server, so nothing below runs until the scheduler is switched on
+                    (<code className="font-mono text-[11px]">ENABLE_RECURRING_BILLING_SCHEDULER</code>). The counts show runs from the last 24 hours.
+                  </span>
+                </p>
+              )}
               {pipeline.length === 0 ? (
-                <p className="mt-6 text-center text-xs text-slate-400">No background job has reported yet.</p>
+                <p className="mt-6 text-center text-xs text-slate-500">No background job has run yet.</p>
               ) : (
-                <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  {pipeline.slice(0, 8).map((stage) => {
-                    const stale = stage.freshness === "stale" || stage.freshness === "unknown";
-                    const failed = stage.last_status === "failed" || (stage.failure_count_24h || 0) > 0;
-                    const tone = stale ? "border-amber-200 bg-amber-50/60" : failed ? "border-red-200 bg-red-50/60" : "border-emerald-100 bg-emerald-50/40";
-                    return (
-                      <div key={stage.job_name} className={`rounded-2xl border p-3 ${tone}`}>
-                        <span className="block truncate text-[11px] font-semibold text-slate-600" title={stage.job_name}>{stage.display_name || stage.job_name}</span>
-                        <span className="mt-1 block text-xl font-extrabold text-slate-900">{stage.run_count_24h ?? 0}</span>
-                        <span className="block text-[10px] text-slate-500">runs / 24h</span>
-                        <span className={`mt-1 block text-[10px] font-bold ${stale ? "text-amber-700" : failed ? "text-red-600" : "text-emerald-600"}`}>
-                          {stale ? "Stale" : (stage.failure_count_24h || 0) > 0 ? `${stage.failure_count_24h} failed` : failed ? "Last run failed" : "Healthy"}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+                <>
+                  <p className="mt-3 text-xs font-medium text-slate-600">
+                    {jobProblems === 0
+                      ? `All ${pipeline.length} jobs are running normally.`
+                      : `${jobProblems} of ${pipeline.length} jobs need attention.`}
+                  </p>
+                  <ul className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {pipeline.slice(0, 6).map((stage) => {
+                      const status = jobStatus(stage);
+                      const tone = {
+                        failing: { box: "border-red-200 bg-red-50/50 hover:border-red-300", dot: "bg-red-500", text: "text-red-700" },
+                        not_running: { box: "border-amber-200 bg-amber-50/50 hover:border-amber-300", dot: "bg-amber-500", text: "text-amber-800" },
+                        healthy: { box: "border-slate-200 bg-white hover:border-brand-200", dot: "bg-emerald-500", text: "text-emerald-700" },
+                      }[status.key];
+                      const lastRun = relativeTime(stage.last_started_at);
+                      const runs = stage.run_count_24h ?? 0;
+                      return (
+                        <li key={stage.job_name}>
+                          <button
+                            type="button"
+                            onClick={() => navigate("/super-admin/tenant-health?tab=jobs")}
+                            className={`group flex h-full w-full flex-col rounded-2xl border p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${tone.box}`}
+                            aria-label={`${jobDisplayName(stage)}: ${status.label}. View job details`}
+                          >
+                            <span className="flex items-start justify-between gap-2">
+                              <span className="min-w-0 text-[13px] font-semibold text-slate-800" title={stage.display_name || stage.job_name}>{jobDisplayName(stage)}</span>
+                              <ChevronRight size={14} className="mt-0.5 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-slate-500" />
+                            </span>
+                            <span className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">{jobDescription(stage)}</span>
+                            <span className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-2 text-[11px]">
+                              <span className={`inline-flex items-center gap-1.5 font-semibold ${tone.text}`}>
+                                <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} aria-hidden="true" />
+                                {status.label}
+                              </span>
+                              <span className="text-slate-500">
+                                {lastRun ? `Last ran ${lastRun}` : "Never ran"} · {runs} run{runs === 1 ? "" : "s"} in 24h
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <div className="mt-3 text-right">
+                    <LinkButton onClick={() => navigate("/super-admin/tenant-health?tab=jobs")}>
+                      {pipeline.length > 6 ? `View all ${pipeline.length} jobs` : "View job details"}
+                    </LinkButton>
+                  </div>
+                </>
               )}
             </Card>
           )}
@@ -871,24 +928,39 @@ export default function PlatformDashboardPage() {
             <Card>
               <div className="flex items-center justify-between">
                 <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800"><FileText size={15} className="text-brand-600" /> Recent activity</h3>
-                <LinkButton onClick={() => navigate("/super-admin/audit-logs")}>All</LinkButton>
+                <LinkButton onClick={() => navigate("/super-admin/audit-logs")}>Full audit log</LinkButton>
               </div>
-              {!activity ? (
+              <p className="mt-0.5 text-xs text-slate-500">What changed across organizations, newest first.</p>
+              {!activityEvents ? (
                 <p className="mt-6 text-center text-xs text-amber-700">Recent activity couldn't be loaded.</p>
-              ) : activity.length === 0 ? (
-                <p className="mt-6 text-center text-xs text-slate-400">No platform events in this period.</p>
+              ) : activityEvents.length === 0 ? (
+                <p className="mt-6 text-center text-xs text-slate-500">Nothing has happened in this period.</p>
               ) : (
-                <ol className="relative mt-3 space-y-3 border-l border-slate-200 pl-4">
-                  {activity.slice(0, 6).map((log) => (
-                    <li key={log.id} className="relative">
-                      <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-brand-500" aria-hidden="true" />
-                      <p className="text-xs text-slate-700">
-                        <span className="font-semibold">{String(log.action).toLowerCase().replace(/_/g, " ")}</span>
-                        <span className="text-slate-500"> · {log.entity_type}</span>
-                      </p>
-                      <p className="text-[11px] text-slate-400">
-                        {log.actor_email || "System"} · {relativeTime(log.created_at)}
-                      </p>
+                <ol className="mt-3 space-y-1">
+                  {activityEvents.slice(0, 6).map((event) => (
+                    <li key={event.id}>
+                      <button
+                        type="button"
+                        onClick={() => navigate(event.organizationId ? `/super-admin/organizations/${event.organizationId}` : "/super-admin/audit-logs")}
+                        className="group flex w-full items-start gap-3 rounded-xl px-2 py-2 text-left transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                      >
+                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand-500" aria-hidden="true" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-semibold text-slate-800">
+                            {event.title}
+                            {event.organizationName && <span className="font-normal text-slate-500"> · {event.organizationName}</span>}
+                          </span>
+                          {event.steps.length > 0 && (
+                            <span className="block truncate text-[11px] text-slate-500" title={event.steps.join(", ")}>
+                              Includes: {event.steps.join(", ").toLowerCase()}
+                            </span>
+                          )}
+                          <span className="block truncate text-[11px] text-slate-500">
+                            {event.actor ? `By ${event.actor}` : "Automatic"} · {relativeTime(event.createdAt) || "—"}
+                          </span>
+                        </span>
+                        <ChevronRight size={14} className="mt-1 shrink-0 text-slate-300 group-hover:text-slate-500" />
+                      </button>
                     </li>
                   ))}
                 </ol>
@@ -901,7 +973,7 @@ export default function PlatformDashboardPage() {
       <p className="pd-rise flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-slate-400" style={{ animationDelay: "320ms" }}>
         <span className="inline-flex items-center gap-1">
           <span className={`h-1.5 w-1.5 rounded-full ${telemetryStale ? "bg-amber-400" : "bg-emerald-400"}`} />
-          Background telemetry {telemetryStale ? "stale" : "fresh"}
+          {telemetryStale ? "Some background jobs are behind schedule" : "Background jobs up to date"}
         </span>
         <span>Auto-refreshes every minute</span>
       </p>

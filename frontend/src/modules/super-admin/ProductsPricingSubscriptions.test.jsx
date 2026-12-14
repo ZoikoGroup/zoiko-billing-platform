@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const commercial = vi.hoisted(() => ({
   listCommercialSubscriptions: vi.fn(),
@@ -200,24 +200,78 @@ describe("UsageDiagnosticsPage", () => {
     expect(screen.queryByText(/unable to load usage diagnostics/i)).not.toBeInTheDocument();
   });
 
-  it("period filter says there are no periods yet instead of an empty list, and lists them once counters exist", async () => {
-    commercial.listCommercialUsageCounters.mockResolvedValue({ counters: [], total: 0 });
-    commercial.listOrganizations.mockResolvedValue({ organizations: [], total: 0 });
-    const { unmount } = render(<UsageDiagnosticsPage embedded />);
-    const empty = await screen.findByLabelText("Filter by period");
-    await waitFor(() => expect(empty).toBeDisabled());
-    expect(within(empty).getByRole("option")).toHaveTextContent("No periods yet");
-    unmount();
-
-    commercial.listCommercialUsageCounters.mockResolvedValue({
-      counters: [{ id: 1, organization_id: 7, entitlement_definition_id: 2, entitlement_key: "api_calls", window_key: "2026-11", count: 4, updated_at: "2026-11-02T00:00:00Z" }],
-      total: 1,
+  describe("period filter", () => {
+    beforeEach(() => {
+      // Only Date is faked, so waitFor/findBy keep their real timers.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));
+      commercial.listOrganizations.mockResolvedValue({ organizations: [], total: 0 });
     });
-    render(<UsageDiagnosticsPage embedded />);
-    await screen.findByText("api_calls");
-    const select = screen.getByLabelText("Filter by period");
-    expect(select).toBeEnabled();
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["All periods", "Nov 2026 (monthly)"]);
+    afterEach(() => vi.useRealTimers());
+
+    it("is never a dead control: with no usage it still offers All periods, this month and last month", async () => {
+      commercial.listCommercialUsageCounters.mockResolvedValue({ counters: [], total: 0 });
+      render(<UsageDiagnosticsPage embedded />);
+      const select = await screen.findByLabelText("Filter by period");
+      await screen.findByText("No usage counters yet");
+      expect(select).toBeEnabled();
+      expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+        "All periods",
+        "December 2026 (this month)",
+        "November 2026 (last month)",
+      ]);
+      expect(screen.queryByText("No periods yet")).toBeNull();
+    });
+
+    it("adds every period found in the data, newest first, in plain month names", async () => {
+      commercial.listCommercialUsageCounters.mockResolvedValue({
+        counters: [
+          { id: 1, organization_id: 7, entitlement_definition_id: 2, entitlement_key: "api_calls", window_key: "2026-08", count: 4, updated_at: "2026-08-02T00:00:00Z" },
+          { id: 2, organization_id: 7, entitlement_definition_id: 3, entitlement_key: "sms", window_key: "2026-12-03", count: 1, updated_at: "2026-12-03T00:00:00Z" },
+        ],
+        total: 2,
+      });
+      render(<UsageDiagnosticsPage embedded />);
+      await screen.findByText("api_calls");
+      const select = screen.getByLabelText("Filter by period");
+      expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+        "All periods",
+        "3 December 2026",
+        "December 2026 (this month)",
+        "November 2026 (last month)",
+        "August 2026",
+      ]);
+    });
+
+    it("filters on the server and keeps the other periods selectable", async () => {
+      const all = [
+        { id: 1, organization_id: 7, entitlement_definition_id: 2, entitlement_key: "api_calls", window_key: "2026-08", count: 4, updated_at: "2026-08-02T00:00:00Z" },
+      ];
+      commercial.listCommercialUsageCounters.mockImplementation((params = {}) =>
+        Promise.resolve(params.period ? { counters: [], total: 0 } : { counters: all, total: 1 })
+      );
+      render(<UsageDiagnosticsPage embedded />);
+      await screen.findByText("api_calls");
+      expect(commercial.listCommercialUsageCounters).toHaveBeenCalledWith({});
+
+      fireEvent.change(screen.getByLabelText("Filter by period"), { target: { value: "2026-12" } });
+      await waitFor(() => expect(commercial.listCommercialUsageCounters).toHaveBeenLastCalledWith({ period: "2026-12" }));
+      expect(await screen.findByText("No usage recorded for December 2026 (this month)")).toBeInTheDocument();
+      const options = within(screen.getByLabelText("Filter by period")).getAllByRole("option").map((o) => o.textContent);
+      expect(options).toContain("August 2026");
+
+      fireEvent.click(screen.getAllByRole("button", { name: /clear filters/i })[0]);
+      await waitFor(() => expect(commercial.listCommercialUsageCounters).toHaveBeenLastCalledWith({}));
+      expect(await screen.findByText("api_calls")).toBeInTheDocument();
+    });
+
+    it("explains the page in plain language, without spec IDs or class names", async () => {
+      commercial.listCommercialUsageCounters.mockResolvedValue({ counters: [], total: 0 });
+      render(<UsageDiagnosticsPage embedded />);
+      await screen.findByText("No usage counters yet");
+      expect(screen.getByText(/how many times an organization used a limited feature/i)).toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(/UsageMeteringService|COUNT\(\*\)|ZB-COM|UsageCounter/);
+    });
   });
 
   it("pages through the organization directory past the 200-row API cap", async () => {

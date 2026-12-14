@@ -1126,7 +1126,28 @@ class CommercialSubscriptionService:
             account_id, plan.plan_code, status.name,
         )
         self._recompute_snapshot_for_account(account_id, reason="subscription_created")
+        self._clear_no_subscription_alert(account_id)
         return subscription
+
+    def _clear_no_subscription_alert(self, account_id: int) -> None:
+        """Registration raises "registered without a subscription" when no
+        plan could be provisioned; once a subscription exists that alert is
+        no longer true. Runs in a savepoint so alert bookkeeping can never
+        fail the subscription itself."""
+        organization_id = self._organization_id_for_account(account_id)
+        if organization_id is None:
+            return
+        from app.modules.super_admin.attention_service import AttentionService
+
+        try:
+            with self.db.begin_nested():
+                AttentionService(self.db).auto_resolve(
+                    source="registration",
+                    source_key=f"registration:no_subscription:{organization_id}",
+                    resolution_note="A subscription now exists for this organization.",
+                )
+        except Exception:  # noqa: BLE001 - alerting must never fail provisioning
+            logger.warning("Could not clear registration alert for org %s", organization_id, exc_info=True)
 
     def _organization_id_for_account(self, account_id: int) -> int | None:
         account = self.db.query(CommercialAccount).filter(CommercialAccount.id == account_id).first()
