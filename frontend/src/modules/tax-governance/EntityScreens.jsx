@@ -157,7 +157,7 @@ export function EntitiesScreen({ user }) {
   return (
     <section className={PANEL} aria-labelledby="t2-title">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <SectionTitle id="t2-title" title="Legal entities">The entities that issue your invoices. Organization admins manage them.</SectionTitle>
+        <SectionTitle id="t2-title" title="Legal entities">The legal entities that issue your invoices. On an invoice or in a form each one is called the "seller entity". Organization admins manage them.</SectionTitle>
         {admin && <Button variant="primary" size="sm" icon={Plus} onClick={() => setForm({ existing: null })}>Add entity</Button>}
       </div>
       <InlineError message={error || actionError} />
