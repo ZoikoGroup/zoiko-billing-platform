@@ -98,3 +98,23 @@ def list_batches(limit: int = Query(50, ge=1, le=200), db: Session = Depends(get
 @router.get("/batches/{batch_id}")
 def get_batch(batch_id: int, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
     return AccountingExportService(db).get_batch(organization_id, batch_id)
+
+
+@router.get("/zoikosuite/exceptions")
+def zoikosuite_exceptions(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    """Exceptions queue (conflicts, blocked, rejected) for the caller's organization. Read only."""
+    from app.modules.zoikosuite.models import ZoikoSuiteException
+    rows = (db.query(ZoikoSuiteException).filter(ZoikoSuiteException.organization_id == organization_id)
+            .order_by(ZoikoSuiteException.id.desc()).limit(200).all())
+    return {"items": [{"id": r.id, "effect_id": r.effect_id, "kind": r.kind, "status": r.status, "detail": r.detail,
+                       "created_at": r.created_at.isoformat() if r.created_at else None} for r in rows]}
+
+
+@router.get("/zoikosuite/reconciliation")
+def zoikosuite_reconciliation(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    """Reconciliation run history (immutable runs), newest first. Read only."""
+    from app.modules.zoikosuite.models import ZoikoSuiteReconRun
+    rows = (db.query(ZoikoSuiteReconRun).filter(ZoikoSuiteReconRun.organization_id == organization_id)
+            .order_by(ZoikoSuiteReconRun.id.desc()).limit(50).all())
+    return {"items": [{"id": r.id, "layer": r.layer, "state": r.state, "as_of": r.as_of.isoformat(), "totals": r.totals}
+                      for r in rows]}

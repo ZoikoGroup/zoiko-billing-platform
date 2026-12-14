@@ -115,3 +115,33 @@ class ZoikoSuitePause(Base):
     set_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     mfa_verified = Column(Integer, nullable=False, default=0)
     set_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+# ── Part 9: reconciliation runs (immutable) ───────────────────────────────────
+
+class ZoikoSuiteReconRun(Base):
+    """One finished reconciliation run. Immutable: updates and deletes are refused, a new run is a new row."""
+    __tablename__ = "zs_recon_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
+    layer = Column(Integer, nullable=False, default=1)
+    state = Column(String(24), nullable=False)       # NOT_VERIFIED, NOTHING_TO_EXPORT, MATCHED_AS_OF, PARTIAL, MISMATCH
+    as_of = Column(DateTime(timezone=True), nullable=False)
+    totals = Column(JSON, nullable=False)
+    details = Column(JSON, nullable=False)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+from sqlalchemy import event as _event  # noqa: E402
+
+
+@_event.listens_for(ZoikoSuiteReconRun, "before_update")
+def _recon_run_immutable_update(mapper, connection, target):
+    raise RuntimeError("a reconciliation run is immutable; start a new run")
+
+
+@_event.listens_for(ZoikoSuiteReconRun, "before_delete")
+def _recon_run_immutable_delete(mapper, connection, target):
+    raise RuntimeError("a reconciliation run is immutable and is never deleted")
