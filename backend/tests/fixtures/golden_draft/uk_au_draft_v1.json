@@ -1,0 +1,591 @@
+{
+ "name": "uk_au_draft_v1",
+ "label": "DRAFT - expected values pending Tax Lead signature. Prepared by engineering, not tax advice.",
+ "fixtures": [
+  {
+   "id": "DRAFT-UK-001",
+   "spec_ref": "spec04 T01 / spec05 T01",
+   "title": "UK standard rate, tax-exclusive price",
+   "kind": "pack",
+   "status": "DRAFT - expected values pending Tax Lead signature",
+   "sources": [
+    "UK-01",
+    "UK-02"
+   ],
+   "signed": {
+    "status": "UNSIGNED",
+    "role": "",
+    "signature_ref": "",
+    "signed_on": ""
+   },
+   "rates": [
+    {
+     "rate_percent": "20",
+     "valid_from": "2011-01-04",
+     "valid_to": null,
+     "origin": "UK-01 quote: Standard rate | 20%"
+    }
+   ],
+   "case": {
+    "id": "DRAFT-UK-001",
+    "pack": "GB-VAT-DOMESTIC-SERVICES",
+    "seller_country": "GB",
+    "buyer_country": "GB",
+    "business": true,
+    "currency": "GBP",
+    "tax_date": "2026-03-01",
+    "transaction_class": "B2B_SERVICES",
+    "lines": [
+     {
+      "net": "100.00"
+     }
+    ]
+   },
+   "expected": {
+    "tax": "20.00",
+    "lines": [
+     {
+      "outcome": "STANDARD",
+      "rate": "20",
+      "tax": "20.00"
+     }
+    ]
+   }
+  },
+  {
+   "id": "DRAFT-UK-002",
+   "spec_ref": "spec04 T01 / spec05 T01",
+   "title": "UK standard rate, tax-inclusive price (gross 120.00 contains 100.00 net)",
+   "kind": "e2e",
+   "status": "DRAFT - expected values pending Tax Lead signature",
+   "sources": [
+    "UK-01",
+    "UK-04"
+   ],
+   "signed": {
+    "status": "UNSIGNED",
+    "role": "",
+    "signature_ref": "",
+    "signed_on": ""
+   },
+   "rates": [
+    {
+     "rate_percent": "20",
+     "valid_from": "2011-01-04",
+     "valid_to": null,
+     "origin": "UK-01"
+    }
+   ],
+   "e2e": {
+    "inclusive": true,
+    "gross": "120.00"
+   },
+   "expected": {
+    "net": "100.00",
+    "tax": "20.00",
+    "gross": "120.00"
+   },
+   "note": "Run in the Part 5 end-to-end test through the governed money path."
+  },
+  {
+   "id": "DRAFT-UK-003",
+   "spec_ref": "spec04 T02 / spec05 T02",
+   "title": "UK seller, business buyer in another country (cross-border B2B services)",
+   "kind": "pack",
+   "status": "DRAFT - expected values pending Tax Lead signature",
+   "sources": [
+    "UK-06",
+    "UK-08"
+   ],
+   "signed": {
+    "status": "UNSIGNED",
+    "role": "",
+    "signature_ref": "",
+    "signed_on": ""
+   },
+   "rates": [
+    {
+     "rate_percent": "20",
+     "valid_from": "2011-01-04",
+     "valid_to": null,
+     "origin": "UK-01"
+    }
+   ],
+   "case": {
+    "id": "DRAFT-UK-003",
+    "pack": "GB-VAT-DOMESTIC-SERVICES",
+    "seller_country": "GB",
+    "buyer_country": "FR",
+    "business": true,
+    "currency": "GBP",
+    "tax_date": "2026-03-01",
+    "transaction_class": "B2B_SERVICES",
+    "lines": [
+     {
+      "net": "100.00"
+     }
+    ]
+   },
+   "expected": {
+    "tax": null,
+    "lines": [
+     {
+      "outcome": "NOT_DETERMINED",
+      "rate": null,
+      "tax": null
+     }
+    ]
+   },
+   "expected_note": "UK-06: B2B place of supply is where the customer belongs. The legal outcome label (out of scope, with which evidence) is the Tax Lead's to decide; until then NOT_DETERMINED is the safe, expected state. Rule UK-R05 is NOT_IMPLEMENTED."
+  },
+  {
+   "id": "DRAFT-UK-004",
+   "spec_ref": "spec04 T03 / spec05 T03",
+   "title": "UK B2C digital service, location evidence",
+   "kind": "pack",
+   "status": "DRAFT - expected values pending Tax Lead signature",
+   "sources": [
+    "UK-07"
+   ],
+   "signed": {
+    "status": "UNSIGNED",
+    "role": "",
+    "signature_ref": "",
+    "signed_on": ""
+   },
+   "rates": [],
+   "case": {
+    "id": "DRAFT-UK-004",
+    "pack": "GB-VAT-DOMESTIC-SERVICES",
+    "seller_country": "GB",
+    "buyer_country": "GB",
+    "business": false,
+    "currency": "GBP",
+    "tax_date": "2026-03-01",
+    "transaction_class": "B2C_SERVICES",
+    "lines": [
+     {
+      "net": "100.00"
+     }
+    ]
+   },
+   "expected": null,
+   "blocked": "EMPTY: the location-evidence rule (UK-07) was not read; nothing is asserted until the Tax Lead supplies the rule or the source is fetched."
+  },
+  {
+   "id": "DRAFT-AU-001",
+   "spec_ref": "spec04 T04 / spec05 T04",
+   "title": "Australia, consumer, taxable",
+   "kind": "pack",
+   "status": "DRAFT - expected values pending Tax Lead signature",
+   "sources": [
+    "AU-01"
+   ],
+   "signed": {
+    "status": "UNSIGNED",
+    "role": "",
+    "signature_ref": "",
+    "signed_on": ""
+   },
+   "rates": [],
+   "case": {
+    "id": "DRAFT-AU-001",
+    "pack": "AU-GST-DOMESTIC-SERVICES",
+    "seller_country": "AU",
+    "buyer_country": "AU",
+    "business": false,
+    "currency": "AUD",
+    "tax_date": "2026-03-01",
+    "transaction_class": "B2C_SERVICES",
+    "lines": [
+     {
+      "net": "100.00"
+     }
+    ]
+   },
+   "expected": null,
+   "blocked": "EMPTY: the GST rate source (AU-01) refused automated access (403); no rate is asserted."
+  },
+  {
+   "id": "DRAFT-AU-002",
+   "spec_ref": "spec04 T05 / spec05 T05",
+   "title": "Australia, GST-registered business customer",
+   "kind": "pack",
+   "status": "DRAFT - expected values pending Tax Lead signature",
+   "sources": [
+    "AU-02"
+   ],
+   "signed": {
+    "status": "UNSIGNED",
+    "role": "",
+    "signature_ref": "",
+    "signed_on": ""
+   },
+   "rates": [],
+   "case": {
+    "id": "DRAFT-AU-002",
+    "pack": "AU-GST-DOMESTIC-SERVICES",
+    "seller_country": "AU",
+    "buyer_country": "AU",
+    "business": true,
+    "currency": "AUD",
+    "tax_date": "2026-03-01",
+    "transaction_class": "B2B_SERVICES",
+    "lines": [
+     {
+      "net": "100.00"
+     }
+    ]
+   },
+   "expected": null,
+   "blocked": "EMPTY: AU-02 refused automated access (403)."
+  },
+  {
+   "id": "DRAFT-AU-003",
+   "spec_ref": "spec04 T05 / spec05 T05",
+   "title": "Australia, non-resident regime (overseas seller, Australian consumer)",
+   "kind": "pack",
+   "status": "DRAFT - expected values pending Tax Lead signature",
+   "sources": [
+    "AU-02"
+   ],
+   "signed": {
+    "status": "UNSIGNED",
+    "role": "",
+    "signature_ref": "",
+    "signed_on": ""
+   },
+   "rates": [],
+   "case": {
+    "id": "DRAFT-AU-003",
+    "pack": "AU-GST-DOMESTIC-SERVICES",
+    "seller_country": "GB",
+    "buyer_country": "AU",
+    "business": false,
+    "currency": "AUD",
+    "tax_date": "2026-03-01",
+    "transaction_class": "B2C_SERVICES",
+    "lines": [
+     {
+      "net": "100.00"
+     }
+    ]
+   },
+   "expected": null,
+   "blocked": "EMPTY: AU-02 refused automated access (403). The pack has no non-resident rule (AU-R02 NOT_IMPLEMENTED)."
+  },
+  {
+   "id": "DRAFT-UK-005",
+   "spec_ref": "spec05 T06",
+   "title": "Rate boundary: last day at the old rate, first day at the new rate",
+   "kind": "pack_dates",
+   "status": "DRAFT - expected values pending Tax Lead signature",
+   "sources": [
+    "UK-01"
+   ],
+   "signed": {
+    "status": "UNSIGNED",
+    "role": "",
+    "signature_ref": "",
+    "signed_on": ""
+   },
+   "synthetic_rates": "SYNTHETIC rates: they prove which rate is chosen by date, not any legal rate",
+   "rates": [
+    {
+     "rate_percent": "20",
+     "valid_from": "2011-01-04",
+     "valid_to": "2027-04-01",
+     "origin": "SYNTHETIC rates: they prove which rate is chosen by date, not any legal rate"
+    },
+    {
+     "rate_percent": "21",
+     "valid_from": "2027-04-01",
+     "valid_to": null,
+     "origin": "SYNTHETIC rates: they prove which rate is chosen by date, not any legal rate"
+    }
+   ],
+   "cases": [
+    {
+     "case": {
+      "id": "DRAFT-UK-005a",
+      "pack": "GB-VAT-DOMESTIC-SERVICES",
+      "seller_country": "GB",
+      "buyer_country": "GB",
+      "business": true,
+      "currency": "GBP",
+      "tax_date": "2027-03-31",
+      "transaction_class": "B2B_SERVICES",
+      "lines": [
+       {
+        "net": "100.00"
+       }
+      ]
+     },
+     "expected": {
+      "tax": "20.00",
+      "lines": [
+       {
+        "outcome": "STANDARD",
+        "rate": "20",
+        "tax": "20.00"
+       }
+      ]
+     }
+    },
+    {
+     "case": {
+      "id": "DRAFT-UK-005b",
+      "pack": "GB-VAT-DOMESTIC-SERVICES",
+      "seller_country": "GB",
+      "buyer_country": "GB",
+      "business": true,
+      "currency": "GBP",
+      "tax_date": "2027-04-01",
+      "transaction_class": "B2B_SERVICES",
+      "lines": [
+       {
+        "net": "100.00"
+       }
+      ]
+     },
+     "expected": {
+      "tax": "21.00",
+      "lines": [
+       {
+        "outcome": "STANDARD",
+        "rate": "21",
+        "tax": "21.00"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "DRAFT-UK-006",
+   "spec_ref": "spec05 T07",
+   "title": "Overlapping rules are rejected",
+   "kind": "registry_overlap",
+   "status": "DRAFT - expected values pending Tax Lead signature",
+   "sources": [
+    "UK-01"
+   ],
+   "signed": {
+    "status": "UNSIGNED",
+    "role": "",
+    "signature_ref": "",
+    "signed_on": ""
+   },
+   "synthetic_rates": "SYNTHETIC rates: they prove which rate is chosen by date, not any legal rate",
+   "rates": [
+    {
+     "rate_percent": "20",
+     "valid_from": "2011-01-04",
+     "valid_to": null,
+     "origin": "SYNTHETIC rates: they prove which rate is chosen by date, not any legal rate"
+    }
+   ],
+   "overlap": {
+    "rate_percent": "21",
+    "valid_from": "2027-01-01",
+    "valid_to": null
+   },
+   "expected": {
+    "rejected": true
+   }
+  },
+  {
+   "id": "DRAFT-UK-007",
+   "spec_ref": "spec05 T08",
+   "title": "Recurring renewal across a rate change: each period takes the rate of its own tax date",
+   "kind": "pack_dates",
+   "status": "DRAFT - expected values pending Tax Lead signature",
+   "sources": [
+    "UK-01"
+   ],
+   "signed": {
+    "status": "UNSIGNED",
+    "role": "",
+    "signature_ref": "",
+    "signed_on": ""
+   },
+   "synthetic_rates": "SYNTHETIC rates: they prove which rate is chosen by date, not any legal rate",
+   "rates": [
+    {
+     "rate_percent": "20",
+     "valid_from": "2011-01-04",
+     "valid_to": "2027-04-01",
+     "origin": "SYNTHETIC rates: they prove which rate is chosen by date, not any legal rate"
+    },
+    {
+     "rate_percent": "21",
+     "valid_from": "2027-04-01",
+     "valid_to": null,
+     "origin": "SYNTHETIC rates: they prove which rate is chosen by date, not any legal rate"
+    }
+   ],
+   "cases": [
+    {
+     "case": {
+      "id": "DRAFT-UK-007a",
+      "pack": "GB-VAT-DOMESTIC-SERVICES",
+      "seller_country": "GB",
+      "buyer_country": "GB",
+      "business": true,
+      "currency": "GBP",
+      "tax_date": "2027-03-15",
+      "transaction_class": "B2B_SERVICES",
+      "lines": [
+       {
+        "net": "50.00"
+       }
+      ]
+     },
+     "expected": {
+      "tax": "10.00",
+      "lines": [
+       {
+        "outcome": "STANDARD",
+        "rate": "20",
+        "tax": "10.00"
+       }
+      ]
+     }
+    },
+    {
+     "case": {
+      "id": "DRAFT-UK-007b",
+      "pack": "GB-VAT-DOMESTIC-SERVICES",
+      "seller_country": "GB",
+      "buyer_country": "GB",
+      "business": true,
+      "currency": "GBP",
+      "tax_date": "2027-04-15",
+      "transaction_class": "B2B_SERVICES",
+      "lines": [
+       {
+        "net": "50.00"
+       }
+      ]
+     },
+     "expected": {
+      "tax": "10.50",
+      "lines": [
+       {
+        "outcome": "STANDARD",
+        "rate": "21",
+        "tax": "10.50"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "DRAFT-UK-008",
+   "spec_ref": "spec05 T09",
+   "title": "Partial credit note uses the ORIGINAL invoice's tax basis even after a rate change",
+   "kind": "e2e",
+   "status": "DRAFT - expected values pending Tax Lead signature",
+   "sources": [
+    "UK-01"
+   ],
+   "signed": {
+    "status": "UNSIGNED",
+    "role": "",
+    "signature_ref": "",
+    "signed_on": ""
+   },
+   "synthetic_rates": "SYNTHETIC rates: they prove which rate is chosen by date, not any legal rate",
+   "rates": [
+    {
+     "rate_percent": "20",
+     "valid_from": "2011-01-04",
+     "valid_to": "2027-04-01",
+     "origin": "SYNTHETIC rates: they prove which rate is chosen by date, not any legal rate"
+    },
+    {
+     "rate_percent": "21",
+     "valid_from": "2027-04-01",
+     "valid_to": null,
+     "origin": "SYNTHETIC rates: they prove which rate is chosen by date, not any legal rate"
+    }
+   ],
+   "e2e": {
+    "invoice_net": "100.00",
+    "credit_net": "40.00",
+    "credit_on": "2027-05-01"
+   },
+   "expected": {
+    "credit_tax": "-8.00"
+   },
+   "note": "Credit tax is -8.00 (20% of 40.00), not -8.40. Run in the Part 5 end-to-end test."
+  },
+  {
+   "id": "DRAFT-UK-009",
+   "spec_ref": "spec05 T10",
+   "title": "Rounding: three lines, per-line rounding (the pack's declared rule is an engineering proposal, UK-R09)",
+   "kind": "pack",
+   "status": "DRAFT - expected values pending Tax Lead signature",
+   "sources": [
+    "UK-04"
+   ],
+   "signed": {
+    "status": "UNSIGNED",
+    "role": "",
+    "signature_ref": "",
+    "signed_on": ""
+   },
+   "rates": [
+    {
+     "rate_percent": "20",
+     "valid_from": "2011-01-04",
+     "valid_to": null,
+     "origin": "UK-01"
+    }
+   ],
+   "case": {
+    "id": "DRAFT-UK-009",
+    "pack": "GB-VAT-DOMESTIC-SERVICES",
+    "seller_country": "GB",
+    "buyer_country": "GB",
+    "business": false,
+    "currency": "GBP",
+    "tax_date": "2026-03-01",
+    "transaction_class": "B2C_SERVICES",
+    "lines": [
+     {
+      "net": "33.33"
+     },
+     {
+      "net": "33.33"
+     },
+     {
+      "net": "33.34"
+     }
+    ]
+   },
+   "expected": {
+    "tax": "20.01",
+    "lines": [
+     {
+      "outcome": "STANDARD",
+      "rate": "20",
+      "tax": "6.67"
+     },
+     {
+      "outcome": "STANDARD",
+      "rate": "20",
+      "tax": "6.67"
+     },
+     {
+      "outcome": "STANDARD",
+      "rate": "20",
+      "tax": "6.67"
+     }
+    ]
+   },
+   "expected_note": "Expected values follow the pack's PER_LINE / HALF_UP proposal. UK-04's rounding section was seen only in a summary, so the Tax Lead must confirm the rule."
+  }
+ ]
+}
