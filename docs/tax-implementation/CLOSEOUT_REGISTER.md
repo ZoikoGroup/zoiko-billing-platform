@@ -17,13 +17,13 @@ This is the one consolidated close-out register that spec 04 ("Direction to engi
 
 | Status | Records |
 | --- | ---: |
-| TESTED | 141 |
-| IN_PROGRESS | 0 |
-| BLOCKED | 69 |
+| TESTED | 152 |
+| IN_PROGRESS | 2 |
+| BLOCKED | 78 |
 | OPEN | 0 |
 | APPROVED | 0 |
 | LIVE | 0 |
-| **Total** | **210** |
+| **Total** | **232** |
 
 Of these, 134 are acceptance-test rows (ARCH-T, D03, CL, C04-T): TESTED 97, IN_PROGRESS 0, BLOCKED 37, OPEN 0. Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
 
@@ -60,7 +60,7 @@ Payments (all markets): Connect OAuth, Account Links, webhook inbox, handlers, r
 
 | Milestone | Meaning | Status today | Evidence |
 | --- | --- | --- | --- |
-| 1. Technical completion | Engineering controls built and tested for the certified-scope functionality | **141 of 210 records TESTED** (0 IN_PROGRESS, 69 BLOCKED, 0 OPEN). Engineering work remaining is listed below; vendor-dependent and people-dependent items cannot be completed by engineering. | This register; ACCEPTANCE_MATRIX.md (48 PROVEN, 3 PARTIAL, 1 NOT PROVEN, 7 NEEDS VENDOR, 3 NEEDS PEOPLE of 62 on 8 Dec) |
+| 1. Technical completion | Engineering controls built and tested for the certified-scope functionality | **152 of 232 records TESTED** (2 IN_PROGRESS, 78 BLOCKED, 0 OPEN). Engineering work remaining is listed below; vendor-dependent and people-dependent items cannot be completed by engineering. | This register; ACCEPTANCE_MATRIX.md (48 PROVEN, 3 PARTIAL, 1 NOT PROVEN, 7 NEEDS VENDOR, 3 NEEDS PEOPLE of 62 on 8 Dec) |
 | 2. Certified readiness | Per scope: gates G1 Legal, G2 Finance, G3 Tax, G4 Engineering+QA, G5 Security, G6 Operations, G7 Procurement, G8 CTO+Release signed | **No scope has any gate signature on record.** G4 (engineering) has a partial evidence pack; G1-G3, G5-G8 are not started or need people. Scope flags are not enforcing. | privacy/test_tax_certification_register.py (mechanism only) |
 | 3. Live operation | A scope in PILOT_LIVE/LIVE with reconciliation, monitoring, filing evidence | **None. Nothing is live for tax or payments.** Platform availability is not tax certification (spec 04). | none |
 
@@ -194,7 +194,7 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | D03-P06 | 03 Playbook matrix A | Altered body or wrong webhook signature | Global | see ACCEPTANCE_MATRIX.md row P06 | none | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P06 | Keep |
 | D03-P07 | 03 Playbook matrix A | Replayed and distinct events for one payment | Global | see ACCEPTANCE_MATRIX.md row P07 | none | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P07 | Keep |
 | D03-P08 | 03 Playbook matrix A | Old event after newer success | Global | see ACCEPTANCE_MATRIX.md row P08 | handlers decide from local object state; no live retrieve of Stripe's authoritative state | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P08 | Keep |
-| D03-P09 | 03 Playbook matrix A | Delayed method then async failure | Global | see ACCEPTANCE_MATRIX.md row P09 | checkout.session.completed with an unpaid payment_status is ignored (no payment, AR stays outstanding); covered by test_stripe_controls_p01_p14.py (unpaid session records nothing) | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P09 | Keep |
+| D03-P09 | 03 Playbook matrix A | Delayed method then async failure | Global | see ACCEPTANCE_MATRIX.md row P09 | checkout.session.completed with an unpaid payment_status is ignored (no payment, AR stays outstanding); covered by test_stripe_controls_p01_p14.py and, since 14 Dec, by the dedicated test_checkout_unpaid_never_paid.py | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P09 | Keep |
 | D03-P10 | 03 Playbook matrix A | Real connected-account sandbox event | Global | see ACCEPTANCE_MATRIX.md row P10 | a real connected-account sandbox event needs a Stripe test account | DevOps / Payments owner | Vendor / people | P0 | BLOCKED | ACCEPTANCE_MATRIX.md P10 | People/vendor input in ACCEPTANCE_MATRIX.md |
 | D03-P11 | 03 Playbook matrix A | Partial then overpayment | Global | see ACCEPTANCE_MATRIX.md row P11 | no UI test of the unapplied list | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P11 | Keep |
 | D03-P12 | 03 Playbook matrix A | Partial refund and dispute open/close | Global | see ACCEPTANCE_MATRIX.md row P12 | real Stripe objects are P10 (vendor) | DevOps / Payments owner | - | P0 | TESTED | ACCEPTANCE_MATRIX.md P12 | Keep |
@@ -236,7 +236,7 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | CL-P06 | 05 Engineering Close-out s11 | Invalid signature rejected | Global | same behaviour as D03-P06 | none | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P06 | see D03-P06 |
 | CL-P07 | 05 Engineering Close-out s11 | Duplicate posts once | Global | same behaviour as D03-P07 | none | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P07 | see D03-P07 |
 | CL-P08 | 05 Engineering Close-out s11 | Out-of-order state safe | Global | same behaviour as D03-P08 | handlers decide from local object state; no live retrieve of Stripe's authoritative state | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P08 | see D03-P08 |
-| CL-P09 | 05 Engineering Close-out s11 | Async failure not paid | Global | same behaviour as D03-P09 | checkout.session.completed with an unpaid payment_status is ignored (no payment, AR stays outstanding); that branch has no dedicated test | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P09 | see D03-P09 |
+| CL-P09 | 05 Engineering Close-out s11 | Async failure not paid | Global | same behaviour as D03-P09 | checkout.session.completed with an unpaid payment_status is ignored (no payment, AR stays outstanding); dedicated test added 14 Dec: test_checkout_unpaid_never_paid.py | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P09 | see D03-P09 |
 | CL-P10 | 05 Engineering Close-out s11 | Real connected-account context captured and verified | Global | same behaviour as D03-P10 | a real connected-account sandbox event needs a Stripe test account | QA lead | Vendor / people | P0 | BLOCKED | ACCEPTANCE_MATRIX.md D03-P10 | see D03-P10 |
 | CL-P11 | 05 Engineering Close-out s11 | Partial/overpayment allocation controlled | Global | same behaviour as D03-P11 | no UI test of the unapplied list | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P11 | see D03-P11 |
 | CL-P12 | 05 Engineering Close-out s11 | Partial refund and dispute reconcile | Global | same behaviour as D03-P12 | test_stripe_controls_p01_p14.py | QA lead | - | P0 | TESTED | ACCEPTANCE_MATRIX.md D03-P12 | see D03-P12 |
@@ -300,6 +300,28 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | C04-T28 | 04 Global Close-out s9 | Outage / unsupported scope | Global | see ACCEPTANCE_MATRIX.md (to be added as row C04-T28) | live outage | QA lead | Vendor / people | P1 | BLOCKED | D03-S04 | Task 2 |
 | C04-T29 | 04 Global Close-out s9 | Cross-tenant leakage / privilege escalation | Global | see ACCEPTANCE_MATRIX.md (to be added as row C04-T29) | none (see D03-S01) | QA lead | - | P1 | TESTED | D03-S01, D03-S02 | Task 2 |
 | C04-T30 | 04 Global Close-out s9 | Historical replay and invoice/GL/provider reconciliation | Global | see ACCEPTANCE_MATRIX.md (to be added as row C04-T30) | none: decided 9 Dec (pending CTO confirmation): no Billing ledger; the ZoikoSuite export is the boundary; real ZoikoSuite sandbox is a vendor step | QA lead | - | P1 | TESTED | test_accounting_export_boundary.py; test_accounting_export.py | Keep |
+| CONF-IMMUTABLE | docs/tax-implementation/TAX_CONFORMANCE_REVIEW.md | Frozen tax snapshot rows (quote, lines, components) cannot be changed after issue | Global | backend/tests/test_tax_snapshot_immutable.py | none | Engineering lead | - | P0 | TESTED | test_tax_snapshot_immutable.py | Keep |
+| ZS-INT-01 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Truthful disconnected UI: connection card, disabled controls, server-derived delivery and reconciliation states (UX01) | ZoikoSuite | AccountingExportPage.jsx; accounting_export_service.py derived_states; accounting_export_contract.py connection_status | none | Engineering lead | - | P1 | TESTED | AccountingExportPage.test.jsx; test_accounting_export_r3.py | Keep |
+| ZS-INT-02 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Empty period shows Nothing to export; no Matched without read-back from the destination | ZoikoSuite | accounting_export_service.py derived_states | none | Engineering lead | - | P1 | TESTED | test_accounting_export_r3.py; AccountingExportPage.test.jsx | Keep |
+| ZS-INT-03 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Versioned CSV + JSON export with manifest, SHA-256 per file, half-open UTC period, formula-safe, privacy allowlist (decision 10) | ZoikoSuite | accounting_export_v2.py | none | Engineering lead | - | P1 | TESTED | test_accounting_export_v2.py | Keep |
+| ZS-INT-04 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | issued_tax_facts accessor; tax components embedded under their document | ZoikoSuite | tax/issued_tax_facts.py | none | Engineering lead | - | P1 | TESTED | test_issued_tax_facts.py | Keep |
+| ZS-INT-05 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Stable effect_id, canonical payload_hash, envelope, CONFLICT quarantine (B05-B06); migration c8e0a2b4d6f9 | ZoikoSuite | zoikosuite/effects.py; models.py | none | Engineering lead | - | P1 | TESTED | test_zoikosuite_effects.py | Keep |
+| ZS-INT-06 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Transactional outbox behind ZOIKOSUITE_OUTBOX_RECORDING (default OFF); migration e6b8d0f2a4c7 | ZoikoSuite | zoikosuite/outbox.py enqueue_effect | enqueue_effect is not yet called from the invoice, payment, credit note or debit note issuing code; it is tested by calling it inside a caller transaction | Engineering lead | - | P1 | IN_PROGRESS | test_zoikosuite_outbox.py | Wire enqueue_effect into each issuing transaction, behind the flag, after the Suite team confirms B01 |
+| ZS-INT-07 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Delivery state machine, leased worker, backoff with jitter and Retry-After, UNKNOWN then status query, exception queue, MFA redrive | ZoikoSuite | zoikosuite/outbox.py OutboxWorker; redrive | no scheduler job runs the worker (nothing to send to yet) | Engineering lead | - | P1 | TESTED | test_zoikosuite_outbox.py | Keep |
+| ZS-INT-08 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Binding model and emergency pause (B02); activation impossible while the transport refuses | ZoikoSuite | zoikosuite/outbox.py; transport.py | no UI for bindings or pause (UX02, UX08 blocked on the Suite team) | Engineering lead | - | P1 | TESTED | test_zoikosuite_outbox.py | Keep |
+| ZS-INT-09 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | SYNTHETIC Suite double and golden fixtures F01-F12 (Finance signature pending); cannot be configured in production | ZoikoSuite | tests/zs_synthetic_suite.py; tests/zs_golden_fixtures.py | fixture posting rules are not approved accounting policy | QA lead | - | P1 | TESTED | test_zoikosuite_synthetic.py | Finance signs F01-F12 (ZS-INT-16) |
+| ZS-INT-10 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Per-effect reconciliation layer 1 in exact minor units, immutable runs, no plug (B10); migration f8a0c2e4b6d9 | ZoikoSuite | zoikosuite/reconciliation.py | verified against the double only; real read-back is OP-dependent | Engineering lead | - | P1 | TESTED | test_zoikosuite_synthetic.py | Keep |
+| ZS-INT-11 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Reconciliation layers 2 and 3 as interfaces, tested on the double | ZoikoSuite | zoikosuite/reconciliation.py | real control totals and subledger balances need Suite operations | Engineering lead | Suite team | P2 | TESTED | test_zoikosuite_synthetic.py | Real data BLOCKED on OP08 |
+| ZS-INT-12 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | B01 contract freeze | ZoikoSuite | - | Suite API lead and Integration have not frozen the contract | Suite team (ZoikoSuite) | Suite team | P0 | BLOCKED | - | Suite team answers question list |
+| ZS-INT-13 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | OP01-OP08 real schemas | ZoikoSuite | - | not provided by the Suite team | Suite team (ZoikoSuite) | Suite team | P0 | BLOCKED | - | Suite team |
+| ZS-INT-14 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | IAM grant, consent, workload identity | ZoikoSuite | - | needs Security / IAM decision | Security lead | Security | P0 | BLOCKED | - | Security |
+| ZS-INT-15 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Mapping profile ownership, chart and party mapping approval | ZoikoSuite | - | needs Finance and Suite kernel | CFO / Finance (Entity Controller) | Finance | P0 | BLOCKED | - | Finance |
+| ZS-INT-16 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Finance signature on F01-F12 expected journals | ZoikoSuite | tests/zs_golden_fixtures.py | unsigned | CFO / Finance (Entity Controller) | Finance | P1 | BLOCKED | - | Finance |
+| ZS-INT-17 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Settlement feed owner (Billing or ZoikoPay) and fee / payout fact storage | ZoikoSuite | - | owner not decided | CFO / Finance (Entity Controller) | Finance + Payments | P1 | BLOCKED | - | Finance and Payments owner |
+| ZS-INT-18 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Privacy allowlist and residency approval | ZoikoSuite | accounting_export_v2.py (engineering allowlist only) | Legal / Security approval missing | Security lead | Security / Legal | P1 | BLOCKED | - | Security and Legal |
+| ZS-INT-19 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Legacy export migration: old export key to effect_id map, backfill, quarantine of earlier receipts, dry run | ZoikoSuite | zoikosuite/effects.py map_legacy_key; zs_effect_key_map | the map table and registry exist; the backfill job, the dry run and the quarantine of earlier receipts are not built | Engineering lead | - | P2 | IN_PROGRESS | test_zoikosuite_effects.py (map only) | Build backfill with dry run |
+| ZS-INT-20 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Pilot allowlist, per-binding flags, SLO baseline, rollback drill | ZoikoSuite | - | gate G4 | CTO + Release Manager | G1-G3 | P2 | BLOCKED | - | After G3 |
+| ZS-INT-21 | docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md | Connect wizard and Suite mapping console (UX02, UX03, UX08) | ZoikoSuite | - | needs Suite frontend and endpoints | Suite team (ZoikoSuite) | Suite team | P2 | BLOCKED | - | Suite team |
 
 ## How this register is maintained
 

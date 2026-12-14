@@ -110,7 +110,7 @@ Operations (INT-002 §04), logical only. Every cell is OPEN until the Suite atta
 | ZS-INT-03 | G0 | Secure versioned CSV + JSON export with manifest (decision 10, UX10) | Engineering lead | TESTED (Part 6) |
 | ZS-INT-04 | G0 | `issued_tax_facts` accessor; tax components embedded under their document | Engineering lead | TESTED |
 | ZS-INT-05 | G2 | Stable `effect_id`, canonical `payload_hash`, envelope, CONFLICT quarantine (B05–B06) | Engineering lead | TESTED (Part 7) |
-| ZS-INT-06 | G2 | Transactional outbox behind `ZOIKOSUITE_OUTBOX_RECORDING` (default OFF) | Engineering lead | TESTED (Part 8) |
+| ZS-INT-06 | G2 | Transactional outbox behind `ZOIKOSUITE_OUTBOX_RECORDING` (default OFF). The recording function and flag exist; it is not yet called from the issuing code paths | Engineering lead | IN_PROGRESS (Part 8) |
 | ZS-INT-07 | G2 | Delivery state machine, leased worker, backoff, exception queue, redrive | Engineering lead | TESTED (Part 8) |
 | ZS-INT-08 | G2 | Binding model and emergency pause (B02), activation impossible while the transport refuses | Engineering lead | TESTED (Part 8) |
 | ZS-INT-09 | G2 | SYNTHETIC Suite double, F01–F12 fixtures ("Finance signature pending") | QA lead | TESTED (Part 9) |
@@ -123,6 +123,6 @@ Operations (INT-002 §04), logical only. Every cell is OPEN until the Suite atta
 | ZS-INT-16 | G3 | Finance signature on F01–F12 expected journals | Finance | BLOCKED |
 | ZS-INT-17 | G3 | Settlement feed owner (Billing or ZoikoPay) and fee / payout fact storage | Finance + Payments (Stripe owner) | BLOCKED |
 | ZS-INT-18 | G1 | Privacy allowlist and residency approval | Security / Legal | BLOCKED |
-| ZS-INT-19 | G2 | Legacy export migration: stable-identity alias backfill, quarantine of fake receipts, dry-run | Engineering lead | TESTED (Part 7, dry-run only) |
+| ZS-INT-19 | G2 | Legacy export migration: old-key map table and registry exist; backfill job, dry run and quarantine of earlier receipts are not built | Engineering lead | IN_PROGRESS (Part 7) |
 | ZS-INT-20 | G4 | Pilot allowlist, per-binding flags, SLO baseline, rollback drill | CTO + Release | BLOCKED |
 | ZS-INT-21 | G1 | Connect wizard and Suite mapping console (UX02, UX03, UX08) | Product + Suite frontend | BLOCKED |
