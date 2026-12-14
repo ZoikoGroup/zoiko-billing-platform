@@ -414,3 +414,11 @@ body {
 }
 
 
+
+/* UX-005: a screen-reader-only label inside a table header (e.g. the "Actions" column) is absolutely
+   positioned. Without a positioned cell it is placed against the page, which widens the page on phones
+   even though the table sits in its own scroll box. Making cells the positioning context keeps it inside. */
+th,
+td {
+  position: relative;
+}
