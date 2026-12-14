@@ -83,7 +83,7 @@ Retrieval: VERIFIED = page loaded and facts quoted; NOT_ACCESSIBLE = fetch refus
 - URL: https://www.gov.uk/guidance/vat-place-of-supply-of-services-notice-741a
 - Section: 14 B2C supplies of digital services
 - Governs: digital services to consumers; evidence of customer location
-- Effective date: Last updated 29 September 2022 (whole notice)
+- Effective date: EMPTY
 - Retrieved: 2026-12-14 (NOT_RETRIEVED)
 - Facts / what to fetch: Section located in the contents (not read). Also Notice 700 section 4.8.4. Two other guessed URLs returned 404. Fetch and quote the consumer-location rule and the evidence rule.
 - Status: DRAFT; reviewer: (empty)
