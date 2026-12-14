@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import AccountingExportPage from "./AccountingExportPage";
 
 vi.mock("../../service/accountingExportService", () => ({
-  getExportContext: vi.fn(), listExportBatches: vi.fn(), listExportTargets: vi.fn(), runExport: vi.fn(), downloadExportJson: vi.fn(),
+  getExportContext: vi.fn(), downloadExportPackage: vi.fn(), listExportBatches: vi.fn(), listExportTargets: vi.fn(), runExport: vi.fn(), downloadExportJson: vi.fn(),
 }));
 import * as svc from "../../service/accountingExportService";
 
@@ -135,5 +135,19 @@ describe("AccountingExportPage", () => {
     expect(screen.getByText("Nothing to export")).toBeInTheDocument();
     expect(screen.queryByText("Matched")).not.toBeInTheDocument();
     expect(screen.queryByText("Posted")).not.toBeInTheDocument();
+  });
+
+  it("downloads the CSV+JSON package and says it was not posted to ZoikoSuite", async () => {
+    svc.listExportBatches.mockResolvedValue({ items: [] });
+    svc.downloadExportPackage.mockResolvedValue({ data: new Blob(["zip"], { type: "application/zip" }) });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<AccountingExportPage />);
+    await screen.findByText("No exports yet");
+    pickPeriod();
+    fireEvent.click(screen.getByRole("button", { name: /download csv \+ json package/i }));
+    await waitFor(() => expect(svc.downloadExportPackage).toHaveBeenCalledWith({ period_start: "2026-11-01", period_end: "2026-11-30" }));
+    expect(await screen.findByText(/not posted to ZoikoSuite/)).toBeInTheDocument();
+    expect(click).toHaveBeenCalled();
+    click.mockRestore();
   });
 });

@@ -8,3 +8,5 @@ export const listExportBatches = (limit = 50) => api.get(`${B}/batches`, { param
 export const runExport = (body) => api.post(`${B}/batches`, body);
 /** Tenant JSON file download: the body is the document (audit-logged server side); nothing is written on the server. */
 export const downloadExportJson = (body) => api.post(`${B}/download`, body);
+/** Versioned CSV+JSON package (ZIP with a manifest). Returns the raw response: a blob, or JSON when the period is empty. */
+export const downloadExportPackage = (body) => api.post(`${B}/v2/download`, body, { responseType: "blob" });

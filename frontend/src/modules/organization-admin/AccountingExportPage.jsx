@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { FileDown } from "lucide-react";
-import { downloadExportJson, getExportContext, listExportBatches, listExportTargets, runExport } from "../../service/accountingExportService";
+import { downloadExportJson, downloadExportPackage, getExportContext, listExportBatches, listExportTargets, runExport } from "../../service/accountingExportService";
 import { PageHeader, Button } from "../../components/billing-ui";
 import { ErrorState, Spinner, EmptyState } from "../../components/billing-shared";
 
@@ -77,6 +77,28 @@ export default function AccountingExportPage() {
   const chosen = targets.find((t) => t.code === target);
   const usable = !!chosen && chosen.available;
 
+  const downloadPackage = async () => {
+    setBusy(true); setNotice(""); setError("");
+    try {
+      const res = await downloadExportPackage({ period_start: start, period_end: end });
+      const blob = res?.data ?? res;
+      if ((blob?.type || "").includes("json")) {
+        setNotice(NOTHING);
+      } else {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "accounting-export-package.zip";
+        a.click();
+        URL.revokeObjectURL(a.href);
+        setNotice("Downloaded the CSV and JSON package with its manifest. Downloaded \u2014 not posted to ZoikoSuite.");
+      }
+    } catch (e) {
+      setError(e?.message || "The download failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submit = async () => {
     if (!usable) return;
     setBusy(true);
@@ -148,6 +170,7 @@ export default function AccountingExportPage() {
         <label className="text-sm">From<input aria-label="From" type="date" className="block rounded border px-2 py-1" value={start} onChange={(e) => setStart(e.target.value)} /></label>
         <label className="text-sm">To<input aria-label="To" type="date" className="block rounded border px-2 py-1" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
         <Button onClick={submit} disabled={busy || !usable || !start || !end}>{target === "file_json" ? "Download JSON file" : "Export period"}</Button>
+        <Button onClick={downloadPackage} disabled={busy || !start || !end}>Download CSV + JSON package</Button>
       </div>
       {targets.filter((t) => !t.available).map((t) => (
         <p key={t.code} className="text-sm text-slate-600">{t.label}: {t.reason}</p>

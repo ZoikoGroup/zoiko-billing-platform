@@ -5,6 +5,7 @@ Tenant accounting export (P1-7), Org Admin only (billing admin), the caller's ow
 GET  /accounting-export/context       header context (organization, seller, destination, environment, data as of)
 GET  /accounting-export/targets       targets: codes in "items", readable labels and availability in "targets"
 POST /accounting-export/download      JSON file download for a period (audit-logged; nothing is written on the server)
+POST /accounting-export/v2/download  versioned CSV+JSON ZIP with manifest (download only, never posted)
 POST /accounting-export/batches       export a period (re-running the same period never duplicates)
 GET  /accounting-export/batches       history: counts and reconciliation per batch
 GET  /accounting-export/batches/{id}  one batch with the per-type, per-currency reconciliation
@@ -61,6 +62,23 @@ def download_json(data: ExportDownload, request: Request, db: Session = Depends(
                                                     ip_address=request.client.host if request.client else None)
     return JSONResponse(doc, headers={"Content-Disposition": f'attachment; filename="{doc["batch"]}.json"',
                                       "Cache-Control": "no-store"})
+
+
+@router.post("/v2/download")
+def download_v2(data: ExportDownload, request: Request, db: Session = Depends(get_db),
+                organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    """Versioned CSV+JSON package with a manifest (a ZIP). A download only: nothing is posted to ZoikoSuite."""
+    from fastapi.responses import Response
+    from app.modules.billing.services.accounting_export_v2 import ExportV2
+
+    out = ExportV2(db).build(organization_id, current_user.id, data.period_start, data.period_end,
+                             ip_address=request.client.host if request.client else None)
+    if out["nothing_to_export"]:
+        return JSONResponse({"nothing_to_export": True, "manifest": out["manifest"]}, headers={"Cache-Control": "no-store"})
+    return Response(ExportV2.to_zip(out["files"]), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{out["export_id"]}.zip"',
+                             "Cache-Control": "no-store", "X-Export-Id": out["export_id"],
+                             "X-Posted-To-ZoikoSuite": "false"})
 
 
 @router.post("/batches", status_code=status.HTTP_201_CREATED)
