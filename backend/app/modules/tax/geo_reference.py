@@ -3,7 +3,6 @@
 Codes and names come from the pycountry and zoneinfo/tzdata packages, never typed in by hand. A subdivision is stored as the
 ISO 3166-2 suffix (IN-TS is stored "TS"). A country with no ISO subdivision list keeps free text, at most 6 characters."""
 import zoneinfo
-from functools import lru_cache
 from typing import Dict, Optional
 
 import pycountry
@@ -13,7 +12,6 @@ from app.core.exceptions import ZoikoException
 FREE_TEXT_MAX = 6
 
 
-@lru_cache(maxsize=None)
 def subdivisions_for(country_code: str) -> Dict[str, str]:
     """{suffix: name} for the country, empty when ISO publishes no subdivisions for it."""
     out: Dict[str, str] = {}

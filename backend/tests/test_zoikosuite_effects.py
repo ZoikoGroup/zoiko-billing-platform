@@ -151,7 +151,7 @@ def test_migration_is_additive_idempotent_and_downgrade_drops_only_its_tables():
         for t in ("organizations", "users", "invoices"):
             c.execute(sa.text(f"CREATE TABLE {t} (id INTEGER PRIMARY KEY)"))
         c.execute(sa.text("INSERT INTO invoices VALUES (7)"))
-    assert m.down_revision == "b6d8f0a2c4e7"
+    assert m.down_revision == "d3a5c7e9f1b2"
     _run(engine, m.upgrade)
     _run(engine, m.upgrade)
     assert {"zs_effects", "zs_effect_key_map", "zs_exceptions"} <= set(sa.inspect(engine).get_table_names())
