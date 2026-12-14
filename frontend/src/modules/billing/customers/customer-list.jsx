@@ -814,7 +814,7 @@ export default function CustomerListPage() {
             <span className={`truncate font-medium transition-colors group-hover/name:text-brand-600 group-hover/name:underline group-hover/name:decoration-brand-300 group-hover/name:underline-offset-2 ${template ? "text-slate-600" : "text-slate-800"}`}>{name}</span>
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
-            <span className="font-mono text-[11px] text-slate-400">{customer.customer_code || `#${customer.id}`}</span>
+            <span className="font-mono text-[11px] text-slate-600">{customer.customer_code || `#${customer.id}`}</span>
             {company && !showCol("company") && <><span aria-hidden="true">·</span><span className="truncate">{company}</span></>}
           </span>
         </span>

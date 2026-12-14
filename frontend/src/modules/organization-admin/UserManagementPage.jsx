@@ -41,7 +41,7 @@ const WARNING = "#D97706";
 const LINE = "#E5E7EB";
 
 const STATUS_STYLES = {
-  active: { bg: "#D1FAE5", color: "#059669", label: "Active" },
+  active: { bg: "#D1FAE5", color: "#047857", label: "Active" },
   invited: { bg: "#EDE9FE", color: "#7C3AED", label: "Invited" },
   inactive: { bg: "#F1F5F9", color: "#64748B", label: "Deactivated" },
 };
