@@ -392,10 +392,9 @@ jobs:
               sleep 5
             done
             if [ -z "$READY_BODY" ]; then
-              echo "::error::Smoke test failed: /ready did not return 200 after restart (see diag)"
+              echo "::error::/ready never returned 200 (see diag)"
               echo "::group::diag"
-              curl -sS --max-time 10 -w '\nHTTP %{http_code}\n' "${SMOKE_URL}/ready" 2>&1 | head -9 || true
-              sudo journalctl -u zoiko-billing-backend -n 100 --no-pager 2>&1 || true
+              sudo journalctl -u zoiko-billing-backend -n 80 --no-pager 2>&1 || true
               echo "::endgroup::"
               exit 1
             fi
