@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { ANOMALY_KINDS } from "./money";
 import { Plus, Search } from "lucide-react";
 
+import { CountryField, SubdivisionField } from "./GeoFields";
+import { locationProblems, plainFieldErrors } from "../../utils/geo";
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import {
   InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useCursorList,
@@ -227,11 +229,19 @@ function AddForm({ title, fields, onSubmit, submitLabel }) {
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
   const submit = async () => {
-    setBusy(true);
     setError(null);
-    try { await onSubmit(form); setForm({}); setOpen(false); }
-    catch (err) { setError(err?.message || "Couldn't save."); }
+    const problems = locationProblems(form);
+    setFieldErrors(problems);
+    if (Object.keys(problems).length) { setError("Check the highlighted fields."); return; }
+    setBusy(true);
+    try { await onSubmit(form); setForm({}); setFieldErrors({}); setOpen(false); }
+    catch (err) {
+      const { _form, ...perField } = plainFieldErrors(err);
+      setFieldErrors(perField);
+      setError(_form || (Object.keys(perField).length ? "Check the highlighted fields." : "Couldn't save."));
+    }
     finally { setBusy(false); }
   };
   return (
@@ -240,8 +250,15 @@ function AddForm({ title, fields, onSubmit, submitLabel }) {
       <FormModal open={open} onClose={() => setOpen(false)} onSubmit={submit} busy={busy} error={error} title={title}
                  submitLabel={submitLabel}>
         <FormGrid>
-          {fields.map((f) => (
-            <Field key={f.key} label={f.label} htmlFor={`${base}-${f.key}`} required={f.required}>
+          {fields.map((f) => f.kind === "country" ? (
+            <CountryField key={f.key} id={`${base}-${f.key}`} label={f.label} required={f.required} value={form[f.key]}
+                          error={fieldErrors[f.key]}
+                          onChange={(v) => setForm((x) => ({ ...x, [f.key]: v, ...(f.key === "country_code" ? { subdivision_code: "" } : {}) }))} />
+          ) : f.kind === "subdivision" ? (
+            <SubdivisionField key={f.key} id={`${base}-${f.key}`} label={f.label} country={form.country_code} value={form[f.key]}
+                              error={fieldErrors[f.key]} onChange={(v) => setForm((x) => ({ ...x, [f.key]: v }))} />
+          ) : (
+            <Field key={f.key} label={f.label} htmlFor={`${base}-${f.key}`} required={f.required} error={fieldErrors[f.key]}>
               {f.options ? (
                 <Select id={`${base}-${f.key}`} value={form[f.key] ?? ""} onChange={(v) => setForm((x) => ({ ...x, [f.key]: v }))}
                         required={f.required} placeholder="Choose…" options={f.options} />
@@ -330,7 +347,7 @@ export function CustomerEvidenceScreen({ user }) {
               {writer && (
                 <AddForm title="Record address" submitLabel="Record"
                          fields={[{ key: "role", label: "Role", required: true, options: ["BILLING", "SHIPPING", "SERVICE_LOCATION"].map((v) => ({ value: v, label: humanize(v) })) },
-                                  { key: "country_code", label: "Country (ISO 2)", required: true }, { key: "subdivision_code", label: "State / province" },
+                                  { key: "country_code", label: "Country", required: true, kind: "country" }, { key: "subdivision_code", label: "State / province", kind: "subdivision" },
                                   { key: "line1", label: "Street" }, { key: "city", label: "City" }, { key: "postal_code", label: "Postal code" }]}
                          onSubmit={(f) => act("address", () => recordTaxAddress(customer.id, clean(f)))} />
               )}
@@ -372,7 +389,7 @@ export function CustomerEvidenceScreen({ user }) {
                          fields={[{ key: "value", label: "Tax ID", required: true,
                                     feedback: (f) => (isGstinType(f.id_type) ? <GstinFeedback value={f.value} /> : null) },
                                   { key: "id_type", label: "Type (GSTIN for an India GST number)" },
-                                  { key: "country_code", label: "Country (ISO 2)" }]}
+                                  { key: "country_code", label: "Country", kind: "country" }]}
                          onSubmit={(f) => act("taxid", () => addTaxId(customer.id, clean(f)))} />
               )}
             </div>

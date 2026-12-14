@@ -5,6 +5,8 @@ import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "
 import {
   DefinitionList, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, useCursorList,
 } from "../tax-control-center/shared";
+import { LocationFields } from "./GeoFields";
+import { locationProblems, plainFieldErrors } from "../../utils/geo";
 import {
   DecisionBar, SectionTitle, TenantEvidenceExport, isOrgAdmin, useLegalEntities, useTenantNames,
 } from "./common";
@@ -89,40 +91,50 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
   useEffect(() => {
-    if (open) { setError(null); setForm(Object.fromEntries(ENTITY_FIELDS.map((f) => [f, f === "primary_tax_id" ? "" : (existing?.[f] ?? "")]))); }
+    if (open) { setError(null); setFieldErrors({}); setForm(Object.fromEntries(ENTITY_FIELDS.map((f) => [f, f === "primary_tax_id" ? "" : (existing?.[f] ?? "")]))); }
   }, [open, existing]);
   const submit = async () => {
-    setBusy(true);
     setError(null);
+    // A value already saved on this entity is not re-checked; only a changed one has to be on the list.
+    const problems = Object.fromEntries(Object.entries(locationProblems(form)).filter(([k]) => !existing || form[k] !== existing[k]));
+    setFieldErrors(problems);
+    if (Object.keys(problems).length) { setError("Check the highlighted fields."); return; }
+    setBusy(true);
     const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ""));
     try {
       onDone(existing ? await updateLegalEntity(existing.id, { ...body, expected_version: existing.version })
         : await createLegalEntity(body));
     } catch (err) {
-      setError(err?.message || "Couldn't save the entity.");
+      const { _form, ...perField } = plainFieldErrors(err);
+      setFieldErrors(perField);
+      setError(_form || (Object.keys(perField).length ? "Check the highlighted fields." : "Couldn't save the entity."));
     } finally {
       setBusy(false);
     }
   };
-  const labels = { entity_code: "Entity code", legal_name: "Legal name", country_code: "Country (ISO 2)",
+  const set = (patch) => setForm((v) => ({ ...v, ...patch }));
+  const labels = { entity_code: "Entity code", legal_name: "Legal name", country_code: "Country",
                    subdivision_code: "State / province", timezone: "Timezone", address_line1: "Address",
                    city: "City", postal_code: "Postal code", primary_tax_id: "Primary tax ID" };
+  const textField = (f) => (
+    <Field key={f} label={labels[f]} htmlFor={`${base}-${f}`} required={!existing && (f === "entity_code" || f === "legal_name")} error={fieldErrors[f]}>
+      <input id={`${base}-${f}`} className={FORM_CONTROL_CLASS} value={form[f] ?? ""}
+             placeholder={f === "primary_tax_id" && existing?.primary_tax_id ? `${existing.primary_tax_id} (leave blank to keep)` : undefined}
+             required={!existing && (f === "entity_code" || f === "legal_name")}
+             onChange={(e) => setForm((v) => ({ ...v, [f]: e.target.value }))} />
+    </Field>
+  );
   return (
     <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} size="lg" icon={Plus}
                title={existing ? `Edit ${existing.entity_code}` : "Add a seller entity"}
                submitLabel={existing ? "Save changes" : "Add entity"}
                description="The tax regime is changed on the Regime screen, never here.">
       <FormGrid>
-        {ENTITY_FIELDS.map((f) => (
-          <Field key={f} label={labels[f]} htmlFor={`${base}-${f}`} required={!existing && (f === "entity_code" || f === "legal_name")}>
-            <input id={`${base}-${f}`} className={FORM_CONTROL_CLASS} value={form[f] ?? ""}
-                   placeholder={f === "primary_tax_id" && existing?.primary_tax_id ? `${existing.primary_tax_id} (leave blank to keep)` : undefined}
-                   required={!existing && (f === "entity_code" || f === "legal_name")}
-                   maxLength={f === "country_code" ? 2 : undefined}
-                   onChange={(e) => setForm((v) => ({ ...v, [f]: e.target.value }))} />
-          </Field>
-        ))}
+        {["entity_code", "legal_name"].map((f) => textField(f))}
+        <LocationFields base={base} form={form} set={set} errors={fieldErrors} countryLabel="Country" />
+        {["address_line1", "city", "postal_code", "primary_tax_id"].map((f) => textField(f))}
       </FormGrid>
     </FormModal>
   );

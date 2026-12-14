@@ -31,6 +31,7 @@ from app.modules.billing.models import BillingAuditAction, Invoice, InvoiceStatu
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.utils.country_tax_profiles import get_country_tax_profile
 from app.modules.tax.enums import EntityTaxRegime
+from app.modules.tax.geo_reference import check_subdivision, check_timezone
 from app.modules.tax.identifier_crypto import MASK_CHAR, mask_identifier
 from app.modules.tax.models import SellerLegalEntity
 
@@ -204,6 +205,10 @@ class LegalEntityService:
     def create_entity(self, organization_id: int, created_by: int, **data: Any) -> SellerLegalEntity:
         make_default = bool(data.pop("is_default", False))
         data = _normalize(data)
+        if data.get("subdivision_code"):
+            data["subdivision_code"] = check_subdivision(data.get("country_code"), data["subdivision_code"])
+        if data.get("timezone"):
+            data["timezone"] = check_timezone(data["timezone"])
         self._guard_regime(data)
         if not data.get("entity_code") or not data.get("legal_name"):
             raise BadRequestException("entity_code and legal_name are required.")
@@ -237,6 +242,11 @@ class LegalEntityService:
         data = _normalize(data)
         self._guard_regime(data)
         entity = self.get_entity(entity_id, organization_id)
+        # Only a CHANGED value is checked: a value saved before the lists existed stays editable for the other fields.
+        if data.get("subdivision_code") and data["subdivision_code"] != entity.subdivision_code:
+            data["subdivision_code"] = check_subdivision(data.get("country_code") or entity.country_code, data["subdivision_code"])
+        if data.get("timezone") and data["timezone"] != entity.timezone:
+            data["timezone"] = check_timezone(data["timezone"])
         if "tax_regime" in data and data["tax_regime"] != entity.tax_regime \
                 and entity.tax_regime == EntityTaxRegime.GOVERNED:
             raise BadRequestException(
