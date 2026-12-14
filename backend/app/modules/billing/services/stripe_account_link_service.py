@@ -28,10 +28,13 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from sqlalchemy.orm import Session
 
+from app.config import settings
+
 from app.core.exceptions import BadRequestException, NotFoundException
 from app.core.security import signing_secret
 from app.modules.billing.models import (
-    IntegrationConnectionStatus, IntegrationEnvironment, Payment, StripeConnectedAccount,
+    Dispute, IntegrationConnectionStatus, IntegrationEnvironment, Payment, PaymentStatus, Refund,
+    StripeConnectedAccount,
 )
 from app.modules.billing.services.stripe_account_client import StripeAccountClient
 from app.modules.billing.services.stripe_connect_service import (
@@ -161,8 +164,57 @@ class StripeAccountLinkService:
         out = []
         for po in self.client.list_payouts(account_id, created_gte, created_lte):
             out.append(self._reconcile_one(organization_id, account_id, po))
+        sources = set().union(*[getattr(r, "_sources", set()) for r in out]) if out else set()
+        unsettled = self.unsettled_payments(organization_id, sources, created_gte, created_lte)
         self.db.commit()
-        return self.summary(organization_id, rows=out)
+        result = self.summary(organization_id, rows=out)
+        result["unsettled_payments"] = unsettled        # None when not assessed (no start of range given)
+        return result
+
+    def _match_refund(self, org: int, t: Dict, amt: Decimal, tcur: str, seen: set, mism: List[dict]) -> None:
+        """A refund balance transaction must be a Billing refund of THIS organization, for the same amount and currency."""
+        src = f"refund:{t.get('source')}"
+        if src in seen:
+            mism.append({"code": "DUPLICATE_SOURCE", "balance_transaction_id": t.get("id")})
+            return
+        seen.add(src)
+        ref = self.db.query(Refund).filter(Refund.organization_id == org,
+                                           Refund.gateway_refund_id == t.get("source")).first()
+        if ref is None:
+            mism.append({"code": "REFUND_NOT_FOUND", "balance_transaction_id": t.get("id")})
+        elif (ref.currency or "").upper() != tcur or Decimal(str(ref.amount)) != abs(amt):
+            mism.append({"code": "REFUND_AMOUNT_MISMATCH", "balance_transaction_id": t.get("id"), "refund_id": ref.id,
+                         "billing_amount": str(ref.amount), "stripe_amount": str(abs(amt))})
+
+    def _match_dispute(self, org: int, t: Dict, mism: List[dict]) -> None:
+        """A dispute adjustment must be a dispute already recorded for THIS organization (from the webhook)."""
+        found = self.db.query(Dispute.id).filter(Dispute.organization_id == org,
+                                                 Dispute.gateway_dispute_id == t.get("source")).first()
+        if found is None:
+            mism.append({"code": "DISPUTE_NOT_FOUND", "balance_transaction_id": t.get("id")})
+
+    def unsettled_payments(self, organization_id: int, settled_sources: set, created_gte: Optional[int],
+                           created_lte: Optional[int]) -> Optional[List[dict]]:
+        """Settlement timing: cleared card payments, inside the checked range and older than the grace period, that
+        appear in none of the listed payouts. Flag only; nothing is changed. Not assessed without a range start,
+        because without it there is no complete list of payouts to compare against."""
+        if created_gte is None:
+            return None
+        cutoff = _now() - timedelta(days=int(settings.STRIPE_SETTLEMENT_GRACE_DAYS))
+        lo = datetime.fromtimestamp(created_gte, tz=timezone.utc)
+        hi = datetime.fromtimestamp(created_lte, tz=timezone.utc) if created_lte else cutoff
+        q = self.db.query(Payment).filter(
+            Payment.organization_id == organization_id, Payment.status == PaymentStatus.CLEARED,
+            (Payment.gateway_charge_id.isnot(None)) | (Payment.stripe_payment_intent_id.isnot(None)),
+            Payment.created_at >= lo, Payment.created_at <= min(hi, cutoff))
+        out = []
+        for p in q.order_by(Payment.id):
+            if p.gateway_charge_id in settled_sources or p.stripe_payment_intent_id in settled_sources:
+                continue
+            created = p.created_at if p.created_at.tzinfo else p.created_at.replace(tzinfo=timezone.utc)
+            out.append({"code": "UNSETTLED_PAYMENT", "payment_id": p.id, "payment_number": p.payment_number,
+                        "age_days": (_now() - created).days})
+        return out
 
     def _reconcile_one(self, org: int, account_id: str, po: Dict) -> StripePayoutRecon:
         cur = (po.get("currency") or "").upper()
@@ -180,8 +232,15 @@ class StripeAccountLinkService:
             gross += amt
             fee += f
             net += n
-            if t.get("type") not in ("charge", "payment"):
+            ttype = t.get("type")
+            if ttype in ("refund", "payment_refund"):
+                self._match_refund(org, t, amt, tcur, seen, mism)
                 continue
+            if ttype == "dispute" or (ttype == "adjustment" and str(t.get("source") or "").startswith("dp_")):
+                self._match_dispute(org, t, mism)
+                continue
+            if ttype not in ("charge", "payment"):
+                continue                       # fees, application fees and other types count in the totals only
             src = t.get("source")
             if src in seen:
                 mism.append({"code": "DUPLICATE_SOURCE", "balance_transaction_id": t.get("id")})
@@ -215,6 +274,7 @@ class StripeAccountLinkService:
         row.arrival_date = datetime.fromtimestamp(arrival, tz=timezone.utc) if arrival else None
         row.txn_count, row.gross_amount, row.fee_amount, row.net_amount = len(txns), gross, fee, net
         row.matched_payments = matched
+        row._sources = seen                          # not stored: lets reconcile_payouts check settlement timing
         row.state = "MISMATCH" if mism else "MATCHED"
         row.mismatches = mism
         row.reconciled_at = _now()

@@ -20,6 +20,7 @@ from sqlalchemy import (
     JSON,
     Boolean,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -216,3 +217,42 @@ class TaxCertificationGrandfather(Base):
     scope = relationship("TaxCertificationScope")
 
     __table_args__ = (Index("ix_tax_cert_grandfathers_scope_expiry", "scope_id", "expires_at"),)
+
+
+class TaxPilotTenant(Base):
+    """Pilot tenant allow-list for one scope (Part C). A scope in PILOT_LIVE with ANY row here is active only for
+    tenants that hold an ACTIVE row (two signatures, a tax publisher and a G8 release signatory, different people;
+    not revoked). A scope with no rows is unchanged. Platform data: only the tenant's internal id."""
+    __tablename__ = "tax_pilot_tenants"
+
+    id                  = Column(Integer, primary_key=True, index=True)
+    scope_id            = Column(Integer, ForeignKey("tax_certification_scopes.id", ondelete="CASCADE"),
+                                 nullable=False, index=True)
+    organization_id     = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
+    reason              = Column(Text, nullable=False)
+    created_by          = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at          = Column(DateTime(timezone=True), nullable=False)
+    publisher_signed_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    publisher_signed_at = Column(DateTime(timezone=True), nullable=True)
+    signatory_signed_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    signatory_signed_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at          = Column(DateTime(timezone=True), nullable=True)
+    revoked_by          = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    revoke_reason       = Column(Text, nullable=True)
+
+    __table_args__ = (Index("ix_tax_pilot_tenants_scope_org", "scope_id", "organization_id"),)
+
+
+class TaxPilotReconciliation(Base):
+    """One daily reconciliation per pilot scope per day (Part C). Counts and differences only; no customer data."""
+    __tablename__ = "tax_pilot_reconciliations"
+
+    id         = Column(Integer, primary_key=True, index=True)
+    scope_id   = Column(Integer, ForeignKey("tax_certification_scopes.id", ondelete="CASCADE"), nullable=False, index=True)
+    day        = Column(Date, nullable=False)
+    status     = Column(String(20), nullable=False)          # CLEAN | EXCEPTIONS
+    totals     = Column(JSON, nullable=False)
+    exceptions = Column(JSON, nullable=False)                # [{code, owner, severity, detail}]
+    created_at = Column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (UniqueConstraint("scope_id", "day", name="uq_tax_pilot_recon_scope_day"),)

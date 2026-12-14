@@ -61,6 +61,12 @@ OWNERS = {
     "NO_APPROVED_RATE": ("zoiko_tax_team", "No published rate covers the tax date; Zoiko's tax team must publish one."),
     "OUTSIDE_PACK_COVERAGE": ("zoiko_tax_team", "This supply is outside governed coverage; it cannot be issued in "
                                                 "governed mode yet."),
+    "INDIA_EXPORT_RULES_NOT_APPROVED": ("zoiko_tax_team", "Export of services from India: the Tax Lead has not approved the rules yet. "
+                                                          "Do not issue a governed invoice; record the LUT/bond and receipt evidence for later."),
+    "INDIA_SEZ_RULES_NOT_APPROVED": ("zoiko_tax_team", "Supply to a SEZ unit: the Tax Lead has not approved the rules yet. "
+                                                       "Do not issue a governed invoice."),
+    "INDIA_OIDAR_RULES_NOT_APPROVED": ("zoiko_tax_team", "Online services from a foreign seller to a consumer in India (OIDAR): "
+                                                         "the Tax Lead has not approved the rules yet."),
     "CURRENCY_MINOR_UNITS_UNSUPPORTED": ("billing_admin", "Invoice in a supported currency (ISO 4217, at most 2 decimals)."),
     "SHIPPING_OR_ROUND_OFF_UNSUPPORTED": ("billing_admin", "Remove shipping or round-off from the governed invoice."),
     "MIXED_ENGINES": ("billing_admin", "Split the invoice so every line uses the same tax engine."),
@@ -87,9 +93,19 @@ def _aware(value: Optional[datetime]) -> Optional[datetime]:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+#: Severity of an exception. Every one blocks issuing (that is why it is listed); HIGH ones also risk a wrong or
+#: duplicate fiscal record, so someone must look first. Unknown codes are MEDIUM.
+HIGH_SEVERITY = frozenset({"PROVIDER_REVIEW_REQUIRED", "ISSUING_OVERDUE", "PROVIDER_CONTRADICTS_CONTEXT",
+                           "PROVIDER_UNAVAILABLE", "OUTSIDE_PACK_COVERAGE", "NO_APPROVED_RATE",
+                           "INDIA_EXPORT_RULES_NOT_APPROVED", "INDIA_SEZ_RULES_NOT_APPROVED",
+                           "INDIA_OIDAR_RULES_NOT_APPROVED"})
+
+
 def _owner(code: str) -> dict:
+    """Owner, severity, next action and the evidence code for an exception (spec 05: every exception has all four)."""
     owner, resolution = OWNERS.get(code, ("billing_admin", "Review the reason and request a new tax quote."))
-    return {"owner": owner, "resolution": resolution}
+    return {"owner": owner, "resolution": resolution, "next_action": resolution,
+            "severity": "HIGH" if code in HIGH_SEVERITY else "MEDIUM", "evidence_code": code or "UNKNOWN"}
 
 
 def engine_label(quote: TaxQuote) -> Optional[str]:
@@ -219,9 +235,13 @@ class TaxExceptionService:
         governed_entities = [e.id for e in self.db.query(SellerLegalEntity.id).filter(
             SellerLegalEntity.organization_id == organization_id,
             SellerLegalEntity.tax_regime == EntityTaxRegime.GOVERNED)]
+        from sqlalchemy import or_
+
+        # Decision 6 (9 Dec): in a GOVERNED organization a draft with no seller entity cannot issue, so it is listed.
+        seller_less = Invoice.seller_entity_id.is_(None) if governed_entities else Invoice.id < 0
         query = (self.db.query(Invoice)
                  .filter(Invoice.organization_id == organization_id, Invoice.status == InvoiceStatus.DRAFT,
-                         Invoice.seller_entity_id.in_(governed_entities or [0])))
+                         or_(Invoice.seller_entity_id.in_(governed_entities or [0]), seller_less)))
         if after_invoice_id is not None:
             query = query.filter(Invoice.id > int(after_invoice_id))
         drafts = query.order_by(Invoice.id).limit(limit + 1).all()
@@ -229,6 +249,15 @@ class TaxExceptionService:
         drafts = drafts[:limit]
         items = []
         for invoice in drafts:
+            if invoice.seller_entity_id is None:
+                items.append({
+                    "invoice_id": invoice.id, "invoice_number": invoice.invoice_number,
+                    "customer_id": invoice.customer_id, "currency": invoice.currency, "tax_date": invoice.tax_date,
+                    "quote_id": None, "quote_status": None, "freshness": NONE, "code": "SELLER_ENTITY_MISSING",
+                    "reason": "The invoice has no issuing seller legal entity.", "missing": [],
+                    **_owner("SELLER_ENTITY_MISSING"), "requote": None,
+                })
+                continue
             quote = self._latest_quote(organization_id, invoice.id)
             issuing = self.provider_issuance(invoice.id)
             if issuing is not None:

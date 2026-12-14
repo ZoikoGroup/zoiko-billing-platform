@@ -328,6 +328,12 @@ def get_job_definitions() -> list[tuple[str, int, str, str]]:
             "Support Access Expiry Sweep",
         ),
         (
+            "app.modules.tax.pilot_service:run_tax_pilot_reconciliation_job",
+            1440,
+            "tax_pilot_reconciliation_job",
+            "Pilot Reconciliation, UK and AU (off unless a scope has pilot tenants)",
+        ),
+        (
             "app.modules.tax.tasks:run_tax_review_sweep_job",
             settings.TAX_REVIEW_SWEEP_INTERVAL_MINUTES,
             "tax_review_sweep_job",

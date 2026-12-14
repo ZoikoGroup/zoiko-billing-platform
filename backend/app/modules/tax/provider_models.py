@@ -277,5 +277,18 @@ class TaxJobHeartbeat(Base):
     stats            = Column(JSON, nullable=True)                    # aggregate counts only
 
 
+class TaxProviderCallSample(Base):
+    """Platform: one timed call to a tax provider (Task 12 latency metric). No tenant, document or amount: provider,
+    kind of call, how long, and whether it worked. Append-only; old rows are pruned by the monitoring job."""
+    __tablename__ = "tax_provider_call_samples"
+
+    id            = Column(Integer, primary_key=True, index=True)
+    provider_name = Column(String(100), nullable=False)
+    call_kind     = Column(String(20), nullable=False)          # "determine" | "commit"
+    duration_ms   = Column(Integer, nullable=False)
+    ok            = Column(Boolean, nullable=False)
+    created_at    = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
 #: Platform tables (never purged with a tenant).
-PROVIDER_PLATFORM_TABLES = ("tax_provider_circuits", "tax_job_heartbeats")
+PROVIDER_PLATFORM_TABLES = ("tax_provider_circuits", "tax_job_heartbeats", "tax_provider_call_samples")

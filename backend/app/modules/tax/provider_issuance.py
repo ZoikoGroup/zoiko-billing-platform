@@ -544,14 +544,20 @@ class ProviderIssuanceService:
 
         payload = self.payload_builder(self.db, quote, row)     # our errors here are not provider errors
         row.attempts += 1
+        from app.modules.tax import provider_call_samples as _samples
+
+        _t0 = _samples.start()
         try:
             transaction_id = adapter.commit(idempotency_key=row.idempotency_key, payload=payload)
+            _samples.record(self.db, row.provider_name, "commit", _t0, True)
         except ProviderRateLimited as exc:
+            _samples.record(self.db, row.provider_name, "commit", _t0, False)
             row.last_error = f"rate limited: {exc}"
             row.next_attempt_at = now + timedelta(seconds=exc.retry_after_seconds)
             self.db.commit()
             return row
         except ProviderRefused as exc:
+            _samples.record(self.db, row.provider_name, "commit", _t0, False)
             row.state = OutboxState.FAILED
             row.last_error = f"provider refused the commit: {exc}"
             row.completed_at = now
@@ -561,6 +567,7 @@ class ProviderIssuanceService:
             self.db.commit()
             return row
         except Exception as exc:                                  # ambiguous: may have been acted on (fix 2)
+            _samples.record(self.db, row.provider_name, "commit", _t0, False)
             row.state = OutboxState.UNCERTAIN
             return self._retry_later(row, f"commit outcome unknown ({type(exc).__name__}: {exc})", immediate=True)
         self.health.record_success(row.provider_name)

@@ -115,7 +115,7 @@ def test_delhi_uses_sgst():
 @pytest.mark.parametrize("kwargs,code", [
     (dict(sac=None), "HSN_SAC_MISSING"), (dict(sac="12"), "SAC_INVALID"), (dict(seller=None), "STATE_UNRESOLVED"),
     (dict(pos="ZZ"), "STATE_UNRESOLVED"), (dict(currency="USD"), "OUTSIDE_PACK_COVERAGE"),
-    (dict(country="US"), "OUTSIDE_PACK_COVERAGE"), (dict(seller_country="GB"), "OUTSIDE_PACK_COVERAGE"),
+    (dict(country="US"), "INDIA_EXPORT_RULES_NOT_APPROVED"), (dict(seller_country="GB"), "OUTSIDE_PACK_COVERAGE"),
     (dict(rates={"IN-CGST": "9", "IN-SGST": "9"}, seller="MH", pos="KA"), "NO_APPROVED_RATE"),
     (dict(rates={"IN-CGST": "9", "IN-SGST": "0"}), "NO_APPROVED_RATE"),
 ])

@@ -75,8 +75,9 @@ CERT_EXPIRED_APPROVAL = "CERT_EXPIRED_APPROVAL"
 CERT_INPUT_MISSING = "CERT_INPUT_MISSING"
 CERT_GRANDFATHERED = "CERT_GRANDFATHERED"
 CERT_GRANDFATHER_EXPIRED = "CERT_GRANDFATHER_EXPIRED"
+CERT_NOT_PILOT_TENANT = "CERT_NOT_PILOT_TENANT"
 CERT_CODES = (CERT_NO_SCOPE, CERT_FLAG_OFF, CERT_NO_GO, CERT_HELD, CERT_EXPIRED_APPROVAL, CERT_INPUT_MISSING,
-              CERT_GRANDFATHERED, CERT_GRANDFATHER_EXPIRED)
+              CERT_GRANDFATHERED, CERT_GRANDFATHER_EXPIRED, CERT_NOT_PILOT_TENANT)
 
 
 class Verdict(str, enum.Enum):
@@ -199,14 +200,32 @@ def _evaluate(db: Session, scope: TaxCertificationScope, flag: CapabilityFlag, n
     return normal
 
 
-_RANK = {CERT_FLAG_OFF: 1, CERT_EXPIRED_APPROVAL: 2, CERT_NO_GO: 3, CERT_HELD: 4}
+
+
+def _pilot_filter(db: Session, scope: TaxCertificationScope, decision: ScopeDecision,
+                  organization_id: Optional[int]) -> ScopeDecision:
+    """Part C: a PILOT_LIVE scope with an allow-list is active only for tenants on it (two signatures). A scope with
+    no allow-list rows, or any other state, is unchanged. Fail closed: a request without a tenant is refused."""
+    if not decision.allowed or scope.state != ScopeState.PILOT_LIVE:
+        return decision
+    from app.modules.tax import pilot_service
+
+    if not pilot_service.scope_has_allow_list(db, scope.id):
+        return decision
+    if pilot_service.is_active_pilot_tenant(db, scope.id, organization_id):
+        return decision
+    return ScopeDecision(Verdict.BLOCKED, CERT_NOT_PILOT_TENANT, scope.id, detail={"pilot": "tenant not on the allow-list"})
+
+
+_RANK = {CERT_FLAG_OFF: 1, CERT_EXPIRED_APPROVAL: 2, CERT_NO_GO: 3, CERT_NOT_PILOT_TENANT: 3, CERT_HELD: 4}
 
 
 def resolve_scope(db: Session, *, capability: CapabilityFlag, seller_entity_id: Optional[int],
                   jurisdiction_code: Optional[str], scenario: Optional[str], tax_route: Optional[str],
                   fx_policy: Optional[str] = FX_NONE, payment_model: Optional[str] = PAYMENT_NONE,
                   document_capability: Optional[str] = DOC_NONE, pack_version: Optional[str] = None,
-                  registration_entity_id: Optional[int] = None, now: Optional[datetime] = None) -> ScopeDecision:
+                  registration_entity_id: Optional[int] = None, now: Optional[datetime] = None,
+                  organization_id: Optional[int] = None) -> ScopeDecision:
     now = now or _now()
     missing = [name for name, value in (("seller_entity_id", seller_entity_id), ("jurisdiction_code", jurisdiction_code),
                                         ("scenario", scenario), ("tax_route", tax_route),
@@ -234,7 +253,7 @@ def resolve_scope(db: Session, *, capability: CapabilityFlag, seller_entity_id: 
             "registration_entity_id": registration_entity_id,
             "tax_route": tax_route, "fx_policy": fx_policy, "payment_model": payment_model,
             "document_capability": document_capability, "pack_version": pack_version})
-    results = [_evaluate(db, s, capability, now) for s in candidates]
+    results = [_pilot_filter(db, s, _evaluate(db, s, capability, now), organization_id) for s in candidates]
     allowed = [r for r in results if r.allowed]
     if allowed:
         return sorted(allowed, key=lambda r: r.grandfathered)[0]        # a certified scope beats a grandfathered one

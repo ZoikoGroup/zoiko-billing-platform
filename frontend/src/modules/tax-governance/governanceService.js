@@ -182,3 +182,17 @@ export const decideRemediation = (id, approve, body = {}) =>
   api.post(`${T}/remediation/batches/${id}/${approve ? "approve" : "reject"}`, body);
 export const withdrawRemediation = (id) => api.post(`${T}/remediation/batches/${id}/withdraw`);
 export const reverseRemediation = (id, reason) => api.post(`${T}/remediation/batches/${id}/reverse`, { reason });
+
+// ── Task 13: tenant tax reporting (org admin, finance approver) ─────────
+/** format: json | csv (CSV is an audited export). All values come from the backend. */
+export const getLiabilityReport = (dateFrom, dateTo, format = "json") =>
+  api.get(`${T}/reports/liabilities`, { params: { date_from: dateFrom, date_to: dateTo, format } });
+export const getRuleHistoryReport = (dateFrom, dateTo) =>
+  api.get(`${T}/reports/rule-history`, { params: { date_from: dateFrom, date_to: dateTo } });
+export const getFailedCalculationsReport = () => api.get(`${T}/reports/failed-calculations`);
+
+// ── India supply evidence and the SEZ answer (org admin, finance approver) ──
+export const listIndiaEvidence = (params) => api.get(`${T}/india-evidence`, { params });
+export const createIndiaEvidence = (body) => api.post(`${T}/india-evidence`, body);
+export const getCustomerSez = (customerId) => api.get(`${T}/customers/${customerId}/india-sez`);
+export const setCustomerSez = (customerId, isSez) => api.put(`${T}/customers/${customerId}/india-sez`, { is_sez: isSez });

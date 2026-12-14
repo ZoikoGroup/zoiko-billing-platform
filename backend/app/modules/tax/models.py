@@ -100,6 +100,12 @@ class SellerLegalEntity(Base):
     is_default           = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     is_active            = Column(Boolean, nullable=False, default=True, server_default=text("true"))
     notes                = Column(Text, nullable=True)
+    # Numbering for GOVERNED sellers (E02-MODEL, decided 9 Dec, Tax Lead confirmation pending). All optional:
+    # NULL means the default (series INV/IV and CN; period by the seller's country). Legacy sellers ignore them.
+    invoice_series_code     = Column(String(8), nullable=True)
+    credit_note_series_code = Column(String(8), nullable=True)
+    numbering_period        = Column(String(24), nullable=True)      # CALENDAR_YEAR | FINANCIAL_YEAR_APR_MAR
+    numbering_confirmed_at  = Column(DateTime(timezone=True), nullable=True)   # set when the Tax Lead confirms the rules
     created_by           = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     updated_by           = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at           = Column(DateTime(timezone=True), server_default=func.now())
@@ -728,3 +734,27 @@ def _seller_entity_lookup_columns(mapper, connection, target):
 def _tax_id_lookup_columns(mapper, connection, target):
     target.value_hash = identifier_hash(target.organization_id, "CUSTOMER_TAX_ID", target.value_normalized)
     target.value_last4 = last4(target.value_normalized)
+
+
+class IndiaSupplyEvidence(Base):
+    """Evidence slots for India supplies whose tax treatment is NOT yet approved (export, SEZ, OIDAR). Data only:
+    nothing here changes a tax result. The engine reads the PRESENCE of a SEZ or OIDAR record to fail closed
+    (INDIA_SEZ_RULES_NOT_APPROVED / INDIA_OIDAR_RULES_NOT_APPROVED); signed rules will read the values later.
+    Kinds: LUT_BOND (seller), FOREIGN_CURRENCY_RECEIPT (invoice), SEZ_AUTHORISATION (customer), OIDAR_BUYER_STATUS
+    (customer). Validation lives in tax/india_evidence.py."""
+    __tablename__ = "india_supply_evidence"
+
+    id               = Column(Integer, primary_key=True, index=True)
+    organization_id  = _org_fk()
+    kind             = Column(String(40), nullable=False, index=True)
+    customer_id      = _fk("billing_customers.id", nullable=True, index=True)
+    seller_entity_id = _fk("seller_legal_entities.id", nullable=True, index=True)
+    invoice_id       = _fk("invoices.id", nullable=True, index=True)
+    reference        = Column(String(100), nullable=True)        # LUT/bond no., SEZ unit approval no., receipt (BRC/FIRC) no.
+    buyer_status     = Column(String(30), nullable=True)         # OIDAR: UNREGISTERED | REGISTERED
+    currency         = Column(String(3), nullable=True)          # foreign-currency receipt
+    amount           = Column(String(40), nullable=True)         # kept as text: no arithmetic is done on it
+    valid_from       = Column(Date, nullable=True)
+    valid_to         = Column(Date, nullable=True)
+    created_by       = _user_fk()
+    created_at       = Column(DateTime(timezone=True), nullable=False)

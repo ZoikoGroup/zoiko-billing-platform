@@ -409,12 +409,22 @@ def finalize_invoice(
     _admin=Depends(get_current_billing_admin),
     _revenue_gate=Depends(require_new_revenue_generation_allowed("billing")),
 ):
+    return commit_invoice(db, invoice_id, current_user, data.expected_revision if data is not None else None, via="billing")
+
+
+def commit_invoice(db, invoice_id: int, current_user, expected_revision: Optional[int], via: str = "billing"):
+    """The one finalize path, shared by POST /billing/invoices/{id}/finalize and POST /tax/invoices/{id}/commit.
+    expected_revision is optional (ARCH-09-API, decided 9 Dec): without it the call still works but is counted and
+    logged so it can be made mandatory later."""
+    from app.core.revision_metrics import record_finalize
+
+    record_finalize(expected_revision, organization_id=current_user.organization_id, invoice_id=invoice_id, via=via)
     svc = InvoiceService(db)
-    if data is not None and data.expected_revision is not None:
+    if expected_revision is not None:
         from app.modules.tax.operation_service import view_operation
 
         invoice, operation = svc.finalize_with_operation(
-            invoice_id, current_user.organization_id, current_user.id, expected_revision=data.expected_revision)
+            invoice_id, current_user.organization_id, current_user.id, expected_revision=expected_revision)
         if operation is None:
             return invoice
         return JSONResponse(

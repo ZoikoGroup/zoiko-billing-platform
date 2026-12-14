@@ -836,6 +836,8 @@ def get_customer_activity(
     current_user=Depends(get_current_user),
 ):
     svc = CustomerService(db)
+    # C04-T29 (decided 9 Dec): another tenant's customer answers 404, the same as an id that exists nowhere.
+    svc.get_customer(customer_id, current_user.organization_id)
     return svc.get_customer_activity(
         organization_id=current_user.organization_id,
         customer_id=customer_id,

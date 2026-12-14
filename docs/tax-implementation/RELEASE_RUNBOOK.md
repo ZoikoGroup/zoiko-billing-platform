@@ -109,3 +109,6 @@ Restore path (the database was changed and the application is broken):
 - The Tax Lead: certification flags are in audit mode; the plan to move legacy manual tax into certified scopes is an open decision (LEGACY_TAX_PHASE_OUT.md when written).
 - Security: keys are installed and backed up; where the backup copy lives.
 Write the release log entry: date, merge commit, backup name, who ran it, results of section 3.
+
+## `expected_revision` on finalize: when it becomes mandatory (ARCH-09-API, decided 9 Dec, pending CTO confirmation)
+Today it is optional on `POST /billing/invoices/{id}/finalize` and `POST /api/v1/tax/invoices/{id}/commit`. A call without it logs a warning (`zoiko_billing.invoice.finalize_revision`) and is counted (`core/revision_metrics.py`, in-process). Make it mandatory in a release that follows one full release in which the "without revision" share is near zero for every integration: announce the date, make the field required on both routes, return 422 naming the fix, and update the frontend and API docs in the same release. The CTO sets the date. Details: ROUND3_RELEASE_PACK.md section 7.

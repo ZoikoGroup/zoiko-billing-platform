@@ -6,7 +6,7 @@ table holds each Super Admin's read state: one row per item read, plus one
 "all" row (source_id 0) for the last "Mark all as read".
 
 Revision ID: d3a5c7e9f1b2
-Revises: b5d7f9a1c3e6
+Revises: b6d8f0a2c4e7
 Create Date: 2026-12-10
 """
 from typing import Sequence, Union
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "d3a5c7e9f1b2"
-down_revision: Union[str, Sequence[str], None] = "b5d7f9a1c3e6"
+down_revision: Union[str, Sequence[str], None] = "b6d8f0a2c4e7"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

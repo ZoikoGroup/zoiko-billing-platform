@@ -142,6 +142,12 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     # bodies are never exposed and a replay re-runs money-affecting handlers.
     "webhook_inbox.read": {PlatformRole.RELIABILITY_OPERATOR},
     "webhook_inbox.replay": {PlatformRole.RELIABILITY_OPERATOR},
+    # Task 12: aggregate per-scope health (no customer data). Read-only for both roles.
+    "ops_health.read": {PlatformRole.RELIABILITY_OPERATOR, PlatformRole.AUDITOR},
+    # Task 12 (spec 05): close a tenant reconciliation period (the "maker", same role as other reconciliation writes) and
+    # the second-person override over unresolved items (platform administrator only; MFA; never the same user).
+    "reconciliation_period.close": {PlatformRole.SECURITY_OPERATOR},
+    "reconciliation_period.override": set(),
     # ── Tenant tax approvals (P0-9): Zoiko's approver decides a tenant's tax
     # activation / regime change from a redacted view. Explicit-only.
     "tenant_tax.read": {PlatformRole.TENANT_TAX_APPROVER},
@@ -152,6 +158,8 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     # auditor; only the release signatory signs, and only gates assigned to them.
     "tax_certification.read": {PlatformRole.RELEASE_SIGNATORY, PlatformRole.TAX_PUBLISHER, PlatformRole.AUDITOR},
     "tax_certification.sign": {PlatformRole.RELEASE_SIGNATORY},
+    # Release evidence bundle and gate evidence view (read-only, audited): release signatory and auditor.
+    "tax_certification.evidence": {PlatformRole.RELEASE_SIGNATORY, PlatformRole.AUDITOR},
     # Registering scopes, moving state, reopening, switching flags (G8 only). The
     # tax publisher and auditor stay read-only on this screen.
     "tax_certification.manage": {PlatformRole.RELEASE_SIGNATORY},
@@ -178,11 +186,13 @@ EXPLICIT_ONLY_CAPABILITIES: frozenset[str] = frozenset({
     "tax_registry.approve",
     "webhook_inbox.read",
     "webhook_inbox.replay",
+    "ops_health.read",
     "tenant_tax.read",
     "tenant_tax.decide",
     "tax_compliance.read",
     "tax_certification.read",
     "tax_certification.sign",
+    "tax_certification.evidence",
     "tax_certification.manage",
     "tax_certification.grandfather_publish",
 })

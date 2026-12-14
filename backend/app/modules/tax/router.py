@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile, status
+from pydantic import BaseModel as _PydBase, ConfigDict as _PydConfig, Field
 from sqlalchemy.orm import Session
 
 from app.core.capabilities import get_current_tenant_tax_approver
@@ -23,6 +24,7 @@ from app.core.dependencies import (
     get_current_user,
     get_organization_id,
     require_active_subscription,
+    require_new_revenue_generation_allowed,
 )
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 from app.database import get_db
@@ -113,6 +115,17 @@ def latest_operation(document_id: int = Query(..., ge=1), document_type: str = Q
     return view_operation(row)
 
 
+@router.get("/market-capabilities/{country}", summary="What the platform supports in a country (states only)")
+def tenant_market_capabilities(country: str, db: Session = Depends(get_db),
+                               organization_id: int = Depends(get_organization_id)):
+    """A tenant sees only the state of each capability in one country: never scope details, sellers or other tenants."""
+    from app.modules.tax import market_capabilities as mc
+
+    if len(country) != 2 or not country.isalpha():
+        raise BadRequestException("Use a two-letter country code.")
+    return mc.public_view(mc.build(db, country)[0])
+
+
 @router.get("/legal-entities", response_model=SellerLegalEntityListResponse, summary="List seller legal entities")
 def list_legal_entities(
     include_inactive: bool = Query(False),
@@ -168,6 +181,35 @@ def update_legal_entity(
     return LegalEntityService(db).update_entity(
         entity_id, organization_id, current_user.id, expected_version=expected_version, **payload,
     )
+
+
+class NumberingUpdate(_PydBase):
+    model_config = _PydConfig(extra="forbid")
+    invoice_series_code: Optional[str] = Field(None, max_length=8)
+    credit_note_series_code: Optional[str] = Field(None, max_length=8)
+    numbering_period: Optional[str] = Field(None, max_length=24)
+
+
+@router.get("/legal-entities/{entity_id}/numbering", summary="A seller's numbering rules (per seller, series and period)",
+            dependencies=[Depends(get_current_org_admin)])
+def get_entity_numbering(entity_id: int, db: Session = Depends(get_db),
+                         organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.legal_entity_service import view_numbering
+
+    return view_numbering(db, LegalEntityService(db).get_entity(entity_id, organization_id))
+
+
+@router.put("/legal-entities/{entity_id}/numbering",
+            summary="Set a seller's invoice and credit note series and period rule (governed sellers)",
+            dependencies=[Depends(get_current_org_admin)])
+def set_entity_numbering(entity_id: int, data: NumberingUpdate, db: Session = Depends(get_db),
+                         organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.billing.services.audit_service import BillingAuditService
+    from app.modules.tax.legal_entity_service import set_numbering, view_numbering
+
+    entity = set_numbering(db, BillingAuditService(db), entity_id, organization_id, current_user.id,
+                           **data.model_dump(exclude_unset=True))
+    return view_numbering(db, entity)
 
 
 @router.post(
@@ -1200,6 +1242,72 @@ def create_governed_credit_note(
             "tax_lines": view_credit_lines(db, credit_note.id)}
 
 
+# ── ARCH-09-API (decided 9 Dec, pending CTO confirmation): commit / void / adjust as their own endpoints ──
+# The existing billing routes keep working. These are the tax-API names for the same operations and share their code.
+
+class InvoiceCommitRequest(_PydBase):
+    """expected_revision is optional for now; a commit without it is counted and logged (see RELEASE notes)."""
+    model_config = _PydConfig(extra="forbid")
+    expected_revision: Optional[int] = Field(None, ge=1)
+
+
+class InvoiceVoidRequest(_PydBase):
+    model_config = _PydConfig(extra="forbid")
+    reason: str = Field(..., min_length=3, max_length=2000)
+
+
+class InvoiceAdjustRequest(_PydBase):
+    """kind CREDIT issues a governed credit note; DEBIT a governed debit note. Both take their tax from the invoice's
+    committed snapshot, exactly as POST .../credit-notes and .../debit-notes do."""
+    model_config = _PydConfig(extra="forbid")
+    kind: str = Field(..., pattern="^(CREDIT|DEBIT)$")
+    lines: list[dict] = Field(..., min_length=1, max_length=500)
+    reason: Optional[str] = Field(None, max_length=2000)
+    credit_note_type: str = Field("partial_credit", max_length=30)
+    issue_date: Optional[date] = None
+
+
+@router.post("/invoices/{invoice_id}/commit",
+             summary="Commit (issue) a quoted invoice: the tax figures are fixed from its committed quote",
+             dependencies=[Depends(get_current_billing_admin), Depends(require_new_revenue_generation_allowed("billing"))])
+def commit_governed_invoice(invoice_id: int, data: Optional[InvoiceCommitRequest] = None, db: Session = Depends(get_db),
+                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.billing.routers.invoice_router import commit_invoice
+
+    return commit_invoice(db, invoice_id, current_user, data.expected_revision if data is not None else None, via="tax")
+
+
+@router.post("/invoices/{invoice_id}/void", summary="Void an invoice (its number is never reused)",
+             dependencies=[Depends(get_current_billing_admin)])
+def void_governed_invoice(invoice_id: int, data: InvoiceVoidRequest, db: Session = Depends(get_db),
+                          organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.billing.services import InvoiceService
+    from app.modules.billing.schemas import InvoiceResponse
+
+    invoice = InvoiceService(db).void_invoice(invoice_id=invoice_id, organization_id=organization_id,
+                                              reason=data.reason, updated_by=current_user.id)
+    return InvoiceResponse.model_validate(invoice)
+
+
+@router.post("/invoices/{invoice_id}/adjust", status_code=status.HTTP_201_CREATED,
+             summary="Adjust an issued invoice with a credit or debit note (tax from its snapshot)",
+             dependencies=[Depends(get_current_billing_admin)])
+def adjust_governed_invoice(invoice_id: int, data: InvoiceAdjustRequest, db: Session = Depends(get_db),
+                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    if data.kind == "CREDIT":
+        return create_governed_credit_note(
+            invoice_id, GovernedCreditCreate(lines=data.lines, credit_note_type=data.credit_note_type,
+                                             reason=data.reason, issue_date=data.issue_date),
+            db, organization_id, current_user)
+    from app.modules.tax.policy_schemas import GovernedDebitCreate
+
+    if not data.reason:
+        raise BadRequestException("A debit adjustment needs a reason.")
+    return create_governed_debit_note(
+        invoice_id, GovernedDebitCreate(lines=data.lines, reason=data.reason, issue_date=data.issue_date),
+        db, organization_id, current_user)
+
+
 REPORT_CSV_COLUMNS = {
     "legacy-discount-overcollection": ("invoice_number", "issue_date", "status", "currency", "discount_percentage",
                                        "document_discount", "subtotal", "tax_amount", "estimated_overcollected_tax"),
@@ -1251,6 +1359,79 @@ def _report_response(db: Session, organization_id: int, user, name: str, report:
     return Response(content=buffer.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Cache-Control": "no-store",
                              "Content-Disposition": f'attachment; filename="tax-{name}.csv"'})
+
+
+LIABILITY_CSV_COLUMNS = ["seller", "authority", "currency", "period", "documents", "tax_collected", "tax_credited",
+                         "net_liability", "reporting_currency"]
+
+
+def _default_range(date_from, date_to):
+    from datetime import date as _date
+
+    today = _date.today()
+    return date_from or _date(today.year, 1, 1), date_to or today
+
+
+@router.get("/reports/liabilities",
+            summary="Tax liabilities by seller, authority, currency and period (a liability, never revenue)")
+def tenant_tax_liabilities(
+    date_from: Optional[date] = Query(None), date_to: Optional[date] = Query(None),
+    format: str = Query("json", pattern="^(json|csv)$"),
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(require_tax_report_role),
+):
+    from app.modules.tax import liability_report as lr
+
+    start, end = _default_range(date_from, date_to)
+    report = lr.liabilities(db, organization_id, start, end)
+    if format != "csv":
+        return report
+    import csv
+    import io
+
+    from fastapi.responses import Response
+
+    from app.modules.billing.models import BillingAuditAction
+    from app.modules.billing.services.audit_service import BillingAuditService
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(LIABILITY_CSV_COLUMNS)
+    for row in report["rows"]:
+        writer.writerow([_csv_cell(row.get(c)) for c in LIABILITY_CSV_COLUMNS])
+    BillingAuditService(db).log_no_commit(organization_id, current_user.id, BillingAuditAction.EXPORT,
+                                          "TaxLiabilityReport", None,
+                                          new_values={"from": str(start), "to": str(end), "rows": len(report["rows"]),
+                                                      "evidence_sha256": report["evidence_sha256"]})
+    db.commit()
+    return Response(content=buffer.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Cache-Control": "no-store", "X-Evidence-SHA256": report["evidence_sha256"],
+                             "Content-Disposition": 'attachment; filename="tax-liabilities.csv"'})
+
+
+@router.get("/reports/rule-history", summary="Rate versions actually applied on issued documents in a period")
+def tenant_rule_history(
+    date_from: Optional[date] = Query(None), date_to: Optional[date] = Query(None),
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(require_tax_report_role),
+):
+    from app.modules.tax import liability_report as lr
+
+    start, end = _default_range(date_from, date_to)
+    return lr.rule_history(db, organization_id, start, end)
+
+
+@router.get("/reports/failed-calculations", summary="Failed tax calculation queue, grouped by reason with owner and severity")
+def tenant_failed_calculations(
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(require_tax_report_role),
+):
+    from app.modules.tax import liability_report as lr
+
+    return lr.failed_calculations(db, organization_id)
 
 
 @router.get("/reports/legacy-discount-overcollection",
@@ -1791,3 +1972,80 @@ router.add_api_route("/einvoice-obligations/{obligation_id}/approve", _decide_ei
                      methods=["POST"], summary="Approve an e-invoice obligation (Zoiko tenant tax approver, MFA)")
 router.add_api_route("/einvoice-obligations/{obligation_id}/reject", _decide_einvoice_obligation(False),
                      methods=["POST"], summary="Reject an e-invoice obligation (Zoiko tenant tax approver, MFA)")
+
+
+# ── India supply evidence (export / SEZ / OIDAR slots; data only, rules not approved) ─────────────────────
+
+class _PydanticStrict(_PydBase):
+    model_config = _PydConfig(extra="forbid")
+
+
+class IndiaEvidenceCreate(_PydanticStrict):
+    kind: str = Field(..., max_length=40)
+    customer_id: Optional[int] = Field(None, ge=1)
+    seller_entity_id: Optional[int] = Field(None, ge=1)
+    invoice_id: Optional[int] = Field(None, ge=1)
+    reference: Optional[str] = Field(None, max_length=100)
+    buyer_status: Optional[str] = Field(None, max_length=30)
+    currency: Optional[str] = Field(None, max_length=3)
+    amount: Optional[str] = Field(None, max_length=40)
+    valid_from: Optional[date] = None
+    valid_to: Optional[date] = None
+
+
+class SezAnswer(_PydanticStrict):
+    is_sez: bool
+
+
+def _audit_india_evidence(db, organization_id, user, row):
+    from app.modules.billing.models import BillingAuditAction
+    from app.modules.billing.services.audit_service import BillingAuditService
+
+    BillingAuditService(db).log_no_commit(organization_id, user.id, BillingAuditAction.CREATE, "IndiaSupplyEvidence", row.id,
+                                          new_values={"kind": row.kind, "customer_id": row.customer_id,
+                                                      "seller_entity_id": row.seller_entity_id, "invoice_id": row.invoice_id,
+                                                      "buyer_status": row.buyer_status})
+
+
+@router.get("/india-evidence", summary="India supply evidence records (this organization)")
+def list_india_evidence(kind: Optional[str] = Query(None, max_length=40), customer_id: Optional[int] = Query(None, ge=1),
+                        db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                        _user=Depends(require_tax_report_role)):
+    from app.modules.tax import india_evidence as ie
+
+    return {"kinds": list(ie.KINDS), "items": ie.list_for_tenant(db, organization_id, kind=kind, customer_id=customer_id)}
+
+
+@router.post("/india-evidence", status_code=status.HTTP_201_CREATED,
+             summary="Record India supply evidence (changes no tax result; export, SEZ and OIDAR stay held)")
+def create_india_evidence(data: IndiaEvidenceCreate, db: Session = Depends(get_db),
+                          organization_id: int = Depends(get_organization_id), current_user=Depends(require_tax_report_role)):
+    from app.modules.tax import india_evidence as ie
+
+    values = data.model_dump(exclude={"kind"})
+    row = ie.record_for_tenant(db, organization_id, current_user.id, data.kind, **values)
+    _audit_india_evidence(db, organization_id, current_user, row)
+    db.commit()
+    return ie.view(row)
+
+
+@router.get("/customers/{customer_id}/india-sez", summary="Buyer is an SEZ unit: the latest answer")
+def get_customer_sez(customer_id: int, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                     _user=Depends(require_tax_report_role)):
+    from app.modules.tax import india_evidence as ie
+
+    ie._check_subjects(db, organization_id, {"customer_id": customer_id})
+    return {"customer_id": customer_id, "is_sez": {"YES": True, "NO": False}.get(ie.sez_flag(db, organization_id, customer_id)),
+            "indian_address": ie.has_indian_address(db, organization_id, customer_id)}
+
+
+@router.put("/customers/{customer_id}/india-sez", summary="Answer 'Buyer is an SEZ unit' (Yes holds the invoice)")
+def set_customer_sez(customer_id: int, data: SezAnswer, db: Session = Depends(get_db),
+                     organization_id: int = Depends(get_organization_id), current_user=Depends(require_tax_report_role)):
+    from app.modules.tax import india_evidence as ie
+
+    row = ie.record_for_tenant(db, organization_id, current_user.id, ie.SEZ_FLAG, customer_id=customer_id,
+                               buyer_status="YES" if data.is_sez else "NO")
+    _audit_india_evidence(db, organization_id, current_user, row)
+    db.commit()
+    return {"customer_id": customer_id, "is_sez": data.is_sez}

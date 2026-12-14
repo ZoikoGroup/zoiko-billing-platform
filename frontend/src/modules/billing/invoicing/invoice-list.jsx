@@ -240,7 +240,10 @@ export default function InvoicingPage() {
       }
       
       const calls = selectedInvoices.map((id) => {
-        if (action === "finalize") return invoiceApi.finalize(id);
+        // ARCH-09-API: send the revision so an invoice changed since it was loaded is refused (409), not issued unseen.
+        if (action === "finalize") {
+          return invoiceApi.get(id).then((inv) => invoiceApi.finalize(id, { expectedRevision: inv?.revision }));
+        }
         // "Send" must actually email the customer -- invoiceApi.markSent() only
         // flips the status flag with no delivery, which is what the single-invoice
         // detail page correctly avoids by calling sendEmail() instead. Bulk "Send"

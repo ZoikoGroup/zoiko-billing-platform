@@ -244,6 +244,9 @@ def run_tax_monitoring_job() -> dict:
     try:
         metrics = collect(db)
         result = publish(db, evaluate(metrics))
+        from app.modules.tax import provider_call_samples
+
+        provider_call_samples.prune(db)
         logger.info("[SCHEDULER] Tax monitoring: fired=%s cleared=%s", result["fired"], result["cleared"])
         return result
     finally:

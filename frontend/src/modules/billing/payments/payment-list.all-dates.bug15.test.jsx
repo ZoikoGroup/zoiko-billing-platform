@@ -82,7 +82,8 @@ describe("BUG-15 payments list ?all_dates=1", () => {
   it("Clear filters drops both the status and the all-dates flag", async () => {
     renderAt("/billing/payments?status=cleared&all_dates=1");
     await waitFor(() => expect(mockPaymentList).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    // findBy, not getBy: the button renders after the list state settles, which is slow on a loaded CI runner.
+    fireEvent.click(await screen.findByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(lastParams().status).toBeUndefined());
     expect(lastParams().date_from).toBeTruthy();
     expect(screen.getByTestId("location").textContent).toBe("");
