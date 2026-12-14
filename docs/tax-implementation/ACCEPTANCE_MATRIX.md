@@ -268,3 +268,8 @@ _9 Dec addendum: no row changed status. The release evidence bundle and pilot re
 ## 14 Dec addendum
 
 No base-matrix row changed status (PROVEN 50, PARTIAL 0, NEEDS VENDOR 7, NEEDS PEOPLE 5). Evidence strengthened: P09 / CL-P09 now has the dedicated test `test_checkout_unpaid_never_paid.py`. New close-out register rows: CONF-IMMUTABLE (frozen tax snapshot rows, `test_tax_snapshot_immutable.py`) and ZS-INT-01 to ZS-INT-21 for the ZoikoSuite integration (10 TESTED, 2 IN_PROGRESS, 9 BLOCKED on people or the Suite team). The ZoikoSuite tests prove Billing against a SYNTHETIC double only; nothing has been tested against the real ZoikoSuite.
+
+
+## 14 Dec addendum (tax, UK/AU drafts)
+
+No base-matrix row changed status (PROVEN 50, PARTIAL 0, NEEDS VENDOR 7, NEEDS PEOPLE 5). Rows C04-T02, C04-T03 and C04-T05 stay NEEDS PEOPLE: the draft fixtures record what the code does today (UK cross-border B2B returns NOT_DETERMINED; AU fixtures carry no expected value because the ATO pages were not readable) and the Tax Lead must decide the rule. New register rows DR-01 to DR-11 track the draft source register, rule declarations, fixtures, end-to-end run and sandbox tooling. A draft is never evidence of approval.

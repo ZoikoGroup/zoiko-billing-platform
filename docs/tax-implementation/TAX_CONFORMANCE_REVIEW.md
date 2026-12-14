@@ -271,3 +271,11 @@ No place was found where the code contradicts a rule in specs 02 or 05 in a way 
 ## 6. Not verified by this review
 
 Live Stripe, live providers, live authority services, signed legal opinions and approved country rules were not available and are not claimed. Everything needing a person or vendor is BLOCKED in the register with the exact input and owner.
+
+## 7. Update, 14 December 2026 (UK / AU drafts)
+
+- **New against the spec:** the source register (spec 05 s9, spec 04 "Direction to engineering") now exists as `sources/SOURCE_REGISTER.md` with 34 rows, all DRAFT. UK sources were read from GOV.UK; **every Australian source is EMPTY** because the ATO and ABR sites refused automated access.
+- **New difference D8:** the UK cross-border B2B reverse-charge / out-of-scope rule and the UK B2C digital location-evidence rule are not implemented; the engine returns NOT_DETERMINED (safe, per spec 04 T02/T03) until the Tax Lead decides. Same as C04-T02, C04-T03.
+- **New observation O1:** the liability report and the VAT/BAS preview count an APPROVED but not yet issued credit note differently (report: not counted; preview: counted). Recorded in `E2E_DRY_RUN_UK_AU.md`; not changed.
+- **Checked this run:** quote to export v2 ties out for UK and AU on fixture rates (`test_e2e_governed_uk_au.py`).
+- **Unchanged:** G1 and G2 stay closed (CONF-IMMUTABLE and the unpaid-checkout test).
