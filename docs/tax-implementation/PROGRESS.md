@@ -789,3 +789,10 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 ## 9 Dec, Part D and E
 - Part D: `Round4Screens.a11y.test.jsx` (axe) for Release evidence and Pilot readiness; the existing tax and Round 2 axe tests already cover the other screens and run in CI through the full vitest step. No new findings; colour contrast, focus visibility and target size remain a manual browser audit (QA lead).
 - Part E: register and matrix totals unchanged (141 / 0 / 69 / 0; 50 / 0 / 7 / 5). Migrations to apply in production, in order: `a4c6e8b0d2f3` then `b6d8f0a2c4e7` (both additive, downgrade-safe).
+
+## 14 Dec, Parts 0-4
+- Part 0: merged `origin/main` (PR #191) into `tax/p0-gaps` without conflicts; migration graph test passes; all of the 9 Dec prompt was already done.
+- Part 1: `TAX_CONFORMANCE_REVIEW.md` (every register row checked; referenced test files all exist). Two gaps found: no test that frozen tax snapshot rows cannot change (CONF-IMMUTABLE), and no dedicated test for the unpaid Checkout branch (CL-P09).
+- Part 2: added `test_tax_snapshot_immutable.py` (3) and `test_checkout_unpaid_never_paid.py` (6). Test files only; no Stripe source touched.
+- Part 3: `tax/issued_tax_facts.py`, a read-only accessor (`issued_tax_facts/1`) that returns the tax facts stored on an issued invoice, credit note or debit note and never recomputes. Missing data shows as `NOT_RECORDED`. Tests: `test_issued_tax_facts.py` (7).
+- Part 4: `docs/zoikosuite/ZS_INTEGRATION_GAP_MAP.md` (UX01-UX10, source events, binding register B01-B12 and OP01-OP08 all OPEN, Suite-team questions). `.gitignore` now un-ignores `docs/zoikosuite/`.
