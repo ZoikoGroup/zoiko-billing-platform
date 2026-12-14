@@ -35,3 +35,9 @@ export function TaxStatusBadge({ status }) {
     </span>
   );
 }
+
+// True when the server has not determined tax for a governed document (no quote, or the quote is stale,
+// expired or refused). The stored tax amount is then not a tax result, so screens show "Not determined"
+// instead of a misleading 0.00. Display only.
+export const taxIsUndetermined = (summary) =>
+  Boolean(summary?.governed) && ["NONE", "STALE", "EXPIRED", "REFUSED"].includes(summary?.freshness?.status || "NONE");

@@ -10,6 +10,8 @@ import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing
 import { useTerminology } from "../utils/TerminologyContext";
 import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
 import GovernedTaxPanel from "../tax/governed-tax-panel";
+import { taxIsUndetermined } from "../tax/governed-tax-status";
+import ConfirmDialog from "../../../components/ConfirmDialog";
 import DraftSellerEntityCard from "../tax/draft-seller-entity-card";
 
 function StatusBadge({ status }) {
@@ -35,6 +37,9 @@ export default function InvoiceDetailPage() {
   const location = useLocation();
   const [flashMessage, setFlashMessage] = useState(location.state?.flashMessage || null);
   const [invoice, setInvoice] = useState(null);
+  const [govSummary, setGovSummary] = useState(null);
+  const [confirmFinalize, setConfirmFinalize] = useState(false);
+  const taxUndetermined = taxIsUndetermined(govSummary);
   const [items, setItems] = useState([]);
   const [statusHistory, setStatusHistory] = useState([]);
   const [emailHistory, setEmailHistory] = useState([]);
@@ -508,7 +513,7 @@ export default function InvoiceDetailPage() {
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Tax</p>
-                <p className="mt-1 text-lg font-bold text-slate-900 whitespace-nowrap">{formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</p>
+                <p className="mt-1 text-lg font-bold text-slate-900 whitespace-nowrap">{taxUndetermined ? <span title="Tax has not been determined yet. See Governed tax below.">Not determined</span> : formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</p>
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Total</p>
@@ -705,7 +710,7 @@ export default function InvoiceDetailPage() {
         </div>
 
         {/* ── GOVERNED TAX (ZB-TAX-ARCH-001 §11; renders nothing for legacy invoices) ── */}
-        <GovernedTaxPanel invoiceId={id} currency={currency} onQuoted={() => fetchInvoice({ silent: true })} />
+        <GovernedTaxPanel invoiceId={id} currency={currency} onSummary={setGovSummary} onQuoted={() => fetchInvoice({ silent: true })} />
 
         {/* ── FINANCIAL SUMMARY ── */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -714,7 +719,7 @@ export default function InvoiceDetailPage() {
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-slate-500">Tax Amount</span>
-                <span className="font-medium">{formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</span>
+                <span className="font-medium">{taxUndetermined ? "Not determined" : formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Tax %</span>
@@ -722,7 +727,7 @@ export default function InvoiceDetailPage() {
               </div>
               <div className="border-t border-slate-100 pt-2 flex justify-between">
                 <span className="font-semibold text-slate-700">Total Tax</span>
-                <span className="font-bold text-slate-900">{formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</span>
+                <span className="font-bold text-slate-900">{taxUndetermined ? "Not determined" : formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</span>
               </div>
             </div>
           </div>
@@ -946,7 +951,7 @@ export default function InvoiceDetailPage() {
                 ]}
               />
               {isDraft && (
-                <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} onClick={() => handleAction("finalize", () => finalizeWithRevision(id))} className="min-h-11 flex-1">
+                <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} onClick={() => setConfirmFinalize(true)} className="min-h-11 flex-1">
                   Finalize
                 </Button>
               )}
@@ -959,7 +964,7 @@ export default function InvoiceDetailPage() {
           ) : (
           <div className="flex flex-wrap items-center gap-2">
             {isDraft && (
-              <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} onClick={() => handleAction("finalize", () => finalizeWithRevision(id))}>
+              <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} onClick={() => setConfirmFinalize(true)}>
                 Finalize
               </Button>
             )}
@@ -1066,6 +1071,18 @@ export default function InvoiceDetailPage() {
           </div>
         </div>
       </Modal>
+
+      {confirmFinalize && (
+        <ConfirmDialog
+          title="Issue this invoice?"
+          message={`Issuing fixes the tax, the invoice number and the amounts${taxUndetermined ? " (tax is not determined yet, so issuing will be refused until it is)" : ""}. An issued invoice cannot be edited; to correct it you must issue a credit note.`}
+          confirmLabel="Issue invoice"
+          tone="primary"
+          busy={actionLoading === "finalize"}
+          onClose={() => setConfirmFinalize(false)}
+          onConfirm={async () => { setConfirmFinalize(false); await handleAction("finalize", () => finalizeWithRevision(id)); }}
+        />
+      )}
 
       <Modal
         open={showCancelModal}

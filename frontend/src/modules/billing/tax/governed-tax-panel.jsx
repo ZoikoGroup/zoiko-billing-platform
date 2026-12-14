@@ -17,7 +17,7 @@ const titleize = (value) => String(value || "").replace(/_/g, " ").toLowerCase()
 // labels, quote freshness and the reasons issuing is blocked. It shows only
 // what the server decided; nothing here computes tax. Renders nothing for
 // invoices of a LEGACY_MANUAL seller entity.
-export default function GovernedTaxPanel({ invoiceId, currency, onQuoted }) {
+export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSummary }) {
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState(null);
   const [quoting, setQuoting] = useState(false);
@@ -36,6 +36,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted }) {
   }, [invoiceId]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { onSummary?.(summary); }, [summary, onSummary]);
 
   const downloadPdf = async () => {
     setDownloading(true);
