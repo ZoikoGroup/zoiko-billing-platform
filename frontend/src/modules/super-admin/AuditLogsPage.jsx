@@ -664,7 +664,7 @@ const HUB_TABS = [
     icon: ShieldCheck,
     title: "Data Governance",
     description:
-      "Attention queue, circuit-breaker safety controls and the cross-cutting governance links — oversight, not a financial view.",
+      "Problems the platform has detected that need a person, the emergency stop for invoicing, and support access, all in one place.",
   },
   {
     key: "configuration-governance",
@@ -672,7 +672,7 @@ const HUB_TABS = [
     icon: Settings2,
     title: "Configuration Governance",
     description:
-      "Authoritative inventory of the configuration governing this control plane: platform settings, operational thresholds and environment capabilities.",
+      "A read-only overview of how the platform is set up: the switches admins can change, the limits built into the code, and which services this server is connected to.",
   },
 ];
 const VALID_HUB_TABS = HUB_TABS.map((t) => t.key);

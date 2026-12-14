@@ -522,7 +522,10 @@ function CockpitBadge({ variant, value }) {
   }
   if (!value) return null;
   return (
-    <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-white/15 px-1.5 py-0.5 text-[11px] font-bold text-white">
+    <span
+      title={`${value} new since you last opened this page`}
+      className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-white/15 px-1.5 py-0.5 text-[11px] font-bold text-white"
+    >
       {value}
     </span>
   );
@@ -972,7 +975,7 @@ export default function BillingShell({ children }) {
   const { role } = useAuth();
   const { pathname: shellPath } = useLocation();
   const lock = useSubscriptionLock(role);
-  const cockpit = useCockpitStatus(role === "super_admin");
+  const cockpit = useCockpitStatus(role === "super_admin", shellPath);
   const [collapsed, setCollapsed] = useState(readStoredCollapsed);
 
   const isSuperAdmin = role === "super_admin";
