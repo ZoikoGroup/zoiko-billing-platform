@@ -1,0 +1,64 @@
+# UX gap report (14 Dec 2026)
+
+Basis: `SCREEN_INVENTORY.md` (155 routes), `WALKTHROUGH_RESULTS.md` (322 role × screen visits, 13 form probes), code reading, and the three tax guides.
+Local, synthetic organisation only. Screenshots are synthetic. DRAFT: pending Tax Lead review where a tax statement is involved.
+
+Severity: **P0** misleading or unsafe for a user making a money or legal decision; **P1** a user gets stuck, misreads, or an accessibility/consistency failure on a core path; **P2** polish and noise.
+"Behaviour change" = the fix would alter a tax result, a permission, or an API contract. Those rows are **not** fixed in Part 5; they are decision questions.
+
+## Summary
+
+| Severity | Found | Fixable without behaviour change | Needs a decision |
+|---|---|---|---|
+| P0 | 2 | 2 | 0 |
+| P1 | 10 | 9 | 1 |
+| P2 | 7 (UX-020 is not an issue) | 2 | 5 |
+
+## Issues
+
+| ID | Sev | Screen / role | Problem | Proposed fix | Behaviour change? | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| UX-001 | P0 | Invoice detail (held, quoted-stale, refused) — Billing Admin, Org Admin, Finance | When governed tax is not determined the top summary card and the "Tax Summary" box both show **Tax £0.00**, next to a "Finalize" button. A reader takes 0.00 as "no tax". The panel further down says "Tax not determined" and why. | Show "Not determined" in the card and the Tax Summary box when the governed tax status is not FRESH/COMMITTED. Display only; stored amounts and the engine are untouched. | No | [held invoice](screenshots/invoice-held/billing-1440.png) | open |
+| UX-002 | P0 | Finalize invoice, Issue / Approve / Void credit note, Approve proposal (tenant two-person), Withdraw, Revoke certificate, Retire tax ID | Legally significant or irreversible actions run on one click. The only confirmation is `window.confirm` for deleting a draft; the MFA step-up prompt appears only if the server asks and does not say what will happen. | Use the existing `ConfirmDialog` with the consequence in plain words ("Issuing fixes the tax and the invoice number; it cannot be edited afterwards."). | No | [credit note](screenshots/credit-note-detail/) | open |
+| UX-003 | P1 | Billing Admin and tenant auditor on Liabilities, Rule history, India evidence, Failed calculations; Billing, Finance, Auditor on any Organization Admin page | The user is sent to another page with no message. They cannot tell whether the link is broken or they lack access. (10 tenant combinations in the walkthrough.) | Keep the redirect target; show a one-line notice on the landing page: "You don't have access to X. Ask an organization admin." | No (message only) | [results](WALKTHROUGH_RESULTS.md#wrong-side-direct-urls) | open |
+| UX-004 | P1 | Sidebar, Billing Admin: Payments > Stripe | Menu item for a page the route guard refuses (redirects to the dashboard). TENANT_TAX_GUIDE says Stripe is Org Admin only. | Either hide the item (menu change) or allow the role (permission change). | **Yes — decision** | [org-stripe](screenshots/org-stripe/billing-1440.png) | decision Q1 |
+| UX-005 | P1 | Tax exceptions (all tenant roles), Tax Control Center sources and rates, Super Admin webhook inbox, at 390 px | Page scrolls sideways; tables are cut off. | Wrap the tables in a scroll container with a visible edge; stack filter controls. | No | [exceptions 390](screenshots/tax-exceptions/org-admin-390.png), [sources 390](screenshots/tcc-sources/tax-reviewer-390.png), [webhook 390](screenshots/sa-webhook-inbox/tax-publisher-390.png) | open |
+| UX-006 | P1 | Customers, Products, Invoice detail, Credit-note detail, Org dashboard, Org users, Accounting export, Support access, Ops health, Pilot readiness, Webhook inbox, Market capabilities | axe `color-contrast` (serious), 46 nodes: light-grey helper text and muted badges fail 4.5:1. | Darken the muted text token used there (slate-400 → slate-600 on white). | No | [customers](screenshots/customers-list/org-admin-1440.png) | open |
+| UX-007 | P1 | Organization users | A `<select>` has no accessible name (axe `select-name`, critical). | Add `aria-label`. | No | [org-users](screenshots/org-users/org-admin-1440.png) | open |
+| UX-008 | P1 | Products > Add Product | 8 of 12 fields have no label (placeholder only); an empty submit shows no message at all. | Add labels and the required-field message used on other forms. | No | [forms](WALKTHROUGH_RESULTS.md#forms) | open |
+| UX-009 | P1 | Tax governance > Add seller entity (and other forms using the API message) | Over-long text produces the raw server text "String should have at most 255 characters". | Map to "must be 255 characters or fewer". | No | [entity form](screenshots/forms/gov-entities-Add_entity.png) | open |
+| UX-010 | P1 | Customers > New Customer | Esc does not close the dialog; one field unlabelled. | Close on Esc, add the label. | No | [forms](WALKTHROUGH_RESULTS.md#forms) | open |
+| UX-011 | P1 | Exceptions and held-invoice reasons | Fallback shows the raw machine code (`m.code`) when no message exists; owner shown as a code if unmapped. | Pass through `humanize()` and add "what to do" text. | No | `tax/exceptions.jsx:95` | open |
+| UX-012 | P1 | Whole product | Same concept, three names: "seller entity" (forms), "Legal entities" (menu), "entity" (messages). "Tax > Exceptions" and "Failed calculations" overlap (D1). | Use "Seller entity" in forms and menus; keep both pages but cross-link. | No (labels) | [overview](screenshots/gov-overview/org-admin-1440.png) | open |
+| UX-013 | P2 | Invoice detail | Every invoice page makes two calls that return 404 for non-IRN invoices (`/api/v1/tax/einvoices`, `/api/v1/tax/operations`). The code tolerates it, but the console shows errors. | Return an empty result instead of 404, or skip the call for non-India invoices. | **Yes — API contract** | [results](WALKTHROUGH_RESULTS.md) | decision Q3 |
+| UX-014 | P2 | Super Admin shell as tax roles; tenant roles on several pages | Background calls return 403 on every page (triage, privileged access, attention counts, notifications, configuration, tax-rates summary, template-rows, settings health, audit-logs, debit-notes). Users see nothing wrong, but the console is full of errors and the panels they feed are silently missing. | Skip calls the role can't make, or hide the panel. | **Yes** (needs a permission map) | [results](WALKTHROUGH_RESULTS.md) | decision Q4 |
+| UX-015 | P2 | Tax governance | 20 tabs in one horizontally scrolling row. | Group into Setup / Evidence / Reports. | No, but a redesign — not done | [overview](screenshots/gov-overview/org-admin-1440.png) | decision Q5 |
+| UX-016 | P2 | Tax menu | Legacy pages (Tax Rates, Configuration, Reports, Settings, Dashboard) sit next to Tax Governance without saying which is current. | Label legacy pages or merge. | Maybe | inventory D2–D9 | decision Q2 |
+| UX-017 | P2 | Registrations form | Jurisdiction is a single dropdown, not country + state/province like the entity and customer forms. | Reuse the geo fields. | Maybe (stored value shape) | — | decision Q6 |
+| UX-018 | P2 | 28 orphan routes | Routes with no sidebar entry (reachable only by link). | Review which are intended. | No | inventory | open (listed in inventory) |
+| UX-019 | P2 | TAX_ROLES_GUIDE | Guide still says "every proposal needs a different finance approver"; the screen says Zoiko's tax approver decides. | Edit the guide. | No | guide | open |
+| UX-020 | P2 | Tenant sidebar | "Your organization doesn't have a Zoiko plan yet" banner shows on every page for the seed org. Seed artefact, not a defect. | None | — | — | not an issue |
+
+## Top 10 (by user harm)
+UX-001, UX-002, UX-003, UX-004, UX-005, UX-006, UX-008, UX-009, UX-011, UX-012.
+
+## Duplicates and orphans
+Nine duplicate or overlapping screens (D1–D9) and 28 routes without a sidebar entry are listed in `SCREEN_INVENTORY.md`.
+
+## Journey review
+
+| Journey | Result |
+|---|---|
+| **J1** New Org Admin: find tax setup → seller entity → registration → activation → regime | Tax setup is reachable (Tax > Tax governance) but sits among 20 tabs, with no first-run checklist. The seller-entity form is now clear (country, state, timezone pickers, plain errors) apart from UX-009. After "Propose activation" the page says "Waiting for Zoiko tax approval", which answers "who approves". The registration form still uses a single jurisdiction list (UX-017). "Propose switch to governed" did not open a dialog for the Org Admin in the seed (button did not respond within 4 s); needs a check before sign-off. |
+| **J2** Billing Admin: customer → product → quote → invoice → HELD → credit note | Customer and product forms work but have the label gaps in UX-008/010. The held invoice explains why and who resolves it in the panel, but the headline numbers say £0.00 (UX-001). Finalize has no confirmation (UX-002). Credit-note approve/issue/void are one click (UX-002). |
+| **J3** Finance Approver: approvals, liability report, CSV, failed calculations | Finance can open exceptions and the liability report. The narrow layout of exceptions breaks (UX-005). Failed calculations is redirected silently for Billing Admin and tenant auditor (UX-003). |
+| **J4** Platform tax roles: review → approve → publish; tenant approver; release signatory | Roles land on screens they can use. Screens they can't use show a no-access page (good) but the shell fires 403s in the background (UX-014). Approve/publish have no consequence text (UX-002). |
+| **J5** Org Admin: accounting export | Page renders; the seed run is in BLOCKED state and the page states why. Contrast failures (UX-006). Not tested: a real file download. |
+
+## Decision questions
+1. **Stripe for Billing Admin:** hide the menu item (matches the guide), or give Billing Admin access to `/organization-admin/stripe-onboarding`?
+2. **Legacy Tax pages:** keep, label as legacy, or retire in favour of Tax governance?
+3. **404 from `einvoices` / `operations`:** change the API to return an empty result for non-IRN documents?
+4. **Background 403s:** do you want a per-role capability list from the server so the UI stops asking?
+5. **Tax governance tabs:** approve a regrouping (a redesign)?
+6. **Registrations:** switch the jurisdiction list to country + state? It changes what is stored.
