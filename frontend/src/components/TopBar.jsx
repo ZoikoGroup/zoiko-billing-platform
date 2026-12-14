@@ -70,7 +70,7 @@ function OrgContext({ role }) {
 
 // Org users (org_admin / billing_admin) get the live in-app bell
 // (components/notifications/NotificationBell: Server-Sent Events, dropdown,
-// toasts). Super Admin's bell counts open attention items instead.
+// toasts). Super Admin's bell counts unread platform notifications instead.
 const LIVE_BELL_ROLES = ["org_admin", "billing_admin"];
 
 export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed = false, onAssistantClick }) {
@@ -78,12 +78,11 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
   const dropdownRef = useRef(null);
   const { user, role, logout } = useAuth();
   const commandCenter = useCommandCenter({ required: false });
-  const openAttention = role === "super_admin"
-    // new_since: open items that appeared since this admin last opened
-    // Notifications. Before the first visit there is no "since", so the
-    // badge falls back to every unread item.
-    ? (commandCenter?.attentionCounts?.new_since ?? commandCenter?.attentionCounts?.unread ?? commandCenter?.attentionCounts?.total_open ?? 0)
-    : 0;
+  // Super Admin bell: unread platform notifications (open attention items and
+  // other admins' audit events) from /api/super-admin/notifications/unread-count,
+  // polled by the Command Center shell and updated as soon as the
+  // Notifications page marks items read.
+  const superAdminUnread = role === "super_admin" ? Number(commandCenter?.notificationUnreadCount) || 0 : 0;
   const navigate = useNavigate();
 
   // Close dropdown when clicking outside
@@ -170,7 +169,7 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
             notifications feed: the org-scoped billing feed for org_admin /
             billing_admin, and the platform feed (open attention items + audit
             events) for super_admin. The badge is the real unread in-app
-            notification count for org users and the open attention-item
+            notification count for org users and the unread platform-notification
             count for super_admin; there is never a fake "unread" dot (ORG-01). Roles without a feed get an inert placeholder. */}
         {LIVE_BELL_ROLES.includes(role) ? (
           <NotificationBell feedHref={NOTIFICATIONS_ROUTE_BY_ROLE[role]} />
@@ -178,12 +177,17 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
           <Link
             to={NOTIFICATIONS_ROUTE_BY_ROLE[role]}
             className="relative p-3 sm:p-2 rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
-            aria-label={openAttention > 0 ? `Notifications (${openAttention} open)` : "Notifications"}
+            aria-label={superAdminUnread > 0 ? `Notifications (${superAdminUnread} unread)` : "Notifications"}
+            title={superAdminUnread > 0 ? `${superAdminUnread} unread notification${superAdminUnread === 1 ? "" : "s"}` : "Notifications"}
           >
             <Bell size={20} />
-            {openAttention > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white">
-                {openAttention > 99 ? "99+" : openAttention}
+            {superAdminUnread > 0 && (
+              <span
+                data-testid="bell-badge"
+                aria-hidden="true"
+                className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white"
+              >
+                {superAdminUnread > 99 ? "99+" : superAdminUnread}
               </span>
             )}
           </Link>

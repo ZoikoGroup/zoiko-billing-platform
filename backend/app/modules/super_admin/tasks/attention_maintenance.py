@@ -22,7 +22,10 @@ def run_attention_maintenance_job() -> None:
         attention = AttentionService(db)
         lifted = attention.lift_expired_suppressions()
         overdue = attention.check_overdue_break_glass_reviews()
+        provisioned = attention.resolve_provisioned_registrations()
         db.commit()
+        if provisioned:
+            logger.info("Closed %d registration alert(s) for organizations that now have a subscription", provisioned)
         if lifted:
             logger.info("Lifted %d expired attention suppression(s)", lifted)
         if overdue:

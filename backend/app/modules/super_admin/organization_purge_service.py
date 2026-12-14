@@ -62,6 +62,10 @@ _UNION_CHUNK = 80
 
 _Pk = Tuple[int, ...]
 
+# The platform's own commercial organization (see chatbot/context/ai_context.py,
+# which creates it on demand for Super Admin conversations). Never purgeable.
+PLATFORM_ORGANIZATION_CODE = "ZOIKO_PLATFORM"
+
 
 class PurgeDependencyError(RuntimeError):
     """Raised when the FK graph cannot be unwound (unexpected RESTRICT cycle)."""
@@ -87,6 +91,47 @@ def _pk_predicate(table, rows: Iterable[_Pk]):
     if len(cols) == 1:
         return cols[0].in_([r[0] for r in rows])
     return tuple_(*cols).in_(rows)
+
+
+def count_financial_records(db: Session, organization_id: int) -> Dict[str, int]:
+    """Billing history a purge would destroy: the tenant's own invoices and
+    payments (Plane 2) and what Zoiko billed the tenant (Plane 1). A purge
+    with any of these must be explicitly confirmed as a data-erasure request;
+    otherwise the organization should be deactivated, keeping its records."""
+    from sqlalchemy import func
+
+    from app.modules.billing.models import Invoice, Payment
+    from app.modules.commercial.models import CommercialAccount, PlatformInvoice, PlatformPayment
+
+    account_ids = [
+        a for (a,) in db.query(CommercialAccount.id).filter(CommercialAccount.organization_id == organization_id).all()
+    ]
+
+    def platform_count(model) -> int:
+        if not account_ids:
+            return 0
+        return db.query(func.count(model.id)).filter(model.commercial_account_id.in_(account_ids)).scalar() or 0
+
+    return {
+        "invoices": db.query(func.count(Invoice.id)).filter(Invoice.organization_id == organization_id).scalar() or 0,
+        "payments": db.query(func.count(Payment.id)).filter(Payment.organization_id == organization_id).scalar() or 0,
+        "platform_invoices": platform_count(PlatformInvoice),
+        "platform_payments": platform_count(PlatformPayment),
+    }
+
+
+def describe_financial_records(counts: Dict[str, int]) -> str:
+    """'12 invoices, 4 payments and 2 Zoiko plan invoices' — empty when none."""
+    labels = (
+        ("invoices", "invoice", "invoices"),
+        ("payments", "payment", "payments"),
+        ("platform_invoices", "Zoiko plan invoice", "Zoiko plan invoices"),
+        ("platform_payments", "Zoiko plan payment", "Zoiko plan payments"),
+    )
+    parts = [f"{counts[k]} {one if counts[k] == 1 else many}" for k, one, many in labels if counts.get(k)]
+    if len(parts) <= 1:
+        return "".join(parts)
+    return ", ".join(parts[:-1]) + " and " + parts[-1]
 
 
 class OrganizationPurgeService:

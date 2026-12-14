@@ -68,7 +68,12 @@ from app.modules.organizations.models import Organization, TenantLifecycleState
 from app.modules.super_admin.attention_service import AttentionService
 from app.modules.super_admin.lifecycle_service import TenantLifecycleService
 from app.modules.super_admin.organization_service import OrganizationDirectoryService
-from app.modules.super_admin.organization_purge_service import OrganizationPurgeService
+from app.modules.super_admin.organization_purge_service import (
+    PLATFORM_ORGANIZATION_CODE,
+    OrganizationPurgeService,
+    count_financial_records,
+    describe_financial_records,
+)
 from app.modules.super_admin.models import PrivilegedAccessStatus
 from app.modules.super_admin.privileged_access_service import PrivilegedAccessService
 from app.modules.super_admin.saas_reporting_service import SaasReportingService
@@ -143,6 +148,7 @@ from app.modules.super_admin.schemas import (
     LifecycleTransitionResponse,
     OrganizationDirectoryResponse,
     OrganizationOverviewResponse,
+    OrganizationPurgePreview,
     OrganizationPurgeRequest,
     PlatformLifecycleResponse,
     SearchResponse,
@@ -1851,10 +1857,21 @@ def withdraw_commercial_override(
 def list_commercial_usage_counters(
     organization_id: int = None,
     entitlement_key: str = "",
+    period: str = "",
     current_user=Depends(get_current_super_admin),
     db: Session = Depends(get_db),
 ):
+    """``period`` narrows to one usage period: "YYYY-MM" matches that month's
+    monthly counter AND its daily counters ("YYYY-MM-DD"); "YYYY-MM-DD"
+    matches that one day. Blank = every period."""
+    import re as _re
+
+    from app.core.exceptions import BadRequestException
     from app.modules.commercial.models import EntitlementDefinition, UsageCounter
+
+    period = (period or "").strip()
+    if period and not _re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", period):
+        raise BadRequestException("period must be YYYY-MM (a month) or YYYY-MM-DD (a day).")
 
     query = db.query(UsageCounter, EntitlementDefinition).join(
         EntitlementDefinition, EntitlementDefinition.id == UsageCounter.entitlement_definition_id,
@@ -1863,6 +1880,13 @@ def list_commercial_usage_counters(
         query = query.filter(UsageCounter.organization_id == organization_id)
     if entitlement_key:
         query = query.filter(EntitlementDefinition.key == entitlement_key)
+    if period:
+        if len(period) == 7:
+            query = query.filter(
+                (UsageCounter.window_key == period) | UsageCounter.window_key.like(f"{period}-%")
+            )
+        else:
+            query = query.filter(UsageCounter.window_key == period)
     rows = query.order_by(UsageCounter.updated_at.desc()).all()
     counters = [
         UsageCounterResponse(
@@ -4982,6 +5006,51 @@ def _latest_lifecycle_correlation_id(db: Session, organization_id: int) -> str:
     return row[0] if row else ""
 
 
+def _purge_blocked_reason(org, current_user) -> Optional[str]:
+    """Why this organization can never be purged by this actor, or None."""
+    # The platform's own commercial organization anchors Super Admin AI
+    # conversations and Plane-2 records; deleting it would break the platform
+    # itself, not offboard a tenant.
+    if org.organization_code == PLATFORM_ORGANIZATION_CODE:
+        return (
+            "The Zoiko platform organization cannot be deleted. It holds platform-level "
+            "records that every Super Admin depends on."
+        )
+    # An actor purging the tenant their own account belongs to would delete
+    # their own user row mid-request.
+    if getattr(current_user, "organization_id", None) == org.id:
+        return "You cannot delete the organization your own account belongs to."
+    return None
+
+
+@router.get("/organizations/{organization_id}/purge-preview", response_model=OrganizationPurgePreview)
+def preview_super_admin_organization_purge(
+    organization_id: int,
+    current_user=Depends(get_current_super_admin),
+    db: Session = Depends(get_db),
+):
+    """Read-only: what deleting this organization would permanently destroy,
+    so the confirmation dialog can show it before anything is removed."""
+    from app.core.exceptions import NotFoundException
+
+    org = db.query(Organization).filter(Organization.id == organization_id).first()
+    if org is None:
+        raise NotFoundException("Organization", "id")
+    counts = count_financial_records(db, org.id)
+    blocked = _purge_blocked_reason(org, current_user)
+    return OrganizationPurgePreview(
+        organization_id=org.id,
+        organization_code=org.organization_code,
+        organization_name=org.organization_name,
+        users=db.query(User).filter(User.organization_id == org.id).count(),
+        has_financial_records=any(counts.values()),
+        financial_summary=describe_financial_records(counts),
+        deletable=blocked is None,
+        blocked_reason=blocked,
+        **counts,
+    )
+
+
 @router.post("/organizations/{organization_id}/purge", response_model=SuccessResponse)
 def purge_super_admin_organization(
     organization_id: int,
@@ -5008,10 +5077,24 @@ def purge_super_admin_organization(
     if org is None:
         raise NotFoundException("Organization", "id")
 
+    blocked = _purge_blocked_reason(org, current_user)
+    if blocked:
+        raise BadRequestException(blocked)
+
     if data.confirmation.strip() != org.organization_code:
         raise BadRequestException(
             "Confirmation does not match this organization's code. Type "
             f"'{org.organization_code}' exactly to confirm permanent deletion."
+        )
+
+    # Billing history is only destroyed on purpose (a data-erasure request).
+    # Otherwise the organization is deactivated, which keeps its records.
+    financial = describe_financial_records(count_financial_records(db, org.id))
+    if financial and not data.delete_financial_records:
+        raise BadRequestException(
+            f"This organization has {financial}. Deactivate it instead to keep its billing "
+            "history, or confirm that its billing history should also be permanently "
+            "deleted (for a data-erasure request)."
         )
 
     result = OrganizationPurgeService(db).purge(org, actor=current_user, reason=data.reason)

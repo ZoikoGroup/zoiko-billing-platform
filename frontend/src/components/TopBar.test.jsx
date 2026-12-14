@@ -68,11 +68,29 @@ describe("TopBar notification icon", () => {
     expect(link).toHaveAttribute("href", "/super-admin/notifications");
   });
 
-  it("shows the real open attention-item count for super_admin", () => {
+  it("shows the unread platform-notification count as a red badge for super_admin", () => {
     useAuth.mockReturnValue({ user: { email: "a@b.com" }, role: "super_admin", logout: vi.fn() });
-    useCommandCenter.mockReturnValue({ attentionCounts: { total_open: 3 } });
+    // attentionCounts no longer drives the bell: only the unread count does.
+    useCommandCenter.mockReturnValue({ notificationUnreadCount: 3, attentionCounts: { total_open: 8, new_since: 0 } });
     renderTopBar();
-    expect(screen.getByRole("link", { name: "Notifications (3 open)" })).toHaveTextContent("3");
+    const link = screen.getByRole("link", { name: "Notifications (3 unread)" });
+    expect(within(link).getByTestId("bell-badge")).toHaveTextContent("3");
+    expect(within(link).getByTestId("bell-badge").className).toMatch(/bg-red-600/);
+  });
+
+  it("caps the super_admin badge at 99+", () => {
+    useAuth.mockReturnValue({ user: { email: "a@b.com" }, role: "super_admin", logout: vi.fn() });
+    useCommandCenter.mockReturnValue({ notificationUnreadCount: 340 });
+    renderTopBar();
+    expect(screen.getByTestId("bell-badge")).toHaveTextContent("99+");
+  });
+
+  it("shows no super_admin badge when nothing is unread or the count is unknown", () => {
+    useAuth.mockReturnValue({ user: { email: "a@b.com" }, role: "super_admin", logout: vi.fn() });
+    useCommandCenter.mockReturnValue({ notificationUnreadCount: null });
+    renderTopBar();
+    expect(screen.getByRole("link", { name: "Notifications" })).toBeInTheDocument();
+    expect(screen.queryByTestId("bell-badge")).not.toBeInTheDocument();
   });
 
   it("shows the live unread in-app notification count for org users", () => {

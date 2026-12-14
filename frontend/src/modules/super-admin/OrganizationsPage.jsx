@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { AlertTriangle, Building2, ChevronRight, Clock, CreditCard, MinusCircle, Plus, X } from "lucide-react";
+import { AlertTriangle, Building2, ChevronRight, Clock, CreditCard, MinusCircle, Plus, Trash2, X } from "lucide-react";
 import {
   createOrganization,
   getCountryDefaults,
@@ -20,6 +20,7 @@ import {
   OrgAccountStatusBadge as AccountStatusBadge,
   SUBSCRIPTION_STATUS_OPTIONS,
 } from "./constants";
+import DeleteOrganizationModal, { canDeleteOrganization } from "./DeleteOrganizationModal";
 
 // The API serializes naive UTC datetimes (no offset). Read as-is, the browser
 // would treat them as local time and every "Xh ago" / trial countdown would be
@@ -390,6 +391,8 @@ export default function OrganizationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [creating, setCreating] = useState(false);
+  // Row whose "Delete organization" action is open (permanent hard-delete).
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [notice, setNotice] = useState(location.state?.notice || null);
 
   // Fleet-wide count per account status, returned with every directory page.
@@ -522,7 +525,7 @@ export default function OrganizationsPage() {
       {
         key: "subscription_plan",
         label: "Plan",
-        width: "17%",
+        width: "14%",
         hideBelow: "md",
         render: (row) => {
           const subStatus = SUBSCRIPTION_STATUS_OPTIONS.find((s) => s.value === row.subscription_status);
@@ -602,11 +605,31 @@ export default function OrganizationsPage() {
       },
       {
         key: "open",
-        label: "",
-        width: "5%",
+        label: <span className="sr-only">Actions</span>,
+        mobileRole: "actions",
+        width: "8%",
         align: "right",
         headerClassName: "px-2",
-        render: () => <ChevronRight size={15} className="ml-auto text-slate-300" />,
+        render: (row) => (
+          <div className="flex items-center justify-end gap-1">
+            {canDeleteOrganization(row) && (
+              <button
+                type="button"
+                aria-label={`Delete organization ${row.organization_name}`}
+                title="Delete organization"
+                // The row itself opens the organization; the action must not.
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDeleteTarget(row);
+                }}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-50 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+              >
+                <Trash2 size={15} />
+              </button>
+            )}
+            <ChevronRight size={15} className="text-slate-300" aria-hidden="true" />
+          </div>
+        ),
       },
     ],
     []
@@ -698,6 +721,20 @@ export default function OrganizationsPage() {
           )}
         </section>
       </div>
+
+      {deleteTarget && (
+        <DeleteOrganizationModal
+          organization={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={(message) => {
+            setDeleteTarget(null);
+            setNotice(message);
+            // The deleted row may have been the last one on this page.
+            if (orgs.length === 1 && page > 1) setPage(page - 1);
+            else load(page, search, statusFilter);
+          }}
+        />
+      )}
 
       <CreateOrganizationModal
         open={creating}

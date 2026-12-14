@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 from app.config import step_up_required
 from app.modules.auth.models import UserRole
+from app.modules.commercial.plan_limits import PlanMaxStorageGb, PlanMaxUsers, PlanPrice
 
 # Platform Settings can legitimately hold operational overrides (e.g. an SMTP
 # password override under category="email"), but this table has no secret
@@ -288,11 +289,11 @@ class CommercialPlanVersionCreate(BaseModel):
     description: Optional[str] = None
     billing_interval: Optional[str] = None
     currency: Optional[str] = None
-    price_amount: Optional[Decimal] = None
+    price_amount: PlanPrice = None
     effective_from: Optional[date] = None
     effective_to: Optional[date] = None
-    max_users: Optional[int] = None
-    max_storage_gb: Optional[int] = None
+    max_users: PlanMaxUsers = None
+    max_storage_gb: PlanMaxStorageGb = None
     features: Optional[dict] = None
 
 
@@ -1432,6 +1433,31 @@ class OrganizationPurgeRequest(BaseModel):
 
     reason: str = Field(..., min_length=3, description="Mandatory human-readable justification")
     confirmation: str = Field(..., min_length=1, description="Exact organization_code to confirm")
+    delete_financial_records: bool = Field(
+        False,
+        description=(
+            "Must be true to purge an organization that has invoices or payments "
+            "(a data-erasure request). Otherwise such an organization is refused "
+            "and should be deactivated instead, keeping its billing history."
+        ),
+    )
+
+
+class OrganizationPurgePreview(BaseModel):
+    """What a purge of this organization would destroy, shown before confirming."""
+
+    organization_id: int
+    organization_code: str
+    organization_name: str
+    users: int
+    invoices: int
+    payments: int
+    platform_invoices: int
+    platform_payments: int
+    has_financial_records: bool
+    financial_summary: str = ""
+    deletable: bool
+    blocked_reason: Optional[str] = None
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

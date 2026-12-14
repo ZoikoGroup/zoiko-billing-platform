@@ -5,6 +5,7 @@ import { apiFetch } from "../api/client";
 import { PageHeader, DataTable, SearchInput, Modal, Field, Button } from "../components/billing-ui";
 import { ErrorState, SuccessMessage, Pagination } from "../components/billing-shared";
 import { formatTrialRemaining, TrialProgressBar } from "../modules/super-admin/constants";
+import DeleteOrganizationModal from "../modules/super-admin/DeleteOrganizationModal";
 import { formatDisplayDateTime } from "../utils/billing-helpers";
 
 // This page is scoped to Organization Admins only — one tenant-facing
@@ -358,28 +359,6 @@ export default function UsersPage() {
     }
   }
 
-  async function handlePurgeSubmit(reason, confirmation) {
-    // Permanent, irreversible deletion of the whole tenant identified by this
-    // admin row's organization. The backend re-verifies the confirmation code.
-    const u = purgeTarget;
-    if (!u || !u.organization_id) return;
-    setBusyId(u.id);
-    try {
-      const res = await apiFetch(`/api/super-admin/organizations/${u.organization_id}/purge`, {
-        method: "POST",
-        timeout: 120000,
-        body: { reason, confirmation },
-      });
-      setNotice(res?.message || `Organization "${u.organization_name}" permanently deleted.`);
-      setPurgeTarget(null);
-      load();
-    } catch (err) {
-      setModalError(err.message);
-    } finally {
-      setBusyId(null);
-    }
-  }
-
   async function resetPassword(u) {
     setBusyId(u.id);
     setNotice("");
@@ -676,12 +655,18 @@ export default function UsersPage() {
       )}
 
       {purgeTarget && (
-        <PurgeOrganizationModal
-          target={purgeTarget}
-          busy={busyId === purgeTarget.id}
-          error={modalError}
+        <DeleteOrganizationModal
+          organization={{
+            id: purgeTarget.organization_id,
+            organization_name: purgeTarget.organization_name,
+            organization_code: purgeTarget.organization_code,
+          }}
           onClose={() => setPurgeTarget(null)}
-          onSubmit={handlePurgeSubmit}
+          onDeleted={(message) => {
+            setNotice(message);
+            setPurgeTarget(null);
+            load();
+          }}
         />
       )}
 
@@ -697,75 +682,6 @@ export default function UsersPage() {
         />
       )}
     </div>
-  );
-}
-
-/** Permanent, irreversible tenant hard-delete. Confirmed by typing the
- * exact organization code; the backend re-validates it before deleting. */
-function PurgeOrganizationModal({ target, busy, error, onClose, onSubmit }) {
-  const [reason, setReason] = useState("");
-  const [confirmation, setConfirmation] = useState("");
-  const code = target.organization_code || "";
-  const confirmed = code !== "" && confirmation.trim() === code;
-
-  return (
-    <Modal open onClose={onClose} title="Delete organization permanently" icon={Trash2} tone="danger" size="md"
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" form="purge-organization-form" variant="destructive" loading={busy} disabled={!confirmed || reason.trim().length < 3}>
-            Delete organization
-          </Button>
-        </>
-      }
-    >
-      <form id="purge-organization-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (confirmed) onSubmit(reason, confirmation);
-        }}
-        className="space-y-4"
-      >
-        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-          This permanently deletes{" "}
-          <strong>{target.organization_name || `organization #${target.organization_id}`}</strong>
-          {code ? ` (${code})` : ""} and <strong>every record that belongs to it</strong> — all users,
-          invoices, payments, subscriptions, billing history and AI data. This cannot be undone.
-        </p>
-        <Field label="Reason" htmlFor="purge-reason" required hint="Stored verbatim in the platform audit trail.">
-          <textarea
-            id="purge-reason"
-            required
-            minLength={3}
-            rows={3}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
-          />
-        </Field>
-        <Field
-          label={`Type ${code || "the organization code"} to confirm`}
-          htmlFor="purge-confirm"
-          required
-          hint="Must match the organization code exactly."
-        >
-          <input
-            id="purge-confirm"
-            required
-            value={confirmation}
-            onChange={(e) => setConfirmation(e.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm focus:border-red-300 focus:outline-none focus:ring-2 focus:ring-red-100"
-          />
-        </Field>
-        {error && (
-          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-            {error}
-          </p>
-        )}
-      </form>
-    </Modal>
   );
 }
 

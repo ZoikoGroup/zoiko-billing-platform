@@ -107,6 +107,9 @@ class OrganizationResponse(BaseModel):
     phone: Optional[str] = None
     website: Optional[str] = None
     tax_no: Optional[str] = Field(None, description="Masked (last 4 only); the full value is never returned")
+    # What kind of tax identifier tax_no is (GSTIN, VAT number, EIN, ...), when
+    # known. Only populated by the super-admin organization read.
+    tax_no_label: Optional[str] = None
     registration_number: Optional[str] = None
     currency: str
     timezone: str

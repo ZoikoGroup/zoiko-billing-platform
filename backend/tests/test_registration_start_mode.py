@@ -175,3 +175,62 @@ def test_start_trial_refused_when_trial_already_used(db_session):
 
     with pytest.raises(BadRequestException):
         start_trial(db=db_session, current_user=_fake_billing_admin(admin.organization_id))
+
+
+def _open_registration_alerts(db, organization_id):
+    from app.modules.super_admin.models import AttentionItem, AttentionStatus
+
+    return (
+        db.query(AttentionItem)
+        .filter(
+            AttentionItem.source == "registration",
+            AttentionItem.organization_id == organization_id,
+            AttentionItem.status.in_([AttentionStatus.OPEN, AttentionStatus.ACKNOWLEDGED]),
+        )
+        .count()
+    )
+
+
+def test_registration_alert_clears_once_the_org_gets_a_subscription(db_session):
+    from app.modules.commercial.org_self_service_router import start_trial
+    from tests.test_plan_change_orchestration import _fake_billing_admin
+
+    _register(db_session, "clears@example.com")          # no plans yet -> alert raised
+    admin = db_session.query(User).filter_by(email="clears@example.com").first()
+    assert _open_registration_alerts(db_session, admin.organization_id) == 1
+
+    _seed_plans(db_session)
+    start_trial(db=db_session, current_user=_fake_billing_admin(admin.organization_id))
+    assert _open_registration_alerts(db_session, admin.organization_id) == 0
+
+
+def test_maintenance_sweep_closes_stale_registration_alerts(db_session):
+    from app.modules.super_admin.attention_service import AttentionService
+    from app.modules.super_admin.models import AttentionItem, AttentionStatus
+
+    _register(db_session, "stale@example.com")           # alert raised, no subscription
+    _register(db_session, "still-none@example.com")      # stays without a subscription
+    stale = db_session.query(User).filter_by(email="stale@example.com").first()
+    none = db_session.query(User).filter_by(email="still-none@example.com").first()
+
+    # Simulate an alert left over from before subscription creation cleared it:
+    # the org has a subscription but the alert was never resolved.
+    _seed_plans(db_session)
+    from app.modules.commercial.models import CommercialPlan
+    account = db_session.query(CommercialAccount).filter_by(organization_id=stale.organization_id).first()
+    plan = db_session.query(CommercialPlan).filter_by(plan_code="essentials").first()
+    db_session.add(CommercialSubscription(
+        commercial_account_id=account.id, commercial_plan_id=plan.id,
+        status=CommercialSubscriptionStatus.PENDING,
+    ))
+    db_session.commit()
+    assert _open_registration_alerts(db_session, stale.organization_id) == 1
+
+    resolved = AttentionService(db_session).resolve_provisioned_registrations()
+    db_session.commit()
+
+    assert resolved == 1
+    assert _open_registration_alerts(db_session, stale.organization_id) == 0
+    assert _open_registration_alerts(db_session, none.organization_id) == 1
+    item = db_session.query(AttentionItem).filter_by(organization_id=stale.organization_id, source="registration").one()
+    assert item.status == AttentionStatus.RESOLVED

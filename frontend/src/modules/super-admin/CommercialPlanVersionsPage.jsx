@@ -34,7 +34,7 @@ import {
   formatDateTime,
   displayValue,
 } from "./constants";
-import { currencyStep } from "../../utils/currency";
+import { PLAN_LIMIT_HINTS, PLAN_LIMIT_INPUT_PROPS, planLimitErrors } from "./planLimits";
 
 const HUB_NAME = "Products & Pricing";
 const PLANS_PATH = "/super-admin/commercial/plans";
@@ -315,15 +315,9 @@ function buildDraftPayload(form) {
   };
   if (!payload.plan_name) return { error: "Plan name is required." };
   if (payload.currency && !/^[A-Z]{3}$/.test(payload.currency)) return { error: "Currency must be a 3-letter ISO code, e.g. USD." };
-  if (payload.price_amount !== null && !(Number.isFinite(payload.price_amount) && payload.price_amount >= 0)) {
-    return { error: "Price must be a number of 0 or more." };
-  }
-  if (payload.max_users !== null && !(Number.isInteger(payload.max_users) && payload.max_users >= 0)) {
-    return { error: "Max users must be a whole number of 0 or more." };
-  }
-  if (payload.max_storage_gb !== null && !(Number.isInteger(payload.max_storage_gb) && payload.max_storage_gb >= 0)) {
-    return { error: "Max storage must be a whole number of 0 or more." };
-  }
+  // Same bounds as the plan form and the backend (planLimits.js).
+  const limitErrors = Object.values(planLimitErrors(form));
+  if (limitErrors.length > 0) return { error: limitErrors[0] };
   if (payload.effective_from && payload.effective_to && payload.effective_to < payload.effective_from) {
     return { error: "“Effective to” must be on or after “Effective from”." };
   }
@@ -347,6 +341,8 @@ function DraftModal({ open, onClose, mode, source, sourceLabel, planName, onSubm
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const editing = mode === "edit";
+  const limitErrors = planLimitErrors(form);
+  const hasLimitErrors = Object.keys(limitErrors).length > 0;
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -401,15 +397,15 @@ function DraftModal({ open, onClose, mode, source, sourceLabel, planName, onSubm
         <Field label="Currency" htmlFor="cv-currency" hint="3-letter ISO code, e.g. USD">
           <input id="cv-currency" maxLength={3} value={form.currency} onChange={set("currency")} placeholder="USD" className={`${FORM_CONTROL_CLASS} uppercase`} />
         </Field>
-        <Field label="Price" htmlFor="cv-price" hint="Leave blank until an approved catalogue supplies a price.">
-          <input id="cv-price" type="number" min="0" step={currencyStep(form.currency)} value={form.price_amount} onChange={set("price_amount")} className={FORM_CONTROL_CLASS} />
+        <Field label="Price" htmlFor="cv-price" hint={PLAN_LIMIT_HINTS.price_amount} error={limitErrors.price_amount}>
+          <input id="cv-price" type="number" {...PLAN_LIMIT_INPUT_PROPS.price_amount} aria-invalid={limitErrors.price_amount ? true : undefined} value={form.price_amount} onChange={set("price_amount")} className={FORM_CONTROL_CLASS} />
         </Field>
         <div className="hidden sm:block" aria-hidden="true" />
-        <Field label="Max users" htmlFor="cv-users" hint="Blank means not set.">
-          <input id="cv-users" type="number" min="0" step="1" value={form.max_users} onChange={set("max_users")} className={FORM_CONTROL_CLASS} />
+        <Field label="Max users" htmlFor="cv-users" hint={PLAN_LIMIT_HINTS.max_users} error={limitErrors.max_users}>
+          <input id="cv-users" type="number" {...PLAN_LIMIT_INPUT_PROPS.max_users} aria-invalid={limitErrors.max_users ? true : undefined} value={form.max_users} onChange={set("max_users")} className={FORM_CONTROL_CLASS} />
         </Field>
-        <Field label="Max storage (GB)" htmlFor="cv-storage" hint="Blank means not set.">
-          <input id="cv-storage" type="number" min="0" step="1" value={form.max_storage_gb} onChange={set("max_storage_gb")} className={FORM_CONTROL_CLASS} />
+        <Field label="Max storage (GB)" htmlFor="cv-storage" hint={PLAN_LIMIT_HINTS.max_storage_gb} error={limitErrors.max_storage_gb}>
+          <input id="cv-storage" type="number" {...PLAN_LIMIT_INPUT_PROPS.max_storage_gb} aria-invalid={limitErrors.max_storage_gb ? true : undefined} value={form.max_storage_gb} onChange={set("max_storage_gb")} className={FORM_CONTROL_CLASS} />
         </Field>
         <Field label="Effective from" htmlFor="cv-from">
           <input id="cv-from" type="date" value={form.effective_from} onChange={set("effective_from")} className={FORM_CONTROL_CLASS} />
@@ -422,7 +418,7 @@ function DraftModal({ open, onClose, mode, source, sourceLabel, planName, onSubm
         )}
         <div className="flex items-center justify-end gap-2 sm:col-span-2">
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy}>{editing ? "Save draft" : "Create draft"}</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={hasLimitErrors}>{editing ? "Save draft" : "Create draft"}</Button>
         </div>
       </form>
     </Modal>

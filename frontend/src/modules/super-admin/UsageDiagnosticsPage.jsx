@@ -24,16 +24,60 @@ async function loadAllOrganizations() {
 }
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const FULL_MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
 
-// UsageMeteringService.current_window_key: "YYYY-MM" (monthly) or
-// "YYYY-MM-DD" (daily). Anything else is shown as stored.
+const WINDOW_RE = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/;
+
+// Usage is counted per period: "YYYY-MM" (a month) or "YYYY-MM-DD" (a day).
+// Anything else is shown as stored.
 function describeWindow(windowKey) {
   if (!windowKey) return "—";
-  const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(windowKey);
+  const m = WINDOW_RE.exec(windowKey);
   if (!m) return windowKey;
   const month = MONTH_NAMES[Number(m[2]) - 1];
   if (!month) return windowKey;
   return m[3] ? `${Number(m[3])} ${month} ${m[1]} (daily)` : `${month} ${m[1]} (monthly)`;
+}
+
+// Dropdown label: "December 2026" for a month, "3 December 2026" for a day.
+function periodLabel(windowKey) {
+  const m = WINDOW_RE.exec(windowKey || "");
+  const month = m && FULL_MONTH_NAMES[Number(m[2]) - 1];
+  if (!month) return windowKey;
+  return m[3] ? `${Number(m[3])} ${month} ${m[1]}` : `${month} ${m[1]}`;
+}
+
+// Counters are keyed in UTC (the backend uses utcnow), so the "current"
+// month is the UTC month too.
+function monthKey(date) {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/**
+ * Period filter options: the current and previous month are always offered
+ * (so the filter is never a dead control, even before any usage exists),
+ * plus every period actually present in the data, newest first.
+ */
+function buildPeriodOptions(windowKeys, now = new Date()) {
+  const current = monthKey(now);
+  const previous = monthKey(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)));
+  const keys = new Set([current, previous]);
+  for (const key of windowKeys || []) if (key && WINDOW_RE.test(key)) keys.add(key);
+  return [...keys]
+    .sort()
+    .reverse()
+    .map((key) => ({
+      value: key,
+      label:
+        key === current
+          ? `${periodLabel(key)} (this month)`
+          : key === previous
+            ? `${periodLabel(key)} (last month)`
+            : periodLabel(key),
+    }));
 }
 
 const GRACE_FILTER_OPTIONS = [
@@ -52,6 +96,10 @@ export default function UsageDiagnosticsPage({ embedded = false, onOpenKey } = {
   const [orgLookupError, setOrgLookupError] = useState(null);
   const [search, setSearch] = useState("");
   const [windowFilter, setWindowFilter] = useState("");
+  // Every period seen so far. Kept across reloads because, with a period
+  // selected, the server returns only that period's counters — the dropdown
+  // must not shrink to the one period being viewed.
+  const [knownWindows, setKnownWindows] = useState([]);
   const [graceFilter, setGraceFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -61,12 +109,20 @@ export default function UsageDiagnosticsPage({ embedded = false, onOpenKey } = {
     setError(null);
     // Organization names are only a label lookup — failing to load them must
     // not hide the counters themselves (rows fall back to the org id).
+    // The period filter is applied by the backend (`period`: a month also
+    // includes that month's daily counters).
     const [cResult, orgResult] = await Promise.allSettled([
-      listCommercialUsageCounters(),
+      listCommercialUsageCounters(windowFilter ? { period: windowFilter } : {}),
       loadAllOrganizations(),
     ]);
     if (cResult.status === "fulfilled") {
-      setCounters(cResult.value?.counters || []);
+      const loaded = cResult.value?.counters || [];
+      setCounters(loaded);
+      setKnownWindows((prev) => {
+        const merged = new Set(prev);
+        for (const c of loaded) if (c.window_key) merged.add(c.window_key);
+        return merged.size === prev.length ? prev : [...merged];
+      });
     } else {
       setError(cResult.reason?.message || "Failed to load usage diagnostics.");
       setCounters([]);
@@ -78,7 +134,7 @@ export default function UsageDiagnosticsPage({ embedded = false, onOpenKey } = {
       setOrgLookupError(orgResult.reason?.message || "Organization names could not be loaded.");
     }
     setLoading(false);
-  }, []);
+  }, [windowFilter]);
 
   useEffect(() => {
     load();
@@ -90,10 +146,8 @@ export default function UsageDiagnosticsPage({ embedded = false, onOpenKey } = {
     return m;
   }, [organizations]);
 
-  const windows = useMemo(
-    () => [...new Set(counters.map((c) => c.window_key).filter(Boolean))].sort().reverse(),
-    [counters]
-  );
+  const periodOptions = useMemo(() => buildPeriodOptions(knownWindows), [knownWindows]);
+  const selectedPeriodLabel = periodOptions.find((o) => o.value === windowFilter)?.label || periodLabel(windowFilter);
 
   const summary = useMemo(
     () => ({
@@ -108,7 +162,6 @@ export default function UsageDiagnosticsPage({ embedded = false, onOpenKey } = {
   const rows = useMemo(() => {
     const term = search.trim().toLowerCase();
     return counters.filter((row) => {
-      if (windowFilter && row.window_key !== windowFilter) return false;
       if (graceFilter === "grace" && !row.soft_warned_at) return false;
       if (graceFilter === "no_grace" && row.soft_warned_at) return false;
       if (!term) return true;
@@ -119,7 +172,7 @@ export default function UsageDiagnosticsPage({ embedded = false, onOpenKey } = {
         orgText.toLowerCase().includes(term)
       );
     });
-  }, [counters, search, windowFilter, graceFilter, orgById]);
+  }, [counters, search, graceFilter, orgById]);
 
   const filtered = Boolean(search || windowFilter || graceFilter);
   const clearFilters = () => {
@@ -202,7 +255,7 @@ export default function UsageDiagnosticsPage({ embedded = false, onOpenKey } = {
         embedded={embedded}
         accent="violet"
         title="Usage Diagnostics"
-        description="How much each organization has used of the features that have a numeric limit, per period. Click a feature key to see its limits in the Entitlement Catalog."
+        description="How much each organization has used of the features that have a usage limit, per period. Click a feature to see its limits in the Entitlement Catalog."
         icon={Gauge}
         meta={`${displayValue(counters.length)} counter(s)`}
         actions={
@@ -215,11 +268,11 @@ export default function UsageDiagnosticsPage({ embedded = false, onOpenKey } = {
       <div className={`space-y-4 ${embedded ? "" : "mt-6"}`}>
         <SectionCard variant="quiet">
           <p className="text-xs leading-5 text-slate-600">
-            A row appears only once a limited feature has actually been used (it is recorded by{" "}
-            <span className="font-semibold">UsageMeteringService</span> or a route-level{" "}
-            <span className="font-semibold">COUNT(*)</span> check). A feature with no row simply hasn&apos;t been
-            exercised — that doesn&apos;t prove it is unused. Usage percentages aren&apos;t shown because they depend on
-            each organization&apos;s resolved limit.
+            Each row shows how many times an organization used a limited feature (for example, API calls or
+            invoices) during one period — a month, or a day for daily limits. A row appears the first time the
+            feature is used in that period, so if an organization has no row for a feature, no usage has been
+            recorded yet. Percentages of the limit aren&apos;t shown because each organization&apos;s limit can
+            differ; click a feature to see its limits.
           </p>
         </SectionCard>
 
@@ -247,14 +300,13 @@ export default function UsageDiagnosticsPage({ embedded = false, onOpenKey } = {
           <Select
             value={windowFilter}
             onChange={setWindowFilter}
-            options={windows.map((w) => ({ value: w, label: describeWindow(w) }))}
-            // Periods come from the counters themselves: with none recorded
-            // there is nothing to pick, so say so instead of an empty list.
-            placeholder={windows.length ? "All periods" : "No periods yet"}
-            disabled={windows.length === 0}
-            title={windows.length ? undefined : "Periods appear once a limited feature has been used."}
+            // Always offers this month and last month, plus any period found
+            // in the data — never an empty, dead dropdown.
+            options={periodOptions}
+            placeholder="All periods"
+            title="Show usage for one period. Choosing a month also includes that month's daily counts."
             aria-label="Filter by period"
-            className="w-full sm:w-52"
+            className="w-full sm:w-60"
           />
           <Select
             value={graceFilter}
@@ -290,14 +342,22 @@ export default function UsageDiagnosticsPage({ embedded = false, onOpenKey } = {
                 data={rows}
                 loading={loading && counters.length === 0}
                 rowKey={(row) => row.id}
-                emptyTitle={filtered && counters.length > 0 ? "No counters match" : "No usage counters yet"}
+                emptyTitle={
+                  windowFilter && counters.length === 0
+                    ? `No usage recorded for ${selectedPeriodLabel}`
+                    : filtered && counters.length > 0
+                      ? "No counters match"
+                      : "No usage counters yet"
+                }
                 emptyMessage={
-                  filtered && counters.length > 0
-                    ? "Try a different search, period or limit state."
-                    : "No feature with a numeric limit has been used yet."
+                  windowFilter && counters.length === 0
+                    ? "No organization used a limited feature in this period. Pick another period or show all periods."
+                    : filtered && counters.length > 0
+                      ? "Try a different search, period or limit state."
+                      : "No feature with a usage limit has been used yet."
                 }
                 emptyAction={
-                  filtered && counters.length > 0 ? (
+                  filtered ? (
                     <Button variant="secondary" onClick={clearFilters}>Clear filters</Button>
                   ) : null
                 }

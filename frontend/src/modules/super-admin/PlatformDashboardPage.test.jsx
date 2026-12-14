@@ -129,3 +129,30 @@ describe("PlatformDashboardPage (redesign)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/1 data source couldn't be reached/i);
   });
 });
+
+describe("PlatformDashboardPage — operations panels", () => {
+  it("labels an organization's alert badge instead of showing a bare number", async () => {
+    renderPage();
+    expect(await screen.findByText("2 open alerts")).toBeInTheDocument();
+  });
+
+  it("explains background jobs, says when the scheduler is paused, and opens job details", async () => {
+    svc.getTriageSummary.mockResolvedValue({
+      incidents: { counts: { p0: 0, p1: 0 }, top_items: [] },
+      safety_controls: [],
+      scheduler_enabled: false,
+      pipeline_stages: [
+        { job_name: "overdue_invoice_job", display_name: "Overdue Invoice Detection", freshness: "stale", last_status: "success", run_count_24h: 2, failure_count_24h: 0, last_started_at: new Date(Date.now() - 3 * 3600000).toISOString() },
+      ],
+    });
+    renderPage();
+    expect(await screen.findByText("Background jobs")).toBeInTheDocument();
+    expect(screen.getByText("Scheduler paused")).toBeInTheDocument();
+    expect(screen.getByText(/Automatic jobs are paused on this server/)).toBeInTheDocument();
+    expect(screen.getByText("Marks unpaid invoices as overdue once their due date passes.")).toBeInTheDocument();
+    expect(screen.getByText("Not running on schedule")).toBeInTheDocument();
+    expect(screen.getByText(/Last ran 3h ago · 2 runs in 24h/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Overdue Invoice Detection: Not running on schedule/ }));
+    expect(screen.getByTestId("loc")).toHaveTextContent("/super-admin/tenant-health?tab=jobs");
+  });
+});
