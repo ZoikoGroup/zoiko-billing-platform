@@ -5,7 +5,7 @@ existing behaviour is unchanged. Downgrade drops only these three tables (they h
 payments, tax lines and export history are untouched).
 
 Revision ID: c8e0a2b4d6f9
-Revises: b6d8f0a2c4e7
+Revises: d3a5c7e9f1b2
 Create Date: 2026-12-14
 """
 from typing import Sequence, Union
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "c8e0a2b4d6f9"
-down_revision: Union[str, Sequence[str], None] = "b6d8f0a2c4e7"
+down_revision: Union[str, Sequence[str], None] = "d3a5c7e9f1b2"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
