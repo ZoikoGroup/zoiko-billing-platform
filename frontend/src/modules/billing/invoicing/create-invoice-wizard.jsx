@@ -10,6 +10,7 @@ import { isEntitlementLimitError } from "../../../service/api";
 import { formatDisplayCurrency as fmtCurrency, parseTaxRatePercent, formatTaxRatePercent } from "../../../utils/billing-helpers";
 import { getCurrencySelectOptions, normalizeCountryCode, UNIT_RATE_STEP } from "../../../utils/currency";
 import { CalculationEngine, calcItemNet, calcItemTotal, calcItemDiscount } from "../utils/calculation-engine";
+import { withLineFinancials, mergeLineItems } from "./invoice-line-items";
 import InvoicePDFPreview from "./invoice-pdf-preview";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, SubscriptionLimitReached } from "../../../components/billing-shared";
@@ -105,22 +106,7 @@ const uniqueById = (list) => {
 const RECENT_CUSTOMERS_KEY = "zoiko_recent_customers";
 const MAX_RECENT_CUSTOMERS = 5;
 const INVOICE_DRAFT_KEY = "zoiko_invoice_draft_v1";
-
-// Recomputes a line's discount/tax/total preview from its inputs. The backend
-// recalculates these from tax_percentage on save, but the wizard's previews
-// and running totals read them, so they must follow every input change --
-// including a tax-rate change, which previously only rewrote tax_percentage.
-function withLineFinancials(item) {
-  const qty = Number(item.quantity) || 0;
-  const price = Number(item.unit_price) || 0;
-  const discPct = Number(item.discount_percentage) || 0;
-  const taxPct = Number(item.tax_percentage) || 0;
-  const subtotal = qty * price;
-  const discountAmt = (subtotal * discPct) / 100;
-  const taxable = subtotal - discountAmt;
-  const taxAmt = (taxable * taxPct) / 100;
-  return { ...item, discount_amount: discountAmt, tax_amount: taxAmt, total: taxable + taxAmt };
-}
+const SAVE_ATTEMPT_KEY = "zoiko_invoice_save_attempt_v1";
 
 // TaxRate.rate is a percentage (Numeric(5,2), 0-100: 18.00 = 18%, 0.50 = 0.5%)
 // and is applied to lines unchanged -- see parseTaxRatePercent. This wizard
@@ -770,7 +756,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
         if (item) items.push(item);
         else failed.push(product);
       }
-      if (items.length > 0) setLineItems((prev) => [...prev, ...items]);
+      if (items.length > 0) setLineItems((prev) => mergeLineItems(prev, items));
       setSelectedProducts(failed);
     } catch (err) {
       /* Failed to add selected products */
@@ -794,7 +780,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
         if (item) items.push(item);
         else failed.push(product);
       }
-      if (items.length > 0) setLineItems((prev) => [...prev, ...items]);
+      if (items.length > 0) setLineItems((prev) => mergeLineItems(prev, items));
       if (failed.length > 0) {
         setExchangeRateError(`Could not add ${failed.length} product${failed.length > 1 ? "s" : ""}. Please try again.`);
       }
@@ -954,6 +940,40 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
         resolved_price_type: item.resolved_price_type || undefined,
       }));
 
+  // The draft this wizard session has already persisted. The wizard saves in
+  // two requests (invoice header, then line items); when the second fails the
+  // header is already stored, so a retry must reuse it (line items are a
+  // replace-all PUT) instead of creating a second invoice. The Idempotency-Key
+  // also makes a retry after a lost response return the original invoice.
+  const savedDraftRef = useRef(null); // { created, identity, idempotencyKey }
+  // The create key is bound to the exact header payload it was first sent
+  // with (the server rejects one key reused for a different request), and is
+  // persisted so a browser refresh after a lost response replays the same
+  // invoice instead of creating another. Expires after 24h; cleared on success.
+  const idempotencyKeyRef = useRef(null); // { key, sig, at }
+  if (idempotencyKeyRef.current === null) {
+    const stored = loadJson(SAVE_ATTEMPT_KEY, null);
+    const fresh = stored && stored.key && stored.sig && Date.now() - (stored.at || 0) < 24 * 60 * 60 * 1000;
+    idempotencyKeyRef.current = fresh ? stored : false;
+  }
+  const idempotencyKeyFor = (sig) => {
+    const cur = idempotencyKeyRef.current;
+    if (cur && cur.sig === sig) return cur.key;
+    const key = (typeof crypto !== "undefined" && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : `inv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    idempotencyKeyRef.current = { key, sig, at: Date.now() };
+    saveJson(SAVE_ATTEMPT_KEY, idempotencyKeyRef.current);
+    return key;
+  };
+  const clearIdempotencyKey = () => {
+    idempotencyKeyRef.current = false;
+    saveJson(SAVE_ATTEMPT_KEY, null);
+  };
+  // Fields the update endpoint cannot change; if the user edits one after a
+  // partial save, the earlier draft no longer matches and a new one is needed.
+  const headerIdentity = (payload) => JSON.stringify([payload.customer_id, payload.currency, payload.issue_date, payload.invoice_number]);
+
   // Shared save logic used by both handleSave and handleSaveAndSend. Email is
   // deliberately kept out of this function so Save cannot trigger a send.
   const saveInvoice = async (onProgress) => {
@@ -961,15 +981,40 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     // check, so re-run it before anything is persisted.
     const lineItemsError = validateStep(3);
     if (lineItemsError) throw new Error(lineItemsError);
-    onProgress?.("Saving invoice details", "Creating the invoice record.");
-    const created = await invoiceApi.create(buildPayload());
+    const payload = buildPayload();
+    const identity = headerIdentity(payload);
+    let created;
+    if (savedDraftRef.current && savedDraftRef.current.identity === identity) {
+      created = savedDraftRef.current.created;
+      onProgress?.("Updating saved draft", `Reusing ${created.invoice_number || "the invoice already created"} — no new invoice is created.`);
+      const { customer_id, currency, issue_date, invoice_number, ...editable } = payload; // eslint-disable-line no-unused-vars
+      await invoiceApi.update(created.id || created.invoice_id, editable);
+    } else {
+      onProgress?.("Saving invoice details", "Creating the invoice record.");
+      created = await invoiceApi.create(payload, { headers: { "Idempotency-Key": idempotencyKeyFor(JSON.stringify(payload)) } });
+      savedDraftRef.current = { created, identity };
+    }
     const invoiceId = created.id || created.invoice_id;
     onProgress?.("Generating invoice number", created.invoice_number ? `Assigned ${created.invoice_number}.` : "Applying organization numbering rules.");
     const items = buildItemsPayload();
     if (items.length > 0) {
       onProgress?.("Saving line items", `Persisting ${items.length} item${items.length === 1 ? "" : "s"}.`);
-      await invoiceApi.bulkSetItems(invoiceId, items);
+      try {
+        await invoiceApi.bulkSetItems(invoiceId, items);
+      } catch (err) {
+        // The header is stored but the lines are not: say so, keep the form,
+        // and make the next Save retry only this step.
+        const reason = err?.detail || err?.message || "an unexpected server error";
+        const wrapped = new Error(
+          `Invoice ${created.invoice_number || `#${invoiceId}`} was created as a draft, but its line items could not be saved: ${reason} `
+          + "Your entries are kept — press Save again to retry; no second invoice will be created.",
+        );
+        wrapped.cause = err;
+        throw wrapped;
+      }
     }
+    savedDraftRef.current = null;
+    clearIdempotencyKey();
     return created;
   };
 
@@ -1342,7 +1387,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
           <ProductSelector
             onSelect={(product) => {
               buildLineItemFromProduct(product).then((item) => {
-                if (item) setLineItems((prev) => [...prev, item]);
+                if (item) setLineItems((prev) => mergeLineItems(prev, [item]));
               });
             }}
             onSelectionChange={setSelectedProducts}
