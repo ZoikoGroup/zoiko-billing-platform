@@ -169,15 +169,40 @@ describe("registrations and legal bases (T3)", () => {
     renderAt("registrations");
     fireEvent.click(await screen.findByRole("button", { name: "Add registration" }));
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByRole("option", { name: "GB — United Kingdom" })).toBeInTheDocument());
+    await waitFor(() => expect(within(dialog).getByRole("option", { name: "United Kingdom" })).toBeInTheDocument());
+    expect(within(dialog).queryByLabelText(/^Jurisdiction/)).toBeNull();            // country and state, not a code list
     fireEvent.change(within(dialog).getByLabelText(/^Seller entity/), { target: { value: "10" } });
-    fireEvent.change(within(dialog).getByLabelText(/^Jurisdiction/), { target: { value: "1" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Country/), { target: { value: "GB" } });
     fireEvent.change(within(dialog).getByLabelText(/^Tax type/), { target: { value: "4" } });
     fireEvent.change(within(dialog).getByLabelText(/^Registration number/), { target: { value: "GB123456789" } });
     fireEvent.change(within(dialog).getByLabelText(/^Valid from/), { target: { value: "2025-01-01" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add registration" }));
     await waitFor(() => expect(svc.createRegistration).toHaveBeenCalledWith({
-      seller_entity_id: 10, jurisdiction_id: 1, tax_type_id: 4, registration_number: "GB123456789", valid_from: "2025-01-01" }));
+      seller_entity_id: 10, country_code: "GB", tax_type_id: 4, registration_number: "GB123456789", valid_from: "2025-01-01" }));
+  });
+
+  it("offers states only for a country that has them, and sends the ISO 3166-2 code", async () => {
+    svc.listJurisdictions.mockImplementation(() => page([
+      { id: 1, code: "GB", name: "United Kingdom", country_code: "GB" },
+      { id: 7, code: "CA-ON", name: "Ontario", country_code: "CA", subdivision_code: "ON" },
+    ]));
+    svc.createRegistration.mockResolvedValue({ id: 31 });
+    renderAt("registrations");
+    fireEvent.click(await screen.findByRole("button", { name: "Add registration" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByRole("option", { name: "Canada" })).toBeInTheDocument());
+    expect(within(dialog).queryByLabelText(/^State/)).toBeNull();                    // no country yet
+    fireEvent.change(within(dialog).getByLabelText(/^Country/), { target: { value: "GB" } });
+    expect(within(dialog).queryByLabelText(/^State/)).toBeNull();                    // the UK entry has no states
+    fireEvent.change(within(dialog).getByLabelText(/^Country/), { target: { value: "CA" } });
+    fireEvent.change(await within(dialog).findByLabelText(/^State/), { target: { value: "CA-ON" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Seller entity/), { target: { value: "10" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Tax type/), { target: { value: "4" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Registration number/), { target: { value: "123" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Valid from/), { target: { value: "2025-01-01" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add registration" }));
+    await waitFor(() => expect(svc.createRegistration).toHaveBeenCalledWith({
+      seller_entity_id: 10, country_code: "CA", subdivision_code: "CA-ON", tax_type_id: 4, registration_number: "123", valid_from: "2025-01-01" }));
   });
 
   it("validates evidence before uploading it", async () => {

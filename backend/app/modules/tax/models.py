@@ -196,6 +196,11 @@ class EntityTaxRegistration(Base):
     checked_by              = Column(Integer, nullable=True)
     checked_at              = Column(DateTime(timezone=True), nullable=True)
     check_reason            = Column(Text, nullable=True)
+    # Country (ISO 3166-1 alpha-2) and state (ISO 3166-2) derived from the jurisdiction (15 Dec 2026). jurisdiction_id stays
+    # authoritative for every calculation; geo_review = 'needs_review' marks a row whose jurisdiction has no country.
+    country_code            = Column(String(2), nullable=True)
+    subdivision_code        = Column(String(10), nullable=True)
+    geo_review              = Column(String(16), nullable=True)
 
     jurisdiction            = relationship("TaxJurisdiction")
     tax_type                = relationship("TaxTypeDefinition")

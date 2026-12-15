@@ -1,3 +1,4 @@
+import { countryName, subdivisionOptions } from "../../utils/geo";
 import useCapabilities from "../../hooks/useCapabilities";
 import { useId, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
@@ -64,6 +65,19 @@ function SimpleForm({ open, title, fields, onClose, onSubmit, submitLabel, descr
   );
 }
 
+// Country (ISO 3166-1 alpha-2) and state (ISO 3166-2) of each jurisdiction the tax reference data offers.
+const geoOfJurisdiction = (j) => {
+  const country = (j.country_code || (String(j.code || "").includes("-") ? String(j.code).split("-")[0] : j.code) || "").toUpperCase();
+  const suffix = j.subdivision_code ? String(j.subdivision_code).toUpperCase() : null;
+  return { country, state: suffix ? `${country}-${suffix}` : null, name: j.name };
+};
+const countryOpts = (list) => {
+  const seen = new Map();
+  list.map(geoOfJurisdiction).forEach((g) => { if (g.country && !seen.has(g.country)) seen.set(g.country, countryName(g.country) || g.name || g.country); });
+  return [...seen].sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label }));
+};
+const stateOpts = (list, country) => list.map(geoOfJurisdiction).filter((g) => g.country === country && g.state)
+  .map((g) => ({ value: g.state, label: `${(subdivisionOptions(country).find((o) => o.value === g.state) || {}).label || g.name} (${g.state})` }));
 const jurOpts = (list) => list.map((j) => ({ value: j.id, label: `${j.code} — ${j.name}` }));
 const typeOpts = (list) => list.map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` }));
 const num = (v) => (v === "" || v == null ? undefined : Number(v));
@@ -94,7 +108,7 @@ export function ObligationsScreen({ user }) {
   ];
   const done = () => { setAdding(null); setReload((n) => n + 1); };
   // India GST registrations get the same GSTIN checksum feedback as the backend applies.
-  const gstinFeedback = (form) => (isIndianGstRegistration(jName(Number(form.jurisdiction_id)), tName(Number(form.tax_type_id)))
+  const gstinFeedback = (form) => (isIndianGstRegistration(form.country_code, tName(Number(form.tax_type_id)))
     ? <GstinFeedback value={form.registration_number} /> : null);
 
   return (
@@ -120,6 +134,11 @@ export function ObligationsScreen({ user }) {
               Valid {r.valid_from} → {r.valid_to || "open"} · recorded by {nameOf(r.created_by)} · evidence{" "}
               {r.evidence_attached ? "document attached" : r.evidence_ref ? `ref ${r.evidence_ref}` : "none"}
             </p>
+            {r.geo_review && (
+              <p role="note" className="text-xs text-amber-900 dark:text-amber-200">
+                Country and state could not be worked out for this registration. Tax is calculated as before; ask your organization admin to check it with Zoiko.
+              </p>
+            )}
             {r.verification_status === "NOT_VALID" && (
               <p role="alert" className="text-xs text-red-800">
                 This registration number failed validation, so it cannot be used for India GST invoices. Record a corrected registration.
@@ -159,13 +178,20 @@ export function ObligationsScreen({ user }) {
 
       <SimpleForm open={adding === "registration"} title="Add a registration" submitLabel="Add registration"
                   onClose={() => setAdding(null)}
-                  fields={[...common,
+                  fields={[
+                    common[0],
+                    { key: "country_code", label: "Country", required: true, options: countryOpts(refs.jurisdictions),
+                      hint: "Only countries set up in the tax reference data are listed." },
+                    { key: "subdivision_code", label: "State / province", options: (f) => stateOpts(refs.jurisdictions, f.country_code),
+                      hidden: (f) => !f.country_code || stateOpts(refs.jurisdictions, f.country_code).length === 0,
+                      hint: "Leave empty for a registration that covers the whole country." },
+                    common[2],
                     { key: "registration_number", label: "Registration number", required: true, feedback: gstinFeedback },
                     { key: "valid_from", label: "Valid from", type: "date", required: true },
                     { key: "valid_to", label: "Valid to (exclusive)", type: "date" },
                     { key: "evidence_ref", label: "Evidence reference" }]}
                   onSubmit={async (f) => { await createRegistration(clean({ ...f, seller_entity_id: num(f.seller_entity_id),
-                    jurisdiction_id: num(f.jurisdiction_id), tax_type_id: num(f.tax_type_id) })); done(); }} />
+                    tax_type_id: num(f.tax_type_id) })); done(); }} />
       <SimpleForm open={adding === "basis"} title="Propose a legal basis" submitLabel="Propose"
                   description="For charging tax without a registration. Zoiko's tax approver decides it."
                   onClose={() => setAdding(null)}

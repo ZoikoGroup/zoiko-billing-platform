@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 from app.core.role_alignment import must_hold
+from app.modules.tax.registration_geo import REVIEW, geo_of
 from app.modules.billing.models import BillingAuditAction
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.tax.enums import (
@@ -141,18 +142,50 @@ class TenantTaxService:
             q = q.filter(EntityTaxRegistration.seller_entity_id == seller_entity_id)
         return q.order_by(EntityTaxRegistration.id).all()
 
-    def create_registration(self, organization_id: int, actor_id: int, *, seller_entity_id: int, jurisdiction_id: int,
-                            tax_type_id: int, registration_number: str, valid_from: date,
+    def resolve_jurisdiction(self, jurisdiction_id: Optional[int], country_code: Optional[str],
+                             subdivision_code: Optional[str]) -> int:
+        """The jurisdiction a registration is for, from its id or from country (+ state). Refuses when the pair does not
+        match one jurisdiction in the tax reference data: nothing is guessed."""
+        country = (country_code or "").upper() or None
+        state = (subdivision_code or "").upper() or None
+        if jurisdiction_id is not None:
+            found = self.db.get(TaxJurisdiction, jurisdiction_id)
+            if found is None:
+                raise BadRequestException(f"Jurisdiction {jurisdiction_id} is not in the tax reference registry.")
+            if (country or state) and (geo_of(found) != (country, state) and not (state is None and geo_of(found)[0] == country)):
+                raise BadRequestException("The country and state do not match the chosen jurisdiction.")
+            return found.id
+        if country is None:
+            raise BadRequestException("Choose a country (and a state where the country has them).")
+        if state is not None and not state.startswith(f"{country}-"):
+            raise BadRequestException("The state does not belong to that country.")
+        suffix = state.split("-", 1)[1] if state else None
+        rows = self.db.query(TaxJurisdiction).filter(TaxJurisdiction.country_code == country, TaxJurisdiction.is_active == True)  # noqa: E712
+        rows = rows.filter(TaxJurisdiction.subdivision_code == suffix) if suffix else rows.filter(TaxJurisdiction.subdivision_code.is_(None))
+        matches = rows.all()
+        if len(matches) != 1:
+            where = f"{country}{'-' + suffix if suffix else ''}"
+            raise BadRequestException(
+                f"{where} is not set up in the tax reference data yet, so a registration cannot be recorded for it. "
+                "Ask your organization admin to contact Zoiko.")
+        return matches[0].id
+
+    def create_registration(self, organization_id: int, actor_id: int, *, seller_entity_id: int,
+                            jurisdiction_id: Optional[int] = None, tax_type_id: int, registration_number: str, valid_from: date,
+                            country_code: Optional[str] = None, subdivision_code: Optional[str] = None,
                             valid_to: Optional[date] = None, status: RegistrationStatus = RegistrationStatus.ACTIVE,
                             evidence_ref: Optional[str] = None, notes: Optional[str] = None) -> EntityTaxRegistration:
         self._entity(seller_entity_id, organization_id)
+        jurisdiction_id = self.resolve_jurisdiction(jurisdiction_id, country_code, subdivision_code)
         self._scope_refs(jurisdiction_id, tax_type_id)
         if not (registration_number or "").strip():
             raise BadRequestException("A registration number is required.")
         if valid_to is not None and valid_to <= valid_from:
             raise BadRequestException("valid_to must be after valid_from (the interval is end-exclusive).")
         held = must_hold(self.db, "tax_registration.checker", organization_id)
+        country, subdivision = geo_of(self.db.get(TaxJurisdiction, jurisdiction_id))
         row = EntityTaxRegistration(
+            country_code=country, subdivision_code=subdivision, geo_review=None if country else REVIEW,
             organization_id=organization_id, seller_entity_id=seller_entity_id, jurisdiction_id=jurisdiction_id,
             tax_type_id=tax_type_id, registration_number=registration_number.strip(), valid_from=valid_from,
             valid_to=valid_to, evidence_ref=evidence_ref, notes=notes,
@@ -763,6 +796,7 @@ def view_registration(row: EntityTaxRegistration) -> dict:
         "check_state": row.check_state, "pending_changes": row.pending_changes,
         "check_proposed_by": row.check_proposed_by, "checked_by": row.checked_by, "checked_at": row.checked_at,
         "check_reason": row.check_reason,
+        "country_code": row.country_code, "subdivision_code": row.subdivision_code, "geo_review": row.geo_review,
     }
 
 

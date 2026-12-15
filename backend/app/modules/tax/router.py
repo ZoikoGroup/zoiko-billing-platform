@@ -422,6 +422,14 @@ def list_registrations(
     return {"items": [view_registration(r) for r in rows], "next_cursor": next_cursor}
 
 
+@router.get("/registrations/geo-review", summary="Registrations whose country or state could not be derived (for a person to review)")
+def registrations_needing_geo_review(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.models import EntityTaxRegistration as Reg
+
+    rows = db.query(Reg).filter(Reg.organization_id == organization_id, Reg.geo_review == "needs_review").order_by(Reg.id).all()
+    return {"items": [view_registration(r) for r in rows]}
+
+
 @router.post("/registrations", status_code=status.HTTP_201_CREATED, summary="Record a tax registration",
              dependencies=[Depends(org_admin_only("tax_registration.write"))])
 def create_registration(
