@@ -487,7 +487,7 @@ def list_legal_bases(page: PageParams = Depends(), db: Session = Depends(get_db)
 
 
 @router.post("/legal-bases", status_code=status.HTTP_201_CREATED, summary="Propose a legal basis",
-             dependencies=[Depends(get_current_billing_admin)])
+             dependencies=[Depends(org_admin_only("legal_basis.propose"))])
 def propose_legal_basis(
     data: LegalBasisCreate,
     db: Session = Depends(get_db),
@@ -513,7 +513,7 @@ router.add_api_route("/legal-bases/{basis_id}/reject", _decide_legal_basis(False
 
 
 @router.post("/legal-bases/{basis_id}/withdraw", summary="Withdraw a proposed legal basis",
-             dependencies=[Depends(get_current_billing_admin)])
+             dependencies=[Depends(org_admin_only("legal_basis.propose"))])
 def withdraw_legal_basis(basis_id: int, db: Session = Depends(get_db),
                          organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     return view_legal_basis(TenantTaxService(db).withdraw(

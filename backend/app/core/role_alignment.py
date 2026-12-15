@@ -48,13 +48,16 @@ class RoleAlignmentEvent(Base):
     last_seen = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
-def current_mode() -> str:
-    mode = str(getattr(settings, "ROLE_ALIGNMENT_MODE", "off") or "off").lower()
+def current_mode(action: str | None = None) -> str:
+    """The mode for one action: its own entry in ROLE_ALIGNMENT_MODES, else the global ROLE_ALIGNMENT_MODE (default off).
+    An unknown value is treated as off, so a typo can never switch a rule on."""
+    own = (getattr(settings, "ROLE_ALIGNMENT_MODES", None) or {}).get(action) if action else None
+    mode = str(own or getattr(settings, "ROLE_ALIGNMENT_MODE", "off") or "off").lower()
     return mode if mode in MODES else "off"
 
 
 def record_would_refuse(organization_id, action: str, role: str) -> None:
-    """Count one would-refuse. Own session; never raises."""
+    """Count one would-refuse (or, for the checker rules, one would-hold: role is then "hold"). Own session; never raises."""
     try:
         from app.database import SessionLocal
 
@@ -89,7 +92,7 @@ def aligned_gate(action: str, *, legacy: Collection[str], aligned: Collection[st
 
     def dependency(current_user=Depends(get_current_user)):
         role = _role_value(current_user)
-        mode = current_mode()
+        mode = current_mode(action)
         if mode == "enforce":
             if role not in aligned_set:
                 raise ForbiddenException(f"This action requires {_phrase(aligned_set)} privileges. Your role: {role}")
@@ -109,5 +112,7 @@ _BILLING_LEGACY = {ROLE_ORG_ADMIN, ROLE_BILLING_ADMIN, ROLE_SUPER_ADMIN}
 
 # Ready-made gates, one per rule, so every route that shares a rule shares its action name in the report.
 org_admin_only = lambda action: aligned_gate(action, legacy=_BILLING_LEGACY, aligned={ROLE_ORG_ADMIN} | _PLATFORM)  # noqa: E731
+# Finance Approver already has access (granted 15 Dec 2026 without a flag: it only adds access). Billing Admin keeps it
+# until the action is enforced.
 org_admin_or_finance = lambda action: aligned_gate(  # noqa: E731
-    action, legacy=_BILLING_LEGACY, aligned={ROLE_ORG_ADMIN, ROLE_FINANCE_APPROVER} | _PLATFORM)
+    action, legacy=_BILLING_LEGACY | {ROLE_FINANCE_APPROVER}, aligned={ROLE_ORG_ADMIN, ROLE_FINANCE_APPROVER} | _PLATFORM)

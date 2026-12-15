@@ -83,8 +83,9 @@ def test_enforce_mode_org_admin_rule(monkeypatch, event_db, role, expected):
 # ── Org Admin + Finance Approver (accounting export, payout reconciliation) ──
 
 @pytest.mark.parametrize("mode,role,expected", [
-    ("off", "org_admin", 200), ("off", "billing_admin", 200), ("off", "finance_approver", 403), ("off", "auditor", 403),
-    ("audit", "org_admin", 200), ("audit", "billing_admin", 200), ("audit", "finance_approver", 403), ("audit", "auditor", 403),
+    # Finance Approver has had access since 15 Dec in every mode (it only adds access); Billing Admin loses it on enforce.
+    ("off", "org_admin", 200), ("off", "billing_admin", 200), ("off", "finance_approver", 200), ("off", "auditor", 403),
+    ("audit", "org_admin", 200), ("audit", "billing_admin", 200), ("audit", "finance_approver", 200), ("audit", "auditor", 403),
     ("enforce", "org_admin", 200), ("enforce", "billing_admin", 403), ("enforce", "finance_approver", 200), ("enforce", "auditor", 403),
 ])
 def test_org_admin_or_finance_rule_all_roles_all_modes(monkeypatch, event_db, mode, role, expected):
@@ -127,7 +128,7 @@ def test_report_lists_counts_per_tenant_and_action(monkeypatch, event_db):
     assert {(i["organization"], i["action"], i["role"], i["would_refuse"]) for i in out["items"]} == {
         ("Acme", "stripe_connect.manage", "billing_admin", 2), ("Acme", "accounting_export.use", "billing_admin", 1)}
     assert {t["action"]: t["would_refuse"] for t in out["totals_by_action"]} == {"stripe_connect.manage": 2, "accounting_export.use": 1}
-    assert all(set(i) <= {"organization_id", "organization", "organization_code", "action", "action_label", "role", "would_refuse", "last_seen"} for i in out["items"])
+    assert all(set(i) <= {"organization_id", "organization", "organization_code", "action", "action_label", "role", "would_refuse", "kind", "last_seen"} for i in out["items"])
 
 
 # ── Wiring: every in-scope route carries the gate with the agreed action ──
@@ -151,6 +152,8 @@ EXPECTED = {
     ("GET", "/accounting-export/targets"): "accounting_export.use",
     ("POST", "/api/v1/tax/registrations"): "tax_registration.write",
     ("PATCH", "/api/v1/tax/registrations/{registration_id}"): "tax_registration.write",
+    ("POST", "/api/v1/tax/legal-bases"): "legal_basis.propose",
+    ("POST", "/api/v1/tax/legal-bases/{basis_id}/withdraw"): "legal_basis.propose",
     ("POST", "/api/v1/tax/activations"): "tax_activation.propose",
     ("POST", "/api/v1/tax/activations/{activation_id}/withdraw"): "tax_activation.propose",
     ("PUT", "/api/v1/tax/provider-connections/{connection_id}/credentials"): "provider_credentials.manage",
@@ -242,3 +245,31 @@ def test_report_lists_tenants_that_have_no_finance_approver(event_db):
     event_db.commit()
     out = would_refuse(days=30, db=event_db)
     assert [t["organization_code"] for t in out["tenants_without_finance_approver"]] == ["NOFA"]
+
+
+# ── One flag per action ──
+
+def test_an_action_mode_overrides_the_global_mode_for_that_action_only(monkeypatch, event_db):
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODE", "off")
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"t.a": "enforce", "t.b": "audit"})
+    assert _client(org_admin_only("t.a"), "billing_admin").get("/probe").status_code == 403     # enforced
+    assert _client(org_admin_only("t.b"), "billing_admin").get("/probe").status_code == 200     # audited
+    assert _client(org_admin_only("t.c"), "billing_admin").get("/probe").status_code == 200     # untouched: off
+    assert [(r.action) for r in event_db.query(RoleAlignmentEvent).all()] == ["t.b"]
+
+
+def test_the_global_mode_is_the_default_for_actions_without_their_own(monkeypatch, event_db):
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODE", "enforce")
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"t.a": "off"})
+    assert _client(org_admin_only("t.a"), "billing_admin").get("/probe").status_code == 200
+    assert _client(org_admin_only("t.other"), "billing_admin").get("/probe").status_code == 403
+
+
+def test_a_typo_in_a_mode_never_switches_a_rule_on(monkeypatch, event_db):
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {"t.a": "enfroce"})
+    assert _client(org_admin_only("t.a"), "billing_admin").get("/probe").status_code == 200
+
+
+def test_the_settings_reject_an_invalid_mode_at_startup():
+    with pytest.raises(Exception):
+        Settings(ROLE_ALIGNMENT_MODES={"x": "enfroce"})

@@ -12,6 +12,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.capabilities import require_capability
+from app.config import settings
 from app.core.role_alignment import RoleAlignmentEvent, current_mode
 from app.database import get_db
 from app.modules.organizations.models import Organization
@@ -29,7 +30,16 @@ ACTION_LABELS = {
     "customer.hard_delete": "Permanently delete customers",
     "product.bulk_delete": "Bulk-archive products",
     "invoice.bulk_delete_drafts": "Bulk-delete draft invoices",
+    "legal_basis.propose": "Propose or withdraw a tax legal basis",
+    "tax_registration.checker": "New or changed registration waits for the Finance Approver",
+    "tax_activation.checker": "Activation request waits for the Finance Approver",
+    "debit_note.approval": "Debit note waits for the Finance Approver",
+    "tax_adjustment.approval": "Tax adjustment waits for the Finance Approver",
+    "export_setup.approval": "Export setup, correction or redrive waits for the Finance Approver",
 }
+# Rules that HOLD something for a second person rather than refuse a role: the report counts "would hold".
+HOLD_ACTIONS = {"tax_registration.checker", "tax_activation.checker", "debit_note.approval", "tax_adjustment.approval",
+                "export_setup.approval"}
 
 
 @router.get("/would-refuse", summary="Requests the aligned role rules would refuse, per tenant and action",
@@ -51,6 +61,7 @@ def would_refuse(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_
         "action_label": ACTION_LABELS.get(action, action),
         "role": role,
         "would_refuse": int(total or 0),
+        "kind": "would_hold" if action in HOLD_ACTIONS else "would_refuse",
         "last_seen": last.isoformat() if last else None,
     } for oid, action, role, total, last in rows]
     # Impact view for the checker rule: tenants that have no active Finance Approver user today.
@@ -66,10 +77,12 @@ def would_refuse(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_
         by_action[i["action"]] = by_action.get(i["action"], 0) + i["would_refuse"]
     return {
         "mode": current_mode(),
+        "modes_by_action": {a: current_mode(a) for a in ACTION_LABELS},
+        "overrides": dict(getattr(settings, "ROLE_ALIGNMENT_MODES", None) or {}),
         "days": days,
         "totals_by_action": [{"action": a, "action_label": ACTION_LABELS.get(a, a), "would_refuse": n}
                              for a, n in sorted(by_action.items())],
         "items": items,
         "tenants_without_finance_approver": without_fa,
-        "note": "Counted only while ROLE_ALIGNMENT_MODE is 'audit'. Nothing is refused until the mode is 'enforce'.",
+        "note": "Counted only while an action's mode is 'audit'. Nothing is refused or held until its mode is 'enforce'. Each action has its own mode (ROLE_ALIGNMENT_MODES), falling back to ROLE_ALIGNMENT_MODE.",
     }

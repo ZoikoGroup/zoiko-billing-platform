@@ -364,6 +364,9 @@ class Settings(BaseSettings):
     # Role alignment (decisions of 15 Dec 2026), see app/core/role_alignment.py. off = today's behaviour; audit = today's
     # behaviour plus a per-tenant count of requests the aligned rule would refuse; enforce = the aligned rule decides.
     ROLE_ALIGNMENT_MODE: Literal["off", "audit", "enforce"] = "off"
+    # One mode per action, e.g. {"stripe_connect.manage": "audit"} (JSON in the environment). An action not listed uses
+    # ROLE_ALIGNMENT_MODE. Action names are the ones in the Super Admin report.
+    ROLE_ALIGNMENT_MODES: dict[str, Literal["off", "audit", "enforce"]] = {}
     # ZoikoSuite outbox: when True an effect is also written to the outbox in the issuing transaction. Default OFF;
     # it never sends anything (the only selectable transport refuses).
     ZOIKOSUITE_OUTBOX_RECORDING: bool = False
