@@ -14,6 +14,10 @@ vi.mock("../../service/platformSelfServiceApi", () => ({
   invalidateZoikoSubscriptionCache: vi.fn(),
 }));
 
+vi.mock("../billing/utils/CurrencyContext", () => ({
+  useCurrency: () => ({ baseCurrency: "INR", loading: false }),
+}));
+
 const PLANS = {
   plans: [
     { id: 1, plan_code: "essentials", plan_name: "Essentials", price_amount: "49.00", currency: "USD", billing_interval: "monthly", max_users: 5, is_current: false },
@@ -70,7 +74,7 @@ describe("PlanChangePanel", () => {
     renderPanel();
 
     fireEvent.click(await screen.findByRole("button", { name: "Upgrade to Business" }));
-    expect(await screen.findByText(/Pay \$125\.00 today/)).toBeInTheDocument();
+    expect(await screen.findByText(/Pay \$125\.00 USD today/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Pay & upgrade/ }));
 
     await waitFor(() => expect(window.location.href).toBe("https://checkout.stripe.test/c/1"));
@@ -283,7 +287,7 @@ describe("PlanChangePanel", () => {
       renderPanel({ subscription: TRIAL_SUB, trial: true });
 
       fireEvent.click(await screen.findByRole("button", { name: "Pay for Business" }));
-      expect(await screen.findByText(/Pay \$399\.00 today/)).toBeInTheDocument();
+      expect(await screen.findByText(/Pay \$399\.00 USD today/)).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: /Pay & activate/ }));
 
       await waitFor(() => expect(window.location.href).toBe("https://checkout.stripe.test/c/9"));
@@ -315,5 +319,15 @@ describe("PlanChangePanel without a subscription", () => {
     const btn = screen.getByRole("button", { name: /choose professional/i });
     expect(btn).toBeDisabled();
     expect(screen.queryByText(/downgrade/i)).toBeNull();
+  });
+
+  it("BUG-01: labels plan prices with their billing currency when the org uses another currency", async () => {
+    renderPanel();
+    const card = await screen.findByTestId("plan-card-business");
+    expect(within(card).getByText(/\$399\.00/)).toBeInTheDocument();
+    expect(within(card).getByText(/USD \/ month/)).toBeInTheDocument();
+    const note = screen.getByTestId("plan-currency-note");
+    expect(note).toHaveTextContent("Plan prices are in USD");
+    expect(note).toHaveTextContent("Your organization currency (INR) applies to the invoices you send your customers");
   });
 });

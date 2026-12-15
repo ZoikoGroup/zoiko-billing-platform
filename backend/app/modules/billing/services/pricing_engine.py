@@ -49,7 +49,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
@@ -97,19 +98,25 @@ class PricingEngine:
         self.db = db
 
     # ── settings ────────────────────────────────────────────────────────
-    def discount_stacking(self, organization_id: int) -> str:
-        from app.modules.billing.services.settings_service import BillingConfigurationService
+    def _pricing_settings(self, organization_id: int) -> SimpleNamespace:
+        """Only the pricing settings column (no row -> defaults), so pricing a
+        line never depends on the rest of the configuration table."""
+        from app.modules.billing.models import BillingConfiguration
 
-        config = BillingConfigurationService(self.db).get_configuration(organization_id)
-        mode = (getattr(config, "pricing_extra_settings", None) or {}).get("discount_stacking")
+        row = self.db.query(BillingConfiguration.pricing_extra_settings).filter(
+            BillingConfiguration.organization_id == organization_id,
+        ).first()
+        return SimpleNamespace(pricing_extra_settings=row[0] if row else None)
+
+    def discount_stacking(self, organization_id: int) -> str:
+        mode = (self._pricing_settings(organization_id).pricing_extra_settings or {}).get("discount_stacking")
         return "stack" if mode == "stack" else "best"
 
     def _price_places(self, organization_id: int) -> Decimal:
         """Unit-price precision: Pricing Settings -> Price Precision, else the engine's 4 places."""
         from app.modules.billing.services import org_settings
-        from app.modules.billing.services.settings_service import BillingConfigurationService
 
-        digits = org_settings.price_precision(BillingConfigurationService(self.db).get_configuration(organization_id))
+        digits = org_settings.price_precision(self._pricing_settings(organization_id))
         return UNIT_PRICE_PLACES if digits is None else Decimal(1).scaleb(-digits)
 
     # ── main entry ──────────────────────────────────────────────────────
@@ -176,8 +183,16 @@ class PricingEngine:
                 details["currency_pricing_id"] = cp.id
             else:
                 rate = self._fx(organization_id, price_currency, currency)
+                missing = rate is None
+                if missing:
+                    # No rate: the number stays in price_currency, and the form
+                    # must convert it or ask for a price.
+                    logger.warning("No exchange rate %s -> %s for org %s", price_currency, currency, organization_id)
+                    rate = Decimal("1")
                 price = price * rate
                 details["fx"] = {"from": price_currency, "to": currency, "rate": float(rate)}
+                if missing:
+                    details["fx"]["missing"] = True
         list_price = price
         details["list_price"] = float(list_price)
 
@@ -422,14 +437,24 @@ class PricingEngine:
             CurrencyPricing.deleted_at.is_(None),
         ).first()
 
-    def _fx(self, organization_id: int, from_currency: str, to_currency: str) -> Decimal:
-        """Cached rates only (never a live API call): from -> base -> to."""
-        from app.modules.billing.services.metrics import build_currency_rates
+    def _fx(self, organization_id: int, from_currency: str, to_currency: str) -> Optional[Decimal]:
+        """Cached rates only (never a live API call). None when the pair has no
+        rate. The exchange_rate_usd / _inr ... fields are not used: they are
+        seeded with placeholder values, not fetched rates."""
+        from app.modules.billing.services.exchange_rate_service import ExchangeRateService
 
-        rates = build_currency_rates(self.db, organization_id)
-        to_base_from = _d(rates.get(from_currency, 1.0))
-        to_base_to = _d(rates.get(to_currency, 1.0)) or Decimal("1")
-        return to_base_from / to_base_to
+        config = ExchangeRateService(self.db).repo.get_currency_view(organization_id)
+        if config is None:
+            return None
+        cached = config.exchange_rates if isinstance(config.exchange_rates, dict) else {}
+        try:
+            # Unrounded, so 2490 / 83 is exactly 30 and not 29.9995.
+            from_rate, to_rate = _d(cached.get(from_currency)), _d(cached.get(to_currency))
+            if from_rate > 0 and to_rate > 0:
+                return to_rate / from_rate
+        except InvalidOperation:
+            pass
+        return None
 
     def _rules(self, organization_id: int, product: Product, customer, currency: Optional[str],
                qty: Decimal, on: date) -> List[PricingRule]:
@@ -437,7 +462,7 @@ class PricingEngine:
 
         rules = PricingRuleRepository(self.db).get_applicable_rules(
             organization_id, product_id=product.id, customer_id=getattr(customer, "id", None),
-            date=on.isoformat(),
+            date=on,
         )
         country = (getattr(customer, "billing_country", None) or "").strip().lower()
         out = []

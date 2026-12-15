@@ -1067,10 +1067,10 @@ export default function BillingSettingsPage() {
       }
       setForm((prev) => {
         const next = { ...prev, website: value };
-        if (!fieldStatus.billing_email || fieldStatus.billing_email !== FIELD_STATUS.CUSTOMIZED) {
+        if (fieldStatus.billing_email !== FIELD_STATUS.CUSTOMIZED && (!prev.billing_email || fieldStatus.billing_email === FIELD_STATUS.AUTO_CONFIGURED)) {
           next.billing_email = `billing@${domain}`;
         }
-        if (!fieldStatus.support_email || fieldStatus.support_email !== FIELD_STATUS.CUSTOMIZED) {
+        if (fieldStatus.support_email !== FIELD_STATUS.CUSTOMIZED && (!prev.support_email || fieldStatus.support_email === FIELD_STATUS.AUTO_CONFIGURED)) {
           next.support_email = `support@${domain}`;
         }
         if (!fieldStatus.short_name || fieldStatus.short_name !== FIELD_STATUS.CUSTOMIZED) {

@@ -993,6 +993,13 @@ class ProductImportService:
         name = mapped.get("name", "")
         if not name:
             errors.append("Row is missing required field: Name")
+        else:
+            # Same rule as the product form and API (BUG-12).
+            from app.modules.billing.schemas import validate_product_name
+            try:
+                name = validate_product_name(name)
+            except ValueError as exc:
+                errors.append(str(exc))
 
         code = mapped.get("code", "")
         if not code:

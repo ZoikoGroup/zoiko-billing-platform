@@ -311,6 +311,17 @@ class BaseRepository(Generic[ModelType]):
         except ValueError:
             raise BadRequestException(f"Invalid {field_name} date: {value!r}. Expected format YYYY-MM-DD.")
 
+    @classmethod
+    def _as_date(cls, value: Any, field_name: str = "date") -> date:
+        """A real `date` for comparing against a DATE column. SQLAlchemy binds a
+        plain string as VARCHAR there, and Postgres has no `date <= varchar`
+        operator (SQLite accepts it, so tests alone don't catch it)."""
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        return cls._parse_date_boundary(str(value), field_name).date()
+
     # ── Update ───────────────────────────────────────────────────────────────
 
     def update(self, id: int, organization_id: int, **data: Any) -> ModelType:

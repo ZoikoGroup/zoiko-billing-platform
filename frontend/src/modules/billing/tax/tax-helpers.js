@@ -13,6 +13,40 @@ export function countCoveredJurisdictions(rates) {
 // Tax Reports tabs that can be deep-linked with /billing/tax/reports?tab=<key>.
 export const TAX_REPORT_TABS = ["overview", "collection", "jurisdiction"];
 
+const yesNo = (v) => (v ? "Yes" : "No");
+// Date-only (YYYY-MM-DD) for date and datetime values; blank when missing.
+const csvDate = (v) => {
+  if (!v) return "";
+  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+};
+
+// Columns for the Tax Rates CSV export (BUG-08): one row per tax rate under
+// a single, human-readable header row. Internal ids (organization_id,
+// created_by/updated_by) are left out.
+export const TAX_RATE_EXPORT_COLUMNS = [
+  { key: "id", label: "ID" },
+  { key: "name", label: "Name" },
+  { key: "code", label: "Code" },
+  { key: "rate", label: "Rate (%)", value: (r) => (r?.rate == null || r.rate === "" ? "" : formatTaxRate(r.rate)) },
+  { key: "tax_type", label: "Tax Type" },
+  { key: "tax_type_label", label: "Tax Type Label" },
+  { key: "jurisdiction", label: "Jurisdiction" },
+  { key: "country_code", label: "Country" },
+  { key: "currency_code", label: "Currency" },
+  { key: "applies_to", label: "Applies To" },
+  { key: "is_compound", label: "Compound", value: (r) => yesNo(r?.is_compound) },
+  { key: "is_recoverable", label: "Recoverable", value: (r) => yesNo(r?.is_recoverable) },
+  { key: "is_default", label: "Default", value: (r) => yesNo(r?.is_default) },
+  { key: "priority", label: "Priority" },
+  { key: "is_active", label: "Status", value: (r) => (r?.is_active ? "Active" : "Inactive") },
+  { key: "effective_from", label: "Effective From", value: (r) => csvDate(r?.effective_from) },
+  { key: "effective_to", label: "Effective To", value: (r) => csvDate(r?.effective_to) },
+  { key: "created_at", label: "Created", value: (r) => csvDate(r?.created_at) },
+  { key: "updated_at", label: "Updated", value: (r) => csvDate(r?.updated_at) },
+];
+
 // Format a tax rate percentage for display without losing legal precision
 // (ZB-TAX-ARCH-001 §07). Rates are stored at up to 6 decimal places, so a
 // fixed toFixed(2) would show New York City's 8.875% as "8.88". Shows at least

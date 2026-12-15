@@ -157,3 +157,42 @@ def validate_validity_date_range(valid_from, valid_to) -> None:
     """Raise unless valid_to is strictly after valid_from (either side may be None)."""
     if valid_from is not None and valid_to is not None and valid_to <= valid_from:
         raise ValueError("valid_to must be greater than valid_from")
+
+
+# ---------------------------------------------------------------------------
+# Emoji in name fields (BUG-14)
+# ---------------------------------------------------------------------------
+# Python's `re` has no \p{Extended_Pictographic}, so the emoji blocks are
+# listed explicitly. Mirrors frontend/src/utils/text-validation.js. Only
+# pictographs, flags (regional indicators), skin-tone modifiers, keycaps and
+# the emoji presentation selector (U+FE0F) count; letters of any script
+# (Devanagari, CJK, accented Latin, ...) and business punctuation are
+# untouched, as are the plain text marks (c) (R) TM, which appear in real
+# company names. A zero-width joiner only matters inside an emoji sequence,
+# whose pictographs are already caught, and Indic scripts use it on its own.
+_EMOJI_RE = re.compile(
+    "["
+    "\U0001F000-\U0001FAFF"  # cards, enclosed alnum suppl. (incl. regional-indicator flags), pictographs, emoticons, transport, skin tones
+    "\U0001FC00-\U0001FFFD"  # reserved Extended_Pictographic range
+    "\u2600-\u27BF"          # misc symbols + dingbats (sun, hearts, check marks)
+    "\u2B00-\u2BFF"          # arrows/stars/squares (e.g. U+2B50 star)
+    "\u2300-\u23FF"          # misc technical (watch, hourglass, play buttons)
+    "\u203C\u2049\u2139\u2194-\u2199\u21A9\u21AA\u24C2\u25AA\u25AB\u25B6\u25C0\u25FB-\u25FE"
+    "\u3030\u303D\u3297\u3299"
+    "\uFE0F\u20E3"           # emoji presentation selector, combining keycap
+    "\U000E0020-\U000E007F"  # tag characters (subdivision flags)
+    "]"
+)
+
+
+def contains_emoji(v: Optional[str]) -> bool:
+    if not v:
+        return False
+    return _EMOJI_RE.search(v) is not None
+
+
+def validate_name_no_emoji(v: Optional[str], label: str) -> Optional[str]:
+    """Reject emoji in a name-like field; returns the value unchanged."""
+    if isinstance(v, str) and contains_emoji(v):
+        raise ValueError(f"{label} can't contain emojis")
+    return v

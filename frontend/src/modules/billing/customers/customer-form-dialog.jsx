@@ -33,6 +33,7 @@ import {
 import { SubscriptionLimitReached } from "../../../components/billing-shared";
 import { getCurrencySelectOptions, getCountrySelectOptions, currencyStep} from "../../../utils/currency";
 import { getCustomerTaxFields } from "../utils/countryIntelligence";
+import { nameFieldError } from "../../../utils/text-validation";
 
 const CUSTOMER_TYPES = [
   { value: "business", label: "Business" },
@@ -53,6 +54,20 @@ const PAYMENT_TERMS = [
 ];
 
 const SELECT_CLASS = `${FORM_CONTROL_CLASS} bg-white`;
+
+// Name-like fields that may not contain emoji (BUG-14), with the label used
+// in their inline error.
+const NAME_FIELDS = { company_name: "Company name", display_name: "Display name" };
+
+/** Inline errors for the form's name fields, keyed by field; {} when all are fine. */
+function customerNameErrors(values) {
+  const errors = {};
+  for (const [field, label] of Object.entries(NAME_FIELDS)) {
+    const msg = nameFieldError(label, values?.[field]);
+    if (msg) errors[field] = msg;
+  }
+  return errors;
+}
 
 /**
  * Props:
@@ -121,13 +136,18 @@ export default function CustomerFormDialog({
     setValues((p) => ({ ...p, [field]: value }));
   };
 
+  // Shown as the user types; Save stays disabled while any is present.
+  const nameErrors = customerNameErrors(values);
+  const hasNameErrors = Object.keys(nameErrors).length > 0;
+
   const textField = (field, label, { type = "text", required = false, placeholder, ariaLabel } = {}) => (
-    <Field label={label} htmlFor={`${idp}-${field}`} required={required}>
+    <Field label={label} htmlFor={`${idp}-${field}`} required={required} error={nameErrors[field]}>
       <input
         id={`${idp}-${field}`}
         type={type}
         aria-label={ariaLabel}
         aria-required={required || undefined}
+        aria-invalid={nameErrors[field] ? true : undefined}
         value={values[field] ?? ""}
         onChange={set(field)}
         placeholder={placeholder}
@@ -174,7 +194,7 @@ export default function CustomerFormDialog({
             variant="primary"
             onClick={onSubmit}
             loading={loading}
-            disabled={isCreate && !values.company_name}
+            disabled={(isCreate && !values.company_name) || hasNameErrors}
             className="min-h-11 sm:min-h-0"
           >
             {isCreate ? (loading ? "Creating..." : `Create ${singular}`) : loading ? "Saving..." : "Save Changes"}

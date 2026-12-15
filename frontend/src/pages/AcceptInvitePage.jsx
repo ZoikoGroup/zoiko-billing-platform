@@ -4,13 +4,7 @@ import { Loader2, AlertCircle, CheckCircle2, ArrowLeft, Eye, EyeOff } from "luci
 import { apiFetch } from "../api/client";
 import LandingHeader from "../landing/LandingHeader";
 import Footer from "../landing/Footer";
-
-const PASSWORD_RULES = [
-  { test: (p) => p.length >= 8, label: "At least 8 characters" },
-  { test: (p) => /[A-Z]/.test(p), label: "One uppercase letter" },
-  { test: (p) => /[a-z]/.test(p), label: "One lowercase letter" },
-  { test: (p) => /[0-9]/.test(p), label: "One number" },
-];
+import { PASSWORD_RULES } from "../utils/credential-rules";
 
 export default function AcceptInvitePage() {
   const [searchParams] = useSearchParams();
@@ -155,12 +149,7 @@ export default function AcceptInvitePage() {
           {status === "ready" && (
             <>
               <div style={{ textAlign: "center", marginBottom: 24 }}>
-                <div style={{
-                  width: "48px", height: "48px", borderRadius: "12px", margin: "0 auto 16px",
-                  background: "linear-gradient(135deg, #f97316 40%, #3b82f6 100%)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: "22px", color: "#ffffff", fontWeight: "700", fontStyle: "italic",
-                }}>1</div>
+                <img src="/zoiko-icon-sm.png" alt="" width="48" height="48" style={{ display: "block", margin: "0 auto 16px" }} />
                 <h1 style={{ fontSize: "24px", fontWeight: "800", color: "#0F172A", margin: "0 0 8px 0", letterSpacing: "-0.5px" }}>
                   Set up your account
                 </h1>

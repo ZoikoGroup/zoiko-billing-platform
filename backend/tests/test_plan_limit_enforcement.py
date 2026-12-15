@@ -208,6 +208,41 @@ def test_customer_import_stops_at_the_customer_limit(db_session):
     assert db_session.query(BillingCustomer).filter_by(organization_id=org.id).count() == 2
 
 
+def test_import_wizard_confirm_marks_rows_past_the_customer_limit(db_session):
+    """BUG-05: the import dialog's confirm step reports rows past the plan's
+    customer cap with a machine-readable code, so the UI can show the
+    upgrade prompt instead of a plain row error."""
+    from app.modules.billing.services.customer_import_service import CustomerImportService
+
+    plan, _ = _plan_with_entitlement(
+        db_session, "IMPWPKG", "billing.customer.max", 2, value_type=EntitlementValueType.INTEGER,
+    )
+    org, _, _ = _org_with_active_subscription(db_session, "IMPWORG", plan)
+    make_customer(db_session, org.id, code="IMPW0", email="w0@imp.test")
+    db_session.commit()
+
+    csv_bytes = (
+        "Company Name *,Customer Code,Email\n"
+        "Imp One,IMPW1,w1@imp.test\n"
+        "Imp Two,IMPW2,w2@imp.test\n"
+    ).encode("utf-8")
+    svc = CustomerImportService(db_session)
+    preview = svc.preview_import(
+        file_bytes=csv_bytes, filename="c.csv", column_map={},
+        organization_id=org.id, duplicate_strategy="skip",
+    )
+    result = svc.confirm_import(
+        session_id=preview["session_id"], organization_id=org.id, user_id=1, duplicate_strategy="skip",
+    )
+
+    assert result["imported"] == 1
+    assert result["failed"] == 1
+    (failure,) = result["failed_details"]
+    assert failure["code"] == "SUBSCRIPTION_LIMIT_REACHED"
+    assert "allows up to 2 customers" in failure["error"]
+    assert "Upgrade your plan" in failure["error"]
+
+
 # ── Audit-log search window ─────────────────────────────────────────────────
 
 

@@ -374,7 +374,7 @@ describe("CreateInvoiceWizard — a manual line through Review and PDF preview",
     clickNext();
     await addLineItem({ quantity: "1", unitPrice: "50" });
     clickNext();
-    expect(await screen.findByText(/needs a description and quantity/i)).toBeTruthy();
+    expect(await screen.findByText(/item #1 needs a description/i)).toBeTruthy();
     expect(mockInvoiceCreate).not.toHaveBeenCalled();
   });
 });

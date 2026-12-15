@@ -6,7 +6,7 @@ import { formatCompactMoney, formatCompactNumber } from "../utils/billing-helper
 // ZB-SA-CMD-003 §17 — Domain B containment: shared export entry points are
 // gated on the privileged-session suppression flag owned by
 // CommandCenterContext (see utils/export-helpers.js).
-import { assertExportsAllowed, getExportSuppression } from "../utils/export-helpers";
+import { assertExportsAllowed, getExportSuppression, triggerDownload } from "../utils/export-helpers";
 // NOTE: billing-shared must stay free of chart libraries (recharts) — it is
 // imported by ~100+ pages, and a recharts dep here would ship a chart bundle
 // to every one of them. The stat-card sparkline below is hand-rolled SVG for
@@ -933,41 +933,64 @@ export function DashboardEmptyPanel({ title, message, icon: Icon = FileText, cta
   );
 }
 
-export function exportDashboardToCsv(data, filename) {
-  assertExportsAllowed();
-  const flatten = (obj, prefix = "") => {
-    let result = {};
-    for (const [key, val] of Object.entries(obj)) {
-      const k = prefix ? `${prefix}_${key}` : key;
-      if (val !== null && typeof val === "object" && !Array.isArray(val)) {
-        Object.assign(result, flatten(val, k));
-      } else {
-        result[k] = Array.isArray(val) ? JSON.stringify(val) : val;
-      }
-    }
+// Flatten one record's nested objects into prefixed columns
+// ({ address: { city } } -> address_city). Arrays are kept as JSON in one
+// cell; Dates become ISO strings.
+function flattenCsvRecord(obj, prefix = "") {
+  const result = {};
+  if (obj === null || typeof obj !== "object") {
+    result[prefix || "value"] = obj;
     return result;
-  };
+  }
+  for (const [key, val] of Object.entries(obj)) {
+    const k = prefix ? `${prefix}_${key}` : key;
+    if (val instanceof Date) {
+      result[k] = Number.isNaN(val.getTime()) ? "" : val.toISOString();
+    } else if (val !== null && typeof val === "object" && !Array.isArray(val)) {
+      Object.assign(result, flattenCsvRecord(val, k));
+    } else {
+      result[k] = Array.isArray(val) ? JSON.stringify(val) : val;
+    }
+  }
+  return result;
+}
+
+const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+
+// Build CSV text: ONE header row, then one data row per record. `data` is
+// a record or an array of records. `columns` (optional) is
+// [{ key, label, value?(record) }] to choose and name the columns; without
+// it every flattened key becomes a column, in first-seen order.
+//
+// BUG-08: this used to call `items.map(flatten)`, so Array.prototype.map
+// passed each row's INDEX as flatten's `prefix` argument. Row 0 kept plain
+// keys (0 is falsy) but row 1 became 1_id, 1_name..., row 2 2_id..., giving
+// a staircase of index-prefixed columns instead of one row per record.
+export function buildDashboardCsv(data, columns) {
   const items = Array.isArray(data) ? data : [data];
-  const flat = items.map(flatten);
-  if (flat.length === 0) return;
+  if (items.length === 0) return "";
+  if (columns && columns.length) {
+    const header = columns.map((c) => csvCell(c.label ?? c.key)).join(",");
+    const rows = items.map((item) =>
+      columns.map((c) => csvCell(c.value ? c.value(item) : item?.[c.key])).join(","));
+    return [header, ...rows].join("\r\n");
+  }
+  const flat = items.map((item) => flattenCsvRecord(item));
   const headers = [...new Set(flat.flatMap(Object.keys))];
-  const csv = [headers.join(","), ...flat.map((row) => headers.map((h) => `"${(row[h] ?? "").toString().replace(/"/g, '""')}"`).join(","))].join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `${filename}.csv`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  return [headers.map(csvCell).join(","), ...flat.map((row) => headers.map((h) => csvCell(row[h])).join(","))].join("\r\n");
+}
+
+export function exportDashboardToCsv(data, filename, columns) {
+  assertExportsAllowed();
+  const items = Array.isArray(data) ? data : [data];
+  if (items.length === 0) return;
+  // UTF-8 BOM so Excel reads non-ASCII names and currency symbols correctly.
+  triggerDownload(new Blob(["﻿", buildDashboardCsv(items, columns)], { type: "text/csv;charset=utf-8" }), `${filename}.csv`);
 }
 
 export function exportDashboardToJson(data, filename) {
   assertExportsAllowed();
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `${filename}.json`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  triggerDownload(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `${filename}.json`);
 }
 
 const FAVORITES_KEY = "zoiko_product_favorites";

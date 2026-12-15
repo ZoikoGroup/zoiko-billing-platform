@@ -33,7 +33,7 @@ from app.modules.billing.utils.validators import (
     validate_currency_format,
     validate_effective_date_range, validate_email_format, validate_gst_format,
     validate_pan_format, validate_phone_format, validate_validity_date_range,
-    validate_vat_format, validate_website_format,
+    validate_name_no_emoji, validate_vat_format, validate_website_format,
 )
 
 
@@ -124,6 +124,16 @@ class BillingSettingResponse(BaseModel):
 CUSTOMER_PAYMENT_TERMS = tuple(t.value for t in PaymentTerm)
 
 
+# Labels for the name-like customer/contact fields that reject emoji (BUG-14).
+_NAME_FIELD_LABELS = {
+    "company_name": "Company name",
+    "display_name": "Display name",
+    "legal_name": "Legal name",
+    "first_name": "First name",
+    "last_name": "Last name",
+}
+
+
 class CustomerCreate(BaseModel):
     # Optional: left blank, the server assigns the next number from Customer
     # Settings (prefix + format, DocumentSequence "customer").
@@ -164,6 +174,11 @@ class CustomerCreate(BaseModel):
     notes: Optional[str] = None
     tags: Optional[Dict[str, Any]] = None
     custom_fields: Optional[Dict[str, Any]] = None
+
+    @field_validator("company_name", "display_name", "legal_name", "first_name", "last_name", mode="before")
+    @classmethod
+    def validate_name_fields(cls, v: Optional[str], info) -> Optional[str]:
+        return validate_name_no_emoji(v, _NAME_FIELD_LABELS[info.field_name])
 
     @field_validator("email", "alternate_email", mode="before")
     @classmethod
@@ -297,6 +312,11 @@ class CustomerUpdate(BaseModel):
     tags: Optional[Dict[str, Any]] = None
     custom_fields: Optional[Dict[str, Any]] = None
     is_active: Optional[bool] = None
+
+    @field_validator("company_name", "display_name", "legal_name", "first_name", "last_name", mode="before")
+    @classmethod
+    def validate_name_fields(cls, v: Optional[str], info) -> Optional[str]:
+        return validate_name_no_emoji(v, _NAME_FIELD_LABELS[info.field_name])
 
     @field_validator("email", "alternate_email", mode="before")
     @classmethod
@@ -474,6 +494,11 @@ class CustomerContactCreate(BaseModel):
     is_primary: bool = False
     notes: Optional[str] = None
 
+    @field_validator("first_name", "last_name", mode="before")
+    @classmethod
+    def validate_name_fields(cls, v: Optional[str], info) -> Optional[str]:
+        return validate_name_no_emoji(v, _NAME_FIELD_LABELS[info.field_name])
+
     @field_validator("email", mode="before")
     @classmethod
     def validate_email(cls, v: Optional[str]) -> Optional[str]:
@@ -492,6 +517,11 @@ class CustomerContactUpdate(BaseModel):
     is_primary: Optional[bool] = None
     is_active: Optional[bool] = None
     notes: Optional[str] = None
+
+    @field_validator("first_name", "last_name", mode="before")
+    @classmethod
+    def validate_name_fields(cls, v: Optional[str], info) -> Optional[str]:
+        return validate_name_no_emoji(v, _NAME_FIELD_LABELS[info.field_name])
 
     @field_validator("email", mode="before")
     @classmethod
@@ -567,6 +597,35 @@ class ProductCategoryResponse(BaseModel):
 # PRODUCTS
 # ═══════════════════════════════════════════════════════════════════════════════
 
+# Product names: start with a letter or digit (any script), then letters,
+# digits, spaces and - _ . , & ( ) / + ' # : %. Mirrors the product form
+# (frontend products/product-name.js). Rejects things like "@@@Laptop" (BUG-12).
+PRODUCT_NAME_EXTRA_CHARS = frozenset("-_.,&()/+'#:%")
+
+
+def validate_product_name(value):
+    import unicodedata
+
+    if value is None:
+        return value
+    name = value.strip()
+    if not name:
+        raise ValueError("Product name is required")
+    bad = []
+    for ch in name:
+        ok = ch.isalnum() or ch.isspace() or ch in PRODUCT_NAME_EXTRA_CHARS or unicodedata.category(ch).startswith("M")
+        if not ok and ch not in bad:
+            bad.append(ch)
+    if bad:
+        raise ValueError(
+            "Product name can't contain " + ", ".join(f'"{c}"' for c in bad)
+            + ". Use letters, numbers, spaces and - _ . , & ( ) / + ' # : %."
+        )
+    if not name[0].isalnum():
+        raise ValueError("Product name must start with a letter or number")
+    return name
+
+
 class ProductCreate(BaseModel):
     category_id: Optional[int] = None
     name: str = Field(..., min_length=1, max_length=255)
@@ -594,6 +653,11 @@ class ProductCreate(BaseModel):
     default_discount: Decimal = Field(Decimal("0"), ge=0, le=100)
     invoice_description: Optional[str] = None
 
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, v):
+        return validate_product_name(v)
+
 
 class ProductUpdate(BaseModel):
     category_id: Optional[int] = None
@@ -619,6 +683,11 @@ class ProductUpdate(BaseModel):
     billing_frequency: Optional[BillingFrequency] = None
     default_discount: Optional[Decimal] = Field(None, ge=0, le=100)
     invoice_description: Optional[str] = None
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, v):
+        return validate_product_name(v)
 
 
 class ProductResponse(BaseModel):
@@ -3827,6 +3896,7 @@ class BillingConfigurationUpdate(BaseModel):
     company_name: Optional[str] = None
     billing_email: Optional[str] = None
     billing_phone: Optional[str] = None
+    support_email: Optional[str] = None
     website: Optional[str] = None
     logo_url: Optional[str] = None
     fiscal_year_start: Optional[str] = None
@@ -4058,6 +4128,7 @@ class BillingConfigurationResponse(BaseModel):
     company_name: Optional[str]
     billing_email: Optional[str]
     billing_phone: Optional[str]
+    support_email: Optional[str] = None
     website: Optional[str]
     logo_url: Optional[str]
     fiscal_year_start: str

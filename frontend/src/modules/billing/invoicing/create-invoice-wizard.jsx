@@ -132,6 +132,32 @@ function catalogUnitPrice(product) {
 // it as free.
 const isUnpricedProductLine = (item) => Boolean(item.product_id) && !(Number(item.unit_price) > 0);
 
+// Per-field line-item rules, shown inline as the user types and enforced
+// before leaving the line-items step and before saving. They mirror the
+// backend (schemas.py InvoiceItemCreate): quantity > 0, unit price >= 0,
+// discount and tax between 0 and 100. Before this, a negative unit price was
+// accepted until the server rejected the whole invoice at the last step.
+const isBlank = (v) => v === "" || v === null || v === undefined;
+function lineItemFieldErrors(item) {
+  const errors = {};
+  const qty = Number(item.quantity);
+  if (isBlank(item.quantity) || Number.isNaN(qty) || qty <= 0) errors.quantity = "Quantity must be greater than 0";
+  const price = Number(item.unit_price);
+  if (!isBlank(item.unit_price) && Number.isNaN(price)) errors.unit_price = "Enter a valid unit price";
+  else if (price < 0) errors.unit_price = "Unit price can't be negative";
+  const disc = Number(item.discount_percentage);
+  if (!isBlank(item.discount_percentage) && (Number.isNaN(disc) || disc < 0 || disc > 100)) errors.discount_percentage = "Discount must be between 0 and 100%";
+  const tax = Number(item.tax_percentage);
+  if (!isBlank(item.tax_percentage) && (Number.isNaN(tax) || tax < 0 || tax > 100)) errors.tax_percentage = "Tax must be between 0 and 100%";
+  return errors;
+}
+const LINE_FIELD_LABELS = { quantity: "quantity", unit_price: "unit price", discount_percentage: "discount", tax_percentage: "tax" };
+// Number inputs here never take a sign or exponent: block "-", "+", "e" at the
+// keyboard so a negative can't be typed in the first place.
+const blockSignKeys = (e) => {
+  if (["-", "+", "e", "E"].includes(e.key)) e.preventDefault();
+};
+
 const loadJson = (key, fallback) => {
   try {
     const raw = localStorage.getItem(key);
@@ -627,13 +653,19 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       const resolvedPrice = Number(resolved?.resolved_price);
       if (Number.isFinite(resolvedPrice)) {
         price = resolvedPrice;
-        resolvedCurrency = resolved.currency || null;
+        // No stored rate for the pair: the number is still in the product's
+        // currency, so let the live-rate conversion below handle it.
+        const fx = resolved.pricing_details?.fx;
+        resolvedCurrency = (fx?.missing ? fx.from : resolved.currency) || null;
         pricing = {
           pricing_plan_id: resolved.pricing_plan_id ?? undefined,
           price_source: resolved.price_source || undefined,
           base_price: resolved.base_price ?? undefined,
           resolved_price: resolved.resolved_price,
           pricing_details: resolved.pricing_details || undefined,
+          // The server has no stored rate to re-price this line with, so keep
+          // the price converted here instead of saving it 1:1.
+          ...(fx?.missing ? { price_source: "negotiated", pricing_plan_id: undefined } : {}),
         };
       }
     } catch (pricingErr) {
@@ -731,7 +763,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     try {
       const resolved = await resolveLinePrice(line.product_id, Number(line.quantity) || 1, planId ? Number(planId) : undefined);
       const unit = Number(resolved?.resolved_price);
-      if (!Number.isFinite(unit)) return;
+      if (!Number.isFinite(unit) || resolved.pricing_details?.fx?.missing) return;
       setLineItems((prev) => prev.map((it, i) => (i !== index ? it : {
         ...it,
         unit_price: unit, original_amount: unit, original_currency: resolved.currency || it.invoice_currency,
@@ -847,24 +879,46 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     return CalculationEngine.calculateInvoiceTotals(lineItems, form.discount_percentage, shippingAmount, roundOff);
   }, [lineItems, form.discount_percentage, shippingAmount, roundOff]);
 
+  // Date rules, checked the moment a date changes (inline under the field) and
+  // again before leaving the details step and before saving. They used to run
+  // only on step 1, but the date fields live on step 2, so a due date before
+  // the invoice date slipped through until the server rejected the save.
+  // Mirrors the backend rule (schemas.py: due_date must not be before issue_date).
+  const dueDateError = useMemo(() => {
+    if (!form.issue_date) return "Invoice date is required";
+    if (!form.due_date) return "Due date is required";
+    if (form.due_date < form.issue_date) return "Due date cannot be before the invoice date";
+    return null;
+  }, [form.issue_date, form.due_date]);
+  // A backdated invoice can legitimately have a due date that has already
+  // passed, so this is a warning only, not a blocker.
+  const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split("T")[0];
+  const dueDateInPast = !dueDateError && form.due_date && form.due_date < todayIso;
+  // Once the dates are fixed, drop the banner a blocked Next left behind.
+  useEffect(() => {
+    if (!dueDateError) setFormError((e) => (e && /date/i.test(e) && /due|invoice date/i.test(e) ? null : e));
+  }, [dueDateError]);
+
   const validateStep = (s) => {
     if (s === 1) {
       if (!form.customer_id) return `Please select a ${getLabel("singularLower")}`;
-      if (!form.issue_date) return "Issue date is required";
-      if (!form.due_date) return "Due date is required";
-      if (form.due_date < form.issue_date) return "Due date cannot be before issue date";
       return null;
     }
     if (s === 2) {
-      if (!form.invoice_number && orgSettings?.auto_generate_invoice_number !== false) return null;
-      if (!form.invoice_number) return "Invoice number is required";
+      if (dueDateError) return dueDateError;
       if (!form.currency) return "Currency is required";
+      if (!form.invoice_number && orgSettings?.auto_generate_invoice_number === false) return "Invoice number is required";
       return null;
     }
     if (s === 3) {
       if (lineItems.length === 0) return "Add at least one line item";
-      const invalid = lineItems.find((item) => !item.description || item.quantity <= 0);
-      if (invalid) return "Each line item needs a description and quantity > 0";
+      const noDescIdx = lineItems.findIndex((item) => !String(item.description || "").trim());
+      if (noDescIdx >= 0) return `Item #${noDescIdx + 1} needs a description`;
+      for (let i = 0; i < lineItems.length; i += 1) {
+        const errs = lineItemFieldErrors(lineItems[i]);
+        const field = Object.keys(errs)[0];
+        if (field) return `Item #${i + 1}: ${errs[field]} (check the ${LINE_FIELD_LABELS[field]} field)`;
+      }
       const unpricedIdx = lineItems.findIndex(isUnpricedProductLine);
       if (unpricedIdx >= 0) {
         const name = lineItems[unpricedIdx].product_name || lineItems[unpricedIdx].description;
@@ -981,6 +1035,8 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     // check, so re-run it before anything is persisted.
     const lineItemsError = validateStep(3);
     if (lineItemsError) throw new Error(lineItemsError);
+    const detailsError = validateStep(1) || validateStep(2);
+    if (detailsError) throw new Error(detailsError);
     const payload = buildPayload();
     const identity = headerIdentity(payload);
     let created;
@@ -1056,6 +1112,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       } else {
         setError(err?.detail || err?.message || "Failed to save invoice");
       }
+      setSaveProgress(null); // BUG-20: the step's spinner must not outlive the failure
     } finally {
       saveLockRef.current = false;
       setSaving(false); setSavingAction(null);
@@ -1071,7 +1128,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       created = await saveInvoice((label, detail) => setSaveProgress({ label, detail }));
     } catch (err) {
       saveLockRef.current = false;
-      setSaving(false); setSavingAction(null);
+      setSaving(false); setSavingAction(null); setSaveProgress(null);
       if (isEntitlementLimitError(err)) {
         setLimitError(err);
       } else {
@@ -1339,10 +1396,24 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               <div className="relative">
                 <Calendar size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input type="date" value={form.due_date}
+                  min={form.issue_date || undefined}
                   onChange={(e) => setForm((p) => ({ ...p, due_date: e.target.value }))}
                   aria-label="Due date"
-                  className="block w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                  aria-invalid={dueDateError ? true : undefined}
+                  aria-describedby={dueDateError ? "due-date-error" : dueDateInPast ? "due-date-warning" : undefined}
+                  className={`block w-full rounded-lg border pl-9 pr-3 py-2.5 text-sm transition-colors focus:outline-none focus:ring-2 ${
+                    dueDateError ? "border-red-300 focus:border-red-400 focus:ring-red-200" : "border-slate-200 focus:border-brand-300 focus:ring-brand/30"
+                  }`} />
               </div>
+              {dueDateError ? (
+                <p id="due-date-error" role="alert" className="mt-1 flex items-center gap-1 text-xs font-medium text-red-600">
+                  <AlertCircle size={12} className="shrink-0" /> {dueDateError}
+                </p>
+              ) : dueDateInPast ? (
+                <p id="due-date-warning" className="mt-1 flex items-center gap-1 text-xs text-amber-700">
+                  <AlertCircle size={12} className="shrink-0" /> This due date has already passed, so the invoice will be overdue as soon as it's issued.
+                </p>
+              ) : null}
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Payment Terms</label>
@@ -1442,7 +1513,13 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                     <input type="number" min="0" step="1" value={item.quantity}
                       onChange={(e) => updateLineItem(idx, "quantity", e.target.value)}
                       aria-label={`Quantity for item ${idx + 1}`}
-                      className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                      aria-invalid={lineItemFieldErrors(item).quantity ? true : undefined}
+                      aria-describedby={lineItemFieldErrors(item).quantity ? `qty-error-${idx}` : undefined}
+                      onKeyDown={blockSignKeys}
+                      className={`block w-full rounded-lg border px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 ${lineItemFieldErrors(item).quantity ? "border-red-300" : "border-slate-200"}`} />
+                    {lineItemFieldErrors(item).quantity && (
+                      <p id={`qty-error-${idx}`} role="alert" className="text-xs text-red-600 mt-1">{lineItemFieldErrors(item).quantity}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">Unit Price</label>
@@ -1460,10 +1537,13 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                     <input type="number" min="0" step={currencyStep(form.currency)} value={item.unit_price}
                       onChange={(e) => updateLineItem(idx, "unit_price", e.target.value)}
                       aria-label={`Unit price for item ${idx + 1}`}
-                      aria-invalid={isUnpricedProductLine(item) || undefined}
-                      aria-describedby={isUnpricedProductLine(item) ? `unit-price-missing-${idx}` : undefined}
-                      className={`block w-full rounded-lg border px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 ${isUnpricedProductLine(item) ? "border-red-300" : "border-slate-200"}`} />
-                    {isUnpricedProductLine(item) && (
+                      aria-invalid={lineItemFieldErrors(item).unit_price || isUnpricedProductLine(item) ? true : undefined}
+                      aria-describedby={lineItemFieldErrors(item).unit_price ? `unit-price-error-${idx}` : isUnpricedProductLine(item) ? `unit-price-missing-${idx}` : undefined}
+                      onKeyDown={blockSignKeys}
+                      className={`block w-full rounded-lg border px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 ${lineItemFieldErrors(item).unit_price || isUnpricedProductLine(item) ? "border-red-300" : "border-slate-200"}`} />
+                    {lineItemFieldErrors(item).unit_price ? (
+                      <p id={`unit-price-error-${idx}`} role="alert" className="text-xs text-red-600 mt-1">{lineItemFieldErrors(item).unit_price}</p>
+                    ) : isUnpricedProductLine(item) && (
                       <p id={`unit-price-missing-${idx}`} className="text-xs text-red-600 mt-1">
                         No price is configured for this product. Enter a unit price.
                       </p>
@@ -1474,14 +1554,26 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                     <input type="number" min="0" max="100" step="0.01" value={item.discount_percentage}
                       onChange={(e) => updateLineItem(idx, "discount_percentage", e.target.value)}
                       aria-label={`Discount for item ${idx + 1}`}
-                      className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                      aria-invalid={lineItemFieldErrors(item).discount_percentage ? true : undefined}
+                      aria-describedby={lineItemFieldErrors(item).discount_percentage ? `discount-error-${idx}` : undefined}
+                      onKeyDown={blockSignKeys}
+                      className={`block w-full rounded-lg border px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 ${lineItemFieldErrors(item).discount_percentage ? "border-red-300" : "border-slate-200"}`} />
+                    {lineItemFieldErrors(item).discount_percentage && (
+                      <p id={`discount-error-${idx}`} role="alert" className="text-xs text-red-600 mt-1">{lineItemFieldErrors(item).discount_percentage}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">Tax %</label>
                     <input type="number" min="0" max="100" step="0.000001" value={item.tax_percentage}
                       onChange={(e) => updateLineItem(idx, "tax_percentage", e.target.value)}
                       aria-label={`Tax for item ${idx + 1}`}
-                      className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                      aria-invalid={lineItemFieldErrors(item).tax_percentage ? true : undefined}
+                      aria-describedby={lineItemFieldErrors(item).tax_percentage ? `tax-error-${idx}` : undefined}
+                      onKeyDown={blockSignKeys}
+                      className={`block w-full rounded-lg border px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 ${lineItemFieldErrors(item).tax_percentage ? "border-red-300" : "border-slate-200"}`} />
+                    {lineItemFieldErrors(item).tax_percentage && (
+                      <p id={`tax-error-${idx}`} role="alert" className="text-xs text-red-600 mt-1">{lineItemFieldErrors(item).tax_percentage}</p>
+                    )}
                   </div>
                 </div>
                 {item.product_type === "retainer" && (
@@ -1818,7 +1910,16 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
         <Stepper
           steps={WIZARD_STEPS.map((s) => ({ key: s.id, label: s.label }))}
           current={step - 1}
-          onSelect={(idx) => setStep(idx + 1)}
+          onSelect={(idx) => {
+            const target = idx + 1;
+            // Jumping ahead must not skip the checks Next would have run.
+            for (let s = step; s < target; s += 1) {
+              const err = validateStep(s);
+              if (err) { setStep(s); setFormError(err); return; }
+            }
+            setFormError(null);
+            setStep(target);
+          }}
         />
       </div>
 

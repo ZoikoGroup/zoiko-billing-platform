@@ -5,6 +5,11 @@ import {
   RotateCcw, Copy, Eye, ChevronDown, Users,
 } from "lucide-react";
 import { customerApi } from "../../../service/billingService";
+import { SubscriptionLimitReached } from "../../../components/billing-shared";
+
+// A failed row the backend refused because the plan's customer cap was hit
+// (customer_import_service tags those with this code).
+const isLimitFailure = (fd) => fd?.code === "SUBSCRIPTION_LIMIT_REACHED";
 
 // ─── Step metadata ────────────────────────────────────────────────────────────
 const STEPS = [
@@ -121,7 +126,10 @@ function StepBar({ current }) {
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
-export default function CustomerImportWizard({ onClose, onImported }) {
+// customerLimit: { limit, used, remaining } from customer-limit.jsx's
+// useCustomerLimit (null = unlimited / unknown). onViewSubscription opens the
+// Zoiko Subscription page from the limit panel.
+export default function CustomerImportWizard({ onClose, onImported, customerLimit = null, terminology, onViewSubscription }) {
   const [step, setStep] = useState(1);
   const [file, setFile] = useState(null);
   const [dragging, setDragging] = useState(false);
@@ -504,6 +512,19 @@ export default function CustomerImportWizard({ onClose, onImported }) {
           ))}
         </div>
 
+        {customerLimit && (valid || 0) + (warning || 0) > customerLimit.remaining && (
+          <div role="alert" data-testid="import-limit-warning" className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-800">
+            <AlertTriangle size={14} className="flex-shrink-0 mt-0.5" />
+            <span>
+              Your plan allows {customerLimit.limit} {(terminology?.plural || "customers").toLowerCase()} and you have {customerLimit.used}
+              {customerLimit.remaining > 0
+                ? `, so only the first ${customerLimit.remaining} new ${customerLimit.remaining === 1 ? "row" : "rows"} will be imported. The rest will fail.`
+                : ", so no new rows can be imported."}
+              {" "}Upgrade your plan to add more.
+            </span>
+          </div>
+        )}
+
         {warning > 0 && (
           <div className="flex items-center gap-2 p-3 bg-yellow-50 border border-yellow-200 rounded-xl text-xs text-yellow-700">
             <AlertTriangle size={14} className="flex-shrink-0" />
@@ -594,8 +615,26 @@ export default function CustomerImportWizard({ onClose, onImported }) {
   const renderStep5 = () => {
     if (!summary) return null;
     const success = summary.imported > 0;
+    const limitFailures = (summary.failed_details || []).filter(isLimitFailure);
     return (
       <div className="flex flex-col items-center text-center py-6 gap-5">
+        {limitFailures.length > 0 && (
+          <div className="w-full text-left" data-testid="import-limit-reached">
+            <SubscriptionLimitReached
+              error={{
+                code: "SUBSCRIPTION_LIMIT_REACHED",
+                entity: "customer",
+                ...(customerLimit ? { limit: customerLimit.limit, currentUsage: customerLimit.used } : {}),
+              }}
+              terminology={terminology}
+              onPrimaryAction={onViewSubscription}
+              primaryActionLabel="Upgrade plan"
+            />
+            <p className="mt-2 text-xs text-amber-800">
+              {limitFailures.length} {limitFailures.length === 1 ? "row was" : "rows were"} not imported because your plan's limit was reached.
+            </p>
+          </div>
+        )}
         <div className={`w-20 h-20 rounded-full flex items-center justify-center shadow-xl
           ${success ? "bg-gradient-to-br from-emerald-400 to-emerald-600" : "bg-gradient-to-br from-slate-400 to-slate-600"}`}>
           {success ? <CheckCircle size={40} className="text-white" /> : <AlertCircle size={40} className="text-white" />}

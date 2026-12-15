@@ -241,7 +241,73 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     overage_rate: p.overage_rate || "",
   });
 
+  // What the line costs in the quote currency. When the pricing engine had no
+  // stored exchange rate (pricing_details.fx.missing) its number is still in
+  // the product's currency, so convert it here with a live rate; with no live
+  // rate either, the price is left at 0 for the user to fill in. "negotiated"
+  // makes the backend keep the price shown instead of re-pricing it on save.
+  const priceInQuoteCurrency = async (resolved, p) => {
+    const rawPrice = Number(resolved.resolved_price || 0);
+    const fx = resolved.pricing_details?.fx;
+    const from = fx?.missing ? fx.from : resolved.currency || p?.currency || form.currency;
+    const conv = await resolveCurrencyConversion(from, rawPrice);
+    if (!fx?.missing) return { unit_price: rawPrice, ...conv };
+    return { unit_price: 0, price_source: "negotiated", pricing_plan_id: null, pricing_currency: from, ...conv };
+  };
+
+  // BUG-15: a failed price lookup must not block the line. The product is
+  // added with its catalog price (converted when needed, 0 when it can't be)
+  // and the user checks or types the unit price. Errors about the product
+  // itself (not found, no access) still stop it.
+  const canAddWithoutPricing = (err) => !err?.status || err.status === 422 || err.status >= 500;
+  const buildFallbackItem = async (p, quantity = 1) => {
+    const catalog = parseFloat(p.default_price || 0);
+    const from = p.currency || form.currency;
+    const sameCurrency = !from || !form.currency || from.toUpperCase() === form.currency.toUpperCase();
+    const conv = await resolveCurrencyConversion(from, catalog);
+    return {
+      product_id: p.id, product_name: p.name, product_type: p.product_type || "service",
+      description: p.description || p.name, quantity,
+      unit_price: sameCurrency ? catalog : 0,
+      discount_percentage: parseFloat(p.default_discount || 0),
+      tax_percentage: productTax(p), is_tax_inclusive: p.tax_inclusive || false,
+      pricing_plan_id: null, base_price: catalog, resolved_price: null, price_source: "negotiated",
+      pricing_currency: from || null, pricing_model: null, tier_info: null,
+      available_plans: [], needs_plan_selection: false,
+      billing_period: p.billing_period || p.billing_frequency || "monthly",
+      included_hours: p.included_hours || "", overage_rate: p.overage_rate || "",
+      ...conv,
+    };
+  };
+  const priceCheckMessage = (names) =>
+    `Added ${names.join(", ")}, but live pricing isn't available right now. Check the unit price before you continue.`;
+  const missingPriceMessage = (names) => `Enter a unit price for ${names.join(", ")}. No price is available in ${form.currency}.`;
+
+  // One picked product -> { item } | { item, unpriced } | { failed, reason }.
+  const buildPickedItem = async (product, quantity, id) => {
+    try {
+      const data = await resolveProductPricing(product, quantity);
+      return { item: { ...INITIAL_ITEM, ...data, id } };
+    } catch (err) {
+      if (canAddWithoutPricing(err)) {
+        return { item: { ...INITIAL_ITEM, ...(await buildFallbackItem(product, quantity)), id }, unpriced: true };
+      }
+      return { failed: product, reason: err?.detail || err?.message || "Could not resolve pricing" };
+    }
+  };
+  const addWarningFor = (results) => {
+    const failed = results.filter((r) => r.failed);
+    const noPrice = results.filter((r) => r.item && !r.item.needs_plan_selection && !(Number(r.item.unit_price) > 0));
+    const unpriced = results.filter((r) => r.unpriced && !noPrice.includes(r));
+    const parts = [];
+    if (failed.length > 0) parts.push(`Could not add ${failed.length} product${failed.length > 1 ? "s" : ""}: ${failed.map((f) => `${f.failed.name || `Product #${f.failed.id}`} (${f.reason})`).join(", ")}`);
+    if (unpriced.length > 0) parts.push(priceCheckMessage(unpriced.map((r) => r.item.product_name)));
+    if (noPrice.length > 0) parts.push(missingPriceMessage(noPrice.map((r) => r.item.product_name)));
+    return parts.join(" ") || null;
+  };
+
   const handleProductSelect = async (p) => {
+    setProductAddWarning(null);
     try {
       const plans = await pricingApi.listByProduct(p.id);
       const active = Array.isArray(plans) ? plans : plans?.items || [];
@@ -264,9 +330,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
         const resolved = active.length === 1
           ? await resolveForQuote({ product_id: p.id, pricing_plan_id: active[0].id, quantity: 1 })
           : await resolveForQuote({ product_id: p.id, quantity: 1 });
-        const rawPrice = Number(resolved.resolved_price || 0);
-        const productCurrency = resolved.currency || p.currency || form.currency;
-        const conv = await resolveCurrencyConversion(productCurrency, rawPrice);
+        const conv = await priceInQuoteCurrency(resolved, p);
         const base = buildItemBase(p, resolved, active);
         const itemData = { ...base, ...conv };
         setItems((cur) => {
@@ -276,7 +340,16 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
         });
       }
     } catch (err) {
-      setError(err?.detail || err?.message || "Failed to resolve pricing");
+      if (canAddWithoutPricing(err)) {
+        const itemData = await buildFallbackItem(p);
+        setItems((cur) => {
+          const idx = cur.findIndex((i) => !i.product_id);
+          return idx >= 0 ? cur.map((i, i2) => (i2 === idx ? { ...i, ...itemData } : i)) : cur;
+        });
+        setProductAddWarning(itemData.unit_price > 0 ? priceCheckMessage([p.name]) : missingPriceMessage([p.name]));
+      } else {
+        setError(err?.detail || err?.message || "Failed to resolve pricing");
+      }
     }
     setProductResults([]);
     setProductSearch("");
@@ -321,12 +394,9 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     const resolved = await resolveForQuote(
       planId ? { product_id: p.id, pricing_plan_id: planId, quantity } : { product_id: p.id, quantity }
     );
-    const rawPrice = Number(resolved.resolved_price || 0);
-    const productCurrency = resolved.currency || p.currency || form.currency;
-    const conv = await resolveCurrencyConversion(productCurrency, rawPrice);
+    const conv = await priceInQuoteCurrency(resolved, p);
     return {
       ...shared,
-      unit_price: conv.unit_price ?? rawPrice,
       discount_percentage: parseFloat(p.default_discount || 0),
       pricing_plan_id: resolved.pricing_plan_id,
       base_price: resolved.base_price,
@@ -344,15 +414,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     setAddingProducts(true);
     setProductAddWarning(null);
     const idBase = Date.now();
-    const results = await Promise.all(selectedProducts.map(async (product, i) => {
-      try {
-        const data = await resolveProductPricing(product);
-        return { item: { ...INITIAL_ITEM, ...data, id: idBase + i + 1 } };
-      } catch (err) {
-        const reason = err?.detail || err?.message || "Could not resolve pricing";
-        return { failed: product, reason };
-      }
-    }));
+    const results = await Promise.all(selectedProducts.map((product, i) => buildPickedItem(product, 1, idBase + i + 1)));
     const newItems = results.filter((r) => r.item).map((r) => r.item);
     const failed = results.filter((r) => r.failed);
     if (newItems.length > 0) {
@@ -365,9 +427,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     }
     // Keep failed products selected so the user can retry without re-searching.
     setSelectedProducts(failed.map((f) => f.failed));
-    if (failed.length > 0) {
-      setProductAddWarning(`Could not add ${failed.length} product${failed.length > 1 ? "s" : ""}: ${failed.map((f) => `${f.failed.name || `Product #${f.failed.id}`} (${f.reason})`).join(", ")}`);
-    }
+    setProductAddWarning(addWarningFor(results));
     setAddingProducts(false);
   };
 
@@ -379,26 +439,15 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     setAddingProducts(true);
     setProductAddWarning(null);
     const idBase = Date.now();
-    const results = await Promise.all(itemsWithQuantity.map(async (product, i) => {
-      try {
-        const data = await resolveProductPricing(product, Number(product.quantity) || 1);
-        return { item: { ...INITIAL_ITEM, ...data, id: idBase + i + 1 } };
-      } catch (err) {
-        const reason = err?.detail || err?.message || "Could not resolve pricing";
-        return { failed: product, reason };
-      }
-    }));
+    const results = await Promise.all(itemsWithQuantity.map((product, i) => buildPickedItem(product, Number(product.quantity) || 1, idBase + i + 1)));
     const newItems = results.filter((r) => r.item).map((r) => r.item);
-    const failed = results.filter((r) => r.failed);
     if (newItems.length > 0) {
       setItems((cur) => {
         const kept = cur.filter((i) => i.product_id || (i.description && i.description.trim()));
         return [...kept, ...newItems].map((item, idx) => ({ ...item, line_number: idx + 1 }));
       });
     }
-    if (failed.length > 0) {
-      setProductAddWarning(`Could not add ${failed.length} product${failed.length > 1 ? "s" : ""}: ${failed.map((f) => `${f.failed.name || `Product #${f.failed.id}`} (${f.reason})`).join(", ")}`);
-    }
+    setProductAddWarning(addWarningFor(results));
     setAddingProducts(false);
   };
 
@@ -408,12 +457,12 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
         ? { product_id: productId, pricing_plan_id: planId, quantity: quantity || 1 }
         : { product_id: productId, quantity: quantity || 1 };
       const resolved = await resolveForQuote(params);
-      const rawPrice = Number(resolved.resolved_price || 0);
-      const productCurrency = resolved.currency || form.currency;
-      const conv = await resolveCurrencyConversion(productCurrency, rawPrice);
+      const conv = await priceInQuoteCurrency(resolved);
+      if (!(conv.unit_price > 0)) {
+        setProductAddWarning(missingPriceMessage([items.find((i) => i.id === itemId)?.product_name || "this product"]));
+      }
       setItems((cur) => cur.map((i) => i.id === itemId ? {
         ...i,
-        unit_price: conv.unit_price ?? rawPrice,
         pricing_plan_id: resolved.pricing_plan_id,
         base_price: resolved.base_price,
         resolved_price: resolved.resolved_price,

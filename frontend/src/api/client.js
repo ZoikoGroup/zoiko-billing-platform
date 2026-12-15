@@ -111,7 +111,8 @@ export async function apiFetch(path, { method = "GET", body, params, timeout = 3
     let fields;
     if (Array.isArray(detail)) {
       fields = [...new Set(detail.map((d) => d.loc?.[d.loc.length - 1]).filter(Boolean))];
-      msg = detail.map((d) => d.msg).join("; ");
+      // Pydantic prefixes our own validator messages with "Value error, ".
+      msg = detail.map((d) => String(d.msg ?? "").replace(/^Value error,\s*/i, "")).join("; ");
     } else if (detail !== undefined && detail !== null && typeof detail !== "object") {
       msg = String(detail);
     } else if (typeof data.message === "string") {

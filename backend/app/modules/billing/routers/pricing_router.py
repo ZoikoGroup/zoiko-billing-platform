@@ -3,6 +3,7 @@ modules/billing/routers/pricing_router.py
 -----------------------------------------
 """
 
+import logging
 from datetime import date
 from decimal import Decimal
 from typing import Optional
@@ -10,6 +11,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import ZoikoException
 from app.database import get_db
 from app.core.dependencies import get_current_user, get_current_billing_admin
 from app.modules.billing.services import PricingService
@@ -27,6 +29,8 @@ from app.modules.billing.schemas import (
 )
 from app.modules.billing.services.price_resolver import PriceResolver
 from app.modules.billing.models import Product, PricingPlan
+
+logger = logging.getLogger("zoiko_billing")
 
 router = APIRouter(prefix="/pricing-plans", tags=["🧾 Pricing"])
 
@@ -47,14 +51,15 @@ def _plan_with_currency(plan, db: Session) -> dict:
         "product_id": plan.product_id,
         "name": plan.name,
         "billing_period": plan.billing_period,
-        "billing_cycle_count": plan.billing_cycle_count,
+        # NULL is possible in rows written outside the ORM; use the column defaults.
+        "billing_cycle_count": plan.billing_cycle_count or 0,
         "pricing_model": plan.pricing_model,
         "unit_price": plan.unit_price,
-        "flat_fee": plan.flat_fee,
-        "setup_fee": plan.setup_fee,
-        "min_quantity": plan.min_quantity,
+        "flat_fee": plan.flat_fee if plan.flat_fee is not None else Decimal("0"),
+        "setup_fee": plan.setup_fee if plan.setup_fee is not None else Decimal("0"),
+        "min_quantity": plan.min_quantity if plan.min_quantity is not None else 1,
         "max_quantity": plan.max_quantity,
-        "trial_days": plan.trial_days,
+        "trial_days": plan.trial_days or 0,
         "is_active": plan.is_active,
         "effective_from": plan.effective_from,
         "effective_to": plan.effective_to,
@@ -166,10 +171,23 @@ def resolve_price(
     # uses, so the form's live preview shows the price the line will get.
     from app.modules.billing.services.pricing_engine import PricingEngine
 
-    result = PricingEngine(db).price_line(
-        current_user.organization_id, data.product_id, data.quantity or 1, data.currency,
-        data.customer_id, pricing_plan_id=data.pricing_plan_id, discount_codes=data.discount_codes,
-    )
+    try:
+        result = PricingEngine(db).price_line(
+            current_user.organization_id, data.product_id, data.quantity or 1, data.currency,
+            data.customer_id, pricing_plan_id=data.pricing_plan_id, discount_codes=data.discount_codes,
+        )
+    except ZoikoException:
+        raise  # product / plan not found etc. already explain themselves
+    except Exception as exc:
+        # The form can carry on with a typed price, so say that instead of a bare 500.
+        db.rollback()
+        logger.error("Price lookup failed for product %s, org %s", data.product_id,
+                     current_user.organization_id, exc_info=True)
+        raise ZoikoException(
+            422, "PRICE_UNAVAILABLE",
+            "We couldn't work out this product's price. Please enter the unit price yourself.",
+            extra={"product_id": data.product_id},
+        ) from exc
     product = (
         db.query(Product)
         .filter(

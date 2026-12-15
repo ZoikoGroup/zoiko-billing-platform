@@ -3059,6 +3059,7 @@ class BillingConfiguration(Base):
     company_name             = Column(String(255), nullable=True)
     billing_email            = Column(String(255), nullable=True)
     billing_phone            = Column(String(30), nullable=True)
+    support_email            = Column(String(255), nullable=True)
     website                  = Column(String(500), nullable=True)
     logo_url                 = Column(String(500), nullable=True)
     fiscal_year_start        = Column(String(5), default="01-01")
