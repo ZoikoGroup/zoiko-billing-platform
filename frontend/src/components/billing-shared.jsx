@@ -75,8 +75,8 @@ export function ErrorState({ message, onRetry, title, reference }) {
     <div className="flex flex-col items-center justify-center py-12 text-center">
       <div className="h-14 w-14 rounded-full bg-red-50 text-red-500 flex items-center justify-center mb-4"><AlertCircle size={28} /></div>
       {title && <h3 className="text-base font-bold text-slate-800 mb-1.5">{title}</h3>}
-      <p className="text-sm text-slate-500 mb-6 max-w-md">{message}</p>
-      {ref && <p className="text-xs text-slate-400 mb-6 -mt-4" data-testid="error-reference">{formatReference(ref)}</p>}
+      <p className="text-sm text-slate-600 mb-6 max-w-md">{message}</p>
+      {ref && <p className="text-xs text-slate-600 mb-6 -mt-4" data-testid="error-reference">{formatReference(ref)}</p>}
       {onRetry && (
         <button type="button" onClick={onRetry} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50">
           <RefreshCw size={16} /> Try Again
@@ -293,7 +293,7 @@ export function Pagination({ page, totalPages, onPageChange, children }) {
   const safePage = Math.min(Math.max(1, page), totalPages);
   return (
     <div className="flex justify-between items-center px-6 py-4 border-t border-slate-100">
-      <span className="text-xs text-slate-500">{children}</span>
+      <span className="text-xs text-slate-600">{children}</span>
       <div className="flex gap-1">
         <button onClick={() => onPageChange(Math.max(1, safePage - 1))} disabled={safePage <= 1}
           className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg disabled:opacity-40 hover:bg-slate-50 transition-colors">Prev</button>
@@ -485,7 +485,7 @@ export function DashboardHeader({
   return (
     <div className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-6 md:p-8 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
       {crumbs.length > 0 && (
-        <nav aria-label="Breadcrumb" className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-500 sm:mb-3">
+        <nav aria-label="Breadcrumb" className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-600 sm:mb-3">
           {crumbs.map((crumb, idx) => {
             const isLast = idx === crumbs.length - 1;
             return (
@@ -565,8 +565,8 @@ export function DashboardHeader({
       </div>
 
       {formatLastUpdated(lastUpdated) && (
-        <p className="mt-3 text-xs text-slate-500 no-print">
-          <span className="font-medium text-slate-500">Updated:</span> {formatLastUpdated(lastUpdated)}
+        <p className="mt-3 text-xs text-slate-600 no-print">
+          <span className="font-medium text-slate-600">Updated:</span> {formatLastUpdated(lastUpdated)}
         </p>
       )}
     </div>

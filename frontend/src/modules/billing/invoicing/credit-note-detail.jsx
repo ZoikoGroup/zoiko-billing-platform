@@ -296,7 +296,7 @@ export default function CreditNoteDetailPage() {
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded-lg bg-amber-50 p-4">
-                <p className="text-xs font-medium text-amber-600">Remaining Balance</p>
+                <p className="text-xs font-medium text-amber-700">Remaining Balance</p>
                 <p className="mt-1 text-lg font-bold text-amber-700 whitespace-nowrap">{formatDisplayCurrency(cn.remaining_amount, "—", currency)}</p>
               </div>
               <div className="rounded-lg bg-slate-50 p-4">

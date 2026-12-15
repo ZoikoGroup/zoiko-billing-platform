@@ -138,7 +138,7 @@ export default function AccountingExportPage() {
       <dl aria-label="Export context" className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm md:grid-cols-5">
         {[["Organization", context?.organization], ["Seller", context?.seller], ["Destination", context?.destination || "ZoikoSuite"],
           ["Environment", context?.environment], ["Data as of", context?.data_as_of ? new Date(context.data_as_of).toUTCString() : null]].map(([k, v]) => (
-          <div key={k}><dt className="text-slate-500">{k}</dt><dd>{v || "Not recorded"}</dd></div>
+          <div key={k}><dt className="text-slate-600">{k}</dt><dd>{v || "Not recorded"}</dd></div>
         ))}
       </dl>
       <section aria-label="ZoikoSuite connection" className="rounded border p-3 text-sm">
