@@ -51,3 +51,15 @@ DRAFT for your approval. Part 1 is built (behind `ROLE_ALIGNMENT_MODE`, default 
 6. **Order:** build C1–C6 as one change behind the same flag, or in separate commits you can enable one at a time (my recommendation: one action name per rule, so each can be audited first)?
 
 **I am stopping here.** After your answers I will build Part 2, then do your UX decisions 1–9 (with decision 7 of the roles list, the invoice page by capability).
+
+
+## Decisions of 15 Dec 2026 and what was built
+
+1. **Legal bases:** Org Admin only (maker), like registrations, under the flag `legal_basis.propose`.
+2. **Registrations (C2):** propose-then-approve for tenants with a Finance Approver (`tax_registration.checker`). Existing registrations stay effective; the rule applies to new registrations and changes. No Finance Approver: today's flow.
+3. **Debit notes and tax adjustments (C3/C4):** need the tenant Finance Approver, not the creator, when the tenant has one (`debit_note.approval`, `tax_adjustment.approval`). Credit-note maker-checker is unchanged. Activations: Finance Approver first, then the platform approver (`tax_activation.checker`).
+4. **Period close (C5):** separate task. Register row `ROLE-C5-PERIODCLOSE`; not built.
+5. **Export (C6):** no per-batch approval. Approval applies to export setup (binding) and manual correction or redrive (`export_setup.approval`); downloads stay audited; automated exports run without a person once the setup is approved. Export mapping and schedule do not exist as entities yet, so there is nothing to gate for them.
+6. **Flags:** one flag per action, `off | audit | enforce`, default off, each with its own would-refuse or would-hold count in the Super Admin report (and a screen: Platform → Role alignment).
+7. **Granted now, no flag:** Finance Approver has accounting export and payout reconciliation.
+8. **How a held action behaves:** nothing is issued or changed while it waits (no number, no tax effect); the proposer cannot approve; a rejection needs a reason; another tenant's items answer 404. Held debit notes, adjustments and export setup changes live in `finance_approval_requests` (additive migration `b2d4f6a8c0e2`, which also adds the registration and activation check columns).

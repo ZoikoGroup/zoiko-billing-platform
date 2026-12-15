@@ -21,6 +21,13 @@ from app.modules.billing.services.accounting_export_service import AccountingExp
 T0 = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
 
 
+@pytest.fixture(autouse=True)
+def _fixed_clock(monkeypatch):
+    """The tests drive the worker with the fixed clock T0; rows enqueued by the code under test must use it too, or
+    they are 'in the future' (or the past) depending on the day the suite runs."""
+    monkeypatch.setattr(ob, "_now", lambda: T0)
+
+
 class Scripted(tp.EffectTransport):
     """Returns queued results in order; records every call. Test-only."""
     def __init__(self, *results, status=None):

@@ -17,13 +17,13 @@ This is the one consolidated close-out register that spec 04 ("Direction to engi
 
 | Status | Records |
 | --- | ---: |
-| TESTED | 157 |
+| TESTED | 165 |
 | IN_PROGRESS | 2 |
-| BLOCKED | 85 |
-| OPEN | 0 |
+| BLOCKED | 84 |
+| OPEN | 1 |
 | APPROVED | 0 |
 | LIVE | 0 |
-| **Total** | **244** |
+| **Total** | **252** |
 
 Of these, 134 are acceptance-test rows (ARCH-T, D03, CL, C04-T): TESTED 97, IN_PROGRESS 0, BLOCKED 37, OPEN 0. Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
 
@@ -333,7 +333,15 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | DR-09 | docs/tax-implementation/E2E_DRY_RUN_UK_AU.md | End-to-end governed UK/AU dry run ties out (quote, issue, PDF, credit note, liability report, VAT/BAS preview, export v2) | UK, AU | test_e2e_governed_uk_au.py | report vs preview count an APPROVED-but-unissued credit note differently (recorded, not changed) | Engineering lead | - | P0 | TESTED | test_e2e_governed_uk_au.py | Owner decides observation 1 |
 | DR-10 | docs/tax-implementation/vendors/FREE_SANDBOX_SETUP.md | One command to run the HMRC, ABN and VIES contract suites against the real sandbox once credentials exist | UK, AU, EU | tests/vendor_kits/http_transports.py; scripts/free_sandbox.py | proven against a local server only | Engineering lead | - | P1 | TESTED | test_free_sandbox_transports.py | Keep |
 | DR-11 | docs/tax-implementation/vendors/FREE_SANDBOX_SETUP.md | Register for HMRC sandbox, ABN GUID, copy VIES endpoint; run the command | UK, AU, EU | DevOps | needs registrations (people) | DevOps / Payments owner | DevOps | P1 | BLOCKED | - | DevOps follows FREE_SANDBOX_SETUP.md |
-| UX-004 | docs/ux/UX_GAP_REPORT.md (UX-004) | Billing Admin sees Payments > Stripe in the menu but the route guard sends them to the dashboard | Tenant | frontend/src/components/BillingShell.jsx; ProtectedRoute.jsx | menu and route guard disagree; TENANT_TAX_GUIDE says Stripe is Org Admin only | Product owner | Decision: hide the menu item or grant the role | P1 | BLOCKED | docs/ux/screenshots/org-stripe/billing-1440.png | Product owner decides (UX_GAP_REPORT decision question 1) |
+| UX-004 | docs/ux/UX_GAP_REPORT.md (UX-004) | Billing Admin sees Payments > Stripe in the menu but the route guard sends them to the dashboard | Tenant | frontend/src/components/BillingShell.jsx; ProtectedRoute.jsx | menu and route guard disagree; TENANT_TAX_GUIDE says Stripe is Org Admin only | Product owner | Decision: hide the menu item or grant the role | P1 | TESTED | docs/ux/screenshots/org-stripe/billing-1440.png | Decided 15 Dec: Stripe connect is Org Admin only; the menu item follows the capability list and disappears for Billing Admin once stripe_connect.manage is enforced (test_my_capabilities.py) |
+| ROLE-C1-LEGALBASIS | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C1) | Legal bases: proposed by Org Admin only (maker), like registrations | Tenant | backend/app/modules/tax/router.py (legal_basis.propose); core/role_alignment.py | Behind ROLE_ALIGNMENT_MODES legal_basis.propose, default off | Engineering lead | Switch to audit, then enforce | P1 | TESTED | test_role_alignment.py | Switch on per the rollout in TAX_ROLES_GUIDE.md |
+| ROLE-C2-REGISTRATION | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C2) | Registrations and changes wait for the tenant Finance Approver when the tenant has one (new and changed only; existing stay effective) | Tenant | backend/app/modules/tax/tenant_tax_service.py; router.py; finance approver queue screen | Behind tax_registration.checker, default off; tenants without a Finance Approver keep today's flow | Engineering lead | Switch to audit, then enforce | P1 | TESTED | test_finance_checker.py | Switch on per the rollout |
+| ROLE-C2-ACTIVATION | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C2) | Activation requests: tenant Finance Approver first, then Zoiko's tenant tax approver | Tenant + Platform | tenant_tax_service.py; tenant_approvals.py | Behind tax_activation.checker, default off; falls back to today's flow when the tenant has no active Finance Approver | Engineering lead | Switch to audit, then enforce | P1 | TESTED | test_finance_checker.py | Switch on per the rollout |
+| ROLE-C3-DEBIT | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C3) | Debit notes and debit adjustments need the Finance Approver (not the creator); credit-note maker-checker unchanged | Tenant | backend/app/modules/tax/finance_approvals.py; router.py | Behind debit_note.approval and tax_adjustment.approval, default off; held request has no number and no tax effect until approved | Engineering lead | Switch to audit, then enforce | P1 | TESTED | test_finance_checker.py | Switch on per the rollout |
+| ROLE-C4-EXPORT-SETUP | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C4) | Accounting export setup (binding) and manual correction / redrive need the Finance Approver; no per-batch approval; downloads stay audited | Tenant | backend/app/modules/zoikosuite/outbox.py; setup_approval.py | Behind export_setup.approval, default off. Only binding creation and redrive exist as setup today; export mapping and schedule do not exist as entities yet, so nothing to gate | Engineering lead | Gate mapping and schedule when those entities are built | P2 | TESTED | test_finance_checker.py | Extend when export mapping/schedule exist |
+| ROLE-C5-PERIODCLOSE | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C5) | Period close approved by the Finance Approver | Tenant | not built | DEFERRED by the product owner (15 Dec 2026): separate task, not built in this round | Product owner | Separate task to scope | P2 | OPEN | - | Product owner schedules the period close task |
+| ROLE-FLAGS | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md | One flag per action (off / audit / enforce, default off) with would-refuse / would-hold counts in the Super Admin report | Platform | backend/app/core/role_alignment.py; frontend RoleAlignmentPage.jsx | none | Engineering lead | - | P1 | TESTED | test_role_alignment.py; RoleAlignmentPage.test.jsx | Keep |
+| UX-006-GEO | docs/ux/UX_GAP_REPORT.md (decision 6) | Registrations: country (ISO 3166-1) and state (ISO 3166-2) dropdowns; old jurisdiction kept; unmappable rows listed | Tenant | backend/app/modules/tax/registration_geo.py; migration c4e6a8b0d2f4; ObligationScreens.jsx | none: jurisdiction_id stays authoritative; rows with no country are listed (GET /registrations/geo-review), never guessed | Engineering lead | - | P1 | TESTED | test_registration_geo.py (tax context byte-identical before and after) | Keep |
 
 ## How this register is maintained
 

@@ -43,8 +43,27 @@ const PLATFORM_SCREENS = [
   ["sa-ops-health", "/super-admin/ops-health"], ["sa-reliability", "/super-admin/reliability"],
 ];
 
+// UX_PASS=2 (15 Dec): re-walk the screens changed since the first pass, plus the payments-side screens the first pass lacked
+// data for, as every role. Results go to walkthrough-pass2.json.
+const PASS2 = process.env.UX_PASS === "2";
+const RESULT_FILE = PASS2 ? "walkthrough-pass2.json" : "walkthrough.json";
+const PASS2_TENANT = [
+  ...["overview", "registrations", "activations", "approvals", "review", "reports"].map((s) => [`gov-${s}`, `/billing/tax/governance/${s}`]),
+  ["tax-legacy", "/billing/tax"], ["customers-list", "/billing/customers"], ["invoice-issued", "/billing/invoices/1"],
+  ["payments-list", "/billing/payments"], ["refunds-list", "/billing/refunds"], ["subscriptions-list", "/billing/subscriptions"],
+  ["subscription-detail", "/billing/subscriptions/1"], ["subscription-plans", "/billing/subscriptions/plans"],
+  ["credit-notes", "/billing/credit-notes"], ["credit-note-detail", "/billing/credit-notes/1"],
+  ["org-stripe", "/organization-admin/stripe-onboarding"], ["org-accounting-export", "/organization-admin/accounting-export"],
+  ["org-payout-recon", "/organization-admin/payout-reconciliation"], ["org-support-access", "/organization-admin/privileged-access-log"],
+];
+const PASS2_PLATFORM = [
+  ["sa-role-alignment", "/super-admin/role-alignment"], ["sa-pilot-readiness", "/super-admin/pilot-readiness"],
+  ["sa-webhook-inbox", "/super-admin/webhook-inbox"], ["sa-market-capabilities", "/super-admin/market-capabilities"],
+  ["sa-ops-health", "/super-admin/ops-health"],
+];
+
 const NO_ACCESS = /no access|not have access|don't have access|not authori[sz]ed|forbidden|not permitted|permission/i;
-const results = existsSync(OUT + "walkthrough.json") ? JSON.parse(readFileSync(OUT + "walkthrough.json", "utf8")) : [];   // resumable
+const results = existsSync(OUT + RESULT_FILE) ? JSON.parse(readFileSync(OUT + RESULT_FILE, "utf8")) : [];   // resumable
 const done = new Set(results.map((r) => `${r.role}|${r.screen}|${r.kind}`));
 const seenText = new Map();                      // screen|width -> Set(hash)
 
@@ -109,23 +128,26 @@ test("walk every screen as every role", async ({ browser }) => {
   test.setTimeout(3 * 60 * 60 * 1000);
   mkdirSync(OUT, { recursive: true });
   const jobs = [];
-  for (const r of TENANT_ROLES) for (const [id, p] of TENANT_SCREENS) jobs.push([r, id, p, "tenant-screen"]);
+  if (PASS2) {
+    for (const r of TENANT_ROLES) for (const [id, p] of PASS2_TENANT) jobs.push([r, id, p, "tenant-screen"]);
+    for (const r of ["auditor", "reliability-operator", "tax-publisher", "release-signatory"]) for (const [id, p] of PASS2_PLATFORM) jobs.push([r, id, p, "platform-screen"]);
+  } else for (const r of TENANT_ROLES) for (const [id, p] of TENANT_SCREENS) jobs.push([r, id, p, "tenant-screen"]);
   // TCC sections belong to tax_reviewer / tax_publisher; other platform roles are sampled (every 2nd screen) to bound run time.
-  for (const r of PLATFORM_ROLES) PLATFORM_SCREENS.forEach(([id, p], i) => {
+  if (!PASS2) for (const r of PLATFORM_ROLES) PLATFORM_SCREENS.forEach(([id, p], i) => {
     const tcc = id.startsWith("tcc-");
     if (tcc && !["tax-reviewer", "tax-publisher"].includes(r)) return;
     if (!["tax-reviewer", "tax-publisher"].includes(r) && i % 2) return;
     jobs.push([r, id, p, "platform-screen"]);
   });
   // wrong-side direct URLs: tenant roles on platform URLs, platform roles on tenant URLs
-  for (const r of TENANT_ROLES) for (const [id, p] of PLATFORM_SCREENS.filter((_, i) => i % 8 === 0)) jobs.push([r, id, p, "wrong-side"]);
-  for (const r of PLATFORM_ROLES) for (const [id, p] of TENANT_SCREENS.filter((_, i) => i % 14 === 0)) jobs.push([r, id, p, "wrong-side"]);
+  if (!PASS2) for (const r of TENANT_ROLES) for (const [id, p] of PLATFORM_SCREENS.filter((_, i) => i % 8 === 0)) jobs.push([r, id, p, "wrong-side"]);
+  if (!PASS2) for (const r of PLATFORM_ROLES) for (const [id, p] of TENANT_SCREENS.filter((_, i) => i % 14 === 0)) jobs.push([r, id, p, "wrong-side"]);
   let n = 0;
   const limit = Number(process.env.UX_LIMIT || jobs.length);
   for (const [role, id, path, kind] of jobs.slice(0, limit)) {
     if (done.has(`${role}|${id}|${kind}`)) continue;
     await visit(browser, role, id, path, kind);
-    if (++n % 5 === 0) writeFileSync(`${OUT}walkthrough.json`, JSON.stringify(results));
+    if (++n % 5 === 0) writeFileSync(`${OUT}${RESULT_FILE}`, JSON.stringify(results));
   }
-  writeFileSync(`${OUT}walkthrough.json`, JSON.stringify(results));
+  writeFileSync(`${OUT}${RESULT_FILE}`, JSON.stringify(results));
 });

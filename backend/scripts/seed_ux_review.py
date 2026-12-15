@@ -28,6 +28,58 @@ from scripts.seed_local_demo import (  # noqa: E402
 EXTRA_USER = ("tenant-auditor", "Tara", "Tenant", "AUDITOR")
 
 
+def _seed_payments_refunds_subscriptions(db, oid: int, maker_id: int) -> list:
+    """15 Dec: synthetic payments, a refund, a plan and a subscription so those screens have rows to walk. Each part is
+    optional: one failing never stops the rest of the world from being built."""
+    from app.modules.billing.models import (
+        BillingCustomer, BillingPeriod, BillingSubscriptionStatus, Payment, PaymentStatus, PaymentType, PlanCategory,
+        Refund, RefundSource, RefundStatus, RefundType, Subscription, SubscriptionPlan,
+    )
+
+    out = []
+    cust = db.query(BillingCustomer).filter(BillingCustomer.organization_id == oid, BillingCustomer.customer_code == "DEMO-GB-B2C").first() \
+        or db.query(BillingCustomer).filter(BillingCustomer.organization_id == oid).first()
+    if cust is None:
+        return ["payments/subscriptions NOT seeded: no customer"]
+    today = date.today()
+    try:
+        payment = db.query(Payment).filter(Payment.organization_id == oid, Payment.payment_number == "DEMO-PAY-0001").first()
+        if payment is None:
+            payment = Payment(organization_id=oid, customer_id=cust.id, payment_number="DEMO-PAY-0001", payment_type=PaymentType.MANUAL,
+                              status=PaymentStatus.CLEARED, amount="120.00", currency="GBP", payment_date=today)
+            db.add(payment)
+            db.flush()
+            out.append("payment DEMO-PAY-0001")
+        if not db.query(Refund).filter(Refund.organization_id == oid, Refund.refund_number == "DEMO-REF-0001").first():
+            db.add(Refund(organization_id=oid, customer_id=cust.id, payment_id=payment.id, refund_number="DEMO-REF-0001",
+                          refund_type=RefundType.PARTIAL, refund_source=RefundSource.PAYMENT, status=RefundStatus.DRAFT,
+                          amount="20.00", currency="GBP", reason="Synthetic partial refund", created_by=maker_id))
+            out.append("refund DEMO-REF-0001")
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        out.append(f"payment/refund NOT seeded: {type(exc).__name__}: {str(exc)[:80]}")
+    try:
+        plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.organization_id == oid, SubscriptionPlan.plan_code == "DEMO-PLAN").first()
+        if plan is None:
+            plan = SubscriptionPlan(organization_id=oid, plan_code="DEMO-PLAN", plan_name="Demo monthly plan", category=PlanCategory.SUBSCRIPTION,
+                                    billing_period=BillingPeriod.MONTHLY, unit_price="49.00")
+            db.add(plan)
+            db.flush()
+            out.append("plan DEMO-PLAN")
+        if not db.query(Subscription).filter(Subscription.organization_id == oid, Subscription.subscription_number == "DEMO-SUB-0001").first():
+            db.add(Subscription(organization_id=oid, customer_id=cust.id, plan_id=plan.id, subscription_number="DEMO-SUB-0001",
+                                status=BillingSubscriptionStatus.ACTIVE, unit_price="49.00", quantity=1, start_date=today,
+                                current_term_start=today, current_term_end=today + timedelta(days=30),
+                                next_billing_at=today + timedelta(days=30), currency="GBP", is_active=True))
+            out.append("subscription DEMO-SUB-0001")
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        out.append(f"plan/subscription NOT seeded: {type(exc).__name__}: {str(exc)[:80]}")
+    return out
+
+
 def main() -> None:
     url = assert_local_database_url(effective_database_url())          # refuses before anything is written
     run_seed(url)
@@ -94,6 +146,7 @@ def main() -> None:
         done.append(f"accounting export run ({str(res)[:60]})")
     except Exception as exc:                                             # an export run is a nice-to-have in the world
         done.append(f"accounting export NOT seeded: {type(exc).__name__}: {str(exc)[:80]}")
+    done.extend(_seed_payments_refunds_subscriptions(db, oid, maker.id))
     print("UX review extras:", "; ".join(done) or "already present")
 
 

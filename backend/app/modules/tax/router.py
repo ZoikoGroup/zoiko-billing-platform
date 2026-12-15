@@ -89,6 +89,8 @@ from app.modules.tax.schemas import (
     SellerLegalEntityUpdate,
 )
 
+from app.modules.tax import finance_approvals as _finance_approvals_models  # noqa: E402,F401  (registers the table for create_all)
+
 router = APIRouter(
     prefix="/api/v1/tax",
     tags=["🧾 Tax Domain"],
