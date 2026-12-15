@@ -116,3 +116,25 @@ org_admin_only = lambda action: aligned_gate(action, legacy=_BILLING_LEGACY, ali
 # until the action is enforced.
 org_admin_or_finance = lambda action: aligned_gate(  # noqa: E731
     action, legacy=_BILLING_LEGACY | {ROLE_FINANCE_APPROVER}, aligned={ROLE_ORG_ADMIN, ROLE_FINANCE_APPROVER} | _PLATFORM)
+
+
+# ── Checker rules (held, not refused) ──────────────────────────────────────────────────────────────────────────
+def tenant_has_finance_approver(db, organization_id) -> bool:
+    """True when the tenant has at least one active Finance Approver user. Without one, the checker rules do nothing
+    and today's flow applies (the platform tenant_tax_approver acts as checker for activations)."""
+    from app.modules.auth.models import User, UserRole  # local: avoids an import cycle at module load
+
+    return db.query(User.id).filter(User.organization_id == organization_id, User.role == UserRole.FINANCE_APPROVER,
+                                    User.is_active == True).first() is not None  # noqa: E712
+
+
+def must_hold(db, action: str, organization_id) -> bool:
+    """Should this write wait for the tenant's Finance Approver?
+    off: never. audit: never, but count what would have been held. enforce: yes, when the tenant has a Finance Approver."""
+    mode = current_mode(action)
+    if mode == "off" or organization_id is None or not tenant_has_finance_approver(db, organization_id):
+        return False
+    if mode == "audit":
+        record_would_refuse(organization_id, action, "hold")
+        return False
+    return True

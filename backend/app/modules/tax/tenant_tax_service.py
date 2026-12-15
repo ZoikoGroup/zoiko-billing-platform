@@ -29,6 +29,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
+from app.core.role_alignment import must_hold
 from app.modules.billing.models import BillingAuditAction
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.tax.enums import (
@@ -68,6 +69,35 @@ def _in_interval(day: date, start: Optional[date], end: Optional[date]) -> bool:
 
 def _name(value):
     return getattr(value, "name", value)
+
+
+_DATE_KEYS = {"valid_to"}
+_DATETIME_KEYS = {"verified_at", "verification_expires_at"}
+
+
+def _plain(value):
+    """A change value as JSON: enums by name, dates as ISO text."""
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return _name(value)
+
+
+def _restore(changes: dict) -> dict:
+    out = {}
+    for key, value in changes.items():
+        if value is None:
+            out[key] = None
+        elif key == "status":
+            out[key] = RegistrationStatus[value]
+        elif key == "verification_status":
+            out[key] = VerificationStatus[value]
+        elif key in _DATE_KEYS:
+            out[key] = date.fromisoformat(value)
+        elif key in _DATETIME_KEYS:
+            out[key] = datetime.fromisoformat(value)
+        else:
+            out[key] = value
+    return out
 
 
 class TenantTaxService:
@@ -121,11 +151,17 @@ class TenantTaxService:
             raise BadRequestException("A registration number is required.")
         if valid_to is not None and valid_to <= valid_from:
             raise BadRequestException("valid_to must be after valid_from (the interval is end-exclusive).")
+        held = must_hold(self.db, "tax_registration.checker", organization_id)
         row = EntityTaxRegistration(
             organization_id=organization_id, seller_entity_id=seller_entity_id, jurisdiction_id=jurisdiction_id,
             tax_type_id=tax_type_id, registration_number=registration_number.strip(), valid_from=valid_from,
-            valid_to=valid_to, status=status, evidence_ref=evidence_ref, notes=notes,
+            valid_to=valid_to, evidence_ref=evidence_ref, notes=notes,
             created_by=actor_id, created_at=_now(),
+            # Held for the Finance Approver: stored PENDING (not effective, fail closed) with the wanted status kept.
+            status=RegistrationStatus.PENDING if held else status,
+            check_state="pending" if held else None,
+            pending_changes={"status": status.name} if held else None,
+            check_proposed_by=actor_id if held else None,
         )
         self.db.add(row)
         self.db.flush()
@@ -155,6 +191,19 @@ class TenantTaxService:
 
             if not check_gstin(row.registration_number).ok:
                 raise BadRequestException("This GSTIN fails the syntax/checksum check and cannot be recorded as VERIFIED.")
+        if row.check_state == "pending":
+            raise BadRequestException("This registration is waiting for the Finance Approver; it cannot be changed until "
+                                      "they approve or reject it.")
+        if must_hold(self.db, "tax_registration.checker", organization_id):
+            # The registration stays as it is (and stays effective) until the Finance Approver approves the change.
+            row.pending_changes = {k: _plain(v) for k, v in changes.items()}
+            row.check_state, row.check_proposed_by = "pending", actor_id
+            row.checked_by = row.checked_at = row.check_reason = None
+            self.db.flush()
+            self._log(organization_id, actor_id, BillingAuditAction.UPDATE, "EntityTaxRegistration", row.id,
+                      new_values={"held_for_finance_approver": sorted(changes)})
+            self.db.commit()
+            return row
         before = {k: _name(getattr(row, k)) for k in changes}
         for key, value in changes.items():
             setattr(row, key, value)
@@ -163,6 +212,55 @@ class TenantTaxService:
         self.db.flush()
         self._log(organization_id, actor_id, BillingAuditAction.UPDATE, "EntityTaxRegistration", row.id,
                   old_values=before, new_values={k: _name(v) for k, v in changes.items()})
+        self.db.commit()
+        return row
+
+    def decide_registration_check(self, organization_id: int, approver_id: int, registration_id: int, *,
+                                  approve: bool, reason: Optional[str] = None) -> EntityTaxRegistration:
+        """The tenant Finance Approver approves or rejects a held registration or change. Never the proposer."""
+        row = self._get(EntityTaxRegistration, registration_id, organization_id, "Tax registration")
+        if row.check_state != "pending":
+            raise BadRequestException("This registration is not waiting for a decision.")
+        self._assert_checker(row.check_proposed_by, approver_id)
+        if not approve and len((reason or "").strip()) < 3:
+            raise BadRequestException("Say why you are rejecting it.")
+        changes = _restore(row.pending_changes or {})
+        new_record = row.status == RegistrationStatus.PENDING and set(changes) == {"status"} and row.updated_at is None
+        if approve:
+            if changes.get("verification_status") == VerificationStatus.VERIFIED and self._is_indian_gst(row):
+                from app.modules.tax.india_gst import check_gstin
+
+                if not check_gstin(row.registration_number).ok:
+                    raise BadRequestException("This GSTIN fails the syntax/checksum check and cannot be recorded as VERIFIED.")
+            for key, value in changes.items():
+                setattr(row, key, value)
+            row.updated_by, row.updated_at = approver_id, _now()
+        # A rejected new registration stays PENDING (never effective); a rejected change leaves the row as it was.
+        row.check_state = "approved" if approve else "rejected"
+        row.pending_changes = None
+        row.checked_by, row.checked_at, row.check_reason = approver_id, _now(), (reason or None)
+        self.db.flush()
+        self._log(organization_id, approver_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
+                  "EntityTaxRegistration", row.id, new_values={"check_state": row.check_state, "new": new_record})
+        self.db.commit()
+        return row
+
+    def decide_activation_check(self, organization_id: int, approver_id: int, activation_id: int, *,
+                                approve: bool, reason: Optional[str] = None) -> EntityTaxActivation:
+        """The tenant Finance Approver's step before Zoiko's tenant tax approver. Never the proposer."""
+        row = self._get(EntityTaxActivation, activation_id, organization_id, "Tax activation")
+        if row.status != TenantApprovalStatus.PROPOSED or row.tenant_check_state != "pending":
+            raise BadRequestException("This activation is not waiting for the Finance Approver.")
+        self._assert_checker(row.proposed_by, approver_id)
+        if not approve and len((reason or "").strip()) < 3:
+            raise BadRequestException("Say why you are rejecting it.")
+        row.tenant_check_state = "approved" if approve else "rejected"
+        row.tenant_checked_by, row.tenant_checked_at, row.tenant_check_reason = approver_id, _now(), (reason or None)
+        if not approve:
+            row.status, row.decision_reason = TenantApprovalStatus.REJECTED, f"Rejected by the Finance Approver: {reason.strip()}"
+        self.db.flush()
+        self._log(organization_id, approver_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
+                  "EntityTaxActivation", row.id, new_values={"tenant_check_state": row.tenant_check_state})
         self.db.commit()
         return row
 
@@ -288,6 +386,7 @@ class TenantTaxService:
             tenant_source_url=tenant_source_url, provider_connection_id=provider_connection_id,
             status=TenantApprovalStatus.PROPOSED, proposed_by=actor_id,
             created_at=_now(),
+            tenant_check_state="pending" if must_hold(self.db, "tax_activation.checker", organization_id) else None,
         )
         self.db.add(row)
         self.db.flush()
@@ -661,6 +760,9 @@ def view_registration(row: EntityTaxRegistration) -> dict:
         "verification_expires_at": row.verification_expires_at, "evidence_ref": row.evidence_ref,
         "evidence_attached": row.evidence_file_id is not None,
         "notes": row.notes, "created_by": row.created_by, "created_at": row.created_at,
+        "check_state": row.check_state, "pending_changes": row.pending_changes,
+        "check_proposed_by": row.check_proposed_by, "checked_by": row.checked_by, "checked_at": row.checked_at,
+        "check_reason": row.check_reason,
     }
 
 
@@ -693,4 +795,6 @@ def view_activation(row: EntityTaxActivation) -> dict:
         "status": row.status.name, "proposed_by": row.proposed_by, "approved_by": row.approved_by,
         "approved_at": row.approved_at, "decision_reason": row.decision_reason, "predecessor_id": row.predecessor_id,
         "created_at": row.created_at, "superseded_at": row.superseded_at,
+        "tenant_check_state": row.tenant_check_state, "tenant_checked_by": row.tenant_checked_by,
+        "tenant_checked_at": row.tenant_checked_at, "tenant_check_reason": row.tenant_check_reason,
     }

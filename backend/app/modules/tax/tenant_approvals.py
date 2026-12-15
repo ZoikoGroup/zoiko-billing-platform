@@ -236,6 +236,12 @@ def decide(db: Session, user, kind: str, proposal_id: int, *, approve: bool, rea
         raise ForbiddenException(conflict)
     if _proposer(row) is not None and _proposer(row) == user.id:
         raise ForbiddenException("You proposed this change; a different user must approve or reject it.")
+    if kind == "activation" and row.tenant_check_state in ("pending", "rejected"):
+        # The tenant's Finance Approver decides first. If the tenant no longer has one, today's flow applies.
+        from app.core.role_alignment import tenant_has_finance_approver
+
+        if tenant_has_finance_approver(db, organization_id):
+            raise ForbiddenException("The organization's Finance Approver has not approved this activation yet.")
     if before_change is not None:
         before_change()
     svc = TenantTaxService(db)

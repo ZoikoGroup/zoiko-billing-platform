@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile, status
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel as _PydBase, ConfigDict as _PydConfig, Field
 from sqlalchemy.orm import Session
 
@@ -427,6 +428,85 @@ def update_registration(
 ):
     return view_registration(TenantTaxService(db).update_registration(
         organization_id, current_user.id, registration_id, **data.model_dump(exclude_unset=True)))
+
+
+def _execute_held_debit(db):
+    def run(req):
+        from app.modules.tax.governed_debit_service import GovernedDebitService
+
+        p = req.payload
+        issue = date.fromisoformat(p["issue_date"]) if p.get("issue_date") else None
+        note = GovernedDebitService(db).create(req.organization_id, req.proposed_by, p["invoice_id"], lines=p["lines"],
+                                               reason=p["reason"], issue_date=issue)
+        return f"debit_note:{note.id}"
+    return run
+
+
+@router.get("/finance-approvals", summary="Held actions waiting for the Finance Approver",
+            dependencies=[Depends(lambda current_user=Depends(get_current_user): get_tax_evidence_reader(current_user))])
+def list_finance_approvals(state: Optional[str] = Query(None), kind: Optional[str] = Query(None),
+                           db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.finance_approvals import FinanceApprovalService, view_request
+
+    return {"items": [view_request(r) for r in FinanceApprovalService(db).list(organization_id, state, kind)]}
+
+
+def _decide_finance_approval(approve: bool):
+    def handler(request_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+                organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_finance_approver)):
+        from app.modules.tax.finance_approvals import FinanceApprovalService, view_request
+
+        executors = {"debit_note": _execute_held_debit(db), "tax_adjustment": _execute_held_debit(db),
+                     "export_setup": _execute_held_export_setup(db)}
+        return view_request(FinanceApprovalService(db).decide(
+            organization_id, current_user.id, request_id, approve=approve, reason=data.reason, executors=executors))
+    return handler
+
+
+def _execute_held_export_setup(db):
+    def run(req):
+        from app.modules.zoikosuite.setup_approval import apply_held_setup
+
+        return apply_held_setup(db, req)
+    return run
+
+
+router.add_api_route("/finance-approvals/{request_id}/approve", _decide_finance_approval(True), methods=["POST"],
+                     summary="Finance Approver approves a held action (runs it as the requester)")
+router.add_api_route("/finance-approvals/{request_id}/reject", _decide_finance_approval(False), methods=["POST"],
+                     summary="Finance Approver rejects a held action")
+
+
+@router.post("/registrations/{registration_id}/check/approve", summary="Finance Approver approves a held registration or change",
+             dependencies=[Depends(get_current_finance_approver)])
+def approve_registration_check(registration_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+                               organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    return view_registration(TenantTaxService(db).decide_registration_check(
+        organization_id, current_user.id, registration_id, approve=True, reason=data.reason))
+
+
+@router.post("/registrations/{registration_id}/check/reject", summary="Finance Approver rejects a held registration or change",
+             dependencies=[Depends(get_current_finance_approver)])
+def reject_registration_check(registration_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+                              organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    return view_registration(TenantTaxService(db).decide_registration_check(
+        organization_id, current_user.id, registration_id, approve=False, reason=data.reason))
+
+
+@router.post("/activations/{activation_id}/check/approve", summary="Finance Approver approves an activation request (step 1 of 2)",
+             dependencies=[Depends(get_current_finance_approver)])
+def approve_activation_check(activation_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+                             organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    return view_activation(TenantTaxService(db).decide_activation_check(
+        organization_id, current_user.id, activation_id, approve=True, reason=data.reason))
+
+
+@router.post("/activations/{activation_id}/check/reject", summary="Finance Approver rejects an activation request",
+             dependencies=[Depends(get_current_finance_approver)])
+def reject_activation_check(activation_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    return view_activation(TenantTaxService(db).decide_activation_check(
+        organization_id, current_user.id, activation_id, approve=False, reason=data.reason))
 
 
 # ── Legal bases (collecting without a registration) ─────────────────────
@@ -1304,9 +1384,12 @@ def adjust_governed_invoice(invoice_id: int, data: InvoiceAdjustRequest, db: Ses
 
     if not data.reason:
         raise BadRequestException("A debit adjustment needs a reason.")
-    return create_governed_debit_note(
-        invoice_id, GovernedDebitCreate(lines=data.lines, reason=data.reason, issue_date=data.issue_date),
-        db, organization_id, current_user)
+    from app.modules.tax.governed_debit_service import GovernedDebitService
+
+    return _create_or_hold_debit(
+        db, GovernedDebitService(db), organization_id, current_user, invoice_id,
+        GovernedDebitCreate(lines=data.lines, reason=data.reason, issue_date=data.issue_date),
+        "tax_adjustment.approval", "tax_adjustment")
 
 
 REPORT_CSV_COLUMNS = {
@@ -1788,6 +1871,26 @@ def preview_governed_debit_note(invoice_id: int, data: GovernedDebitCreate, db: 
     return GovernedDebitService(db).preview(organization_id, invoice_id, lines=[l.model_dump() for l in data.lines])
 
 
+def _create_or_hold_debit(db, svc, organization_id, current_user, invoice_id, data, action, kind):
+    """Issue the debit note, or (flag enforced and the tenant has a Finance Approver) hold the request for them."""
+    from fastapi.responses import JSONResponse
+
+    from app.core.role_alignment import must_hold
+    from app.modules.tax.finance_approvals import FinanceApprovalService, held_response
+    from app.modules.tax.governed_debit_service import view_debit_note
+
+    lines = [l.model_dump(mode="json") for l in data.lines]
+    if must_hold(db, action, organization_id):
+        svc.preview(organization_id, invoice_id, lines=lines)          # same checks as issuing: no number is used
+        held = FinanceApprovalService(db).hold(
+            organization_id, current_user.id, kind, subject_ref=f"invoice:{invoice_id}", reason=data.reason,
+            payload={"invoice_id": invoice_id, "lines": lines, "reason": data.reason,
+                     "issue_date": data.issue_date.isoformat() if data.issue_date else None})
+        return JSONResponse(status_code=202, content=jsonable_encoder(held_response(held)))
+    note = svc.create(organization_id, current_user.id, invoice_id, lines=lines, reason=data.reason, issue_date=data.issue_date)
+    return view_debit_note(db, note)
+
+
 @router.post("/invoices/{invoice_id}/debit-notes", status_code=status.HTTP_201_CREATED,
              summary="Debit a governed invoice (tax from its snapshot; numbered gap-free per seller, series, period)",
              dependencies=[Depends(get_current_billing_admin)])
@@ -1797,9 +1900,7 @@ def create_governed_debit_note(invoice_id: int, data: GovernedDebitCreate, db: S
     from app.modules.tax.governed_debit_service import GovernedDebitService, view_debit_note
 
     svc = GovernedDebitService(db)
-    note = svc.create(organization_id, current_user.id, invoice_id, lines=[l.model_dump() for l in data.lines],
-                      reason=data.reason, issue_date=data.issue_date)
-    return view_debit_note(db, note)
+    return _create_or_hold_debit(db, svc, organization_id, current_user, invoice_id, data, "debit_note.approval", "debit_note")
 
 
 @router.get("/invoices/{invoice_id}/debit-notes", summary="Debit notes of an invoice",
