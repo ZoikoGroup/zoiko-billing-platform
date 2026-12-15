@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.core.dependencies import get_current_user, get_current_billing_admin
+from app.core.role_alignment import org_admin_only
 from app.modules.billing.services.stripe_service import StripeService
 
 router = APIRouter(prefix="/stripe", tags=["Stripe"])
@@ -150,7 +151,7 @@ def replay_stripe_webhook_event(
     event_id: str,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
-    _admin=Depends(get_current_billing_admin),
+    _admin=Depends(org_admin_only("stripe_webhook.replay")),
 ):
     """Operator-triggered replay of one specific `stripe_events` row
     (completes WEB-2's manual re-drive path). Only a row currently in

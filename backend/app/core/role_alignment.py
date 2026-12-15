@@ -1,0 +1,113 @@
+"""Role alignment gate (decisions of 15 Dec 2026).
+
+Some routes are open to more tenant roles than the specs allow (Billing Admin passes `get_current_billing_admin`
+because Org Admin does). ROLE_ALIGNMENT_MODE moves them to the specified roles without a big bang:
+
+  off      (default) exactly today's behaviour. Nothing is recorded.
+  audit    today's behaviour, and every request a role could make today but the aligned rule would refuse is
+           counted (tenant, action, role, day) so the Super Admin report shows who would be affected.
+  enforce  the aligned rule decides; roles outside it get a 403.
+
+The Super Admin switches modes, in the environment. Counting never blocks or slows a request: it runs in its own
+session, and any failure to count is swallowed (and logged).
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, timezone
+from typing import Collection
+
+from fastapi import Depends
+from sqlalchemy import Column, Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy.sql import func
+
+from app.config import settings
+from app.core.dependencies import (
+    ROLE_AUDITOR, ROLE_BILLING_ADMIN, ROLE_FINANCE_APPROVER, ROLE_ORG_ADMIN, ROLE_SUPER_ADMIN, _role_value, get_current_user,
+)
+from app.core.exceptions import ForbiddenException
+from app.database import Base
+
+logger = logging.getLogger(__name__)
+
+MODES = ("off", "audit", "enforce")
+
+
+class RoleAlignmentEvent(Base):
+    """One counter per tenant, action, role and day: how many requests the aligned rule would have refused."""
+    __tablename__ = "role_alignment_events"
+    __table_args__ = (UniqueConstraint("organization_id", "action", "role", "day", name="uq_role_alignment_event"),)
+
+    id = Column(Integer, primary_key=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    action = Column(String(80), nullable=False, index=True)
+    role = Column(String(40), nullable=False)
+    day = Column(Date, nullable=False)
+    would_refuse_count = Column(Integer, nullable=False, default=0)
+    first_seen = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    last_seen = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+def current_mode() -> str:
+    mode = str(getattr(settings, "ROLE_ALIGNMENT_MODE", "off") or "off").lower()
+    return mode if mode in MODES else "off"
+
+
+def record_would_refuse(organization_id, action: str, role: str) -> None:
+    """Count one would-refuse. Own session; never raises."""
+    try:
+        from app.database import SessionLocal
+
+        today = date.today()
+        now = datetime.now(timezone.utc)
+        with SessionLocal() as db:
+            row = (db.query(RoleAlignmentEvent)
+                   .filter_by(organization_id=organization_id, action=action, role=role, day=today).first())
+            if row is None:
+                db.add(RoleAlignmentEvent(organization_id=organization_id, action=action, role=role, day=today,
+                                          would_refuse_count=1, first_seen=now, last_seen=now))
+            else:
+                row.would_refuse_count = (row.would_refuse_count or 0) + 1
+                row.last_seen = now
+            db.commit()
+        logger.info("[ROLE_ALIGNMENT] would refuse: org=%s action=%s role=%s", organization_id, action, role)
+    except Exception:  # counting must never affect the request
+        logger.exception("[ROLE_ALIGNMENT] could not record a would-refuse (org=%s action=%s role=%s)", organization_id, action, role)
+
+
+def _phrase(roles: Collection[str]) -> str:
+    names = {ROLE_ORG_ADMIN: "organization admin", ROLE_FINANCE_APPROVER: "finance approver",
+             ROLE_BILLING_ADMIN: "billing admin", ROLE_AUDITOR: "auditor"}
+    shown = [names[r] for r in (ROLE_ORG_ADMIN, ROLE_FINANCE_APPROVER, ROLE_BILLING_ADMIN, ROLE_AUDITOR) if r in roles]
+    return " or ".join(shown) or "a different role"
+
+
+def aligned_gate(action: str, *, legacy: Collection[str], aligned: Collection[str]):
+    """A route dependency. `legacy` = roles allowed today, `aligned` = roles allowed once enforced.
+    `action` is the stable name shown in the Super Admin report."""
+    legacy_set, aligned_set = frozenset(legacy), frozenset(aligned)
+
+    def dependency(current_user=Depends(get_current_user)):
+        role = _role_value(current_user)
+        mode = current_mode()
+        if mode == "enforce":
+            if role not in aligned_set:
+                raise ForbiddenException(f"This action requires {_phrase(aligned_set)} privileges. Your role: {role}")
+            return current_user
+        if role not in legacy_set:
+            raise ForbiddenException(f"This action requires {_phrase(legacy_set)} privileges. Your role: {role}")
+        if mode == "audit" and role not in aligned_set:
+            record_would_refuse(getattr(current_user, "organization_id", None), action, role)
+        return current_user
+
+    dependency.__name__ = f"aligned_gate_{action.replace('.', '_')}"
+    return dependency
+
+
+_PLATFORM = {ROLE_SUPER_ADMIN}
+_BILLING_LEGACY = {ROLE_ORG_ADMIN, ROLE_BILLING_ADMIN, ROLE_SUPER_ADMIN}
+
+# Ready-made gates, one per rule, so every route that shares a rule shares its action name in the report.
+org_admin_only = lambda action: aligned_gate(action, legacy=_BILLING_LEGACY, aligned={ROLE_ORG_ADMIN} | _PLATFORM)  # noqa: E731
+org_admin_or_finance = lambda action: aligned_gate(  # noqa: E731
+    action, legacy=_BILLING_LEGACY, aligned={ROLE_ORG_ADMIN, ROLE_FINANCE_APPROVER} | _PLATFORM)

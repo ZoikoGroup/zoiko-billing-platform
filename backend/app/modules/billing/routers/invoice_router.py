@@ -21,6 +21,7 @@ from app.core.dependencies import (
     get_current_billing_admin,
     require_new_revenue_generation_allowed,
 )
+from app.core.role_alignment import org_admin_only
 from app.core.exceptions import BadRequestException
 from app.modules.billing.services import InvoiceService
 from app.modules.commercial.entitlement_enforcement import EntitlementEnforcementService
@@ -297,7 +298,7 @@ def bulk_delete_invoices(
     body: InvoiceBulkDeleteRequest,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
-    _admin=Depends(get_current_billing_admin),
+    _admin=Depends(org_admin_only("invoice.bulk_delete_drafts")),
 ):
     if not body.ids:
         from app.core.exceptions import BadRequestException

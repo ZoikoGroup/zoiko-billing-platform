@@ -85,5 +85,6 @@ def test_download_is_audited_and_zip_is_deterministic(w):
 
 
 def test_route_is_behind_the_billing_admin_guard():
-    assert any(d.dependency is get_current_billing_admin for d in router.router.dependencies)
+    # 15 Dec role alignment: the guard is the aligned gate (billing admin and org admin while ROLE_ALIGNMENT_MODE is off).
+    assert any(getattr(d.dependency, "__name__", "") == "aligned_gate_accounting_export_use" for d in router.router.dependencies)
     assert any(getattr(r, "path", "").endswith("/v2/download") for r in router.router.routes)

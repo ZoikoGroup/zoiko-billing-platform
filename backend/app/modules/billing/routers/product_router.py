@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.core.exceptions import ZoikoException
 from app.core.dependencies import get_current_user, get_current_billing_admin
+from app.core.role_alignment import org_admin_only
 from app.modules.billing.services import ProductService
 from app.modules.billing.models import Product, ProductCategory
 from app.modules.commercial.entitlement_enforcement import assert_trial_resource_limit
@@ -543,7 +544,7 @@ def bulk_status_products(
 @router.post(
     "/bulk-delete",
     summary="Bulk archive products",
-    dependencies=[Depends(get_current_billing_admin)],
+    dependencies=[Depends(org_admin_only("product.bulk_delete"))],
 )
 def bulk_delete_products(
     ids: list[int] = Body(..., embed=True),

@@ -17,14 +17,15 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_current_billing_admin, get_current_user, get_organization_id
+from app.core.dependencies import get_current_user, get_organization_id
+from app.core.role_alignment import org_admin_or_finance
 from app.database import get_db
 from app.core.exceptions import BadRequestException
 from app.modules.billing.services.accounting_export_contract import available_targets, connection_status, target_capabilities
 from app.modules.billing.services.accounting_export_service import AccountingExportService
 
 router = APIRouter(prefix="/accounting-export", tags=["Accounting export"],
-                   dependencies=[Depends(get_current_billing_admin)])
+                   dependencies=[Depends(org_admin_or_finance("accounting_export.use"))])
 
 
 class ExportDownload(BaseModel):

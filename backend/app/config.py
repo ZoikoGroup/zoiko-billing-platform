@@ -10,7 +10,7 @@ old repo's app.config.
 """
 
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -361,6 +361,9 @@ class Settings(BaseSettings):
     # Dunning / recurring-billing / overdue-invoice jobs only start if this
     # is explicitly enabled — see app/core/scheduler.py.
     ENABLE_RECURRING_BILLING_SCHEDULER: bool = False
+    # Role alignment (decisions of 15 Dec 2026), see app/core/role_alignment.py. off = today's behaviour; audit = today's
+    # behaviour plus a per-tenant count of requests the aligned rule would refuse; enforce = the aligned rule decides.
+    ROLE_ALIGNMENT_MODE: Literal["off", "audit", "enforce"] = "off"
     # ZoikoSuite outbox: when True an effect is also written to the outbox in the issuing transaction. Default OFF;
     # it never sends anything (the only selectable transport refuses).
     ZOIKOSUITE_OUTBOX_RECORDING: bool = False

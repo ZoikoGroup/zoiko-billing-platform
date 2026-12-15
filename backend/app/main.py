@@ -293,6 +293,8 @@ from app.modules.tax.ops_health_router import router as tax_ops_health_router  #
 app.include_router(tax_ops_health_router)
 from app.modules.super_admin.reconciliation_period_router import router as recon_period_router  # noqa: E402  Task 12
 app.include_router(recon_period_router)
+from app.modules.super_admin.role_alignment_router import router as role_alignment_router  # noqa: E402  15 Dec role alignment
+app.include_router(role_alignment_router)
 # Public estimate links live OUTSIDE billing_router (which is gated by
 # require_active_subscription) — the HMAC-signed token is the authentication.
 app.include_router(public_quote_router, prefix="/billing")

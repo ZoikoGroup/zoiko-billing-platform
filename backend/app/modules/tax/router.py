@@ -17,6 +17,7 @@ from pydantic import BaseModel as _PydBase, ConfigDict as _PydConfig, Field
 from sqlalchemy.orm import Session
 
 from app.core.capabilities import get_current_tenant_tax_approver
+from app.core.role_alignment import org_admin_only
 from app.core.dependencies import (
     get_current_billing_admin,
     get_current_finance_approver,
@@ -405,7 +406,7 @@ def list_registrations(
 
 
 @router.post("/registrations", status_code=status.HTTP_201_CREATED, summary="Record a tax registration",
-             dependencies=[Depends(get_current_billing_admin)])
+             dependencies=[Depends(org_admin_only("tax_registration.write"))])
 def create_registration(
     data: RegistrationCreate,
     db: Session = Depends(get_db),
@@ -416,7 +417,7 @@ def create_registration(
 
 
 @router.patch("/registrations/{registration_id}", summary="Record validity end, status or verification",
-              dependencies=[Depends(get_current_billing_admin)])
+              dependencies=[Depends(org_admin_only("tax_registration.write"))])
 def update_registration(
     registration_id: int,
     data: RegistrationUpdate,
@@ -533,7 +534,7 @@ def list_activations(
 
 
 @router.post("/activations", status_code=status.HTTP_201_CREATED, summary="Propose a tax activation",
-             dependencies=[Depends(get_current_billing_admin)])
+             dependencies=[Depends(org_admin_only("tax_activation.propose"))])
 def propose_activation(
     data: ActivationCreate,
     db: Session = Depends(get_db),
@@ -558,7 +559,7 @@ def reject_activation(activation_id: int, data: DecisionRequest, db: Session = D
 
 
 @router.post("/activations/{activation_id}/withdraw", summary="Withdraw a proposed activation",
-             dependencies=[Depends(get_current_billing_admin)])
+             dependencies=[Depends(org_admin_only("tax_activation.propose"))])
 def withdraw_activation(activation_id: int, db: Session = Depends(get_db),
                         organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     return view_activation(TenantTaxService(db).withdraw(
@@ -1599,7 +1600,7 @@ def withdraw_connection_mode_change(connection_id: int, db: Session = Depends(ge
 
 @router.put("/provider-connections/{connection_id}/credentials",
             summary="Set or rotate credentials (write-only; never returned)",
-            dependencies=[Depends(get_current_billing_admin)])
+            dependencies=[Depends(org_admin_only("provider_credentials.manage"))])
 def set_provider_credentials(connection_id: int, data: ProviderCredentialsSet, db: Session = Depends(get_db),
                              organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     from app.modules.tax.connection_service import ProviderConnectionService, view_connection
@@ -1610,7 +1611,7 @@ def set_provider_credentials(connection_id: int, data: ProviderCredentialsSet, d
 
 @router.post("/provider-connections/{connection_id}/credentials/revoke",
              summary="Revoke credentials: freezes the connection (T16)",
-             dependencies=[Depends(get_current_billing_admin)])
+             dependencies=[Depends(org_admin_only("provider_credentials.manage"))])
 def revoke_provider_credentials(connection_id: int, data: ReasonRequest, db: Session = Depends(get_db),
                                 organization_id: int = Depends(get_organization_id),
                                 current_user=Depends(get_current_user)):

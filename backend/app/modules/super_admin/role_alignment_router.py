@@ -1,0 +1,66 @@
+"""Super Admin: what the role-alignment rules would refuse (15 Dec 2026).
+
+GET /api/super-admin/role-alignment/would-refuse   governance.read
+
+Counts only (tenant, action, role, day): no names, amounts or document data. Shows the current ROLE_ALIGNMENT_MODE
+and, per tenant and action, how many requests the aligned rule would have refused while the mode was `audit`.
+"""
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.core.capabilities import require_capability
+from app.core.role_alignment import RoleAlignmentEvent, current_mode
+from app.database import get_db
+from app.modules.organizations.models import Organization
+
+router = APIRouter(prefix="/api/super-admin/role-alignment", tags=["Super Admin"])
+
+ACTION_LABELS = {
+    "stripe_connect.manage": "Connect, sync or disconnect Stripe",
+    "stripe_webhook.replay": "Replay a Stripe webhook event",
+    "provider_credentials.manage": "Set or revoke tax provider credentials",
+    "accounting_export.use": "Use the accounting export",
+    "payout_reconciliation.manage": "View or run payout reconciliation",
+    "tax_registration.write": "Record or update a tax registration",
+    "tax_activation.propose": "Propose or withdraw a tax activation",
+    "customer.hard_delete": "Permanently delete customers",
+    "product.bulk_delete": "Bulk-archive products",
+    "invoice.bulk_delete_drafts": "Bulk-delete draft invoices",
+}
+
+
+@router.get("/would-refuse", summary="Requests the aligned role rules would refuse, per tenant and action",
+            dependencies=[Depends(require_capability("governance.read"))])
+def would_refuse(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)):
+    since = date.today() - timedelta(days=days)
+    rows = (db.query(RoleAlignmentEvent.organization_id, RoleAlignmentEvent.action, RoleAlignmentEvent.role,
+                     func.sum(RoleAlignmentEvent.would_refuse_count), func.max(RoleAlignmentEvent.last_seen))
+            .filter(RoleAlignmentEvent.day >= since)
+            .group_by(RoleAlignmentEvent.organization_id, RoleAlignmentEvent.action, RoleAlignmentEvent.role)
+            .order_by(RoleAlignmentEvent.organization_id, RoleAlignmentEvent.action).all())
+    names = {oid: (name, code) for oid, name, code in db.query(
+        Organization.id, Organization.organization_name, Organization.organization_code).all()}
+    items = [{
+        "organization_id": oid,
+        "organization": (names.get(oid) or ("(unknown)", ""))[0],
+        "organization_code": (names.get(oid) or ("", ""))[1],
+        "action": action,
+        "action_label": ACTION_LABELS.get(action, action),
+        "role": role,
+        "would_refuse": int(total or 0),
+        "last_seen": last.isoformat() if last else None,
+    } for oid, action, role, total, last in rows]
+    by_action: dict = {}
+    for i in items:
+        by_action[i["action"]] = by_action.get(i["action"], 0) + i["would_refuse"]
+    return {
+        "mode": current_mode(),
+        "days": days,
+        "totals_by_action": [{"action": a, "action_label": ACTION_LABELS.get(a, a), "would_refuse": n}
+                             for a, n in sorted(by_action.items())],
+        "items": items,
+        "note": "Counted only while ROLE_ALIGNMENT_MODE is 'audit'. Nothing is refused until the mode is 'enforce'.",
+    }
