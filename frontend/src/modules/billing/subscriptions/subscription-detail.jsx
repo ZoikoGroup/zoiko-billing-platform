@@ -1,3 +1,4 @@
+import useCapabilities from "../../../hooks/useCapabilities";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Repeat, RefreshCw, AlertCircle, Loader2, Play, XCircle, FileText, FileText as FileTextIcon, DollarSign, DollarSign as DollarSignIcon, CreditCard, Calendar, Receipt, Shield as ShieldIcon, Activity, Package, Building2, Clock, FileEdit, History, RotateCcw as RotateCcwIcon, CheckCircle, PauseCircle, AlertTriangle } from "lucide-react";
@@ -68,6 +69,9 @@ function KpiCard({ label, value, sub, color, icon: Icon }) {
 }
 
 export default function SubscriptionDetailPage() {
+  const { can } = useCapabilities();
+  // Only roles that may read the audit log ask for it (no background refusals for the others).
+  const auditList = (query) => (can("audit_log.read") ? auditApi.list(query) : Promise.resolve([]));
   const { id } = useParams();
   const navigate = useNavigate();
   const { singular } = useTerminology();
@@ -113,7 +117,7 @@ export default function SubscriptionDetailPage() {
 
       invoiceApi.list({ subscription_id: id, per_page: 20 }).then((d) => setInvoiceList(extractArray(d))).catch((err) => console.error("[SubDetail] Failed to load invoices:", err));
       paymentApi.list({ subscription_id: id, per_page: 20 }).then((d) => setPaymentList(extractArray(d))).catch((err) => console.error("[SubDetail] Failed to load payments:", err));
-      auditApi.list({ resource_type: "subscription", resource_id: id, per_page: 20 }).then((d) => setAuditLogs(extractArray(d))).catch((err) => console.error("[SubDetail] Failed to load audit logs:", err));
+      auditList({ resource_type: "subscription", resource_id: id, per_page: 20 }).then((d) => setAuditLogs(extractArray(d))).catch((err) => console.error("[SubDetail] Failed to load audit logs:", err));
     } catch (err) {
       setError(err?.detail || err?.message || "Failed to load subscription");
     } finally {

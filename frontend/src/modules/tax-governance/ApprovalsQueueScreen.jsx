@@ -1,3 +1,4 @@
+import useCapabilities from "../../hooks/useCapabilities";
 import { useCallback, useEffect, useState } from "react";
 import { ActionBar, InlineError, MUTED, ReasonModal } from "../tax-control-center/shared";
 import { fetchAllPages } from "../tax-control-center/taxRegistryService";
@@ -16,6 +17,8 @@ const KIND_LABEL = {
 };
 
 export default function ApprovalsQueueScreen({ user }) {
+  const { can } = useCapabilities();
+  const mayRead = can("tax_evidence.read");
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -27,7 +30,7 @@ export default function ApprovalsQueueScreen({ user }) {
       const [regs, acts, held] = await Promise.all([
         fetchAllPages(({ cursor }) => listRegistrations({ cursor })).catch(() => []),
         fetchAllPages(({ cursor }) => listActivations({ cursor })).catch(() => []),
-        listFinanceApprovals({ state: "pending" }).then((d) => d?.items || []).catch(() => []),
+        mayRead ? listFinanceApprovals({ state: "pending" }).then((d) => d?.items || []).catch(() => []) : Promise.resolve([]),
       ]);
       const list = [];
       regs.filter((r) => r.check_state === "pending").forEach((r) => list.push({
@@ -47,7 +50,7 @@ export default function ApprovalsQueueScreen({ user }) {
     } catch (err) {
       setError(describeError(err, "Could not load the queue."));
     }
-  }, []);
+  }, [mayRead]);
   useEffect(() => { load(); }, [load]);
 
   const decide = async (row, approve, reason) => {

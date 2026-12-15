@@ -15,6 +15,8 @@ const ROLE_DEFAULTS = {
   "audit_log.read": BILLING,
   "einvoice.read": BILLING,
   "debit_note.create": BILLING,
+  "settings_health.read": BILLING,
+  "customer_import.use": BILLING,
   "tax_evidence.read": ["org_admin", "billing_admin", "finance_approver", "super_admin"],
   "tax_reports.read": ["org_admin", "finance_approver", "super_admin"],
   "finance_approval.decide": ["finance_approver"],

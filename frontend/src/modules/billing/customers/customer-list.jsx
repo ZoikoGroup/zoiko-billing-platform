@@ -1,3 +1,4 @@
+import useCapabilities from "../../../hooks/useCapabilities";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Users, Search, Filter, X, RefreshCw, Download,
@@ -110,6 +111,7 @@ export function blankCustomer(cfg) {
 }
 
 export default function CustomerListPage() {
+  const { can: canDo } = useCapabilities();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { confirm, ConfirmationDialog } = useConfirmationDialog();
@@ -341,7 +343,7 @@ export default function CustomerListPage() {
   const loadTemplateRows = useCallback(() => {
     // Wrapped so a missing helper (older API module, test mocks) is a quiet no-op.
     Promise.resolve()
-      .then(() => customerApi.templateRows())
+      .then(() => (canDo("customer_import.use") ? customerApi.templateRows() : null))
       .then((r) => { setTemplateApiMissing(false); setTemplateRows(r && r.found > 0 ? r : null); })
       .catch((err) => {
         setTemplateRows(null);

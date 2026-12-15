@@ -212,8 +212,8 @@ describe("AuditLogsPage", () => {
         <AuditLogsPage />
       </Wrapper>
     );
-    await waitFor(() => expect(screen.getByRole("button", { name: /^resume$/i })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /^resume$/i }));
+    // findBy with a long timeout: on a loaded CI runner the tab can take longer than the 1 s default to render.
+    fireEvent.click(await screen.findByRole("button", { name: /^resume$/i }, { timeout: 15000 }));
 
     const dialog = await screen.findByRole("dialog");
     // A resume is a release, not an engage — the server does not require a

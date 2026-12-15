@@ -55,14 +55,14 @@ async function openRegistrationForm() {
   renderAt("registrations");
   fireEvent.click(await screen.findByRole("button", { name: "Add registration" }));
   const dialog = await screen.findByRole("dialog");
-  await waitFor(() => expect(within(dialog).getByRole("option", { name: "IN — India" })).toBeInTheDocument());
+  await waitFor(() => expect(within(dialog).getByRole("option", { name: "India" })).toBeInTheDocument());
   return dialog;
 }
 
 describe("GSTIN on seller registrations", () => {
   it("shows no GSTIN feedback for a non-India registration", async () => {
     const dialog = await openRegistrationForm();
-    fireEvent.change(within(dialog).getByLabelText(/^Jurisdiction/), { target: { value: "1" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Country/), { target: { value: "GB" } });
     fireEvent.change(within(dialog).getByLabelText(/^Tax type/), { target: { value: "4" } });
     fireEvent.change(within(dialog).getByLabelText(/^Registration number/), { target: { value: "GB123" } });
     expect(within(dialog).queryByText(/check character/i)).not.toBeInTheDocument();
@@ -70,7 +70,7 @@ describe("GSTIN on seller registrations", () => {
 
   it("says a valid GSTIN looks valid but is not verified", async () => {
     const dialog = await openRegistrationForm();
-    fireEvent.change(within(dialog).getByLabelText(/^Jurisdiction/), { target: { value: "2" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Country/), { target: { value: "IN" } });
     fireEvent.change(within(dialog).getByLabelText(/^Tax type/), { target: { value: "5" } });
     fireEvent.change(within(dialog).getByLabelText(/^Registration number/), { target: { value: GOOD } });
     expect(await within(dialog).findByRole("status")).toHaveTextContent(/valid \(state code 27\)\. Not yet verified/);
@@ -80,7 +80,7 @@ describe("GSTIN on seller registrations", () => {
     svc.createRegistration.mockResolvedValue({ id: 31 });
     const dialog = await openRegistrationForm();
     fireEvent.change(within(dialog).getByLabelText(/^Seller entity/), { target: { value: "10" } });
-    fireEvent.change(within(dialog).getByLabelText(/^Jurisdiction/), { target: { value: "2" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Country/), { target: { value: "IN" } });
     fireEvent.change(within(dialog).getByLabelText(/^Tax type/), { target: { value: "5" } });
     fireEvent.change(within(dialog).getByLabelText(/^Registration number/), { target: { value: BAD } });
     expect(await within(dialog).findByText(/check character/)).toBeInTheDocument();

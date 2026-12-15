@@ -1,3 +1,4 @@
+import useCapabilities from "../../../hooks/useCapabilities";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, CreditCard, RefreshCw, AlertCircle, Loader2, CheckCircle,
@@ -54,6 +55,9 @@ function InfoRow({ label, value }) {
 }
 
 export default function PaymentDetailPage() {
+  const { can } = useCapabilities();
+  // Only roles that may read the audit log ask for it (no background refusals for the others).
+  const auditList = (query) => (can("audit_log.read") ? auditApi.list(query) : Promise.resolve([]));
   const { id } = useParams();
   const navigate = useNavigate();
 
@@ -106,7 +110,7 @@ export default function PaymentDetailPage() {
         .then((d) => setRefunds(extractArray(d)))
         .catch((err) => console.error("[PaymentDetail] Failed to load refunds:", err));
 
-      auditApi.list({ resource_type: "payment", resource_id: id, per_page: 20 })
+      auditList({ resource_type: "payment", resource_id: id, per_page: 20 })
         .then((d) => setAuditLogs(extractArray(d)))
         .catch((err) => console.error("[PaymentDetail] Failed to load audit logs:", err));
     } catch (err) {

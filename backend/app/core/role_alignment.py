@@ -152,6 +152,8 @@ _FIXED_CAPABILITIES: dict[str, frozenset] = {
     "audit_log.read": frozenset(_BILLING_LEGACY),            # /billing/audit-logs
     "einvoice.read": frozenset(_BILLING_LEGACY),             # /api/v1/tax/einvoices, operations
     "debit_note.create": frozenset(_BILLING_LEGACY),
+    "settings_health.read": frozenset(_BILLING_LEGACY),     # /billing/settings/health
+    "customer_import.use": frozenset(_BILLING_LEGACY),      # /billing/customers/template-rows
     "tax_evidence.read": frozenset({ROLE_ORG_ADMIN, ROLE_BILLING_ADMIN, ROLE_FINANCE_APPROVER, ROLE_SUPER_ADMIN}),
     "tax_reports.read": frozenset({ROLE_ORG_ADMIN, ROLE_FINANCE_APPROVER, ROLE_SUPER_ADMIN}),
     "finance_approval.decide": frozenset({ROLE_FINANCE_APPROVER}),
