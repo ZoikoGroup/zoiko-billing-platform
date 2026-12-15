@@ -33,9 +33,12 @@ const ROLE_PATH_RULES = {
   // or super-admin surface of their own — server-side dependencies
   // (get_current_finance_approver / get_current_auditor_or_above) gate the
   // specific mutations/reads each can perform within /billing/*.
+  // Since 15 Dec 2026 the Finance Approver also has accounting export and payout reconciliation.
   finance_approver: (pathname) =>
     pathname === "/billing" ||
-    pathname.startsWith("/billing/"),
+    pathname.startsWith("/billing/") ||
+    pathname === "/organization-admin/accounting-export" ||
+    pathname === "/organization-admin/payout-reconciliation",
   auditor: (pathname) =>
     pathname === "/billing" ||
     pathname.startsWith("/billing/"),

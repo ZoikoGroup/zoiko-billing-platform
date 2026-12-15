@@ -54,6 +54,7 @@ import {
   Repeat,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import useCapabilities from "../hooks/useCapabilities";
 import { loadGlobalBillingConfig, subscribeBillingConfigInvalidation } from "../service/billingConfigCache";
 import { ROLE_LABELS } from "../config/roles";
 import useCockpitStatus from "../hooks/useCockpitStatus";
@@ -246,6 +247,14 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
         icon: Link2,
         visibleTo: (user) => user?.platform_role === "reliability_operator",
       },
+      // 15 Dec 2026: governance.read (security, reliability, support operators, auditor); the backend is the authority.
+      {
+        label: "Role alignment",
+        href: "/super-admin/role-alignment",
+        icon: UserCheck,
+        visibleTo: (user) => ["security_operator", "reliability_operator", "support_operator", "auditor"]
+          .includes(user?.platform_role),
+      },
       // Task 12: ops_health.read (reliability_operator, auditor); the backend is the authority.
       {
         label: "Operations health",
@@ -345,6 +354,18 @@ export const FOOTER_NAV_ITEMS = [
     ],
   },
   { label: "Platform Support Access", href: "/organization-admin/privileged-access-log", icon: Shield },
+];
+
+// The Finance Approver has accounting export and payout reconciliation (15 Dec 2026), not Stripe connect.
+export const FINANCE_FOOTER_NAV_ITEMS = [
+  {
+    label: "Payments & Integrations",
+    icon: Landmark,
+    children: [
+      { label: "Accounting Export", href: "/organization-admin/accounting-export", icon: FileText },
+      { label: "Payout Reconciliation", href: "/organization-admin/payout-reconciliation", icon: Scale },
+    ],
+  },
 ];
 
 function isActive(href, pathname, search = "") {
@@ -662,13 +683,14 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
 // which super_admin renders instead of this component entirely).
 export function SidebarContent({ onNavigate, role, locked = false }) {
   const { pathname, search } = useLocation();
+  const { can } = useCapabilities();
 
   // NAV_SECTIONS no longer carries any superAdminOnly entries — those moved
   // to SUPER_ADMIN_NAV_SECTIONS entirely, so every remaining section here
   // applies to org_admin/billing_admin.
   const featureConfig = useBillingFeatureConfig();
   const visibleSections = filterNavByFeatures(NAV_SECTIONS, featureConfig).map((section) => (section.children
-    ? { ...section, children: section.children.filter((c) => !c.billingAdminOnly || role === "billing_admin") }
+    ? { ...section, children: section.children.filter((c) => !c.billingAdminOnly || (role === "billing_admin" && can("stripe_connect.manage"))) }
     : section));
 
   const visibleTop = TOP_NAV_ITEMS.filter((item) => !item.orgAdminOnly || role !== "billing_admin");
@@ -676,7 +698,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   const showWorkspace = role === "billing_admin";
   const showOrgNav = role === "org_admin";
 
-  const visibleFooter = role === "org_admin" ? FOOTER_NAV_ITEMS : [];
+  const visibleFooter = role === "org_admin" ? FOOTER_NAV_ITEMS : role === "finance_approver" ? FINANCE_FOOTER_NAV_ITEMS : [];
   // Footer groups (Payments & Integrations) take part in the same single-expand accordion as the sections.
   const accordionSections = [...visibleSections, ...visibleFooter.filter((item) => item.children)];
 

@@ -265,6 +265,12 @@ def test_platform_routes_refuse_tenant_users(client_for, world):
 
 # Tax routes with an id placeholder that this module does not drive, and why.
 COVERAGE_EXEMPT = {
+    "Finance Approver checker routes (15 Dec 2026): tenant-scoped getters; another tenant gets 404, driven in "
+    "test_finance_checker.py": [
+        "/api/v1/tax/registrations/{registration_id}/check/approve", "/api/v1/tax/registrations/{registration_id}/check/reject",
+        "/api/v1/tax/activations/{activation_id}/check/approve", "/api/v1/tax/activations/{activation_id}/check/reject",
+        "/api/v1/tax/finance-approvals/{request_id}/approve", "/api/v1/tax/finance-approvals/{request_id}/reject",
+    ],
     "mutating tax-API names for billing operations (commit, void, adjust); driven in test_tax_commit_void_adjust.py "
     "(another tenant gets 404 on each, and the invoice is untouched)": [
         "/api/v1/tax/invoices/{invoice_id}/commit", "/api/v1/tax/invoices/{invoice_id}/void",

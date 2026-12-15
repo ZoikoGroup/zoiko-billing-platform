@@ -78,6 +78,7 @@ def would_refuse(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_
     return {
         "mode": current_mode(),
         "modes_by_action": {a: current_mode(a) for a in ACTION_LABELS},
+        "action_labels": dict(ACTION_LABELS),
         "overrides": dict(getattr(settings, "ROLE_ALIGNMENT_MODES", None) or {}),
         "days": days,
         "totals_by_action": [{"action": a, "action_label": ACTION_LABELS.get(a, a), "would_refuse": n}

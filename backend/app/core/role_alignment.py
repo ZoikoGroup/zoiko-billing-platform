@@ -85,10 +85,16 @@ def _phrase(roles: Collection[str]) -> str:
     return " or ".join(shown) or "a different role"
 
 
+#: action -> (roles allowed today, roles allowed once enforced). Filled by aligned_gate, so the capability list the
+#: screens use is always the same rule the route applies.
+GATE_RULES: dict[str, tuple[frozenset, frozenset]] = {}
+
+
 def aligned_gate(action: str, *, legacy: Collection[str], aligned: Collection[str]):
     """A route dependency. `legacy` = roles allowed today, `aligned` = roles allowed once enforced.
     `action` is the stable name shown in the Super Admin report."""
     legacy_set, aligned_set = frozenset(legacy), frozenset(aligned)
+    GATE_RULES[action] = (legacy_set, aligned_set)
 
     def dependency(current_user=Depends(get_current_user)):
         role = _role_value(current_user)
@@ -138,3 +144,26 @@ def must_hold(db, action: str, organization_id) -> bool:
         record_would_refuse(organization_id, action, "hold")
         return False
     return True
+
+
+# Capabilities that are plain role sets today (no flag). Mirrors the route gates named in the comment.
+_FIXED_CAPABILITIES: dict[str, frozenset] = {
+    "invoice.issue": frozenset(_BILLING_LEGACY),             # finalize, cancel, void: get_current_billing_admin
+    "audit_log.read": frozenset(_BILLING_LEGACY),            # /billing/audit-logs
+    "einvoice.read": frozenset(_BILLING_LEGACY),             # /api/v1/tax/einvoices, operations
+    "debit_note.create": frozenset(_BILLING_LEGACY),
+    "tax_evidence.read": frozenset({ROLE_ORG_ADMIN, ROLE_BILLING_ADMIN, ROLE_FINANCE_APPROVER, ROLE_SUPER_ADMIN}),
+    "tax_reports.read": frozenset({ROLE_ORG_ADMIN, ROLE_FINANCE_APPROVER, ROLE_SUPER_ADMIN}),
+    "finance_approval.decide": frozenset({ROLE_FINANCE_APPROVER}),
+    "tax_registration.check": frozenset({ROLE_FINANCE_APPROVER}),
+    "tax_activation.check": frozenset({ROLE_FINANCE_APPROVER}),
+}
+
+
+def capabilities_for(role: str) -> dict[str, bool]:
+    """What this role can do right now, per the current mode of each action. The server still enforces every route:
+    this list only lets a screen hide what the person cannot do instead of calling and being refused."""
+    out = {name: role in allowed for name, allowed in _FIXED_CAPABILITIES.items()}
+    for action, (legacy, aligned) in GATE_RULES.items():
+        out[action] = role in (aligned if current_mode(action) == "enforce" else legacy)
+    return dict(sorted(out.items()))

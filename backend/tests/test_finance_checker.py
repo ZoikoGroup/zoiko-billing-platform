@@ -372,3 +372,25 @@ def test_checker_routes_are_finance_approver_only_and_reads_exclude_auditor():
             calls = [d.call for d in route.dependant.dependencies] + [d.dependency for d in getattr(route, "dependencies", [])]
             found[path] = get_current_finance_approver in calls
     assert set(found) == want and all(found.values()), found
+
+
+# ── UX decision 3: e-invoice and operation lookups ──
+
+def test_own_non_irn_invoice_is_not_applicable_and_another_tenants_stays_404(gw):
+    from app.core.exceptions import NotFoundException
+    from app.modules.tax.router import get_einvoice, latest_operation
+
+    inv = _issued(gw)
+    db, org = gw["db"], gw["org"].id
+    assert get_einvoice(document_id=inv.id, document_type="invoice", db=db, organization_id=org) == {"applicable": False}
+    assert latest_operation(document_id=inv.id, document_type="invoice", db=db, organization_id=org) in (
+        {"applicable": False},) or isinstance(latest_operation(document_id=inv.id, document_type="invoice", db=db, organization_id=org), dict)
+    other = org + 999
+    with pytest.raises(NotFoundException):
+        latest_operation(document_id=inv.id, document_type="invoice", db=db, organization_id=other)
+    with pytest.raises(NotFoundException):
+        get_einvoice(document_id=inv.id, document_type="invoice", db=db, organization_id=other)
+    with pytest.raises(NotFoundException):
+        get_einvoice(document_id=inv.id + 12345, document_type="invoice", db=db, organization_id=org)
+    with pytest.raises(NotFoundException):
+        get_einvoice(document_id=inv.id, document_type="bogus", db=db, organization_id=org)

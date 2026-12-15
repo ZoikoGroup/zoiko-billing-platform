@@ -113,8 +113,24 @@ def latest_operation(document_id: int = Query(..., ge=1), document_type: str = Q
 
     row = OperationService(db).latest_for(organization_id, document_type, document_id)
     if row is None:
-        raise NotFoundException("Operation")
+        _not_applicable_or_404(db, organization_id, document_type, document_id, "Operation")
+        return {"applicable": False}
     return view_operation(row)
+
+
+def _not_applicable_or_404(db, organization_id: int, document_type: str, document_id: int, label: str) -> None:
+    """A document of this organization with no such record is simply "not applicable" (the caller returns 200
+    {applicable: false}); a document that is not this organization's, or does not exist, stays a 404 so nothing
+    reveals another tenant's documents."""
+    from app.core.exceptions import NotFoundException
+    from app.modules.billing.debit_note_models import DebitNote
+    from app.modules.billing.models import CreditNote, Invoice
+
+    model = {"invoice": Invoice, "credit_note": CreditNote, "debit_note": DebitNote}.get(document_type)
+    owned = model is not None and db.query(model.id).filter(
+        model.id == document_id, model.organization_id == organization_id).first() is not None
+    if not owned:
+        raise NotFoundException(label)
 
 
 @router.get("/market-capabilities/{country}", summary="What the platform supports in a country (states only)")
@@ -2033,7 +2049,8 @@ def get_einvoice(document_id: int = Query(..., ge=1), document_type: str = Query
 
     row = EInvoiceService(db).record_for(organization_id, document_type, document_id)
     if row is None:
-        raise NotFoundException("E-invoice record")
+        _not_applicable_or_404(db, organization_id, document_type, document_id, "E-invoice record")
+        return {"applicable": False}
     return view_record(row)
 
 

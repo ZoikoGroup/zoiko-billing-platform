@@ -3,6 +3,7 @@ import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, FileText, RefreshCw, AlertCircle, Loader2, Send, CheckCircle, Ban, Repeat, Printer, Copy, CreditCard, Undo2, Mail, X, Receipt, Trash2, RotateCcw, Bell, ShieldAlert, Edit3 } from "lucide-react";
 import { PageHeader, Button, Modal, StickyFooter, OverflowMenu, ActivityTimeline, CommunicationHistory } from "../../../components/billing-ui";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
+import useCapabilities from "../../../hooks/useCapabilities";
 import { invoiceApi, auditApi, paymentApi, stripeApi, governedTaxApi } from "../../../service/billingService";
 import { isEntitlementLimitError } from "../../../service/api";
 import { SubscriptionLimitReached, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
@@ -31,6 +32,7 @@ const normalizeCommunicationStatus = (comm) => {
 };
 
 export default function InvoiceDetailPage() {
+  const { can } = useCapabilities();
   const { singular, plural, getLabel } = useTerminology();
   const { id } = useParams();
   const navigate = useNavigate();
@@ -73,7 +75,8 @@ export default function InvoiceDetailPage() {
       // say "we attempted a send" — whether the email actually delivered lives
       // in the audit log's new_values.email_delivered. Surface it here so that
       // information isn't write-only after the initial send-time toast.
-      auditApi.list({ entity_type: "Invoice", entity_id: Number(id), per_page: 20 })
+      // Only roles that may read the audit log ask for it: no background refusals for the others.
+      (can("audit_log.read") ? auditApi.list({ entity_type: "Invoice", entity_id: Number(id), per_page: 20 }) : Promise.resolve([]))
         .then((d) => {
           const logs = Array.isArray(d) ? d : d?.items || [];
           setEmailHistory(logs.filter((log) => log.new_values && "email_delivered" in log.new_values));
@@ -358,10 +361,11 @@ export default function InvoiceDetailPage() {
   const paidAmount = Math.max(0, invoiceTotal - balanceDue);
   const currency = invoice.currency;
   const hasBalanceDue = balanceDue > 0.005;
-  const canFinalize = isDraft;
+  const mayIssue = can("invoice.issue");
+  const canFinalize = isDraft && mayIssue;
   const canRecordPayment = hasBalanceDue && (isSent || isOverdue || isPartiallyPaid);
   const canSendEmail = isDraft || isSent || isOverdue || isPartiallyPaid;
-  const canCancel = !isClosed;
+  const canCancel = !isClosed && mayIssue;
   const canRecalculate = !isClosed;
   const actionable = canFinalize || canRecordPayment || canSendEmail || canCancel || canRecalculate;
 
