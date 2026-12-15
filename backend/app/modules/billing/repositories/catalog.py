@@ -291,13 +291,14 @@ class PricingPlanRepository(BaseRepository[PricingPlan]):
         date_str: str,
     ) -> Optional[PricingPlan]:
         from sqlalchemy import or_
+        on = self._as_date(date_str)
         return self.db.query(PricingPlan).filter(
             PricingPlan.organization_id == organization_id,
             PricingPlan.product_id == product_id,
             PricingPlan.is_active == True,
-            PricingPlan.effective_from <= date_str,
+            PricingPlan.effective_from <= on,
             or_(
-                PricingPlan.effective_to >= date_str,
+                PricingPlan.effective_to >= on,
                 PricingPlan.effective_to.is_(None),
             ),
         ).first()
@@ -638,10 +639,13 @@ class PricingRuleRepository(BaseRepository[PricingRule]):
         if active_only:
             query = query.filter(PricingRule.is_active == True)
             query = query.filter(PricingRule.status == "active")
-        query = query.filter(PricingRule.effective_from <= (date or "9999-12-31"))
+        # BUG-15: must be a real date. A string here made every product price
+        # lookup fail on Postgres (date <= varchar).
+        on = self._as_date(date or "9999-12-31")
+        query = query.filter(PricingRule.effective_from <= on)
         query = query.filter(
             or_(
-                PricingRule.effective_to >= (date or "9999-12-31"),
+                PricingRule.effective_to >= on,
                 PricingRule.effective_to.is_(None),
             )
         )
@@ -1034,10 +1038,11 @@ class TaxPricingRepository(BaseRepository[TaxPricing]):
         if active_only:
             query = query.filter(TaxPricing.is_active == True)
         if date:
-            query = query.filter(TaxPricing.effective_from <= date)
+            on = self._as_date(date)
+            query = query.filter(TaxPricing.effective_from <= on)
             query = query.filter(
                 or_(
-                    TaxPricing.effective_to >= date,
+                    TaxPricing.effective_to >= on,
                     TaxPricing.effective_to.is_(None),
                 )
             )

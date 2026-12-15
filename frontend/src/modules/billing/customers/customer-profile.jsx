@@ -16,6 +16,7 @@ import { useCurrency } from '../utils/CurrencyContext';
 import { useTerminology } from '../utils/TerminologyContext';
 import { Spinner, ErrorState, EmptyState, StatusBadge as SharedStatusBadge } from '../../../components/billing-shared';
 import { currencyStep } from "../../../utils/currency";
+import { nameFieldError } from "../../../utils/text-validation";
 
 
 
@@ -129,7 +130,24 @@ function InvoiceStatusBadge({ status }) {
 
 
 
-function InlineEditField({ label, value, editing, onChange, type = 'text', required }) {
+// Name-like fields that may not contain emoji (BUG-14), with their error label.
+const PROFILE_NAME_FIELDS = {
+  display_name: 'Display name', company_name: 'Company name', legal_name: 'Legal name',
+  first_name: 'First name', last_name: 'Last name',
+};
+const CONTACT_NAME_FIELDS = { first_name: 'First name', last_name: 'Last name' };
+
+/** Inline emoji errors for the given name fields of `form`, keyed by field. */
+function nameErrorsFor(form, fields) {
+  const errors = {};
+  for (const [field, label] of Object.entries(fields)) {
+    const msg = nameFieldError(label, form?.[field]);
+    if (msg) errors[field] = msg;
+  }
+  return errors;
+}
+
+function InlineEditField({ label, value, editing, onChange, type = 'text', required, error }) {
   if (!editing) {
     return (
       <div>
@@ -146,8 +164,11 @@ function InlineEditField({ label, value, editing, onChange, type = 'text', requi
         value={value}
         onChange={(e) => onChange(e.target.value)}
         required={required}
-        className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30"
+        aria-label={label}
+        aria-invalid={error ? true : undefined}
+        className={`mt-1 block w-full rounded-lg border px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 ${error ? 'border-red-400' : 'border-slate-300'}`}
       />
+      {error && <p role="alert" className="mt-1 text-xs font-medium text-red-600">{error}</p>}
     </div>
   );
 }
@@ -250,6 +271,9 @@ export default function CustomerProfilePage() {
   const [tagInput, setTagInput] = useState('');
 
   const [contactForm, setContactForm] = useState({ first_name: '', last_name: '', email: '', phone: '', job_title: '', department: '', is_primary: false });
+  // BUG-14: emoji in a name field shows inline and keeps Save disabled.
+  const profileNameErrors = editing ? nameErrorsFor(editForm, PROFILE_NAME_FIELDS) : {};
+  const contactNameErrors = nameErrorsFor(contactForm, CONTACT_NAME_FIELDS);
   const [showContactForm, setShowContactForm] = useState(false);
   const [editingContactId, setEditingContactId] = useState(null);
   const [contactSaving, setContactSaving] = useState(false);
@@ -707,6 +731,11 @@ export default function CustomerProfilePage() {
 
   const handleSave = async () => {
     const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const nameError = Object.values(nameErrorsFor(editForm, PROFILE_NAME_FIELDS))[0];
+    if (nameError) {
+      setError(nameError);
+      return;
+    }
     if (editForm.customer_type === 'business' && !editForm.company_name?.trim()) {
       setError(`Company name is required for business ${plural.toLowerCase()}`);
       return;
@@ -767,6 +796,11 @@ export default function CustomerProfilePage() {
 
   const handleSaveContact = async (e) => {
     e.preventDefault();
+    const contactNameError = Object.values(nameErrorsFor(contactForm, CONTACT_NAME_FIELDS))[0];
+    if (contactNameError) {
+      setContactFormError(contactNameError);
+      return;
+    }
     try {
       setContactSaving(true);
       setContactFormError(null);
@@ -1282,9 +1316,9 @@ export default function CustomerProfilePage() {
             <div className="mb-8">
               <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2 mb-4"><Building2 size={16} className="text-brand-500" /> Company Information</h4>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                <InlineEditField label="Display Name" value={editForm.display_name} editing={editing} onChange={(v) => setEditForm({ ...editForm, display_name: v })} />
-                <InlineEditField label="Company Name" value={editForm.company_name} editing={editing} onChange={(v) => setEditForm({ ...editForm, company_name: v })} />
-                <InlineEditField label="Legal Name" value={editForm.legal_name} editing={editing} onChange={(v) => setEditForm({ ...editForm, legal_name: v })} />
+                <InlineEditField label="Display Name" value={editForm.display_name} editing={editing} error={editing ? profileNameErrors.display_name : undefined} onChange={(v) => setEditForm({ ...editForm, display_name: v })} />
+                <InlineEditField label="Company Name" value={editForm.company_name} editing={editing} error={editing ? profileNameErrors.company_name : undefined} onChange={(v) => setEditForm({ ...editForm, company_name: v })} />
+                <InlineEditField label="Legal Name" value={editForm.legal_name} editing={editing} error={editing ? profileNameErrors.legal_name : undefined} onChange={(v) => setEditForm({ ...editForm, legal_name: v })} />
                 {!editing && <InlineEditField label="Customer Code" value={customer?.customer_code} editing={false} />}
                 {editing ? (
                   <div>
@@ -1302,8 +1336,8 @@ export default function CustomerProfilePage() {
                 )}
                 {editing && (
                   <>
-                    <InlineEditField label="First Name" value={editForm.first_name} editing onChange={(v) => setEditForm({ ...editForm, first_name: v })} />
-                    <InlineEditField label="Last Name" value={editForm.last_name} editing onChange={(v) => setEditForm({ ...editForm, last_name: v })} />
+                    <InlineEditField label="First Name" value={editForm.first_name} editing error={profileNameErrors.first_name} onChange={(v) => setEditForm({ ...editForm, first_name: v })} />
+                    <InlineEditField label="Last Name" value={editForm.last_name} editing error={profileNameErrors.last_name} onChange={(v) => setEditForm({ ...editForm, last_name: v })} />
                   </>
                 )}
                 {!editing && (customer?.first_name || customer?.last_name) && (
@@ -1605,12 +1639,16 @@ export default function CustomerProfilePage() {
                 <div>
                   <label htmlFor="contact-first_name" className="block text-xs font-medium text-slate-700 mb-1">First Name *</label>
                   <input id="contact-first_name" required value={contactForm.first_name} onChange={(e) => setContactForm({ ...contactForm, first_name: e.target.value })}
-                    className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                    aria-invalid={contactNameErrors.first_name ? true : undefined}
+                    className={`block w-full rounded-lg border px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 ${contactNameErrors.first_name ? 'border-red-400' : 'border-slate-300'}`} />
+                  {contactNameErrors.first_name && <p role="alert" className="mt-1 text-xs font-medium text-red-600">{contactNameErrors.first_name}</p>}
                 </div>
                 <div>
                   <label htmlFor="contact-last_name" className="block text-xs font-medium text-slate-700 mb-1">Last Name *</label>
                   <input id="contact-last_name" required value={contactForm.last_name} onChange={(e) => setContactForm({ ...contactForm, last_name: e.target.value })}
-                    className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                    aria-invalid={contactNameErrors.last_name ? true : undefined}
+                    className={`block w-full rounded-lg border px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 ${contactNameErrors.last_name ? 'border-red-400' : 'border-slate-300'}`} />
+                  {contactNameErrors.last_name && <p role="alert" className="mt-1 text-xs font-medium text-red-600">{contactNameErrors.last_name}</p>}
                 </div>
                 <div>
                   <label htmlFor="contact-email" className="block text-xs font-medium text-slate-700 mb-1">Email *</label>
@@ -1648,7 +1686,7 @@ export default function CustomerProfilePage() {
                 <label htmlFor="is_primary" className="text-sm text-slate-700">Set as primary contact</label>
               </div>
               <div className="flex gap-2 mt-4">
-                <button type="submit" disabled={contactSaving}
+                <button type="submit" disabled={contactSaving || Object.keys(contactNameErrors).length > 0}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-brand-600 rounded-lg hover:bg-brand-700 disabled:opacity-50 transition-colors">
                   {contactSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />} {editingContactId ? 'Update' : 'Add'} Contact
                 </button>
@@ -2447,7 +2485,7 @@ export default function CustomerProfilePage() {
             className="px-3 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors">
             Cancel
           </button>
-          <button onClick={handleSave} disabled={saving}
+          <button onClick={handleSave} disabled={saving || Object.keys(profileNameErrors).length > 0}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-brand-600 rounded-lg hover:bg-brand-700 disabled:opacity-50 transition-colors">
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />} Save Changes
           </button>

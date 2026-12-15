@@ -296,16 +296,23 @@ export default function LoginPage() {
     "group flex w-full items-center gap-4 rounded-xl border border-slate-200 bg-white px-5 py-3 text-[15px] font-semibold text-slate-800 transition hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-100 disabled:cursor-not-allowed disabled:opacity-60 lg:py-[clamp(6px,1.15vh,12px)]";
 
   return (
-    // Desktop: exactly one viewport tall with no page scroll. Artwork and a
-    // fixed-width form column sit in one rounded frame, centred and inset from
-    // the window edges. The artwork column is sized from the frame height so
-    // the image is shown whole, and only the form column scrolls if a short
-    // window can't fit the card.
+    // Desktop: full-bleed, exactly one viewport tall with no page scroll. The
+    // artwork panel takes all the width the form column doesn't, so there are
+    // no empty bands at the window edges on wide screens (BUG-09). The
+    // portrait artwork is shown whole (object-contain) over a blurred,
+    // full-cover copy of itself, so the panel reads as one continuous image
+    // at any aspect ratio. Only the form column scrolls if a short window
+    // can't fit the card.
     // Below lg the artwork stacks above the form and the page scrolls.
-    <div className="min-h-dvh bg-[#EEF2F8] font-sans lg:flex lg:h-dvh lg:p-[clamp(10px,2.6vh,40px)] xl:px-[clamp(24px,5vw,120px)]">
-      <div className="lg:mx-auto lg:flex lg:h-full lg:max-w-full lg:overflow-hidden lg:rounded-[28px] lg:bg-white lg:shadow-[0_30px_80px_-40px_rgba(15,23,42,0.45)] lg:ring-1 lg:ring-slate-200/70">
-        {/* ── Left: brand artwork, cropped as-is from the approved design ── */}
-        <aside className="relative overflow-hidden bg-[#06122B] lg:h-full lg:shrink-0">
+    <div className="min-h-dvh bg-[#EEF2F8] font-sans lg:flex lg:h-dvh">
+      <div className="lg:flex lg:h-full lg:w-full lg:overflow-hidden lg:bg-white">
+        {/* ── Left: brand artwork, as-is from the approved design ── */}
+        <aside className="relative overflow-hidden bg-[#06122B] lg:flex lg:h-full lg:min-w-0 lg:flex-1 lg:items-center lg:justify-center">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 hidden scale-110 bg-cover bg-center opacity-70 blur-2xl lg:block"
+            style={{ backgroundImage: "url(/login-hero.webp)" }}
+          />
           <img
             src="/login-hero.webp"
             alt=""
@@ -313,7 +320,7 @@ export default function LoginPage() {
             height="1024"
             decoding="async"
             fetchPriority="high"
-            className="block max-h-[48vh] w-full object-cover object-top lg:h-full lg:max-h-none lg:w-auto lg:max-w-[56vw] lg:object-left-top"
+            className="relative block max-h-[48vh] w-full object-cover object-top lg:h-full lg:max-h-none lg:w-full lg:object-contain lg:object-center"
           />
           {/* The artwork's words, for screen readers (the image is decorative). */}
           <div className="sr-only">

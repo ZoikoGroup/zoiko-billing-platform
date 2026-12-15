@@ -21,6 +21,13 @@ from app.modules.billing.services.accounting_export_service import AccountingExp
 T0 = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
 
 
+@pytest.fixture(autouse=True)
+def _outbox_clock_is_t0(monkeypatch):
+    """Rows must be stamped with the same clock the workers run on. With the real clock they became due after T0
+    from 14 Dec 2026 10:00 UTC onwards, so no worker ever claimed them."""
+    monkeypatch.setattr(ob, "_now", lambda: T0)
+
+
 class Scripted(tp.EffectTransport):
     """Returns queued results in order; records every call. Test-only."""
     def __init__(self, *results, status=None):

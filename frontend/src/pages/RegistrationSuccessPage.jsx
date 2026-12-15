@@ -70,14 +70,8 @@ export default function RegistrationSuccessPage() {
           mounted ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0"
         }`}
       >
-        <div className="mb-8 flex items-center justify-center gap-2">
-          <span
-            className="grid h-10 w-10 place-items-center rounded-lg text-lg font-bold italic text-white"
-            style={{ background: "linear-gradient(135deg, #f97316 40%, #3b82f6 100%)" }}
-          >
-            1
-          </span>
-          <span className="text-lg font-bold tracking-tight text-slate-900">Zoiko Billing</span>
+        <div className="mb-8 flex justify-center">
+          <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="140" height="50" className="h-12 w-auto" />
         </div>
 
         <div className="rounded-2xl border border-slate-200/80 bg-white p-8 shadow-xl shadow-slate-900/[0.04] sm:p-10">

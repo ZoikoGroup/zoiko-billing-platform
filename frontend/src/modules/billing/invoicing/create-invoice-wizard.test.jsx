@@ -261,9 +261,7 @@ describe("CreateInvoiceWizard — validation blocks the money-creating action", 
 
     clickNext();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      /each line item needs a description and quantity > 0/i
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(/item #1 needs a description/i);
     // Still on step 3 — the line item description field is still present.
     expect(screen.getByLabelText(/description for item 1/i)).toBeInTheDocument();
     expect(mockInvoiceCreate).not.toHaveBeenCalled();
@@ -281,9 +279,7 @@ describe("CreateInvoiceWizard — validation blocks the money-creating action", 
 
     clickNext();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      /each line item needs a description and quantity > 0/i
-    );
+    expect(await screen.findByText(/Item #1: Quantity must be greater than 0/)).toBeInTheDocument();
     expect(mockInvoiceCreate).not.toHaveBeenCalled();
   });
 });
@@ -297,5 +293,76 @@ describe("CreateInvoiceWizard — Stepper navigation cannot bypass validation", 
     // clickable (Stepper only enables steps with idx < current).
     const actionsStepButton = screen.getByRole("button", { name: /actions/i });
     expect(actionsStepButton).toBeDisabled();
+  });
+});
+
+describe("CreateInvoiceWizard — due date validation (BUG-10)", () => {
+  it("flags a due date before the invoice date as soon as it is entered and blocks Next", async () => {
+    renderWizard();
+    await selectCustomer();
+    clickNext(); // step 1 -> 2
+    const issue = await screen.findByLabelText(/invoice date/i);
+    fireEvent.change(issue, { target: { value: "2026-12-07" } });
+    const due = screen.getByLabelText(/due date/i);
+    expect(due).toHaveAttribute("min", "2026-12-07");
+
+    fireEvent.change(due, { target: { value: "2026-09-01" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Due date cannot be before the invoice date");
+    expect(due).toHaveAttribute("aria-invalid", "true");
+
+    clickNext();
+    // Still on the details step: the date fields are still rendered.
+    expect(screen.getByLabelText(/due date/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Due date cannot be before the invoice date/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByLabelText(/description for item 1/i)).toBeNull();
+
+    fireEvent.change(due, { target: { value: "2027-01-06" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    clickNext();
+    expect(await screen.findByRole("button", { name: /add line item/i })).toBeInTheDocument();
+  });
+});
+
+describe("CreateInvoiceWizard — line item validation (BUG-11)", () => {
+  it("flags a negative unit price immediately and blocks Next", async () => {
+    renderWizard();
+    await selectCustomer();
+    clickNext(); // -> step 2
+    await screen.findByLabelText(/invoice date/i);
+    clickNext(); // -> step 3
+    await addLineItem({ description: "Widget", quantity: "1", unitPrice: "-0.22" });
+
+    const price = screen.getByLabelText(/unit price for item 1/i);
+    expect(price).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Unit price can't be negative")).toBeInTheDocument();
+
+    // A "-" typed at the keyboard is swallowed.
+    const keyEvent = new KeyboardEvent("keydown", { key: "-", bubbles: true, cancelable: true });
+    price.dispatchEvent(keyEvent);
+    expect(keyEvent.defaultPrevented).toBe(true);
+
+    clickNext();
+    expect(await screen.findByText(/Item #1: Unit price can't be negative/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/global discount/i)).toBeNull();
+
+    fireEvent.change(price, { target: { value: "10" } });
+    expect(screen.queryByText("Unit price can't be negative")).toBeNull();
+    await waitForProductSelectorToSettle();
+    clickNext();
+    expect(await screen.findByLabelText(/global discount/i)).toBeInTheDocument();
+  });
+
+  it("flags discount and tax outside 0-100%", async () => {
+    renderWizard();
+    await selectCustomer();
+    clickNext();
+    await screen.findByLabelText(/invoice date/i);
+    clickNext();
+    await addLineItem({ description: "Widget", quantity: "1", unitPrice: "10" });
+    fireEvent.change(screen.getByLabelText(/discount for item 1/i), { target: { value: "120" } });
+    fireEvent.change(screen.getByLabelText(/tax for item 1/i), { target: { value: "-5" } });
+    expect(screen.getByText("Discount must be between 0 and 100%")).toBeInTheDocument();
+    expect(screen.getByText("Tax must be between 0 and 100%")).toBeInTheDocument();
+    await waitForProductSelectorToSettle();
   });
 });

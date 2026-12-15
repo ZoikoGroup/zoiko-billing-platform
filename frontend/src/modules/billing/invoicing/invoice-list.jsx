@@ -3,13 +3,13 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Receipt, Filter, X, RefreshCw,
   AlertCircle, CheckCircle, Clock, Plus,
-  Calendar, DollarSign, Send, Ban, Download,
+  Calendar, DollarSign, Send, Ban, Download, Trash2,
   Wallet, BarChart3
 } from "lucide-react";
 import { invoiceApi } from "../../../service/billingService";
 import { getCurrencySelectOptions } from "../../../utils/currency";
 import { formatDisplayDate, formatDisplayCurrency } from "../../../utils/billing-helpers";
-import { PageSkeleton, ErrorState, StatusBadge as SharedStatusBadge, Pagination } from "../../../components/billing-shared";
+import { useConfirmationDialog, PageSkeleton, ErrorState, StatusBadge as SharedStatusBadge, Pagination } from "../../../components/billing-shared";
 import { toIso } from "../utils/DateRangeContext";
 import { useTerminology } from "../utils/TerminologyContext";
 import { PageHeader, Button, DataTable, SearchInput, Select } from "../../../components/billing-ui";
@@ -77,6 +77,13 @@ export default function InvoicingPage() {
   const [sortField, setSortField] = useState("created_at");
   const [sortDir, setSortDir] = useState("desc");
   const [selectedInvoices, setSelectedInvoices] = useState([]);
+  const { confirm, ConfirmationDialog } = useConfirmationDialog();
+  // Outcome of a bulk action: { tone: "success" | "error" | "info", text }.
+  // The page-level `error` only renders while the list is empty, so a failed
+  // bulk action used to show nothing at all (BUG-16).
+  const [notice, setNotice] = useState(null);
+  // Every invoice loaded so far: a selection can span pages.
+  const seenInvoicesRef = useRef(new Map());
 
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -127,6 +134,7 @@ export default function InvoicingPage() {
       }, { signal: abortController.signal });
       if (seq !== fetchSeqRef.current) return;
       const items = data.items || data.data || data || [];
+      (Array.isArray(items) ? items : []).forEach((inv) => seenInvoicesRef.current.set(inv.id, inv));
       setInvoices(Array.isArray(items) ? items : []);
       setTotal(data.total || items.length || 0);
       if (!recentCapturedRef.current) {
@@ -219,8 +227,51 @@ export default function InvoicingPage() {
     setSortDir((d) => (field === sortField ? (d === "asc" ? "desc" : "asc") : "asc"));
   };
 
+  const countLabel = (n) => `${n} invoice${n === 1 ? "" : "s"}`;
+
+  // Only drafts can be deleted: an issued (even cancelled) invoice number has
+  // to stay on record. A mixed selection deletes its drafts and says what was
+  // left alone, instead of the server refusing the whole batch.
+  const handleBulkDelete = async () => {
+    setNotice(null);
+    const drafts = selectedInvoices.filter((id) => seenInvoicesRef.current.get(id)?.status === "draft");
+    const kept = selectedInvoices.length - drafts.length;
+    if (drafts.length === 0) {
+      setNotice({
+        tone: "info",
+        text: `${kept === 1 ? "This invoice" : `These ${kept} invoices`} can't be deleted. Only drafts can be deleted, because issued and cancelled invoices must stay on record. To void an unpaid invoice, use Cancel.`,
+      });
+      return;
+    }
+    const names = drafts.slice(0, 5).map((id) => seenInvoicesRef.current.get(id)?.invoice_number || `#${id}`).join(", ");
+    const more = drafts.length > 5 ? ` and ${drafts.length - 5} more` : "";
+    const keptText = kept === 1 ? " 1 selected invoice is not a draft and will be kept." : ` ${kept} selected invoices are not drafts and will be kept.`;
+    const ok = await confirm({
+      title: drafts.length === 1 ? "Delete draft invoice" : `Delete ${drafts.length} draft invoices`,
+      message: `Permanently delete ${names}${more}? This cannot be undone.${kept > 0 ? keptText : ""}`,
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
+    try {
+      setRefreshing(true);
+      await invoiceApi.bulkDelete(drafts);
+      drafts.forEach((id) => seenInvoicesRef.current.delete(id));
+      setRecentInvoices((cur) => cur.filter((inv) => !drafts.includes(inv.id)));
+      setSelectedInvoices([]);
+      const keptNote = kept > 0 ? ` ${countLabel(kept)} kept because ${kept === 1 ? "it isn't a draft" : "they aren't drafts"}.` : "";
+      setNotice({ tone: "success", text: `${countLabel(drafts.length)} deleted.${keptNote}` });
+      await fetchInvoices();
+    } catch (err) {
+      setNotice({ tone: "error", text: err?.detail || err?.message || "The selected invoices could not be deleted. Please try again." });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const runBulkInvoiceAction = async (action) => {
     if (selectedInvoices.length === 0) return;
+    if (action === "delete") { await handleBulkDelete(); return; }
+    setNotice(null);
     try {
       setRefreshing(true);
       if (action === "export") {
@@ -230,12 +281,6 @@ export default function InvoicingPage() {
         const a = document.createElement("a"); a.href = url; a.download = `invoices-export-${new Date().toISOString().split("T")[0]}.json`; a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         setSelectedInvoices([]);
-        return;
-      }
-      if (action === "delete") {
-        await invoiceApi.bulkDelete(selectedInvoices);
-        setSelectedInvoices([]);
-        await fetchInvoices();
         return;
       }
       
@@ -253,11 +298,20 @@ export default function InvoicingPage() {
         if (action === "cancel") return invoiceApi.cancel(id, "Cancelled from invoice list");
         return Promise.resolve();
       });
-      await Promise.allSettled(calls);
+      const results = await Promise.allSettled(calls);
+      const failed = results.filter((r) => r.status === "rejected");
+      const done = results.length - failed.length;
+      const past = { finalize: "finalized", send: "sent", cancel: "cancelled" }[action] || "updated";
+      if (failed.length === 0) {
+        setNotice({ tone: "success", text: `${countLabel(done)} ${past}.` });
+      } else {
+        const reason = failed[0].reason?.detail || failed[0].reason?.message;
+        setNotice({ tone: "error", text: `${done} of ${countLabel(results.length)} ${past}; ${failed.length} failed${reason ? `: ${reason}` : "."}` });
+      }
       setSelectedInvoices([]);
       await fetchInvoices();
     } catch (err) {
-      setError(err?.detail || err?.message || "Bulk action failed");
+      setNotice({ tone: "error", text: err?.detail || err?.message || "Bulk action failed" });
     } finally {
       setRefreshing(false);
     }
@@ -408,6 +462,16 @@ export default function InvoicingPage() {
           </div>
         </div>
         <div className="p-6">
+          {notice && (
+            <div role={notice.tone === "error" ? "alert" : "status"}
+              className={`mb-4 flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm ${
+                { success: "border-emerald-200 bg-emerald-50 text-emerald-800", error: "border-red-200 bg-red-50 text-red-700" }[notice.tone]
+                || "border-amber-200 bg-amber-50 text-amber-800"}`}>
+              <p className="flex-1">{notice.text}</p>
+              <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" className="shrink-0 opacity-70 hover:opacity-100"><X size={16} /></button>
+            </div>
+          )}
+          {ConfirmationDialog}
           <DataTable
             columns={columns}
             data={invoices}
@@ -423,7 +487,7 @@ export default function InvoicingPage() {
               { label: "Send", icon: Send, onClick: () => runBulkInvoiceAction("send") },
               { label: "Cancel", icon: Ban, onClick: () => runBulkInvoiceAction("cancel") },
               { label: "Export (JSON)", icon: Download, onClick: () => runBulkInvoiceAction("export") },
-              { label: "Delete", icon: Ban, onClick: () => runBulkInvoiceAction("delete") },
+              { label: "Delete", icon: Trash2, onClick: () => runBulkInvoiceAction("delete") },
             ]}
             emptyTitle="No invoices found"
             emptyMessage={search || statusFilter || currencyFilter || dateFrom || dateTo ? "Try adjusting your search or filters" : "No invoices yet"}

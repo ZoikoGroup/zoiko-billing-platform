@@ -288,7 +288,8 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
     let resolvedPrice = basePrice;
     let availablePlans = null;
     let needsPlanSelection = false;
-    const plans = await pricingApi.listByProduct(p.id);
+    // A failed plan lookup falls back to the catalog price, like the single-select path.
+    const plans = await pricingApi.listByProduct(p.id).catch(() => []);
     const active = Array.isArray(plans) ? plans : plans?.items || [];
     if (active.length === 1) {
       try {

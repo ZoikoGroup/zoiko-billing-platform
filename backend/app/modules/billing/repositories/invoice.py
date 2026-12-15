@@ -4,10 +4,10 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import and_, func, case, extract, or_
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import joinedload
 
-from app.core.exceptions import BadRequestException
+from app.core.exceptions import BadRequestException, ConflictException
 from app.modules.billing.models import (
     CommunicationEventStatus,
     Invoice,
@@ -180,8 +180,8 @@ class InvoiceRepository(BaseRepository[Invoice]):
         return self.db.query(Invoice).options(joinedload(Invoice.customer)).filter(
             Invoice.organization_id == organization_id,
             Invoice.is_active == True,
-            Invoice.due_date >= start_date,
-            Invoice.due_date <= end_date,
+            Invoice.due_date >= self._as_date(start_date, "start_date"),
+            Invoice.due_date <= self._as_date(end_date, "end_date"),
         ).all()
 
     def get_overdue_by_customer(
@@ -484,8 +484,15 @@ class InvoiceRepository(BaseRepository[Invoice]):
             Invoice.id.in_(ids),
             Invoice.organization_id == organization_id,
         )
-        deleted = query.delete(synchronize_session="fetch")
-        self.db.commit()
+        try:
+            deleted = query.delete(synchronize_session="fetch")
+            self.db.commit()
+        except IntegrityError as exc:
+            # Debit notes and tax records hold their invoice (ON DELETE RESTRICT).
+            self.db.rollback()
+            raise ConflictException(
+                "Nothing was deleted: at least one of these drafts has debit notes or tax records linked to it."
+            ) from exc
         return deleted
 
     def _build_filtered_query(self, organization_id: int, active_only: bool = True, **filters: Any):

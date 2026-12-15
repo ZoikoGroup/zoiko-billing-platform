@@ -454,6 +454,7 @@ class BillingConfigurationService:
         errors = []
         validators = {
             "billing_email": validate_email,
+            "support_email": validate_email,
             "billing_phone": validate_phone,
             "website": validate_website,
             "gst_number": validate_gst,
@@ -743,6 +744,7 @@ class BillingConfigurationService:
 
         field_validators = {
             "billing_email": (config.billing_email, validate_email),
+            "support_email": (config.support_email, validate_email),
             "billing_phone": (config.billing_phone, validate_phone),
             "website": (config.website, validate_website),
             "gst_number": (config.gst_number, validate_gst),

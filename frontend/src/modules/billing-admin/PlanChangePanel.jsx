@@ -16,6 +16,7 @@ import { platformSelfServiceApi, invalidateZoikoSubscriptionCache } from "../../
 import { formatOrgMoney } from "./workspace-format";
 import { Button, Modal } from "../../components/billing-ui";
 import { formatDisplayDate } from "../../utils/billing-helpers";
+import { useCurrency } from "../billing/utils/CurrencyContext";
 import { PLAN_ORDER, PLAN_CATALOG, PLAN_ACCENTS, POPULAR_PLAN, FEATURE_META, catalogKeyFor } from "./zoikoPlanCatalog";
 
 const num = (n) => Number(n).toLocaleString("en-US");
@@ -39,6 +40,14 @@ function fmtDate(iso) {
 }
 
 const money = (amount, currency) => formatOrgMoney(amount, { default_currency: currency || "USD" });
+// Zoiko plans are priced and charged in the plan's own currency (USD), not in
+// the organization's invoicing currency. "$" alone is ambiguous next to an
+// INR/CAD/AUD org, so every amount we ask the org to pay carries its code.
+const codeOf = (currency) => (currency || "USD").toUpperCase();
+const moneyWithCode = (amount, currency) => {
+  const formatted = money(amount, codeOf(currency));
+  return formatted === "—" ? formatted : `${formatted} ${codeOf(currency)}`;
+};
 
 /**
  * Upgrade / downgrade UI for the org's own Zoiko plan.
@@ -80,6 +89,10 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
       cancelled = true;
     };
   }, [subscription?.plan_code, pendingChange?.id]);
+
+  // The org's own invoicing currency, only to explain that it doesn't apply here.
+  const { baseCurrency: orgCurrencyRaw, loading: orgCurrencyLoading } = useCurrency();
+  const orgCurrency = !orgCurrencyLoading && typeof orgCurrencyRaw === "string" ? orgCurrencyRaw.toUpperCase() : "";
 
   const current = plans?.find((p) => p.is_current) || null;
   const currentPrice = current ? Number(current.price_amount) : subscription?.price_amount != null ? Number(subscription.price_amount) : null;
@@ -138,7 +151,7 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
           return;
         }
         setNotice(
-          `Invoice ${res.invoice_number || ""} for ${money(res.amount, res.currency)} was created. Complete payment to switch plans.`,
+          `Invoice ${res.invoice_number || ""} for ${moneyWithCode(res.amount, res.currency)} was created. Complete payment to switch plans.`,
         );
       } else if (res?.status === "applied") {
         setNotice(`You're now on ${selected.plan_name}.`);
@@ -189,6 +202,10 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
   const canChoose =
     trial || subscription?.status === "active" || subscription?.status === "scheduled_change" || isScheduled || isAwaitingPayment;
   const scheduledPlanId = isScheduled ? pendingChange.to_plan_id : null;
+  const pricedPlans = (plans && plans.length ? plans : CATALOG_CARDS).filter((p) => p.price_amount != null);
+  const planCurrencies = [...new Set(pricedPlans.map((p) => codeOf(p.currency)))];
+  const planCurrency = planCurrencies.length === 1 ? planCurrencies[0] : null;
+  const orgCurrencyDiffers = Boolean(planCurrency && orgCurrency && orgCurrency !== planCurrency);
 
   return (
     <section className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-5" aria-label="Change plan">
@@ -235,7 +252,7 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
             <div>
               <p className="font-semibold">Upgrade to {pendingChange.to_plan_name} awaiting payment</p>
               <p className="text-xs text-amber-800 mt-0.5">
-                Pay {money(pendingChange.amount_due, pendingChange.currency)} to switch plans. Nothing changes until the payment clears.
+                Pay {moneyWithCode(pendingChange.amount_due, pendingChange.currency)} to switch plans. Nothing changes until the payment clears.
               </p>
             </div>
           </div>
@@ -276,6 +293,20 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
           {plansFailed && (
             <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
               Live prices couldn't be loaded, so these are the standard plans. Refresh the page to choose one.
+            </p>
+          )}
+          {planCurrency && (
+            <p
+              role="note"
+              data-testid="plan-currency-note"
+              className="flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2.5 text-xs font-medium text-slate-600"
+            >
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1A56DB]" />
+              <span>
+                Plan prices are in <strong>{planCurrency}</strong>, and your Zoiko subscription is billed and charged in {planCurrency}.
+                {orgCurrencyDiffers &&
+                  ` Your organization currency (${orgCurrency}) applies to the invoices you send your customers, not to your Zoiko plan. Your bank or card issuer may apply its own conversion.`}
+              </span>
             </p>
           )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -335,7 +366,10 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
                     <p className="text-3xl font-extrabold tracking-tight text-[#0B192C]">
                       {isEnterprise ? "Custom" : money(plan.price_amount, plan.currency)}
                       {!isEnterprise && (
-                        <span className="text-xs font-medium text-slate-400"> / {plan.billing_interval === "annual" ? "year" : "month"}</span>
+                        <span className="text-xs font-medium text-slate-400">
+                          {" "}
+                          {codeOf(plan.currency)} / {plan.billing_interval === "annual" ? "year" : "month"}
+                        </span>
                       )}
                     </p>
 
@@ -482,12 +516,12 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
               {direction === "purchase" ? (
                 <div className="rounded-xl bg-blue-50 border border-blue-100 p-4 text-sm text-blue-900 space-y-1">
                   <p className="font-semibold">
-                    Pay {money(selected.price_amount, selected.currency)} today
+                    Pay {moneyWithCode(selected.price_amount, selected.currency)} today
                   </p>
                   <p className="text-xs text-blue-700">
                     That's the first {selected.billing_interval === "annual" ? "year" : "month"} of {selected.plan_name}. {subscription?.status === "trialing"
                       ? "Your free trial keeps running until the payment clears, then "
-                      : "As soon as the payment clears, "}{selected.plan_name} starts straight away with its full limits and renews at {money(selected.price_amount, selected.currency)}.
+                      : "As soon as the payment clears, "}{selected.plan_name} starts straight away with its full limits and renews at {moneyWithCode(selected.price_amount, selected.currency)}.
                   </p>
                 </div>
               ) : null}
@@ -495,11 +529,11 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
               <dl className="grid grid-cols-2 gap-3 text-sm">
                 <div>
                   <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Current</dt>
-                  <dd className="font-semibold text-slate-800">{money(impact?.current_price, impact?.currency)}</dd>
+                  <dd className="font-semibold text-slate-800">{moneyWithCode(impact?.current_price, impact?.currency)}</dd>
                 </div>
                 <div>
                   <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">New</dt>
-                  <dd className="font-semibold text-slate-800">{money(impact?.target_price, impact?.currency)}</dd>
+                  <dd className="font-semibold text-slate-800">{moneyWithCode(impact?.target_price, impact?.currency)}</dd>
                 </div>
               </dl>
               )}
@@ -509,11 +543,11 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
                   {impact?.estimated_period_delta != null && Number(impact.estimated_period_delta) > 0 ? (
                     <>
                       <p className="font-semibold">
-                        Pay {money(Number(impact.estimated_period_delta).toFixed(2), impact?.currency)} today
+                        Pay {moneyWithCode(Number(impact.estimated_period_delta).toFixed(2), impact?.currency)} today
                       </p>
                       <p className="text-xs text-blue-700">
                         That's the price difference for the remaining {impact.days_remaining_in_period} day
-                        {impact.days_remaining_in_period === 1 ? "" : "s"} of this billing period. Your new plan starts as soon as the payment clears, and renews at {money(impact?.target_price, impact?.currency)}.
+                        {impact.days_remaining_in_period === 1 ? "" : "s"} of this billing period. Your new plan starts as soon as the payment clears, and renews at {moneyWithCode(impact?.target_price, impact?.currency)}.
                       </p>
                     </>
                   ) : (

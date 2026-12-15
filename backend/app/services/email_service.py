@@ -205,7 +205,7 @@ def _get_org_branding(organization_id=None, db=None) -> dict:
 
                 return {
                     "company_name": company_name,
-                    "support_email": config.billing_email or "",
+                    "support_email": getattr(config, "support_email", None) or config.billing_email or "",
                     "website": config.website or "",
                     "logo_url": config.logo_url or _default_logo_url(),
                     "invoice_footer": config.invoice_footer or "",
