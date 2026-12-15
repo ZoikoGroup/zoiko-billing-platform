@@ -227,3 +227,18 @@ def test_customer_tax_evidence_read_stays_open_to_every_tenant_role_including_au
         assert not any(n.startswith("aligned_gate_") for n in names)
         assert not {"get_current_billing_admin", "get_current_org_admin", "get_current_finance_approver",
                     "get_tax_evidence_reader", "require_tax_report_role"} & set(names)
+
+
+def test_report_lists_tenants_that_have_no_finance_approver(event_db):
+    from app.modules.auth.models import User, UserRole
+
+    a = Organization(organization_name="Has FA", organization_code="HASFA")
+    b = Organization(organization_name="No FA", organization_code="NOFA")
+    event_db.add_all([a, b]); event_db.commit()
+    event_db.add(User(email="fa@hasfa.example", hashed_password="x", role=UserRole.FINANCE_APPROVER, organization_id=a.id,
+                      first_name="F", last_name="A", is_active=True, is_verified=True))
+    event_db.add(User(email="ba@nofa.example", hashed_password="x", role=UserRole.BILLING_ADMIN, organization_id=b.id,
+                      first_name="B", last_name="A", is_active=True, is_verified=True))
+    event_db.commit()
+    out = would_refuse(days=30, db=event_db)
+    assert [t["organization_code"] for t in out["tenants_without_finance_approver"]] == ["NOFA"]

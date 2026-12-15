@@ -815,3 +815,9 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 - Part 5: fixed UX-001, 002, 003, 005, 006, 007, 008, 009, 011, 012, 019 (no tax result, permission or API change); UX-010 partly. Each fix has a frontend test. Open: UX-004 (decision, register row `UX-004`), UX-013..017 need decisions, UX-018 open.
 - Not verified: a full re-run of the walkthrough after the fixes; contrast on seven platform/credit-note screens.
 
+
+## 15 Dec 2026 role alignment (docs/ux/ROLE_PERMISSION_MATRIX.md, ROLE_ALIGNMENT_CHANGE_LIST.md)
+- Matrix of guide vs backend vs UI for Org Admin, Billing Admin, Finance Approver and the auditor (plain user): no permission changed by it.
+- P0 found and fixed for everyone (no flag): permanent deletion of a customer had no application guard against billing documents (only the PostgreSQL RESTRICT key); now refused with "archive instead". Invoice bulk-delete was already draft-only; pinned.
+- `ROLE_ALIGNMENT_MODE` off|audit|enforce, default off: Stripe connect/sync/disconnect, provider credentials, webhook replay (Org Admin); accounting export and payout reconciliation (Org Admin + Finance Approver); tax registrations and activation proposals (Org Admin); customer hard-delete, bulk-delete of products and draft invoices (Org Admin). Audit mode counts would-refuse per tenant/action/role (table `role_alignment_events`, migration a1c3e5b7d9f1); Super Admin report `GET /api/super-admin/role-alignment/would-refuse`, with the list of tenants that have no Finance Approver.
+- Not built: C1-C6 (tenant checker for registrations/activations, debit notes/adjustments, period close, export approval) awaiting answers in ROLE_ALIGNMENT_CHANGE_LIST.md; decision 7 (invoice page by capability) waits for the capability list (UX decision 4); guides not yet rewritten for the new roles (they describe today's behaviour).

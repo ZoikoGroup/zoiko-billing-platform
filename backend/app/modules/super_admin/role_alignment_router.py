@@ -53,6 +53,14 @@ def would_refuse(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_
         "would_refuse": int(total or 0),
         "last_seen": last.isoformat() if last else None,
     } for oid, action, role, total, last in rows]
+    # Impact view for the checker rule: tenants that have no active Finance Approver user today.
+    from app.modules.auth.models import User, UserRole
+
+    with_fa = {oid for (oid,) in db.query(User.organization_id).filter(
+        User.role == UserRole.FINANCE_APPROVER, User.is_active == True).distinct()}  # noqa: E712
+    without_fa = [{"organization_id": oid, "organization": name, "organization_code": code}
+                  for oid, name, code in db.query(Organization.id, Organization.organization_name, Organization.organization_code)
+                  .order_by(Organization.id).all() if oid not in with_fa]
     by_action: dict = {}
     for i in items:
         by_action[i["action"]] = by_action.get(i["action"], 0) + i["would_refuse"]
@@ -62,5 +70,6 @@ def would_refuse(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_
         "totals_by_action": [{"action": a, "action_label": ACTION_LABELS.get(a, a), "would_refuse": n}
                              for a, n in sorted(by_action.items())],
         "items": items,
+        "tenants_without_finance_approver": without_fa,
         "note": "Counted only while ROLE_ALIGNMENT_MODE is 'audit'. Nothing is refused until the mode is 'enforce'.",
     }
