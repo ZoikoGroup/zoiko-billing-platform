@@ -321,6 +321,8 @@ push tax/p0-gaps.
 
 ## Task 8 — ZoikoSuite connection (when the ZoikoSuite team has answered)
 
+Status 14 Dec: the Billing side is built and tested against a SYNTHETIC double (outbox, worker, effect identity, export package, reconciliation layer 1). See `docs/zoikosuite/ZS_INTEGRATION_STATUS.md`. Still to do in this task: replace the double with the real contract (B01, OP01-OP08), wire `enqueue_effect` into the issuing code, build the legacy-key backfill with a dry run, add a worker job, and build the binding, pause and exceptions screens.
+
 ```
 Task: build the real ZoikoSuite connection using the answers recorded in the
 ZoikoSuite review document (questions 1-4 at least) and the API spec and

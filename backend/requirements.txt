@@ -70,3 +70,5 @@ pytest>=8.0.0
 google-cloud-secret-manager==2.20.2
 # google-auth's pyasn1 / pyasn1-modules are no longer held back: the
 # python-jose pin that forced pyasn1<0.5.0 is gone (Phase 6 PR 3).
+pycountry==26.2.16
+tzdata>=2024.1

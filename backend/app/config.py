@@ -361,6 +361,9 @@ class Settings(BaseSettings):
     # Dunning / recurring-billing / overdue-invoice jobs only start if this
     # is explicitly enabled — see app/core/scheduler.py.
     ENABLE_RECURRING_BILLING_SCHEDULER: bool = False
+    # ZoikoSuite outbox: when True an effect is also written to the outbox in the issuing transaction. Default OFF;
+    # it never sends anything (the only selectable transport refuses).
+    ZOIKOSUITE_OUTBOX_RECORDING: bool = False
     BILLING_AUTO_EXPIRY_ENABLED: bool = False
     RECURRING_BILLING_INTERVAL_MINUTES: int = 60
     OVERDUE_INVOICE_CHECK_INTERVAL_MINUTES: int = 60

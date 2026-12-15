@@ -33,6 +33,7 @@ from app.modules.tax.enums import (
 )
 from app.modules.tax.identifier_crypto import last4, mask_from_last4
 from app.modules.tax.india_gst import check_gstin
+from app.modules.tax.geo_reference import check_subdivision
 from app.modules.tax.models import CustomerExemptionCertificate, CustomerTaxAddress, CustomerTaxId, TaxEvidenceFile
 from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
 
@@ -121,6 +122,7 @@ class BuyerEvidenceService:
             raise BadRequestException("country_code must be an ISO 3166-1 alpha-2 code.")
         if subdivision is not None and (country is None or not _SUBDIVISION.match(subdivision)):
             raise BadRequestException("subdivision_code must be an ISO 3166-2 suffix and needs a country_code.")
+        subdivision = check_subdivision(country, subdivision)
         if confidence == AddressConfidence.DERIVED:
             raise BadRequestException("DERIVED is reserved for the legacy backfill.")
         now = _now()

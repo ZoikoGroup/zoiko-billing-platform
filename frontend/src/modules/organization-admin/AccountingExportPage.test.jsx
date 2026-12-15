@@ -3,12 +3,13 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import AccountingExportPage from "./AccountingExportPage";
 
 vi.mock("../../service/accountingExportService", () => ({
-  listExportBatches: vi.fn(), listExportTargets: vi.fn(), runExport: vi.fn(), downloadExportJson: vi.fn(),
+  getExportContext: vi.fn(), downloadExportPackage: vi.fn(), listExportBatches: vi.fn(), listExportTargets: vi.fn(), runExport: vi.fn(), downloadExportJson: vi.fn(),
 }));
 import * as svc from "../../service/accountingExportService";
 
 const NOT_CONNECTED = "Not connected \u2014 available once your ZoikoSuite connection is set up";
 const TARGETS = {
+  connection: { state: "NOT_CONNECTED", detail: "Connection unavailable" },
   items: ["file_json", "zoikosuite"],
   targets: [
     { code: "file_json", label: "JSON file download", available: true, reason: null },
@@ -24,6 +25,7 @@ describe("AccountingExportPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     svc.listExportTargets.mockResolvedValue(TARGETS);
+    svc.getExportContext.mockResolvedValue({ organization: "Acme Ltd", seller: "Not recorded", destination: "ZoikoSuite", environment: "development", data_as_of: "2026-12-14T10:00:00+00:00" });
     globalThis.URL.createObjectURL = vi.fn(() => "blob:x");
     globalThis.URL.revokeObjectURL = vi.fn();
   });
@@ -32,7 +34,8 @@ describe("AccountingExportPage", () => {
     svc.listExportBatches.mockResolvedValue({ items: [{ id: 1, period_start: "2026-11-01", period_end: "2026-11-30", target: "zoikosuite", records_sent: 12, records_failed: 0, reconciled: true, status: "completed" }] });
     render(<AccountingExportPage />);
     expect(await screen.findByText("12")).toBeInTheDocument();
-    expect(screen.getByText("Matched")).toBeInTheDocument();
+    expect(screen.queryByText("Matched")).not.toBeInTheDocument();      // never inferred from the old boolean
+    expect(screen.getByText("Not verified")).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "ZoikoSuite" })).toBeInTheDocument();
     expect(screen.queryByText("zoikosuite")).not.toBeInTheDocument();
   });
@@ -67,7 +70,7 @@ describe("AccountingExportPage", () => {
     await waitFor(() => expect(svc.downloadExportJson).toHaveBeenCalledWith({ period_start: "2026-11-01", period_end: "2026-11-30" }));
     await waitFor(() => expect(click).toHaveBeenCalled());
     expect(svc.runExport).not.toHaveBeenCalled();
-    expect(await screen.findByText("Downloaded 3 records as a JSON file.")).toBeInTheDocument();
+    expect(await screen.findByText(/Downloaded 3 records as a JSON file\. Downloaded . not posted to ZoikoSuite\./)).toBeInTheDocument();
     click.mockRestore();
   });
 
@@ -109,5 +112,42 @@ describe("AccountingExportPage", () => {
     await screen.findByText("No exports yet");
     pickPeriod();
     expect(screen.getByRole("button", { name: /export period/i })).toBeDisabled();
+  });
+
+  it("shows a not-connected card with disabled controls and the header context", async () => {
+    svc.listExportBatches.mockResolvedValue({ items: [] });
+    render(<AccountingExportPage />);
+    await screen.findByText("No exports yet");
+    expect(screen.getByText(/Not connected . Connection unavailable/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send to ZoikoSuite" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Check connection" })).toBeDisabled();
+    expect(await screen.findByText("Acme Ltd")).toBeInTheDocument();
+    expect(screen.getByText("development")).toBeInTheDocument();
+  });
+
+  it("states come from the server: submitted batches are awaiting confirmation, empty ones say nothing to export", async () => {
+    svc.listExportBatches.mockResolvedValue({ items: [
+      { id: 1, period_start: "2026-11-01", period_end: "2026-11-30", target: "zoikosuite", records_sent: 4, records_failed: 0, reconciled: true, status: "completed", delivery_state: "SUBMITTED_PENDING", reconciliation_state: "NOT_VERIFIED" },
+      { id: 2, period_start: "2026-10-01", period_end: "2026-10-31", target: "zoikosuite", records_sent: 0, records_failed: 0, reconciled: true, status: "completed", delivery_state: "READY", reconciliation_state: "NOTHING_TO_EXPORT" },
+    ] });
+    render(<AccountingExportPage />);
+    expect(await screen.findByText(/Submitted . awaiting confirmation/)).toBeInTheDocument();
+    expect(screen.getByText("Nothing to export")).toBeInTheDocument();
+    expect(screen.queryByText("Matched")).not.toBeInTheDocument();
+    expect(screen.queryByText("Posted")).not.toBeInTheDocument();
+  });
+
+  it("downloads the CSV+JSON package and says it was not posted to ZoikoSuite", async () => {
+    svc.listExportBatches.mockResolvedValue({ items: [] });
+    svc.downloadExportPackage.mockResolvedValue({ data: new Blob(["zip"], { type: "application/zip" }) });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<AccountingExportPage />);
+    await screen.findByText("No exports yet");
+    pickPeriod();
+    fireEvent.click(screen.getByRole("button", { name: /download csv \+ json package/i }));
+    await waitFor(() => expect(svc.downloadExportPackage).toHaveBeenCalledWith({ period_start: "2026-11-01", period_end: "2026-11-30" }));
+    expect(await screen.findByText(/not posted to ZoikoSuite/)).toBeInTheDocument();
+    expect(click).toHaveBeenCalled();
+    click.mockRestore();
   });
 });

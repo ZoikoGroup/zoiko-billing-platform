@@ -188,6 +188,19 @@ def target_capabilities(organization_id: Optional[int] = None) -> List[dict]:
     return out
 
 
+def connection_status(organization_id: Optional[int] = None) -> dict:
+    """Truthful ZoikoSuite connection card (INT-002 section 05). It is CONNECTED only when the sink says so; any error is
+    NOT_CONNECTED. The wording never implies Billing has talked to ZoikoSuite."""
+    try:
+        connected = bool(resolve_sink("zoikosuite").is_connected(organization_id))
+    except Exception:                                           # fail closed
+        connected = False
+    return {"destination": "ZoikoSuite", "state": "CONNECTED" if connected else "NOT_CONNECTED",
+            "headline": "Connected" if connected else "Not connected",
+            "detail": None if connected else "Connection unavailable",
+            "controls_enabled": connected}
+
+
 def resolve_sink(name: str) -> ExportSink:
     factory = _FACTORIES.get(name)
     if factory is None:

@@ -173,15 +173,15 @@ describe("AuditLogsPage", () => {
         <AuditLogsPage />
       </Wrapper>
     );
-    await waitFor(() => expect(screen.getByText("Invoice Finalization")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Invoicing is running normally")).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole("button", { name: /^pause$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^pause invoicing$/i }));
     const dialog = await screen.findByRole("dialog");
     const referenceInput = within(dialog).getByLabelText(/incident reference/i);
     expect(referenceInput).toBeRequired();
 
     // Submit stays disabled until reason + reference are both filled in.
-    const submit = within(dialog).getByRole("button", { name: /^pause$/i });
+    const submit = within(dialog).getByRole("button", { name: /^pause invoicing$/i });
     expect(submit).toBeDisabled();
 
     fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: "duplicate invoices" } });
@@ -189,8 +189,8 @@ describe("AuditLogsPage", () => {
     // MFA step-up is retired: no code is asked for.
     expect(within(dialog).queryByLabelText(/mfa code/i)).not.toBeInTheDocument();
 
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: /^pause$/i })).toBeEnabled());
-    fireEvent.click(within(dialog).getByRole("button", { name: /^pause$/i }));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: /^pause invoicing$/i })).toBeEnabled());
+    fireEvent.click(within(dialog).getByRole("button", { name: /^pause invoicing$/i }));
 
     await waitFor(() => expect(setInvoiceFinalizationBreaker).toHaveBeenCalledTimes(1));
     const [, reason, incidentReference] = setInvoiceFinalizationBreaker.mock.calls[0];
@@ -212,8 +212,8 @@ describe("AuditLogsPage", () => {
         <AuditLogsPage />
       </Wrapper>
     );
-    await waitFor(() => expect(screen.getByRole("button", { name: /^resume$/i })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /^resume$/i }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^resume invoicing$/i })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /^resume invoicing$/i }));
 
     const dialog = await screen.findByRole("dialog");
     // A resume is a release, not an engage — the server does not require a
@@ -221,7 +221,7 @@ describe("AuditLogsPage", () => {
     expect(within(dialog).queryByLabelText(/incident reference/i)).not.toBeInTheDocument();
 
     fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: "resolved" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: /^resume$/i }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^resume invoicing$/i }));
 
     await waitFor(() => expect(setInvoiceFinalizationBreaker).toHaveBeenCalledTimes(1));
     expect(setInvoiceFinalizationBreaker.mock.calls[0][2]).toBe("");

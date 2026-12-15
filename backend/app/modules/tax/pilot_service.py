@@ -318,7 +318,7 @@ def reconcile_scope_day(db: Session, scope: TaxCertificationScope, day: date, or
             exceptions.append(_exc("EXPORT_MISSING", {"invoice_number": inv.invoice_number}))
     cns = db.query(CreditNote).filter(
         CreditNote.seller_entity_id == scope.seller_entity_id, CreditNote.organization_id.in_(orgs),
-        CreditNote.issue_date == day, CreditNote.status.notin_([CreditNoteStatus.DRAFT, CreditNoteStatus.VOIDED])).all()
+        CreditNote.issue_date == day, CreditNote.status.notin_([CreditNoteStatus.DRAFT, CreditNoteStatus.APPROVED, CreditNoteStatus.VOIDED])).all()
     for cn in cns:
         n = db.query(func.count(CreditNoteTaxLine.id)).filter(CreditNoteTaxLine.credit_note_id == cn.id).scalar()
         if Decimal(cn.tax_amount or 0) != 0 and not n:
@@ -431,7 +431,7 @@ def filing_preview(db: Session, scope_id: int, period_start: date, period_end: d
     for cn in db.query(CreditNote).filter(
             CreditNote.seller_entity_id == sid, CreditNote.issue_date >= period_start,
             CreditNote.issue_date <= period_end,
-            CreditNote.status.notin_([CreditNoteStatus.DRAFT, CreditNoteStatus.VOIDED])).all():
+            CreditNote.status.notin_([CreditNoteStatus.DRAFT, CreditNoteStatus.APPROVED, CreditNoteStatus.VOIDED])).all():
         t = totals[cn.currency]
         t["credits_net"] += Decimal(cn.subtotal or 0)
         t["credits_tax"] += Decimal(cn.tax_amount or 0)

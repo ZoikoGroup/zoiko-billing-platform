@@ -7,7 +7,7 @@ update payload, the PUT returned 200, and the value vanished on refresh
 billing_email for the customer-facing support address.
 
 Revision ID: a7d3e9b1c5f2
-Revises: d3a5c7e9f1b2
+Revises: f8a0c2e4b6d9
 Create Date: 2026-12-15
 
 """
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 
 
 revision: str = "a7d3e9b1c5f2"
-down_revision: Union[str, Sequence[str], None] = "d3a5c7e9f1b2"
+down_revision: Union[str, Sequence[str], None] = "f8a0c2e4b6d9"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

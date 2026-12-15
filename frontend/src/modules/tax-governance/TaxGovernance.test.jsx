@@ -96,6 +96,53 @@ describe("overview (T1) and legacy tenants", () => {
 // ── T2 ──────────────────────────────────────────────────────────────────
 
 describe("legal entities (T2)", () => {
+  it("picks country, state and timezone from lists and sends ISO codes", async () => {
+    current.user = ADMIN;
+    svc.createLegalEntity.mockResolvedValue({ id: 12 });
+    renderAt("entities");
+    fireEvent.click(await screen.findByRole("button", { name: "Add entity" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/^Entity code/), { target: { value: "IN1" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Legal name/), { target: { value: "Acme India" } });
+    const country = within(dialog).getByRole("combobox", { name: /^Country/ });
+    fireEvent.focus(country);
+    fireEvent.change(country, { target: { value: "indi" } });
+    fireEvent.mouseDown(await within(dialog).findByRole("option", { name: /^India/ }));
+    expect(within(dialog).getByRole("combobox", { name: /^Timezone/ })).toHaveValue("Asia/Kolkata");     // default from the country
+    const state = within(dialog).getByRole("combobox", { name: /^State/ });
+    fireEvent.focus(state);
+    fireEvent.change(state, { target: { value: "telan" } });
+    fireEvent.mouseDown(await within(dialog).findByRole("option", { name: /Telang/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add entity" }));
+    await waitFor(() => expect(svc.createLegalEntity).toHaveBeenCalledWith({
+      entity_code: "IN1", legal_name: "Acme India", country_code: "IN", subdivision_code: "TS", timezone: "Asia/Kolkata" }));
+  });
+
+  it("shows plain field messages, never raw validation text", async () => {
+    current.user = ADMIN;
+    svc.createLegalEntity.mockRejectedValue(Object.assign(new Error("String should have at most 6 characters"), {
+      serverFields: ["subdivision_code"], serverFieldErrors: [{ field: "subdivision_code", type: "string_too_long" }] }));
+    renderAt("entities");
+    fireEvent.click(await screen.findByRole("button", { name: "Add entity" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/^Entity code/), { target: { value: "IN2" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Legal name/), { target: { value: "Acme" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add entity" }));
+    expect(await within(dialog).findByText("Use the short code, at most 6 characters.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/String should/)).not.toBeInTheDocument();
+  });
+
+  it("blocks a state typed without a country, in plain words", async () => {
+    current.user = ADMIN;
+    renderAt("entities");
+    fireEvent.click(await screen.findByRole("button", { name: "Add entity" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/^Entity code/), { target: { value: "X" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Legal name/), { target: { value: "Acme" } });
+    expect(within(dialog).getByText("Choose a country first.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: /^State/ })).toBeDisabled();
+  });
+
   it("lets an org admin add an entity; a billing admin can't", async () => {
     current.user = ADMIN;
     svc.createLegalEntity.mockResolvedValue({ id: 11 });
@@ -295,6 +342,31 @@ describe("customer tax evidence (T7)", () => {
     exemption_certificates: [{ id: 95, certificate_number: "RESALE-1", scope_description: "Resale", valid_from: "2025-01-01",
       expires_at: "2026-01-01", status: "ACTIVE", evidence_attached: true }],
   };
+
+  it("records an address with a country and state chosen from lists", async () => {
+    current.user = ADMIN;
+    svc.searchCustomers.mockResolvedValue({ items: [{ id: 8, display_name: "Globex" }] });
+    svc.getCustomerTaxEvidence.mockResolvedValue({ customer_id: 8, addresses: [], tax_ids: [], exemption_certificates: [] });
+    svc.recordTaxAddress.mockResolvedValue({ id: 1 });
+    renderAt("customers");
+    fireEvent.change(await screen.findByRole("textbox", { name: "Customer" }), { target: { value: "glo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Globex" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Record address" }));
+    const dialog = await screen.findByRole("dialog");
+    const country = within(dialog).getByRole("combobox", { name: /^Country/ });
+    fireEvent.focus(country);
+    fireEvent.change(country, { target: { value: "india" } });
+    fireEvent.mouseDown(await within(dialog).findByRole("option", { name: /^India/ }));
+    const state = within(dialog).getByRole("combobox", { name: /^State/ });
+    fireEvent.focus(state);
+    fireEvent.change(state, { target: { value: "telan" } });
+    fireEvent.mouseDown(await within(dialog).findByRole("option", { name: /Telang/ }));
+    fireEvent.change(within(dialog).getByLabelText(/^Role/), { target: { value: "BILLING" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Record" }));
+    await waitFor(() => expect(svc.recordTaxAddress).toHaveBeenCalled());
+    expect(svc.recordTaxAddress.mock.calls[0][1]).toMatchObject({ country_code: "IN", subdivision_code: "TS" });
+  });
 
   it("shows stale and ambiguous resolutions, expired certificates, and requests a manual resolution", async () => {
     svc.searchCustomers.mockResolvedValue({ items: [{ id: 8, display_name: "Globex" }] });

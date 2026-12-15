@@ -109,8 +109,10 @@ export async function apiFetch(path, { method = "GET", body, params, timeout = 3
     const detail = data.detail;
     let msg;
     let fields;
+    let fieldErrors;
     if (Array.isArray(detail)) {
       fields = [...new Set(detail.map((d) => d.loc?.[d.loc.length - 1]).filter(Boolean))];
+      fieldErrors = detail.map((d) => ({ field: d.loc?.[d.loc.length - 1], type: d.type })).filter((d) => d.field);
       // Pydantic prefixes our own validator messages with "Value error, ".
       msg = detail.map((d) => String(d.msg ?? "").replace(/^Value error,\s*/i, "")).join("; ");
     } else if (detail !== undefined && detail !== null && typeof detail !== "object") {
@@ -128,6 +130,9 @@ export async function apiFetch(path, { method = "GET", body, params, timeout = 3
     err.status = res.status;
     err.serverDetail = typeof detail === "string" ? detail : typeof msg === "string" ? msg : undefined;
     if (fields) err.serverFields = fields;
+    if (fieldErrors) err.serverFieldErrors = fieldErrors;
+    // A 400 that names one field (e.g. a state not on the list): the screen shows it beside that input.
+    if (typeof data.field === "string") err.serverFields = [data.field];
     throw err;
   }
   return data;
