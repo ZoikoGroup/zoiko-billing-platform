@@ -21,6 +21,14 @@ const ROLE_DEFAULTS = {
   "tax_registration.check": ["finance_approver"],
   "tax_activation.check": ["finance_approver"],
   "stripe_connect.manage": BILLING,
+  "stripe_webhook.replay": BILLING,
+  "provider_credentials.manage": BILLING,
+  "tax_registration.write": BILLING,
+  "tax_activation.propose": BILLING,
+  "legal_basis.propose": BILLING,
+  "customer.hard_delete": BILLING,
+  "invoice.bulk_delete_drafts": BILLING,
+  "product.bulk_delete": BILLING,
   "accounting_export.use": [...BILLING, "finance_approver"],
   "payout_reconciliation.manage": [...BILLING, "finance_approver"],
 };
@@ -31,7 +39,7 @@ export function defaultCapabilities(role) {
   return Object.fromEntries(Object.entries(ROLE_DEFAULTS).map(([name, roles]) => [name, roles.includes(role)]));
 }
 
-const cache = new Map(); // "<user id>:<role>" -> capabilities
+const cache = new Map(); // "<user id>:<role>" -> { capabilities, uses_legacy_tax }
 
 export function clearCapabilitiesCache() {
   cache.clear();
@@ -43,22 +51,28 @@ export default function useCapabilities() {
   const user = auth?.user ?? getStoredUser();
   const role = auth?.role ?? user?.role;
   const key = `${user?.id ?? "anon"}:${role}`;
-  const [caps, setCaps] = useState(() => cache.get(key) || null);
+  const [answer, setAnswer] = useState(() => cache.get(key) || null);
 
   useEffect(() => {
     if (!auth || !user || !role || role === "super_admin") return undefined;
-    if (cache.has(key)) { setCaps(cache.get(key)); return undefined; }
+    if (cache.has(key)) { setAnswer(cache.get(key)); return undefined; }
     let live = true;
     Promise.resolve()
       .then(() => api.get("/api/v1/me/capabilities"))
       .then((body) => {
         const list = body?.capabilities;
-        if (list && typeof list === "object") { cache.set(key, list); if (live) setCaps(list); }
+        if (list && typeof list === "object") {
+          const entry = { capabilities: list, uses_legacy_tax: body.uses_legacy_tax !== false };
+          cache.set(key, entry);
+          if (live) setAnswer(entry);
+        }
       })
       .catch(() => { /* keep the role defaults */ });
     return () => { live = false; };
   }, [key, user, role]);
 
-  const merged = { ...defaultCapabilities(role), ...(caps || {}) };
-  return { can: (name) => merged[name] === true, ready: caps !== null, capabilities: merged };
+  const merged = { ...defaultCapabilities(role), ...(answer?.capabilities || {}) };
+  // Legacy tax pages stay visible until the server says every seller entity is on the governed regime.
+  return { can: (name) => merged[name] === true, ready: answer !== null, capabilities: merged,
+           usesLegacyTax: answer ? answer.uses_legacy_tax : true };
 }

@@ -9,12 +9,20 @@ import app.main  # noqa: F401  (loads every router so the gate rules are registe
 from app.config import settings
 from app.core.dependencies import get_current_user
 from app.core.my_capabilities import router
+from app.database import get_db
+
+
+@pytest.fixture(autouse=True)
+def _no_db_lookup(monkeypatch, request):
+    if "db_session" not in request.fixturenames:
+        monkeypatch.setattr("app.core.my_capabilities._uses_legacy_tax", lambda db, org: True)
 
 
 def caps(role, org=7):
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role=role, organization_id=org, id=1)
+    app.dependency_overrides[get_db] = lambda: None
     body = TestClient(app).get("/api/v1/me/capabilities").json()
     assert body["role"] == role and body["organization_id"] == org
     return body["capabilities"]
@@ -46,3 +54,19 @@ def test_every_flagged_action_is_listed():
 
     assert set(GATE_RULES) <= set(caps("org_admin"))
     assert {"stripe_connect.manage", "customer.hard_delete", "tax_registration.write", "legal_basis.propose"} <= set(GATE_RULES)
+
+
+def test_legacy_tax_pages_only_while_an_entity_is_on_the_legacy_regime(db_session):
+    from app.core.my_capabilities import _uses_legacy_tax
+    from app.modules.tax.enums import EntityTaxRegime
+    from app.modules.tax.legal_entity_service import LegalEntityService
+    from tests.conftest import make_organization
+
+    org = make_organization(db_session, code="LGC", name="Legacy Org")
+    assert _uses_legacy_tax(db_session, org.id) is True                  # no entity yet: still legacy
+    entity = LegalEntityService(db_session).ensure_default_entity(org.id)
+    assert _uses_legacy_tax(db_session, org.id) is True                  # new entities start on the legacy regime
+    entity.tax_regime = EntityTaxRegime.GOVERNED
+    db_session.flush()
+    assert _uses_legacy_tax(db_session, org.id) is False
+    assert _uses_legacy_tax(db_session, None) is False

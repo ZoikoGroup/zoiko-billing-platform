@@ -196,8 +196,9 @@ const NAV_SECTIONS = [
     icon: CircleDollarSign,
     children: [
       { label: "Dashboard", href: "/billing/tax/dashboard", icon: LayoutDashboard },
-      { label: "Tax Rates", href: "/billing/tax", icon: CircleDollarSign },
-      { label: "Tax Configuration", href: "/billing/tax/configuration", icon: Settings },
+      // Legacy (manual) tax: shown only while an entity of the organization is on the LEGACY regime.
+      { label: "Legacy tax (manual)", href: "/billing/tax", icon: CircleDollarSign, legacyTaxOnly: true },
+      { label: "Legacy tax configuration", href: "/billing/tax/configuration", icon: Settings, legacyTaxOnly: true },
       { label: "Exceptions", href: "/billing/tax/exceptions", icon: ShieldAlert },
       { label: "Tax Governance", href: "/billing/tax/governance/overview", icon: ShieldCheck },
       { label: "Reports", href: "/billing/tax/reports", icon: FileText },
@@ -683,14 +684,14 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
 // which super_admin renders instead of this component entirely).
 export function SidebarContent({ onNavigate, role, locked = false }) {
   const { pathname, search } = useLocation();
-  const { can } = useCapabilities();
+  const { can, usesLegacyTax } = useCapabilities();
 
   // NAV_SECTIONS no longer carries any superAdminOnly entries — those moved
   // to SUPER_ADMIN_NAV_SECTIONS entirely, so every remaining section here
   // applies to org_admin/billing_admin.
   const featureConfig = useBillingFeatureConfig();
   const visibleSections = filterNavByFeatures(NAV_SECTIONS, featureConfig).map((section) => (section.children
-    ? { ...section, children: section.children.filter((c) => !c.billingAdminOnly || (role === "billing_admin" && can("stripe_connect.manage"))) }
+    ? { ...section, children: section.children.filter((c) => (!c.billingAdminOnly || (role === "billing_admin" && can("stripe_connect.manage"))) && (!c.legacyTaxOnly || usesLegacyTax)) }
     : section));
 
   const visibleTop = TOP_NAV_ITEMS.filter((item) => !item.orgAdminOnly || role !== "billing_admin");

@@ -39,3 +39,13 @@ describe("capability list", () => {
     expect(result.current.can("finance_approval.decide")).toBe(true);
   });
 });
+
+describe("legacy tax visibility", () => {
+  it("is shown until the server says every entity is governed", async () => {
+    get.mockResolvedValue({ role: "billing_admin", capabilities: {}, uses_legacy_tax: false });
+    const { result } = renderHook(() => useCapabilities());
+    expect(result.current.usesLegacyTax).toBe(true);
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.usesLegacyTax).toBe(false);
+  });
+});

@@ -1,3 +1,4 @@
+import useCapabilities from "../../hooks/useCapabilities";
 import { useId, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 
@@ -79,7 +80,9 @@ export function ObligationsScreen({ user }) {
   const [adding, setAdding] = useState(null);
   const refs = useRefs(true);
   const nameOf = useTenantNames();
-  const proposer = canPropose(user?.role);
+  const { can } = useCapabilities();
+  const proposer = canPropose(user?.role) && can("tax_registration.write");
+  const basisProposer = canPropose(user?.role) && can("legal_basis.propose");
   const jName = (id) => refs.jurisdictions.find((j) => j.id === id)?.code || `#${id}`;
   const tName = (id) => refs.taxTypes.find((t) => t.id === id)?.code || `#${id}`;
   const shownBases = bases.items.filter((b) => !entityId || String(b.seller_entity_id) === String(entityId));
@@ -102,7 +105,7 @@ export function ObligationsScreen({ user }) {
       <div className="mb-3 flex flex-wrap items-end gap-2">
         <div className="w-72"><EntitySelect entities={entities} value={entityId} onChange={setEntityId} /></div>
         {proposer && <Button variant="primary" size="sm" icon={Plus} onClick={() => setAdding("registration")}>Add registration</Button>}
-        {proposer && <Button size="sm" icon={Plus} onClick={() => setAdding("basis")}>Propose legal basis</Button>}
+        {basisProposer && <Button size="sm" icon={Plus} onClick={() => setAdding("basis")}>Propose legal basis</Button>}
       </div>
       <InlineError message={regs.error || bases.error} />
       <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>Registrations</h3>
@@ -143,7 +146,7 @@ export function ObligationsScreen({ user }) {
               Valid {b.valid_from} → {b.valid_to || "open"} · proposed by {nameOf(b.recorded_by)}
               {b.approved_by ? ` · decided by ${nameOf(b.approved_by)}` : ""} · evidence {b.evidence_attached ? "document attached" : `ref ${b.evidence_ref}`}
             </p>
-            {proposer && b.status === "PROPOSED" && !b.evidence_attached && (
+            {basisProposer && b.status === "PROPOSED" && !b.evidence_attached && (
               <div className="mt-2"><EvidenceUpload kind="legal-bases" id={b.id} label="Supporting document" onDone={() => setReload((n) => n + 1)} /></div>
             )}
             <DecisionBar user={user} record={b} proposerId={b.recorded_by} noun="legal basis" zoikoApproval
@@ -208,7 +211,8 @@ export function ActivationsScreen({ user }) {
   const regs = useReferenceList(listRegistrations, proposing);
   const bases = useReferenceList(listLegalBases, proposing);
   const nameOf = useTenantNames();
-  const proposer = canPropose(user?.role);
+  const { can } = useCapabilities();
+  const proposer = canPropose(user?.role) && can("tax_activation.propose");
 
   const offered = useMemo(() => (form) => {
     const j = refs.jurisdictions.find((x) => String(x.id) === String(form.jurisdiction_id));

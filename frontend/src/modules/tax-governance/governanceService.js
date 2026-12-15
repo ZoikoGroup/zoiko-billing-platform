@@ -196,3 +196,9 @@ export const listIndiaEvidence = (params) => api.get(`${T}/india-evidence`, { pa
 export const createIndiaEvidence = (body) => api.post(`${T}/india-evidence`, body);
 export const getCustomerSez = (customerId) => api.get(`${T}/customers/${customerId}/india-sez`);
 export const setCustomerSez = (customerId, isSez) => api.put(`${T}/customers/${customerId}/india-sez`, { is_sez: isSez });
+
+// ── Finance Approver checks (15 Dec 2026) ──────────────────────────────
+export const listFinanceApprovals = ({ state } = {}) => api.get(`${T}/finance-approvals`, { params: { state } });
+export const decideFinanceApproval = (id, approve, body = {}) => api.post(`${T}/finance-approvals/${id}/${approve ? "approve" : "reject"}`, body);
+export const decideRegistrationCheck = (id, approve, body = {}) => api.post(`${T}/registrations/${id}/check/${approve ? "approve" : "reject"}`, body);
+export const decideActivationCheck = (id, approve, body = {}) => api.post(`${T}/activations/${id}/check/${approve ? "approve" : "reject"}`, body);

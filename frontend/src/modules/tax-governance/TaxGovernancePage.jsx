@@ -4,7 +4,7 @@ import {
 import { NavLink, Navigate, useLocation, useParams } from "react-router-dom";
 import {
   AlertOctagon, AlertTriangle, BadgeCheck, BarChart3, Building2, ClipboardList, Copy, FileCheck2, Globe2, KeyRound, LayoutDashboard, Package,
-  Percent, PlugZap, Scale, ScrollText, ShieldCheck, UserSquare2, Wrench,
+  Percent, PlugZap, Scale, ScrollText, ShieldCheck, UserCheck, UserSquare2, Wrench,
 } from "lucide-react";
 
 import { getStoredUser } from "../../api/client";
@@ -13,6 +13,7 @@ import { MUTED, PANEL, STRONG } from "../tax-control-center/shared";
 import { canReadTenantTax } from "./common";
 import { EntitiesScreen, OverviewScreen, RegimeScreen } from "./EntityScreens";
 import { ActivationsScreen, ObligationsScreen } from "./ObligationScreens";
+import ApprovalsQueueScreen from "./ApprovalsQueueScreen";
 import { ClassificationScreen, CustomerEvidenceScreen, ReviewItemsScreen } from "./EvidenceScreens";
 import { ProviderConnectionsScreen, ProviderTransactionsScreen } from "./ProviderScreens";
 import { ReportsScreen, canReadTaxReports } from "./ReportsScreen";
@@ -29,27 +30,31 @@ import { RetroScreen } from "./RetroScreen";
  * Configuration pages are untouched: a legacy-manual tenant keeps working
  * exactly as before until a regime switch is approved. */
 
+// Navigation only: the four groups below arrange the same sections and keep every route (/billing/tax/governance/<key>).
+export const GOVERNANCE_GROUPS = ["Setup", "Work queues", "Reports", "Approvals"];
+
 export const GOVERNANCE_SECTIONS = [
-  { key: "overview", label: "Overview", icon: LayoutDashboard, element: OverviewScreen },
-  { key: "entities", label: "Legal entities", icon: Building2, element: EntitiesScreen },
-  { key: "registrations", label: "Registrations", icon: FileCheck2, element: ObligationsScreen },
-  { key: "activations", label: "Activations", icon: BadgeCheck, element: ActivationsScreen },
-  { key: "regime", label: "Regime", icon: ShieldCheck, element: RegimeScreen },
-  { key: "classification", label: "Product classification", icon: Package, element: ClassificationScreen },
-  { key: "customers", label: "Customer tax evidence", icon: UserSquare2, element: CustomerEvidenceScreen },
-  { key: "review", label: "Review items", icon: ClipboardList, element: ReviewItemsScreen },
-  { key: "providers", label: "Provider connections", icon: PlugZap, element: ProviderConnectionsScreen },
-  { key: "transactions", label: "Provider transactions", icon: AlertOctagon, element: ProviderTransactionsScreen },
-  { key: "rates", label: "Reference rates", icon: Percent, element: ReferenceRatesScreen },
-  { key: "reports", label: "Reports", icon: BarChart3, element: ReportsScreen },
-  { key: "liabilities", label: "Tax liabilities", icon: Scale, element: LiabilityScreen, visibleTo: canReadTaxReports },
-  { key: "rule-history", label: "Rule history", icon: ScrollText, element: RuleHistoryScreen, visibleTo: canReadTaxReports },
-  { key: "india-evidence", label: "India evidence", icon: Globe2, element: IndiaEvidenceScreen, visibleTo: canReadTaxReports },
-  { key: "failed-calculations", label: "Failed calculations", icon: AlertTriangle, element: FailedCalculationsScreen, visibleTo: canReadTaxReports },
-  { key: "shadow", label: "Shadow compare", icon: Copy, element: ShadowScreen },
-  { key: "remediation", label: "Remediation", icon: Wrench, element: RemediationScreen },
-  { key: "retro", label: "Retroactive analysis", icon: History, element: RetroScreen },
-  { key: "mfa", label: "MFA", icon: KeyRound, element: MfaScreen },
+  { key: "overview", group: "Setup", label: "Overview", icon: LayoutDashboard, element: OverviewScreen },
+  { key: "entities", group: "Setup", label: "Legal entities", icon: Building2, element: EntitiesScreen },
+  { key: "registrations", group: "Setup", label: "Registrations", icon: FileCheck2, element: ObligationsScreen },
+  { key: "classification", group: "Setup", label: "Product classification", icon: Package, element: ClassificationScreen },
+  { key: "customers", group: "Setup", label: "Customer tax evidence", icon: UserSquare2, element: CustomerEvidenceScreen },
+  { key: "providers", group: "Setup", label: "Provider connections", icon: PlugZap, element: ProviderConnectionsScreen },
+  { key: "rates", group: "Setup", label: "Reference rates", icon: Percent, element: ReferenceRatesScreen },
+  { key: "mfa", group: "Setup", label: "MFA", icon: KeyRound, element: MfaScreen },
+  { key: "review", group: "Work queues", label: "Review items", icon: ClipboardList, element: ReviewItemsScreen },
+  { key: "transactions", group: "Work queues", label: "Provider transactions", icon: AlertOctagon, element: ProviderTransactionsScreen },
+  { key: "failed-calculations", group: "Work queues", label: "Failed calculations", icon: AlertTriangle, element: FailedCalculationsScreen, visibleTo: canReadTaxReports },
+  { key: "remediation", group: "Work queues", label: "Remediation", icon: Wrench, element: RemediationScreen },
+  { key: "reports", group: "Reports", label: "Reports", icon: BarChart3, element: ReportsScreen },
+  { key: "liabilities", group: "Reports", label: "Tax liabilities", icon: Scale, element: LiabilityScreen, visibleTo: canReadTaxReports },
+  { key: "rule-history", group: "Reports", label: "Rule history", icon: ScrollText, element: RuleHistoryScreen, visibleTo: canReadTaxReports },
+  { key: "india-evidence", group: "Reports", label: "India evidence", icon: Globe2, element: IndiaEvidenceScreen, visibleTo: canReadTaxReports },
+  { key: "shadow", group: "Reports", label: "Shadow compare", icon: Copy, element: ShadowScreen },
+  { key: "retro", group: "Reports", label: "Retroactive analysis", icon: History, element: RetroScreen },
+  { key: "approvals", group: "Approvals", label: "Finance Approver queue", icon: UserCheck, element: ApprovalsQueueScreen },
+  { key: "activations", group: "Approvals", label: "Activations", icon: BadgeCheck, element: ActivationsScreen },
+  { key: "regime", group: "Approvals", label: "Regime", icon: ShieldCheck, element: RegimeScreen },
 ];
 
 function NoTenantAccess() {
@@ -82,21 +87,30 @@ export default function TaxGovernancePage() {
         icon={ShieldCheck}
         crumbs={[{ label: "Tax", href: "/billing/tax" }, { label: "Tax governance" }]}
       />
-      <nav aria-label="Tax governance sections" className="flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-slate-50/60 p-1 dark:border-slate-700 dark:bg-slate-900">
-        {visible.map(({ key, label, icon: Icon }) => (
-          <NavLink
-            key={key}
-            to={`/billing/tax/governance/${key}`}
-            className={({ isActive }) => `inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 md:min-h-0 ${
-              isActive
-                ? "border-slate-200 bg-white text-slate-900 shadow-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"
-                : "border-transparent text-slate-600 hover:bg-white hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-800"
-            }`}
-          >
-            <Icon size={15} aria-hidden="true" />
-            {label}
-          </NavLink>
-        ))}
+      <nav aria-label="Tax governance sections" className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-2 dark:border-slate-700 dark:bg-slate-900">
+        {GOVERNANCE_GROUPS.map((group) => {
+          const items = visible.filter((s) => s.group === group);
+          if (!items.length) return null;
+          return (
+            <div key={group} role="group" aria-label={group} className="flex flex-wrap items-center gap-1">
+              <span className="w-24 shrink-0 px-2 text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">{group}</span>
+              {items.map(({ key, label, icon: Icon }) => (
+                <NavLink
+                  key={key}
+                  to={`/billing/tax/governance/${key}`}
+                  className={({ isActive }) => `inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 md:min-h-0 ${
+                    isActive
+                      ? "border-slate-200 bg-white text-slate-900 shadow-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+                      : "border-transparent text-slate-600 hover:bg-white hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  <Icon size={15} aria-hidden="true" />
+                  {label}
+                </NavLink>
+              ))}
+            </div>
+          );
+        })}
       </nav>
       <Screen user={user} />
     </div>
