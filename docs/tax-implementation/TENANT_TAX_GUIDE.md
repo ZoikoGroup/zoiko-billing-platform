@@ -137,6 +137,10 @@ Most tax set-up lives under **Tax > Tax Governance** in the left-hand menu (path
 - If the portal does not answer, the system checks whether the invoice was already registered before it tries again, so you never end up with two registrations.
 - A buyer without a GSTIN is not an e-invoice customer, and the normal invoice is used.
 
+## Your Finance Approver (16 Dec 2026)
+
+You can add a Finance Approver from Users > Invite User. They check, in your own organization, the tax registrations you propose, credit notes, refunds, write-offs, debit notes, tax adjustments and accounting-export changes, in **Approvals**. Zoiko's tax approver still gives the final approval to activating a jurisdiction. If you have no Finance Approver, nothing changes: Zoiko's tax approver decides registrations and activations as before. Full explanation: docs/help/FINANCE_APPROVER.md.
+
 ## Who can see your tax data
 
 - Your tax data is visible only to your own organization. Zoiko's tax approver sees the limited view described above. Zoiko support staff can see more only through a time-limited access that you can review under **Platform Support Access** (`/organization-admin/privileged-access-log`).

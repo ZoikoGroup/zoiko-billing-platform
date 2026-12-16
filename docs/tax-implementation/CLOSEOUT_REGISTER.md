@@ -17,13 +17,13 @@ This is the one consolidated close-out register that spec 04 ("Direction to engi
 
 | Status | Records |
 | --- | ---: |
-| TESTED | 165 |
+| TESTED | 171 |
 | IN_PROGRESS | 2 |
 | BLOCKED | 84 |
-| OPEN | 1 |
+| OPEN | 0 |
 | APPROVED | 0 |
 | LIVE | 0 |
-| **Total** | **252** |
+| **Total** | **257** |
 
 Of these, 134 are acceptance-test rows (ARCH-T, D03, CL, C04-T): TESTED 97, IN_PROGRESS 0, BLOCKED 37, OPEN 0. Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
 
@@ -339,8 +339,13 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | ROLE-C2-ACTIVATION | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C2) | Activation requests: tenant Finance Approver first, then Zoiko's tenant tax approver | Tenant + Platform | tenant_tax_service.py; tenant_approvals.py | Behind tax_activation.checker, default off; falls back to today's flow when the tenant has no active Finance Approver | Engineering lead | Switch to audit, then enforce | P1 | TESTED | test_finance_checker.py | Switch on per the rollout |
 | ROLE-C3-DEBIT | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C3) | Debit notes and debit adjustments need the Finance Approver (not the creator); credit-note maker-checker unchanged | Tenant | backend/app/modules/tax/finance_approvals.py; router.py | Behind debit_note.approval and tax_adjustment.approval, default off; held request has no number and no tax effect until approved | Engineering lead | Switch to audit, then enforce | P1 | TESTED | test_finance_checker.py | Switch on per the rollout |
 | ROLE-C4-EXPORT-SETUP | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C4) | Accounting export setup (binding) and manual correction / redrive need the Finance Approver; no per-batch approval; downloads stay audited | Tenant | backend/app/modules/zoikosuite/outbox.py; setup_approval.py | Behind export_setup.approval, default off. Only binding creation and redrive exist as setup today; export mapping and schedule do not exist as entities yet, so nothing to gate | Engineering lead | Gate mapping and schedule when those entities are built | P2 | TESTED | test_finance_checker.py | Extend when export mapping/schedule exist |
-| ROLE-C5-PERIODCLOSE | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C5) | Period close approved by the Finance Approver | Tenant | not built | DEFERRED by the product owner (15 Dec 2026): separate task, not built in this round | Product owner | Separate task to scope | P2 | OPEN | - | Product owner schedules the period close task |
+| ROLE-C5-PERIODCLOSE | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C5) | Tenant period close: Org Admin requests / Finance Approver approves; closed months redirect new documents to the next open day (flag TENANT_PERIOD_CLOSE default off) | Tenant | backend/app/modules/tax/tenant_period_close.py; migration d6f8a0c2e4b6; FinanceControlsPage.jsx | Governed invoices are refused (not redirected) in a closed month: product owner to confirm | Engineering lead | Product owner decision on governed invoices | P2 | TESTED | test_tenant_period_close.py | Product owner confirms the governed-invoice rule |
 | ROLE-FLAGS | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md | One flag per action (off / audit / enforce, default off) with would-refuse / would-hold counts in the Super Admin report | Platform | backend/app/core/role_alignment.py; frontend RoleAlignmentPage.jsx | none | Engineering lead | - | P1 | TESTED | test_role_alignment.py; RoleAlignmentPage.test.jsx | Keep |
+| ROLE-FA-ASSIGN | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 1) | Org Admin can assign the Finance Approver role; last Org Admin cannot be removed; warning when a tenant has none; maker is never the checker for registrations | Tenant | backend/app/modules/auth/router.py; tax/tenant_tax_service.py; UserManagementPage.jsx | none (last-admin guard is behind flag org_users.last_admin_guard) | Engineering lead | - | P1 | TESTED | test_fa_assign_role.py; test_fa_self_approval.py; UserManagementPage.approver.test.jsx | Keep |
+| ROLE-FA-PERMS | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 2) | Finance Approver capabilities and the refusals on every write route outside approvals, export, reconciliation, India evidence | Tenant | backend/app/core/role_alignment.py; frontend useCapabilities.js; BillingShell.jsx | none: FA was already refused on billing, tax-setup, settings and payment writes (pinned by a route-table walk) | Engineering lead | - | P1 | TESTED | test_fa_permissions.py; BillingShell.financeApprover.test.js | Keep |
+| ROLE-FA-INBOX | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 3) | Approvals inbox: tabs, diff, approve/reject with reason, confirmation, sidebar badge, in-app notices | Tenant | backend/app/modules/tax/approvals_inbox.py; approvals_router.py; approval_notices.py; ApprovalsPage.jsx | Product classifications and provider-mode changes stay in the Tax governance queue | Engineering lead | - | P1 | TESTED | test_fa_inbox.py; ApprovalsPage.test.jsx | Keep |
+| ROLE-FA-THRESHOLD | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 6) | Optional approval limit: amounts below a limit the FA set skip approval (flag APPROVAL_THRESHOLD_MODE, default off) | Tenant | backend/app/modules/tax/approval_thresholds.py; migration d6f8a0c2e4b6 | none | Engineering lead | Product owner decides whether to ship | P2 | TESTED | test_approval_limits.py | Keep; switch on per tenant only after audit mode |
+| ROLE-FA-EXISTING | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (rule: production tenants) | Existing tenants unchanged: tax results identical before and after the checker flags, with and without an FA | Tenant | - | none | Engineering lead | - | P0 | TESTED | test_fa_existing_tenants_unchanged.py | Keep |
 | UX-006-GEO | docs/ux/UX_GAP_REPORT.md (decision 6) | Registrations: country (ISO 3166-1) and state (ISO 3166-2) dropdowns; old jurisdiction kept; unmappable rows listed | Tenant | backend/app/modules/tax/registration_geo.py; migration c4e6a8b0d2f4; ObligationScreens.jsx | none: jurisdiction_id stays authoritative; rows with no country are listed (GET /registrations/geo-review), never guessed | Engineering lead | - | P1 | TESTED | test_registration_geo.py (tax context byte-identical before and after) | Keep |
 
 ## How this register is maintained

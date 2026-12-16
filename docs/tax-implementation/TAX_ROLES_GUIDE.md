@@ -140,6 +140,23 @@ Not built: Finance Approver approval of period close (decision C5, a separate ta
 
 **Switching on, one action at a time.** (1) Set the action to `audit` and read Super Admin → Role alignment after a normal period: it lists, per organization, what would be refused or held and which organizations have no Finance Approver. (2) Tell the affected organizations (or ask them to invite a Finance Approver). (3) Set the action to `enforce`. To go back, set it to `off`; nothing is lost.
 
+## Finance Approver: a tenant role, end to end (16 Dec 2026)
+
+The Finance Approver (FA) is a role inside the tenant. Organization Admin makes and the FA checks; nobody checks their own entry (enforced on the server).
+
+| Change | Maker | Checker |
+| --- | --- | --- |
+| Tax registrations, legal bases | Org Admin | FA (no FA: today's flow, Zoiko tenant_tax_approver) |
+| Activations | Org Admin proposes | FA first, then Zoiko tenant_tax_approver |
+| Credit notes, refunds, write-offs | Billing / Org Admin | FA |
+| Debit notes, tax adjustments | Billing / Org Admin | FA when the tenant has one |
+| Export setup, manual correction, redrive | Org Admin | FA |
+| Export runs and downloads | Org Admin or FA | none |
+| Period close (new, flag TENANT_PERIOD_CLOSE) | Org Admin | FA |
+| Reports (tax liability, rule history, failed calculations, payout reconciliation, India evidence) | view / export: Org Admin and FA | none |
+
+The FA cannot change organization settings, users or roles; cannot create or edit customers, products, quotes or invoices; cannot issue invoices; cannot connect payments; cannot change tax setup. They can view invoices and customers read-only. The Approvals screen (`/billing/approvals`) lists everything waiting; a tenant with no FA sees the warning on the Users page. Flags (all default off): the per-action role-alignment modes, `TENANT_PERIOD_CLOSE`, `APPROVAL_THRESHOLD_MODE`; would-refuse / would-hold / would-redirect counts are in Super Admin > Role alignment. See docs/help/FINANCE_APPROVER.md.
+
 ## What changes after the planned implementation
 
 Super Admins get more control screens; organizations mostly see fewer but safer options and clearer invoice states.
