@@ -851,3 +851,6 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 ## 16 Dec 2026 (afternoon, follow-up)
 - Confirmed: registrations with no Finance Approver go to the Org Admin fallback; Zoiko's tenant tax approver reviews registrations as part of the activation. The activation review now lists the seller's registrations for that market with who approved each (Finance Approver, Another Org Admin, SINGLE_USER_SELF_APPROVED, or no tenant check); no names (the screen is redacted).
 - e2e: new `fa-fallback.e2e.js` F1-F4 (+axe) with `fa_fallback_fixture.py`; J1-J8 re-run with them (results in `docs/ux/FA_JOURNEYS.md`).
+
+## 16-17 Dec 2026 (rollout controls, ZoikoSuite wiring, tenant migration)
+- Part 0: nothing new on origin/main; migration graph test passes. Part 1: database flag registry + per-tenant overrides (`core/rollout.py`, migration `a2c4e6f8b0d3`, additive), Super Admin screen Rollout controls. Enforce needs a second administrator; back to audit is one click. Nothing set = no behaviour change.

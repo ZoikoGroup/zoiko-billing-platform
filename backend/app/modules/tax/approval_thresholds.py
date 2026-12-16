@@ -108,14 +108,14 @@ def decide(db: Session, organization_id: int, approver_id: int, limit_id: int, *
 
 def list_limits(db: Session, organization_id: int) -> dict:
     rows = db.query(ApprovalLimit).filter(ApprovalLimit.organization_id == organization_id).order_by(ApprovalLimit.id.desc()).all()
-    return {"mode": current_mode(ACTION), "limits": [view(r) for r in rows],
+    return {"mode": current_mode(ACTION, organization_id), "limits": [view(r) for r in rows],
             "effective": {r.currency: str(r.amount) for r in rows if r.state == APPROVED}}
 
 
 def below_limit(db: Session, organization_id: int, currency: Optional[str], amount) -> bool:
     """True when this document needs no approval because it is below the organization's approved limit for its currency.
     off: never. audit: never, but counts what would have skipped approval. enforce: yes when an approved limit exists."""
-    m = current_mode(ACTION)
+    m = current_mode(ACTION, organization_id)
     if m == "off" or not currency or amount is None:
         return False
     row = (db.query(ApprovalLimit).filter(ApprovalLimit.organization_id == organization_id,
@@ -130,7 +130,7 @@ def below_limit(db: Session, organization_id: int, currency: Optional[str], amou
 
 
 def inbox_items(db: Session, organization_id: int, make_item) -> list[dict]:
-    if current_mode(ACTION) == "off":
+    if current_mode(ACTION, organization_id) == "off":
         return []
     out = []
     for r in db.query(ApprovalLimit).filter(ApprovalLimit.organization_id == organization_id, ApprovalLimit.state == PROPOSED):

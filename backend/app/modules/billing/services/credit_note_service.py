@@ -369,7 +369,7 @@ class CreditNoteService:
         is recorded after it is created. Returns (date to use, the close that moved it or None)."""
         from app.modules.tax import tenant_period_close as tpc
 
-        if tpc.mode() == "off" or issue_date is None:
+        if tpc.mode(organization_id) == "off" or issue_date is None:
             return issue_date, None
         entity_id = None
         if invoice_id:

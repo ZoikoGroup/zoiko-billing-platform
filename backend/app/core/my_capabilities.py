@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/v1/me", tags=["Me"])
 def my_capabilities(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
     role = _role_value(current_user)
     return {"role": role, "organization_id": getattr(current_user, "organization_id", None),
-            "capabilities": capabilities_for(role), "uses_legacy_tax": _uses_legacy_tax(db, getattr(current_user, "organization_id", None))}
+            "capabilities": capabilities_for(role, getattr(current_user, "organization_id", None)), "uses_legacy_tax": _uses_legacy_tax(db, getattr(current_user, "organization_id", None))}
 
 
 def _uses_legacy_tax(db: Session, organization_id) -> bool:

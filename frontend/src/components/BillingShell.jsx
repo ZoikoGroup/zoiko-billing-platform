@@ -257,6 +257,13 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
         visibleTo: (user) => ["security_operator", "reliability_operator", "support_operator", "auditor"]
           .includes(user?.platform_role),
       },
+      // 17 Dec 2026: rollout.read (platform administrator, release signatory, auditor); the backend is the authority.
+      {
+        label: "Rollout controls",
+        href: "/super-admin/rollout-controls",
+        icon: BadgeCheck,
+        visibleTo: (user) => ["platform_administrator", "release_signatory", "auditor"].includes(user?.platform_role),
+      },
       // Task 12: ops_health.read (reliability_operator, auditor); the backend is the authority.
       {
         label: "Operations health",

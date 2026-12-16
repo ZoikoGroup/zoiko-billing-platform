@@ -77,12 +77,12 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def mode() -> str:
-    return current_mode(ACTION)
+def mode(organization_id=None) -> str:
+    return current_mode(ACTION, organization_id)
 
 
-def require_enabled() -> str:
-    m = mode()
+def require_enabled(organization_id=None) -> str:
+    m = mode(organization_id)
     if m == "off":
         raise NotFoundException("Period close", "feature")
     return m
@@ -151,7 +151,7 @@ def _need_finance_approver(db: Session, organization_id: int) -> None:
 
 def request_close(db: Session, organization_id: int, actor_id: int, month: str, seller_entity_id: Optional[int],
                   note: Optional[str] = None) -> TenantPeriodClose:
-    require_enabled()
+    require_enabled(organization_id)
     _need_finance_approver(db, organization_id)
     start, end = month_bounds(month)
     if end >= date.today():
@@ -185,7 +185,7 @@ def request_close(db: Session, organization_id: int, actor_id: int, month: str, 
 
 
 def request_reopen(db: Session, organization_id: int, actor_id: int, period_id: int, reason: str) -> TenantPeriodClose:
-    require_enabled()
+    require_enabled(organization_id)
     _need_finance_approver(db, organization_id)
     row = _get(db, organization_id, period_id)
     if row.status not in (CLOSED, CLOSED_OVERRIDE):
@@ -211,7 +211,7 @@ def decide(db: Session, organization_id: int, approver, period_id: int, *, appro
     """The Finance Approver decides a close or reopen request. Never the person who asked. A close over unresolved
     discrepancies needs a documented override (reason of at least 20 characters) and a fresh MFA factor; `verify_mfa` is
     called last, so a refused request never reaches the factor check and a failed factor changes nothing."""
-    require_enabled()
+    require_enabled(organization_id)
     row = _get(db, organization_id, period_id)
     if row.status not in (CLOSE_PENDING, REOPEN_PENDING):
         raise ConflictException("This request has already been decided.")
@@ -279,7 +279,7 @@ def list_periods(db: Session, organization_id: int, limit: int = 120) -> list[di
 
 
 def inbox_items(db: Session, organization_id: int, make_item) -> list[dict]:
-    if mode() == "off":
+    if mode(organization_id) == "off":
         return []
     out = []
     for r in db.query(TenantPeriodClose).filter(TenantPeriodClose.organization_id == organization_id,
@@ -326,7 +326,7 @@ def next_open_day(db: Session, organization_id: int, seller_entity_id: Optional[
 def effective_date(db: Session, organization_id: int, seller_entity_id: Optional[int], day: date) -> tuple[date, Optional[TenantPeriodClose]]:
     """The date a new document takes. off: the date given. audit: the date given, and a count of what would move.
     enforce: the next open date when the given date is in a closed period (returned with the close that covered it)."""
-    m = mode()
+    m = mode(organization_id)
     if m == "off" or organization_id is None or day is None:
         return day, None
     target, close = next_open_day(db, organization_id, seller_entity_id, day)

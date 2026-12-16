@@ -378,6 +378,9 @@ class Settings(BaseSettings):
     # ZoikoSuite outbox: when True an effect is also written to the outbox in the issuing transaction. Default OFF;
     # it never sends anything (the only selectable transport refuses).
     ZOIKOSUITE_OUTBOX_RECORDING: bool = False
+    # Tenant move from legacy to governed tax (17 Dec 2026, Part 3): readiness, dry run, request and switch. Default OFF;
+    # also switchable per tenant in Super Admin > Rollout controls (that wins over this value).
+    TENANT_REGIME_MIGRATION: bool = False
     BILLING_AUTO_EXPIRY_ENABLED: bool = False
     RECURRING_BILLING_INTERVAL_MINUTES: int = 60
     OVERDUE_INVOICE_CHECK_INTERVAL_MINUTES: int = 60

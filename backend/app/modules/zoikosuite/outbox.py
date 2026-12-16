@@ -40,7 +40,9 @@ def enqueue_effect(db: Session, organization_id: int, candidate: dict, component
                    binding: Optional[ZoikoSuiteBinding] = None, force: bool = False) -> Optional[ZoikoSuiteOutbox]:
     """Writes the effect and its outbox row with flush only: the CALLER's commit or rollback decides both. Does nothing
     unless the flag is on (``force`` is for tests). A conflict goes to the exceptions queue and no outbox row is made."""
-    if not (force or settings.ZOIKOSUITE_OUTBOX_RECORDING):
+    from app.core import rollout
+
+    if not (force or rollout.is_on("zoikosuite.outbox_recording", organization_id, settings.ZOIKOSUITE_OUTBOX_RECORDING)):
         return None
     outcome, effect = EffectRegistry(db).record(organization_id, candidate, components)
     if effect is None or outcome == "CONFLICT":

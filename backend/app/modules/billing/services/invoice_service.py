@@ -1171,7 +1171,7 @@ class InvoiceService:
         quote for its date, so it is refused with the reason and must be re-dated to an open period and re-quoted."""
         from app.modules.tax import tenant_period_close as tpc
 
-        if tpc.mode() == "off" or inv.issue_date is None:
+        if tpc.mode(organization_id) == "off" or inv.issue_date is None:
             return
         original = inv.issue_date
         effective, close = tpc.effective_date(self.db, organization_id, inv.seller_entity_id, original)

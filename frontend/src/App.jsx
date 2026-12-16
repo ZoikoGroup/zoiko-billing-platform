@@ -160,6 +160,7 @@ const ReliabilityPage = lazyRoute(() => import("./modules/super-admin/Reliabilit
 const WebhookInboxPage = lazyRoute(() => import("./modules/super-admin/WebhookInboxPage"));
 const OpsHealthPage = lazyRoute(() => import("./modules/super-admin/OpsHealthPage"));
 const RoleAlignmentPage = lazyRoute(() => import("./modules/super-admin/RoleAlignmentPage"));
+const RolloutControlsPage = lazyRoute(() => import("./modules/super-admin/RolloutControlsPage"));
 const MarketCapabilitiesPage = lazyRoute(() => import("./modules/tax-control-center/MarketCapabilitiesPage"));
 const WouldHaveBlockedPage = lazyRoute(() => import("./modules/tax-control-center/WouldHaveBlockedPage"));
 const PilotReadinessPage = lazyRoute(() => import("./modules/tax-control-center/PilotReadinessPage"));
@@ -314,6 +315,7 @@ const SUPER_ADMIN_ROUTES = [
   { path: "/super-admin/webhook-inbox", element: <WebhookInboxPage /> },
   { path: "/super-admin/ops-health", element: <OpsHealthPage /> },
   { path: "/super-admin/role-alignment", element: <RoleAlignmentPage /> },
+  { path: "/super-admin/rollout-controls", element: <RolloutControlsPage /> },
   { path: "/super-admin/platform-roles", element: <PlatformRolesPage /> },
   { path: "/super-admin/tax-approvals", element: <TenantApprovalsPage /> },
   { path: "/super-admin/tax-compliance", element: <ComplianceDashboardPage /> },

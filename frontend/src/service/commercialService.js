@@ -300,3 +300,12 @@ export const getOpsHealth = () => api.get("/api/v1/super-admin/ops-health");
 
 // ── Role alignment (15 Dec 2026): what each new role rule would refuse or hold; counts only ──
 export const getRoleAlignmentReport = (days = 30) => api.get("/api/super-admin/role-alignment/would-refuse", { params: { days } });
+
+// ── Rollout controls (17 Dec 2026): flag modes in the database, per tenant ──
+const RO = "/api/super-admin/rollout";
+export const getRolloutConsole = (days = 30) => api.get(RO, { params: { days } });
+export const setRolloutFlag = (key, body) => api.put(`${RO}/flags/${encodeURIComponent(key)}`, body);
+export const rolloutBackToAudit = (key, body) => api.post(`${RO}/flags/${encodeURIComponent(key)}/back-to-audit`, body);
+export const confirmRolloutChange = (id, body) => api.post(`${RO}/changes/${id}/confirm`, body);
+export const rejectRolloutChange = (id, body) => api.post(`${RO}/changes/${id}/reject`, body);
+export const withdrawRolloutChange = (id) => api.post(`${RO}/changes/${id}/withdraw`, {});

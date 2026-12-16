@@ -101,14 +101,14 @@ class ReopenBody(BaseModel):
 
 
 def _period_viewer(current_user=Depends(get_approvals_viewer)):
-    tenant_period_close.require_enabled()
+    tenant_period_close.require_enabled(getattr(current_user, "organization_id", None))
     return current_user
 
 
 @router.get("/api/v1/finance/period-close", summary="Tenant periods: open, closed, waiting, history")
 def list_period_closes(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
                        viewer=Depends(_period_viewer)):
-    return {"mode": tenant_period_close.mode(), "items": tenant_period_close.list_periods(db, organization_id)}
+    return {"mode": tenant_period_close.mode(organization_id), "items": tenant_period_close.list_periods(db, organization_id)}
 
 
 @router.get("/api/v1/finance/period-close/preview", summary="What would block closing this month")
@@ -122,7 +122,7 @@ def preview_period_close(period: str = Query(...), db: Session = Depends(get_db)
 @router.post("/api/v1/finance/period-close", status_code=201, summary="Org Admin asks to close a month")
 def request_period_close(body: CloseBody, db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
                          admin=Depends(get_current_org_admin)):
-    tenant_period_close.require_enabled()
+    tenant_period_close.require_enabled(organization_id)
     return tenant_period_close.view(tenant_period_close.request_close(db, organization_id, admin.id, body.period,
                                                                       body.seller_entity_id, body.note))
 
