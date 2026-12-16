@@ -246,7 +246,7 @@ def test_an_invoice_in_a_closed_period_is_redirected_when_legacy_and_refused_whe
     monkeypatch.setattr(InvoiceService, "_is_governed", lambda self, i: True)
     with pytest.raises(BadRequestException) as exc:
         svc._apply_period_close(inv, world["org"].id)
-    assert str(exc.value.detail if hasattr(exc.value, "detail") else exc.value).endswith("This month is closed. Re-quote with a date in an open period.")
+    assert str(exc.value.detail if hasattr(exc.value, "detail") else exc.value).endswith("This month is closed. Choose a date in an open month and get a new tax quote.")
     assert inv.issue_date == date(2026, 11, 5)
     monkeypatch.setattr(InvoiceService, "_is_governed", lambda self, i: False)
     svc._apply_period_close(inv, world["org"].id)

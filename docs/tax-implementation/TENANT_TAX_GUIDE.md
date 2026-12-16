@@ -161,3 +161,5 @@ You can add a Finance Approver from Users > Invite User. They check, in your own
 ## With a Finance Approver (16 Dec 2026)
 
 Once your organization has an active Finance Approver, a tax registration or activation you propose is first checked by them in Approvals, with a reason if rejected. An activation then goes to Zoiko's tax approver (step 2). Without one, Zoiko's tax approver decides as before. See docs/help/FINANCE_APPROVER.md.
+
+If your last Finance Approver is removed, activations waiting for your check go on to Zoiko's tax approver and your Org Admins are told; other waiting items are decided by another Org Admin (or a sole admin after confirming).

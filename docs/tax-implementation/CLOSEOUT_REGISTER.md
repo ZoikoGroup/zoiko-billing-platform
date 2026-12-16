@@ -17,13 +17,13 @@ This is the one consolidated close-out register that spec 04 ("Direction to engi
 
 | Status | Records |
 | --- | ---: |
-| TESTED | 178 |
+| TESTED | 182 |
 | IN_PROGRESS | 2 |
 | BLOCKED | 84 |
 | OPEN | 1 |
 | APPROVED | 0 |
 | LIVE | 0 |
-| **Total** | **264** |
+| **Total** | **268** |
 
 Of these, 134 are acceptance-test rows (ARCH-T, D03, CL, C04-T): TESTED 97, IN_PROGRESS 0, BLOCKED 37, OPEN 0. Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
 
@@ -348,6 +348,10 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | ROLE-FA-RULES-MATRIX | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 1) | Finance Approver rules matrix (15 rows, 3 set-ups) | Tenant | tests/test_fa_rules_matrix.py; docs/ux/FINANCE_APPROVER_RULES.md | none | Engineering lead | - | P1 | TESTED | test_fa_rules_matrix.py | Keep |
 | ROLE-FA-JOURNEYS | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 2) | Journeys J1-J8 e2e with screenshots at 1440 and 390 px | Tenant | frontend/e2e/fa-journeys.e2e.js | none | Engineering lead | - | P1 | TESTED | fa-journeys.e2e.js (9/9) | Keep |
 | ROLE-FA-UX | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 3) | FA UI/UX review: landing, route guard, notices, plain-English items, customer names | Tenant | docs/ux/FA_UX_REPORT.md | none | Engineering lead | - | P1 | TESTED | ProtectedRoute.financeApprover.test.jsx; NoAccessNotice.test.jsx | Keep |
+| ROLE-FA-FALLBACK | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Decision 1) | No Finance Approver: another Org Admin (not the maker) decides money items, held actions and held registrations; a sole Org Admin confirms then self-approves, audited SINGLE_USER_SELF_APPROVED | Tenant | tax/approval_fallback.py; approvals_router.py; credit note/refund/write-off services; ApprovalsPage.jsx | none | Engineering lead | - | P1 | TESTED | test_fa_fallback.py; ApprovalsPage.test.jsx | Keep |
+| ROLE-FA-REROUTE | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Decision 2) | Last Finance Approver removed or demoted: activations go to tenant_tax_approver, the rest via the fallback, Org Admins notified | Tenant | approval_fallback.after_user_change; auth/router.py; user_admin_service.py | none | Engineering lead | - | P1 | TESTED | test_fa_fallback.py | Keep |
+| ROLE-ASSISTANT-DRAFT-ROUTE | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Decision 5) | Direct POST /chatbot/actions/draft creates its own conversation or answers 400 (was 500) | Tenant | chatbot/actions/action_engine.py | none | Engineering lead | - | P1 | TESTED | test_chatbot_action_permissions.py | Keep |
+| ROLE-FA-UX-P2 | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Decision 6) | Rejected refund shows reason and next step; credit note awaiting approval shows Waiting for approval | Tenant | refunds.jsx; credit-notes.jsx; credit-note-detail.jsx | none | Engineering lead | - | P1 | TESTED | refunds.rejected.test.jsx; credit-note-detail.test.jsx | Keep |
 | ROLE-FA-ASSIGN | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 1) | Org Admin can assign the Finance Approver role; last Org Admin cannot be removed; warning when a tenant has none; maker is never the checker for registrations | Tenant | backend/app/modules/auth/router.py; tax/tenant_tax_service.py; UserManagementPage.jsx | none (last-admin guard is behind flag org_users.last_admin_guard) | Engineering lead | - | P1 | TESTED | test_fa_assign_role.py; test_fa_self_approval.py; UserManagementPage.approver.test.jsx | Keep |
 | ROLE-FA-PERMS | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 2) | Finance Approver capabilities and the refusals on every write route outside approvals, export, reconciliation, India evidence | Tenant | backend/app/core/role_alignment.py; frontend useCapabilities.js; BillingShell.jsx | none: FA was already refused on billing, tax-setup, settings and payment writes (pinned by a route-table walk) | Engineering lead | - | P1 | TESTED | test_fa_permissions.py; BillingShell.financeApprover.test.js | Keep |
 | ROLE-FA-INBOX | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 3) | Approvals inbox: tabs, diff, approve/reject with reason, confirmation, sidebar badge, in-app notices | Tenant | backend/app/modules/tax/approvals_inbox.py; approvals_router.py; approval_notices.py; ApprovalsPage.jsx | Product classifications and provider-mode changes stay in the Tax governance queue | Engineering lead | - | P1 | TESTED | test_fa_inbox.py; ApprovalsPage.test.jsx | Keep |

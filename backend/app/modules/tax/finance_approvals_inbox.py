@@ -192,10 +192,20 @@ def counts(items: list[dict]) -> dict:
     return out
 
 
-def view_for(items: list[dict], viewer) -> list[dict]:
-    """Adds what the viewer may do with each item: only a Finance Approver decides, never their own item."""
+def view_for(items: list[dict], viewer, db: Optional[Session] = None, organization_id: Optional[int] = None) -> list[dict]:
+    """Adds what the viewer may do with each item: a Finance Approver decides, never their own item. With a database session,
+    a tenant without a Finance Approver uses the fallback (another Org Admin; a single admin may self-approve after confirming)."""
     role = getattr(getattr(viewer, "role", None), "value", getattr(viewer, "role", None))
     out = []
+    if db is not None and organization_id is not None:
+        from app.modules.tax import approval_fallback
+
+        for i in items:
+            r = approval_fallback.resolve(db, organization_id, viewer, i["type"], i["created_by_id"])
+            out.append({**i, "can_decide": r["can"], "cannot_decide_reason": r["reason"], "decision_mode": r["mode"],
+                        "needs_confirmation": r["needs_confirmation"],
+                        "confirmation_question": approval_fallback.CONFIRM_QUESTION if r["needs_confirmation"] else None})
+        return out
     for i in items:
         own = i["created_by_id"] is not None and i["created_by_id"] == viewer.id
         reason = None if role == "finance_approver" and not own else (
@@ -237,7 +247,7 @@ def precheck(db: Session, organization_id: int, item_type: str, item_id: int, ve
 
 def decide(db: Session, organization_id: int, approver, item_type: str, item_id: int, *, approve: bool,
            reason: Optional[str], code: Optional[str] = None, recovery_code: Optional[str] = None,
-           version: Optional[str] = None) -> dict:
+           version: Optional[str] = None, confirm_self: bool = False) -> dict:
     """Run the owning service's own approve or reject. A record that is not this organization's is a 404."""
     if item_type not in TYPE_TAB:
         raise NotFoundException("Approval item", item_id)
@@ -248,26 +258,28 @@ def decide(db: Session, organization_id: int, approver, item_type: str, item_id:
         raise BadRequestException("Say why you are rejecting it.")
     uid = approver.id
     if item_type == "registration":
-        TenantTaxService(db).decide_registration_check(organization_id, uid, item_id, approve=approve, reason=reason)
+        TenantTaxService(db).decide_registration_check(organization_id, uid, item_id, approve=approve, reason=reason,
+                                                          confirm_self=confirm_self)
     elif item_type == "activation":
         TenantTaxService(db).decide_activation_check(organization_id, uid, item_id, approve=approve, reason=reason)
     elif item_type == "credit_note":
         from app.modules.billing.services.credit_note_service import CreditNoteService
 
         svc = CreditNoteService(db)
-        (svc.approve_credit_note(item_id, organization_id, uid, reason) if approve else
-         svc.reject_credit_note(item_id, organization_id, uid, reason))
+        (svc.approve_credit_note(item_id, organization_id, uid, reason, confirm_self=confirm_self) if approve else
+         svc.reject_credit_note(item_id, organization_id, uid, reason, confirm_self=confirm_self))
     elif item_type == "refund":
         from app.modules.billing.services.refund_service import RefundService
 
         svc = RefundService(db)
-        (svc.approve_refund(item_id, organization_id, uid, reason) if approve else svc.reject_refund(item_id, organization_id, uid, reason))
+        (svc.approve_refund(item_id, organization_id, uid, reason, confirm_self=confirm_self) if approve else
+         svc.reject_refund(item_id, organization_id, uid, reason, confirm_self=confirm_self))
     elif item_type == "write_off":
         from app.modules.billing.services.write_off_service import WriteOffService
 
         svc = WriteOffService(db)
-        (svc.approve_write_off(item_id, organization_id, uid, reason) if approve else
-         svc.reject_write_off(item_id, organization_id, uid, reason))
+        (svc.approve_write_off(item_id, organization_id, uid, reason, confirm_self=confirm_self) if approve else
+         svc.reject_write_off(item_id, organization_id, uid, reason, confirm_self=confirm_self))
     elif item_type in HELD_KINDS:
         from app.modules.tax.finance_approvals import FinanceApprovalService
         from app.modules.tax.router import _execute_held_debit, _execute_held_export_setup
@@ -278,7 +290,7 @@ def decide(db: Session, organization_id: int, approver, item_type: str, item_id:
             raise NotFoundException("Approval request", item_id)
         FinanceApprovalService(db).decide(organization_id, uid, item_id, approve=approve, reason=reason, executors={
             "debit_note": _execute_held_debit(db), "tax_adjustment": _execute_held_debit(db),
-            "export_setup": _execute_held_export_setup(db)})
+            "export_setup": _execute_held_export_setup(db)}, confirm_self=confirm_self)
     elif item_type == "period_close":
         from app.modules.tax import tenant_period_close
 

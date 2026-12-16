@@ -4,7 +4,7 @@ Rule: the assistant uses the same checks as the screen or API it stands in for (
 
 | Route | Check before | Result of the review |
 | --- | --- | --- |
-| `POST /chatbot/actions/draft` | Signed in, active organization, subscription; **role must hold `billing:draft` (Org Admin, Billing Admin)** | Gap fixed: any role could draft. Finance Approver, Auditor and Super Admin are now refused (403, `assistant_role_not_permitted`). Note: this direct route passes no conversation and the draft table requires one, so it errors; the chat flow (which passes one) works. Reported, not changed. |
+| `POST /chatbot/actions/draft` | Signed in, active organization, subscription; **role must hold `billing:draft` (Org Admin, Billing Admin)** | Gap fixed: any role could draft. Finance Approver, Auditor and Super Admin are now refused (403, `assistant_role_not_permitted`). The direct route used to return 500 (the draft table needs a conversation); it now creates its own conversation for the caller, or answers a clear 400 when the user has no assistant context. |
 | `POST /chatbot/actions/{uid}/preview` | Draft belongs to this user and organization | Already scoped; no change. |
 | `POST /chatbot/actions/{uid}/confirm` | Same, plus preview hash binding | Already scoped; no change. |
 | `POST /chatbot/actions/{uid}/approval-request` | Same (own draft) | Already scoped; no change. |

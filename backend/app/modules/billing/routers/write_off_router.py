@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.aggregate_cache import cached_aggregate
 from app.database import get_db
-from app.core.dependencies import get_current_user, get_current_billing_admin, get_current_finance_approver
+from app.core.dependencies import get_current_user, get_current_billing_admin, get_current_approver_or_fallback
 from app.modules.billing.services.write_off_service import WriteOffService
 from app.modules.billing.schemas import (
     WriteOffApproveRequest,
@@ -253,14 +253,15 @@ def submit_write_off_for_approval(
 def approve_write_off(
     write_off_id: int,
     body: WriteOffApproveRequest,
+    confirm_self_approval: bool = Query(False),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
-    _approver=Depends(get_current_finance_approver),
+    _approver=Depends(get_current_approver_or_fallback),
 ):
     svc = WriteOffService(db)
     return svc.approve_write_off(
         write_off_id=write_off_id, organization_id=current_user.organization_id,
-        updated_by=current_user.id, reason=body.reason,
+        updated_by=current_user.id, reason=body.reason, confirm_self=confirm_self_approval,
     )
 
 

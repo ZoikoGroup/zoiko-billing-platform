@@ -270,16 +270,20 @@ class WriteOffService:
         self.db.commit()
         return write_off
 
-    def approve_write_off(self, write_off_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> WriteOff:
+    def approve_write_off(self, write_off_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None,
+                          confirm_self: bool = False) -> WriteOff:
         write_off = self.repo.get_by_id(write_off_id, organization_id)
         # §25 SoD: the user who requested/submitted a write-off cannot
         # approve it, even if they hold a role that could approve someone
         # else's.
         if write_off.created_by == updated_by:
-            raise ForbiddenException(
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, updated_by, confirm=confirm_self, approve=True, entity_type="WriteOff",
+                      entity_id=write_off_id, refusal=(
                 "You cannot approve a write-off you submitted yourself. "
                 "Ask another Finance Approver to review it."
-            )
+            ))
         self._validate_status_transition(write_off.status, WriteOffStatus.APPROVED)
         old_status = write_off.status.value
         write_off.status = WriteOffStatus.APPROVED
@@ -291,13 +295,19 @@ class WriteOffService:
         self._notify_decided(organization_id, write_off, True, reason)
         return write_off
 
-    def reject_write_off(self, write_off_id: int, organization_id: int, updated_by: int, reason: str) -> WriteOff:
+    def reject_write_off(self, write_off_id: int, organization_id: int, updated_by: int, reason: str,
+                         confirm_self: bool = False) -> WriteOff:
         """The checker turns a submitted write-off down: it is cancelled with the reason. Never by the user who
         created it."""
         write_off = self.repo.get_by_id(write_off_id, organization_id)
         if write_off.created_by == updated_by:
-            raise ForbiddenException("You cannot reject a write-off you submitted yourself. "
-                                     "Ask another Finance Approver to review it.")
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, updated_by, confirm=confirm_self, approve=False, entity_type="WriteOff",
+                      entity_id=write_off_id, refusal=(
+                "You cannot reject a write-off you submitted yourself. "
+                "Ask another Finance Approver to review it."
+            ))
         if len((reason or "").strip()) < 3:
             raise BadRequestException("Say why you are rejecting it.")
         self._validate_status_transition(write_off.status, WriteOffStatus.CANCELLED)

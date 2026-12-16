@@ -198,3 +198,5 @@ Code changes needed:
 ## Finance Approver (16 Dec 2026)
 
 The Finance Approver is the tenant's own checker for tax registrations, activations (step 1 of 2), credit notes, refunds, write-offs, debit notes, tax adjustments, export setup, period close and approval limits. Maker and checker must differ; the server enforces it. See docs/help/FINANCE_APPROVER.md and docs/ux/FINANCE_APPROVER_RULES.md.
+
+Without a Finance Approver (16 Dec 2026, afternoon): another Org Admin who is not the maker decides credit notes, refunds, write-offs, debit notes, tax adjustments, export setup changes and held registrations; a sole Org Admin may approve their own entry after confirming (audited as SINGLE_USER_SELF_APPROVED). Activations go to the platform tenant_tax_approver. See docs/ux/FINANCE_APPROVER_RULES.md.

@@ -108,4 +108,28 @@ describe("Changed or already decided", () => {
     expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: "v1" });
     await waitFor(() => expect(listApprovals).toHaveBeenCalledTimes(2));
   });
+
+  it("asks the only admin to confirm approving their own entry, then sends the confirmation", async () => {
+    listApprovals.mockResolvedValue({
+      items: [item({ needs_confirmation: true, confirmation_question: "You are the only admin. Approve your own entry?" })],
+      counts: {},
+      fallback_banner: { message: "Your organization has no Finance Approver, so an Org Admin decides these.", link: "/organization-admin/users" },
+    });
+    approveItem.mockResolvedValue({});
+    renderPage();
+    expect(await screen.findByTestId("fallback-banner")).toHaveTextContent(/no Finance Approver/);
+    await userEvent.click(await screen.findByRole("button", { name: "Approve Credit note CN-1" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByTestId("self-approval-question")).toHaveTextContent("You are the only admin. Approve your own entry?");
+    expect(approveItem).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Yes, approve my own entry" }));
+    await waitFor(() => expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: undefined, confirm_self_approval: true }));
+  });
+
+  it("shows no banner and no confirmation when the organization has a Finance Approver", async () => {
+    listApprovals.mockResolvedValue({ items: [item()], counts: {}, fallback_banner: null });
+    renderPage();
+    await screen.findByText("Credit note CN-1");
+    expect(screen.queryByTestId("fallback-banner")).not.toBeInTheDocument();
+  });
 });

@@ -167,6 +167,15 @@ def get_current_finance_approver(current_user=Depends(get_current_user)):
     return current_user
 
 
+def get_current_approver_or_fallback(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """A Finance Approver, or (16 Dec 2026) an Org Admin while the tenant has no active Finance Approver. Maker is never
+    allowed to decide their own item except under the single-user rule (see app.modules.tax.approval_fallback)."""
+    from app.modules.tax.approval_fallback import get_approver
+
+    get_approver(db, current_user.organization_id, current_user)
+    return current_user
+
+
 def get_current_auditor_or_above(current_user=Depends(get_current_user)):
     """Read-only floor. Any authenticated role may satisfy this — it's a
     minimum, not a ceiling, so org_admin/billing_admin/finance_approver/

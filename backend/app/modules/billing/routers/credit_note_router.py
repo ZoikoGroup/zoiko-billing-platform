@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import BadRequestException
 from app.core.aggregate_cache import cached_aggregate
 from app.database import get_db
-from app.core.dependencies import get_current_user, get_current_billing_admin, get_current_finance_approver
+from app.core.dependencies import get_current_user, get_current_billing_admin, get_current_approver_or_fallback
 from app.modules.billing.services import CreditNoteService
 from app.modules.billing.schemas import (
     CreditNoteCreate,
@@ -199,9 +199,10 @@ def update_credit_note(
 def approve_credit_note(
     cn_id: int,
     reason: Optional[str] = Query(None),
+    confirm_self_approval: bool = Query(False),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
-    _approver=Depends(get_current_finance_approver),
+    _approver=Depends(get_current_approver_or_fallback),
 ):
     svc = CreditNoteService(db)
     return svc.approve_credit_note(
@@ -209,6 +210,7 @@ def approve_credit_note(
         organization_id=current_user.organization_id,
         updated_by=current_user.id,
         reason=reason,
+        confirm_self=confirm_self_approval,
     )
 
 

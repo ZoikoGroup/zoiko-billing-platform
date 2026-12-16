@@ -12,8 +12,12 @@ INBOX_LINK = "/billing/approvals"
 def approval_requested(db: Session, organization_id: int, maker_id: Optional[int], what: str, *,
                        entity_type: str, entity_id: Optional[int], link: str = INBOX_LINK) -> int:
     """Tell every active Finance Approver of the organization (never the maker) that `what` needs approval."""
+    from app.modules.tax.approval_fallback import has_finance_approver
+
+    # Without a Finance Approver the Org Admins decide (another admin than the maker; see approval_fallback).
+    roles = ["finance_approver"] if has_finance_approver(db, organization_id) else ["org_admin"]
     return in_app.notify_recipients(
-        db, organization_id, in_app.APPROVAL_REQUESTED, f"Needs your approval: {what}", roles=["finance_approver"],
+        db, organization_id, in_app.APPROVAL_REQUESTED, f"Needs your approval: {what}", roles=roles,
         exclude_user_ids=[maker_id] if maker_id else None, body="Open Approvals to review and decide.", link=link,
         entity_type=entity_type, entity_id=entity_id)
 

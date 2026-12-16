@@ -88,7 +88,8 @@ class FinanceApprovalService:
         return q.order_by(FinanceApprovalRequest.id.desc()).all()
 
     def decide(self, organization_id: int, approver_id: int, request_id: int, *, approve: bool, reason: Optional[str],
-               executors: dict[str, Callable[[FinanceApprovalRequest], Optional[str]]]) -> FinanceApprovalRequest:
+               executors: dict[str, Callable[[FinanceApprovalRequest], Optional[str]]],
+               confirm_self: bool = False) -> FinanceApprovalRequest:
         row = (self.db.query(FinanceApprovalRequest)
                .filter(FinanceApprovalRequest.id == request_id, FinanceApprovalRequest.organization_id == organization_id).first())
         if row is None:
@@ -96,7 +97,11 @@ class FinanceApprovalService:
         if row.state != "pending":
             raise BadRequestException("This request has already been decided.")
         if row.proposed_by is not None and row.proposed_by == approver_id:
-            raise ForbiddenException("You requested this; a different Finance Approver must approve or reject it.")
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, approver_id, confirm=confirm_self, approve=approve,
+                      entity_type="FinanceApprovalRequest", entity_id=row.id,
+                      refusal="You requested this; a different Finance Approver must approve or reject it.")
         if not approve and len((reason or "").strip()) < 3:
             raise BadRequestException("Say why you are rejecting it.")
         if approve:

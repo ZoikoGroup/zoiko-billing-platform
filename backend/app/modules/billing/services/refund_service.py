@@ -411,15 +411,19 @@ class RefundService:
         self.db.commit()
         return refund
 
-    def approve_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> Refund:
+    def approve_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None,
+                       confirm_self: bool = False) -> Refund:
         refund = self.repo.get_by_id(refund_id, organization_id)
         # §25 SoD: the user who requested/submitted a refund cannot approve
         # it, even if they hold a role that could approve someone else's.
         if refund.created_by == updated_by:
-            raise ForbiddenException(
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, updated_by, confirm=confirm_self, approve=True, entity_type="Refund",
+                      entity_id=refund_id, refusal=(
                 "You cannot approve a refund you submitted yourself. "
                 "Ask another Finance Approver to review it."
-            )
+            ))
         self._validate_status_transition(refund.status, RefundStatus.APPROVED)
         old_status = refund.status.value
         refund.status = RefundStatus.APPROVED
@@ -431,17 +435,21 @@ class RefundService:
         self._notify_decided(organization_id, refund, True, reason)
         return refund
 
-    def reject_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: str) -> Refund:
+    def reject_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: str,
+                      confirm_self: bool = False) -> Refund:
         refund = self.repo.get_by_id(refund_id, organization_id)
         # §25 SoD: mirrors approve_refund's self-action guard (and
         # DiscountService.reject_discount's identical check) -- the user who
         # requested/submitted a refund cannot also be the one who rejects it,
         # even if they hold a role that could reject someone else's.
         if refund.created_by == updated_by:
-            raise ForbiddenException(
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, updated_by, confirm=confirm_self, approve=False, entity_type="Refund",
+                      entity_id=refund_id, refusal=(
                 "You cannot reject a refund you submitted yourself. "
                 "Ask another Finance Approver to review it."
-            )
+            ))
         self._validate_status_transition(refund.status, RefundStatus.REJECTED)
         old_status = refund.status.value
         refund.status = RefundStatus.REJECTED

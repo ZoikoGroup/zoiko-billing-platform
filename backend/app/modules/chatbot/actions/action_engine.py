@@ -193,6 +193,19 @@ class ActionEngine:
     ) -> dict:
         """Create an action draft. No mutation possible at this stage."""
         self._require_draft_permission(ctx)
+        if conversation_id is None and _real_context(ctx):
+            # A draft always belongs to a conversation (the column is NOT NULL). A call without one (the direct route)
+            # gets its own, owned by the caller, so it never fails with a 500.
+            if not getattr(ctx, "tenant_context_id", None):
+                raise ActionEngineError("No assistant context for this user, so a draft cannot be created.", status_code=400)
+            from ..models import AIConversation, ConversationStatus
+
+            conv = AIConversation(conversation_uid=_uid(), session_id=None, tenant_context_id=ctx.tenant_context_id,
+                                  organization_id=ctx.organization_id, user_id=ctx.user_id, title="Assistant action",
+                                  conversation_status=ConversationStatus.OPEN)
+            self.db.add(conv)
+            self.db.flush()
+            conversation_id = conv.id
         proposed_params = dict(proposed_params if proposed_params else {})
         # Sec 8.2 currency pin: if the utterance named no currency, resolve the
         # authoritative one NOW (customer currency → org base) so the DRAFT

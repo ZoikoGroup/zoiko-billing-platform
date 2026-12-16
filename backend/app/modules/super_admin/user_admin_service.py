@@ -245,6 +245,7 @@ class UserAdminService:
             )
 
         old_role = target.role
+        was_fa = old_role == UserRole.FINANCE_APPROVER and target.is_active
         target.role = new_role
         self._audit.log_no_commit(
             actor_id=getattr(actor, "id", None),
@@ -258,6 +259,10 @@ class UserAdminService:
             metadata={"field": "role", "plane": "TENANT"},
             reason=self._clean(reason),
         )
+
+        from app.modules.tax.approval_fallback import after_user_change
+
+        after_user_change(self.db, target.organization_id, getattr(actor, "id", None), was_fa)
 
         # ZB-GAP-007: Notify the affected user of their new role
         try:
@@ -329,6 +334,7 @@ class UserAdminService:
             from app.modules.super_admin.platform_role_service import guard_last_holder
 
             guard_last_holder(self.db, target)          # R2-8: never strand a pending proposal or sign-off
+        was_fa = target.role == UserRole.FINANCE_APPROVER and target.is_active and not is_active
         target.is_active = is_active
         self._audit.log_no_commit(
             actor_id=getattr(actor, "id", None),
@@ -342,6 +348,10 @@ class UserAdminService:
             metadata={"field": "status", "plane": "TENANT"},
             reason=self._clean(reason),
         )
+
+        from app.modules.tax.approval_fallback import after_user_change
+
+        after_user_change(self.db, target.organization_id, getattr(actor, "id", None), was_fa)
 
         # ZB-GAP-008: Security notice — notify the affected user of their account status change
         try:

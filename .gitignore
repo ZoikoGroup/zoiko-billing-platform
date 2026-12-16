@@ -54,6 +54,7 @@ docs/*
 !docs/tax-implementation/
 !docs/zoikosuite/
 !docs/ux/
+!docs/help/
 docs/tax-implementation/specs/originals/
 !docs/SUPER_ADMIN_FULL_AUTHENTICATED_QA_REPORT.md
 !docs/SUPER_ADMIN_PHASE3_FULL_SYSTEM_QA_REPORT.md

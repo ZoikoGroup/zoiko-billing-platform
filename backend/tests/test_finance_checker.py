@@ -359,7 +359,7 @@ def test_downloads_and_batches_are_not_gated_by_the_setup_flag():
 # ── wiring ──
 
 def test_checker_routes_are_finance_approver_only_and_reads_exclude_auditor():
-    from app.core.dependencies import get_current_finance_approver
+    from app.core.dependencies import get_current_approver_or_fallback, get_current_finance_approver
     from app.modules.tax.router import router
 
     want = {"/registrations/{registration_id}/check/approve", "/registrations/{registration_id}/check/reject",
@@ -370,7 +370,10 @@ def test_checker_routes_are_finance_approver_only_and_reads_exclude_auditor():
         path = route.path.removeprefix(router.prefix)
         if path in want:
             calls = [d.call for d in route.dependant.dependencies] + [d.dependency for d in getattr(route, "dependencies", [])]
-            found[path] = get_current_finance_approver in calls
+            # 16 Dec afternoon: registrations and held actions also accept an Org Admin while the tenant has no Finance Approver
+            # (approval_fallback); activations stay Finance Approver only (Zoiko's tax approver is the fallback there).
+            fallback_ok = "/activations/" not in path
+            found[path] = get_current_finance_approver in calls or (fallback_ok and get_current_approver_or_fallback in calls)
     assert set(found) == want and all(found.values()), found
 
 

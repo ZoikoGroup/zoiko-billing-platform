@@ -22,6 +22,7 @@ from app.core.role_alignment import org_admin_only
 from app.core.dependencies import (
     get_current_billing_admin,
     get_current_finance_approver,
+    get_current_approver_or_fallback,
     get_current_org_admin,
     get_current_user,
     get_organization_id,
@@ -478,14 +479,15 @@ def list_finance_approvals(state: Optional[str] = Query(None), kind: Optional[st
 
 
 def _decide_finance_approval(approve: bool):
-    def handler(request_id: int, data: DecisionRequest, db: Session = Depends(get_db),
-                organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_finance_approver)):
+    def handler(request_id: int, data: DecisionRequest, confirm_self_approval: bool = Query(False), db: Session = Depends(get_db),
+                organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_approver_or_fallback)):
         from app.modules.tax.finance_approvals import FinanceApprovalService, view_request
 
         executors = {"debit_note": _execute_held_debit(db), "tax_adjustment": _execute_held_debit(db),
                      "export_setup": _execute_held_export_setup(db)}
         return view_request(FinanceApprovalService(db).decide(
-            organization_id, current_user.id, request_id, approve=approve, reason=data.reason, executors=executors))
+            organization_id, current_user.id, request_id, approve=approve, reason=data.reason, executors=executors,
+            confirm_self=confirm_self_approval))
     return handler
 
 
@@ -504,15 +506,16 @@ router.add_api_route("/finance-approvals/{request_id}/reject", _decide_finance_a
 
 
 @router.post("/registrations/{registration_id}/check/approve", summary="Finance Approver approves a held registration or change",
-             dependencies=[Depends(get_current_finance_approver)])
-def approve_registration_check(registration_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+             dependencies=[Depends(get_current_approver_or_fallback)])
+def approve_registration_check(registration_id: int, data: DecisionRequest, confirm_self_approval: bool = Query(False), db: Session = Depends(get_db),
                                organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     return view_registration(TenantTaxService(db).decide_registration_check(
-        organization_id, current_user.id, registration_id, approve=True, reason=data.reason))
+        organization_id, current_user.id, registration_id, approve=True, reason=data.reason,
+        confirm_self=confirm_self_approval))
 
 
 @router.post("/registrations/{registration_id}/check/reject", summary="Finance Approver rejects a held registration or change",
-             dependencies=[Depends(get_current_finance_approver)])
+             dependencies=[Depends(get_current_approver_or_fallback)])
 def reject_registration_check(registration_id: int, data: DecisionRequest, db: Session = Depends(get_db),
                               organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     return view_registration(TenantTaxService(db).decide_registration_check(

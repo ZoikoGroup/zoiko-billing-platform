@@ -563,6 +563,7 @@ def update_user(
 
     _guard_last_org_admin(db, user, org_id, leaving=(data.is_active is False and user.is_active))
 
+    was_fa = user.role == UserRole.FINANCE_APPROVER and user.is_active
     old_values = {}
     new_values = {}
     for field, value in data.model_dump(exclude_unset=True).items():
@@ -608,6 +609,9 @@ def update_user(
             },
         )
 
+    from app.modules.tax.approval_fallback import after_user_change
+
+    after_user_change(db, org_id, current_user.id, was_fa)      # last Finance Approver gone: re-route what is waiting
     db.commit()
     db.refresh(user)
     return user
@@ -634,6 +638,7 @@ def deactivate_user(
 
     guard_last_holder(db, user)                         # R2-8 (no-op for tenant users)
     _guard_last_org_admin(db, user, org_id, leaving=True)
+    was_fa = user.role == UserRole.FINANCE_APPROVER and user.is_active
     user.is_active = False
 
     from app.modules.super_admin.audit_service import PlatformAuditService
@@ -651,6 +656,9 @@ def deactivate_user(
         metadata={"field": "status", "plane": "TENANT", "source": "org_admin"},
     )
 
+    from app.modules.tax.approval_fallback import after_user_change
+
+    after_user_change(db, org_id, current_user.id, was_fa)
     db.commit()
     return {"message": "User deactivated successfully."}
 

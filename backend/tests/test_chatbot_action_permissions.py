@@ -178,3 +178,24 @@ def test_every_assistant_action_route_resolves_a_context_and_is_listed():
     for r in router.routes:
         if "/actions" in r.path:
             assert any(getattr(d.call, "__name__", "") == "get_ai_context" for d in r.dependant.dependencies), r.path
+
+
+# ── the direct draft route (16 Dec afternoon): no 500 ──
+
+def test_the_direct_draft_call_creates_its_own_conversation(world):
+    ctx = role_ctx(world, "billing_admin")
+    out = ActionEngine(world["db"]).create_draft(ctx=ctx, action_type="invoice_draft",
+                                                 proposed_params={**PARAMS, "customer_id": world["cust"].id})
+    draft = world["db"].query(AIActionDraft).filter_by(action_uid=out["action_uid"]).one()
+    assert draft.conversation_id is not None
+    assert world["db"].get(AIConversation, draft.conversation_id).user_id == ctx.user_id
+
+
+def test_the_direct_draft_call_without_assistant_context_is_a_clear_400(world):
+    ctx = role_ctx(world, "billing_admin")
+    import dataclasses
+
+    ctx = dataclasses.replace(ctx, tenant_context_id=None)
+    with pytest.raises(ActionEngineError) as e:
+        ActionEngine(world["db"]).create_draft(ctx=ctx, action_type="invoice_draft", proposed_params=PARAMS)
+    assert e.value.status_code == 400

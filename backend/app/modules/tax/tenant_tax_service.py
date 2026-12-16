@@ -263,15 +263,19 @@ class TenantTaxService:
         return row
 
     def decide_registration_check(self, organization_id: int, approver_id: int, registration_id: int, *,
-                                  approve: bool, reason: Optional[str] = None) -> EntityTaxRegistration:
+                                  approve: bool, reason: Optional[str] = None,
+                                  confirm_self: bool = False) -> EntityTaxRegistration:
         """The tenant Finance Approver approves or rejects a held registration or change. Never the proposer."""
         row = self._get(EntityTaxRegistration, registration_id, organization_id, "Tax registration")
         if row.check_state != "pending":
             raise BadRequestException("This registration is not waiting for a decision.")
-        self._assert_checker(row.check_proposed_by, approver_id)
-        # One user, one role: a user who created the record (and was moved to Finance Approver afterwards) still cannot
-        # approve it. A pending edit is covered by check_proposed_by above (it is the last editor).
-        self._assert_checker(row.created_by, approver_id)
+        if approver_id in (row.check_proposed_by, row.created_by):
+            # Maker = checker is refused, except the single-user rule (no Finance Approver, only one Org Admin, confirmed).
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, approver_id, confirm=confirm_self, approve=approve,
+                      entity_type="EntityTaxRegistration", entity_id=row.id,
+                      refusal="You proposed this change; a different user must approve or reject it.")
         if not approve and len((reason or "").strip()) < 3:
             raise BadRequestException("Say why you are rejecting it.")
         changes = _restore(row.pending_changes or {})

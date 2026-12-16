@@ -313,15 +313,19 @@ class CreditNoteService:
 
     # ── Status Transitions ─────────────────────────────────────────────────
 
-    def approve_credit_note(self, cn_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> CreditNote:
+    def approve_credit_note(self, cn_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None,
+                            confirm_self: bool = False) -> CreditNote:
         cn = self.repo.get_by_id(cn_id, organization_id)
         # §25 SoD: the user who created a credit note cannot approve it,
         # even if they hold a role that could approve someone else's.
         if cn.created_by == updated_by:
-            raise ForbiddenException(
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, updated_by, confirm=confirm_self, approve=True, entity_type="CreditNote",
+                      entity_id=cn_id, refusal=(
                 "You cannot approve a credit note you created yourself. "
                 "Ask another Finance Approver to review it."
-            )
+            ))
         self._validate_status_transition(cn.status, CreditNoteStatus.APPROVED)
         old_status = cn.status.value
         cn.status = CreditNoteStatus.APPROVED
@@ -333,13 +337,19 @@ class CreditNoteService:
         self._notify_decided(organization_id, cn, True, reason)
         return cn
 
-    def reject_credit_note(self, cn_id: int, organization_id: int, updated_by: int, reason: str) -> CreditNote:
+    def reject_credit_note(self, cn_id: int, organization_id: int, updated_by: int, reason: str,
+                           confirm_self: bool = False) -> CreditNote:
         """The checker turns a draft credit note down: it is voided with the reason (a draft has nothing applied and no
         tax effect). Never by the user who created it."""
         cn = self.repo.get_by_id(cn_id, organization_id)
         if cn.created_by == updated_by:
-            raise ForbiddenException("You cannot reject a credit note you created yourself. "
-                                     "Ask another Finance Approver to review it.")
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, updated_by, confirm=confirm_self, approve=False, entity_type="CreditNote",
+                      entity_id=cn_id, refusal=(
+                "You cannot reject a credit note you created yourself. "
+                "Ask another Finance Approver to review it."
+            ))
         if cn.status != CreditNoteStatus.DRAFT:
             raise BadRequestException(f"Only a draft credit note can be rejected; this one is {cn.status.value}.")
         if len((reason or "").strip()) < 3:

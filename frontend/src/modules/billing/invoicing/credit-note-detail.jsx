@@ -16,7 +16,7 @@ import { PageHeader, Button, Modal, ActivityTimeline, CommunicationHistory } fro
 import { currencyStep } from "../../../utils/currency";
 import MovedDateNote from "../../../components/MovedDateNote";
 const STATUS_OPTIONS = [
-  { value: "draft", label: "Draft", color: "bg-slate-100 text-slate-700" },
+  { value: "draft", label: "Waiting for approval", color: "bg-amber-100 text-amber-800" },
   { value: "approved", label: "Approved", color: "bg-indigo-100 text-indigo-700" },
   { value: "issued", label: "Issued", color: "bg-blue-100 text-blue-700" },
   { value: "partially_applied", label: "Partially Applied", color: "bg-amber-100 text-amber-700" },

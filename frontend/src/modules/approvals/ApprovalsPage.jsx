@@ -47,6 +47,11 @@ function DecisionDialog({ item, mode, busy, error, onCancel, onSubmit }) {
         <p className="mt-2 text-sm text-slate-700">
           {rejecting ? "Rejecting turns this request down. The person who asked is told your reason." : item.consequence || "This will be approved."}
         </p>
+        {!rejecting && item.needs_confirmation && (
+          <p role="note" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-900" data-testid="self-approval-question">
+            {item.confirmation_question || "You are the only admin. Approve your own entry?"}
+          </p>
+        )}
         {rejecting && (
           <div className="mt-4">
             <label htmlFor={`${titleId}-reason`} className="block text-sm font-medium text-slate-800">Reason (required)</label>
@@ -79,7 +84,7 @@ function DecisionDialog({ item, mode, busy, error, onCancel, onSubmit }) {
           <button type="button" disabled={busy || !valid}
             onClick={() => onSubmit({ reason: reason.trim(), override_reason: override.trim(), code: code.trim() })}
             className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${rejecting ? "bg-red-700 hover:bg-red-800" : "bg-blue-700 hover:bg-blue-800"}`}>
-            {busy ? "Working…" : rejecting ? "Reject" : "Approve"}
+            {busy ? "Working…" : rejecting ? "Reject" : item.needs_confirmation ? "Yes, approve my own entry" : "Approve"}
           </button>
         </div>
       </div>
@@ -135,7 +140,11 @@ export default function ApprovalsPage({ onChanged }) {
     setDialogError(null);
     try {
       if (mode === "reject") await rejectItem(item.type, item.id, reason, item.version);
-      else await approveItem(item.type, item.id, { version: item.version, ...(item.needs_mfa ? { override_reason, code } : {}) });
+      else await approveItem(item.type, item.id, {
+        version: item.version,
+        ...(item.needs_mfa ? { override_reason, code } : {}),
+        ...(item.needs_confirmation ? { confirm_self_approval: true } : {}),
+      });
       setDialog(null);
       setDone(`${item.title} ${mode === "reject" ? "rejected" : "approved"}.`);
       await load();
@@ -164,6 +173,13 @@ export default function ApprovalsPage({ onChanged }) {
       </header>
 
       <SuccessMessage message={done} onDismiss={() => setDone(null)} />
+
+      {data?.fallback_banner && (
+        <div role="status" data-testid="fallback-banner" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          {data.fallback_banner.message}{" "}
+          <Link to={data.fallback_banner.link} className="font-medium underline">Add a Finance Approver</Link>
+        </div>
+      )}
 
       <div role="tablist" aria-label="Kinds of approval" className="flex flex-wrap gap-2">
         {TAB_ORDER.map((key) => {

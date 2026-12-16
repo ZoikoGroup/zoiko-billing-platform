@@ -16,10 +16,10 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import _role_value, get_current_finance_approver, get_current_org_admin, get_current_user, get_organization_id
+from app.core.dependencies import _role_value, get_current_approver_or_fallback, get_current_finance_approver, get_current_org_admin, get_current_user, get_organization_id
 from app.core.exceptions import ForbiddenException, NotFoundException
 from app.database import get_db
-from app.modules.tax import approval_thresholds, finance_approvals_inbox as approvals_inbox, tenant_period_close
+from app.modules.tax import approval_fallback, approval_thresholds, finance_approvals_inbox as approvals_inbox, tenant_period_close
 from app.modules.tax.approval_thresholds import ApprovalLimit  # noqa: F401  (registers the table for create_all)
 from app.modules.tax.tenant_period_close import PeriodDateRedirect, TenantPeriodClose  # noqa: F401
 
@@ -39,6 +39,7 @@ class DecisionBody(BaseModel):
     code: Optional[str] = Field(None, min_length=6, max_length=8)
     recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
     version: Optional[str] = Field(None, max_length=40)           # the version of the item the approver reviewed
+    confirm_self_approval: bool = False                            # single-user rule: "You are the only admin. Approve your own entry?"
 
 
 @router.get("/api/v1/approvals", summary="Everything waiting for the Finance Approver")
@@ -46,8 +47,9 @@ def list_approvals(tab: Optional[str] = Query(None), db: Session = Depends(get_d
                    organization_id: int = Depends(get_organization_id), viewer=Depends(get_approvals_viewer)):
     items = approvals_inbox.collect(db, organization_id)
     shown = [i for i in items if tab in (None, "", "all") or i["tab"] == tab]
-    return {"items": approvals_inbox.view_for(shown, viewer), "counts": approvals_inbox.counts(items),
+    return {"items": approvals_inbox.view_for(shown, viewer, db, organization_id), "counts": approvals_inbox.counts(items),
             "other_tax_approvals": approvals_inbox.other_tax_approvals(db, organization_id),
+            "fallback_banner": approval_fallback.banner_for(db, organization_id, viewer, items),
             "tabs": [{"key": t, "label": approvals_inbox.TAB_LABELS[t]} for t in approvals_inbox.TABS]}
 
 
@@ -68,14 +70,16 @@ def document_date_redirect(document_type: str, document_id: int, db: Session = D
 
 def _decide(approve: bool):
     def handler(item_type: str, item_id: int, body: DecisionBody, db: Session = Depends(get_db),
-                organization_id: int = Depends(get_organization_id), approver=Depends(get_current_finance_approver)):
+                organization_id: int = Depends(get_organization_id), approver=Depends(get_current_approver_or_fallback)):
+        if item_type not in approval_fallback.FALLBACK_TYPES and _role_value(approver) != "finance_approver":
+            raise ForbiddenException("This needs a Finance Approver. Add one first.")
         if item_type == "period_close":                       # the close needs the override and MFA details
             approvals_inbox.precheck(db, organization_id, item_type, item_id, body.version)
             tenant_period_close.decide(db, organization_id, approver, item_id, approve=approve, reason=body.reason,
                                        override_reason=body.override_reason, code=body.code, recovery_code=body.recovery_code)
             return {"key": f"period_close:{item_id}", "state": "approved" if approve else "rejected"}
         return approvals_inbox.decide(db, organization_id, approver, item_type, item_id, approve=approve, reason=body.reason,
-                                      version=body.version)
+                                      version=body.version, confirm_self=body.confirm_self_approval)
     return handler
 
 

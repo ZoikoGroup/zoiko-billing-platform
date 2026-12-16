@@ -55,7 +55,8 @@ def apply_setup(world, setup):
 
 
 def deciders(world, setup):
-    return {"none": [], "one": [world["approver"]], "two": [world["approver"], world["fa2"]]}[setup]
+    # With no Finance Approver the fallback applies (16 Dec afternoon): another Org Admin, who is not the maker, decides.
+    return {"none": [world["admin"]], "one": [world["approver"]], "two": [world["approver"], world["fa2"]]}[setup]
 
 
 def audit_rows(world, entity_type, entity_id, action=None):
@@ -173,7 +174,6 @@ def test_r9_pending_items_stay_pending_and_go_to_whoever_is_left(world, setup):
         from app.modules.auth.router import approver_status
 
         assert approver_status(current_user=world["admin"], db=world["db"])["warn_no_finance_approver"] is True   # told to add one
-        return
     for kind in ALL_TYPES:                                                                   # whoever is left can decide them all
         inbox.decide(world["db"], world["org"].id, deciders(world, setup)[-1], kind, ids[kind], approve=False, reason="Re-routed")
     assert inbox.collect(world["db"], world["org"].id) == []
@@ -191,9 +191,11 @@ def test_r10_a_pending_registration_cannot_be_edited_by_its_maker_until_it_is_de
     with pytest.raises(BadRequestException) as e:                                        # no silent change after submission
         svc.update_registration(world["org"].id, world["proposer"].id, existing.id, valid_to=date(2027, 6, 30))
     assert "cannot be changed until" in str(e.value)
-    if deciders(world, setup):                                                           # rejected -> the maker may propose again
-        inbox.decide(world["db"], world["org"].id, deciders(world, setup)[0], "registration", existing.id, approve=False, reason="Wrong date")
-        again = svc.update_registration(world["org"].id, world["proposer"].id, existing.id, valid_to=date(2027, 6, 30))
+    inbox.decide(world["db"], world["org"].id, deciders(world, setup)[0], "registration", existing.id, approve=False, reason="Wrong date")
+    again = svc.update_registration(world["org"].id, world["proposer"].id, existing.id, valid_to=date(2027, 6, 30))
+    if setup == "none":                                                                  # today's flow: no checker, applied at once
+        assert again.check_state != "pending" and again.valid_to == date(2027, 6, 30)
+    else:                                                                                # rejected -> the maker may propose again
         assert again.check_state == "pending" and again.pending_changes == {"valid_to": "2027-06-30"}
 
 

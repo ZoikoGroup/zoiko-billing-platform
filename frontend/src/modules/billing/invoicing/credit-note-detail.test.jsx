@@ -125,6 +125,12 @@ describe("CreditNoteDetailPage — happy path", () => {
     expect(mockApprove).toHaveBeenCalledWith(77);
   });
 
+  it("a credit note waiting for approval says so instead of showing Draft", async () => {
+    await loadPage({ status: "draft" });
+    expect((await screen.findAllByText("Waiting for approval")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Draft")).not.toBeInTheDocument();
+  });
+
   it("an org admin sees why they cannot approve instead of an Approve button that 403s", async () => {
     signInAs("org_admin");
     await loadPage({ status: "draft" });
