@@ -6,6 +6,7 @@ import {
   DefinitionList, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, useCursorList,
 } from "../tax-control-center/shared";
 import { LocationFields } from "./GeoFields";
+import MigrationPanel from "./MigrationPanel";
 import { locationProblems, plainFieldErrors } from "../../utils/geo";
 import {
   DecisionBar, SectionTitle, TenantEvidenceExport, isOrgAdmin, useLegalEntities, useTenantNames,
@@ -278,6 +279,7 @@ export function RegimeScreen({ user }) {
               {open && <p id="t5-open" className={`mt-1 text-xs ${MUTED}`}>A regime change is already awaiting a decision.</p>}
             </div>
           )}
+          <MigrationPanel key={entity.id} entity={entity} user={user} />
           <h3 className={`mt-5 mb-2 text-sm font-bold ${STRONG}`}>Regime changes</h3>
           <ul className="space-y-2">
             {changes.items.map((c) => (

@@ -19,7 +19,7 @@ from app.core.exceptions import ConflictException, ForbiddenException
 
 SELF_APPROVED = "SINGLE_USER_SELF_APPROVED"
 CONFIRM_QUESTION = "You are the only admin. Approve your own entry?"
-FALLBACK_TYPES = ("credit_note", "refund", "write_off", "debit_note", "tax_adjustment", "export_setup", "registration")
+FALLBACK_TYPES = ("credit_note", "refund", "write_off", "debit_note", "tax_adjustment", "export_setup", "registration", "regime_migration")
 BANNER = ("Your organization has no Finance Approver, so an Org Admin decides these. "
           "Add a Finance Approver (Users > Invite User) so a second person always checks.")
 

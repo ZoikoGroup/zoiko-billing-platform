@@ -154,6 +154,13 @@ def get_job_definitions() -> list[tuple[str, int, str, str]]:
 
     return [
         (
+            # Switches confirmed legacy-to-governed migrations on their effective date; does nothing for a tenant whose flag is off.
+            "app.modules.tax.tenant_migration:apply_due_job",
+            60,
+            "tenant_regime_migration_apply_job",
+            "Apply confirmed tax regime migrations on their effective date",
+        ),
+        (
             # ZoikoSuite delivery worker (ZS-INT-06). Does nothing unless recording is on for some tenant, and delivery
             # goes through the refusing transport, so nothing is ever sent.
             "app.modules.zoikosuite.worker_job:run_outbox_delivery_job",

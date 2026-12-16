@@ -202,3 +202,13 @@ export const listFinanceApprovals = ({ state } = {}) => api.get(`${T}/finance-ap
 export const decideFinanceApproval = (id, approve, body = {}) => api.post(`${T}/finance-approvals/${id}/${approve ? "approve" : "reject"}`, body);
 export const decideRegistrationCheck = (id, approve, body = {}) => api.post(`${T}/registrations/${id}/check/${approve ? "approve" : "reject"}`, body);
 export const decideActivationCheck = (id, approve, body = {}) => api.post(`${T}/activations/${id}/check/${approve ? "approve" : "reject"}`, body);
+
+// ── Legacy -> governed migration for one seller (17 Dec 2026; behind the flag: a 403 means it is not switched on) ──
+const M = `${T}/regime-migrations`;
+export const getMigrationReadiness = (id, effective_date) => api.get(`${M}/readiness/${id}`, { params: effective_date ? { effective_date } : {} });
+export const runMigrationDryRun = (id) => api.post(`${M}/dry-run/${id}`);
+export const listMigrations = (seller_entity_id) => api.get(M, { params: { seller_entity_id } });
+export const requestMigration = (body) => api.post(M, body);
+export const decideMigration = (id, approve, body = {}) => api.post(`${M}/${id}/${approve ? "approve" : "reject"}`, body);
+export const rollBackMigration = (id, reason) => api.post(`${M}/${id}/rollback`, { reason });
+export const cancelMigration = (id, reason) => api.post(`${M}/${id}/cancel`, { reason });

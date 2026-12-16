@@ -121,3 +121,17 @@ A seller entity is ready to leave legacy manual tax when all of these hold:
 | 5 Close out | Legacy manual path retired or certified; report to the Tax Lead | Decision 8 executed |
 
 Phases 1 to 3 overlap by organization; phase 4 is strictly one flag at a time.
+
+## Moving one tenant's seller to governed tax (pilot steps, 17 Dec 2026)
+
+Behind the rollout flag `tenant_regime_migration` (Super Admin > Rollout controls; off by default, per tenant). It uses the existing Regime screen: a panel "Move this seller to governed tax" appears for a seller on legacy manual tax once the flag is on for the organization.
+
+1. **Readiness.** The panel lists, for the seller: entity details complete; registrations in force on the effective date; an approved activation; customers with no tax location; products with no approved tax class; open draft invoices; subscriptions that renew on or after the date. Each has a "Fix first" (blocker), "Check" (warning) or information mark and a link to fix it. Blockers stop the request; warnings only explain what would be NOT DETERMINED.
+2. **Dry run.** The Org Admin runs it on the last N issued invoices. Governed tax is worked out in a step that is always undone: nothing is saved (no quote, no audit row, no setting). Differences are highlighted and NOT DETERMINED cases are listed with the reason.
+3. **Request.** The Org Admin gives an effective date (not in the past) and a reason. Only one open request per seller.
+4. **Approve.** The Finance Approver (a different person). With no Finance Approver, another Org Admin, or a sole Org Admin after "You are the only admin. Approve your own entry?" (audited `SINGLE_USER_SELF_APPROVED`).
+5. **Zoiko confirms.** Zoiko's tenant tax approver confirms with MFA; readiness is checked again at that moment.
+6. **Effective date.** On that date the seller becomes governed (applied at once if the date is today; otherwise by the hourly job `tenant_regime_migration_apply_job`, which does nothing for a tenant whose flag is off). Documents issued before are never touched. A draft made earlier cannot be issued on the old tax: it is re-quoted and then finalized. Renewals and new invoices on or after the date issue through the same governed gate.
+7. **Rollback.** Until the first governed document (invoice or debit note) is issued for the seller, the Org Admin can roll back with a reason (audited). After that the panel says so and points to this manual process: stop issuing from the seller, correct with credit and debit notes, then ask Zoiko to propose the regime change back. Never edit an issued document.
+
+Open: Zoiko's confirmation is available through the API (`POST /api/v1/tax/regime-migrations/{id}/confirm`); it does not yet have a card on Zoiko's Tenant approvals screen.
