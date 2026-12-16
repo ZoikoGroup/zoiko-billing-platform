@@ -132,6 +132,9 @@ class GovernedDebitService:
                                      new_values={"invoice_id": inv.id, "number": note.debit_note_number})
             if period_close is not None:
                 tpc.record_redirect(self.db, organization_id, "debit_note", note.id, original_day, day, period_close)
+            from app.modules.zoikosuite import recording as zs_recording
+
+            zs_recording.record_debit_note_issued(self.db, note)   # same transaction; off unless the rollout flag is on
             self.db.commit()
         except Exception:
             self.db.rollback()                               # the series counter goes back with it: no gap

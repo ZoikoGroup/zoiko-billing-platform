@@ -175,6 +175,9 @@ class InvoiceService:
         from app.modules.tax.operation_service import OperationService
 
         OperationService(self.db).record_issued(inv.organization_id, "invoice", inv.id, quote.id)
+        from app.modules.zoikosuite import recording as zs_recording
+
+        zs_recording.record_invoice_issued(self.db, inv)          # same transaction; off unless the rollout flag is on
         if commit:
             safe_commit_and_refresh(self.db, inv)
             self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
@@ -1159,6 +1162,10 @@ class InvoiceService:
         inv.sent_at = datetime.utcnow()
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.SENT, updated_by)
         self._record_invoice_tax_snapshots(invoice_id, organization_id, updated_by)
+        from app.modules.zoikosuite import recording as zs_recording
+
+        self.db.flush()
+        zs_recording.record_invoice_issued(self.db, inv)          # same transaction; off unless the rollout flag is on
         self.audit.log(organization_id, updated_by, BillingAuditAction.SEND, "Invoice", invoice_id)
         safe_commit_and_refresh(self.db, inv)
         self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
@@ -1589,6 +1596,10 @@ class InvoiceService:
         inv.sent_at = datetime.utcnow()
         if governed_quote is not None:
             self._governed_gate().commit(inv, governed_quote, sent_by)
+        from app.modules.zoikosuite import recording as zs_recording
+
+        self.db.flush()
+        zs_recording.record_invoice_issued(self.db, inv)          # same transaction; off unless the rollout flag is on
         self.db.commit()
         self.db.refresh(inv)
         # Emailing is "invoice sent" (Notifications switch notify_invoice_sent);

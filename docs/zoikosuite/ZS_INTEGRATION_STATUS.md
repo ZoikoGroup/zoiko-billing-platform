@@ -33,7 +33,7 @@ Round-trip on PostgreSQL runs in CI; locally only SQLite scratch tests ran.
 |---|---|
 | G0 inventory and gap map | Done: `ZS_INTEGRATION_GAP_MAP.md` |
 | G1 contract (B01-B12, OP01-OP08, IAM, mapping, privacy) | **BLOCKED**: Suite team, Security, Finance |
-| G2 Billing build | Mostly done and tested on the double. Not done: wiring `enqueue_effect` into the issuing code (ZS-INT-06), legacy backfill with dry run (ZS-INT-19), a scheduler job for the worker, UI for exceptions, bindings and pause |
+| G2 Billing build | Mostly done and tested on the double. **Done 16 Dec 2026:** `enqueue_effect` wired into invoice issue (three paths), credit note issue, debit note issue and cleared or refunded payments (`zoikosuite/recording.py`, ZS-INT-06), same transaction, off unless the rollout flag is on per tenant; the worker job `zoikosuite_outbox_delivery_job` (does nothing unless recording is on, refusing transport only); a read-only ZoikoSuite section on the Exceptions screen with an MFA redrive for blocked or rejected items. Not done: legacy backfill with dry run (ZS-INT-19), UI for bindings and pause. **OPEN decision:** allocation and unallocation have no effect kind in the frozen projection (`proj/1`: invoice, credit note, debit note, payment cleared, payment refunded), so they record nothing; adding one means a new projection version agreed with the Suite team |
 | G3 Finance sign-off of F01-F12, settlement feed owner | **BLOCKED**: Finance |
 | G4 pilot | Not started |
 

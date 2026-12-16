@@ -154,6 +154,14 @@ def get_job_definitions() -> list[tuple[str, int, str, str]]:
 
     return [
         (
+            # ZoikoSuite delivery worker (ZS-INT-06). Does nothing unless recording is on for some tenant, and delivery
+            # goes through the refusing transport, so nothing is ever sent.
+            "app.modules.zoikosuite.worker_job:run_outbox_delivery_job",
+            1,
+            "zoikosuite_outbox_delivery_job",
+            "ZoikoSuite outbox delivery worker (refusing transport; off unless recording is on)",
+        ),
+        (
             "app.modules.billing.tasks.webhook_inbox:run_webhook_inbox_job",
             5,
             "webhook_inbox_job",

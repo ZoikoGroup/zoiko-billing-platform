@@ -17,13 +17,13 @@ This is the one consolidated close-out register that spec 04 ("Direction to engi
 
 | Status | Records |
 | --- | ---: |
-| TESTED | 186 |
+| TESTED | 189 |
 | IN_PROGRESS | 2 |
 | BLOCKED | 84 |
 | OPEN | 1 |
 | APPROVED | 0 |
 | LIVE | 0 |
-| **Total** | **272** |
+| **Total** | **275** |
 
 Of these, 134 are acceptance-test rows (ARCH-T, D03, CL, C04-T): TESTED 97, IN_PROGRESS 0, BLOCKED 37, OPEN 0. Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
 

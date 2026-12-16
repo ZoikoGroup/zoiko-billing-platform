@@ -4,6 +4,7 @@ import { RefreshCw, ShieldAlert } from "lucide-react";
 import { Button, PageHeader } from "../../../components/billing-ui";
 import { governedTaxApi } from "../../../service/billingService";
 import { formatDisplayDate } from "../../../utils/billing-helpers";
+import ZoikoSuiteQueue from "./ZoikoSuiteQueue";
 import { TaxStatusBadge, ownerLabel, reasonLabel } from "./governed-tax-status";
 
 // Taxes -> Exceptions (ZB-TAX-ARCH-001 §11): every governed draft invoice that
@@ -113,6 +114,7 @@ export default function TaxExceptionsPage() {
           </table>
         </div>
       )}
+      <ZoikoSuiteQueue />
     </div>
   );
 }

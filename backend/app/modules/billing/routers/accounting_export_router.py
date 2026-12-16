@@ -111,6 +111,38 @@ def zoikosuite_exceptions(db: Session = Depends(get_db), organization_id: int = 
                        "created_at": r.created_at.isoformat() if r.created_at else None} for r in rows]}
 
 
+@router.get("/zoikosuite/queue")
+def zoikosuite_queue(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    """What is stuck on the way to ZoikoSuite, with severity, owner, reason and a link to the document. Read only."""
+    from app.modules.zoikosuite.queue_view import queue
+    return queue(db, organization_id)
+
+
+class RedriveBody(BaseModel):
+    note: str = Field(..., min_length=3, max_length=500)
+    code: str | None = Field(None, max_length=12)
+    recovery_code: str | None = Field(None, max_length=64)
+
+
+@router.post("/zoikosuite/exceptions/{exception_id}/redrive")
+def zoikosuite_redrive(exception_id: int, body: RedriveBody, db: Session = Depends(get_db),
+                       organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    """Re-queue a BLOCKED or REJECTED row after a fresh MFA check. A conflict is refused. When Export setup approval is
+    enforced and the tenant has a Finance Approver, the request waits for them instead."""
+    from app.modules.tax.registry_router import require_tax_step_up
+    from app.modules.tax.registry_schemas import StepUpRequest
+    from app.modules.zoikosuite import outbox
+
+    require_tax_step_up(db, current_user, StepUpRequest(code=body.code, recovery_code=body.recovery_code))
+    try:
+        row = outbox.redrive(db, exception_id, organization_id, current_user.id, True, body.note)
+    except outbox.HeldForApproval as held:
+        db.commit()
+        return JSONResponse(status_code=202, content={"state": "waiting_for_finance_approver", "request_id": held.request.id})
+    db.commit()
+    return {"state": "requeued", "outbox_id": row.id}
+
+
 @router.get("/zoikosuite/reconciliation")
 def zoikosuite_reconciliation(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
     """Reconciliation run history (immutable runs), newest first. Read only."""

@@ -10,3 +10,6 @@ export const runExport = (body) => api.post(`${B}/batches`, body);
 export const downloadExportJson = (body) => api.post(`${B}/download`, body);
 /** Versioned CSV+JSON package (ZIP with a manifest). Returns the raw response: a blob, or JSON when the period is empty. */
 export const downloadExportPackage = (body) => api.post(`${B}/v2/download`, body, { responseType: "blob" });
+/** ZoikoSuite quarantine (read only) and the MFA redrive of an eligible item. Nothing is sent: the connection refuses. */
+export const getZoikoSuiteQueue = () => api.get(`${B}/zoikosuite/queue`);
+export const redriveZoikoSuiteException = (id, body) => api.post(`${B}/zoikosuite/exceptions/${id}/redrive`, body);

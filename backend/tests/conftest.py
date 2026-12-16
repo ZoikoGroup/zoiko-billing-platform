@@ -120,6 +120,20 @@ def count_queries(db):
 
 
 @pytest.fixture(autouse=True)
+def _rollout_cache_is_empty_and_never_reads_the_database():
+    """Rollout controls (17 Dec 2026): with nothing set the mode comes from the environment and code defaults. The
+    in-memory test database has ONE connection, so a rollout read that closes its own session would roll back the
+    test's open transaction (production reads on its own connection). Tests of the console invalidate the cache."""
+    import time
+
+    from app.core import rollout
+
+    rollout._cache["at"], rollout._cache["rows"] = time.monotonic() + 10 ** 9, {}
+    yield
+    rollout.invalidate()
+
+
+@pytest.fixture(autouse=True)
 def _regression_gate_off_by_default():
     """ZB-TAX-ARCH-001 Phase 7 PR 2: approving a rule pack or staged rate needs
     a current regression report (TAX_REGRESSION_REQUIRED, on in every

@@ -395,6 +395,10 @@ class CreditNoteService:
         self._validate_status_transition(cn.status, CreditNoteStatus.ISSUED)
         old_status = cn.status.value
         cn.status = CreditNoteStatus.ISSUED
+        from app.modules.zoikosuite import recording as zs_recording
+
+        self.db.flush()
+        zs_recording.record_credit_note_issued(self.db, cn)        # same transaction; off unless the rollout flag is on
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.ISSUED.value, updated_by)
 

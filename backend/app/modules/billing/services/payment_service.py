@@ -199,14 +199,27 @@ class PaymentService:
         if not data.get("status"):
             data["status"] = PaymentStatus.CLEARED
         cleared_at = datetime.utcnow() if data["status"] == PaymentStatus.CLEARED else None
+        from app.modules.zoikosuite import recording as zs_recording
+
         try:
-            payment = self.repo.create(
-                organization_id, customer_id=customer_id,
-                payment_number=payment_number, amount=amount,
-                payment_date=payment_date, net_amount=amount,
-                transaction_id=idempotency_key, cleared_at=cleared_at,
-                **data,
-            )
+            if zs_recording.enabled(organization_id) and data["status"] == PaymentStatus.CLEARED:
+                # Recording on: the payment and its ZoikoSuite effect are written and committed together.
+                payment = Payment(organization_id=organization_id, customer_id=customer_id,
+                                  payment_number=payment_number, amount=amount, payment_date=payment_date,
+                                  net_amount=amount, transaction_id=idempotency_key, cleared_at=cleared_at, **data)
+                self.db.add(payment)
+                self.db.flush()
+                zs_recording.record_payment(self.db, payment)
+                self.db.commit()
+                self.db.refresh(payment)
+            else:
+                payment = self.repo.create(
+                    organization_id, customer_id=customer_id,
+                    payment_number=payment_number, amount=amount,
+                    payment_date=payment_date, net_amount=amount,
+                    transaction_id=idempotency_key, cleared_at=cleared_at,
+                    **data,
+                )
         except IntegrityError:
             # Race-safe duplicate detection: the unique constraint on
             # (organization_id, transaction_id) is the source of truth, not the
@@ -291,6 +304,10 @@ class PaymentService:
         for k, v in data.items():
             if hasattr(payment, k) and v is not None:
                 setattr(payment, k, v)
+        from app.modules.zoikosuite import recording as zs_recording
+
+        self.db.flush()
+        zs_recording.record_payment(self.db, payment)              # cleared or refunded only; same transaction
         safe_commit_and_refresh(self.db, payment)
         self.audit.log(
             organization_id, updated_by, BillingAuditAction.UPDATE, "Payment", payment_id,
@@ -388,6 +405,10 @@ class PaymentService:
         )
         if total_refunded >= Decimal(str(payment.amount)):
             payment.status = PaymentStatus.REFUNDED
+        from app.modules.zoikosuite import recording as zs_recording
+
+        self.db.flush()
+        zs_recording.record_payment(self.db, payment)              # a refund is its own effect; same transaction
         safe_commit_and_refresh(self.db, payment)
         return payment
 
