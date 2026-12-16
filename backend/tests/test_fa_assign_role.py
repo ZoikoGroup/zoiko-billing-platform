@@ -178,3 +178,10 @@ def test_enforce_also_stops_deactivating_the_last_org_admin_but_never_a_finance_
 
     with pytest.raises(BadRequestException):
         deactivate_user(admin_b1.id, request=None, current_user=admin_b1, db=db_session)
+
+
+def test_the_server_lists_exactly_the_roles_the_org_admin_may_assign(db_session, org_a):
+    admin = _make_user(db_session, org_a, UserRole.ORG_ADMIN, "admin@faa.com")
+    body = approver_status(current_user=admin, db=db_session)
+    assert body["assignable_roles"] == ["billing_admin", "finance_approver", "auditor"]
+    assert "org_admin" not in body["assignable_roles"] and "super_admin" not in body["assignable_roles"]

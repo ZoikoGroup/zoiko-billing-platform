@@ -14,6 +14,7 @@ import GovernedTaxPanel from "../tax/governed-tax-panel";
 import { taxIsUndetermined } from "../tax/governed-tax-status";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import DraftSellerEntityCard from "../tax/draft-seller-entity-card";
+import MovedDateNote from "../../../components/MovedDateNote";
 
 function StatusBadge({ status }) {
   return <SharedStatusBadge status={status} />;
@@ -465,6 +466,7 @@ export default function InvoiceDetailPage() {
             </Button>
           }
         />
+        <MovedDateNote type="invoice" id={invoice.id} />
 
         {flashMessage && (
           <div role={flashMessage.type === "warning" && !flashMessage.polite ? "alert" : "status"} className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-sm ${

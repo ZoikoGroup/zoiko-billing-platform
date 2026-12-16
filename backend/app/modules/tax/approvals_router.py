@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import _role_value, get_current_finance_approver, get_current_org_admin, get_current_user, get_organization_id
-from app.core.exceptions import ForbiddenException
+from app.core.exceptions import ForbiddenException, NotFoundException
 from app.database import get_db
 from app.modules.tax import approval_thresholds, finance_approvals_inbox as approvals_inbox, tenant_period_close
 from app.modules.tax.approval_thresholds import ApprovalLimit  # noqa: F401  (registers the table for create_all)
@@ -46,6 +46,7 @@ def list_approvals(tab: Optional[str] = Query(None), db: Session = Depends(get_d
     items = approvals_inbox.collect(db, organization_id)
     shown = [i for i in items if tab in (None, "", "all") or i["tab"] == tab]
     return {"items": approvals_inbox.view_for(shown, viewer), "counts": approvals_inbox.counts(items),
+            "other_tax_approvals": approvals_inbox.other_tax_approvals(db, organization_id),
             "tabs": [{"key": t, "label": approvals_inbox.TAB_LABELS[t]} for t in approvals_inbox.TABS]}
 
 
@@ -53,6 +54,15 @@ def list_approvals(tab: Optional[str] = Query(None), db: Session = Depends(get_d
 def approval_counts(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
                     viewer=Depends(get_approvals_viewer)):
     return approvals_inbox.counts(approvals_inbox.collect(db, organization_id))
+
+
+@router.get("/api/v1/finance/date-redirect/{document_type}/{document_id}",
+            summary="The date a document was asked for, when its month was closed")
+def document_date_redirect(document_type: str, document_id: int, db: Session = Depends(get_db),
+                           organization_id: int = Depends(get_organization_id), user=Depends(get_current_user)):
+    if document_type not in ("invoice", "credit_note", "debit_note"):
+        raise NotFoundException("Document", document_id)
+    return {"redirect": tenant_period_close.date_redirect(db, organization_id, document_type, document_id)}
 
 
 def _decide(approve: bool):

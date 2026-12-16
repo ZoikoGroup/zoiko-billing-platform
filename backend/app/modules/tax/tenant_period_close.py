@@ -332,3 +332,24 @@ def record_redirect(db: Session, organization_id: int, document_type: str, docum
     db.add(PeriodDateRedirect(organization_id=organization_id, document_type=document_type, document_id=document_id,
                               original_date=original, effective_date=effective, period_close_id=close.id, created_at=_now()))
     db.flush()
+    # The audit trail keeps the date the person asked for (the document itself carries the date it took).
+    entity = {"invoice": "Invoice", "credit_note": "CreditNote", "debit_note": "DebitNote"}.get(document_type, document_type)
+    BillingAuditService(db).log_no_commit(
+        organization_id, None, BillingAuditAction.UPDATE, entity, document_id,
+        old_values={"date": original.isoformat()}, new_values={"date": effective.isoformat()},
+        changes={"reason": "period_closed", "closed_period": close.period_start.strftime("%Y-%m"),
+                 "original_date": original.isoformat(), "effective_date": effective.isoformat()})
+
+
+def date_redirect(db: Session, organization_id: int, document_type: str, document_id: int) -> Optional[dict]:
+    """The original and effective date of a document moved out of a closed month, or None."""
+    row = (db.query(PeriodDateRedirect)
+           .filter(PeriodDateRedirect.organization_id == organization_id, PeriodDateRedirect.document_type == document_type,
+                   PeriodDateRedirect.document_id == document_id)
+           .order_by(PeriodDateRedirect.id.desc()).first())
+    if row is None:
+        return None
+    return {"document_type": document_type, "document_id": document_id, "original_date": row.original_date.isoformat(),
+            "effective_date": row.effective_date.isoformat(),
+            "message": f"You dated this {row.original_date:%d %b %Y}. That month was closed, so it was dated "
+                       f"{row.effective_date:%d %b %Y}."}

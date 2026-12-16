@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 const m = vi.hoisted(() => ({ status: vi.fn() }));
@@ -36,5 +36,41 @@ describe("Finance Approver guidance on the users page", () => {
     const [trigger] = await screen.findAllByRole("button", { name: /Invite User/ });
     fireEvent.click(trigger);
     expect(await screen.findAllByText(/Finance Approver/)).not.toHaveLength(0);
+  });
+});
+
+describe("Edit-user role picker", () => {
+  const users = [
+    { id: 7, first_name: "Ada", last_name: "Lovelace", email: "ada@example.com", role: "billing_admin", is_active: true, status: "active" },
+    { id: 8, first_name: "Olu", last_name: "Admin", email: "olu@example.com", role: "org_admin", is_active: true, status: "active" },
+  ];
+  const options = async (rowIndex) => {
+    render(<MemoryRouter><UserManagementPage /></MemoryRouter>);
+    const edits = await screen.findAllByRole("button", { name: "Edit user" });
+    fireEvent.click(edits[rowIndex]);
+    const dialog = await screen.findByRole("dialog", { name: /Edit User/ });
+    const select = within(dialog).getAllByRole("combobox").find((s) => [...s.options].some((o) => o.value === "billing_admin"));
+    return [...select.options].map((o) => o.value);
+  };
+  beforeEach(async () => {
+    const svc = await import("../../service/userManagementService");
+    svc.listUsers.mockResolvedValue({ users, total: 2 });
+  });
+
+  it("offers only what an Org Admin may assign", async () => {
+    m.status.mockResolvedValue({ warn_no_finance_approver: false, assignable_roles: ["billing_admin", "finance_approver", "auditor"] });
+    expect(await options(0)).toEqual(["billing_admin", "finance_approver", "auditor"]);
+  });
+
+  it("keeps the person's current role in the list so it is never blank, but offers nothing else", async () => {
+    m.status.mockResolvedValue({ warn_no_finance_approver: false, assignable_roles: ["billing_admin", "finance_approver", "auditor"] });
+    const opts = await options(1);
+    expect(opts).toEqual(["org_admin", "billing_admin", "finance_approver", "auditor"]);
+    expect(opts).not.toContain("super_admin");
+  });
+
+  it("never offers the full role list while the server's list is unknown", async () => {
+    m.status.mockRejectedValue(new Error("down"));
+    expect(await options(0)).toEqual(["billing_admin", "finance_approver", "auditor"]);
   });
 });

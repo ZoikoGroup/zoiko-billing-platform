@@ -87,3 +87,12 @@ describe("ApprovalsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Cannot approve your own entry");
   });
 });
+
+describe("Other tax approvals link", () => {
+  it("links to Tax governance with the pending count", async () => {
+    listApprovals.mockResolvedValue({ items: [], counts: {}, other_tax_approvals: { count: 2, label: "Other tax approvals", destination: "Tax governance", link: "/billing/tax/governance/overview" } });
+    renderPage();
+    const link = await screen.findByRole("link", { name: /Other tax approvals → Tax governance \(2\)/ });
+    expect(link).toHaveAttribute("href", "/billing/tax/governance/overview");
+  });
+});

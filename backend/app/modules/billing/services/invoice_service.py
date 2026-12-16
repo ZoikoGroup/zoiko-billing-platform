@@ -1178,9 +1178,7 @@ class InvoiceService:
         if close is None:
             return
         if self._is_governed(inv):
-            raise BadRequestException(
-                f"The period {close.period_start:%Y-%m} is closed. This invoice's tax was determined for {original}: change its "
-                f"date to {effective} or later and get its tax again, then issue it.")
+            raise BadRequestException("This month is closed. Re-quote with a date in an open period.")
         inv.issue_date = effective
         if inv.tax_date == original:
             inv.tax_date = effective

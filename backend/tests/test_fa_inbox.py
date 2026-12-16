@@ -248,3 +248,20 @@ def test_registration_credit_note_refund_and_write_off_notify_too(world):
     cn = _credit_note(world, number="CN-N")
     inbox.decide(world["db"], world["org"].id, world["approver"], "credit_note", cn.id, approve=False, reason="Duplicate")
     assert "Credit note CN-N was rejected" in {n.title for n in _notes(world, world["proposer"], "approval_decided")}
+
+
+def test_other_tax_approvals_counts_pending_key_acknowledgements_for_this_organization_only(world):
+    from app.modules.tax.enums import TenantApprovalStatus
+    from app.modules.tax.models import TaxPseudonymKeyRecord
+
+    db = world["db"]
+    assert inbox.other_tax_approvals(db, world["org"].id)["count"] == 0
+    for org in ("org", "other"):
+        db.add(TaxPseudonymKeyRecord(organization_id=world[org].id, fingerprint="fp", reason="remap done",
+                                     status=TenantApprovalStatus.PROPOSED, proposed_by=world["proposer"].id,
+                                     created_at=datetime(2026, 12, 1)))
+    db.commit()
+    out = inbox.other_tax_approvals(db, world["org"].id)
+    assert out == {"count": 1, "label": "Other tax approvals", "link": "/billing/tax/governance/overview",
+                   "destination": "Tax governance"}
+    assert inbox.counts(inbox.collect(db, world["org"].id))["total"] == 0          # never added to the inbox total

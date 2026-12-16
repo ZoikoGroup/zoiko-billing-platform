@@ -480,6 +480,7 @@ def approver_status(current_user=Depends(get_current_org_admin), db: Session = D
     return {
         "roles": [{"role": r, "description": ROLE_DESCRIPTIONS[r]}
                   for r in ["org_admin", *ROLE_CREATION_RULES[current_user.role.value]]],
+        "assignable_roles": list(ROLE_CREATION_RULES[current_user.role.value]),   # what this user may give to someone
         "active_org_admins": admins, "active_finance_approvers": approvers, "warn_no_finance_approver": warn,
         "message": "Approvals will go to Zoiko until you add a Finance Approver." if warn else None,
     }

@@ -246,7 +246,7 @@ def test_an_invoice_in_a_closed_period_is_redirected_when_legacy_and_refused_whe
     monkeypatch.setattr(InvoiceService, "_is_governed", lambda self, i: True)
     with pytest.raises(BadRequestException) as exc:
         svc._apply_period_close(inv, world["org"].id)
-    assert "2026-11" in str(exc.value) and "2026-12-01" in str(exc.value)
+    assert str(exc.value.detail if hasattr(exc.value, "detail") else exc.value).endswith("This month is closed. Re-quote with a date in an open period.")
     assert inv.issue_date == date(2026, 11, 5)
     monkeypatch.setattr(InvoiceService, "_is_governed", lambda self, i: False)
     svc._apply_period_close(inv, world["org"].id)
@@ -322,3 +322,47 @@ def test_capabilities_and_inbox_when_on(world):
     request(world)
     item = inbox.collect(world["db"], world["org"].id)[0]
     assert item["tab"] == "period" and item["needs_mfa"] is True and any("override" in (d["new"] or "") for d in item["diff"])
+
+
+def test_a_redirected_document_keeps_its_original_date_in_the_audit_trail_and_for_display(world):
+    from app.modules.billing.models import BillingAuditLog
+
+    close(world)
+    cn = credit_note(world, date(2026, 11, 5))
+    d, org = world["db"], world["org"].id
+    info = tpc.date_redirect(d, org, "credit_note", cn.id)
+    assert info["original_date"] == "2026-11-05" and info["effective_date"] == "2026-12-01"
+    assert "05 Nov 2026" in info["message"] and "01 Dec 2026" in info["message"]
+    entry = [r for r in d.query(BillingAuditLog).filter(BillingAuditLog.organization_id == org, BillingAuditLog.entity_id == cn.id,
+                                                       BillingAuditLog.entity_type == "CreditNote").all()
+             if (r.changes or {}).get("reason") == "period_closed"]
+    assert len(entry) == 1 and entry[0].changes["original_date"] == "2026-11-05" and entry[0].old_values == {"date": "2026-11-05"}
+    assert tpc.date_redirect(d, org, "credit_note", cn.id + 999) is None
+    assert tpc.date_redirect(d, world["other"].id if "other" in world else org + 999, "credit_note", cn.id) is None
+
+
+def test_a_legacy_invoice_redirect_is_audited_with_the_original_date(world, monkeypatch):
+    from app.modules.billing.models import BillingAuditLog
+    from app.modules.billing.services.invoice_service import InvoiceService
+
+    close(world)
+    inv = make_invoice(world["db"], world["org"].id, world["cust"].id, status=InvoiceStatus.DRAFT, invoice_number="INV-AUD")
+    inv.issue_date, inv.due_date, inv.tax_date = date(2026, 11, 5), date(2026, 12, 5), date(2026, 11, 5)
+    world["db"].commit()
+    monkeypatch.setattr(InvoiceService, "_is_governed", lambda self, i: False)
+    InvoiceService(world["db"])._apply_period_close(inv, world["org"].id)
+    world["db"].commit()
+    rows = world["db"].query(BillingAuditLog).filter(BillingAuditLog.entity_type == "Invoice", BillingAuditLog.entity_id == inv.id).all()
+    assert any((r.changes or {}).get("original_date") == "2026-11-05" for r in rows)
+
+
+def test_the_date_redirect_endpoint_is_tenant_scoped_and_knows_three_document_types(world):
+    from app.modules.tax.approvals_router import document_date_redirect
+
+    close(world)
+    cn = credit_note(world, date(2026, 11, 5))
+    d, org = world["db"], world["org"].id
+    assert document_date_redirect("credit_note", cn.id, db=d, organization_id=org, user=None)["redirect"]["original_date"] == "2026-11-05"
+    assert document_date_redirect("credit_note", cn.id, db=d, organization_id=world["other"].id, user=None)["redirect"] is None
+    with pytest.raises(NotFoundException):
+        document_date_redirect("refund", cn.id, db=d, organization_id=org, user=None)

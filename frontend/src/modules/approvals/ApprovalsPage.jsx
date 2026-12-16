@@ -177,6 +177,15 @@ export default function ApprovalsPage({ onChanged }) {
         })}
       </div>
 
+      {data?.other_tax_approvals && (
+        <p className="text-sm text-slate-700" data-testid="other-tax-approvals">
+          <Link to={data.other_tax_approvals.link} className="font-medium text-blue-800 underline">
+            {data.other_tax_approvals.label} &rarr; {data.other_tax_approvals.destination} ({data.other_tax_approvals.count})
+          </Link>
+          {" "}<span className="text-slate-600">Decided on the Tax governance screens, not in this list.</span>
+        </p>
+      )}
+
       <div id="approvals-panel" role="tabpanel" aria-labelledby={`approvals-tab-${tab}`} aria-busy={!data && !error}>
         {!data && !error && <div className="flex items-center gap-2 py-10 text-sm text-slate-700"><Spinner /> Loading approvals…</div>}
         {error && <ErrorState title="Approvals could not be loaded" message={error} onRetry={load} />}

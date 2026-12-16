@@ -62,6 +62,13 @@ const INVITABLE_ROLES = [
 
 const PAGE_SIZE = 15;
 
+// The roles the signed-in user may give someone (the server decides; this only mirrors it). While the list is not known
+// the invite list is used, never the full set of roles. The person's current role is always shown so the field is never blank.
+export function assignableRoles(status, currentRole) {
+  const base = Array.isArray(status?.assignable_roles) ? status.assignable_roles : INVITABLE_ROLES;
+  return currentRole && !base.includes(currentRole) && currentRole !== ROLES.SUPER_ADMIN ? [currentRole, ...base] : base;
+}
+
 function getUserStatus(u) {
   if (!u.is_active) return "inactive";
   if (!u.is_verified) return "invited";
@@ -786,11 +793,11 @@ export default function OrgAdminUserManagementPage() {
                   className="w-full text-sm px-3 py-2.5 rounded-lg border outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100 bg-white"
                   style={{ borderColor: LINE, color: INK }}
                 >
-                  {Object.values(ROLES).filter(r => r !== ROLES.SUPER_ADMIN).map((r) => (
+                  {assignableRoles(approverStatus, editUser.role).map((r) => (
                     <option key={r} value={r}>{ROLE_LABELS[r]}</option>
                   ))}
                 </select>
-                <RoleDescriptions roles={Object.values(ROLES).filter((r) => r !== ROLES.SUPER_ADMIN)} selected={editForm.role} />
+                <RoleDescriptions roles={assignableRoles(approverStatus, editUser.role)} selected={editForm.role} />
               </div>
               {editUser.id !== currentUser?.id && (
                 <label className="flex items-center gap-2 text-sm" style={{ color: INK_SOFT }}>

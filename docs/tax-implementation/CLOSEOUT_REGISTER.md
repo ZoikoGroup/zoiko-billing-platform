@@ -17,13 +17,13 @@ This is the one consolidated close-out register that spec 04 ("Direction to engi
 
 | Status | Records |
 | --- | ---: |
-| TESTED | 171 |
+| TESTED | 175 |
 | IN_PROGRESS | 2 |
 | BLOCKED | 84 |
-| OPEN | 0 |
+| OPEN | 1 |
 | APPROVED | 0 |
 | LIVE | 0 |
-| **Total** | **257** |
+| **Total** | **261** |
 
 Of these, 134 are acceptance-test rows (ARCH-T, D03, CL, C04-T): TESTED 97, IN_PROGRESS 0, BLOCKED 37, OPEN 0. Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
 
@@ -341,6 +341,10 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | ROLE-C4-EXPORT-SETUP | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C4) | Accounting export setup (binding) and manual correction / redrive need the Finance Approver; no per-batch approval; downloads stay audited | Tenant | backend/app/modules/zoikosuite/outbox.py; setup_approval.py | Behind export_setup.approval, default off. Only binding creation and redrive exist as setup today; export mapping and schedule do not exist as entities yet, so nothing to gate | Engineering lead | Gate mapping and schedule when those entities are built | P2 | TESTED | test_finance_checker.py | Extend when export mapping/schedule exist |
 | ROLE-C5-PERIODCLOSE | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C5) | Tenant period close: Org Admin requests / Finance Approver approves; closed months redirect new documents to the next open day (flag TENANT_PERIOD_CLOSE default off) | Tenant | backend/app/modules/tax/tenant_period_close.py; migration d6f8a0c2e4b6; FinanceControlsPage.jsx | Governed invoices are refused (not redirected) in a closed month: product owner to confirm | Engineering lead | Product owner decision on governed invoices | P2 | TESTED | test_tenant_period_close.py | Product owner confirms the governed-invoice rule |
 | ROLE-FLAGS | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md | One flag per action (off / audit / enforce, default off) with would-refuse / would-hold counts in the Super Admin report | Platform | backend/app/core/role_alignment.py; frontend RoleAlignmentPage.jsx | none | Engineering lead | - | P1 | TESTED | test_role_alignment.py; RoleAlignmentPage.test.jsx | Keep |
+| ROLE-EXPORT-MAPPING | docs/ux/ROLE_ALIGNMENT_CHANGE_LIST.md (C4); MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 0.5) | Export mapping and schedule approvals: to be gated behind the Finance Approver when those entities exist | Tenant | - (entities do not exist; only export binding and redrive are gated today) | NOT BUILT: no mapping or schedule entity to gate. When they are added, they go through FinanceApprovalService (kind export_setup) behind the C4 flag | Engineering lead | Export mapping / schedule feature | P2 | OPEN | - | Gate them in the same change that adds them |
+| ROLE-ASSISTANT-ROUTES | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 0.2) | Assistant action routes use the screen's permission checks; the assistant never approves, issues, finalizes or moves money | Tenant | backend/app/modules/chatbot/actions/action_engine.py; docs/ux/CHATBOT_ACTION_ROUTES.md | none | Engineering lead | - | P0 | TESTED | test_chatbot_action_permissions.py | Keep; the direct /actions/draft route needs a conversation (reported) |
+| ROLE-CLOSED-MONTH-DISPLAY | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 0.1) | Governed invoices refused in a closed month with the agreed message; moved legacy documents show the original date and audit it | Tenant | tenant_period_close.py; MovedDateNote.jsx | none | Engineering lead | - | P1 | TESTED | test_tenant_period_close.py; MovedDateNote.test.jsx | Keep |
+| ROLE-PICKER | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 0.4) | Edit-user role picker lists only roles the signed-in user may assign | Tenant | auth/router.py approver-status; UserManagementPage.jsx | none | Engineering lead | - | P1 | TESTED | test_fa_assign_role.py; UserManagementPage.approver.test.jsx | Keep |
 | ROLE-FA-ASSIGN | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 1) | Org Admin can assign the Finance Approver role; last Org Admin cannot be removed; warning when a tenant has none; maker is never the checker for registrations | Tenant | backend/app/modules/auth/router.py; tax/tenant_tax_service.py; UserManagementPage.jsx | none (last-admin guard is behind flag org_users.last_admin_guard) | Engineering lead | - | P1 | TESTED | test_fa_assign_role.py; test_fa_self_approval.py; UserManagementPage.approver.test.jsx | Keep |
 | ROLE-FA-PERMS | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 2) | Finance Approver capabilities and the refusals on every write route outside approvals, export, reconciliation, India evidence | Tenant | backend/app/core/role_alignment.py; frontend useCapabilities.js; BillingShell.jsx | none: FA was already refused on billing, tax-setup, settings and payment writes (pinned by a route-table walk) | Engineering lead | - | P1 | TESTED | test_fa_permissions.py; BillingShell.financeApprover.test.js | Keep |
 | ROLE-FA-INBOX | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 3) | Approvals inbox: tabs, diff, approve/reject with reason, confirmation, sidebar badge, in-app notices | Tenant | backend/app/modules/tax/approvals_inbox.py; approvals_router.py; approval_notices.py; ApprovalsPage.jsx | Product classifications and provider-mode changes stay in the Tax governance queue | Engineering lead | - | P1 | TESTED | test_fa_inbox.py; ApprovalsPage.test.jsx | Keep |

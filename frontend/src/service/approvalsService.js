@@ -19,3 +19,5 @@ export const requestPeriodReopen = (id, reason) => api.post(`${F}/period-close/$
 
 export const listApprovalLimits = () => api.get(`${F}/approval-limits`);
 export const proposeApprovalLimit = (body) => api.post(`${F}/approval-limits`, body);
+
+export const getDateRedirect = (type, id) => api.get(`${F}/date-redirect/${type}/${id}`);

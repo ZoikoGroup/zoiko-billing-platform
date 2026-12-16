@@ -133,6 +133,18 @@ def collect(db: Session, organization_id: int) -> list[dict]:
     return items
 
 
+def other_tax_approvals(db: Session, organization_id: int) -> dict:
+    """Approvals the Finance Approver still decides on the Tax governance screens (not in this inbox): the pseudonym key
+    acknowledgements. Shown as a link with a count; never added to the inbox total."""
+    from app.modules.tax.enums import TenantApprovalStatus
+    from app.modules.tax.models import TaxPseudonymKeyRecord
+
+    n = db.query(TaxPseudonymKeyRecord).filter(TaxPseudonymKeyRecord.organization_id == organization_id,
+                                               TaxPseudonymKeyRecord.status == TenantApprovalStatus.PROPOSED).count()
+    return {"count": n, "label": "Other tax approvals", "link": "/billing/tax/governance/overview",
+            "destination": "Tax governance"}
+
+
 def counts(items: list[dict]) -> dict:
     out = {t: 0 for t in TABS}
     for i in items:

@@ -13,6 +13,7 @@ import { StatusBadge } from "../../../components/billing-shared";
 import { PageHeader, Button, Modal, ActivityTimeline, CommunicationHistory } from "../../../components/billing-ui";
 
 import { currencyStep } from "../../../utils/currency";
+import MovedDateNote from "../../../components/MovedDateNote";
 const STATUS_OPTIONS = [
   { value: "draft", label: "Draft", color: "bg-slate-100 text-slate-700" },
   { value: "approved", label: "Approved", color: "bg-indigo-100 text-indigo-700" },
@@ -249,6 +250,7 @@ export default function CreditNoteDetailPage() {
             </>
           }
         />
+        <MovedDateNote type="credit_note" id={cn.id} />
 
         {error && (
           <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
