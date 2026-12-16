@@ -45,7 +45,7 @@ def ctx(db_session):
         organization_id=org.id,
         user_id=1,
         tenant_context_id=1,
-        role="admin",
+        role="org_admin",
         permissions=[],
         request_id="howto-routing-test",
     )
@@ -72,7 +72,7 @@ def classify_response(db_session, text):
     intent = engine._rules_classify_intent(text)
     ctx = AIContext(
         organization_id=org.id, user_id=1, tenant_context_id=1,
-        role="admin", permissions=[], request_id="howto-routing-test",
+        role="org_admin", permissions=[], request_id="howto-routing-test",
     )
     return engine._get_handler(intent["domain"])(conv, text, intent, ctx)["answer"]
 

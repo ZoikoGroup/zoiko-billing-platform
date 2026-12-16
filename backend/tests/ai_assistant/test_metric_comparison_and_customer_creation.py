@@ -52,7 +52,7 @@ def org(db_session):
 def ctx(org):
     return AIContext(
         organization_id=org.id, user_id=1, tenant_context_id=1,
-        role="admin", permissions=[], request_id="metric-comparison-test",
+        role="org_admin", permissions=[], request_id="metric-comparison-test",
     )
 
 

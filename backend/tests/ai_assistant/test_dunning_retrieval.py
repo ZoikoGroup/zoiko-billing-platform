@@ -104,7 +104,7 @@ def ctx(db, kb):
     db.flush()
     return AIContext(
         organization_id=o.id, user_id=1, tenant_context_id=1,
-        role="admin", permissions=[], request_id="test", tenant_name="Zoiko Test",
+        role="org_admin", permissions=[], request_id="test", tenant_name="Zoiko Test",
     )
 
 

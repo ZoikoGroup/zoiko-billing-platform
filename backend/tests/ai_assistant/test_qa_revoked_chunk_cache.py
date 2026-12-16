@@ -75,7 +75,7 @@ def _add_kb(db, *, source_title="Zoiko Billing Knowledge Base", text, revoked=Fa
 def ctx(db):
     return AIContext(
         organization_id=0, user_id=1, tenant_context_id=1,
-        role="admin", permissions=[], request_id="test", tenant_name="Zoiko Test",
+        role="org_admin", permissions=[], request_id="test", tenant_name="Zoiko Test",
     )
 
 
