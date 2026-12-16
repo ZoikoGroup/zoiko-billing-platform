@@ -11,8 +11,6 @@ an outbox row, so nothing is sent.
 """
 from __future__ import annotations
 
-from typing import Optional
-
 from sqlalchemy.orm import Session
 
 from app.modules.zoikosuite import recording

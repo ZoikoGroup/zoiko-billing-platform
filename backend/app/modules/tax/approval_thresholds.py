@@ -133,9 +133,11 @@ def inbox_items(db: Session, organization_id: int, make_item) -> list[dict]:
     if current_mode(ACTION, organization_id) == "off":
         return []
     out = []
+    approved: dict = {}                      # the newest approved limit per currency, read once (was one query per proposal)
+    for a in db.query(ApprovalLimit).filter(ApprovalLimit.organization_id == organization_id, ApprovalLimit.state == APPROVED).order_by(ApprovalLimit.id):
+        approved[a.currency] = a
     for r in db.query(ApprovalLimit).filter(ApprovalLimit.organization_id == organization_id, ApprovalLimit.state == PROPOSED):
-        current = (db.query(ApprovalLimit).filter(ApprovalLimit.organization_id == organization_id, ApprovalLimit.currency == r.currency,
-                                                  ApprovalLimit.state == APPROVED).order_by(ApprovalLimit.id.desc()).first())
+        current = approved.get(r.currency)
         out.append(make_item(
             "approval_threshold", r.id, f"Approval limit for {r.currency}", r.reason or "", r.proposed_by, r.proposed_at,
             "/billing/finance/period-close", amount=r.amount, currency=r.currency,

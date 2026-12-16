@@ -32,6 +32,8 @@ def _clean(monkeypatch, w):
     rollout.invalidate()
     rollout._rows()      # warm the cache: the in-memory test DB has ONE connection, and a rollout read closing its own
                          # session would roll back the test's open transaction (production reads on its own connection)
+    import time
+    rollout._cache["at"] = time.monotonic() + 10 ** 9      # a slow run must never let the cache expire mid-test
     monkeypatch.setattr(settings, "ZOIKOSUITE_OUTBOX_RECORDING", False)
     yield
     rollout.invalidate()

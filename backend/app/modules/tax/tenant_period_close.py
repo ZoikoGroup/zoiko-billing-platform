@@ -268,13 +268,11 @@ def _verify_mfa(db: Session, user, code: Optional[str], recovery_code: Optional[
 
 
 def list_periods(db: Session, organization_id: int, limit: int = 120) -> list[dict]:
-    from app.modules.auth.models import User
+    from app.modules.tax.finance_approvals_inbox import _names
 
     rows = (db.query(TenantPeriodClose).filter(TenantPeriodClose.organization_id == organization_id)
             .order_by(TenantPeriodClose.period_start.desc(), TenantPeriodClose.id.desc()).limit(limit).all())
-    ids = {i for r in rows for i in (r.requested_by, r.decided_by) if i}
-    names = {u.id: (f"{u.first_name or ''} {u.last_name or ''}".strip() or u.email)
-             for u in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
+    names = _names(db, (i for r in rows for i in (r.requested_by, r.decided_by)))
     return [view(r, names) for r in rows]
 
 

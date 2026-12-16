@@ -127,7 +127,7 @@ def _item(key, label, status, count=0, detail="", fix_link=None, examples=None):
 def readiness(db: Session, organization_id: int, entity_id: int, effective_date: Optional[date] = None) -> dict:
     """Per seller. Blockers must be fixed before a request; warnings and info are explained, never hidden."""
     from app.modules.billing.models import (
-        BillingCustomer, BillingSubscriptionStatus, Invoice, InvoiceItem, InvoiceStatus, Product, Subscription,
+        BillingCustomer, BillingSubscriptionStatus, Invoice, InvoiceStatus, Product, Subscription,
     )
     from app.modules.tax.models import CustomerTaxAddress, EntityTaxRegistration, ProductTaxClassification
     from app.modules.tax.enums import RegistrationStatus, TenantApprovalStatus

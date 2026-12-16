@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import _role_value, get_current_approver_or_fallback, get_current_finance_approver, get_current_org_admin, get_current_user, get_organization_id
+from app.core.dependencies import _role_value, get_current_approver_or_fallback, get_current_org_admin, get_current_user, get_organization_id
 from app.core.exceptions import ForbiddenException, NotFoundException
 from app.database import get_db
 from app.modules.tax import approval_fallback, approval_thresholds, finance_approvals_inbox as approvals_inbox, tenant_period_close
