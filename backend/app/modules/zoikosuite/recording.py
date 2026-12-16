@@ -100,28 +100,33 @@ def record_invoice_issued(db: Session, inv) -> None:
                                               _components(db, inv.organization_id, inv.tax_quote_id)))
 
 
+def credit_note_components(db: Session, note) -> list:
+    from app.modules.tax.quote_models import CreditNoteTaxLine, TaxQuoteComponent
+    comps = []
+    for t in db.query(CreditNoteTaxLine).filter(CreditNoteTaxLine.organization_id == note.organization_id,
+                                                CreditNoteTaxLine.credit_note_id == note.id).all():
+        comp = (db.query(TaxQuoteComponent).filter(TaxQuoteComponent.organization_id == note.organization_id,
+                                                   TaxQuoteComponent.id == t.tax_quote_component_id).first())
+        if comp:
+            comps.append({"component_code": comp.component_code, "rate": str(comp.rate_percent), "amount": _m(t.credited_tax)})
+    return comps
+
+
+def debit_note_components(db: Session, note) -> list:
+    from app.modules.billing.debit_note_models import DebitNoteTaxLine
+    return [{"component_code": t.component_code, "rate": str(t.rate_percent), "amount": _m(t.tax_amount)}
+            for t in db.query(DebitNoteTaxLine).filter(DebitNoteTaxLine.organization_id == note.organization_id,
+                                                       DebitNoteTaxLine.debit_note_id == note.id).all()]
+
+
 def record_credit_note_issued(db: Session, note) -> None:
-    def build():
-        from app.modules.tax.quote_models import CreditNoteTaxLine, TaxQuoteComponent
-        comps = []
-        for t in db.query(CreditNoteTaxLine).filter(CreditNoteTaxLine.organization_id == note.organization_id,
-                                                    CreditNoteTaxLine.credit_note_id == note.id).all():
-            comp = (db.query(TaxQuoteComponent).filter(TaxQuoteComponent.organization_id == note.organization_id,
-                                                       TaxQuoteComponent.id == t.tax_quote_component_id).first())
-            if comp:
-                comps.append({"component_code": comp.component_code, "rate": str(comp.rate_percent), "amount": _m(t.credited_tax)})
-        return credit_note_candidate(note, _code(db, note.organization_id, note.customer_id)), comps
-    _record(db, note.organization_id, build)
+    _record(db, note.organization_id, lambda: (credit_note_candidate(note, _code(db, note.organization_id, note.customer_id)),
+                                               credit_note_components(db, note)))
 
 
 def record_debit_note_issued(db: Session, note) -> None:
-    def build():
-        from app.modules.billing.debit_note_models import DebitNoteTaxLine
-        comps = [{"component_code": t.component_code, "rate": str(t.rate_percent), "amount": _m(t.tax_amount)}
-                 for t in db.query(DebitNoteTaxLine).filter(DebitNoteTaxLine.organization_id == note.organization_id,
-                                                            DebitNoteTaxLine.debit_note_id == note.id).all()]
-        return debit_note_candidate(note, _code(db, note.organization_id, note.customer_id)), comps
-    _record(db, note.organization_id, build)
+    _record(db, note.organization_id, lambda: (debit_note_candidate(note, _code(db, note.organization_id, note.customer_id)),
+                                               debit_note_components(db, note)))
 
 
 ALLOCATION_FLAG = "zoikosuite.allocation_effects"

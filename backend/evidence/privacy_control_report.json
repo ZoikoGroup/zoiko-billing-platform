@@ -1,8 +1,26 @@
 {
-  "generated_at": "2026-12-10T09:57:09.714142",
-  "git_commit_sha": "d96acee99397061a0cdf43603d0dfd8dc7efda30",
-  "total_tests": 12,
+  "generated_at": "2026-12-16T11:26:14.189024",
+  "git_commit_sha": "8021462f0d5ad215f4067c8751182e00a2f22024",
+  "total_tests": 14,
   "records": [
+    {
+      "test": "tests/privacy/test_access_denied_audit.py::test_denied_capability_writes_audit_log",
+      "controls": [
+        "AUD-02"
+      ],
+      "outcome": "passed",
+      "duration": 0.7165,
+      "timestamp": "2026-12-16T11:23:42.173676"
+    },
+    {
+      "test": "tests/privacy/test_access_denied_audit.py::test_denied_capability_deduplication",
+      "controls": [
+        "AUD-02"
+      ],
+      "outcome": "passed",
+      "duration": 0.0134,
+      "timestamp": "2026-12-16T11:23:42.563454"
+    },
     {
       "test": "tests/privacy/test_privileged_access_governance.py::test_at_08_requester_cannot_approve_own_request",
       "controls": [
@@ -10,8 +28,8 @@
         "AT-08"
       ],
       "outcome": "passed",
-      "duration": 1.1025,
-      "timestamp": "2026-12-10T09:56:15.532560"
+      "duration": 0.4471,
+      "timestamp": "2026-12-16T11:25:18.938711"
     },
     {
       "test": "tests/privacy/test_privileged_access_governance.py::test_at_08_self_approval_db_check_constraint_enforced",
@@ -20,8 +38,8 @@
         "AT-08"
       ],
       "outcome": "passed",
-      "duration": 0.0098,
-      "timestamp": "2026-12-10T09:56:15.852569"
+      "duration": 0.0081,
+      "timestamp": "2026-12-16T11:25:19.302266"
     },
     {
       "test": "tests/privacy/test_privileged_access_governance.py::test_org_admin_approval_starts_session_immediately",
@@ -31,8 +49,8 @@
         "PRV-02"
       ],
       "outcome": "passed",
-      "duration": 7.3463,
-      "timestamp": "2026-12-10T09:56:23.513069"
+      "duration": 9.7993,
+      "timestamp": "2026-12-16T11:25:29.438781"
     },
     {
       "test": "tests/privacy/test_privileged_access_governance.py::test_org_admin_can_decline_with_reason",
@@ -41,8 +59,8 @@
         "PRV-02"
       ],
       "outcome": "passed",
-      "duration": 7.8638,
-      "timestamp": "2026-12-10T09:56:31.555896"
+      "duration": 7.951,
+      "timestamp": "2026-12-16T11:25:37.701999"
     },
     {
       "test": "tests/privacy/test_privileged_access_governance.py::test_request_refused_when_org_has_no_admin",
@@ -50,8 +68,8 @@
         "GOV-04"
       ],
       "outcome": "passed",
-      "duration": 0.0116,
-      "timestamp": "2026-12-10T09:56:31.862955"
+      "duration": 0.0121,
+      "timestamp": "2026-12-16T11:25:38.022471"
     },
     {
       "test": "tests/privacy/test_privileged_access_governance.py::test_approval_expiry_unused_request_older_than_60m",
@@ -60,8 +78,8 @@
         "PRV-01"
       ],
       "outcome": "passed",
-      "duration": 0.0642,
-      "timestamp": "2026-12-10T09:56:32.213286"
+      "duration": 0.03,
+      "timestamp": "2026-12-16T11:25:38.331107"
     },
     {
       "test": "tests/privacy/test_privileged_access_governance.py::test_org_admin_of_another_org_cannot_approve",
@@ -70,8 +88,8 @@
         "AT-18"
       ],
       "outcome": "passed",
-      "duration": 0.0597,
-      "timestamp": "2026-12-10T09:56:32.692487"
+      "duration": 0.0367,
+      "timestamp": "2026-12-16T11:25:38.686462"
     },
     {
       "test": "tests/privacy/test_privileged_access_governance.py::test_at_18_tenant_revoke_takes_effect_immediately",
@@ -80,8 +98,8 @@
         "AT-18"
       ],
       "outcome": "passed",
-      "duration": 19.2691,
-      "timestamp": "2026-12-10T09:56:52.461935"
+      "duration": 15.9309,
+      "timestamp": "2026-12-16T11:25:54.930159"
     },
     {
       "test": "tests/privacy/test_privileged_access_governance.py::test_at_18_tenant_admin_of_another_org_gets_404",
@@ -90,8 +108,8 @@
         "AT-18"
       ],
       "outcome": "passed",
-      "duration": 8.3631,
-      "timestamp": "2026-12-10T09:57:01.577093"
+      "duration": 8.133,
+      "timestamp": "2026-12-16T11:26:03.357866"
     },
     {
       "test": "tests/privacy/test_privileged_access_governance.py::test_at_16_break_glass_full_lifecycle",
@@ -100,8 +118,8 @@
         "AT-16"
       ],
       "outcome": "passed",
-      "duration": 0.2512,
-      "timestamp": "2026-12-10T09:57:02.010632"
+      "duration": 0.3651,
+      "timestamp": "2026-12-16T11:26:04.026353"
     },
     {
       "test": "tests/privacy/test_privileged_access_governance.py::test_overdue_break_glass_review_escalates_to_p0",
@@ -110,8 +128,8 @@
         "AT-16"
       ],
       "outcome": "passed",
-      "duration": 0.2082,
-      "timestamp": "2026-12-10T09:57:02.410403"
+      "duration": 0.2424,
+      "timestamp": "2026-12-16T11:26:04.548617"
     },
     {
       "test": "tests/privacy/test_privileged_access_governance.py::test_logout_ends_active_grant_and_emails_all_org_admins",
@@ -121,8 +139,8 @@
         "AT-16"
       ],
       "outcome": "passed",
-      "duration": 7.1057,
-      "timestamp": "2026-12-10T09:57:09.687577"
+      "duration": 9.2856,
+      "timestamp": "2026-12-16T11:26:14.126526"
     }
   ]
 }

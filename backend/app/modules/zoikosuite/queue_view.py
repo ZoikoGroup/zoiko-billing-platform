@@ -16,6 +16,8 @@ GUIDE = {
     "BLOCKED": ("medium", "Org Admin", "Delivery was refused before sending (for example no active binding, or the connection is not configured).",
                 "Fix the cause, then redrive it."),
     "REJECTED": ("high", "Org Admin", "ZoikoSuite refused this document.", "Read the reason, correct it in Billing if needed, then redrive it."),
+    "LEGACY_RECEIPT": ("low", "Finance Approver", "The old accounting export marked this document as sent. ZoikoSuite has not confirmed it, so it is held and never resent by itself.",
+                       "Compare it with what ZoikoSuite shows, then resolve it. Nothing is sent."),
     "UNKNOWN": ("medium", "Zoiko support", "It is not known whether ZoikoSuite received this. The worker asks again before anything is resent.",
                 "Wait for the status check; nothing is resent until it answers."),
 }
