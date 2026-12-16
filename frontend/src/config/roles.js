@@ -37,7 +37,7 @@ export const VALID_ROLES = Object.values(ROLES);
 export const FINANCE_APPROVER_ALLOWED_PREFIXES = [
   "/billing/approvals", "/billing/finance", "/billing/customers", "/billing/invoices", "/billing/credit-notes",
   "/billing/debit-notes", "/billing/invoicing/reports", "/billing/payments", "/billing/refunds", "/billing/write-offs",
-  "/billing/credits", "/billing/tax/dashboard", "/billing/tax/exceptions", "/billing/tax/governance", "/billing/tax/reports",
+  "/billing/credits", "/billing/disputes", "/billing/tax/dashboard", "/billing/tax/exceptions", "/billing/tax/governance", "/billing/tax/reports",
   "/billing/reports", "/billing/workspace/dashboard", "/billing/workspace/notifications", "/billing/workspace/help",
 ];
 export const FINANCE_APPROVER_DENIED_SEGMENTS = ["create", "new", "edit", "settings", "profitability", "stripe-connect", "import"];

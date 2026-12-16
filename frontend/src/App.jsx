@@ -120,6 +120,8 @@ const RefundsPage = lazyRoute(() => import("./modules/billing/payments/refunds")
 const RefundDashboardPage = lazyRoute(() => import("./modules/billing/payments/refund-dashboard"));
 const RefundDetailPage = lazyRoute(() => import("./modules/billing/payments/refund-detail"));
 const WriteOffsPage = lazyRoute(() => import("./modules/billing/payments/write-offs"));
+const DisputesListPage = lazyRoute(() => import("./modules/billing/payments/disputes").then((m) => ({ default: m.DisputesList })));
+const DisputeDetailPage = lazyRoute(() => import("./modules/billing/payments/disputes").then((m) => ({ default: m.DisputeDetail })));
 const WriteOffDashboardPage = lazyRoute(() => import("./modules/billing/payments/write-off-dashboard"));
 const WriteOffDetailPage = lazyRoute(() => import("./modules/billing/payments/write-off-detail"));
 const TaxPage = lazyRoute(() => import("./modules/billing/tax/tax-rates"));
@@ -274,6 +276,8 @@ const BILLING_ROUTES = [
   { path: "/billing/refunds", element: <RefundsPage /> },
   { path: "/billing/refunds/dashboard", element: <RefundDashboardPage /> },
   { path: "/billing/refunds/:id", element: <RefundDetailPage /> },
+  { path: "/billing/disputes", element: <DisputesListPage /> },
+  { path: "/billing/disputes/:id", element: <DisputeDetailPage /> },
   { path: "/billing/write-offs", element: <WriteOffsPage /> },
   { path: "/billing/write-offs/dashboard", element: <WriteOffDashboardPage /> },
   { path: "/billing/write-offs/:id", element: <WriteOffDetailPage /> },

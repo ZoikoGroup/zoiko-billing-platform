@@ -184,6 +184,7 @@ const NAV_SECTIONS = [
       { label: "Refund Dashboard", href: "/billing/refunds/dashboard", icon: LayoutDashboard },
       { label: "Write-offs", href: "/billing/write-offs", icon: ScrollText },
       { label: "Write-off Dashboard", href: "/billing/write-offs/dashboard", icon: LayoutDashboard },
+      { label: "Disputes", href: "/billing/disputes", icon: ShieldAlert, notForAuditor: true },
       { label: "Dunning", href: "/billing/dunning", icon: ClipboardList },
       { label: "Dunning Levels", href: "/billing/dunning/levels", icon: Layers },
       { label: "Promise to Pay", href: "/billing/promise-to-pay", icon: HandCoins },
@@ -725,7 +726,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   // applies to org_admin/billing_admin.
   const featureConfig = useBillingFeatureConfig();
   const visibleSections = filterNavByFeatures(NAV_SECTIONS, featureConfig).map((section) => (section.children
-    ? { ...section, children: section.children.filter((c) => (!c.billingAdminOnly || (role === "billing_admin" && can("stripe_connect.manage"))) && (!c.legacyTaxOnly || usesLegacyTax)) }
+    ? { ...section, children: section.children.filter((c) => (!c.billingAdminOnly || (role === "billing_admin" && can("stripe_connect.manage"))) && (!c.legacyTaxOnly || usesLegacyTax) && (!c.notForAuditor || role !== "auditor")) }
     : section));
 
   const finance = role === "finance_approver";

@@ -59,7 +59,7 @@ PREFIX_PARAM = [
 PARAM = {
     "exception_id": __import__("app.modules.zoikosuite.models", fromlist=["ZoikoSuiteException"]).ZoikoSuiteException,
     "invoice_id": bm.Invoice, "customer_id": bm.BillingCustomer, "contract_id": bm.Contract, "cn_id": bm.CreditNote,
-    "promise_id": bm.PromiseToPay, "refund_id": bm.Refund, "write_off_id": bm.WriteOff, "payment_id": bm.Payment,
+    "promise_id": bm.PromiseToPay, "refund_id": bm.Refund, "write_off_id": bm.WriteOff, "dispute_id": bm.Dispute, "payment_id": bm.Payment,
     "method_id": bm.PaymentMethod, "allocation_id": bm.PaymentAllocation, "quote_id": bm.Quotation,
     "sub_id": bm.Subscription, "subscription_id": bm.Subscription, "level_id": bm.DunningLevel,
     "rate_id": bm.TaxRate, "product_id": bm.Product, "category_id": bm.ProductCategory,
