@@ -253,6 +253,21 @@ def _audit(db: Session, organization_id: int, actor_id, action, row, **kw):
     BillingAuditService(db).log_no_commit(organization_id, actor_id, action, "TenantRegimeMigration", row.id, **kw)
 
 
+def dry_run_summary(db: Session, organization_id: int, entity_id: int, actor, *, determination=None) -> Optional[dict]:
+    """Counts and totals only (no invoice numbers or customers): what Zoiko's approver sees of the dry run. None if it could
+    not be run; the request still goes ahead and the card says so."""
+    try:
+        out = dry_run(db, organization_id, entity_id, actor, limit=10, determination=determination)
+    except Exception:  # noqa: BLE001 - a failed preview never blocks the request
+        return None
+    rows = out.get("invoices") or []
+    legacy = sum((Decimal(r["legacy_tax"]) for r in rows), Decimal("0"))
+    governed = sum((Decimal(r["governed_tax"]) for r in rows if r.get("governed_tax") is not None), Decimal("0"))
+    return {"checked": len(rows), "differ": sum(1 for r in rows if r.get("differs")),
+            "not_determined": sum(1 for r in rows if r.get("not_determined")),
+            "legacy_tax_total": str(legacy), "governed_tax_total": str(governed)}
+
+
 def request(db: Session, organization_id: int, actor, entity_id: int, effective_date: date, reason: str) -> TenantRegimeMigration:
     require_enabled(organization_id)
     if len((reason or "").strip()) < 5:
@@ -268,6 +283,7 @@ def request(db: Session, organization_id: int, actor, entity_id: int, effective_
     ready = readiness(db, organization_id, entity.id, effective_date)
     if not ready["ready"]:
         raise BadRequestException("Not ready: " + "; ".join(i["label"] for i in ready["items"] if i["status"] == "blocker") + ".")
+    ready = {**ready, "dry_run": dry_run_summary(db, organization_id, entity.id, actor)}     # kept for Zoiko's confirmation card
     row = TenantRegimeMigration(organization_id=organization_id, seller_entity_id=entity.id, status="REQUESTED",
                                 effective_date=effective_date, reason=reason.strip(), readiness=ready,
                                 requested_by=actor.id, requested_at=_now())
@@ -331,6 +347,53 @@ def confirm(db: Session, approver, migration_id: int, *, approve_it: bool, reaso
         apply_due(db)
         db.refresh(row)
     return row
+
+
+ROUTE_LABEL = {"finance_approver": "The organization's Finance Approver", "org_admin_fallback": "An Org Admin (no Finance Approver)",
+               "single_user_self": "SINGLE_USER_SELF_APPROVED (the only Org Admin approved their own request)"}
+
+
+def _role_label(db: Session, user_id) -> str:
+    from app.modules.auth.models import User
+
+    u = db.get(User, user_id) if user_id else None
+    return (getattr(getattr(u, "role", None), "value", None) or "user").replace("_", " ").title()
+
+
+def confirmation_card(db: Session, row: TenantRegimeMigration) -> dict:
+    """What Zoiko's tenant tax approver sees: no names, invoices or customers. The readiness checklist as recorded at the
+    request, the dry-run totals, and the tenant's approval chain."""
+    from app.modules.organizations.models import Organization
+    from app.modules.tax.models import SellerLegalEntity
+
+    org = db.get(Organization, row.organization_id)
+    entity = db.get(SellerLegalEntity, row.seller_entity_id)
+    ready = row.readiness or {}
+    chain = [{"step": "Requested", "by": _role_label(db, row.requested_by), "at": row.requested_at.isoformat() if row.requested_at else None}]
+    if row.approved_at:
+        chain.append({"step": "Approved" if row.status != "REJECTED" else "Rejected",
+                      "by": ROUTE_LABEL.get(row.approval_route, row.approval_route or "the organization"), "at": row.approved_at.isoformat(),
+                      "reason": row.decision_reason})
+    chain.append({"step": "Zoiko confirmation", "by": "Tenant Tax Approver (MFA)", "at": row.confirmed_at.isoformat() if row.confirmed_at else None,
+                  "waiting": row.status == "APPROVED"})
+    return {"kind": "regime_migration", "id": row.id, "status": row.status,
+            "organization_name": (org.display_name or org.organization_name) if org else None,
+            "seller_entity": {"legal_name": entity.legal_name if entity else None, "country_code": entity.country_code if entity else None},
+            "effective_date": row.effective_date.isoformat(), "reason": row.reason,
+            "readiness": [{"label": i.get("label"), "status": i.get("status")} for i in ready.get("items", [])],
+            "dry_run": ready.get("dry_run"), "chain": chain, "rolled_back_reason": row.decision_reason if row.status == "ROLLED_BACK" else None,
+            "rolled_back_at": row.rolled_back_at.isoformat() if row.rolled_back_at else None}
+
+
+def pending_confirmations(db: Session, user=None) -> dict:
+    """Approved moves waiting for Zoiko, and moves the Org Admin rolled back in the last 30 days (a platform user has no bell)."""
+    since = _now() - timedelta(days=30)
+    waiting = [confirmation_card(db, r) for r in db.query(TenantRegimeMigration).filter(TenantRegimeMigration.status == "APPROVED")
+               .order_by(TenantRegimeMigration.id).all() if enabled(r.organization_id)]
+    rolled = [confirmation_card(db, r) for r in db.query(TenantRegimeMigration).filter(
+        TenantRegimeMigration.status == "ROLLED_BACK", TenantRegimeMigration.rolled_back_at >= since)
+        .order_by(TenantRegimeMigration.id.desc()).all()]
+    return {"items": waiting, "recent_rollbacks": rolled}
 
 
 def apply_due(db: Session, today: Optional[date] = None) -> int:

@@ -1,0 +1,101 @@
+import { useCallback, useEffect, useState } from "react";
+
+import { ActionBar, InlineError, MUTED, ReasonModal, STRONG, formatDateTime, useStepUp } from "./shared";
+import { decideRegimeMigration, listRegimeMigrationCards } from "./migrationConfirmService";
+
+/* Tenant approvals: "Move to governed tax". Zoiko's Tenant Tax Approver sees the readiness checklist recorded at the request,
+ * the dry-run totals (counts and tax totals, no invoices or customers) and the tenant's approval chain (roles, not names),
+ * then confirms or declines with MFA. Moves the Org Admin rolled back in the last 30 days are listed read-only, with the
+ * reason, because a platform user has no notification bell in a tenant. Nothing is shown for a tenant whose switch is off. */
+
+const MARK = { ok: "Ready", info: "Note", warning: "Check", blocker: "Blocked" };
+
+function Card({ item, busy, onConfirm, onDecline }) {
+  const d = item.dry_run;
+  return (
+    <li className="py-3" aria-label={`Move to governed tax for ${item.organization_name}`}>
+      <p className={`font-semibold ${STRONG}`}>Move to governed tax #{item.id}: {item.organization_name}</p>
+      <p className={`text-xs ${MUTED}`}>
+        {item.seller_entity?.legal_name} ({item.seller_entity?.country_code || "—"}), from {item.effective_date}. Reason given: {item.reason}
+      </p>
+      <h3 className={`mt-2 text-xs font-semibold ${STRONG}`}>Readiness checklist</h3>
+      <ul className={`text-xs ${MUTED}`}>
+        {item.readiness.map((r, i) => <li key={i}><span className="font-semibold">{MARK[r.status] || r.status}: </span>{r.label}</li>)}
+      </ul>
+      <h3 className={`mt-2 text-xs font-semibold ${STRONG}`}>Dry run on recent invoices</h3>
+      {d ? (
+        <p className={`text-xs ${MUTED}`}>
+          {d.checked} checked, {d.differ} would differ, {d.not_determined} not determined. Tax issued: {d.legacy_tax_total}; governed tax: {d.governed_tax_total}.
+        </p>
+      ) : <p className={`text-xs ${MUTED}`}>The dry run could not be run for this request.</p>}
+      <h3 className={`mt-2 text-xs font-semibold ${STRONG}`}>Approval chain</h3>
+      <ol className={`text-xs ${MUTED}`}>
+        {item.chain.map((c, i) => (
+          <li key={i}><span className="font-semibold">{c.step}</span> by {c.by}{c.at ? ` on ${formatDateTime(c.at)}` : c.waiting ? " (waiting for you)" : ""}</li>
+        ))}
+      </ol>
+      <div className="mt-2">
+        <ActionBar busyKey={busy} actions={[
+          { key: `confirm-${item.id}`, label: "Confirm the move", variant: "primary", onClick: () => onConfirm(item) },
+          { key: `decline-${item.id}`, label: "Decline", onClick: () => onDecline(item) },
+        ]} />
+      </div>
+    </li>
+  );
+}
+
+export default function MigrationConfirmationCard() {
+  const [data, setData] = useState({ items: [], recent_rollbacks: [] });
+  const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [declining, setDeclining] = useState(null);
+  const stepUp = useStepUp();
+
+  const load = useCallback(async () => {
+    try { setData(await listRegimeMigrationCards()); setError(null); } catch { /* not switched on, or not allowed: show nothing */ }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const decide = async (item, approve, reason) => {
+    setBusy(`${approve ? "confirm" : "decline"}-${item.id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const out = await stepUp.run((body) => decideRegimeMigration(item.id, approve, { ...body, ...(reason ? { reason } : {}) }));
+      if (out) { setNotice(`${approve ? "Confirmed" : "Declined"} the move for ${item.organization_name}.`); load(); }
+    } catch (err) {
+      setError(err?.message || "The decision failed.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const { items, recent_rollbacks: rolled } = data;
+  if (!items?.length && !rolled?.length && !notice) return null;
+  return (
+    <div className="mb-6" role="region" aria-label="Moves to governed tax">
+      <h2 className={`text-base font-bold ${STRONG}`}>Moves to governed tax</h2>
+      <InlineError message={error} />
+      {notice && <p role="status" className="mb-2 text-sm font-medium text-emerald-800 dark:text-emerald-200">{notice}</p>}
+      <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        {items.map((item) => <Card key={item.id} item={item} busy={busy} onConfirm={(i) => decide(i, true)} onDecline={setDeclining} />)}
+      </ul>
+      {rolled?.length > 0 && (
+        <div className="mt-3">
+          <h3 className={`text-xs font-semibold ${STRONG}`}>Rolled back by the Org Admin in the last 30 days</h3>
+          <ul className={`text-xs ${MUTED}`}>
+            {rolled.map((r) => (
+              <li key={r.id}>{r.organization_name}, {r.seller_entity?.legal_name}: {r.rolled_back_reason} ({formatDateTime(r.rolled_back_at)})</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <ReasonModal open={Boolean(declining)} title="Decline this move" submitLabel="Decline" busy={false} error={null}
+                   description="The organization's admins see your reason."
+                   onCancel={() => setDeclining(null)}
+                   onSubmit={(reason) => { const item = declining; setDeclining(null); decide(item, false, reason); }} />
+      {stepUp.modal}
+    </div>
+  );
+}

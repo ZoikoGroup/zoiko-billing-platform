@@ -351,6 +351,36 @@ def test_a_refused_rollback_notifies_nobody(m):
     assert not _bell(m, m["checker"]) and not _bell(m, m["tta"])
 
 
+# ── Zoiko's confirmation card ─────────────────────────────────────────────
+
+def test_the_confirmation_card_shows_readiness_dry_run_and_the_approval_chain_without_names(m):
+    row = _approve(m, _go(m))
+    out = tm.pending_confirmations(m["db"], m["tta"])
+    assert [c["id"] for c in out["items"]] == [row.id]
+    card = out["items"][0]
+    assert card["readiness"] and all({"label", "status"} == set(i) for i in card["readiness"])
+    assert set(card["dry_run"]) >= {"checked", "differ", "not_determined", "legacy_tax_total", "governed_tax_total"}
+    steps = [c["step"] for c in card["chain"]]
+    assert steps == ["Requested", "Approved", "Zoiko confirmation"] and card["chain"][-1]["waiting"] is True
+    text = str(card)
+    assert "admin@mig.example" not in text and "invoice_number" not in text
+
+
+def test_a_request_still_waiting_for_the_organization_is_not_on_zoikos_card_and_a_rollback_is(m):
+    row = _go(m)
+    assert tm.pending_confirmations(m["db"], m["tta"])["items"] == []
+    _confirm(m, _approve(m, row))
+    tm.roll_back(m["db"], m["org"].id, m["admin"], row.id, "Pilot paused by the finance team")
+    out = tm.pending_confirmations(m["db"], m["tta"])
+    assert out["items"] == [] and out["recent_rollbacks"][0]["rolled_back_reason"] == "Pilot paused by the finance team"
+
+
+def test_the_card_is_empty_for_a_tenant_whose_flag_is_off(m, monkeypatch):
+    _approve(m, _go(m))
+    monkeypatch.setattr(settings, "TENANT_REGIME_MIGRATION", False)
+    assert tm.pending_confirmations(m["db"], m["tta"])["items"] == []
+
+
 # ── tenants ───────────────────────────────────────────────────────────────
 
 def test_another_tenant_cannot_see_or_decide_a_migration(m):

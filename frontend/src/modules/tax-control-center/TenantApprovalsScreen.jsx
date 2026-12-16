@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { ActionBar, InlineError, MUTED, PANEL, ReasonModal, STRONG, formatDateTime, humanize, useStepUp } from "./shared";
+import MigrationConfirmationCard from "./MigrationConfirmationCard";
 import { decideTenantProposal, getTenantEvidenceReference, listTenantApprovals, openTenantEvidenceDocument } from "./taxComplianceService";
 
 /* Tenant approvals (P0-9): Zoiko's Tenant Tax Approver decides a tenant's tax
@@ -175,6 +176,7 @@ export default function TenantApprovalsScreen() {
         Tax activations, regime changes, legal bases and e-invoice obligations proposed by organizations. You see only what is needed to decide; approving
         or rejecting needs MFA and is recorded in the audit log with your reason.
       </p>
+      <MigrationConfirmationCard />
       <InlineError message={error} />
       {notice && <p role="status" className="mb-3 text-sm font-medium text-emerald-800 dark:text-emerald-200">{notice}</p>}
       {!loading && items.length === 0 ? (
