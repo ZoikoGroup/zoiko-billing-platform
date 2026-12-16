@@ -367,6 +367,10 @@ class Settings(BaseSettings):
     # One mode per action, e.g. {"stripe_connect.manage": "audit"} (JSON in the environment). An action not listed uses
     # ROLE_ALIGNMENT_MODE. Action names are the ones in the Super Admin report.
     ROLE_ALIGNMENT_MODES: dict[str, Literal["off", "audit", "enforce"]] = {}
+    # Tenant period close (16 Dec 2026, Part 5): Org Admin requests, Finance Approver approves. off = the feature does
+    # nothing and no document is ever refused or redirected; audit = same, plus a count of documents a closed period would
+    # have redirected; enforce = closed periods apply. Same as ROLE_ALIGNMENT_MODES['tenant_period_close'] (which wins).
+    TENANT_PERIOD_CLOSE: Literal["off", "audit", "enforce"] = "off"
     # ZoikoSuite outbox: when True an effect is also written to the outbox in the issuing transaction. Default OFF;
     # it never sends anything (the only selectable transport refuses).
     ZOIKOSUITE_OUTBOX_RECORDING: bool = False

@@ -48,10 +48,19 @@ class RoleAlignmentEvent(Base):
     last_seen = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+#: Actions that have their own named setting instead of relying on the global default. New features (period close,
+#: approval threshold) must never switch on just because ROLE_ALIGNMENT_MODE is audit or enforce for something else.
+ACTION_OWN_SETTING = {"tenant_period_close": "TENANT_PERIOD_CLOSE"}
+
+
 def current_mode(action: str | None = None) -> str:
     """The mode for one action: its own entry in ROLE_ALIGNMENT_MODES, else the global ROLE_ALIGNMENT_MODE (default off).
     An unknown value is treated as off, so a typo can never switch a rule on."""
     own = (getattr(settings, "ROLE_ALIGNMENT_MODES", None) or {}).get(action) if action else None
+    if not own and action in ACTION_OWN_SETTING:          # an action with its own named flag (e.g. TENANT_PERIOD_CLOSE)
+        # Its own flag is the only switch: ROLE_ALIGNMENT_MODE (the global default) does not turn it on.
+        mode = str(getattr(settings, ACTION_OWN_SETTING[action], "off") or "off").lower()
+        return mode if mode in MODES else "off"
     mode = str(own or getattr(settings, "ROLE_ALIGNMENT_MODE", "off") or "off").lower()
     return mode if mode in MODES else "off"
 
@@ -144,6 +153,20 @@ def must_hold(db, action: str, organization_id) -> bool:
         record_would_refuse(organization_id, action, "hold")
         return False
     return True
+
+
+def guard(db, action: str, organization_id, violated: bool, message: str, role: str = "guard") -> None:
+    """A safety check that refuses something (e.g. removing the last Org Admin), behind its own per-action mode.
+    off: nothing. audit: count what would be refused, allow. enforce: refuse."""
+    if not violated:
+        return
+    mode = current_mode(action)
+    if mode == "off":
+        return
+    if mode == "audit":
+        record_would_refuse(organization_id, action, role)
+        return
+    raise ForbiddenException(message)
 
 
 # Capabilities that are plain role sets today (no flag). Mirrors the route gates named in the comment.

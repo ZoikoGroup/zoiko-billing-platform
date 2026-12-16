@@ -457,6 +457,34 @@ def get_user_summary(
     )
 
 
+ROLE_DESCRIPTIONS = {
+    "org_admin": "Runs the organization: users, settings, tax setup and payments. Makes changes that a Finance Approver checks.",
+    "billing_admin": "Day-to-day invoicing: customers, products, quotes, invoices, credit and debit notes. Cannot approve.",
+    "finance_approver": "The organization's second pair of eyes: approves credit notes, refunds, write-offs, tax changes, debit notes, "
+                        "export setup and period close. Cannot create or edit billing documents.",
+    "auditor": "Read-only access for review. Cannot change or approve anything.",
+}
+
+
+@user_router.get("/users/approver-status", summary="Roles you can assign, and whether approvals will go to Zoiko")
+def approver_status(current_user=Depends(get_current_org_admin), db: Session = Depends(get_db)):
+    """Role descriptions for the picker, and the warning shown when the organization has only one admin and no Finance
+    Approver (its approvals then go to Zoiko's platform approver). Counts active users of this organization only."""
+    from app.core.dependencies import ROLE_CREATION_RULES, get_organization_id
+
+    org_id = get_organization_id(current_user)
+    active = db.query(User).filter(User.organization_id == org_id, User.is_active == True)  # noqa: E712
+    admins = active.filter(User.role == UserRole.ORG_ADMIN).count()
+    approvers = active.filter(User.role == UserRole.FINANCE_APPROVER).count()
+    warn = admins <= 1 and approvers == 0
+    return {
+        "roles": [{"role": r, "description": ROLE_DESCRIPTIONS[r]}
+                  for r in ["org_admin", *ROLE_CREATION_RULES[current_user.role.value]]],
+        "active_org_admins": admins, "active_finance_approvers": approvers, "warn_no_finance_approver": warn,
+        "message": "Approvals will go to Zoiko until you add a Finance Approver." if warn else None,
+    }
+
+
 @user_router.post("/users", response_model=UserResponse, summary="Invite a user into your organization")
 @limit_route("20/minute")
 def create_user(
@@ -469,6 +497,19 @@ def create_user(
 
     EntitlementEnforcementService(db).assert_seat_available(organization_id=current_user.organization_id)
     return service.invite_user(db, current_user, data)
+
+
+def _guard_last_org_admin(db, user, org_id, leaving: bool) -> None:
+    """Never leave an organization with no active Org Admin (per-action mode `org_users.last_admin_guard`)."""
+    if not leaving or user.role != UserRole.ORG_ADMIN or not user.is_active:
+        return
+    from app.core.role_alignment import guard
+
+    others = db.query(User).filter(User.organization_id == org_id, User.role == UserRole.ORG_ADMIN,
+                                   User.is_active == True, User.id != user.id).count()  # noqa: E712
+    guard(db, "org_users.last_admin_guard", org_id, others == 0,
+          "This is the organization's only active Org Admin. Add another Org Admin before changing or deactivating this one.",
+          role="org_admin")
 
 
 @user_router.put("/users/{user_id}", response_model=UserResponse, summary="Update a user in your organization")
@@ -504,16 +545,22 @@ def update_user(
         # top of that existing RBAC check. Substituted for the spec's
         # "SSO configuration" route (no such feature exists in this
         # codebase) as the highest-leverage real HIGH_RISK write route.
-        from app.modules.commercial.entitlement_enforcement import EntitlementEnforcementService
+        # Finance Approver is a standard role (the checker the specs require), not a custom role: moving a user to or
+        # from it never needs the custom-roles entitlement. Every other change keeps the gate.
+        if UserRole.FINANCE_APPROVER not in (data.role, user.role):
+            from app.modules.commercial.entitlement_enforcement import EntitlementEnforcementService
 
-        EntitlementEnforcementService(db).assert_boolean(
-            organization_id=org_id, key="security.custom_roles", actor_id=current_user.id,
-        )
+            EntitlementEnforcementService(db).assert_boolean(
+                organization_id=org_id, key="security.custom_roles", actor_id=current_user.id,
+            )
 
     if data.is_active is False and user.is_active:
         from app.modules.super_admin.platform_role_service import guard_last_holder
 
         guard_last_holder(db, user)                     # R2-8 (no-op for tenant users)
+
+    _guard_last_org_admin(db, user, org_id, leaving=(data.is_active is False and user.is_active)
+                          or (data.role is not None and data.role != user.role))
 
     old_values = {}
     new_values = {}
@@ -585,6 +632,7 @@ def deactivate_user(
     from app.modules.super_admin.platform_role_service import guard_last_holder
 
     guard_last_holder(db, user)                         # R2-8 (no-op for tenant users)
+    _guard_last_org_admin(db, user, org_id, leaving=True)
     user.is_active = False
 
     from app.modules.super_admin.audit_service import PlatformAuditService

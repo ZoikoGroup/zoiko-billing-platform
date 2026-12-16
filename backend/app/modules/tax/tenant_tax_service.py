@@ -255,6 +255,9 @@ class TenantTaxService:
         if row.check_state != "pending":
             raise BadRequestException("This registration is not waiting for a decision.")
         self._assert_checker(row.check_proposed_by, approver_id)
+        # One user, one role: a user who created the record (and was moved to Finance Approver afterwards) still cannot
+        # approve it. A pending edit is covered by check_proposed_by above (it is the last editor).
+        self._assert_checker(row.created_by, approver_id)
         if not approve and len((reason or "").strip()) < 3:
             raise BadRequestException("Say why you are rejecting it.")
         changes = _restore(row.pending_changes or {})
