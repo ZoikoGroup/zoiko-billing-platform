@@ -46,7 +46,8 @@ def test_enforce_takes_billing_admin_off_stripe_and_export(monkeypatch):
 
 def test_finance_approver_decides_and_auditor_reads_nothing_to_change():
     assert caps("finance_approver")["finance_approval.decide"] is True and caps("billing_admin")["finance_approval.decide"] is False
-    assert not any(caps("auditor").values())
+    # the auditor can only read (16 Dec: invoices and customers are read-only for every tenant role)
+    assert {k for k, v in caps("auditor").items() if v} == {"invoice.read", "customer.read"}
 
 
 def test_every_flagged_action_is_listed():

@@ -144,6 +144,8 @@ def test_the_finance_approver_still_passes_what_it_is_given(routes):
 
 @pytest.mark.parametrize("mode", ["off", "audit", "enforce"])
 def test_capability_list_for_the_finance_approver(monkeypatch, mode):
+    monkeypatch.setattr(settings, "TENANT_PERIOD_CLOSE", "enforce")          # the two new features have their own flags
+    monkeypatch.setattr(settings, "APPROVAL_THRESHOLD_MODE", "enforce")
     monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODE", mode)
     monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {})
     c = capabilities_for("finance_approver")
@@ -157,7 +159,9 @@ def test_capability_list_for_the_finance_approver(monkeypatch, mode):
         assert c[no] is False, no
 
 
-def test_org_admin_sees_the_inbox_but_cannot_decide_and_makes_the_requests():
+def test_org_admin_sees_the_inbox_but_cannot_decide_and_makes_the_requests(monkeypatch):
+    monkeypatch.setattr(settings, "TENANT_PERIOD_CLOSE", "enforce")
+    monkeypatch.setattr(settings, "APPROVAL_THRESHOLD_MODE", "enforce")
     c = capabilities_for("org_admin")
     assert (c["approvals.view"], c["approvals.decide"], c["period_close.request"], c["period_close.decide"],
             c["approval_threshold.propose"], c["approval_threshold.decide"]) == (True, False, True, False, True, False)
@@ -168,3 +172,12 @@ def test_billing_admin_and_auditor_have_no_approval_capability(role):
     c = capabilities_for(role)
     assert not any(c[k] for k in ("approvals.view", "approvals.decide", "period_close.request", "period_close.decide",
                                   "approval_threshold.propose", "approval_threshold.decide"))
+
+
+def test_the_two_new_features_are_invisible_to_every_role_while_their_flags_are_off(monkeypatch):
+    monkeypatch.setattr(settings, "TENANT_PERIOD_CLOSE", "off")
+    monkeypatch.setattr(settings, "APPROVAL_THRESHOLD_MODE", "off")
+    for role in ROLES:
+        c = capabilities_for(role)
+        assert not any(c[k] for k in ("period_close.view", "period_close.request", "period_close.decide",
+                                      "approval_threshold.propose", "approval_threshold.decide"))
