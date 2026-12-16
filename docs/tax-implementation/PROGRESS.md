@@ -858,3 +858,8 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 - Part 3: legacy-to-governed migration for a seller (`tax/tenant_migration.py`, migration `b3d5f7a9c1e2`, flag `tenant_regime_migration` off): readiness, dry run that saves nothing, request > approve (FA or Org Admin fallback) > Zoiko confirms (MFA) > effective date, rollback window. Panel on the Regime screen. Open: card for Zoiko's confirmation on Tenant approvals.
 - Part 4: money-screens walk (92 visits, 4 tenant roles, 1440 and 390px) on a new synthetic seed; no errors or overflow; 5 P1/P2 accessibility findings fixed (contrast, date input names), 1 role-access decision open (UX-025).
 - Part 5: FA_FLAGS_SUPER_ADMIN.md is now the Rollout controls guide; LEGACY_TAX_PHASE_OUT.md has the migration steps.
+
+## 16 Dec 2026 (decisions on the NEXT report)
+- Allocation: draft `proj/2` (`RECEIPT_ALLOCATED`, `RECEIPT_UNALLOCATED`) behind `zoikosuite.allocation_effects` (off); `proj/1` default unchanged; Suite questions 19-21 added; register row stays OPEN. UX-025: Finance Approver reads Subscriptions (list and detail) only; payment settings Org Admin only.
+- Tenant approvals now has a "Moves to governed tax" card (readiness, dry-run totals, approval chain, MFA confirm or decline, rollbacks of the last 30 days). Rollback before the first governed document: Org Admin alone with a reason, audited; Finance Approver(s) get a bell notice; platform approvers see it on the card (no organisation, no bell).
+- Backlog row added: tenant read-only disputes list and detail (not built).

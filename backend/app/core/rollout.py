@@ -119,6 +119,8 @@ def _build_registry() -> dict:
                                            modes=TRI, default="off")
     reg["zoikosuite.outbox_recording"] = dict(label="Record ZoikoSuite effects in the outbox (nothing is sent)",
                                               kind="zoikosuite", modes=ONOFF, default="off")
+    reg["zoikosuite.allocation_effects"] = dict(label="DRAFT: record receipt allocation effects (projection proj/2, not agreed with the Suite team)",
+                                                kind="zoikosuite", modes=ONOFF, default="off")
     reg["tenant_regime_migration"] = dict(label="Tenant move from legacy to governed tax (readiness, dry run, switch)",
                                           kind="tax_migration", modes=ONOFF, default="off")
     return reg
@@ -205,6 +207,8 @@ def _env_mode(key: str) -> str:
 
     if key == "zoikosuite.outbox_recording":
         return "on" if settings.ZOIKOSUITE_OUTBOX_RECORDING else "off"
+    if key == "zoikosuite.allocation_effects":
+        return "off"                                    # no environment switch: draft, per-tenant only
     if key == "tenant_regime_migration":
         return "on" if getattr(settings, "TENANT_REGIME_MIGRATION", False) else "off"
     from app.core.role_alignment import env_mode

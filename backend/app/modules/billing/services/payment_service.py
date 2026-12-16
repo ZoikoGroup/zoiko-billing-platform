@@ -389,6 +389,11 @@ class PaymentService:
                 invoice.status = InvoiceStatus.PAID
             allocation.amount = Decimal(str(allocation.amount)) - take
             if allocation.amount <= 0:
+                from app.modules.zoikosuite import recording as zs_recording
+
+                allocation.amount = Decimal(str(allocation.amount)) + take      # the amount that was allocated, for the record
+                zs_recording.record_unallocation(self.db, allocation)           # DRAFT proj/2, own flag, off by default
+                allocation.amount = Decimal(str(allocation.amount)) - take
                 self.db.delete(allocation)
             remaining -= take
         if remaining > 0:
@@ -571,6 +576,9 @@ class PaymentService:
         self.db.add(allocation)
         try:
             self.db.flush()
+            from app.modules.zoikosuite import recording as zs_recording
+
+            zs_recording.record_allocation(self.db, allocation)      # DRAFT proj/2, own flag, off by default
         except IntegrityError:
             # Unique (payment_id, invoice_id) — a second allocation for the
             # same payment+invoice pair is not allowed.
@@ -727,6 +735,9 @@ class PaymentService:
                 reason=f"Deallocated payment {payment.payment_number}",
             )
             self.db.add(history)
+        from app.modules.zoikosuite import recording as zs_recording
+
+        zs_recording.record_unallocation(self.db, allocation)        # DRAFT proj/2, own flag, off by default
         self.db.delete(allocation)
         try:
             safe_commit(self.db)

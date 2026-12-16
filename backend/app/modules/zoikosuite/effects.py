@@ -21,12 +21,17 @@ from sqlalchemy.orm import Session
 from app.modules.zoikosuite.models import ZoikoSuiteEffect, ZoikoSuiteEffectKeyMap, ZoikoSuiteException
 
 PROJECTION_VERSION = "proj/1"
+# DRAFT, not agreed with the Suite team (INT-002 B08): receipt allocation effects. proj/1 stays frozen and is the default;
+# these two kinds exist only in proj/2 and are recorded only while ``zoikosuite.allocation_effects`` is on for the tenant.
+PROJECTION_VERSION_ALLOCATION = "proj/2"
+ALLOCATION_KINDS = ("RECEIPT_ALLOCATED", "RECEIPT_UNALLOCATED")
 SCHEMA_VERSION = "zoiko-billing-envelope/1"
 SOURCE_SYSTEM = "zoiko-billing"
 
 EFFECT_KINDS = {"invoice": "INVOICE_ISSUED", "credit_note": "CREDIT_NOTE_ISSUED", "debit_note": "DEBIT_NOTE_ISSUED",
                 "payment_cleared": "PAYMENT_CLEARED", "payment_refunded": "PAYMENT_REFUNDED"}
-EVENT_TYPES = {"INVOICE_ISSUED": "billing.invoice.issued", "CREDIT_NOTE_ISSUED": "billing.credit_note.issued",
+EVENT_TYPES = {"RECEIPT_ALLOCATED": "billing.receipt.allocated", "RECEIPT_UNALLOCATED": "billing.receipt.unallocated",
+               "INVOICE_ISSUED": "billing.invoice.issued", "CREDIT_NOTE_ISSUED": "billing.credit_note.issued",
                "DEBIT_NOTE_ISSUED": "billing.debit_note.issued", "PAYMENT_CLEARED": "billing.payment.cleared",
                "PAYMENT_REFUNDED": "billing.payment.refunded"}
 
@@ -38,7 +43,11 @@ _FIELDS = {
     "DEBIT_NOTE_ISSUED": ["currency", "issue_date", "subtotal", "tax_amount", "total_amount", "invoice_id", "seller_entity_id"],
     "PAYMENT_CLEARED": ["currency", "payment_date", "amount", "gateway_fee", "net_amount", "payment_type", "exchange_rate"],
     "PAYMENT_REFUNDED": ["currency", "payment_date", "amount", "gateway_fee", "net_amount", "payment_type", "exchange_rate"],
+    # proj/2 (draft): one allocation row of a receipt (payment) against one invoice, and its full reversal.
+    "RECEIPT_ALLOCATED": ["currency", "allocation_date", "amount", "payment_id", "invoice_id", "seller_entity_id"],
+    "RECEIPT_UNALLOCATED": ["currency", "allocation_date", "amount", "payment_id", "invoice_id", "seller_entity_id"],
 }
+_INT_FIELDS = ("seller_entity_id", "invoice_id", "payment_id")
 
 
 def canonical_json(value: Any) -> bytes:
@@ -71,6 +80,8 @@ def effect_id_for(organization_id: int, seller_entity_id: Optional[int], effect_
 
 def effect_kind_of(candidate: dict) -> Optional[str]:
     t = candidate["type"]
+    if t == "payment_allocation":
+        return "RECEIPT_UNALLOCATED" if candidate["data"].get("reversed") else "RECEIPT_ALLOCATED"
     if t in ("invoice", "credit_note", "debit_note"):
         return EFFECT_KINDS[t]
     if t == "payment":
@@ -80,10 +91,11 @@ def effect_kind_of(candidate: dict) -> Optional[str]:
 
 def projection_for(kind: str, candidate: dict, components: Optional[List[dict]] = None) -> dict:
     data = candidate["data"]
-    body = {f: (None if data.get(f) is None else (data[f] if f == "seller_entity_id" or f == "invoice_id" else str(data[f])))
+    body = {f: (None if data.get(f) is None else (data[f] if f in _INT_FIELDS else str(data[f])))
             for f in _FIELDS[kind]}
     body["currency"] = candidate.get("currency") or ""
-    out = {"projection_version": PROJECTION_VERSION, "effect_kind": kind, "fields": body}
+    out = {"projection_version": PROJECTION_VERSION_ALLOCATION if kind in ALLOCATION_KINDS else PROJECTION_VERSION,
+           "effect_kind": kind, "fields": body}
     if kind in ("INVOICE_ISSUED", "CREDIT_NOTE_ISSUED", "DEBIT_NOTE_ISSUED"):
         out["tax_components"] = sorted(
             ({"component_code": c.get("component_code"), "rate": c.get("rate"), "amount": c.get("amount")} for c in (components or [])),

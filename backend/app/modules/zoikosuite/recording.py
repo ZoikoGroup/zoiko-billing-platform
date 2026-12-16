@@ -124,6 +124,48 @@ def record_debit_note_issued(db: Session, note) -> None:
     _record(db, note.organization_id, build)
 
 
+ALLOCATION_FLAG = "zoikosuite.allocation_effects"
+
+
+def allocation_enabled(organization_id: int) -> bool:
+    """DRAFT (proj/2, INT-002 B08, not agreed with the Suite team): needs recording AND its own flag, both off by default."""
+    from app.core import rollout
+
+    return enabled(organization_id) and rollout.is_on(ALLOCATION_FLAG, organization_id, False)
+
+
+def allocation_candidate(db: Session, allocation, *, reversed_: bool, on) -> dict:
+    from app.modules.billing.models import Invoice, Payment
+
+    payment = db.get(Payment, allocation.payment_id)
+    invoice = db.get(Invoice, allocation.invoice_id)
+    return dict(type="payment_allocation", id=allocation.id, currency=(payment.currency if payment else "") or "",
+                amount=_m(allocation.amount), data={
+                    "payment_id": allocation.payment_id, "invoice_id": allocation.invoice_id, "amount": _m(allocation.amount),
+                    "allocation_date": _d(on), "seller_entity_id": invoice.seller_entity_id if invoice else None,
+                    "reversed": reversed_, "customer_code": None})
+
+
+def _record_allocation(db: Session, allocation, reversed_: bool) -> None:
+    organization_id = allocation.organization_id
+    if not allocation_enabled(organization_id):
+        return
+    from datetime import datetime, timezone
+
+    created = allocation.created_at
+    on = (datetime.now(timezone.utc) if reversed_ or created is None else created).date()
+    _record(db, organization_id, lambda: (allocation_candidate(db, allocation, reversed_=reversed_, on=on), None))
+
+
+def record_allocation(db: Session, allocation) -> None:
+    _record_allocation(db, allocation, False)
+
+
+def record_unallocation(db: Session, allocation) -> None:
+    """A whole allocation row removed (deallocate, or a refund that consumes it). A partial reduction records nothing yet."""
+    _record_allocation(db, allocation, True)
+
+
 def record_payment(db: Session, payment) -> None:
     """A cleared payment, or a refunded one (a different effect). Pending, processing, failed and cancelled: nothing."""
     from app.modules.billing.models import PaymentStatus
