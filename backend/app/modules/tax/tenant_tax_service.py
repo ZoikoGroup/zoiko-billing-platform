@@ -135,6 +135,12 @@ class TenantTaxService:
         if proposer_id is not None and proposer_id == approver_id:
             raise ForbiddenException("You proposed this change; a different user must approve or reject it.")
 
+    def _role_of(self, user_id):
+        from app.modules.auth.models import User
+
+        u = self.db.get(User, user_id)
+        return getattr(getattr(u, "role", None), "value", None)
+
     def _notify_requested(self, organization_id, actor_id, what, entity_type, entity_id):
         from app.modules.tax.approval_notices import approval_requested
 
@@ -295,7 +301,8 @@ class TenantTaxService:
         row.checked_by, row.checked_at, row.check_reason = approver_id, _now(), (reason or None)
         self.db.flush()
         self._log(organization_id, approver_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
-                  "EntityTaxRegistration", row.id, new_values={"check_state": row.check_state, "new": new_record})
+                  "EntityTaxRegistration", row.id, new_values={"check_state": row.check_state, "new": new_record,
+                                                              "approved_by_role": self._role_of(approver_id)})
         self._notify_decided(organization_id, row.check_proposed_by, "Tax registration", approve, reason,
                              "EntityTaxRegistration", row.id)
         self.db.commit()

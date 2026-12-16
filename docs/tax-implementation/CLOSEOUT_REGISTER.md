@@ -17,13 +17,13 @@ This is the one consolidated close-out register that spec 04 ("Direction to engi
 
 | Status | Records |
 | --- | ---: |
-| TESTED | 182 |
+| TESTED | 184 |
 | IN_PROGRESS | 2 |
 | BLOCKED | 84 |
 | OPEN | 1 |
 | APPROVED | 0 |
 | LIVE | 0 |
-| **Total** | **268** |
+| **Total** | **270** |
 
 Of these, 134 are acceptance-test rows (ARCH-T, D03, CL, C04-T): TESTED 97, IN_PROGRESS 0, BLOCKED 37, OPEN 0. Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
 
@@ -352,6 +352,8 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | ROLE-FA-REROUTE | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Decision 2) | Last Finance Approver removed or demoted: activations go to tenant_tax_approver, the rest via the fallback, Org Admins notified | Tenant | approval_fallback.after_user_change; auth/router.py; user_admin_service.py | none | Engineering lead | - | P1 | TESTED | test_fa_fallback.py | Keep |
 | ROLE-ASSISTANT-DRAFT-ROUTE | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Decision 5) | Direct POST /chatbot/actions/draft creates its own conversation or answers 400 (was 500) | Tenant | chatbot/actions/action_engine.py | none | Engineering lead | - | P1 | TESTED | test_chatbot_action_permissions.py | Keep |
 | ROLE-FA-UX-P2 | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Decision 6) | Rejected refund shows reason and next step; credit note awaiting approval shows Waiting for approval | Tenant | refunds.jsx; credit-notes.jsx; credit-note-detail.jsx | none | Engineering lead | - | P1 | TESTED | refunds.rejected.test.jsx; credit-note-detail.test.jsx | Keep |
+| ROLE-FA-JOURNEYS-FALLBACK | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Decisions 1-2 follow-up) | Journeys F1-F4 e2e: two admins, sole admin with confirmation and SINGLE_USER_SELF_APPROVED audit, last FA demoted, activation review shows who approved each registration | Tenant | frontend/e2e/fa-fallback.e2e.js; fa_fallback_fixture.py | none | Engineering lead | - | P1 | TESTED | fa-fallback.e2e.js | Keep |
+| ROLE-FA-ACTIVATION-REVIEW | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Decision 1 follow-up) | Activation review (tenant tax approver) lists the tenant's registrations and who approved each (no names: redacted) | Platform | tax/tenant_approvals.py; TenantApprovalsScreen.jsx | none | Engineering lead | - | P1 | TESTED | test_fa_fallback.py; fa-fallback.e2e.js F4 | Keep |
 | ROLE-FA-ASSIGN | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 1) | Org Admin can assign the Finance Approver role; last Org Admin cannot be removed; warning when a tenant has none; maker is never the checker for registrations | Tenant | backend/app/modules/auth/router.py; tax/tenant_tax_service.py; UserManagementPage.jsx | none (last-admin guard is behind flag org_users.last_admin_guard) | Engineering lead | - | P1 | TESTED | test_fa_assign_role.py; test_fa_self_approval.py; UserManagementPage.approver.test.jsx | Keep |
 | ROLE-FA-PERMS | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 2) | Finance Approver capabilities and the refusals on every write route outside approvals, export, reconciliation, India evidence | Tenant | backend/app/core/role_alignment.py; frontend useCapabilities.js; BillingShell.jsx | none: FA was already refused on billing, tax-setup, settings and payment writes (pinned by a route-table walk) | Engineering lead | - | P1 | TESTED | test_fa_permissions.py; BillingShell.financeApprover.test.js | Keep |
 | ROLE-FA-INBOX | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 3) | Approvals inbox: tabs, diff, approve/reject with reason, confirmation, sidebar badge, in-app notices | Tenant | backend/app/modules/tax/approvals_inbox.py; approvals_router.py; approval_notices.py; ApprovalsPage.jsx | Product classifications and provider-mode changes stay in the Tax governance queue | Engineering lead | - | P1 | TESTED | test_fa_inbox.py; ApprovalsPage.test.jsx | Keep |

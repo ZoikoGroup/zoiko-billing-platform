@@ -18,4 +18,5 @@ export MFA_STEP_UP_BYPASS=false TAX_REGISTRY_STEP_UP_REQUIRED=true TAX_TENANT_ST
 $PY -m scripts.seed_local_demo | tail -3
 $PY -m scripts.seed_entitlement_definitions | tail -1      # the role-change screens read these (security.custom_roles)
 $PY ../frontend/e2e/governed_fixture.py            # governed entity + draft invoices for scenarios 3 and 4 (see the file)
+$PY ../frontend/e2e/fa_fallback_fixture.py            # no-Finance-Approver organizations for the fallback journeys
 exec $PY -m uvicorn app.main:app --host 127.0.0.1 --port "${E2E_API_PORT:-8011}"

@@ -98,6 +98,21 @@ function Facts({ item }) {
             {reg.valid_to ? ` to ${reg.valid_to}` : " (open-ended)"}
           </dd></div>
       )}
+      {item.kind === "activation" && item.registrations?.length > 0 && (
+        <div className="sm:col-span-2" data-testid="activation-registrations">
+          <dt className="font-semibold">Registrations for this seller and market</dt>
+          <dd>
+            <ul className="mt-0.5 space-y-0.5">
+              {item.registrations.map((r, i) => (
+                <li key={`${r.registration_number}-${i}`}>
+                  {r.registration_number} · {humanize(r.status)} · valid {r.valid_from}{r.valid_to ? ` to ${r.valid_to}` : " (open-ended)"}
+                  {" "}· <span className="font-medium">Approved by: {r.approved_by?.label}</span>
+                </li>
+              ))}
+            </ul>
+          </dd>
+        </div>
+      )}
       {item.kind === "activation" && (
         <div className="sm:col-span-2"><dt className="inline font-semibold">Market published: </dt>
           <dd className="inline">

@@ -847,3 +847,7 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 ## 16 Dec 2026 (afternoon, decisions on the FA report)
 - No Finance Approver: another Org Admin (not the maker) decides credit notes, refunds, write-offs, debit notes, tax adjustments, export setup and held registrations; a sole Org Admin confirms ("You are the only admin. Approve your own entry?") and is audited SINGLE_USER_SELF_APPROVED, with a banner to add a Finance Approver (`approval_fallback.py`, `test_fa_fallback.py`). Matrix no-FA rows now run instead of skipping.
 - Last Finance Approver removed or demoted: activations go to Zoiko's tenant tax approver, the rest to the fallback, Org Admins notified. Closed-month message changed. Direct assistant draft route fixed (own conversation or clear 400). Both P2s fixed. `docs/help/` un-ignored and committed. ROLE-EXPORT-MAPPING stays OPEN.
+
+## 16 Dec 2026 (afternoon, follow-up)
+- Confirmed: registrations with no Finance Approver go to the Org Admin fallback; Zoiko's tenant tax approver reviews registrations as part of the activation. The activation review now lists the seller's registrations for that market with who approved each (Finance Approver, Another Org Admin, SINGLE_USER_SELF_APPROVED, or no tenant check); no names (the screen is redacted).
+- e2e: new `fa-fallback.e2e.js` F1-F4 (+axe) with `fa_fallback_fixture.py`; J1-J8 re-run with them (results in `docs/ux/FA_JOURNEYS.md`).

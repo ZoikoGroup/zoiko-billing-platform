@@ -227,3 +227,52 @@ def test_the_notice_names_another_org_admin_when_there_is_one(world, monkeypatch
     assert told and "another Org Admin who did not request them" in told[0].body
 
 
+
+
+# ── the activation review screen shows each registration and who approved it ──
+
+def _held_registration(world):
+    world["approver"].is_active = True
+    world["db"].commit()
+    reg = registration(world)
+    assert reg.check_state == "pending"
+    return reg
+
+
+def test_activation_review_shows_the_registrations_and_who_approved_each(nofa, monkeypatch):
+    from app.modules.tax.tenant_approvals import activation_view, registration_approved_by
+    from app.modules.tax.tenant_tax_service import TenantTaxService
+
+    db, org = nofa["db"], nofa["org"].id
+    svc = TenantTaxService(db)
+    r_fa = _held_registration(nofa)
+    assert registration_approved_by(r_fa)["how"] == "waiting"
+    svc.decide_registration_check(org, nofa["approver"].id, r_fa.id, approve=True)                 # by a Finance Approver
+    assert registration_approved_by(r_fa)["how"] == "finance_approver"
+    r_admin = _held_registration(nofa)
+    nofa["approver"].is_active = False
+    db.commit()
+    svc.decide_registration_check(org, nofa["admin"].id, r_admin.id, approve=True)                 # no FA now: another Org Admin
+    assert registration_approved_by(r_admin)["how"] == "org_admin"
+    assert "Another Org Admin" in registration_approved_by(r_admin)["label"]
+    nofa["approver"].is_active = True
+    db.commit()
+    r_self = svc.create_registration(org, nofa["admin"].id, seller_entity_id=nofa["entity"].id, jurisdiction_id=nofa["gb"].id,
+                                     tax_type_id=nofa["vat"].id, registration_number="GB987654321", valid_from=date(2020, 1, 1))
+    assert r_self.check_state == "pending"                                                         # the only admin made it
+    nofa["approver"].is_active = False
+    db.commit()
+    with pytest.raises(ConflictException):
+        svc.decide_registration_check(org, nofa["admin"].id, r_self.id, approve=True)
+    svc.decide_registration_check(org, nofa["admin"].id, r_self.id, approve=True, confirm_self=True)
+    assert registration_approved_by(r_self)["how"] == "single_user_self_approved"
+    monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {})
+    r_none = registration(nofa)                                                                    # no check was applied
+    assert registration_approved_by(r_none)["how"] == "no_check"
+
+    mode(monkeypatch, "tax_activation.checker", "off")
+    act = _propose(nofa)
+    view = activation_view(db, act)
+    labels = {v["approved_by"]["how"] for v in view["registrations"]}
+    assert {"finance_approver", "org_admin", "single_user_self_approved", "no_check"} <= labels
+    assert all("label" in v["approved_by"] for v in view["registrations"])
