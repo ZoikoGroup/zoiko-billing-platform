@@ -30,6 +30,7 @@ This pack replaces ROUND3_RELEASE_PACK.md for the next release. Round 3 was merg
 ### ZoikoSuite, Billing side only
 - Transactional outbox recording from invoice, credit note, debit note and payment code (same transaction, flag per tenant), delivery worker job through a **refusing transport** (nothing is ever sent), ZoikoSuite section on the Exceptions screen with an MFA redrive, accounting-export access for the Finance Approver.
 - Draft projection `proj/2` with receipt allocation effects behind its own flag; `proj/1` stays the frozen default. Not agreed with the Suite team.
+- Legacy export backfill with dry run (`zoikosuite/legacy_backfill.py`): maps old export keys to effect ids and holds earlier receipts as LEGACY_RECEIPT exceptions; run by an engineer, writes no outbox row, needs recording on for a real run.
 
 ### Tenant migration (legacy to governed)
 - Readiness checklist, dry run that saves nothing, request by the Org Admin, approval by the Finance Approver (or Org Admin fallback), confirmation by Zoiko's tenant tax approver with MFA, effective date, daily apply job, rollback before the first governed document (Org Admin alone, reason required, audited, Finance Approver(s) notified), card on Tenant approvals for Zoiko. Behind `tenant_regime_migration` (off).
@@ -40,8 +41,11 @@ This pack replaces ROUND3_RELEASE_PACK.md for the next release. Round 3 was merg
 ### Customer-delete P0 fix
 - Hard delete and bulk delete of customers relied on the database RESTRICT key, which SQLite does not enforce. Both now refuse for any customer with an invoice, quotation, payment, subscription, contract, credit note, debit note or refund and say to archive instead. Bulk delete of invoices was already draft-only; tests pin every issued status.
 
+### Tenant disputes view (read only)
+- `GET /billing/disputes` and `/billing/disputes/{id}` and the screens `/billing/disputes` and `/billing/disputes/:id`: provider dispute ID, status, amount, linked payment and invoice, evidence due date, outcome; the fee shows "Not recorded" (the webhook does not store it). Org Admin and Finance Approver view; Billing Admin reads; no write route; no Stripe code changed; another tenant's id answers 404. **No new migration and no flag.**
+
 ### Documentation and tooling
-- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (283 records), development seed scripts (local only; they are not run by any workflow).
+- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (284 records: 198 TESTED, 86 BLOCKED, none OPEN or IN_PROGRESS), development seed scripts (local only; they are not run by any workflow).
 
 ## 2. Migrations not on main, in order
 Main's only head is `a7d3e9b1c5f2` (support email on billing configuration). The branch adds six migrations in one chain and **one head**:
@@ -93,6 +97,7 @@ With the flags off and the environment unset, tax results, document numbers, app
 | **Registration form** | Org Admin | Country and state dropdowns; existing registrations get a derived country and state, with a review list for any that could not be derived |
 | **Scheduler** | Operations | Two new jobs, `zoikosuite_outbox_delivery_job` (every minute) and `tenant_regime_migration_apply_job`, run but do nothing while their flags are off |
 | **Rollout controls read at runtime** | Operations | Flags are read from the database with a 10 second cache; if the tables or a row are missing the environment and code default (off) apply |
+| **Disputes screen** | Org Admin, Finance Approver, Billing Admin | New read-only menu entry Payments > Disputes (hidden from the auditor); no data is changed |
 | **Super Admin screens** | Platform staff | Rollout controls and the role alignment report are new; the Zoiko migration card appears on Tenant approvals only when a migration exists |
 
 ## 4. New environment variables and secrets (names only)
@@ -142,9 +147,10 @@ New for this release
 31. Deleting a customer that has an invoice is refused with the archive message.
 32. The assistant, asked to issue an invoice and confirmed, creates a DRAFT.
 33. Registrations show a country and state; one that could not be derived appears on the review list.
+34. **Disputes:** an Org Admin, a Finance Approver and a Billing Admin open Payments > Disputes (list and detail, read only, fee "Not recorded"); an auditor does not see the entry; another tenant's dispute id opens as not found.
 
 ### Pass and fail criteria
-- **Pass:** deploy and smoke succeed; items 1 to 33 pass; no 5xx in the backend log during the checks; no flag mode changed; `alembic current` is `b3d5f7a9c1e2`; on a staging copy, downgrading the six new migrations and upgrading back succeeds (staging only); the migration-graph test and CI are green.
+- **Pass:** deploy and smoke succeed; items 1 to 34 pass; no 5xx in the backend log during the checks; no flag mode changed; `alembic current` is `b3d5f7a9c1e2`; on a staging copy, downgrading the six new migrations and upgrading back succeeds (staging only); the migration-graph test and CI are green.
 - **Fail (stop, do not merge):** any item fails; any new 5xx; a secret or full tax ID in a log or screenshot; a flag mode other than section 3; a cross-tenant leak (item 22); a document number, tax line or approval requirement different from main for a tenant with no flags set (item 30).
 
 ## 6. Production plan
@@ -214,13 +220,13 @@ Customer-delete guard; assistant permission checks; Finance Approver read access
 ## Test plan
 - [ ] CI green (backend-gate 1/4 to 4/4, backend-tests, backend-checks, ai-assistant-tests, frontend-tests)
 - [ ] Deploy Staging of this branch with seed_rehearsal; smoke test reports `b3d5f7a9c1e2`
-- [ ] The 33-item rehearsal list in RELEASE_PACK_2026-12.md section 5 passes
+- [ ] The 34-item rehearsal list in RELEASE_PACK_2026-12.md section 5 passes
 - [ ] Staging used its own tax identifier keys
 - [ ] No flag mode changed during the rehearsal
 - [ ] Production: backup taken, named watcher, first-hour checks recorded; rollback is code only
 
 ## Not in this PR
-No flag switched on, no real ZoikoSuite delivery (refusing transport), no agreed allocation projection, no certification sign-off, no tenant disputes view (backlog), no India tax rules.
+No flag switched on, no real ZoikoSuite delivery (refusing transport), no agreed allocation projection, no certification sign-off, no India tax rules.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
