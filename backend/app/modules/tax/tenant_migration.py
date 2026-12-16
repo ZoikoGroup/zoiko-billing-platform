@@ -96,6 +96,12 @@ def _get(db: Session, organization_id: Optional[int], migration_id: int) -> Tena
     return row
 
 
+def _set_regime(db: Session, entity, target) -> None:
+    from app.modules.tax.tenant_tax_service import TenantTaxService
+
+    TenantTaxService(db).set_regime_for_migration(entity, target)
+
+
 # ── readiness ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _item(key, label, status, count=0, detail="", fix_link=None, examples=None):
@@ -202,7 +208,7 @@ def dry_run(db: Session, organization_id: int, entity_id: int, actor, *, limit: 
     real_commit = db.commit
     nested = db.begin_nested()
     try:
-        entity.tax_regime = EntityTaxRegime.GOVERNED
+        _set_regime(db, entity, EntityTaxRegime.GOVERNED)
         db.flush()
         db.commit = db.flush                                   # create_quote commits; inside the savepoint that is only a flush
         for inv_id, number, currency, legacy_tax, legacy_total in snapshot:
@@ -338,8 +344,7 @@ def apply_due(db: Session, today: Optional[date] = None) -> int:
         entity = _entity(db, row.organization_id, row.seller_entity_id)
         if entity.tax_regime != EntityTaxRegime.GOVERNED:
             old = entity.tax_regime
-            entity.tax_regime = EntityTaxRegime.GOVERNED
-            entity.version = (entity.version or 1) + 1           # open quotes go stale; issued records are untouched
+            _set_regime(db, entity, EntityTaxRegime.GOVERNED)
             BillingAuditService(db).log_no_commit(row.organization_id, None, BillingAuditAction.UPDATE, "SellerLegalEntity", entity.id,
                                                   old_values={"tax_regime": old.name},
                                                   new_values={"tax_regime": "GOVERNED", "tenant_regime_migration_id": row.id})
@@ -389,8 +394,7 @@ def roll_back(db: Session, organization_id: int, actor, migration_id: int, reaso
     if len((reason or "").strip()) < 5:
         raise BadRequestException("Say why you are rolling this back (at least 5 characters).")
     entity = _entity(db, organization_id, row.seller_entity_id)
-    entity.tax_regime = EntityTaxRegime.LEGACY_MANUAL
-    entity.version = (entity.version or 1) + 1
+    _set_regime(db, entity, EntityTaxRegime.LEGACY_MANUAL)
     row.status, row.rolled_back_by, row.rolled_back_at, row.decision_reason = "ROLLED_BACK", actor.id, _now(), reason.strip()
     BillingAuditService(db).log_no_commit(organization_id, actor.id, BillingAuditAction.UPDATE, "SellerLegalEntity", entity.id,
                                           old_values={"tax_regime": "GOVERNED"},

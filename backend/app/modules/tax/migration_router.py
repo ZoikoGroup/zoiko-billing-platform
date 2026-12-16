@@ -34,7 +34,7 @@ class ReasonBody(BaseModel):
     reason: str = Field(..., min_length=5, max_length=2000)
 
 
-def _viewer(current_user=Depends(get_current_user)):
+def get_current_migration_viewer(current_user=Depends(get_current_user)):
     if _role_value(current_user) not in ("org_admin", "finance_approver"):
         raise ForbiddenException("Only an Org Admin or a Finance Approver can see this.")
     return current_user
@@ -42,14 +42,14 @@ def _viewer(current_user=Depends(get_current_user)):
 
 @router.get("", summary="Migrations for this organization (newest first)")
 def list_migrations(seller_entity_id: Optional[int] = Query(None), db: Session = Depends(get_db),
-                    organization_id: int = Depends(get_organization_id), viewer=Depends(_viewer)):
+                    organization_id: int = Depends(get_organization_id), viewer=Depends(get_current_migration_viewer)):
     tm.require_enabled(organization_id)
     return {"items": tm.list_for(db, organization_id, seller_entity_id)}
 
 
 @router.get("/readiness/{seller_entity_id}", summary="Readiness checklist for one seller")
 def get_readiness(seller_entity_id: int, effective_date: Optional[date] = Query(None), db: Session = Depends(get_db),
-                  organization_id: int = Depends(get_organization_id), viewer=Depends(_viewer)):
+                  organization_id: int = Depends(get_organization_id), viewer=Depends(get_current_migration_viewer)):
     tm.require_enabled(organization_id)
     return tm.readiness(db, organization_id, seller_entity_id, effective_date)
 
@@ -69,7 +69,7 @@ def post_request(body: RequestBody, db: Session = Depends(get_db), organization_
 
 def _approve(approve_it: bool):
     def handler(migration_id: int, body: DecideBody, db: Session = Depends(get_db),
-                organization_id: int = Depends(get_organization_id), viewer=Depends(_viewer)):
+                organization_id: int = Depends(get_organization_id), viewer=Depends(get_current_migration_viewer)):
         row = tm.approve(db, organization_id, viewer, migration_id, approve_it=approve_it, reason=body.reason,
                          confirm_self=body.confirm_self_approval)
         return tm.view(db, row)

@@ -286,6 +286,14 @@ COVERAGE_EXEMPT = {
         "/api/v1/tax/source-revisions/{revision_id}", "/api/v1/tax/retro-analyses/{analysis_id}/documents",
         "/api/v1/tax/shadow/comparisons/{comparison_id}",
     ],
+    "legacy-to-governed migration routes (organization taken from the login and checked in the service getter; another tenant gets 404: "
+    "test_tenant_regime_migration.py::test_another_tenant_cannot_see_or_decide_a_migration; confirm/decline are platform routes that "
+    "take the organization from the record)": [
+        "/api/v1/tax/regime-migrations/readiness/{seller_entity_id}", "/api/v1/tax/regime-migrations/dry-run/{seller_entity_id}",
+        "/api/v1/tax/regime-migrations/{migration_id}/approve", "/api/v1/tax/regime-migrations/{migration_id}/reject",
+        "/api/v1/tax/regime-migrations/{migration_id}/confirm", "/api/v1/tax/regime-migrations/{migration_id}/decline",
+        "/api/v1/tax/regime-migrations/{migration_id}/rollback", "/api/v1/tax/regime-migrations/{migration_id}/cancel",
+    ],
     "approve/reject/withdraw siblings of a listed route (same service getter)": [
         "/api/v1/tax/product-classifications/{classification_id}/approve",
         "/api/v1/tax/product-classifications/{classification_id}/reject",

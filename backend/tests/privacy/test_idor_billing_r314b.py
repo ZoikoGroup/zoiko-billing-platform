@@ -57,6 +57,7 @@ PREFIX_PARAM = [
     ("/billing/accounting-export", "batch_id", AccountingExportBatch),
 ]
 PARAM = {
+    "exception_id": __import__("app.modules.zoikosuite.models", fromlist=["ZoikoSuiteException"]).ZoikoSuiteException,
     "invoice_id": bm.Invoice, "customer_id": bm.BillingCustomer, "contract_id": bm.Contract, "cn_id": bm.CreditNote,
     "promise_id": bm.PromiseToPay, "refund_id": bm.Refund, "write_off_id": bm.WriteOff, "payment_id": bm.Payment,
     "method_id": bm.PaymentMethod, "allocation_id": bm.PaymentAllocation, "quote_id": bm.Quotation,

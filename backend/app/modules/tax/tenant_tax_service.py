@@ -683,6 +683,12 @@ class TenantTaxService:
             "backing_activations": backed,
         }
 
+    def set_regime_for_migration(self, entity, target: EntityTaxRegime) -> None:
+        """The ONE place besides decide_regime_change that writes a seller's regime (tenant_migration calls it: the move on its
+        effective date, its rollback, and the dry run's temporary switch inside a savepoint that is always undone). No commit."""
+        entity.tax_regime = target
+        entity.version = (entity.version or 1) + 1           # open quotes go stale; issued records are untouched
+
     def propose_regime_change(self, organization_id: int, actor_id: int, entity_id: int, regime: EntityTaxRegime,
                               reason: Optional[str] = None):
         """A regime change in either direction is a proposal (product question
