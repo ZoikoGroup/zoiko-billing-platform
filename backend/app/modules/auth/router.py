@@ -540,6 +540,7 @@ def update_user(
         if not can_create_role(current_user.role.value, data.role.value):
             from app.core.exceptions import ForbiddenException
             raise ForbiddenException(f"Cannot assign role {data.role.value}.")
+        _guard_last_org_admin(db, user, org_id, leaving=True)        # the clearest refusal first, before any entitlement check
 
         # AC-01 (ZB-COM-ENT-001 Part 2): security.custom_roles (HIGH_RISK) —
         # gates any role elevation already permitted by can_create_role, on
@@ -560,8 +561,7 @@ def update_user(
 
         guard_last_holder(db, user)                     # R2-8 (no-op for tenant users)
 
-    _guard_last_org_admin(db, user, org_id, leaving=(data.is_active is False and user.is_active)
-                          or (data.role is not None and data.role != user.role))
+    _guard_last_org_admin(db, user, org_id, leaving=(data.is_active is False and user.is_active))
 
     old_values = {}
     new_values = {}

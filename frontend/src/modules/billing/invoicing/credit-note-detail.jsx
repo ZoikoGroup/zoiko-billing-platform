@@ -1,3 +1,4 @@
+import { ROLE_LABELS } from "../../../config/roles";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
@@ -316,7 +317,7 @@ export default function CreditNoteDetailPage() {
                 <Button size="sm" variant="secondary" icon={CheckCircle} loading={actionLoading === "approve"} onClick={() => setConfirmAction("approve")} className="col-span-2 w-full">Approve</Button>
               ) : (
                 <div className="col-span-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" title="Only a Finance Approver can approve this credit note. This separation of duties cannot be bypassed from your role.">
-                  <span className="font-medium">Approval requires a Finance Approver.</span> Ask your Finance Approver to review this credit note — your role ({role || "unknown"}) cannot approve it.
+                  <span className="font-medium">Approval requires a Finance Approver.</span> Ask your Finance Approver to review this credit note — your role ({ROLE_LABELS[role] || role || "unknown"}) cannot approve it. They decide it in Approvals and you will be told the result.
                 </div>
               ))}
               {isApproved && (

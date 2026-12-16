@@ -57,7 +57,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import useCapabilities from "../hooks/useCapabilities";
 import { loadGlobalBillingConfig, subscribeBillingConfigInvalidation } from "../service/billingConfigCache";
-import { ROLE_LABELS } from "../config/roles";
+import { FINANCE_APPROVER_ALLOWED_PREFIXES, ROLE_LABELS, financeApproverMayOpen } from "../config/roles";
 import useCockpitStatus from "../hooks/useCockpitStatus";
 import useIsDesktopViewport from "../hooks/useIsDesktopViewport";
 import TopBar from "./TopBar";
@@ -366,20 +366,10 @@ export const FINANCE_CONTROLS_NAV_ITEM = { label: "Finance controls", href: "/bi
 // A Finance Approver sees only what they can use: the inbox, finance controls, invoices / customers / notes to read, the
 // money screens they review, and the tax reports and approvals. Everything that creates or edits is not in their menu
 // (the server refuses it anyway). Matched by the start of the link.
-export const FINANCE_APPROVER_NAV_ALLOWED = [
-  "/billing/customers", "/billing/invoices", "/billing/credit-notes", "/billing/debit-notes", "/billing/invoicing/reports",
-  "/billing/payments", "/billing/refunds", "/billing/write-offs", "/billing/tax/dashboard", "/billing/tax/exceptions",
-  "/billing/tax/governance", "/billing/tax/reports", "/billing/reports",
-];
-// Of those, entries that would create or edit are left out.
-const FINANCE_APPROVER_NAV_DENIED = [
-  "/billing/invoices/create", "/billing/invoices/settings", "/billing/invoice-schedules", "/billing/customers/settings",
-  "/billing/payments/settings", "/billing/customers/profitability",
-];
+export const FINANCE_APPROVER_NAV_ALLOWED = FINANCE_APPROVER_ALLOWED_PREFIXES;
 
 export function financeApproverSections(sections) {
-  const allowed = (href) => FINANCE_APPROVER_NAV_ALLOWED.some((p) => href === p || href?.startsWith(`${p}/`))
-    && !FINANCE_APPROVER_NAV_DENIED.some((p) => href === p || href?.startsWith(`${p}/`));
+  const allowed = (href) => Boolean(href) && financeApproverMayOpen(href);   // the same rule as the route guard
   return sections
     .map((section) => (section.children ? { ...section, children: section.children.filter((c) => allowed(c.href)) } : section))
     .filter((section) => !section.children || section.children.length > 0);

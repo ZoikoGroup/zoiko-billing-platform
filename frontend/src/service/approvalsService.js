@@ -10,7 +10,7 @@ const F = "/api/v1/finance";
 export const listApprovals = ({ tab } = {}) => api.get(A, { params: tab && tab !== "all" ? { tab } : {} });
 export const getApprovalCounts = () => api.get(`${A}/counts`);
 export const approveItem = (type, id, body = {}) => api.post(`${A}/${type}/${id}/approve`, body);
-export const rejectItem = (type, id, reason) => api.post(`${A}/${type}/${id}/reject`, { reason });
+export const rejectItem = (type, id, reason, version) => api.post(`${A}/${type}/${id}/reject`, { reason, version });
 
 export const listPeriodCloses = () => api.get(`${F}/period-close`);
 export const previewPeriodClose = (period) => api.get(`${F}/period-close/preview`, { params: { period } });

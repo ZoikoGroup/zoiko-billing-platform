@@ -26,11 +26,28 @@ export const ROLE_DEFAULT_REDIRECT = {
   [ROLES.SUPER_ADMIN]: "/dashboard",
   [ROLES.ORG_ADMIN]: "/organization-admin/dashboard",
   [ROLES.BILLING_ADMIN]: "/billing/workspace/dashboard",
-  [ROLES.FINANCE_APPROVER]: "/billing",
+  [ROLES.FINANCE_APPROVER]: "/billing/approvals",   // their own inbox, not the dashboard with creation buttons
   [ROLES.AUDITOR]: "/billing",
 };
 
 export const VALID_ROLES = Object.values(ROLES);
+
+// What a Finance Approver may open (16 Dec 2026): the inbox, finance controls, and the read-only money and tax screens.
+// Anything that creates or edits is not on the list (the server refuses it as well). Matched by the start of the path.
+export const FINANCE_APPROVER_ALLOWED_PREFIXES = [
+  "/billing/approvals", "/billing/finance", "/billing/customers", "/billing/invoices", "/billing/credit-notes",
+  "/billing/debit-notes", "/billing/invoicing/reports", "/billing/payments", "/billing/refunds", "/billing/write-offs",
+  "/billing/credits", "/billing/tax/dashboard", "/billing/tax/exceptions", "/billing/tax/governance", "/billing/tax/reports",
+  "/billing/reports", "/billing/workspace/dashboard", "/billing/workspace/notifications", "/billing/workspace/help",
+];
+export const FINANCE_APPROVER_DENIED_SEGMENTS = ["create", "new", "edit", "settings", "profitability", "stripe-connect", "import"];
+
+export function financeApproverMayOpen(pathname) {
+  const path = String(pathname || "").split("?")[0].replace(/\/+$/, "");
+  if (path === "/billing") return true;
+  if (path.split("/").some((seg) => FINANCE_APPROVER_DENIED_SEGMENTS.includes(seg))) return false;
+  return FINANCE_APPROVER_ALLOWED_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
+}
 
 // ── Platform roles (super_admin sub-roles, Phase 3B/4) ──────────────────────
 // Client-side MIRROR of backend app/core/capabilities.py. Used only to avoid

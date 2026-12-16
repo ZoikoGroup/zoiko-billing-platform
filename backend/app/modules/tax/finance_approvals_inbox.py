@@ -11,9 +11,12 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import BadRequestException, NotFoundException
+import hashlib
+import json
+
+from app.core.exceptions import BadRequestException, ConflictException, NotFoundException
 from app.modules.auth.models import User
-from app.modules.billing.models import CreditNote, CreditNoteStatus, Refund, RefundStatus, WriteOff, WriteOffStatus
+from app.modules.billing.models import BillingCustomer, CreditNote, CreditNoteStatus, Refund, RefundStatus, WriteOff, WriteOffStatus
 from app.modules.tax.enums import TenantApprovalStatus
 from app.modules.tax.finance_approvals import KIND_LABEL as HELD_LABEL, FinanceApprovalRequest
 from app.modules.tax.models import EntityTaxActivation, EntityTaxRegistration
@@ -44,10 +47,46 @@ def _plain(v):
 
 def _item(type_: str, id_: int, title: str, summary: str, by: Optional[int], at, link: str, *, amount=None, currency=None,
           impact: Optional[str] = None, diff=None, consequence: str = "", needs_mfa: bool = False) -> dict:
-    return {"key": f"{type_}:{id_}", "type": type_, "id": id_, "tab": TYPE_TAB[type_], "title": title, "summary": summary,
+    item = {"key": f"{type_}:{id_}", "type": type_, "id": id_, "tab": TYPE_TAB[type_], "title": title, "summary": summary,
             "created_by_id": by, "created_at": _plain(at), "amount": None if amount is None else str(amount),
             "currency": currency, "tax_impact": impact, "link": link, "diff": diff or [],
             "consequence": consequence, "needs_mfa": needs_mfa}
+    # What the approver is shown. A decision that carries this token is refused if the request changed since it was opened.
+    item["version"] = hashlib.sha1(json.dumps([title, summary, item["amount"], currency, impact, item["diff"]],
+                                              sort_keys=True, default=str).encode()).hexdigest()[:16]
+    return item
+
+
+_MODE_PLAIN = {
+    "reference_only": "Reference only (no automatic tax)",
+    "tenant_config_approved": "Tax from your approved settings",
+    "native_rulepack_approved": "Automatic tax from Zoiko's approved rules",
+    "provider_approved": "Automatic tax from an approved tax provider",
+    "unsupported": "Not supported",
+    "suspended": "Suspended",
+}
+_CLASS_PLAIN = {
+    "b2b_services": "business customers, services", "b2c_services": "consumers, services",
+    "b2b_digital": "business customers, digital products", "b2c_digital": "consumers, digital products",
+    "b2b_goods": "business customers, goods", "b2c_goods": "consumers, goods",
+}
+
+
+def _enum_plain(value, table):
+    key = str(getattr(value, "value", value) or "").lower()
+    return table.get(key) or key.replace("_", " ").capitalize()
+
+
+def _customer_name(db, customer_id):
+    if not customer_id:
+        return None
+    c = db.query(BillingCustomer).filter(BillingCustomer.id == customer_id).first()
+    return (c.display_name or c.company_name) if c else None
+
+
+def _with_customer(db, customer_id, reason):
+    name = _customer_name(db, customer_id)
+    return f"{name}: {reason}" if name and reason else (name or reason or "")
 
 
 def collect(db: Session, organization_id: int) -> list[dict]:
@@ -77,27 +116,27 @@ def collect(db: Session, organization_id: int) -> list[dict]:
         v = view_activation(a)
         items.append(_item(
             "activation", a.id, "Tax activation request (step 1 of 2)",
-            f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {v['transaction_class']}, from {_plain(v['effective_from'])}".strip(),
+            f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {_enum_plain(v['transaction_class'], _CLASS_PLAIN)}, from {_plain(v['effective_from'])}".strip(),
             a.proposed_by, a.created_at, "/billing/tax/governance/activations",
-            diff=[{"field": "Mode", "old": None, "new": v["mode"]}, {"field": "Effective from", "old": None,
+            diff=[{"field": "Mode", "old": None, "new": _enum_plain(v["mode"], _MODE_PLAIN)}, {"field": "Effective from", "old": None,
                                                                         "new": _plain(v["effective_from"])}],
             impact="Automatic tax starts for this market only after Zoiko's tax approver also approves.",
             consequence="Approving passes it to Zoiko's tax approver (step 2). Rejecting returns it to the proposer."))
 
     for c in db.query(CreditNote).filter(CreditNote.organization_id == organization_id, CreditNote.is_active == True,  # noqa: E712
                                          CreditNote.status == CreditNoteStatus.DRAFT).order_by(CreditNote.id):
-        items.append(_item("credit_note", c.id, f"Credit note {c.credit_note_number}", c.reason or "", c.created_by,
+        items.append(_item("credit_note", c.id, f"Credit note {c.credit_note_number}", _with_customer(db, c.customer_id, c.reason), c.created_by,
                            c.created_at, f"/billing/credit-notes/{c.id}", amount=c.total_amount, currency=c.currency,
                            impact=f"Tax amount {c.tax_amount} {c.currency}" if c.tax_amount else None,
                            consequence="Approving lets it be issued and applied to the customer's account."))
     for r in db.query(Refund).filter(Refund.organization_id == organization_id, Refund.is_active == True,  # noqa: E712
                                      Refund.status == RefundStatus.PENDING_APPROVAL).order_by(Refund.id):
-        items.append(_item("refund", r.id, f"Refund {r.refund_number}", r.reason or "", r.created_by, r.created_at,
+        items.append(_item("refund", r.id, f"Refund {r.refund_number}", _with_customer(db, r.customer_id, r.reason), r.created_by, r.created_at,
                            f"/billing/refunds/{r.id}", amount=r.amount, currency=r.currency,
                            consequence="Approving lets the refund be processed back to the customer."))
     for w in db.query(WriteOff).filter(WriteOff.organization_id == organization_id, WriteOff.is_active == True,  # noqa: E712
                                        WriteOff.status == WriteOffStatus.PENDING_APPROVAL).order_by(WriteOff.id):
-        items.append(_item("write_off", w.id, f"Write-off {w.write_off_number}", w.reason or "", w.created_by, w.created_at,
+        items.append(_item("write_off", w.id, f"Write-off {w.write_off_number}", _with_customer(db, w.customer_id, w.reason), w.created_by, w.created_at,
                            f"/billing/write-offs/{w.id}", amount=w.amount, currency=w.currency,
                            consequence="Approving lets the write-off be executed against the invoice balance."))
 
@@ -166,11 +205,45 @@ def view_for(items: list[dict], viewer) -> list[dict]:
     return out
 
 
+def _model_of(item_type: str):
+    from app.modules.tax.approval_thresholds import ApprovalLimit
+    from app.modules.tax.tenant_period_close import TenantPeriodClose
+
+    return {"registration": EntityTaxRegistration, "activation": EntityTaxActivation, "credit_note": CreditNote, "refund": Refund,
+            "write_off": WriteOff, "debit_note": FinanceApprovalRequest, "tax_adjustment": FinanceApprovalRequest,
+            "export_setup": FinanceApprovalRequest, "period_close": TenantPeriodClose, "approval_threshold": ApprovalLimit}[item_type]
+
+
+def precheck(db: Session, organization_id: int, item_type: str, item_id: int, version: Optional[str] = None) -> None:
+    """Before a decision: another organization's record is a 404 (never revealed); a record of this organization that is no
+    longer waiting (someone decided it, or it was withdrawn) is a clear 409; and when the caller says which version it
+    reviewed, a request that changed since is a 409 too, so nobody approves something they have not seen."""
+    if item_type not in TYPE_TAB:
+        raise NotFoundException("Approval item", item_id)
+    model = _model_of(item_type)
+    q = db.query(model.id).filter(model.id == item_id, model.organization_id == organization_id)
+    if item_type in HELD_KINDS:
+        q = q.filter(model.kind == item_type)
+    if q.first() is None:
+        raise NotFoundException("Approval item", item_id)
+    current = next((i for i in collect(db, organization_id) if i["type"] == item_type and i["id"] == item_id), None)
+    if current is None:
+        raise ConflictException("Someone has already decided this, or it was withdrawn. Refresh the list.",
+                                error_code="APPROVAL_NOT_WAITING")
+    if version and version != current["version"]:
+        raise ConflictException("This request changed after you opened it. Review the new version, then decide.",
+                                error_code="APPROVAL_CHANGED", extra={"item": current})
+
+
 def decide(db: Session, organization_id: int, approver, item_type: str, item_id: int, *, approve: bool,
-           reason: Optional[str], code: Optional[str] = None, recovery_code: Optional[str] = None) -> dict:
+           reason: Optional[str], code: Optional[str] = None, recovery_code: Optional[str] = None,
+           version: Optional[str] = None) -> dict:
     """Run the owning service's own approve or reject. A record that is not this organization's is a 404."""
     if item_type not in TYPE_TAB:
         raise NotFoundException("Approval item", item_id)
+    if not approve and len((reason or "").strip()) < 3:
+        raise BadRequestException("Say why you are rejecting it.")
+    precheck(db, organization_id, item_type, item_id, version)
     if not approve and len((reason or "").strip()) < 3:
         raise BadRequestException("Say why you are rejecting it.")
     uid = approver.id

@@ -54,7 +54,7 @@ describe("ApprovalsPage", () => {
     expect(within(dialog).getByText(/issues the credit note/)).toBeInTheDocument();
     expect(approveItem).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(approveItem).toHaveBeenCalledWith("credit_note", "1", {}));
+    await waitFor(() => expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: undefined }));
   });
 
   it("will not reject without a reason", async () => {
@@ -68,7 +68,7 @@ describe("ApprovalsPage", () => {
     await userEvent.type(within(dialog).getByLabelText(/Reason/), "Wrong amount");
     expect(go).toBeEnabled();
     await userEvent.click(go);
-    await waitFor(() => expect(rejectItem).toHaveBeenCalledWith("credit_note", "1", "Wrong amount"));
+    await waitFor(() => expect(rejectItem).toHaveBeenCalledWith("credit_note", "1", "Wrong amount", undefined));
   });
 
   it("disables the buttons on your own request and says why", async () => {
@@ -94,5 +94,18 @@ describe("Other tax approvals link", () => {
     renderPage();
     const link = await screen.findByRole("link", { name: /Other tax approvals → Tax governance \(2\)/ });
     expect(link).toHaveAttribute("href", "/billing/tax/governance/overview");
+  });
+});
+
+describe("Changed or already decided", () => {
+  it("sends the version it showed and reloads the list on a conflict", async () => {
+    listApprovals.mockResolvedValue({ items: [item({ version: "v1" })], counts: {} });
+    approveItem.mockRejectedValue(Object.assign(new Error("This request changed after you opened it."), { status: 409 }));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Approve Credit note CN-1" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("changed after you opened it");
+    expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: "v1" });
+    await waitFor(() => expect(listApprovals).toHaveBeenCalledTimes(2));
   });
 });

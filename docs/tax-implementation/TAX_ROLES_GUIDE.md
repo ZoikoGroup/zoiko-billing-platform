@@ -194,3 +194,7 @@ Code changes needed:
 - [x] R2-3: `POST /api/v1/tax/legal-bases/{id}/approve` and `/reject` use `get_current_tenant_tax_approver` (MFA step-up, organization from the record, approver is not the proposer); the legal basis appears in the Tenant Approvals inbox (`kind: legal_basis`) and in the Compliance Dashboard pending count; Tax governance shows "Waiting for Zoiko tax approval" for a proposed legal basis. Tests: `tests/privacy/test_legal_basis_approver.py`.
 
 - [x] R2-14: `POST /api/v1/tax/einvoice-obligations/{id}/approve` and `/reject` use `get_current_tenant_tax_approver` (eight approver routes in total); evidence view endpoints under `/api/v1/super-admin/tenant-tax-approvals/{kind}/{id}/evidence`; Certification modes screen `/super-admin/certification-modes`; `organizations.tax_no` encrypted and masked. Tests: `tests/privacy/test_einvoice_obligation_approver.py`, `test_approver_evidence_view.py`, `test_cert_modes_panel_r214.py`, `tests/test_org_tax_no_encrypted.py`.
+
+## Finance Approver (16 Dec 2026)
+
+The Finance Approver is the tenant's own checker for tax registrations, activations (step 1 of 2), credit notes, refunds, write-offs, debit notes, tax adjustments, export setup, period close and approval limits. Maker and checker must differ; the server enforces it. See docs/help/FINANCE_APPROVER.md and docs/ux/FINANCE_APPROVER_RULES.md.

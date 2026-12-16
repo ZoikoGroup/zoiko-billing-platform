@@ -140,9 +140,19 @@ def _entity_ok(db: Session, organization_id: int, entity_id: Optional[int]) -> N
         raise NotFoundException("Seller entity", entity_id)
 
 
+def _need_finance_approver(db: Session, organization_id: int) -> None:
+    """A close is approved by the organization's Finance Approver, so without one it would wait for nobody."""
+    from app.core.role_alignment import tenant_has_finance_approver
+
+    if not tenant_has_finance_approver(db, organization_id):
+        raise ConflictException("Add a Finance Approver first: a period close is approved by your Finance Approver.",
+                                error_code="FINANCE_APPROVER_REQUIRED")
+
+
 def request_close(db: Session, organization_id: int, actor_id: int, month: str, seller_entity_id: Optional[int],
                   note: Optional[str] = None) -> TenantPeriodClose:
     require_enabled()
+    _need_finance_approver(db, organization_id)
     start, end = month_bounds(month)
     if end >= date.today():
         raise BadRequestException("A period can be closed only after its last day.")
@@ -176,6 +186,7 @@ def request_close(db: Session, organization_id: int, actor_id: int, month: str, 
 
 def request_reopen(db: Session, organization_id: int, actor_id: int, period_id: int, reason: str) -> TenantPeriodClose:
     require_enabled()
+    _need_finance_approver(db, organization_id)
     row = _get(db, organization_id, period_id)
     if row.status not in (CLOSED, CLOSED_OVERRIDE):
         raise ConflictException("Only a closed period can be reopened.")

@@ -38,6 +38,7 @@ class DecisionBody(BaseModel):
     override_reason: Optional[str] = Field(None, max_length=1000)
     code: Optional[str] = Field(None, min_length=6, max_length=8)
     recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+    version: Optional[str] = Field(None, max_length=40)           # the version of the item the approver reviewed
 
 
 @router.get("/api/v1/approvals", summary="Everything waiting for the Finance Approver")
@@ -69,10 +70,12 @@ def _decide(approve: bool):
     def handler(item_type: str, item_id: int, body: DecisionBody, db: Session = Depends(get_db),
                 organization_id: int = Depends(get_organization_id), approver=Depends(get_current_finance_approver)):
         if item_type == "period_close":                       # the close needs the override and MFA details
+            approvals_inbox.precheck(db, organization_id, item_type, item_id, body.version)
             tenant_period_close.decide(db, organization_id, approver, item_id, approve=approve, reason=body.reason,
                                        override_reason=body.override_reason, code=body.code, recovery_code=body.recovery_code)
             return {"key": f"period_close:{item_id}", "state": "approved" if approve else "rejected"}
-        return approvals_inbox.decide(db, organization_id, approver, item_type, item_id, approve=approve, reason=body.reason)
+        return approvals_inbox.decide(db, organization_id, approver, item_type, item_id, approve=approve, reason=body.reason,
+                                      version=body.version)
     return handler
 
 

@@ -17,13 +17,13 @@ This is the one consolidated close-out register that spec 04 ("Direction to engi
 
 | Status | Records |
 | --- | ---: |
-| TESTED | 175 |
+| TESTED | 178 |
 | IN_PROGRESS | 2 |
 | BLOCKED | 84 |
 | OPEN | 1 |
 | APPROVED | 0 |
 | LIVE | 0 |
-| **Total** | **261** |
+| **Total** | **264** |
 
 Of these, 134 are acceptance-test rows (ARCH-T, D03, CL, C04-T): TESTED 97, IN_PROGRESS 0, BLOCKED 37, OPEN 0. Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
 
@@ -345,6 +345,9 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | ROLE-ASSISTANT-ROUTES | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 0.2) | Assistant action routes use the screen's permission checks; the assistant never approves, issues, finalizes or moves money | Tenant | backend/app/modules/chatbot/actions/action_engine.py; docs/ux/CHATBOT_ACTION_ROUTES.md | none | Engineering lead | - | P0 | TESTED | test_chatbot_action_permissions.py | Keep; the direct /actions/draft route needs a conversation (reported) |
 | ROLE-CLOSED-MONTH-DISPLAY | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 0.1) | Governed invoices refused in a closed month with the agreed message; moved legacy documents show the original date and audit it | Tenant | tenant_period_close.py; MovedDateNote.jsx | none | Engineering lead | - | P1 | TESTED | test_tenant_period_close.py; MovedDateNote.test.jsx | Keep |
 | ROLE-PICKER | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 0.4) | Edit-user role picker lists only roles the signed-in user may assign | Tenant | auth/router.py approver-status; UserManagementPage.jsx | none | Engineering lead | - | P1 | TESTED | test_fa_assign_role.py; UserManagementPage.approver.test.jsx | Keep |
+| ROLE-FA-RULES-MATRIX | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 1) | Finance Approver rules matrix (15 rows, 3 set-ups) | Tenant | tests/test_fa_rules_matrix.py; docs/ux/FINANCE_APPROVER_RULES.md | none | Engineering lead | - | P1 | TESTED | test_fa_rules_matrix.py | Keep |
+| ROLE-FA-JOURNEYS | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 2) | Journeys J1-J8 e2e with screenshots at 1440 and 390 px | Tenant | frontend/e2e/fa-journeys.e2e.js | none | Engineering lead | - | P1 | TESTED | fa-journeys.e2e.js (9/9) | Keep |
+| ROLE-FA-UX | MASTER_PROMPT_2026-12-16_FA_COMPLETE.md (Part 3) | FA UI/UX review: landing, route guard, notices, plain-English items, customer names | Tenant | docs/ux/FA_UX_REPORT.md | none | Engineering lead | - | P1 | TESTED | ProtectedRoute.financeApprover.test.jsx; NoAccessNotice.test.jsx | Keep |
 | ROLE-FA-ASSIGN | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 1) | Org Admin can assign the Finance Approver role; last Org Admin cannot be removed; warning when a tenant has none; maker is never the checker for registrations | Tenant | backend/app/modules/auth/router.py; tax/tenant_tax_service.py; UserManagementPage.jsx | none (last-admin guard is behind flag org_users.last_admin_guard) | Engineering lead | - | P1 | TESTED | test_fa_assign_role.py; test_fa_self_approval.py; UserManagementPage.approver.test.jsx | Keep |
 | ROLE-FA-PERMS | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 2) | Finance Approver capabilities and the refusals on every write route outside approvals, export, reconciliation, India evidence | Tenant | backend/app/core/role_alignment.py; frontend useCapabilities.js; BillingShell.jsx | none: FA was already refused on billing, tax-setup, settings and payment writes (pinned by a route-table walk) | Engineering lead | - | P1 | TESTED | test_fa_permissions.py; BillingShell.financeApprover.test.js | Keep |
 | ROLE-FA-INBOX | MASTER_PROMPT_2026-12-16_FINANCE_APPROVER.md (Part 3) | Approvals inbox: tabs, diff, approve/reject with reason, confirmation, sidebar badge, in-app notices | Tenant | backend/app/modules/tax/approvals_inbox.py; approvals_router.py; approval_notices.py; ApprovalsPage.jsx | Product classifications and provider-mode changes stay in the Tax governance queue | Engineering lead | - | P1 | TESTED | test_fa_inbox.py; ApprovalsPage.test.jsx | Keep |

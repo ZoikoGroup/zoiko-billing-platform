@@ -2,7 +2,7 @@ import React from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { getAccessToken, getStoredUser } from "../api/client";
-import { ROLE_DEFAULT_REDIRECT } from "../config/roles";
+import { ROLE_DEFAULT_REDIRECT, financeApproverMayOpen } from "../config/roles";
 
 const ROLE_PATH_RULES = {
   // Super Admin belongs to no single organization. The Organization Admin
@@ -34,9 +34,10 @@ const ROLE_PATH_RULES = {
   // (get_current_finance_approver / get_current_auditor_or_above) gate the
   // specific mutations/reads each can perform within /billing/*.
   // Since 15 Dec 2026 the Finance Approver also has accounting export and payout reconciliation.
+  // The billing screens a Finance Approver may open are the read-only ones (financeApproverMayOpen); the rest go to the
+  // no-access notice, as for any role.
   finance_approver: (pathname) =>
-    pathname === "/billing" ||
-    pathname.startsWith("/billing/") ||
+    financeApproverMayOpen(pathname) ||
     pathname === "/organization-admin/accounting-export" ||
     pathname === "/organization-admin/payout-reconciliation",
   auditor: (pathname) =>

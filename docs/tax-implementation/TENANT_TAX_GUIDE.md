@@ -157,3 +157,7 @@ You can add a Finance Approver from Users > Invite User. They check, in your own
 - **Issuing, approving and revoking ask first.** Finalizing an invoice, approving or issuing a credit note, approving or withdrawing a proposal, retiring a tax ID and revoking an exemption certificate open a short confirmation that says what will happen. Nothing is sent until you confirm.
 - **"Not determined" is not zero.** While tax has not been determined for a governed invoice (no quote, or the quote is out of date), the Tax boxes say "Not determined". The Governed tax panel below them says why and who resolves it.
 - **Pages your role cannot open.** You are taken to your start page with a message naming the page you asked for. Ask an organization admin if you need it. (The menu follows your role: a link you cannot use is not shown. Today Billing Admin still has Stripe, as the server allows it; once Stripe connect is Org Admin only, the link disappears for Billing Admin.)
+
+## With a Finance Approver (16 Dec 2026)
+
+Once your organization has an active Finance Approver, a tax registration or activation you propose is first checked by them in Approvals, with a reason if rejected. An activation then goes to Zoiko's tax approver (step 2). Without one, Zoiko's tax approver decides as before. See docs/help/FINANCE_APPROVER.md.

@@ -100,6 +100,7 @@ describe("ProtectedRoute — Finance Approver (15 Dec 2026)", () => {
             <Route path="/organization-admin/stripe-onboarding" element={<div>STRIPE PAGE</div>} />
           </Route>
           <Route path="/billing" element={<div>BILLING HOME</div>} />
+          <Route path="/billing/approvals" element={<div>BILLING HOME</div>} />
         </Routes>
       </MemoryRouter>
     );

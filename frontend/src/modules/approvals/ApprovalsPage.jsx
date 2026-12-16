@@ -134,14 +134,15 @@ export default function ApprovalsPage({ onChanged }) {
     setBusy(true);
     setDialogError(null);
     try {
-      if (mode === "reject") await rejectItem(item.type, item.id, reason);
-      else await approveItem(item.type, item.id, item.needs_mfa ? { override_reason, code } : {});
+      if (mode === "reject") await rejectItem(item.type, item.id, reason, item.version);
+      else await approveItem(item.type, item.id, { version: item.version, ...(item.needs_mfa ? { override_reason, code } : {}) });
       setDialog(null);
       setDone(`${item.title} ${mode === "reject" ? "rejected" : "approved"}.`);
       await load();
       onChanged?.();
     } catch (err) {
       setDialogError(err?.message || "The action failed.");
+      if (err?.status === 409) load();            // changed or already decided: show the current list behind the message
     } finally {
       setBusy(false);
     }
