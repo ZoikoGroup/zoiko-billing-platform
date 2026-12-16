@@ -291,7 +291,7 @@ export default function RefundDetailPage() {
             </div>
             {refund.status === "failed" && refund.failure_reason && (
               <div className="mt-3 rounded-lg bg-red-50 p-4">
-                <p className="text-xs font-medium text-red-600">Failure Reason</p>
+                <p className="text-xs font-medium text-red-700">Failure Reason</p>
                 <p className="mt-1 text-sm font-medium text-red-800">{refund.failure_reason}</p>
               </div>
             )}
@@ -351,7 +351,7 @@ export default function RefundDetailPage() {
               {isProcessing && (
                 <>
                   <button onClick={() => handleAction("complete", () => refundApi.complete(refund.id), `Mark this refund of ${formatDisplayCurrency(refund.amount, "—", currency)} as completed? Confirm the money has actually been returned to the customer.`)} disabled={actionLoading === "complete"}
-                    className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
+                    className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50">
                     {actionLoading === "complete" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />} Mark Completed
                   </button>
                   <button onClick={() => { setFailReason(""); setShowFailModal(true); }} disabled={actionLoading === "fail"}

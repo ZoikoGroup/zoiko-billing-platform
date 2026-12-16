@@ -169,7 +169,7 @@ export default function CollectionsCaseDetailPage() {
                     {actionLoading === "escalate" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUpCircle className="h-3.5 w-3.5" />} Escalate
                   </button>
                   <button onClick={() => setResolveModal({ open: true, resolution: "", amountCollected: "" })}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-700">
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800">
                     <CheckCircle className="h-3.5 w-3.5" /> Resolve
                   </button>
                   <button onClick={() => handleAction("close", () => collectionApi.closeCase(caseData.id))} disabled={actionLoading === "close"}

@@ -800,7 +800,7 @@ export default function SubscriptionDetailPage() {
               )}
               {subscription.status === "paused" && (
                 <button onClick={() => handleAction("resume", () => subscriptionApi.resume(id))} disabled={isActing("resume")}
-                  className={`${btnClass} w-full text-white bg-emerald-600 hover:bg-emerald-700`}>                  {isActing("resume") ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                  className={`${btnClass} w-full text-white bg-emerald-700 hover:bg-emerald-800`}>                  {isActing("resume") ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                   Resume Subscription
                 </button>
               )}
@@ -814,7 +814,7 @@ export default function SubscriptionDetailPage() {
 
               {subscription.status === "past_due" && (
                 <button onClick={() => handleAction("activate", () => subscriptionApi.activate(id))} disabled={isActing("activate")}
-                  className={`${btnClass} w-full text-white bg-emerald-600 hover:bg-emerald-700`}>                  {isActing("activate") ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                  className={`${btnClass} w-full text-white bg-emerald-700 hover:bg-emerald-800`}>                  {isActing("activate") ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                   Reactivate Subscription
                 </button>
               )}

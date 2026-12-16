@@ -76,3 +76,15 @@ Scope: 4 tenant roles x 20 screens, then the platform roles on the five Super Ad
 - New contrast findings fixed: queue screen "Nothing is waiting"/"Loading" (muted text token slate-500 to slate-600; also lifts every screen that uses it), credit-note "Remaining Balance" (amber-600 to amber-700), accounting-export labels, support-access empty text. Also the no-access page (shared component: helper text and reference line) and the ops-health note. Final run: no colour-contrast violation on any of the 100 visits.
 - Decision 7 checked: customer billing/shipping country are dropdowns; the billing address is one free-text box (no state field, not changed: storage shape); tax-evidence address forms and the seller entity form use country/state dropdowns.
 - Not done: UX-018 (open, no behaviour change); UX-010 as above.
+
+## Third walkthrough: payments, refunds and subscriptions (17 Dec 2026)
+
+Scope: 4 tenant roles x 23 screens (92 visits) at 1440 and 390px on the money seed (`backend/scripts/seed_ux_money.py`: payments in every state, refunds in every state, synthetic disputes, subscriptions in every state with one renewing tomorrow), local and synthetic only; Stripe internals untouched. Result before fixes: no page errors, no horizontal overflow at 390px, no error screens, no failed requests (403/500); serious accessibility findings on the screens below. After the fixes the only open item is the role-access decision. Results: `walkthrough-pass3.json`. Disputes have no tenant screen of their own (the model is fed by Stripe webhooks), so only the seed and the payment detail were covered.
+
+| ID | Sev | Screen / role | Problem | Proposed fix | Behaviour change? | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| UX-021 | P1 | Payment, refund, write-off, collections, dunning, subscription detail (all roles) | Solid green action buttons: white on emerald-600 = 3.65:1 (needs 4.5). | emerald-700 (hover 800). | No | `walkthrough-pass3.json` | **FIXED 17 Dec** |
+| UX-022 | P1 | Payment detail "Unallocated", refund "Failure Reason" | amber-600 and red-600 text: 3.19:1 and 4.36:1. | amber-700, red-700. | No | pass 3 | **FIXED 17 Dec** |
+| UX-023 | P2 | Payments, refunds, subscriptions dashboards; subscription settings | Small grey badges and code chips (slate-500 on slate-100, 4.34:1), a number preview (slate-400, 2.63:1), the dashboard footnote (slate-400, 2.45:1). | slate-600/700 (the shared priority badge too). | No | pass 3 | **FIXED 17 Dec** |
+| UX-024 | P1 | Subscription create wizard (Org Admin, Billing Admin, Auditor) | Five date inputs had a visible label but no accessible name; card hints 4.44:1. | aria-labels; slate-600 hints. | No | pass 3 | **FIXED 17 Dec** |
+| UX-025 | P2 | Subscriptions, payment settings (Finance Approver) | A Finance Approver who opens Subscriptions or Payment settings is sent to Approvals with a no-access notice. Correct for the role as built; no layout or error problem. | Decision: should Finance Approver see subscriptions read-only? | Maybe (role access) | pass 3 | open, decision |

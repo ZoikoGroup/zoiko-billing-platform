@@ -513,7 +513,7 @@ export default function PaymentDetailPage() {
         </div>
         <div className="flex justify-between text-sm font-medium border-t border-slate-200 pt-2 mt-1">
           <span>{remaining > 0 ? "Unallocated" : remaining < 0 ? "Over-allocated" : "Balance"}</span>
-          <span className={remaining > 0 ? "text-amber-600" : remaining < 0 ? "text-red-600" : "text-emerald-700"}>
+          <span className={remaining > 0 ? "text-amber-700" : remaining < 0 ? "text-red-600" : "text-emerald-700"}>
             {formatDisplayCurrency(Math.abs(remaining))}
           </span>
         </div>
@@ -756,7 +756,7 @@ export default function PaymentDetailPage() {
               {payment.status === "pending" && (
                 <>
                   <button onClick={() => handleUpdateStatus("cleared")} disabled={isActing("cleared")}
-                    className={`${btnClass} w-full text-white bg-emerald-600 hover:bg-emerald-700`}>
+                    className={`${btnClass} w-full text-white bg-emerald-700 hover:bg-emerald-800`}>
                     {isActing("cleared") ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
                     Mark as Cleared
                   </button>
@@ -770,7 +770,7 @@ export default function PaymentDetailPage() {
 
               {payment.status === "cleared" && (
                 <button onClick={handleReconcile} disabled={isActing("reconcile")}
-                  className={`${btnClass} w-full text-white bg-emerald-600 hover:bg-emerald-700`}>
+                  className={`${btnClass} w-full text-white bg-emerald-700 hover:bg-emerald-800`}>
                   {isActing("reconcile") ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
                   Reconcile
                 </button>
@@ -799,7 +799,7 @@ export default function PaymentDetailPage() {
             <div className="space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-slate-500">Amount</span><span className="font-medium">{formatDisplayCurrency(payment.amount, payment.currency)}</span></div>
               <div className="flex justify-between"><span className="text-slate-500">Allocated</span><span className="font-medium text-emerald-700">{formatDisplayCurrency(allocatedTotal)}</span></div>
-              {remaining > 0 && <div className="flex justify-between"><span className="text-slate-500">Unallocated</span><span className="font-medium text-amber-600">{formatDisplayCurrency(remaining)}</span></div>}
+              {remaining > 0 && <div className="flex justify-between"><span className="text-slate-500">Unallocated</span><span className="font-medium text-amber-700">{formatDisplayCurrency(remaining)}</span></div>}
               <div className="flex justify-between"><span className="text-slate-500">Fee</span><span className="font-medium">{payment.gateway_fee > 0 ? formatDisplayCurrency(payment.gateway_fee) : "—"}</span></div>
               <div className="flex justify-between text-base font-bold text-slate-800 border-t border-slate-200 pt-2 mt-2">
                 <span>Net</span><span>{formatDisplayCurrency(parseFloat(payment.amount || 0) - parseFloat(payment.gateway_fee || 0))}</span>

@@ -46,7 +46,20 @@ const PLATFORM_SCREENS = [
 // UX_PASS=2 (15 Dec): re-walk the screens changed since the first pass, plus the payments-side screens the first pass lacked
 // data for, as every role. Results go to walkthrough-pass2.json.
 const PASS2 = process.env.UX_PASS === "2";
-const RESULT_FILE = PASS2 ? "walkthrough-pass2.json" : "walkthrough.json";
+// UX_PASS=3 (16-17 Dec): payments, refunds, disputes-side and subscriptions screens as every tenant role, on the money seed
+// (backend/scripts/seed_ux_money.py: every payment, refund and subscription state).
+const PASS3 = process.env.UX_PASS === "3";
+const RESULT_FILE = PASS3 ? "walkthrough-pass3.json" : PASS2 ? "walkthrough-pass2.json" : "walkthrough.json";
+const PASS3_TENANT = [
+  ["payments-list", "/billing/payments"], ["payments-dashboard", "/billing/payments/dashboard"], ["payment-cleared", "/billing/payments/2"],
+  ["payment-pending", "/billing/payments/3"], ["payment-failed", "/billing/payments/5"], ["payment-refunded", "/billing/payments/6"],
+  ["payments-settings", "/billing/payments/settings"], ["refunds-list", "/billing/refunds"], ["refunds-dashboard", "/billing/refunds/dashboard"],
+  ["refund-pending", "/billing/refunds/2"], ["refund-completed", "/billing/refunds/4"], ["refund-failed", "/billing/refunds/6"],
+  ["write-offs", "/billing/write-offs"], ["subscriptions-list", "/billing/subscriptions"], ["subscriptions-dashboard", "/billing/subscriptions/dashboard"],
+  ["subscription-active", "/billing/subscriptions/2"], ["subscription-paused", "/billing/subscriptions/3"], ["subscription-past-due", "/billing/subscriptions/4"],
+  ["subscription-cancelled", "/billing/subscriptions/5"], ["subscription-plans", "/billing/subscriptions/plans"],
+  ["subscription-create", "/billing/subscriptions/create"], ["subscription-reports", "/billing/subscriptions/reports"], ["subscription-settings", "/billing/subscriptions/settings"],
+];
 const PASS2_TENANT = [
   ...["overview", "registrations", "activations", "approvals", "review", "reports"].map((s) => [`gov-${s}`, `/billing/tax/governance/${s}`]),
   ["tax-legacy", "/billing/tax"], ["customers-list", "/billing/customers"], ["invoice-issued", "/billing/invoices/1"],
@@ -128,20 +141,22 @@ test("walk every screen as every role", async ({ browser }) => {
   test.setTimeout(3 * 60 * 60 * 1000);
   mkdirSync(OUT, { recursive: true });
   const jobs = [];
-  if (PASS2) {
+  if (PASS3) {
+    for (const r of TENANT_ROLES) for (const [id, p] of PASS3_TENANT) jobs.push([r, id, p, "tenant-screen"]);
+  } else if (PASS2) {
     for (const r of TENANT_ROLES) for (const [id, p] of PASS2_TENANT) jobs.push([r, id, p, "tenant-screen"]);
     for (const r of ["auditor", "reliability-operator", "tax-publisher", "release-signatory"]) for (const [id, p] of PASS2_PLATFORM) jobs.push([r, id, p, "platform-screen"]);
   } else for (const r of TENANT_ROLES) for (const [id, p] of TENANT_SCREENS) jobs.push([r, id, p, "tenant-screen"]);
   // TCC sections belong to tax_reviewer / tax_publisher; other platform roles are sampled (every 2nd screen) to bound run time.
-  if (!PASS2) for (const r of PLATFORM_ROLES) PLATFORM_SCREENS.forEach(([id, p], i) => {
+  if (!PASS2 && !PASS3) for (const r of PLATFORM_ROLES) PLATFORM_SCREENS.forEach(([id, p], i) => {
     const tcc = id.startsWith("tcc-");
     if (tcc && !["tax-reviewer", "tax-publisher"].includes(r)) return;
     if (!["tax-reviewer", "tax-publisher"].includes(r) && i % 2) return;
     jobs.push([r, id, p, "platform-screen"]);
   });
   // wrong-side direct URLs: tenant roles on platform URLs, platform roles on tenant URLs
-  if (!PASS2) for (const r of TENANT_ROLES) for (const [id, p] of PLATFORM_SCREENS.filter((_, i) => i % 8 === 0)) jobs.push([r, id, p, "wrong-side"]);
-  if (!PASS2) for (const r of PLATFORM_ROLES) for (const [id, p] of TENANT_SCREENS.filter((_, i) => i % 14 === 0)) jobs.push([r, id, p, "wrong-side"]);
+  if (!PASS2 && !PASS3) for (const r of TENANT_ROLES) for (const [id, p] of PLATFORM_SCREENS.filter((_, i) => i % 8 === 0)) jobs.push([r, id, p, "wrong-side"]);
+  if (!PASS2 && !PASS3) for (const r of PLATFORM_ROLES) for (const [id, p] of TENANT_SCREENS.filter((_, i) => i % 14 === 0)) jobs.push([r, id, p, "wrong-side"]);
   let n = 0;
   const limit = Number(process.env.UX_LIMIT || jobs.length);
   for (const [role, id, path, kind] of jobs.slice(0, limit)) {

@@ -244,7 +244,7 @@ export default function SubscriptionSettingsPage() {
             <FieldError>{errors.prefix}</FieldError>
           </SettingRow>
           <SettingRow label="Number format" htmlFor="sub-format" muted={!form.auto_generate_subscription_number}
-            hint={<>Use <code className="rounded bg-slate-100 px-1">{"{PREFIX}"}</code> for the prefix and <code className="rounded bg-slate-100 px-1">{"{NUMBER}"}</code> for the running number (5 digits). Leave empty for {"{PREFIX}{NUMBER}"}.</>}>
+            hint={<>Use <code className="rounded bg-slate-100 px-1 text-slate-700">{"{PREFIX}"}</code> for the prefix and <code className="rounded bg-slate-100 px-1 text-slate-700">{"{NUMBER}"}</code> for the running number (5 digits). Leave empty for {"{PREFIX}{NUMBER}"}.</>}>
             <input id="sub-format" aria-label="Subscription number format" type="text" placeholder="{PREFIX}{NUMBER}"
               value={form.subscription_number_format} onChange={(e) => set("subscription_number_format", e.target.value)}
               aria-invalid={errors.format ? "true" : undefined} className={`font-mono ${settingControlCls(errors.format)}`} />
@@ -253,7 +253,7 @@ export default function SubscriptionSettingsPage() {
               <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 Next numbers look like
                 <span data-testid="number-preview" className="rounded-lg bg-slate-900 px-2 py-1 font-mono text-[12px] text-white shadow-sm">{numberPreview(form)}</span>
-                <span className="font-mono text-slate-400">{numberPreview(form, 2)}</span>
+                <span className="font-mono text-slate-600">{numberPreview(form, 2)}</span>
               </p>
             )}
           </SettingRow>
