@@ -22,9 +22,24 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.exceptions import BadRequestException, ConflictException, ForbiddenException, NotFoundException
 from app.database import Base
-from app.modules.billing.models import BillingAuditAction
-from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.tax.enums import EntityTaxRegime
+
+
+# Resolved on first use: importing billing models here (this module is imported by app.database) makes an import cycle.
+class _AuditActionProxy:
+    def __getattr__(self, name):
+        from app.modules.billing.models import BillingAuditAction as _A
+
+        return getattr(_A, name)
+
+
+BillingAuditAction = _AuditActionProxy()
+
+
+def BillingAuditService(db):  # noqa: N802 - keeps the call sites unchanged
+    from app.modules.billing.services.audit_service import BillingAuditService as _S
+
+    return _S(db)
 
 FLAG = "tenant_regime_migration"
 OPEN = ("REQUESTED", "APPROVED", "CONFIRMED")
