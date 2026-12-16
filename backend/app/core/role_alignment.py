@@ -182,6 +182,21 @@ _FIXED_CAPABILITIES: dict[str, frozenset] = {
     "finance_approval.decide": frozenset({ROLE_FINANCE_APPROVER}),
     "tax_registration.check": frozenset({ROLE_FINANCE_APPROVER}),
     "tax_activation.check": frozenset({ROLE_FINANCE_APPROVER}),
+    # Finance Approver model (16 Dec 2026). Reads are open to every tenant role (no gate on the routes); everything that
+    # creates, edits or issues a billing document is the billing operator's (Org Admin, Billing Admin).
+    "invoice.read": frozenset({ROLE_ORG_ADMIN, ROLE_BILLING_ADMIN, ROLE_FINANCE_APPROVER, ROLE_AUDITOR, ROLE_SUPER_ADMIN}),
+    "customer.read": frozenset({ROLE_ORG_ADMIN, ROLE_BILLING_ADMIN, ROLE_FINANCE_APPROVER, ROLE_AUDITOR, ROLE_SUPER_ADMIN}),
+    "billing_document.write": frozenset(_BILLING_LEGACY),    # create/edit customers, products, quotes, invoices, notes
+    "org_settings.write": frozenset({ROLE_ORG_ADMIN, ROLE_SUPER_ADMIN}),
+    "users.manage": frozenset({ROLE_ORG_ADMIN, ROLE_SUPER_ADMIN}),
+    "india_evidence.manage": frozenset({ROLE_ORG_ADMIN, ROLE_FINANCE_APPROVER, ROLE_SUPER_ADMIN}),
+    "approvals.view": frozenset({ROLE_ORG_ADMIN, ROLE_FINANCE_APPROVER}),    # the Approvals inbox: Org Admin sees, FA decides
+    "approvals.decide": frozenset({ROLE_FINANCE_APPROVER}),
+    "period_close.view": frozenset({ROLE_ORG_ADMIN, ROLE_FINANCE_APPROVER}),
+    "period_close.request": frozenset({ROLE_ORG_ADMIN}),
+    "period_close.decide": frozenset({ROLE_FINANCE_APPROVER}),
+    "approval_threshold.propose": frozenset({ROLE_ORG_ADMIN}),
+    "approval_threshold.decide": frozenset({ROLE_FINANCE_APPROVER}),
 }
 
 
