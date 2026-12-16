@@ -863,3 +863,6 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 - Allocation: draft `proj/2` (`RECEIPT_ALLOCATED`, `RECEIPT_UNALLOCATED`) behind `zoikosuite.allocation_effects` (off); `proj/1` default unchanged; Suite questions 19-21 added; register row stays OPEN. UX-025: Finance Approver reads Subscriptions (list and detail) only; payment settings Org Admin only.
 - Tenant approvals now has a "Moves to governed tax" card (readiness, dry-run totals, approval chain, MFA confirm or decline, rollbacks of the last 30 days). Rollback before the first governed document: Org Admin alone with a reason, audited; Finance Approver(s) get a bell notice; platform approvers see it on the card (no organisation, no bell).
 - Backlog row added: tenant read-only disputes list and detail (not built).
+
+## December 2026 (release pack)
+- RELEASE_PACK_2026-12.md written for merging tax/p0-gaps into main: scope by area, six migrations on one head (`b3d5f7a9c1e2`, graph test passes), flags (all off), changes without a flag, 33-item rehearsal list, production plan (rollback is code only), proposed switch-on order, PR draft. No PR opened.
