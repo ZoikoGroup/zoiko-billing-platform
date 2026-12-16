@@ -371,6 +371,10 @@ class Settings(BaseSettings):
     # nothing and no document is ever refused or redirected; audit = same, plus a count of documents a closed period would
     # have redirected; enforce = closed periods apply. Same as ROLE_ALIGNMENT_MODES['tenant_period_close'] (which wins).
     TENANT_PERIOD_CLOSE: Literal["off", "audit", "enforce"] = "off"
+    # Approval limits (16 Dec 2026, Part 6): below an approved amount per currency, credit notes, refunds, write-offs and
+    # debit notes need no approval. off = everything needs approval as today; audit = same, plus a count of what would skip it;
+    # enforce = approved limits apply.
+    APPROVAL_THRESHOLD_MODE: Literal["off", "audit", "enforce"] = "off"
     # ZoikoSuite outbox: when True an effect is also written to the outbox in the issuing transaction. Default OFF;
     # it never sends anything (the only selectable transport refuses).
     ZOIKOSUITE_OUTBOX_RECORDING: bool = False

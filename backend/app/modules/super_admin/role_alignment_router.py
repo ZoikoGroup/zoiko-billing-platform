@@ -36,10 +36,15 @@ ACTION_LABELS = {
     "debit_note.approval": "Debit note waits for the Finance Approver",
     "tax_adjustment.approval": "Tax adjustment waits for the Finance Approver",
     "export_setup.approval": "Export setup, correction or redrive waits for the Finance Approver",
+    "org_users.last_admin_guard": "The last active Org Admin cannot be changed or deactivated",
+    "tenant_period_close": "A document dated in a closed tenant period moves to the next open period",
+    "approval_threshold.apply": "A document below the approved limit skips approval",
 }
 # Rules that HOLD something for a second person rather than refuse a role: the report counts "would hold".
 HOLD_ACTIONS = {"tax_registration.checker", "tax_activation.checker", "debit_note.approval", "tax_adjustment.approval",
                 "export_setup.approval"}
+# Counted as "would change" rather than "would refuse": redirected documents and documents that would skip approval.
+CHANGE_ACTIONS = {"tenant_period_close": "would_redirect", "approval_threshold.apply": "would_skip_approval"}
 
 
 @router.get("/would-refuse", summary="Requests the aligned role rules would refuse, per tenant and action",
@@ -61,7 +66,7 @@ def would_refuse(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_
         "action_label": ACTION_LABELS.get(action, action),
         "role": role,
         "would_refuse": int(total or 0),
-        "kind": "would_hold" if action in HOLD_ACTIONS else "would_refuse",
+        "kind": "would_hold" if action in HOLD_ACTIONS else CHANGE_ACTIONS.get(action, "would_refuse"),
         "last_seen": last.isoformat() if last else None,
     } for oid, action, role, total, last in rows]
     # Impact view for the checker rule: tenants that have no active Finance Approver user today.

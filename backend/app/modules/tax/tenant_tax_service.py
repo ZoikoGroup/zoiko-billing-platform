@@ -135,6 +135,17 @@ class TenantTaxService:
         if proposer_id is not None and proposer_id == approver_id:
             raise ForbiddenException("You proposed this change; a different user must approve or reject it.")
 
+    def _notify_requested(self, organization_id, actor_id, what, entity_type, entity_id):
+        from app.modules.tax.approval_notices import approval_requested
+
+        approval_requested(self.db, organization_id, actor_id, what, entity_type=entity_type, entity_id=entity_id)
+
+    def _notify_decided(self, organization_id, maker_id, what, approved, reason, entity_type, entity_id):
+        from app.modules.tax.approval_notices import approval_decided
+
+        approval_decided(self.db, organization_id, maker_id, what, approved, reason=reason, entity_type=entity_type,
+                         entity_id=entity_id)
+
     # ── registrations ──
     def list_registrations(self, organization_id: int, seller_entity_id: Optional[int] = None):
         q = self.db.query(EntityTaxRegistration).filter(EntityTaxRegistration.organization_id == organization_id)
@@ -201,6 +212,8 @@ class TenantTaxService:
         self._log(organization_id, actor_id, BillingAuditAction.CREATE, "EntityTaxRegistration", row.id,
                   new_values={"jurisdiction_id": jurisdiction_id, "tax_type_id": tax_type_id,
                               "valid_from": valid_from.isoformat()})
+        if held:
+            self._notify_requested(organization_id, actor_id, "New tax registration", "EntityTaxRegistration", row.id)
         self.db.commit()
         return row
 
@@ -235,6 +248,7 @@ class TenantTaxService:
             self.db.flush()
             self._log(organization_id, actor_id, BillingAuditAction.UPDATE, "EntityTaxRegistration", row.id,
                       new_values={"held_for_finance_approver": sorted(changes)})
+            self._notify_requested(organization_id, actor_id, "Change to a tax registration", "EntityTaxRegistration", row.id)
             self.db.commit()
             return row
         before = {k: _name(getattr(row, k)) for k in changes}
@@ -278,6 +292,8 @@ class TenantTaxService:
         self.db.flush()
         self._log(organization_id, approver_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
                   "EntityTaxRegistration", row.id, new_values={"check_state": row.check_state, "new": new_record})
+        self._notify_decided(organization_id, row.check_proposed_by, "Tax registration", approve, reason,
+                             "EntityTaxRegistration", row.id)
         self.db.commit()
         return row
 
@@ -297,6 +313,8 @@ class TenantTaxService:
         self.db.flush()
         self._log(organization_id, approver_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
                   "EntityTaxActivation", row.id, new_values={"tenant_check_state": row.tenant_check_state})
+        self._notify_decided(organization_id, row.proposed_by, "Tax activation request", approve, reason,
+                             "EntityTaxActivation", row.id)
         self.db.commit()
         return row
 
@@ -428,6 +446,8 @@ class TenantTaxService:
         self.db.flush()
         self._log(organization_id, actor_id, BillingAuditAction.CREATE, "EntityTaxActivation", row.id,
                   new_values={"mode": mode.name, "transaction_class": transaction_class.name})
+        if row.tenant_check_state == "pending":
+            self._notify_requested(organization_id, actor_id, "Tax activation request", "EntityTaxActivation", row.id)
         self.db.commit()
         return row
 

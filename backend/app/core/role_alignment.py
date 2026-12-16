@@ -50,7 +50,7 @@ class RoleAlignmentEvent(Base):
 
 #: Actions that have their own named setting instead of relying on the global default. New features (period close,
 #: approval threshold) must never switch on just because ROLE_ALIGNMENT_MODE is audit or enforce for something else.
-ACTION_OWN_SETTING = {"tenant_period_close": "TENANT_PERIOD_CLOSE"}
+ACTION_OWN_SETTING = {"tenant_period_close": "TENANT_PERIOD_CLOSE", "approval_threshold.apply": "APPROVAL_THRESHOLD_MODE"}
 
 
 def current_mode(action: str | None = None) -> str:
@@ -206,4 +206,11 @@ def capabilities_for(role: str) -> dict[str, bool]:
     out = {name: role in allowed for name, allowed in _FIXED_CAPABILITIES.items()}
     for action, (legacy, aligned) in GATE_RULES.items():
         out[action] = role in (aligned if current_mode(action) == "enforce" else legacy)
+    # New features that are switched off do not exist for the screens either.
+    if current_mode("tenant_period_close") == "off":
+        for k in ("period_close.view", "period_close.request", "period_close.decide"):
+            out[k] = False
+    if current_mode("approval_threshold.apply") == "off":
+        for k in ("approval_threshold.propose", "approval_threshold.decide"):
+            out[k] = False
     return dict(sorted(out.items()))

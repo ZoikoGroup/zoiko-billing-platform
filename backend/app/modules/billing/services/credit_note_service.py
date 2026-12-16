@@ -209,6 +209,8 @@ class CreditNoteService:
         )
 
         self.customer_service.get_customer(customer_id, organization_id)
+        original_date = issue_date
+        issue_date, period_close = self._apply_period_close(organization_id, data.get("invoice_id"), issue_date)
         auto_number = not credit_note_number or credit_note_number.strip().lower() in ("auto", "auto-generated", "")
         governed_number = self._governed_document_number(organization_id, data, issue_date) if auto_number else None
         if governed_number is not None:
@@ -233,6 +235,21 @@ class CreditNoteService:
         )
         self._record_status_history(organization_id, cn.id, None, CreditNoteStatus.DRAFT.value, created_by)
         self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "CreditNote", cn.id, new_values=data)
+        if period_close is not None:                  # the date moved out of a closed period: keep the original date
+            from app.modules.tax import tenant_period_close as tpc
+
+            tpc.record_redirect(self.db, organization_id, "credit_note", cn.id, original_date, issue_date, period_close)
+            self.db.commit()
+        from app.modules.tax.approval_thresholds import below_limit
+
+        if below_limit(self.db, organization_id, cn.currency, cn.total_amount):
+            # Below the organization's approved limit: no approval is needed (its Finance Approver approved the limit).
+            cn.status, cn.approved_at, cn.approved_by = CreditNoteStatus.APPROVED, datetime.utcnow(), None
+            self._record_status_history(organization_id, cn.id, CreditNoteStatus.DRAFT.value, CreditNoteStatus.APPROVED.value,
+                                        created_by, "Below the organization's approval limit")
+            self.db.commit()
+        else:
+            self._notify_requested(organization_id, created_by, cn)
         return cn
 
     def update_credit_note(self, cn_id: int, organization_id: int, updated_by: int, **data: Any) -> CreditNote:
@@ -313,7 +330,55 @@ class CreditNoteService:
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.APPROVED.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "CreditNote", cn_id)
+        self._notify_decided(organization_id, cn, True, reason)
         return cn
+
+    def reject_credit_note(self, cn_id: int, organization_id: int, updated_by: int, reason: str) -> CreditNote:
+        """The checker turns a draft credit note down: it is voided with the reason (a draft has nothing applied and no
+        tax effect). Never by the user who created it."""
+        cn = self.repo.get_by_id(cn_id, organization_id)
+        if cn.created_by == updated_by:
+            raise ForbiddenException("You cannot reject a credit note you created yourself. "
+                                     "Ask another Finance Approver to review it.")
+        if cn.status != CreditNoteStatus.DRAFT:
+            raise BadRequestException(f"Only a draft credit note can be rejected; this one is {cn.status.value}.")
+        if len((reason or "").strip()) < 3:
+            raise BadRequestException("Say why you are rejecting it.")
+        old_status = cn.status.value
+        cn.status = CreditNoteStatus.VOIDED
+        cn.voided_at = datetime.utcnow()
+        cn.voided_reason = f"Rejected by the Finance Approver: {reason.strip()}"
+        safe_commit_and_refresh(self.db, cn)
+        self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.VOIDED.value, updated_by, reason)
+        self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "CreditNote", cn_id)
+        self._notify_decided(organization_id, cn, False, reason)
+        return cn
+
+    def _apply_period_close(self, organization_id, invoice_id, issue_date):
+        """A credit note dated in a closed period takes the next open day (TENANT_PERIOD_CLOSE=enforce); the original date
+        is recorded after it is created. Returns (date to use, the close that moved it or None)."""
+        from app.modules.tax import tenant_period_close as tpc
+
+        if tpc.mode() == "off" or issue_date is None:
+            return issue_date, None
+        entity_id = None
+        if invoice_id:
+            entity_id = getattr(self.invoice_service.get_invoice(invoice_id, organization_id), "seller_entity_id", None)
+        return tpc.effective_date(self.db, organization_id, entity_id, issue_date)
+
+    def _notify_requested(self, organization_id, created_by, cn) -> None:
+        from app.modules.tax.approval_notices import approval_requested
+
+        approval_requested(self.db, organization_id, created_by, f"Credit note {cn.credit_note_number}",
+                           entity_type="CreditNote", entity_id=cn.id)
+        self.db.commit()
+
+    def _notify_decided(self, organization_id, cn, approved, reason) -> None:
+        from app.modules.tax.approval_notices import approval_decided
+
+        approval_decided(self.db, organization_id, cn.created_by, f"Credit note {cn.credit_note_number}", approved,
+                         reason=reason, entity_type="CreditNote", entity_id=cn.id)
+        self.db.commit()
 
     def issue_credit_note(self, cn_id: int, organization_id: int, updated_by: int) -> CreditNote:
         cn = self.repo.get_by_id(cn_id, organization_id)

@@ -20,6 +20,7 @@ from app.modules.billing.models import BillingAuditAction
 from app.modules.billing.services.audit_service import BillingAuditService
 
 KINDS = ("debit_note", "tax_adjustment", "export_setup")
+KIND_LABEL = {"debit_note": "Debit note", "tax_adjustment": "Tax adjustment", "export_setup": "Accounting export setup change"}
 
 
 class FinanceApprovalRequest(Base):
@@ -71,6 +72,10 @@ class FinanceApprovalService:
         self.db.flush()
         self.audit.log_no_commit(organization_id, actor_id, BillingAuditAction.CREATE, "FinanceApprovalRequest", row.id,
                                  new_values={"kind": kind, "subject": subject_ref, "state": "pending"})
+        from app.modules.tax.approval_notices import approval_requested
+
+        approval_requested(self.db, organization_id, actor_id, KIND_LABEL.get(kind, kind),
+                           entity_type="FinanceApprovalRequest", entity_id=row.id)
         self.db.commit()
         return row
 
@@ -103,5 +108,9 @@ class FinanceApprovalService:
                                  BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
                                  "FinanceApprovalRequest", row.id, new_values={"kind": row.kind, "state": row.state,
                                                                                 "result": row.result_ref})
+        from app.modules.tax.approval_notices import approval_decided
+
+        approval_decided(self.db, organization_id, row.proposed_by, KIND_LABEL.get(row.kind, row.kind), approve,
+                         reason=reason, entity_type="FinanceApprovalRequest", entity_id=row.id)
         self.db.commit()
         return row

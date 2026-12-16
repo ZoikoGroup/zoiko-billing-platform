@@ -1119,6 +1119,7 @@ class InvoiceService:
         self._require_line_items(invoice_id, organization_id)
         self._require_customer_tax_id(inv, organization_id)
         self._refuse_missing_seller(inv, organization_id, updated_by)
+        self._apply_period_close(inv, organization_id)
         old_status = inv.status.value
         if self._is_governed(inv):
             # Tax comes from the committed governed quote, never from the
@@ -1163,6 +1164,29 @@ class InvoiceService:
         self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
         self._after_issue(inv, updated_by, emailed=False)
         return self.repo.get_by_id(invoice_id, organization_id)
+
+    def _apply_period_close(self, inv: Invoice, organization_id: int) -> None:
+        """TENANT_PERIOD_CLOSE=enforce: an invoice dated in a closed period is not issued into it. A legacy (manual tax)
+        invoice takes the next open day and the original date is recorded; a governed invoice carries a committed tax
+        quote for its date, so it is refused with the reason and must be re-dated to an open period and re-quoted."""
+        from app.modules.tax import tenant_period_close as tpc
+
+        if tpc.mode() == "off" or inv.issue_date is None:
+            return
+        original = inv.issue_date
+        effective, close = tpc.effective_date(self.db, organization_id, inv.seller_entity_id, original)
+        if close is None:
+            return
+        if self._is_governed(inv):
+            raise BadRequestException(
+                f"The period {close.period_start:%Y-%m} is closed. This invoice's tax was determined for {original}: change its "
+                f"date to {effective} or later and get its tax again, then issue it.")
+        inv.issue_date = effective
+        if inv.tax_date == original:
+            inv.tax_date = effective
+        if inv.due_date is not None:                        # payment terms stay the same length
+            inv.due_date = effective + (inv.due_date - original)
+        tpc.record_redirect(self.db, organization_id, "invoice", inv.id, original, effective, close)
 
     def _ensure_statutory_registration(self, inv: Invoice, quote, operations, actor_id, is_remote: bool) -> None:
         """P1-5: an invoice that needs an Indian IRN is issued only after the authority registered it. The

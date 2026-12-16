@@ -255,6 +255,19 @@ class WriteOffService:
         safe_commit_and_refresh(self.db, write_off)
         self._record_status_history(organization_id, write_off_id, old_status, WriteOffStatus.PENDING_APPROVAL.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "WriteOff", write_off_id)
+        from app.modules.tax.approval_thresholds import below_limit
+
+        if below_limit(self.db, organization_id, write_off.currency, write_off.amount):
+            write_off.status, write_off.approved_at, write_off.approved_by = WriteOffStatus.APPROVED, datetime.utcnow(), None
+            self._record_status_history(organization_id, write_off_id, WriteOffStatus.PENDING_APPROVAL.value,
+                                        WriteOffStatus.APPROVED.value, updated_by, "Below the organization's approval limit")
+            self.db.commit()
+            return write_off
+        from app.modules.tax.approval_notices import approval_requested
+
+        approval_requested(self.db, organization_id, updated_by, f"Write-off {write_off.write_off_number}",
+                           entity_type="WriteOff", entity_id=write_off.id)
+        self.db.commit()
         return write_off
 
     def approve_write_off(self, write_off_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> WriteOff:
@@ -275,7 +288,38 @@ class WriteOffService:
         safe_commit_and_refresh(self.db, write_off)
         self._record_status_history(organization_id, write_off_id, old_status, WriteOffStatus.APPROVED.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "WriteOff", write_off_id)
+        self._notify_decided(organization_id, write_off, True, reason)
         return write_off
+
+    def reject_write_off(self, write_off_id: int, organization_id: int, updated_by: int, reason: str) -> WriteOff:
+        """The checker turns a submitted write-off down: it is cancelled with the reason. Never by the user who
+        created it."""
+        write_off = self.repo.get_by_id(write_off_id, organization_id)
+        if write_off.created_by == updated_by:
+            raise ForbiddenException("You cannot reject a write-off you submitted yourself. "
+                                     "Ask another Finance Approver to review it.")
+        if len((reason or "").strip()) < 3:
+            raise BadRequestException("Say why you are rejecting it.")
+        self._validate_status_transition(write_off.status, WriteOffStatus.CANCELLED)
+        if write_off.status != WriteOffStatus.PENDING_APPROVAL:
+            raise BadRequestException(f"Only a write-off waiting for approval can be rejected; this one is {write_off.status.value}.")
+        old_status = write_off.status.value
+        write_off.status = WriteOffStatus.CANCELLED
+        write_off.cancelled_at = datetime.utcnow()
+        write_off.cancelled_by = updated_by
+        write_off.cancellation_reason = f"Rejected by the Finance Approver: {reason.strip()}"
+        safe_commit_and_refresh(self.db, write_off)
+        self._record_status_history(organization_id, write_off_id, old_status, WriteOffStatus.CANCELLED.value, updated_by, reason)
+        self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "WriteOff", write_off_id)
+        self._notify_decided(organization_id, write_off, False, reason)
+        return write_off
+
+    def _notify_decided(self, organization_id, write_off, approved, reason) -> None:
+        from app.modules.tax.approval_notices import approval_decided
+
+        approval_decided(self.db, organization_id, write_off.created_by, f"Write-off {write_off.write_off_number}", approved,
+                         reason=reason, entity_type="WriteOff", entity_id=write_off.id)
+        self.db.commit()
 
     def cancel_write_off(self, write_off_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> WriteOff:
         write_off = self.repo.get_by_id(write_off_id, organization_id)

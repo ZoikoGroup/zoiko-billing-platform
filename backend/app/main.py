@@ -302,6 +302,8 @@ from app.modules.super_admin.role_alignment_router import router as role_alignme
 app.include_router(role_alignment_router)
 from app.core.my_capabilities import router as my_capabilities_router  # noqa: E402  15 Dec capability list
 app.include_router(my_capabilities_router)
+from app.modules.tax.approvals_router import router as approvals_router  # noqa: E402  16 Dec Approvals inbox, period close, limits
+app.include_router(approvals_router)
 # Public estimate links live OUTSIDE billing_router (which is gated by
 # require_active_subscription) — the HMAC-signed token is the authentication.
 app.include_router(public_quote_router, prefix="/billing")

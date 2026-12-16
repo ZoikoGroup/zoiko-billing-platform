@@ -104,6 +104,10 @@ class GovernedDebitService:
         if entity is None:
             raise BadRequestException("The invoice's seller entity could not be found.")
         day = issue_date or _now().date()
+        from app.modules.tax import tenant_period_close as tpc
+
+        original_day = day
+        day, period_close = tpc.effective_date(self.db, organization_id, entity.id, day)   # a closed month moves to the next open day
         series = (series_code or numbering.DEFAULT_SERIES["debit_note"]).upper()
         period = numbering.period_key(entity.country_code, day)
         try:
@@ -126,6 +130,8 @@ class GovernedDebitService:
                         created_at=_now()))
             self.audit.log_no_commit(organization_id, actor_id, BillingAuditAction.CREATE, "DebitNote", note.id,
                                      new_values={"invoice_id": inv.id, "number": note.debit_note_number})
+            if period_close is not None:
+                tpc.record_redirect(self.db, organization_id, "debit_note", note.id, original_day, day, period_close)
             self.db.commit()
         except Exception:
             self.db.rollback()                               # the series counter goes back with it: no gap

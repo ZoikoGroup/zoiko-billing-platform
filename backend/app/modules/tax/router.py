@@ -1907,7 +1907,14 @@ def _create_or_hold_debit(db, svc, organization_id, current_user, invoice_id, da
 
     lines = [l.model_dump(mode="json") for l in data.lines]
     if must_hold(db, action, organization_id):
-        svc.preview(organization_id, invoice_id, lines=lines)          # same checks as issuing: no number is used
+        preview = svc.preview(organization_id, invoice_id, lines=lines)   # same checks as issuing: no number is used
+        from app.modules.tax.approval_thresholds import below_limit
+
+        if below_limit(db, organization_id, preview.get("currency"), preview.get("total_amount")):
+            # Below the organization's approved limit: issued without waiting (the limit was approved by its Finance Approver).
+            note = svc.create(organization_id, current_user.id, invoice_id, lines=lines, reason=data.reason,
+                              issue_date=data.issue_date)
+            return view_debit_note(db, note)
         held = FinanceApprovalService(db).hold(
             organization_id, current_user.id, kind, subject_ref=f"invoice:{invoice_id}", reason=data.reason,
             payload={"invoice_id": invoice_id, "lines": lines, "reason": data.reason,

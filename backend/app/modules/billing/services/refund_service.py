@@ -395,6 +395,20 @@ class RefundService:
         safe_commit_and_refresh(self.db, refund)
         self._record_status_history(organization_id, refund_id, old_status, RefundStatus.PENDING_APPROVAL.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Refund", refund_id)
+        from app.modules.tax.approval_thresholds import below_limit
+
+        if below_limit(self.db, organization_id, refund.currency, refund.amount):
+            # Below the organization's approved limit: approved without a person (the limit itself was approved).
+            refund.status, refund.approved_at, refund.approved_by = RefundStatus.APPROVED, datetime.utcnow(), None
+            self._record_status_history(organization_id, refund_id, RefundStatus.PENDING_APPROVAL.value,
+                                        RefundStatus.APPROVED.value, updated_by, "Below the organization's approval limit")
+            self.db.commit()
+            return refund
+        from app.modules.tax.approval_notices import approval_requested
+
+        approval_requested(self.db, organization_id, updated_by, f"Refund {refund.refund_number}", entity_type="Refund",
+                           entity_id=refund.id)
+        self.db.commit()
         return refund
 
     def approve_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> Refund:
@@ -414,6 +428,7 @@ class RefundService:
         safe_commit_and_refresh(self.db, refund)
         self._record_status_history(organization_id, refund_id, old_status, RefundStatus.APPROVED.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "Refund", refund_id)
+        self._notify_decided(organization_id, refund, True, reason)
         return refund
 
     def reject_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: str) -> Refund:
@@ -434,7 +449,15 @@ class RefundService:
         safe_commit_and_refresh(self.db, refund)
         self._record_status_history(organization_id, refund_id, old_status, RefundStatus.REJECTED.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "Refund", refund_id)
+        self._notify_decided(organization_id, refund, False, reason)
         return refund
+
+    def _notify_decided(self, organization_id, refund, approved, reason) -> None:
+        from app.modules.tax.approval_notices import approval_decided
+
+        approval_decided(self.db, organization_id, refund.created_by, f"Refund {refund.refund_number}", approved,
+                         reason=reason, entity_type="Refund", entity_id=refund.id)
+        self.db.commit()
 
     def cancel_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> Refund:
         refund = self.repo.get_by_id(refund_id, organization_id)
