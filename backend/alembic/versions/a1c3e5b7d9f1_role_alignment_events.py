@@ -3,7 +3,7 @@
 Additive: one new table. Downgrade drops only it.
 
 Revision ID: a1c3e5b7d9f1
-Revises: f8a0c2e4b6d9
+Revises: a7d3e9b1c5f2
 Create Date: 2026-12-15
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "a1c3e5b7d9f1"
-down_revision: Union[str, Sequence[str], None] = "f8a0c2e4b6d9"
+down_revision: Union[str, Sequence[str], None] = "a7d3e9b1c5f2"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
