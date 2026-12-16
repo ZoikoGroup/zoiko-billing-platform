@@ -4,13 +4,7 @@ import { Loader2, AlertCircle, CheckCircle2, ArrowLeft, Eye, EyeOff } from "luci
 import { apiFetch } from "../api/client";
 import LandingHeader from "../landing/LandingHeader";
 import Footer from "../landing/Footer";
-
-const PASSWORD_RULES = [
-  { test: (p) => p.length >= 8, label: "At least 8 characters" },
-  { test: (p) => /[A-Z]/.test(p), label: "One uppercase letter" },
-  { test: (p) => /[a-z]/.test(p), label: "One lowercase letter" },
-  { test: (p) => /[0-9]/.test(p), label: "One number" },
-];
+import { PASSWORD_RULES } from "../utils/credential-rules";
 
 export default function ResetPasswordPage() {
   const [searchParams] = useSearchParams();

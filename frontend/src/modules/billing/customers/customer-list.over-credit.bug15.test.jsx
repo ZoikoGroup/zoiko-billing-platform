@@ -40,7 +40,7 @@ describe("BUG-15 customer list ?over_credit_limit=1", () => {
     renderAt("/billing/customers?over_credit_limit=1");
     await waitFor(() => expect(m.list).toHaveBeenCalled());
     expect(lastParams().over_credit_limit).toBe(true);
-    expect(screen.getByText("Over credit limit")).toBeInTheDocument();
+    expect(await screen.findByText("Over credit limit")).toBeInTheDocument();
   });
 
   it("without the flag nothing extra is sent", async () => {
@@ -60,7 +60,8 @@ describe("BUG-15 customer list ?over_credit_limit=1", () => {
   it("Clear removes it together with a ?status= deep link", async () => {
     renderAt("/billing/customers?status=active&over_credit_limit=1");
     await waitFor(() => expect(lastParams()).toMatchObject({ over_credit_limit: true, status: "active" }));
-    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    // The list request goes out before the page leaves its loading state, so wait for the button.
+    fireEvent.click(await screen.findByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(lastParams().over_credit_limit).toBeUndefined());
     expect(lastParams().status).toBeUndefined();
     expect(screen.getByTestId("location").textContent).toBe("");

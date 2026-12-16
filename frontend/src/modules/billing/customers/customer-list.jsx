@@ -17,12 +17,20 @@ import { getCurrencySelectOptions, getCurrencyForCountry } from "../../../utils/
 import { useCurrency, getOrgBaseCurrency } from "../utils/CurrencyContext";
 import { useTerminology } from "../utils/TerminologyContext";
 import useLatestRequest from "../utils/useLatestRequest";
-import { useConfirmationDialog, PageSkeleton, ErrorState, Pagination, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
+import { useConfirmationDialog, PageSkeleton, ErrorState, Pagination, StatusBadge as SharedStatusBadge, SubscriptionLimitReached } from "../../../components/billing-shared";
+import { Modal } from "../../../components/billing-ui";
+import { SUBSCRIPTION_PAGE } from "../../../components/useSubscriptionLock";
+import { useCustomerLimit, CustomerLimitBanner, customerLimitError } from "./customer-limit";
 import CustomerFormDialog from "./customer-form-dialog";
+import { nameFieldError } from "../../../utils/text-validation";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import { useDropUrlParam } from "../utils/useListUrlFilters";
 import ActiveUrlFilterChips from "../utils/ActiveUrlFilterChips";
 import { KpiGrid, KpiCard } from "../utils/KpiGrid";
+
+// BUG-14: the form shows these inline and disables Save; this is the backstop.
+const customerNameError = (c) =>
+  nameFieldError("Company name", c?.company_name) || nameFieldError("Display name", c?.display_name);
 
 const ITEMS_PER_PAGE = 15;
 
@@ -173,6 +181,12 @@ export default function CustomerListPage() {
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState(null);
   const [limitError, setLimitError] = useState(null);
+  // BUG-05: the plan's customer cap, read up front so "New Customer" and
+  // "Import" say the limit is reached instead of failing after the form.
+  const [customerLimit, refreshCustomerLimit] = useCustomerLimit();
+  const [limitPrompt, setLimitPrompt] = useState(null); // "create" | "import" | null
+  const openCreate = () => { if (customerLimit?.reached) { setLimitPrompt("create"); return; } setShowCreateModal(true); };
+  const openImport = () => { if (customerLimit?.reached) { setLimitPrompt("import"); return; } setShowImportModal(true); };
 
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
   // Result of an action taken once the list is on screen (the page-level
@@ -586,6 +600,8 @@ export default function CustomerListPage() {
     setFormError(null);
     setLimitError(null);
     if (!newCustomer.company_name?.trim()) { setFormError("Company name is required"); setFormLoading(false); return; }
+    const newNameError = customerNameError(newCustomer);
+    if (newNameError) { setFormError(newNameError); setFormLoading(false); return; }
     if (!newCustomer.email?.trim()) { setFormError("Email is required"); setFormLoading(false); return; }
     const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRe.test(newCustomer.email.trim())) { setFormError("Please enter a valid email address"); setFormLoading(false); return; }
@@ -623,11 +639,13 @@ export default function CustomerListPage() {
       setCurrentPage(1);
       fetchCustomers();
       fetchKPI();
+      refreshCustomerLimit();
     } catch (err) {
       // Form data is deliberately left in place (no clearForm()/setShowCreateModal(false)
       // here) so the user doesn't lose what they typed while resolving the limit.
       if (isEntitlementLimitError(err)) {
         setLimitError(err);
+        refreshCustomerLimit();
       } else {
         setFormError(err.message || "Failed to create customer");
       }
@@ -641,6 +659,8 @@ export default function CustomerListPage() {
     setFormLoading(true);
     setFormError(null);
     if (!editCustomer.company_name?.trim()) { setFormError("Company name is required"); setFormLoading(false); return; }
+    const editNameError = customerNameError(editCustomer);
+    if (editNameError) { setFormError(editNameError); setFormLoading(false); return; }
     const missingRequired = requiredFieldError(editCustomer, { isEdit: true });
     if (missingRequired) { setFormError(missingRequired); setFormLoading(false); return; }
     try {
@@ -662,12 +682,15 @@ export default function CustomerListPage() {
     }
   };
 
+  // The wizard stays open on its result step (imported / failed rows, incl.
+  // rows refused by the plan's customer limit); it used to be closed here the
+  // moment the import finished, so that summary was never seen (BUG-05).
   const handleImportImported = useCallback(() => {
-    setShowImportModal(false);
     fetchCustomers();
     fetchKPI();
     loadTemplateRows();
-  }, [fetchCustomers, fetchKPI, loadTemplateRows]);
+    refreshCustomerLimit();
+  }, [fetchCustomers, fetchKPI, loadTemplateRows, refreshCustomerLimit]);
 
   const SortHeader = ({ field, label }) => {
     const active = sortField === field;
@@ -851,7 +874,7 @@ export default function CustomerListPage() {
         {filtered ? (
           <button type="button" onClick={() => { setSearch(""); clearFilters(); }} className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-all hover:-translate-y-px hover:border-slate-300 hover:shadow-sm"><X size={14} /> Reset search and filters</button>
         ) : (
-          <button type="button" onClick={() => setShowCreateModal(true)} className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand to-brand-hover px-3.5 py-2 text-sm font-medium text-white shadow-sm transition-all hover:-translate-y-px hover:shadow-lg hover:shadow-brand/25"><Plus size={15} /> Create a {getLabel("singularLower")}</button>
+          <button type="button" onClick={openCreate} className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand to-brand-hover px-3.5 py-2 text-sm font-medium text-white shadow-sm transition-all hover:-translate-y-px hover:shadow-lg hover:shadow-brand/25"><Plus size={15} /> Create a {getLabel("singularLower")}</button>
         )}
       </div>
     );
@@ -921,6 +944,8 @@ export default function CustomerListPage() {
         );
       })()}
 
+      <CustomerLimitBanner customerLimit={customerLimit} plural={plural} />
+
       {(templateRows || (templateApiMissing && customers.some(isTemplateRow))) && (
         <div className="mb-4 flex flex-wrap items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-900">
           <AlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-600" />
@@ -986,7 +1011,7 @@ export default function CustomerListPage() {
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => setShowImportModal(true)} className={textBtn}><Upload size={16} /> Import</button>
+              <button onClick={openImport} className={textBtn}><Upload size={16} /> Import</button>
               <div className="relative" ref={exportRef}>
                 <button type="button" onClick={() => setExportOpen((o) => !o)} aria-haspopup="menu" aria-expanded={exportOpen}
                   className={`${textBtn} ${exportOpen ? "border-slate-300 bg-slate-50 text-slate-900" : ""}`}>
@@ -1004,7 +1029,7 @@ export default function CustomerListPage() {
                   </div>
                 )}
               </div>
-              <button onClick={() => setShowCreateModal(true)} className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium shadow-sm transition-all duration-150 hover:-translate-y-px hover:shadow-lg hover:shadow-brand/25 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2 max-sm:min-h-11"><Plus size={18} /> {getLabel("newButton")}</button>
+              <button onClick={openCreate} className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium shadow-sm transition-all duration-150 hover:-translate-y-px hover:shadow-lg hover:shadow-brand/25 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2 max-sm:min-h-11"><Plus size={18} /> {getLabel("newButton")}</button>
             </div>
           </div>
 
@@ -1252,7 +1277,22 @@ export default function CustomerListPage() {
         <CustomerImportWizard
           onClose={() => setShowImportModal(false)}
           onImported={handleImportImported}
+          customerLimit={customerLimit}
+          terminology={{ singular, plural }}
+          onViewSubscription={() => { setShowImportModal(false); navigate(SUBSCRIPTION_PAGE); }}
         />
+      )}
+      {limitPrompt && (
+        <Modal open onClose={() => setLimitPrompt(null)} size="md" tone="warning"
+          title={limitPrompt === "import" ? `Can't import ${plural.toLowerCase()}` : `Can't add a new ${singular.toLowerCase()}`}>
+          <SubscriptionLimitReached
+            error={customerLimitError(customerLimit)}
+            terminology={{ singular, plural }}
+            onClose={() => setLimitPrompt(null)}
+            onPrimaryAction={() => { setLimitPrompt(null); navigate(SUBSCRIPTION_PAGE); }}
+            primaryActionLabel="Upgrade plan"
+          />
+        </Modal>
       )}
       {ConfirmationDialog}
     </HRPage>

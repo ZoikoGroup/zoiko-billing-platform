@@ -162,6 +162,11 @@ async def lifespan(app: FastAPI):
     # independent of the billing scheduler flag above.
     from app.modules.tax import reconciliation_runner
     reconciliation_runner.start()
+    # Do the slow one-time work now, not on the first request after a restart.
+    from app.core.schema_revision import code_head
+    from app.core.warmup import warm_up_routes
+    code_head()
+    warm_up_routes(app)
     logger.info("Zoiko Billing Platform backend is ready.")
     yield
     reconciliation_runner.shutdown()

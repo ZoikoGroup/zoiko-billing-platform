@@ -22,9 +22,9 @@ T0 = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture(autouse=True)
-def _fixed_clock(monkeypatch):
-    """The tests drive the worker with the fixed clock T0; rows enqueued by the code under test must use it too, or
-    they are 'in the future' (or the past) depending on the day the suite runs."""
+def _outbox_clock_is_t0(monkeypatch):
+    """Rows must be stamped with the same clock the workers run on. With the real clock they became due after T0
+    from 14 Dec 2026 10:00 UTC onwards, so no worker ever claimed them."""
     monkeypatch.setattr(ob, "_now", lambda: T0)
 
 

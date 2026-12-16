@@ -132,9 +132,9 @@ body {
    ratio are preserved — never stretched, recolored or recreated in text/CSS. */
 .ab-wordmark {
   display: block;
-  height: 26px;
+  height: 20px;
   width: auto;
-  max-width: 148px;
+  max-width: 120px;
   object-fit: contain;
 }
 

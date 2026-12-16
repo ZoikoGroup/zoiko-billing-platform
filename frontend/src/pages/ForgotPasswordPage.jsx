@@ -4,21 +4,29 @@ import { Loader2, AlertCircle, CheckCircle2, ArrowLeft } from "lucide-react";
 import { apiFetch } from "../api/client";
 import LandingHeader from "../landing/LandingHeader";
 import Footer from "../landing/Footer";
+import { checkEmail } from "../utils/credential-rules";
+import EmailFieldError from "../components/EmailFieldError";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [sent, setSent] = useState(false);
+  // Set on blur and on submit, so nobody is corrected mid-typing (BUG-18).
+  const [checked, setChecked] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const emailProblem = checked ? checkEmail(email) : null;
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError(null);
+    setChecked(true);
+    if (checkEmail(email)) return;
     setSubmitting(true);
     try {
       await apiFetch("/api/auth/forgot-password", {
         method: "POST",
-        body: { email },
+        body: { email: email.trim() },
       });
       setSent(true);
     } catch (err) {
@@ -72,19 +80,22 @@ export default function ForgotPasswordPage() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+              <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                 <div>
                   <label htmlFor="email" style={{ display: "block", fontSize: "13px", fontWeight: "500", color: "#374151", marginBottom: "6px" }}>
                     Email address
                   </label>
                   <input
                     id="email" type="email" required autoComplete="email"
-                    value={email} onChange={e => setEmail(e.target.value)}
+                    value={email} onChange={e => { setEmail(e.target.value); setChecked(false); }}
                     placeholder="you@company.com"
-                    style={inputStyle}
-                    onFocus={e => e.target.style.borderColor = "#FF6B00"}
-                    onBlur={e => e.target.style.borderColor = "#E5E7EB"}
+                    aria-invalid={emailProblem ? true : undefined}
+                    aria-describedby={emailProblem ? "email-error" : undefined}
+                    style={{ ...inputStyle, border: `1.5px solid ${emailProblem ? "#DC2626" : focused ? "#FF6B00" : "#E5E7EB"}` }}
+                    onFocus={() => setFocused(true)}
+                    onBlur={() => { setFocused(false); if (email.trim()) setChecked(true); }}
                   />
+                  <EmailFieldError id="email-error" problem={emailProblem} onUse={setEmail} />
                 </div>
 
                 <button type="submit" disabled={submitting}
@@ -114,7 +125,7 @@ export default function ForgotPasswordPage() {
               <p style={{ fontSize: "13px", color: "#9CA3AF", margin: "0 0 24px 0" }}>
                 The link expires in 24 hours.
               </p>
-              <button type="button" onClick={() => { setSent(false); setEmail(""); }}
+              <button type="button" onClick={() => { setSent(false); setEmail(""); setChecked(false); }}
                 style={{
                   background: "none", border: "none", cursor: "pointer",
                   fontSize: "13px", color: "#FF6B00", fontWeight: "600", fontFamily: "inherit",

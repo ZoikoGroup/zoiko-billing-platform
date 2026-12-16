@@ -39,7 +39,7 @@ from app.modules.billing.services.customer_service import (
     CustomerService,
 )
 from app.modules.billing.utils.currency_utils import VALID_CURRENCY_CODES as VALID_CURRENCIES
-from app.modules.billing.utils.validators import validate_gst_format, validate_pan_format
+from app.modules.billing.utils.validators import contains_emoji, validate_gst_format, validate_pan_format
 
 from app.modules.billing.services.import_row_errors import row_error_message
 
@@ -653,7 +653,9 @@ class CustomerImportService:
 
             # Create new customer
             if remaining is not None and remaining <= 0:
-                failed.append({"row": row_idx, "error": limit_message})
+                # `code` lets the import dialog tell a plan-limit failure
+                # apart from a bad row and show the upgrade prompt.
+                failed.append({"row": row_idx, "error": limit_message, "code": "SUBSCRIPTION_LIMIT_REACHED"})
                 continue
             try:
                 self._create_customer_from_mapped(
@@ -901,6 +903,18 @@ class CustomerImportService:
             errors.append("Row is missing required field: Company Name")
         elif len(company_name) > 255:
             errors.append("Company Name exceeds 255 characters")
+
+        # Name fields reject emoji, same rule as CustomerCreate (BUG-14):
+        # import writes the model directly, so the schema validator never runs.
+        for name_field, name_label in (
+            ("company_name", "Company Name"),
+            ("display_name", "Display Name"),
+            ("legal_name", "Legal Name"),
+            ("first_name", "First Name"),
+            ("last_name", "Last Name"),
+        ):
+            if contains_emoji(mapped.get(name_field)):
+                errors.append(f"{name_label} can't contain emojis")
 
         # Customer code is OPTIONAL on import: if absent it is auto-generated
         # from the company name (uniqueness enforced per org). This removes

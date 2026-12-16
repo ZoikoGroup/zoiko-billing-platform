@@ -1195,22 +1195,22 @@ export default function AssistantPanel({ isOpen, onClose }) {
             expand/collapse) live inside the options menu so the approved header
             stays uncluttered while admin capability is preserved. */}
         <header
-          className="ab-header flex items-center justify-between gap-2 px-4"
-          style={{ borderBottom: `1px solid var(--ab-border)`, minHeight: 76 }}
+          className="ab-header flex items-center justify-between gap-3 px-5 py-3"
+          style={{ borderBottom: `1px solid var(--ab-border)`, minHeight: 84 }}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-3.5 min-w-0">
             {/* Zoiko Billing identity: the compact Z symbol (ZoikoMark →
                 zoiko-icon.png) sits beside the full Zoiko Billing wordmark, with
                 the assistant name/status beneath — matching the approved
                 reference. */}
             <ZoikoMark size={40} rounded="rounded-lg" />
-            <div className="flex flex-col items-start gap-0.5 min-w-0">
+            <div className="flex flex-col items-start gap-1.5 min-w-0">
               <img src="/zoiko-billing-logo.png" alt="Zoiko Billing" className="ab-wordmark" draggable={false} />
               <div className="min-w-0">
                 <h2 className="text-[15px] font-semibold leading-tight" style={{ color: "var(--ab-text)" }}>
                   Billing Assistant
                 </h2>
-                <p className="text-xs flex items-center gap-1.5" style={{ color: "var(--ab-text-secondary)" }}>
+                <p className="mt-1 text-xs flex items-center gap-1.5" style={{ color: "var(--ab-text-secondary)" }}>
                   <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: "var(--ab-online)" }} aria-hidden="true" />
                   Online
                 </p>

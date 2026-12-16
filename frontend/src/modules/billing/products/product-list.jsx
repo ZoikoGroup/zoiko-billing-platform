@@ -23,6 +23,7 @@ import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import ImportWizardModal from "./import-wizard";
 import { KpiGrid, KpiCard, KpiCardSkeleton } from "../utils/KpiGrid";
 import { useConfirmationDialog, PageSkeleton, SuccessMessage, ErrorState, Pagination, StatusBadge } from "../../../components/billing-shared";
+import { productNameError, PRODUCT_NAME_MAX } from "./product-name";
 
 const PRODUCT_STATUS_BADGE_OPTIONS = [
   { value: "active", label: "active", color: "bg-green-100 text-green-700" },
@@ -408,6 +409,8 @@ export default function ProductListPage() {
     setFormLoading(true);
     setFormError(null);
 
+    const nameError = productNameError(newProduct.name);
+    if (nameError) { setFormError(nameError); setFormLoading(false); return; }
     const price = parseFloat(newProduct.default_price || 0);
     const discount = parseFloat(newProduct.default_discount || 0);
     if (price < 0) { setFormError("Default price cannot be negative."); setFormLoading(false); return; }
@@ -446,6 +449,8 @@ export default function ProductListPage() {
     setFormLoading(true);
     setFormError(null);
 
+    const nameError = productNameError(editProduct.name);
+    if (nameError) { setFormError(nameError); setFormLoading(false); return; }
     const price = parseFloat(editProduct.default_price || 0);
     const discount = parseFloat(editProduct.default_discount || 0);
     if (price < 0) { setFormError("Default price cannot be negative."); setFormLoading(false); return; }
@@ -563,10 +568,24 @@ export default function ProductListPage() {
         </h4>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label htmlFor="product-f-product-name" className="block text-sm font-medium text-slate-700 mb-1">Product Name *</label>
-            <input id="product-f-product-name" type="text" value={data.name || ""}
-              onChange={(e) => setData((p) => ({ ...p, name: e.target.value }))}
-              className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+            <label htmlFor="product-name" className="block text-sm font-medium text-slate-700 mb-1">Product Name *</label>
+            {(() => {
+              // Validate as the user types, but don't shout "required" at an
+              // untouched empty field in a fresh form.
+              const nameErr = data.name ? productNameError(data.name) : null;
+              return (
+                <>
+                  <input id="product-name" type="text" value={data.name || ""} maxLength={PRODUCT_NAME_MAX}
+                    onChange={(e) => setData((p) => ({ ...p, name: e.target.value }))}
+                    aria-invalid={nameErr ? true : undefined}
+                    aria-describedby={nameErr ? "product-name-error" : undefined}
+                    className={`w-full px-4 py-2.5 border rounded-xl text-sm focus:outline-none focus:ring-2 ${nameErr ? "border-red-300 focus:ring-red-200" : "border-slate-300 focus:ring-brand/30"}`} />
+                  {nameErr && (
+                    <p id="product-name-error" role="alert" className="mt-1 text-xs text-red-600">{nameErr}</p>
+                  )}
+                </>
+              );
+            })()}
           </div>
           <div>
             <label htmlFor="product-code" className="block text-sm font-medium text-slate-700 mb-1">
@@ -797,7 +816,7 @@ export default function ProductListPage() {
       footer={
         <>
           <Button variant="secondary" onClick={closeCreateModal}>Cancel</Button>
-          <Button variant="primary" onClick={handleCreate} disabled={formLoading || !newProduct.name}>{formLoading ? "Creating..." : "Create Product"}</Button>
+          <Button variant="primary" onClick={handleCreate} disabled={formLoading || Boolean(productNameError(newProduct.name))}>{formLoading ? "Creating..." : "Create Product"}</Button>
         </>
       }
     >
@@ -823,7 +842,7 @@ export default function ProductListPage() {
         footer={
           <>
             <Button variant="secondary" onClick={closeEditModal}>Cancel</Button>
-            <Button variant="primary" onClick={handleUpdate} disabled={formLoading}>{formLoading ? "Saving..." : "Save Changes"}</Button>
+            <Button variant="primary" onClick={handleUpdate} disabled={formLoading || Boolean(productNameError(editProduct?.name))}>{formLoading ? "Saving..." : "Save Changes"}</Button>
           </>
         }
       >
@@ -1327,7 +1346,9 @@ export default function ProductListPage() {
                 )}
                 {visibleColumns.has("status") && <SortHeader field="status" label="Status" />}
                 {visibleColumns.has("created_at") && <SortHeader field="created_at" label="Created" />}
-                <th scope="col" className="px-4 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">Actions</th>
+                {/* Pinned to the right edge so the row actions stay visible however wide
+                    the other columns get (long product names used to push them out of view). */}
+                <th scope="col" className="sticky right-0 z-10 bg-slate-50 px-4 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.15)]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
@@ -1369,13 +1390,13 @@ export default function ProductListPage() {
                     </td>
                   )}
                   {visibleColumns.has("name") && (
-                    <td className="px-4 py-4">
+                    <td className="px-4 py-4 min-w-[200px] max-w-[300px]">
                       <div className="flex items-center gap-3">
                         <div className={`h-9 w-9 shrink-0 rounded-xl bg-gradient-to-br ${typeStyle(product.product_type).avatar} text-white flex items-center justify-center text-sm font-bold shadow-sm transition-transform duration-200 group-hover:scale-105`}>
                           {(product.name || "?").charAt(0).toUpperCase()}
                         </div>
                         <div className="min-w-0">
-                          <p className="font-medium text-slate-800 transition-colors group-hover:text-brand-700">{product.name || "Unnamed"}</p>
+                          <p className="font-medium text-slate-800 transition-colors group-hover:text-brand-700 line-clamp-2 break-words" title={product.name || undefined}>{product.name || "Unnamed"}</p>
                           {product.description && <p className="text-xs text-slate-500 line-clamp-1">{product.description}</p>}
                         </div>
                       </div>
@@ -1398,8 +1419,8 @@ export default function ProductListPage() {
                     </td>
                   )}
                   {visibleColumns.has("status") && <td className="px-4 py-4"><StatusBadge status={product.status} options={PRODUCT_STATUS_BADGE_OPTIONS} /></td>}
-                  {visibleColumns.has("created_at") && <td className="px-4 py-4 text-sm text-slate-500">{formatDisplayDate(product.created_at)}</td>}
-                  <td className="px-4 py-4 text-right whitespace-nowrap opacity-70 transition-opacity group-hover:opacity-100 focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
+                  {visibleColumns.has("created_at") && <td className="px-4 py-4 text-sm text-slate-500 whitespace-nowrap">{formatDisplayDate(product.created_at)}</td>}
+                  <td className={`sticky right-0 z-[1] px-4 py-4 text-right whitespace-nowrap shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.15)] transition-colors group-hover:bg-brand-50 ${selectedIds.has(product.id) ? "bg-brand-50" : "bg-white"}`} onClick={(e) => e.stopPropagation()}>
                     {product.status === "archived" ? (
                       <button onClick={() => handleRestoreProduct(product.id)} aria-label={`Restore ${product.name || "product"}`}
                         className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-blue-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Restore">

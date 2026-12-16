@@ -83,28 +83,28 @@ export default function InvoicePDFPreview({
               )}
             </div>
             <div className="text-right">
-              <div className="space-y-1">
-                <div className="flex justify-end text-xs">
-                  <span className="text-slate-500 w-24">Invoice Date:</span>
+              <div className="space-y-1.5">
+                <div className="flex justify-end gap-3 text-xs">
+                  <span className="shrink-0 text-slate-500 w-24 text-left">Invoice Date:</span>
                   <span className="font-medium text-slate-700 w-32 text-right">
                     {form.issue_date ? formatDisplayDate(form.issue_date) : "—"}
                   </span>
                 </div>
-                <div className="flex justify-end text-xs">
-                  <span className="text-slate-500 w-24">Due Date:</span>
+                <div className="flex justify-end gap-3 text-xs">
+                  <span className="shrink-0 text-slate-500 w-24 text-left">Due Date:</span>
                   <span className="font-medium text-slate-700 w-32 text-right">
                     {form.due_date ? formatDisplayDate(form.due_date) : "—"}
                   </span>
                 </div>
-                <div className="flex justify-end text-xs">
-                  <span className="text-slate-500 w-24">Terms:</span>
+                <div className="flex justify-end gap-3 text-xs">
+                  <span className="shrink-0 text-slate-500 w-24 text-left">Terms:</span>
                   <span className="font-medium text-slate-700 w-32 text-right">
                     {form.payment_terms?.replace(/_/g, " ") || "—"}
                   </span>
                 </div>
                 {form.po_number && (
-                  <div className="flex justify-end text-xs">
-                    <span className="text-slate-500 w-24">PO Number:</span>
+                  <div className="flex justify-end gap-3 text-xs">
+                    <span className="shrink-0 text-slate-500 w-24 text-left">PO Number:</span>
                     <span className="font-medium text-slate-700 w-32 text-right">{form.po_number}</span>
                   </div>
                 )}

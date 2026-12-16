@@ -6,6 +6,8 @@ import base64
 import importlib.util
 import os
 import re
+import runpy
+import sys
 import textwrap
 from pathlib import Path
 
@@ -257,6 +259,41 @@ def test_smoke_test_port_is_discovered_instead_of_requiring_a_variable(name):
     assert (BACKEND / "scripts" / "backend_port.sh").is_file()
 
 
+@pytest.mark.parametrize("name", ["deploy.yml", "deploy-staging.yml"])
+def test_smoke_test_waits_by_time_and_the_ssh_step_allows_for_it(name):
+    """Dec 2026: 12 quick attempts gave up while the workers were still starting, so no deploy finished."""
+    s = _script(_load(name))
+    assert "DEADLINE=$((SECONDS + 240))" in s and 'while [ "$SECONDS" -lt "$DEADLINE" ]' in s
+    assert "for i in 1 2 3" not in s
+    step = [x for x in _load(name)["jobs"]["deploy"]["steps"] if str(x.get("uses", "")).startswith("appleboy/ssh-action")][0]
+    assert step["with"]["command_timeout"] == "20m"
+
+
+def test_production_server_script_stays_under_githubs_expression_limit():
+    assert len(_script(_load("deploy.yml"))) < 21000
+
+
+@pytest.mark.parametrize("env, expected", [(None, 120), ("", 120), ("90", 90)])
+def test_gunicorn_worker_timeout_is_set_in_the_repo(monkeypatch, env, expected):
+    monkeypatch.delenv("GUNICORN_TIMEOUT", raising=False)
+    if env is not None:
+        monkeypatch.setenv("GUNICORN_TIMEOUT", env)
+    assert runpy.run_path(str(BACKEND / "gunicorn.conf.py"))["timeout"] == expected
+    assert "--timeout \"${GUNICORN_TIMEOUT:-120}\"" in (BACKEND / "scripts" / "start_server.sh").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="gunicorn does not run on Windows")
+def test_gunicorn_picks_the_config_up_without_being_told(monkeypatch):
+    """The production unit may start gunicorn directly, so the file must load from the working directory alone."""
+    from gunicorn.app.wsgiapp import WSGIApplication
+
+    monkeypatch.delenv("GUNICORN_TIMEOUT", raising=False)
+    monkeypatch.delenv("GUNICORN_CMD_ARGS", raising=False)
+    monkeypatch.chdir(BACKEND)
+    monkeypatch.setattr(sys, "argv", ["gunicorn", "app.main:app"])
+    assert WSGIApplication().cfg.timeout == 120
+
+
 def test_ci_runs_the_graph_guard_before_installing_dependencies():
     steps = _load("ci.yml")["jobs"]["backend-checks"]["steps"]
     names = [s.get("name", "") for s in steps]
@@ -270,6 +307,17 @@ def test_workflows_contain_no_literal_secret_values():
         text = (WORKFLOWS / name).read_text(encoding="utf-8")
         assert not re.search(r"sk_(live|test)_[A-Za-z0-9]{10,}", text)
         assert not re.search(r"gAAAA[A-Za-z0-9_\-]{20,}", text)
+
+
+def test_code_head_is_read_once_but_a_failure_is_retried(monkeypatch):
+    from app.core import schema_revision
+
+    answers = [None, "abc"]
+    calls = []
+    monkeypatch.setattr(schema_revision, "_code_head", None)
+    monkeypatch.setattr(schema_revision, "_read_code_head", lambda: calls.append(1) or answers[len(calls) - 1])
+    assert [schema_revision.code_head() for _ in range(4)] == [None, "abc", "abc", "abc"]
+    assert len(calls) == 2
 
 
 # ── /ready reports the schema revision ─────────────────────────────────────────────────────────────────────────────

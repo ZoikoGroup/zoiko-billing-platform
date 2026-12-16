@@ -1603,6 +1603,9 @@ class EmailFailureRow(BaseModel):
     # claim — see EmailDeliveryService._resend_capability).
     resendable: bool
     resend_note: Optional[str] = None
+    # Human name of the template from TEMPLATE_REGISTRY (e.g. "Product
+    # welcome"), so the UI need not show bare codes like ZB-ONB-001.
+    template_label: Optional[str] = None
 
 
 class EmailFailureListResponse(BaseModel):

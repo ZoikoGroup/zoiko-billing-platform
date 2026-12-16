@@ -8,6 +8,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from app.core.credential_rules import validate_new_password, validate_public_email
 from app.modules.auth.country_currency import is_valid_currency_code
 from app.modules.auth.models import UserRole
 
@@ -76,6 +77,18 @@ class RegisterRequest(BaseModel):
             raise ValueError("password is required")
         return self
 
+    @model_validator(mode="after")
+    def _check_email_domain(self):
+        # With a Google ticket the verified Google address is used instead.
+        if not self.google_ticket:
+            validate_public_email(self.email)
+        return self
+
+    @field_validator("password")
+    @classmethod
+    def _check_password(cls, v):
+        return validate_new_password(v)
+
     @field_validator("currency")
     @classmethod
     def _validate_currency(cls, v: Optional[str]) -> Optional[str]:
@@ -123,15 +136,30 @@ class CountryDefaultsResponse(BaseModel):
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
+    @field_validator("email")
+    @classmethod
+    def _check_email_domain(cls, v):
+        return validate_public_email(v)
+
 
 class TokenPasswordRequest(BaseModel):
     token: str
     password: str = Field(..., min_length=8, max_length=128)
 
+    @field_validator("password")
+    @classmethod
+    def _check_password(cls, v):
+        return validate_new_password(v)
+
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def _check_password(cls, v):
+        return validate_new_password(v)
 
 
 # ── Responses ───────────────────────────────────────────────────────────────

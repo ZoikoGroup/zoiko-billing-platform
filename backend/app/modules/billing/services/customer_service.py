@@ -30,7 +30,7 @@ from app.modules.billing.services.document_sequence import DocumentSequenceServi
 from app.modules.billing.services.settings_service import BillingConfigurationService
 from app.modules.billing.services.base import safe_commit_and_refresh, filter_allowed
 from app.modules.billing.utils.currency_utils import money_json
-from app.modules.billing.utils.validators import validate_gst_format, validate_pan_format
+from app.modules.billing.utils.validators import contains_emoji, validate_gst_format, validate_pan_format
 
 logger = logging.getLogger("zoiko_billing")
 
@@ -1315,6 +1315,15 @@ class CustomerService:
                         skipped += 1
                         errors.append(f"Row {idx + 1}: Duplicate email: {data['email']}")
                         continue
+                # Same name rule as CustomerCreate (BUG-14); this path writes the model directly.
+                emoji_fields = [label for field, label in (
+                    ("company_name", "Company name"), ("display_name", "Display name"),
+                    ("legal_name", "Legal name"), ("first_name", "First name"), ("last_name", "Last name"),
+                ) if isinstance(data.get(field), str) and contains_emoji(data[field])]
+                if emoji_fields:
+                    skipped += 1
+                    errors.append(f"Row {idx + 1}: {', '.join(emoji_fields)} can't contain emojis")
+                    continue
                 if not data.get("display_name"):
                     data["display_name"] = data["company_name"]
                 if not data.get("currency"):

@@ -28,12 +28,15 @@ name: CI — Test Gate
 on:
   pull_request:
     branches: [main]
+  # Not every branch: a push to a branch with an open pull request would start this workflow twice for the same commit,
+  # and the cancelled duplicate showed up as "failing checks" on the pull request. Deploy pre-flight reads the pull
+  # request's run. For a branch with no pull request yet, start a run by hand (Actions > Run workflow).
   push:
-    branches-ignore: [main] # push to main is covered by deploy.yml's own path; avoid double-running the same commit here.
+    branches: [staging]
+  workflow_dispatch:
 
-# One CI run per branch: a push to a branch with an open pull request starts this workflow twice (push and
-# pull_request) for the same commit, and every new push left the previous runs going, so runs queued for runners and
-# the deploy pre-flight waited behind them. The newest run for a branch cancels the older ones (deploy pre-flight
+# One CI run per branch: every new push used to leave the previous runs going, so runs queued for runners and the
+# deploy pre-flight waited behind them. The newest run for a branch cancels the older ones (deploy pre-flight
 # ignores cancelled duplicates and accepts the commit on its green run).
 concurrency:
   group: ci-${{ github.head_ref || github.ref_name }}

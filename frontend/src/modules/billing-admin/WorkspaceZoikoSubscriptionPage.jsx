@@ -645,7 +645,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
                       {formatOrgMoney(subscription.price_amount, { default_currency: currency })}
                     </div>
                     <div className="text-xs text-slate-400 font-medium mt-0.5">
-                      per {subscription.billing_interval === "annual" ? "year" : "month"}
+                      {String(currency).toUpperCase()} per {subscription.billing_interval === "annual" ? "year" : "month"}
                     </div>
                   </div>
                 ) : isContractPlan ? (

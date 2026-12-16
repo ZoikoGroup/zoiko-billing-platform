@@ -14,7 +14,7 @@ import {
   PageSkeleton, ErrorState, DashboardHeader, DashboardStatCard, DASHBOARD_KPI_GRID,
   StatusBadge, Pagination, useConfirmationDialog, exportDashboardToCsv, exportDashboardToJson,
 } from "../../../components/billing-shared";
-import { countCoveredJurisdictions, formatTaxRate } from "./tax-helpers";
+import { countCoveredJurisdictions, formatTaxRate, TAX_RATE_EXPORT_COLUMNS } from "./tax-helpers";
 
 const ITEMS_PER_PAGE = 10;
 
@@ -205,10 +205,17 @@ export default function TaxRatesPage() {
 
   const handleExport = async (format) => {
     try {
-      const allData = await taxApi.list({ per_page: 100 });
-      const items = extractArray(allData);
+      // Page through the whole catalog (the API clamps per_page to 200).
+      const items = [];
+      for (let page = 1; page <= 50; page += 1) {
+        const data = await taxApi.list({ page, per_page: 200 });
+        const batch = extractArray(data);
+        items.push(...batch);
+        if (batch.length < 200 || (data?.total && items.length >= data.total)) break;
+      }
       const prefix = `tax-rates-${new Date().toISOString().split("T")[0]}`;
-      if (format === "csv") exportDashboardToCsv(items, prefix);
+      // One header row + one row per rate (BUG-08), with readable columns.
+      if (format === "csv") exportDashboardToCsv(items, prefix, TAX_RATE_EXPORT_COLUMNS);
       else exportDashboardToJson(items, prefix);
     } catch (err) {
       setError(err?.message || "Failed to export tax rates");
@@ -496,26 +503,25 @@ export default function TaxRatesPage() {
                 placeholder="e.g. India, US, EU"
                 className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="flex items-end pb-2.5">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={formData.is_active !== false} onChange={(e) => setFormData((p) => ({ ...p, is_active: e.target.checked }))}
-                    className="rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
-                  <span className="text-sm text-slate-700">Active</span>
-                </label>
-              </div>
-              <div className="flex items-end gap-4 pb-2.5">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={formData.is_compound} onChange={(e) => setFormData((p) => ({ ...p, is_compound: e.target.checked }))}
-                    className="rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
-                  <span className="text-sm text-slate-700">Compound Tax</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={formData.is_recoverable} onChange={(e) => setFormData((p) => ({ ...p, is_recoverable: e.target.checked }))}
-                    className="rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
-                  <span className="text-sm text-slate-700">Recoverable</span>
-                </label>
-              </div>
+            {/* One evenly spaced row of flags. The old 2-column grid squeezed
+                Compound Tax + Recoverable into half the width, so "Compound
+                Tax" wrapped onto two lines and sat out of line with Active. */}
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-3" role="group" aria-label="Tax rate options">
+              <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap">
+                <input type="checkbox" checked={formData.is_active !== false} onChange={(e) => setFormData((p) => ({ ...p, is_active: e.target.checked }))}
+                  className="h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
+                <span className="text-sm leading-none text-slate-700">Active</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap">
+                <input type="checkbox" checked={formData.is_compound} onChange={(e) => setFormData((p) => ({ ...p, is_compound: e.target.checked }))}
+                  className="h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
+                <span className="text-sm leading-none text-slate-700">Compound Tax</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap">
+                <input type="checkbox" checked={formData.is_recoverable} onChange={(e) => setFormData((p) => ({ ...p, is_recoverable: e.target.checked }))}
+                  className="h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
+                <span className="text-sm leading-none text-slate-700">Recoverable</span>
+              </label>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -551,7 +557,7 @@ export default function TaxRatesPage() {
             <div className="flex items-center gap-4">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={formData.is_default} onChange={(e) => setFormData((p) => ({ ...p, is_default: e.target.checked }))}
-                  className="rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
+                  className="h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand/30" />
                 <span className="text-sm text-slate-700">Default tax for this currency</span>
               </label>
             </div>

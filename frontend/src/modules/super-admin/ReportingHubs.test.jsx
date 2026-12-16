@@ -173,15 +173,15 @@ describe("AuditLogsPage", () => {
         <AuditLogsPage />
       </Wrapper>
     );
-    await waitFor(() => expect(screen.getByText("Invoice Finalization")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Invoicing is running normally")).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole("button", { name: /^pause$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^pause invoicing$/i }));
     const dialog = await screen.findByRole("dialog");
     const referenceInput = within(dialog).getByLabelText(/incident reference/i);
     expect(referenceInput).toBeRequired();
 
     // Submit stays disabled until reason + reference are both filled in.
-    const submit = within(dialog).getByRole("button", { name: /^pause$/i });
+    const submit = within(dialog).getByRole("button", { name: /^pause invoicing$/i });
     expect(submit).toBeDisabled();
 
     fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: "duplicate invoices" } });
@@ -189,8 +189,8 @@ describe("AuditLogsPage", () => {
     // MFA step-up is retired: no code is asked for.
     expect(within(dialog).queryByLabelText(/mfa code/i)).not.toBeInTheDocument();
 
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: /^pause$/i })).toBeEnabled());
-    fireEvent.click(within(dialog).getByRole("button", { name: /^pause$/i }));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: /^pause invoicing$/i })).toBeEnabled());
+    fireEvent.click(within(dialog).getByRole("button", { name: /^pause invoicing$/i }));
 
     await waitFor(() => expect(setInvoiceFinalizationBreaker).toHaveBeenCalledTimes(1));
     const [, reason, incidentReference] = setInvoiceFinalizationBreaker.mock.calls[0];
@@ -212,8 +212,8 @@ describe("AuditLogsPage", () => {
         <AuditLogsPage />
       </Wrapper>
     );
-    // findBy with a long timeout: on a loaded CI runner the tab can take longer than the 1 s default to render.
-    fireEvent.click(await screen.findByRole("button", { name: /^resume$/i }, { timeout: 15000 }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^resume invoicing$/i })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /^resume invoicing$/i }));
 
     const dialog = await screen.findByRole("dialog");
     // A resume is a release, not an engage — the server does not require a
@@ -221,7 +221,7 @@ describe("AuditLogsPage", () => {
     expect(within(dialog).queryByLabelText(/incident reference/i)).not.toBeInTheDocument();
 
     fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: "resolved" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: /^resume$/i }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^resume invoicing$/i }));
 
     await waitFor(() => expect(setInvoiceFinalizationBreaker).toHaveBeenCalledTimes(1));
     expect(setInvoiceFinalizationBreaker.mock.calls[0][2]).toBe("");
@@ -562,13 +562,40 @@ describe("ReliabilityPage", () => {
     // The stopped/failing job must be read first, not buried under the healthy one.
     expect(screen.getByText("Failing job").compareDocumentPosition(screen.getByText("Healthy job")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("boom")).toBeInTheDocument();
-    expect(screen.getByText(/1 failed/)).toBeInTheDocument();
+    expect(screen.getByText(/1 failing/)).toBeInTheDocument();
     // No fabricated "Integration Health" / "SLO" module tiles: this codebase
     // has no connector abstraction and no SLO policy engine to report on, so
     // the honest choice is to not render them at all (the header description
     // says so explicitly instead of showing a green lie).
     expect(screen.queryByText("Integration Health")).not.toBeInTheDocument();
     expect(screen.queryByText(/SLO \/ Error Budget/)).not.toBeInTheDocument();
+  });
+
+  it("explains when the scheduler is off and turns a raw SQL error into a plain sentence", async () => {
+    getJobTelemetry.mockResolvedValue({
+      scheduler_enabled: false,
+      jobs: [
+        {
+          job_name: "stripe_event_inbox_job",
+          display_name: "Stripe Webhook Inbox Worker (retries and dead-letter)",
+          last_status: "failed",
+          freshness: "unknown",
+          expected_interval_minutes: 1,
+          last_started_at: "2026-01-01T00:00:00Z",
+          last_error: '(psycopg.errors.UndefinedColumn) column stripe_events.next_attempt_at does not exist LINE 1: SELECT ...',
+        },
+      ],
+    });
+    render(
+      <Wrapper initialEntries={["/super-admin/reliability"]}>
+        <ReliabilityPage />
+      </Wrapper>
+    );
+    await waitFor(() => expect(screen.getByText("Stripe Webhook Inbox Worker")).toBeInTheDocument());
+    expect(screen.getByText(/Background jobs are switched off on this server/)).toBeInTheDocument();
+    expect(screen.getByText(/missing the "stripe_events.next_attempt_at" column/)).toBeInTheDocument();
+    expect(screen.getByText("Technical details")).toBeInTheDocument();
+    expect(screen.getByText(/normally runs every 1 min/)).toBeInTheDocument();
   });
 
   it("renders a retryable error — not the empty state — when job telemetry fails", async () => {

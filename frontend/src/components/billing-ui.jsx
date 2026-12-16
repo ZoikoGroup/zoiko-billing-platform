@@ -1171,12 +1171,42 @@ export function StickyFooter({ children, className = "", contentClassName = "mx-
     };
   }, []);
 
+  // The bar is position:fixed, so `right-0` pins it to the viewport edge even
+  // when the AI assistant panel (a flex sibling of the shell's <main>) is open
+  // and narrows the workspace — the bar then slid underneath the assistant
+  // and covered its composer. End the bar at the right edge of the outermost
+  // <main> instead. Without a measurable layout (tests, no shell) the
+  // class-based right-0 stays in effect.
+  const [barRight, setBarRight] = useState(null);
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar || typeof window === "undefined") return undefined;
+    let workspace = null;
+    for (let el = bar.parentElement; el; el = el.parentElement) {
+      if (el.tagName === "MAIN") workspace = el;
+    }
+    if (!workspace) return undefined;
+    const update = () => {
+      const rect = workspace.getBoundingClientRect();
+      setBarRight(rect.width > 0 ? Math.max(0, Math.round(window.innerWidth - rect.right)) : null);
+    };
+    update();
+    window.addEventListener("resize", update);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    observer?.observe(workspace);
+    return () => {
+      window.removeEventListener("resize", update);
+      observer?.disconnect();
+    };
+  }, []);
+
   return (
     <>
       <div aria-hidden="true" style={{ height: spacerHeight }} />
       <div
         ref={barRef}
         className={`fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_24px_rgba(0,0,0,0.06)] backdrop-blur lg:left-72 ${className}`}
+        style={barRight ? { right: barRight } : undefined}
       >
         <div className={contentClassName}>{children}</div>
       </div>

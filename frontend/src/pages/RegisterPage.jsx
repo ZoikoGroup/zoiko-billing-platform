@@ -27,6 +27,9 @@ import LandingHeader from "../landing/LandingHeader";
 import useMediaQuery from "../hooks/useMediaQuery";
 import { useUnsavedChangesGuard } from "../components/billing-ui";
 import Footer from "../landing/Footer";
+import { checkEmail, passwordProblem } from "../utils/credential-rules";
+import EmailFieldError from "../components/EmailFieldError";
+import PasswordStrength from "../components/PasswordStrength";
 import {
   FEATURE_META,
   LIMIT_META,
@@ -139,6 +142,13 @@ export default function RegisterPage() {
   const [showCompare, setShowCompare] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState(null);
+  // BUG-17: format plus misspelled / impossible domains, shown on blur and on
+  // submit. A Google-verified address needs no check.
+  const [emailChecked, setEmailChecked] = useState(false);
+  const emailProblem = emailChecked && !google ? checkEmail(form.adminEmail) : null;
+  // BUG-19: spaces are flagged as typed, the other rules on submit.
+  const [passwordChecked, setPasswordChecked] = useState(false);
+  const passwordError = form.password && (passwordChecked || /\s/.test(form.password)) ? passwordProblem(form.password) : null;
 
   // Below lg the order summary sits under the whole form, so the submit
   // button moves into a bar pinned to the bottom of the screen; an error
@@ -223,6 +233,14 @@ export default function RegisterPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     setLocalError(null);
+    setEmailChecked(true);
+    setPasswordChecked(true);
+    const badEmail = !google && checkEmail(form.adminEmail);
+    const badPassword = form.password && passwordProblem(form.password);
+    if (badEmail || badPassword) {
+      document.getElementById(badEmail ? "adminEmail" : "password")?.focus();
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await apiFetch("/api/auth/register", {
@@ -231,7 +249,7 @@ export default function RegisterPage() {
         body: {
           organization: form.orgName,
           name: form.adminName,
-          email: form.adminEmail,
+          email: form.adminEmail.trim(),
           ...(google ? { google_ticket: google.ticket } : {}),
           ...(form.password ? { password: form.password } : {}),
           phone: form.phone,
@@ -265,7 +283,7 @@ export default function RegisterPage() {
       navigate("/register/success", {
         state: {
           organizationName: form.orgName,
-          email: form.adminEmail,
+          email: form.adminEmail.trim(),
           startMode,
           planName: selectedPlan.name,
           trialDays: TRIAL_DAYS,
@@ -537,21 +555,30 @@ export default function RegisterPage() {
                   <Field id="adminEmail" label="Admin email" required>
                     <input id="adminEmail" type="email" required autoComplete="email" value={form.adminEmail}
                       readOnly={!!google} title={google ? "Verified by Google" : undefined}
-                      onChange={(e) => update("adminEmail", e.target.value)} placeholder="admin@company.com" className={inputCls} />
+                      onChange={(e) => { update("adminEmail", e.target.value); setEmailChecked(false); }}
+                      onBlur={() => { if (form.adminEmail.trim()) setEmailChecked(true); }}
+                      aria-invalid={emailProblem ? true : undefined}
+                      aria-describedby={emailProblem ? "adminEmail-error" : undefined}
+                      placeholder="admin@company.com" className={`${inputCls} ${emailProblem ? "border-red-400" : ""}`} />
+                    <EmailFieldError id="adminEmail-error" problem={emailProblem} onUse={(v) => update("adminEmail", v)} />
                   </Field>
                   <Field id="password" label={google ? "Password (optional)" : "Password"} required={!google}
-                    hint={google ? "Optional. Leave blank to sign in with Google only." : "At least 8 characters."}>
+                    hint={google ? "Optional. Leave blank to sign in with Google only." : undefined}>
                     <div className="relative">
                       <input id="password" type={showPassword ? "text" : "password"} required={!google} minLength={8}
                         autoComplete="new-password" value={form.password}
                         onChange={(e) => update("password", e.target.value)} placeholder="Create a password"
-                        className={`${inputCls} pr-11`} />
+                        aria-invalid={passwordError ? true : undefined}
+                        aria-describedby={passwordError ? "password-error password-strength" : "password-strength"}
+                        className={`${inputCls} pr-11 ${passwordError ? "border-red-400" : ""}`} />
                       <button type="button" onClick={() => setShowPassword((v) => !v)}
                         aria-label={showPassword ? "Hide password" : "Show password"}
                         className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
                         {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                       </button>
                     </div>
+                    {passwordError && <p id="password-error" role="alert" className="mt-1 text-xs font-medium text-red-600">{passwordError}</p>}
+                    <PasswordStrength id="password-strength" password={form.password} />
                   </Field>
                   <Field id="phone" label="Phone number" required>
                     <input id="phone" type="tel" required autoComplete="tel" value={form.phone}
