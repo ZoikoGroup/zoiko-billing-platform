@@ -19,7 +19,7 @@ from app.modules.billing.services.credit_note_service import CreditNoteService
 from app.modules.billing.services.refund_service import RefundService
 from app.modules.billing.services.write_off_service import WriteOffService
 from app.modules.tax import approval_thresholds as lim
-from app.modules.tax import approvals_inbox as inbox
+from app.modules.tax import finance_approvals_inbox as inbox
 from app.modules.tax.finance_approvals import FinanceApprovalRequest
 from tests.conftest import make_customer
 from tests.test_finance_checker import _fa, _hold_or_create, _issued, mode  # noqa: F401

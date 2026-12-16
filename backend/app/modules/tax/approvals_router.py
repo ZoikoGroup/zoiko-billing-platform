@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.dependencies import _role_value, get_current_finance_approver, get_current_org_admin, get_current_user, get_organization_id
 from app.core.exceptions import ForbiddenException
 from app.database import get_db
-from app.modules.tax import approval_thresholds, approvals_inbox, tenant_period_close
+from app.modules.tax import approval_thresholds, finance_approvals_inbox as approvals_inbox, tenant_period_close
 from app.modules.tax.approval_thresholds import ApprovalLimit  # noqa: F401  (registers the table for create_all)
 from app.modules.tax.tenant_period_close import PeriodDateRedirect, TenantPeriodClose  # noqa: F401
 

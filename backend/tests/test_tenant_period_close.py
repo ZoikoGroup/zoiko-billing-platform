@@ -17,7 +17,7 @@ from app.modules.auth.models import UserRole
 from app.modules.billing.models import InvoiceStatus
 from app.modules.billing.services.credit_note_service import CreditNoteService
 from app.modules.super_admin.models import ReconciliationException, ReconciliationRun
-from app.modules.tax import approvals_inbox as inbox
+from app.modules.tax import finance_approvals_inbox as inbox
 from app.modules.tax import tenant_period_close as tpc
 from app.modules.tax.tenant_period_close import PeriodDateRedirect
 from tests.conftest import make_customer, make_invoice

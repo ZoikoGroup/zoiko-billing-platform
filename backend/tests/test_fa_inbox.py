@@ -16,7 +16,7 @@ from app.modules.billing.models import (
     CreditNote, CreditNoteStatus, Refund, RefundStatus, WriteOff, WriteOffStatus,
 )
 from app.modules.notifications.models import InAppNotification
-from app.modules.tax import approvals_inbox as inbox
+from app.modules.tax import finance_approvals_inbox as inbox
 from app.modules.tax.approvals_router import get_approvals_viewer
 from app.modules.tax.finance_approvals import FinanceApprovalService
 from app.modules.tax.tenant_tax_service import TenantTaxService
