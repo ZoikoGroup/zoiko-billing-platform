@@ -15,8 +15,21 @@ logger = logging.getLogger("zoiko_billing")
 _BACKEND = Path(__file__).resolve().parent.parent.parent
 
 
+_code_head: Optional[str] = None
+
+
 def code_head() -> Optional[str]:
-    """The single Alembic head in the migration files shipped with this code (None if not exactly one)."""
+    """The single Alembic head in the migration files shipped with this code (None if not exactly one).
+
+    Reading it imports every migration file, so it is done once per process (main.py's lifespan warms it up) and not
+    on each /ready call. A failure is not remembered. The database side is never cached: it must always be current."""
+    global _code_head
+    if _code_head is None:
+        _code_head = _read_code_head()
+    return _code_head
+
+
+def _read_code_head() -> Optional[str]:
     try:
         from alembic.config import Config
         from alembic.script import ScriptDirectory

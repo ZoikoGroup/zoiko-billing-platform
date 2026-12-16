@@ -18,4 +18,4 @@ if [ "$WEB_CONCURRENCY" -le 1 ]; then
 fi
 exec gunicorn app.main:app -k uvicorn.workers.UvicornWorker \
   --workers "$WEB_CONCURRENCY" --bind "0.0.0.0:$PORT" \
-  --timeout "${GUNICORN_TIMEOUT:-60}" --graceful-timeout 30 --keep-alive 5
+  --timeout "${GUNICORN_TIMEOUT:-120}" --graceful-timeout 30 --keep-alive 5

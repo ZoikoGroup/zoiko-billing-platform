@@ -79,6 +79,9 @@ jobs:
           host: ${{ secrets.GCP_SSH_HOST }}
           username: ${{ secrets.GCP_SSH_USER }}
           key: ${{ secrets.GCP_SSH_KEY }}
+          # Covers the backend steps, the smoke test wait (up to 4 min) and the frontend build. The action's default
+          # is 10m, which could cut the build off half way.
+          command_timeout: 20m
           envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,BACKEND_HEALTH_PORT,ENABLE_RECURRING_BILLING_SCHEDULER,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID,TAX_IDENTIFIER_ENCRYPTION_KEY,TAX_IDENTIFIER_HASH_KEY
           script: |
             # Fail fast on any error so a bad install/build is never reported as a success.
@@ -383,12 +386,13 @@ jobs:
             fi
             SMOKE_URL="http://127.0.0.1:${SMOKE_PORT}"
             READY_BODY=""
-            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-              if READY_BODY="$(curl -fsS --max-time 10 "${SMOKE_URL}/ready" 2>/dev/null)"; then
+            DEADLINE=$((SECONDS + 240))
+            while [ "$SECONDS" -lt "$DEADLINE" ]; do
+              if READY_BODY="$(curl -fsS --max-time 30 "${SMOKE_URL}/ready" 2>/dev/null)"; then
                 break
               fi
               READY_BODY=""
-              echo "Waiting for backend /ready (attempt ${i}/12)..."
+              echo "Waiting for backend /ready..."
               sleep 5
             done
             if [ -z "$READY_BODY" ]; then
