@@ -37,6 +37,8 @@ EMAIL_FAILED = "email_failed"
 # Finance Approver flow (16 Dec 2026): something waits for approval / the maker is told the decision.
 APPROVAL_REQUESTED = "approval_requested"
 APPROVAL_DECIDED = "approval_decided"
+# A move to governed tax was rolled back by the Org Admin before the first governed document (16 Dec 2026).
+REGIME_MIGRATION_ROLLED_BACK = "regime_migration_rolled_back"
 
 # A failing mail server would otherwise post one bell row per attempted
 # email; one per kind of email per window is enough to say "email is broken".

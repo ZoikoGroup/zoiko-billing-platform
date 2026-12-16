@@ -42,9 +42,15 @@ export const FINANCE_APPROVER_ALLOWED_PREFIXES = [
 ];
 export const FINANCE_APPROVER_DENIED_SEGMENTS = ["create", "new", "edit", "settings", "profitability", "stripe-connect", "import"];
 
+// Subscriptions are read-only for a Finance Approver (decision of 16 Dec 2026): the list and one subscription's detail.
+// Plans, dashboard, reports and schedules are not on their menu; Payment settings stay with the Org Admin.
+const SUBSCRIPTIONS_ROOT = "/billing/subscriptions";
+
 export function financeApproverMayOpen(pathname) {
   const path = String(pathname || "").split("?")[0].replace(/\/+$/, "");
   if (path === "/billing") return true;
+  if (path === SUBSCRIPTIONS_ROOT) return true;
+  if (path.startsWith(`${SUBSCRIPTIONS_ROOT}/`)) return /^\d+$/.test(path.slice(SUBSCRIPTIONS_ROOT.length + 1));
   if (path.split("/").some((seg) => FINANCE_APPROVER_DENIED_SEGMENTS.includes(seg))) return false;
   return FINANCE_APPROVER_ALLOWED_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 }

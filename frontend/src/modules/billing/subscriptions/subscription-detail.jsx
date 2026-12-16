@@ -70,6 +70,7 @@ function KpiCard({ label, value, sub, color, icon: Icon }) {
 
 export default function SubscriptionDetailPage() {
   const { can } = useCapabilities();
+  const mayWrite = can("billing_document.write");   // a Finance Approver reads a subscription, nothing more
   // Only roles that may read the audit log ask for it (no background refusals for the others).
   const auditList = (query) => (can("audit_log.read") ? auditApi.list(query) : Promise.resolve([]));
   const { id } = useParams();
@@ -771,7 +772,7 @@ export default function SubscriptionDetailPage() {
             </div>
           </div>
 
-          <div className="bg-white rounded-3xl border border-slate-200 p-6">
+          {mayWrite && (<div className="bg-white rounded-3xl border border-slate-200 p-6">
             <h3 className="text-sm font-semibold text-slate-900 mb-3">Actions</h3>
             <div className="space-y-3">
 {subscription.status === "active" && (
@@ -840,7 +841,7 @@ export default function SubscriptionDetailPage() {
                 </button>
               )}
             </div>
-          </div>
+          </div>)}
 
           <div className="bg-white rounded-3xl border border-slate-200 p-6">
             <h3 className="text-sm font-semibold text-slate-900 mb-3">Subscription Health</h3>

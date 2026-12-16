@@ -325,6 +325,32 @@ def test_rollback_needs_a_reason_and_an_applied_move(m):
         tm.roll_back(m["db"], m["org"].id, m["admin"], row.id, "no")
 
 
+def _bell(m, user):
+    from app.modules.notifications.models import InAppNotification
+    return m["db"].query(InAppNotification).filter(InAppNotification.user_id == user.id,
+                                                   InAppNotification.kind == "regime_migration_rolled_back").all()
+
+
+def test_the_org_admin_alone_rolls_back_and_the_checkers_are_told_with_the_reason(m):
+    row = _confirm(m, _approve(m, _go(m)))
+    reason = "Pilot paused by the finance team"
+    tm.roll_back(m["db"], m["org"].id, m["admin2"], row.id, reason)          # an Org Admin, no second signature needed
+    fa, tta = _bell(m, m["checker"]), _bell(m, m["tta"])
+    assert len(fa) == 1 and reason in fa[0].body and fa[0].entity_id == row.id
+    assert tta == []        # a platform user has no organisation to hold a bell row: they see it on Tenant approvals
+    assert not _bell(m, m["admin2"])                                         # the person who did it is not told
+    audit = m["db"].query(BillingAuditLog).filter(BillingAuditLog.entity_type == "TenantRegimeMigration",
+                                                  BillingAuditLog.entity_id == row.id).all()
+    assert any((a.new_values or {}).get("reason") == reason for a in audit)
+
+
+def test_a_refused_rollback_notifies_nobody(m):
+    row = _confirm(m, _approve(m, _go(m)))
+    with pytest.raises(BadRequestException):
+        tm.roll_back(m["db"], m["org"].id, m["admin"], row.id, "no")
+    assert not _bell(m, m["checker"]) and not _bell(m, m["tta"])
+
+
 # ── tenants ───────────────────────────────────────────────────────────────
 
 def test_another_tenant_cannot_see_or_decide_a_migration(m):

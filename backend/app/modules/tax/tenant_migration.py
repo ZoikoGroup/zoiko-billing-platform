@@ -399,9 +399,33 @@ def roll_back(db: Session, organization_id: int, actor, migration_id: int, reaso
     BillingAuditService(db).log_no_commit(organization_id, actor.id, BillingAuditAction.UPDATE, "SellerLegalEntity", entity.id,
                                           old_values={"tax_regime": "GOVERNED"},
                                           new_values={"tax_regime": "LEGACY_MANUAL", "tenant_regime_migration_id": row.id, "reason": reason.strip()})
-    _audit(db, organization_id, actor.id, BillingAuditAction.UPDATE, row, new_values={"status": "ROLLED_BACK"})
+    _audit(db, organization_id, actor.id, BillingAuditAction.UPDATE, row, new_values={"status": "ROLLED_BACK", "reason": reason.strip()})
+    notify_rolled_back(db, organization_id, actor, row, entity, reason.strip())
     db.commit()
     return row
+
+
+def notify_rolled_back(db: Session, organization_id: int, actor, row, entity, reason: str) -> int:
+    """The Org Admin alone may roll back (only before the first governed document), but the people who checked the move are
+    told, with the reason: the tenant's Finance Approver(s) in the tenant, and every Tenant Tax Approver on the platform side."""
+    from app.modules.auth.models import PlatformRole, User
+    from app.modules.notifications import in_app
+
+    name = getattr(entity, "legal_name", None) or f"entity {row.seller_entity_id}"
+    title = f"Move to governed tax rolled back for {name}"
+    body = f"Rolled back by {getattr(actor, 'email', None) or f'user {actor.id}'}. Reason: {reason}"
+    n = in_app.notify_recipients(db, organization_id, in_app.REGIME_MIGRATION_ROLLED_BACK, title, roles=["finance_approver"],
+                                 exclude_user_ids=[actor.id], body=body, link="/billing/tax/governance/regime",
+                                 entity_type="TenantRegimeMigration", entity_id=row.id)
+    by_org: dict = {}
+    for uid, org in db.query(User.id, User.organization_id).filter(User.platform_role == PlatformRole.TENANT_TAX_APPROVER,
+                                                                    User.is_active == True).all():  # noqa: E712
+        if org is not None:                      # a bell row needs an organisation; the rest see it on Tenant approvals
+            by_org.setdefault(org, []).append(uid)
+    for org, ids in by_org.items():
+        n += in_app.notify_recipients(db, org, in_app.REGIME_MIGRATION_ROLLED_BACK, title, user_ids=ids, body=body,
+                                      link="/super-admin/tax-approvals", entity_type="TenantRegimeMigration", entity_id=row.id)
+    return n
 
 
 def cancel(db: Session, organization_id: int, actor, migration_id: int, reason: str) -> TenantRegimeMigration:

@@ -111,6 +111,9 @@ REFUSED_FOR_FA = [  # (method, path fragment): create/edit/issue billing documen
     ("POST", "/billing/write-offs"), ("POST", "/billing/stripe/connect/onboarding-url"), ("POST", "/billing/stripe/connect/disconnect"),
     ("POST", "/api/v1/tax/legal-entities"), ("POST", "/api/v1/tax/registrations"), ("POST", "/api/v1/tax/activations"),
     ("POST", "/api/v1/tax/legal-bases"), ("POST", "/auth/admin/users"), ("PUT", "/auth/admin/users/{user_id}"),
+    # Subscriptions are read-only for the Finance Approver (16 Dec 2026).
+    ("POST", "/subscriptions"), ("PUT", "/subscriptions/{subscription_id}"), ("POST", "/subscriptions/{subscription_id}/cancel"),
+    ("POST", "/subscriptions/{subscription_id}/pause"), ("POST", "/subscriptions/plans"),
 ]
 
 
@@ -181,3 +184,12 @@ def test_the_two_new_features_are_invisible_to_every_role_while_their_flags_are_
         c = capabilities_for(role)
         assert not any(c[k] for k in ("period_close.view", "period_close.request", "period_close.decide",
                                       "approval_threshold.propose", "approval_threshold.decide"))
+
+
+def test_the_finance_approver_reads_subscriptions(routes):
+    """List and detail are open to the Finance Approver (read-only); the writes above are refused."""
+    table = {(m, p): calls for ms, p, calls in routes for m in ms}
+    for frag in ("/subscriptions", "/subscriptions/{subscription_id}"):
+        hits = [v for k, v in table.items() if k[0] == "GET" and k[1].endswith(frag)]
+        assert hits, f"GET {frag} not found"
+        assert all(_passes(c, "finance_approver") for c in hits), f"GET {frag} refused for the Finance Approver"

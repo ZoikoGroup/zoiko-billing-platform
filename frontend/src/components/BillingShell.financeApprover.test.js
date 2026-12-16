@@ -20,6 +20,16 @@ describe("Finance Approver navigation", () => {
     expect(links).not.toContain("/billing/tax/configuration");
     expect(links).not.toContain("/billing/products");
   });
+  it("shows Subscriptions read-only: the list, no plans, create, reports or settings; payment settings stay out", () => {
+    const subs = financeApproverSections([
+      { label: "Subscriptions", children: [
+        { label: "Dashboard", href: "/billing/subscriptions/dashboard" }, { label: "Subscription List", href: "/billing/subscriptions" },
+        { label: "Plans", href: "/billing/subscriptions/plans" }, { label: "Create Subscription", href: "/billing/subscriptions/create" },
+        { label: "Reports", href: "/billing/subscriptions/reports" }, { label: "Settings", href: "/billing/subscriptions/settings" } ] },
+      { label: "Payments", children: [{ label: "Settings", href: "/billing/payments/settings" }] },
+    ]);
+    expect(subs.flatMap((s) => s.children.map((c) => c.href))).toEqual(["/billing/subscriptions"]);
+  });
   it("drops sections left empty", () => {
     expect(result.map((s) => s.label)).not.toContain("Products");
   });
