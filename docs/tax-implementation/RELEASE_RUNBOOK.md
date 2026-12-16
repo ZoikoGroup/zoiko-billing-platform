@@ -36,7 +36,7 @@ Trigger: a push to main (a merged PR) or "Run workflow". Only one deploy runs at
 4. `pip install -r requirements.txt` (retried once), then the key validity check (`validate_keys_at_startup`).
 5. `alembic upgrade head`: one transaction on Postgres, so a failure leaves the database unchanged. On success the script records the head the new code expects.
 6. Seeds (idempotent), worker unit installed, `zoiko-billing-backend` restarted (must be active), worker restarted (must be active after 5 s).
-7. Smoke test: `/ready` returns 200 and reports `schema.current` equal to the expected head; an unauthenticated `POST /api/auth/login` with a made-up user returns a 4xx (not a 5xx). The port is resolved by `backend/scripts/backend_port.sh`: the repository variable `BACKEND_HEALTH_PORT` if set, else `--port`/`--bind`/`APP_PORT`/`PORT` from the systemd unit, else `backend/.env`, else the socket held by the unit's main process. The deploy fails only if all of those are unavailable.
+7. Smoke test (waits up to 4 minutes for the backend to start): `/ready` returns 200 and reports `schema.current` equal to the expected head; an unauthenticated `POST /api/auth/login` with a made-up user returns a 4xx (not a 5xx). The port is resolved by `backend/scripts/backend_port.sh`: the repository variable `BACKEND_HEALTH_PORT` if set, else `--port`/`--bind`/`APP_PORT`/`PORT` from the systemd unit, else `backend/.env`, else the socket held by the unit's main process. The deploy fails only if all of those are unavailable.
 8. Frontend, in `/var/www/zoiko-billing-platform/app`: sync, `npm ci`, `npm run build`, verify `dist/index.html`, stage and atomically swap into `html/` (old hashed assets kept 14 days).
 Your log should end with "Deploy complete."
 
