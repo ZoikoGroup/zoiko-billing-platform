@@ -1,6 +1,7 @@
 import NoAccessNotice from "./NoAccessNotice";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { prefetchHandlers } from "../routePrefetch";
+import useApprovalCounts from "../hooks/useApprovalCounts";
 import { Link, NavLink, Navigate, useLocation, useNavigate } from "react-router-dom";
 import {
   X,
@@ -357,6 +358,33 @@ export const FOOTER_NAV_ITEMS = [
   { label: "Platform Support Access", href: "/organization-admin/privileged-access-log", icon: Shield },
 ];
 
+// Approvals inbox (16 Dec 2026): the Org Admin sees it, the Finance Approver decides in it. `badge` shows the waiting count.
+export const APPROVALS_NAV_ITEM = { label: "Approvals", href: "/billing/approvals", icon: ClipboardCheck, badge: true };
+// Period close and approval limits, shown only while the server says the person may use them.
+export const FINANCE_CONTROLS_NAV_ITEM = { label: "Finance controls", href: "/billing/finance/period-close", icon: Scale };
+
+// A Finance Approver sees only what they can use: the inbox, finance controls, invoices / customers / notes to read, the
+// money screens they review, and the tax reports and approvals. Everything that creates or edits is not in their menu
+// (the server refuses it anyway). Matched by the start of the link.
+export const FINANCE_APPROVER_NAV_ALLOWED = [
+  "/billing/customers", "/billing/invoices", "/billing/credit-notes", "/billing/debit-notes", "/billing/invoicing/reports",
+  "/billing/payments", "/billing/refunds", "/billing/write-offs", "/billing/tax/dashboard", "/billing/tax/exceptions",
+  "/billing/tax/governance", "/billing/tax/reports", "/billing/reports",
+];
+// Of those, entries that would create or edit are left out.
+const FINANCE_APPROVER_NAV_DENIED = [
+  "/billing/invoices/create", "/billing/invoices/settings", "/billing/invoice-schedules", "/billing/customers/settings",
+  "/billing/payments/settings", "/billing/customers/profitability",
+];
+
+export function financeApproverSections(sections) {
+  const allowed = (href) => FINANCE_APPROVER_NAV_ALLOWED.some((p) => href === p || href?.startsWith(`${p}/`))
+    && !FINANCE_APPROVER_NAV_DENIED.some((p) => href === p || href?.startsWith(`${p}/`));
+  return sections
+    .map((section) => (section.children ? { ...section, children: section.children.filter((c) => allowed(c.href)) } : section))
+    .filter((section) => !section.children || section.children.length > 0);
+}
+
 // The Finance Approver has accounting export and payout reconciliation (15 Dec 2026), not Stripe connect.
 export const FINANCE_FOOTER_NAV_ITEMS = [
   {
@@ -430,7 +458,7 @@ export function toggleSectionIn(choice, section, pathname, search, sections) {
 
 const sectionPanelId = (label) => `nav-section-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
-function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sectionStyle = false, current }) {
+function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sectionStyle = false, current, badgeCount }) {
   const hasActiveChild = item.children
     ? item.children.some((child) => isActive(child.href, pathname, search))
     : false;
@@ -490,6 +518,12 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
     >
       <item.icon className="h-4 w-4 shrink-0" />
       <span className="flex-1 truncate">{item.label}</span>
+      {item.badge && typeof badgeCount === "number" && badgeCount > 0 ? (
+        <span data-testid="approvals-badge" aria-label={`${badgeCount} waiting`}
+          className="ml-auto inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-amber-400 px-1.5 text-[11px] font-bold leading-5 text-slate-900">
+          {badgeCount > 99 ? "99+" : badgeCount}
+        </span>
+      ) : null}
     </NavLink>
   );
 }
@@ -697,6 +731,12 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
     ? { ...section, children: section.children.filter((c) => (!c.billingAdminOnly || (role === "billing_admin" && can("stripe_connect.manage"))) && (!c.legacyTaxOnly || usesLegacyTax)) }
     : section));
 
+  const finance = role === "finance_approver";
+  const sectionsForRole = finance ? financeApproverSections(visibleSections) : visibleSections;
+  const showApprovals = can("approvals.view");
+  const showFinanceControls = can("period_close.view") || can("approval_threshold.propose") || can("approval_threshold.decide");
+  const { total: approvalsWaiting } = useApprovalCounts(showApprovals && !locked);
+
   const visibleTop = TOP_NAV_ITEMS.filter((item) => !item.orgAdminOnly || role !== "billing_admin");
 
   const showWorkspace = role === "billing_admin";
@@ -704,7 +744,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
 
   const visibleFooter = role === "org_admin" ? FOOTER_NAV_ITEMS : role === "finance_approver" ? FINANCE_FOOTER_NAV_ITEMS : [];
   // Footer groups (Payments & Integrations) take part in the same single-expand accordion as the sections.
-  const accordionSections = [...visibleSections, ...visibleFooter.filter((item) => item.children)];
+  const accordionSections = [...sectionsForRole, ...visibleFooter.filter((item) => item.children)];
 
   // Single-expand: opening a section closes the previously open one. With no
   // explicit toggle on the current route, the section containing the route
@@ -796,6 +836,18 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
           </div>
         ) : null}
 
+        {showApprovals || showFinanceControls ? (
+          <div className={`${finance ? "mb-4" : "mb-6"} space-y-1.5`} data-testid="finance-nav">
+            {showApprovals ? (
+              <MenuItem item={APPROVALS_NAV_ITEM} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle
+                badgeCount={approvalsWaiting} />
+            ) : null}
+            {showFinanceControls ? (
+              <MenuItem item={FINANCE_CONTROLS_NAV_ITEM} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle />
+            ) : null}
+          </div>
+        ) : null}
+
         {showWorkspace ? (
           <div className="mb-6">
             <p className="mb-3 px-4 text-[10px] font-bold uppercase tracking-[0.32em] text-[#64748B]">
@@ -819,7 +871,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
           {showWorkspace ? "Billing" : "Navigation"}
         </p>
 
-        {visibleSections.map((section) => (
+        {sectionsForRole.map((section) => (
           <MenuItem
             key={section.label}
             item={section}

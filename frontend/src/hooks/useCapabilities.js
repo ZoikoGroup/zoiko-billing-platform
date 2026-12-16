@@ -33,6 +33,21 @@ const ROLE_DEFAULTS = {
   "product.bulk_delete": BILLING,
   "accounting_export.use": [...BILLING, "finance_approver"],
   "payout_reconciliation.manage": [...BILLING, "finance_approver"],
+  // Finance Approver model (16 Dec 2026).
+  "invoice.read": [...BILLING, "finance_approver", "auditor"],
+  "customer.read": [...BILLING, "finance_approver", "auditor"],
+  "billing_document.write": BILLING,
+  "org_settings.write": ["org_admin", "super_admin"],
+  "users.manage": ["org_admin", "super_admin"],
+  "india_evidence.manage": ["org_admin", "finance_approver", "super_admin"],
+  "approvals.view": ["org_admin", "finance_approver"],
+  "approvals.decide": ["finance_approver"],
+  // Period close and approval limits are behind their own switches (off by default): hidden until the server says so.
+  "period_close.view": [],
+  "period_close.request": [],
+  "period_close.decide": [],
+  "approval_threshold.propose": [],
+  "approval_threshold.decide": [],
 };
 
 export function defaultCapabilities(role) {

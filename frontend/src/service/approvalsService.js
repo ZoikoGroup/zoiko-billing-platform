@@ -1,0 +1,21 @@
+import { api } from "./api";
+
+/**
+ * Approvals inbox, tenant period close and approval limits (16 Dec 2026). The server scopes every call to the signed-in
+ * user's organization and decides who may do what; these functions only carry the requests.
+ */
+const A = "/api/v1/approvals";
+const F = "/api/v1/finance";
+
+export const listApprovals = ({ tab } = {}) => api.get(A, { params: tab && tab !== "all" ? { tab } : {} });
+export const getApprovalCounts = () => api.get(`${A}/counts`);
+export const approveItem = (type, id, body = {}) => api.post(`${A}/${type}/${id}/approve`, body);
+export const rejectItem = (type, id, reason) => api.post(`${A}/${type}/${id}/reject`, { reason });
+
+export const listPeriodCloses = () => api.get(`${F}/period-close`);
+export const previewPeriodClose = (period) => api.get(`${F}/period-close/preview`, { params: { period } });
+export const requestPeriodClose = (body) => api.post(`${F}/period-close`, body);
+export const requestPeriodReopen = (id, reason) => api.post(`${F}/period-close/${id}/reopen`, { reason });
+
+export const listApprovalLimits = () => api.get(`${F}/approval-limits`);
+export const proposeApprovalLimit = (body) => api.post(`${F}/approval-limits`, body);

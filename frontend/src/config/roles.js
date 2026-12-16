@@ -14,6 +14,14 @@ export const ROLE_LABELS = {
   [ROLES.AUDITOR]: "Auditor",
 };
 
+// One line per tenant role, shown in the role picker (mirrors GET /api/auth/admin/users/approver-status).
+export const ROLE_DESCRIPTIONS = {
+  [ROLES.ORG_ADMIN]: "Runs the organization: users, settings, tax setup and payments. Makes changes that a Finance Approver checks.",
+  [ROLES.BILLING_ADMIN]: "Day-to-day invoicing: customers, products, quotes, invoices, credit and debit notes. Cannot approve.",
+  [ROLES.FINANCE_APPROVER]: "The organization's second pair of eyes: approves credit notes, refunds, write-offs, tax changes, debit notes, export setup and period close. Cannot create or edit billing documents.",
+  [ROLES.AUDITOR]: "Read-only access for review. Cannot change or approve anything.",
+};
+
 export const ROLE_DEFAULT_REDIRECT = {
   [ROLES.SUPER_ADMIN]: "/dashboard",
   [ROLES.ORG_ADMIN]: "/organization-admin/dashboard",

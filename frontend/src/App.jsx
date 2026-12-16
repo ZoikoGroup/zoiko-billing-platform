@@ -130,6 +130,8 @@ const TaxSettingsPage = lazyRoute(() => import("./modules/billing/tax/settings")
 const TaxExceptionsPage = lazyRoute(() => import("./modules/billing/tax/exceptions"));
 // ZB-TAX-ARCH-001 Phase 5b: tenant Settings → Taxes (governance screens T1–T8).
 const TaxGovernancePage = lazyRoute(() => import("./modules/tax-governance/TaxGovernancePage"));
+const ApprovalsPage = lazyRoute(() => import("./modules/approvals/ApprovalsPage"));
+const FinanceControlsPage = lazyRoute(() => import("./modules/approvals/FinanceControlsPage"));
 
 const CommercialOrganizationsPage = lazyRoute(() => import("./modules/super-admin/OrganizationsPage"));
 const PlanManagementPage = lazyRoute(() => import("./modules/super-admin/PlanManagementPage"));
@@ -247,6 +249,8 @@ const BILLING_ROUTES = [
   { path: "/billing/tax/exceptions", element: <TaxExceptionsPage /> },
   { path: "/billing/tax/governance", element: <Navigate to="/billing/tax/governance/overview" replace /> },
   { path: "/billing/tax/governance/:section", element: <TaxGovernancePage /> },
+  { path: "/billing/approvals", element: <ApprovalsPage /> },
+  { path: "/billing/finance/period-close", element: <FinanceControlsPage /> },
   { path: "/billing/collections-receivables", element: <CollectionsReceivablesPage /> },
   { path: "/billing/collections/dashboard", element: <CollectionsDashboardPage /> },
   { path: "/billing/collections/:id", element: <CollectionsCaseDetailPage /> },
