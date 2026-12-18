@@ -280,6 +280,11 @@ jobs:
           python scripts/ci_shard.py ${{ matrix.shard }} 4 > shard-files.txt
           echo "$(wc -l < shard-files.txt) test files in this shard"
           python -m pytest -q $(cat shard-files.txt)
+      # Prints the name and outcome of each preload-switch test (the os.fork and gunicorn-settings tests only run on Linux),
+      # so a skip can never hide. The file also runs in its shard; this repeat takes seconds.
+      - name: Preload switch tests, named (-rA)
+        if: matrix.shard == 1
+        run: python -m pytest tests/test_gunicorn_preload_switch.py -v -rA
 
   # Informational only (known cross-file state issue when combined with the gate; tracked separately). Its own job so
   # it no longer delays the required backend-tests check by ~10 min.
