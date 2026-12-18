@@ -875,3 +875,6 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 ## 18 Dec 2026: docs-only repair (analysis follow-up)
 - CLOSEOUT_REGISTER.csv: six rows with unquoted commas fixed (ROLE-FA-RULES-MATRIX, ROLE-FA-UX, ROLE-FA-FALLBACK, ROLE-FA-REROUTE, ROLE-FA-JOURNEYS-FALLBACK, TENANT-MIGRATION-CONFIRM-UI). Checked with Python csv: 283 rows, 12 columns each, every status valid, no duplicate ids. Source of truth totals: TESTED 197, BLOCKED 86, total 283 (earlier text said 198/86/284).
 - CLOSEOUT_REGISTER.md table rebuilt from the CSV (it was missing 13 records and showed 4 stale rows; no generator script exists, so it was done by hand-run script); totals, acceptance-row line and milestone 1 line updated. Totals aligned in RELEASE_PACK_2026-12.md. NEXT_MAJOR_TASKS.md status table dated 18 Dec; FINAL_REPORT.md marked superseded by STATUS_2026-12-18.md. No code, tests or migrations changed.
+
+## 18 Dec 2026 (salvaged audit tests)
+- Added four tests from the old QA stash (commit b2c10dc) to backend/tests/test_platform_audit.py: actor_role/reason/correlation_id persist and return, legacy rows with NULL new columns, mixed old and new rows paginate, no PUT/PATCH/DELETE route on any audit path. The stash conftest/StaticPool change was not taken. File: 28 passed, none skipped, no app code changed. The stash is kept until you confirm.
