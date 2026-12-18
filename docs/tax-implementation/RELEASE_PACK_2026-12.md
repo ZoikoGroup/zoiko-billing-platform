@@ -45,7 +45,7 @@ This pack replaces ROUND3_RELEASE_PACK.md for the next release. Round 3 was merg
 - `GET /billing/disputes` and `/billing/disputes/{id}` and the screens `/billing/disputes` and `/billing/disputes/:id`: provider dispute ID, status, amount, linked payment and invoice, evidence due date, outcome; the fee shows "Not recorded" (the webhook does not store it). Org Admin and Finance Approver view; Billing Admin reads; no write route; no Stripe code changed; another tenant's id answers 404. **No new migration and no flag.**
 
 ### Documentation and tooling
-- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (284 records: 198 TESTED, 86 BLOCKED, none OPEN or IN_PROGRESS), development seed scripts (local only; they are not run by any workflow).
+- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (283 records: 197 TESTED, 86 BLOCKED, none OPEN or IN_PROGRESS; counted from the CSV on 18 Dec), development seed scripts (local only; they are not run by any workflow).
 
 ## 2. Migrations not on main, in order
 Main's only head is `a7d3e9b1c5f2` (support email on billing configuration). The branch adds six migrations in one chain and **one head**:
@@ -234,4 +234,5 @@ No flag switched on, no real ZoikoSuite delivery (refusing transport), no agreed
 - Release owner: the switch-on sequence in section 7; the maintenance window; the names for the three roles in section 6.
 - Product and CTO: the unflagged fallback for tenants without a Finance Approver (an Org Admin can now decide what only a Finance Approver could).
 - Finance Approver export and payout reconciliation access: confirmed in the rehearsal (item 29).
-- Suite team: allocation projection `proj/2` (ZS-INT-ALLOCATION-PROJ2 stays OPEN).
+- Suite team: allocation projection `proj/2` is drafted behind its own flag (off) and is BLOCKED on the Suite team (ZS-INT-ALLOCATION-PROJ2 is BLOCKED in the register, not OPEN).
+- Release owner: PR #194 (tax/p0-gaps into main) is open, clean and CI green; it is not merged. The last five main deploys failed at the SSH deploy step and staging has never run (STATUS_2026-12-18.md).

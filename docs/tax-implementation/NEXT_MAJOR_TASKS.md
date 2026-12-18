@@ -1,5 +1,7 @@
-# Zoiko Billing — next major tasks (updated 8 December 2026)
+# Zoiko Billing — next major tasks (updated 18 December 2026)
 
+> **Status 18 Dec 2026:** the status table below is current as of 18 Dec; full detail is in STATUS_2026-12-18.md. PR #194 (tax/p0-gaps) is open; nothing is merged or live.
+>
 > **Status 9 Dec 2026:** Tools for the release evidence bundle (spec 04 §9.2) and UK/AU pilot readiness are built (Parts B and C of the 9 Dec prompt; see PILOT_RUNBOOK_UK_AU.md). The people inputs they need (gate signatures, pilot tenants, verified registrations, box-mapping confirmation) are still open.
 
 Save as docs/tax-implementation/NEXT_MAJOR_TASKS.md (replace the old one).
@@ -28,13 +30,13 @@ Testing rule (lesson from 7 Dec: the full suite takes hours on the laptop):
 run only the test files you touched locally; the full suite runs in GitHub
 CI after the push. Run the local full suite only if CI is unavailable.
 
-| # | Task | Type | Depends on | Status (8 Dec) |
+| # | Task | Type | Depends on | Status (18 Dec) |
 |---|------|------|-----------|------|
 | 0 | Production login incident | Analysis | — | DONE — fixed 7 Dec (missing tax key secret) |
 | 1 | Round 3 merge readiness (migration fork) | Code | — | DONE (0479017 + graph test) |
-| 4 | Release safety: pre-flight, rollback, smoke test | CI/CD | 1 | DONE in 7 Dec run — verify CI green |
-| 10 | **Close-out register** (the deliverable both close-out docs demand) | Analysis + docs | — | NEXT |
-| 2 | Close the acceptance-matrix gaps (now incl. close-out test IDs) | Code + tests | 10 | NEXT |
+| 4 | Release safety: pre-flight, rollback, smoke test | CI/CD | 1 | Pre-flight, rollback and smoke test built. CI green on PR #194, but the last five main deploys (14 to 16 Dec) failed at the SSH deploy step and the staging workflow has never run; cause needs the Actions log |
+| 10 | **Close-out register** (the deliverable both close-out docs demand) | Analysis + docs | — | DONE: CLOSEOUT_REGISTER.csv/.md, 283 records (197 TESTED, 86 BLOCKED, none OPEN) |
+| 2 | Close the acceptance-matrix gaps (now incl. close-out test IDs) | Code + tests | 10 | ENGINEERING DONE: 46 acceptance rows stay BLOCKED on vendors or people (QA lead, Tax Lead, Procurement) |
 | 11 | Stripe Connect webhooks & payment lifecycle (P01–P14) | Code + tests | — | ENGINEERING DONE 8 Dec (P13 logic on fixtures); needs the human Stripe sandbox run |
 | 12 | Operational readiness: metrics, alerts, exceptions, drills | Code + docs | — | ENGINEERING DONE 8 Dec; thresholds provisional, drills are people work |
 | 13 | Market capability registry + tax reporting screens | Code | 10 | DONE 8 Dec (registry, platform screen, tenant report API and screens) |
@@ -42,8 +44,9 @@ CI after the push. Run the local full suite only if CI is unavailable.
 | 5 | Vendor readiness kits | Code + docs | — | ENGINEERING DONE 8 Dec for AvaTax, Vertex, IRP, HMRC, ABN, VIES, ZoikoSuite; Stripe owned elsewhere; real clients wait for contracts |
 | 6 | Architecture v2.0 gap map | Analysis | architecture document | BLOCKED — document not found |
 | 7 | Invoice approval workflow | Code | 6 + approval | BLOCKED |
-| 8 | ZoikoSuite connection | Code | ZoikoSuite answers | BLOCKED |
+| 8 | ZoikoSuite connection | Code | ZoikoSuite answers | Billing side BUILT and TESTED against a synthetic double (14 to 16 Dec; transport refuses, flags off); live connection and contract freeze BLOCKED on the Suite team, Security and Finance |
 | 9 | Live vendor integration | Code | contracts + sandbox credentials | BLOCKED |
+| 14 | Finance Approver model, rollout controls, tenant legacy-to-governed migration, tenant disputes view | Code + tests | — | DONE 16 Dec, TESTED, behaviour changes off by default; in PR #194, not merged |
 
 Tasks 0, 1 and 4 are kept below for reference.
 
