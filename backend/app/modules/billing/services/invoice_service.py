@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import base64
 import hashlib
 import hmac
@@ -178,7 +179,7 @@ class InvoiceService:
         self._claim_issue(inv)
         gate.apply(inv, quote)
         inv.status = InvoiceStatus.SENT
-        inv.sent_at = datetime.utcnow()
+        inv.sent_at = utc_now_naive()
         gate.commit(inv, quote, actor_id)
         self.db.add(InvoiceStatusHistory(organization_id=inv.organization_id, invoice_id=inv.id,
                                          from_status=old_status, to_status=InvoiceStatus.SENT.value,
@@ -409,7 +410,7 @@ class InvoiceService:
             item_data["exchange_rate"] = Decimal("1")
             item_data["converted_amount"] = Decimal(str(original_amount))
             item_data["unit_price"] = Decimal(str(original_amount))
-            item_data["exchange_rate_timestamp"] = datetime.utcnow()
+            item_data["exchange_rate_timestamp"] = utc_now_naive()
             return item_data
         
         # Fetch rate from ExchangeRateService
@@ -430,7 +431,7 @@ class InvoiceService:
         item_data["exchange_rate"] = rate
         item_data["converted_amount"] = converted_amount
         item_data["unit_price"] = converted_amount
-        item_data["exchange_rate_timestamp"] = timestamp or datetime.utcnow()
+        item_data["exchange_rate_timestamp"] = timestamp or utc_now_naive()
         
         return item_data
 
@@ -1177,7 +1178,7 @@ class InvoiceService:
         self._stamp_issue_tax_context(inv, organization_id)
         self._claim_issue(inv)
         inv.status = InvoiceStatus.SENT
-        inv.sent_at = datetime.utcnow()
+        inv.sent_at = utc_now_naive()
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.SENT, updated_by)
         self._record_invoice_tax_snapshots(invoice_id, organization_id, updated_by)
         from app.modules.zoikosuite import recording as zs_recording
@@ -1376,7 +1377,7 @@ class InvoiceService:
         if balance <= 0:
             return None
 
-        today = datetime.utcnow().date()
+        today = utc_now_naive().date()
         if org_has_dunning_fees(self.db, organization_id):
             days_overdue = (today - inv.due_date).days if inv.due_date else 0
             level = late_fee_level(self.db, organization_id, days_overdue)
@@ -1530,8 +1531,8 @@ class InvoiceService:
 
         review_url = f"{settings.FRONTEND_URL.rstrip('/')}/invoice/{self._public_invoice_token(invoice_id)}"
 
-        issue_date_str = _fmt_short_date(inv.issue_date or inv.created_at or datetime.utcnow())
-        due_date_str = _fmt_short_date(inv.due_date or datetime.utcnow())
+        issue_date_str = _fmt_short_date(inv.issue_date or inv.created_at or utc_now_naive())
+        due_date_str = _fmt_short_date(inv.due_date or utc_now_naive())
         items = self.item_repo.list_by_invoice(organization_id, invoice_id)
         # Line items and totals formatted by the billing service
         # (document_lines); the email template only displays them, in the
@@ -1611,7 +1612,7 @@ class InvoiceService:
         # invoice actually transitioned to SENT and committed (with the
         # governed tax quote, when there is one, in the same transaction).
         inv.status = InvoiceStatus.SENT
-        inv.sent_at = datetime.utcnow()
+        inv.sent_at = utc_now_naive()
         if governed_quote is not None:
             self._governed_gate().commit(inv, governed_quote, sent_by)
         from app.modules.zoikosuite import recording as zs_recording
@@ -2074,7 +2075,7 @@ class InvoiceService:
         inv.balance_due = (inv.balance_due or Decimal("0")) - amount
         if inv.balance_due <= 0:
             inv.status = InvoiceStatus.PAID
-            inv.paid_at = datetime.utcnow()
+            inv.paid_at = utc_now_naive()
         else:
             inv.status = InvoiceStatus.PARTIALLY_PAID
         safe_commit_and_refresh(self.db, inv)
@@ -2166,7 +2167,7 @@ class InvoiceService:
         if inv.balance_due > 0:
             if (inv.paid_amount or Decimal("0")) > 0:
                 inv.status = InvoiceStatus.PARTIALLY_PAID
-            elif inv.due_date and inv.due_date < datetime.utcnow().date():
+            elif inv.due_date and inv.due_date < utc_now_naive().date():
                 inv.status = InvoiceStatus.OVERDUE
             else:
                 inv.status = InvoiceStatus.SENT
@@ -2186,7 +2187,7 @@ class InvoiceService:
         self._validate_status_transition(inv.status, InvoiceStatus.CANCELLED)
         old_status = inv.status.value
         inv.status = InvoiceStatus.CANCELLED
-        inv.cancelled_at = datetime.utcnow()
+        inv.cancelled_at = utc_now_naive()
         inv.cancellation_reason = reason
         inv.public_link_version = (getattr(inv, "public_link_version", 1) or 1) + 1
         self._void_provider_transaction(inv, updated_by)
@@ -2203,7 +2204,7 @@ class InvoiceService:
             self._validate_status_transition(inv.status, InvoiceStatus.CANCELLED)
         old_status = inv.status.value
         inv.status = InvoiceStatus.CANCELLED
-        inv.cancelled_at = datetime.utcnow()
+        inv.cancelled_at = utc_now_naive()
         inv.cancellation_reason = reason or "Voided"
         # is_active is deliberately left alone: the invoice list filters on it,
         # so clearing it made a voided (issued, numbered) invoice vanish from

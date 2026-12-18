@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime
 from decimal import Decimal
@@ -200,7 +201,7 @@ class PaymentService:
             data["payment_type"] = PaymentType.MANUAL
         if not data.get("status"):
             data["status"] = PaymentStatus.CLEARED
-        cleared_at = datetime.utcnow() if data["status"] == PaymentStatus.CLEARED else None
+        cleared_at = utc_now_naive() if data["status"] == PaymentStatus.CLEARED else None
         from app.modules.zoikosuite import recording as zs_recording
 
         try:
@@ -301,7 +302,7 @@ class PaymentService:
                 f"Cannot change status of payment {payment.payment_number} after it has been allocated"
             )
         if status == PaymentStatus.CLEARED:
-            payment.cleared_at = datetime.utcnow()
+            payment.cleared_at = utc_now_naive()
         payment.status = status
         for k, v in data.items():
             if hasattr(payment, k) and v is not None:
@@ -629,7 +630,7 @@ class PaymentService:
         if invoice.balance_due <= 0:
             invoice.balance_due = Decimal("0")
             invoice.status = InvoiceStatus.PAID
-            invoice.paid_at = datetime.utcnow()
+            invoice.paid_at = utc_now_naive()
         else:
             invoice.status = InvoiceStatus.PARTIALLY_PAID
         if old_status != invoice.status:

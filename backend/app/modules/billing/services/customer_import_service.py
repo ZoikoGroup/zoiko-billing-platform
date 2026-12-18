@@ -15,6 +15,7 @@ Supports:
 """
 
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 import csv
 import io
@@ -525,7 +526,7 @@ class CustomerImportService:
                 counts["valid"] += 1
 
         session_id = str(uuid.uuid4())
-        expires_at = datetime.utcnow().isoformat() + "Z+1800s"
+        expires_at = utc_now_naive().isoformat() + "Z+1800s"
 
         _PREVIEW_CACHE[(session_id, organization_id)] = {
             "rows": processed,

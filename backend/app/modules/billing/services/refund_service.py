@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime
 from decimal import Decimal
@@ -401,7 +402,7 @@ class RefundService:
 
         if below_limit(self.db, organization_id, refund.currency, refund.amount):
             # Below the organization's approved limit: approved without a person (the limit itself was approved).
-            refund.status, refund.approved_at, refund.approved_by = RefundStatus.APPROVED, datetime.utcnow(), None
+            refund.status, refund.approved_at, refund.approved_by = RefundStatus.APPROVED, utc_now_naive(), None
             self._record_status_history(organization_id, refund_id, RefundStatus.PENDING_APPROVAL.value,
                                         RefundStatus.APPROVED.value, updated_by, "Below the organization's approval limit")
             self.db.commit()
@@ -429,7 +430,7 @@ class RefundService:
         self._validate_status_transition(refund.status, RefundStatus.APPROVED)
         old_status = refund.status.value
         refund.status = RefundStatus.APPROVED
-        refund.approved_at = datetime.utcnow()
+        refund.approved_at = utc_now_naive()
         refund.approved_by = updated_by
         safe_commit_and_refresh(self.db, refund)
         self._record_status_history(organization_id, refund_id, old_status, RefundStatus.APPROVED.value, updated_by, reason)
@@ -474,7 +475,7 @@ class RefundService:
         self._validate_status_transition(refund.status, RefundStatus.CANCELLED)
         old_status = refund.status.value
         refund.status = RefundStatus.CANCELLED
-        refund.cancelled_at = datetime.utcnow()
+        refund.cancelled_at = utc_now_naive()
         refund.cancelled_by = updated_by
         refund.cancellation_reason = reason
         safe_commit_and_refresh(self.db, refund)
@@ -492,7 +493,7 @@ class RefundService:
         self._validate_status_transition(refund.status, RefundStatus.PROCESSING)
         old_status = refund.status.value
         refund.status = RefundStatus.PROCESSING
-        refund.processing_started_at = datetime.utcnow()
+        refund.processing_started_at = utc_now_naive()
         refund.processed_by = updated_by
         if gateway_refund_id:
             refund.gateway_refund_id = gateway_refund_id
@@ -519,7 +520,7 @@ class RefundService:
 
         old_status = refund.status.value
         refund.status = RefundStatus.COMPLETED
-        refund.completed_at = datetime.utcnow()
+        refund.completed_at = utc_now_naive()
         safe_commit_and_refresh(self.db, refund)
         self._record_status_history(organization_id, refund_id, old_status, RefundStatus.COMPLETED.value, updated_by)
         self.audit.log(organization_id, updated_by, BillingAuditAction.REFUND, "Refund", refund_id)

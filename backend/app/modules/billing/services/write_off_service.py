@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime
 from decimal import Decimal
@@ -260,7 +261,7 @@ class WriteOffService:
         from app.modules.tax.approval_thresholds import below_limit
 
         if below_limit(self.db, organization_id, write_off.currency, write_off.amount):
-            write_off.status, write_off.approved_at, write_off.approved_by = WriteOffStatus.APPROVED, datetime.utcnow(), None
+            write_off.status, write_off.approved_at, write_off.approved_by = WriteOffStatus.APPROVED, utc_now_naive(), None
             self._record_status_history(organization_id, write_off_id, WriteOffStatus.PENDING_APPROVAL.value,
                                         WriteOffStatus.APPROVED.value, updated_by, "Below the organization's approval limit")
             self.db.commit()
@@ -289,7 +290,7 @@ class WriteOffService:
         self._validate_status_transition(write_off.status, WriteOffStatus.APPROVED)
         old_status = write_off.status.value
         write_off.status = WriteOffStatus.APPROVED
-        write_off.approved_at = datetime.utcnow()
+        write_off.approved_at = utc_now_naive()
         write_off.approved_by = updated_by
         safe_commit_and_refresh(self.db, write_off)
         self._record_status_history(organization_id, write_off_id, old_status, WriteOffStatus.APPROVED.value, updated_by, reason)
@@ -317,7 +318,7 @@ class WriteOffService:
             raise BadRequestException(f"Only a write-off waiting for approval can be rejected; this one is {write_off.status.value}.")
         old_status = write_off.status.value
         write_off.status = WriteOffStatus.CANCELLED
-        write_off.cancelled_at = datetime.utcnow()
+        write_off.cancelled_at = utc_now_naive()
         write_off.cancelled_by = updated_by
         write_off.cancellation_reason = f"Rejected by the Finance Approver: {reason.strip()}"
         safe_commit_and_refresh(self.db, write_off)
@@ -338,7 +339,7 @@ class WriteOffService:
         self._validate_status_transition(write_off.status, WriteOffStatus.CANCELLED)
         old_status = write_off.status.value
         write_off.status = WriteOffStatus.CANCELLED
-        write_off.cancelled_at = datetime.utcnow()
+        write_off.cancelled_at = utc_now_naive()
         write_off.cancelled_by = updated_by
         write_off.cancellation_reason = reason
         safe_commit_and_refresh(self.db, write_off)
@@ -372,7 +373,7 @@ class WriteOffService:
 
         old_status = write_off.status.value
         write_off.status = WriteOffStatus.EXECUTED
-        write_off.executed_at = datetime.utcnow()
+        write_off.executed_at = utc_now_naive()
         write_off.executed_by = updated_by
         safe_commit_and_refresh(self.db, write_off)
         self._record_status_history(organization_id, write_off_id, old_status, WriteOffStatus.EXECUTED.value, updated_by)
@@ -421,7 +422,7 @@ class WriteOffService:
 
         old_status = write_off.status.value
         write_off.status = WriteOffStatus.REVERSED
-        write_off.reversed_at = datetime.utcnow()
+        write_off.reversed_at = utc_now_naive()
         write_off.reversed_by = updated_by
         write_off.reversal_reason = reason
         safe_commit_and_refresh(self.db, write_off)

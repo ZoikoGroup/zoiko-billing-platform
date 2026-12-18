@@ -5,6 +5,7 @@ Enterprise-grade validation service for BillingConfiguration.
 Returns passed checks, warnings, errors, and a readiness score (0-100).
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import re
 from datetime import datetime
@@ -203,7 +204,7 @@ class BillingValidationService:
             "section_scores": section_scores,
             "score_breakdown": breakdown,
             "field_count": len([k for k in data if data.get(k) is not None and data.get(k) != ""]),
-            "validated_at": datetime.utcnow().isoformat() + "Z",
+            "validated_at": utc_now_naive().isoformat() + "Z",
         }
 
         logger.info(
@@ -701,7 +702,7 @@ class BillingValidationService:
                     ts = datetime.fromisoformat(last_refreshed.replace("Z", "+00:00"))
                 else:
                     ts = last_refreshed
-                age_hours = (datetime.utcnow() - ts.replace(tzinfo=None)).total_seconds() / 3600
+                age_hours = (utc_now_naive() - ts.replace(tzinfo=None)).total_seconds() / 3600
                 if age_hours > 48:
                     warnings.append(ValidationItem("exchange_rate_last_refreshed", f"Rates last refreshed {int(age_hours)}h ago. Consider refreshing.", "warning", "STALE_RATES"))
                 else:

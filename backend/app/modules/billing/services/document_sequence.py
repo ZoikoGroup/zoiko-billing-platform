@@ -12,6 +12,7 @@ last_number.
 Each org has one row per doc_type. When the sequence reset window (monthly /
 quarterly / annual) rolls over, last_number restarts at 1.
 """
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime
 from typing import Optional
@@ -44,7 +45,7 @@ class DocumentSequenceService:
         caller's transaction; the rendered number is unique per org+doc_type
         even under concurrent issuance.
         """
-        now = now or datetime.utcnow()
+        now = now or utc_now_naive()
         seq = self._next_sequence(organization_id, doc_type, sequence_reset, now)
         return render_document_number(prefix, number_format, seq, now, also_replace_year_month=True)
 
@@ -142,7 +143,7 @@ class DocumentSequenceService:
         """Read-only preview of the next number (used by UI wizards). Does not
         advance the sequence, so the preview can differ from the issued number
         under concurrent issuance — it is advisory only."""
-        now = now or datetime.utcnow()
+        now = now or utc_now_naive()
         row = (
             self.db.query(DocumentSequence)
             .filter(
@@ -196,7 +197,7 @@ def next_formatted_code(db: Session, organization_id: int, doc_type: str, prefix
     svc = DocumentSequenceService(db)
     fmt = fmt or "{PREFIX}{NUMBER}"
     for _ in range(attempts):
-        n = svc._next_sequence(organization_id, doc_type, SequenceReset.NEVER, _dt.utcnow())
+        n = svc._next_sequence(organization_id, doc_type, SequenceReset.NEVER, utc_now_naive())
         code = fmt.replace("{PREFIX}", prefix or "").replace("{NUMBER}", f"{n:05d}")
         if not is_taken(code):
             return code

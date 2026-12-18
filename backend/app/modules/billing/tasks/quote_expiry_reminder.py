@@ -10,6 +10,7 @@ is never reminded twice and a missed day is caught up on the next run.
 Organisations without the setting are untouched. Failures are isolated per quote.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import date, datetime, timedelta
@@ -61,7 +62,7 @@ def _remind_org(db, organization_id: int, days: int, summary: Dict[str, Any]) ->
     for quote in quotes:
         try:
             if _send_reminder(db, quote, (quote.valid_until - today).days):
-                quote.expiry_reminder_sent_at = datetime.utcnow()
+                quote.expiry_reminder_sent_at = utc_now_naive()
                 db.commit()
                 summary["sent"] += 1
             else:

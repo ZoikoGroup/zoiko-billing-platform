@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import base64
 import hashlib
 import hmac
@@ -772,7 +773,7 @@ class QuoteService:
         if quote.status != QuoteStatus.SENT:
             raise BadRequestException("Only sent quotes can be accepted")
         quote.status = QuoteStatus.ACCEPTED
-        quote.accepted_at = datetime.utcnow()
+        quote.accepted_at = utc_now_naive()
         safe_commit_and_refresh(self.db, quote)
         self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "Quotation", quote_id)
         self._notify_quote_bell(quote, "accepted")
@@ -1060,7 +1061,7 @@ class QuoteService:
         if quote.status != QuoteStatus.SENT:
             raise BadRequestException("This estimate has expired and can no longer be accepted.")
         quote.status = QuoteStatus.ACCEPTED
-        quote.accepted_at = datetime.utcnow()
+        quote.accepted_at = utc_now_naive()
         safe_commit_and_refresh(self.db, quote)
         self.audit.log(
             quote.organization_id, quote.created_by or 1,
@@ -1155,7 +1156,7 @@ class QuoteService:
             )
         inv_service.recalculate_invoice(inv.id, organization_id)
         if quote.status == QuoteStatus.SENT:
-            quote.accepted_at = datetime.utcnow()  # acceptance waived by org settings
+            quote.accepted_at = utc_now_naive()  # acceptance waived by org settings
         quote.status = QuoteStatus.CONVERTED
         quote.converted_to_invoice_id = inv.id
         safe_commit_and_refresh(self.db, quote)

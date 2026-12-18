@@ -8,6 +8,7 @@ Queries open invoices whose due date is exactly N days away
 a pre-due reminder email.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import date, datetime, timedelta
@@ -67,7 +68,7 @@ def run_invoice_reminder_job() -> Dict[str, Any]:
     logger.info("[SCHEDULER] Invoice pre-due reminder job started")
 
     summary = {
-        "started_at": datetime.utcnow().isoformat(),
+        "started_at": utc_now_naive().isoformat(),
         "invoices_checked": 0,
         "reminders_sent": 0,
         "errors": [],
@@ -80,7 +81,7 @@ def run_invoice_reminder_job() -> Dict[str, Any]:
 
     db = SessionLocal()
     try:
-        invoices = _due_for_reminder(db, datetime.utcnow().date())
+        invoices = _due_for_reminder(db, utc_now_naive().date())
         summary["invoices_checked"] = len(invoices)
 
         for inv in invoices:
@@ -106,14 +107,14 @@ def run_invoice_reminder_job() -> Dict[str, Any]:
                     customer_name=customer_name,
                     invoice_number=inv.invoice_number,
                     due_date=inv.due_date.isoformat() if inv.due_date else "",
-                    days_until_due=(inv.due_date - datetime.utcnow().date()).days if inv.due_date else 0,
+                    days_until_due=(inv.due_date - utc_now_naive().date()).days if inv.due_date else 0,
                     balance_due=format_amount(inv.balance_due, inv.currency).replace(",", ""),
                     currency=inv.currency or "USD",
                     organization_id=inv.organization_id,
                     db=db,
                 )
                 if sent:
-                    inv.reminded_at = datetime.utcnow()
+                    inv.reminded_at = utc_now_naive()
                     db.commit()
                     summary["reminders_sent"] += 1
             except Exception as exc:

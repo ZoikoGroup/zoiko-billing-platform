@@ -5,6 +5,7 @@ Administration service for operational readiness: SMTP testing, email template
 preview, diagnostics, billing health checks, and numbering preview.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import os
 import re
@@ -209,7 +210,7 @@ class BillingAdminService:
             msg = MIMEText(
                 f"This is a test email from Zoiko Billing.\n\n"
                 f"Organization: {organization_id}\n"
-                f"Timestamp: {datetime.utcnow().isoformat()}Z\n\n"
+                f"Timestamp: {utc_now_naive().isoformat()}Z\n\n"
                 f"SMTP Configuration Test Results:\n"
                 f"  Host: {smtp_host}:{smtp_port}\n"
                 f"  TLS: {'Enabled' if use_tls else 'Disabled'}\n"
@@ -387,7 +388,7 @@ class BillingAdminService:
              "refund_sequence_reset", None, Refund),
         ]   # write-off numbering has no setting a user can see, so it is not checked or scored
         used_prefixes = {}
-        now = datetime.utcnow()
+        now = utc_now_naive()
         year = now.year
         month = now.month
         month_padded = f"{month:02d}"
@@ -686,7 +687,7 @@ class BillingAdminService:
         if last_refreshed:
             if last_refreshed.tzinfo is None:
                 last_refreshed = last_refreshed.replace(tzinfo=timezone.utc)
-            staleness_hours = (datetime.utcnow() - last_refreshed.replace(tzinfo=None)).total_seconds() / 3600
+            staleness_hours = (utc_now_naive() - last_refreshed.replace(tzinfo=None)).total_seconds() / 3600
             if staleness_hours > 24:
                 refresh_warnings.append(f"Rates are {int(staleness_hours)}h old (threshold: 24h)")
         else:
@@ -804,7 +805,7 @@ class BillingAdminService:
     def _run_billing_health_check_uncached(self, organization_id: int, force_smtp_probe: bool = False) -> BillingHealthCheckResponse:
         components = []
         config = self.repo.get_by_organization(organization_id)
-        checks_at = datetime.utcnow().isoformat() + "Z"
+        checks_at = utc_now_naive().isoformat() + "Z"
 
         # 1. Database connectivity check
         start = time.time()

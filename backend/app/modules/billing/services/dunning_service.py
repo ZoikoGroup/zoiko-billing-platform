@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime
 from decimal import Decimal
@@ -234,7 +235,7 @@ class DunningService:
         if case.current_level >= len(levels):
             raise BadRequestException("Case is already at the highest dunning level")
         case.current_level += 1
-        case.last_action_at = datetime.utcnow()
+        case.last_action_at = utc_now_naive()
         safe_commit_and_refresh(self.db, case)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "DunningCase", case_id)
         return case
@@ -243,7 +244,7 @@ class DunningService:
         case = self.case_repo.get_by_id(case_id, organization_id)
         old_status = case.status.value
         case.status = DunningStatus.RESOLVED
-        case.resolved_at = datetime.utcnow()
+        case.resolved_at = utc_now_naive()
         case.resolution_note = resolution_note
         safe_commit_and_refresh(self.db, case)
         self._record_status_history(organization_id, case_id, old_status, DunningStatus.RESOLVED.value, updated_by, resolution_note)
@@ -474,7 +475,7 @@ class DunningService:
                 if applicable_level and (is_new_case or applicable_level.level_number > case.current_level):
                     case.current_level = applicable_level.level_number
                     case.days_overdue = days_overdue
-                    case.last_action_at = datetime.utcnow()
+                    case.last_action_at = utc_now_naive()
                     case.last_action_type = applicable_level.action_type
                     fee = self.calculate_late_fee(case, settings=settings, days_overdue=days_overdue)
                     is_final_notice = applicable_level.level_number >= highest_level
@@ -718,7 +719,7 @@ class DunningService:
                 "email_delivered": email_delivered,
             },
         )
-        case.last_action_at = datetime.utcnow()
+        case.last_action_at = utc_now_naive()
         case.last_action_type = DunningActionType.EMAIL_REMINDER
         safe_commit_and_refresh(self.db, case)
         self.audit.log(organization_id, updated_by, BillingAuditAction.SEND, "DunningCase", case_id)

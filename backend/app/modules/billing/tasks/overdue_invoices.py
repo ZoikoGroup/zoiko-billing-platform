@@ -16,6 +16,7 @@ Processes ALL organisations in a single pass.
 Each invoice is processed independently — failures are isolated.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import date, datetime
@@ -44,7 +45,7 @@ def run_overdue_invoice_job() -> Dict[str, Any]:
     logger.info("[SCHEDULER] Overdue invoice job started")
 
     summary = {
-        "started_at": datetime.utcnow().isoformat(),
+        "started_at": utc_now_naive().isoformat(),
         "organisations_processed": 0,
         "total_invoices_found": 0,
         "total_marked_overdue": 0,

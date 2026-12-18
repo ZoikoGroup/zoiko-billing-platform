@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -647,7 +648,7 @@ class CustomerService:
                               updated_by: Optional[int] = None) -> Dict[str, Any]:
         found = self.find_template_rows(organization_id)
         removed, skipped = [], []
-        now = datetime.utcnow()
+        now = utc_now_naive()
         for row in found:
             if row["linked_documents"]:
                 skipped.append(row)

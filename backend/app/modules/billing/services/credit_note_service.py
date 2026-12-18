@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime
 from decimal import Decimal
@@ -246,7 +247,7 @@ class CreditNoteService:
 
         if below_limit(self.db, organization_id, cn.currency, cn.total_amount):
             # Below the organization's approved limit: no approval is needed (its Finance Approver approved the limit).
-            cn.status, cn.approved_at, cn.approved_by = CreditNoteStatus.APPROVED, datetime.utcnow(), None
+            cn.status, cn.approved_at, cn.approved_by = CreditNoteStatus.APPROVED, utc_now_naive(), None
             self._record_status_history(organization_id, cn.id, CreditNoteStatus.DRAFT.value, CreditNoteStatus.APPROVED.value,
                                         created_by, "Below the organization's approval limit")
             self.db.commit()
@@ -331,7 +332,7 @@ class CreditNoteService:
         self._validate_status_transition(cn.status, CreditNoteStatus.APPROVED)
         old_status = cn.status.value
         cn.status = CreditNoteStatus.APPROVED
-        cn.approved_at = datetime.utcnow()
+        cn.approved_at = utc_now_naive()
         cn.approved_by = updated_by
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.APPROVED.value, updated_by, reason)
@@ -358,7 +359,7 @@ class CreditNoteService:
             raise BadRequestException("Say why you are rejecting it.")
         old_status = cn.status.value
         cn.status = CreditNoteStatus.VOIDED
-        cn.voided_at = datetime.utcnow()
+        cn.voided_at = utc_now_naive()
         cn.voided_reason = f"Rejected by the Finance Approver: {reason.strip()}"
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.VOIDED.value, updated_by, reason)
@@ -503,7 +504,7 @@ class CreditNoteService:
             )
         old_status = cn.status.value
         cn.status = CreditNoteStatus.VOIDED
-        cn.voided_at = datetime.utcnow()
+        cn.voided_at = utc_now_naive()
         cn.voided_reason = reason
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.VOIDED.value, updated_by, reason)
