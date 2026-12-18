@@ -45,7 +45,7 @@ This pack replaces ROUND3_RELEASE_PACK.md for the next release. Round 3 was merg
 - `GET /billing/disputes` and `/billing/disputes/{id}` and the screens `/billing/disputes` and `/billing/disputes/:id`: provider dispute ID, status, amount, linked payment and invoice, evidence due date, outcome; the fee shows "Not recorded" (the webhook does not store it). Org Admin and Finance Approver view; Billing Admin reads; no write route; no Stripe code changed; another tenant's id answers 404. **No new migration and no flag.**
 
 ### Documentation and tooling
-- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (287 records: 201 TESTED, 86 BLOCKED, none OPEN or IN_PROGRESS; counted from the CSV on 18 Dec), development seed scripts (local only; they are not run by any workflow).
+- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (288 records: 201 TESTED, 86 BLOCKED, 1 OPEN (APP-OVERAGE-RATE-DROPPED, next release), none IN_PROGRESS; counted from the CSV on 18 Dec), development seed scripts (local only; they are not run by any workflow).
 
 ## 2. Migrations not on main, in order
 Main's only head is `a7d3e9b1c5f2` (support email on billing configuration). The branch adds six migrations in one chain and **one head**:
