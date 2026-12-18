@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, fireEvent, cleanup } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-// Part 2 (next release): quotation line money follows the customer's currency (unit price = money, overage rate = 4-decimal rate).
+// Part 2 (next release): quotation line money follows the customer's currency (unit price = money,).
 
 const m = vi.hoisted(() => ({ currency: "USD" }));
 vi.mock("../../../service/billingService", () => ({
@@ -45,13 +45,10 @@ async function toLines(currency) {
 }
 
 describe.each(CASES)("quotation line money in %s", (currency, step, tooFine, fine, message) => {
-  it("unit price takes the currency's step; overage rate keeps the 4-decimal rate step", async () => {
+  it("unit price takes the currency's step", async () => {
     await toLines(currency);
     expect(field("Unit Price *")).toHaveAttribute("step", step);
     expect(field("Unit Price *")).toHaveAttribute("min", "0");
-    fireEvent.click(screen.getByRole("button", { name: "pick retainer" }));
-    await screen.findByText("Overage Rate");
-    expect(field("Overage Rate")).toHaveAttribute("step", "0.0001");
   });
 
   it("Next is refused for too many decimals in the unit price, accepted for a valid one", async () => {
@@ -67,18 +64,11 @@ describe.each(CASES)("quotation line money in %s", (currency, step, tooFine, fin
     expect(screen.queryByText(message)).not.toBeInTheDocument();
   });
 
-  it("an overage rate with more than 4 decimals is refused", async () => {
+  it("a retainer line no longer shows Overage Rate or Included Hours (APP-OVERAGE-RATE-DROPPED: hidden until supported)", async () => {
     await toLines(currency);
-    fireEvent.change(field("Description *"), { target: { value: "Licence" } });
-    fireEvent.change(field("Unit Price *"), { target: { value: "10" } });
     fireEvent.click(screen.getByRole("button", { name: "pick retainer" }));
-    await screen.findByText("Overage Rate");
-    fireEvent.change(field("Overage Rate"), { target: { value: "1.23456" } });
-    next();
-    expect(await screen.findByText(/Overage rate can have at most 4 decimal places/)).toBeInTheDocument();
-    expect(onStep(3)).toBe(true);
-    fireEvent.change(field("Overage Rate"), { target: { value: "0.0005" } });
-    next();
-    await waitFor(() => expect(onStep(4)).toBe(true));
+    await screen.findByText("Billing Period");
+    expect(screen.queryByText("Overage Rate")).not.toBeInTheDocument();
+    expect(screen.queryByText("Included Hours")).not.toBeInTheDocument();
   });
 });
