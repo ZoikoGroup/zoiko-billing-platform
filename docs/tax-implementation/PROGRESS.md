@@ -878,3 +878,6 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 
 ## 18 Dec 2026 (salvaged audit tests)
 - Added four tests from the old QA stash (commit b2c10dc) to backend/tests/test_platform_audit.py: actor_role/reason/correlation_id persist and return, legacy rows with NULL new columns, mixed old and new rows paginate, no PUT/PATCH/DELETE route on any audit path. The stash conftest/StaticPool change was not taken. File: 28 passed, none skipped, no app code changed. The stash is kept until you confirm.
+
+## 18 Dec 2026 (post-maintenance checklist)
+- POST_MAINTENANCE_CHECKLIST.md written: SSH from Actions, key fingerprints, alembic current vs expected, units, venv, one manual main deploy, journal check (the green log does not print "Routes ready in X s"), frontend smoke (still the 8 Dec build), then staging rehearsal and PR #194. Part 2 (Postgres migration rehearsal) not run: Docker Desktop engine would not start on this machine.

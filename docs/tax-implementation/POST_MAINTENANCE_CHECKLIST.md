@@ -1,0 +1,37 @@
+# Post-maintenance checklist (production), 18 December 2026
+
+Written for: the release owner and the person who has server access (DevOps), who run this after the 16 Dec maintenance.
+
+Do the steps in order. Stop at the first step that fails and write down what you saw. Do not merge PR #194 until step 9 is green. Never paste a key, token or password anywhere; say only "set", "not set" or "unchanged". Names and dates of whoever ran a step go in the Done column; nobody else fills them in for you.
+
+## Why this list exists
+
+- Every deploy of main since 9 Dec stopped before the frontend step. **The production frontend is still the 8 Dec build (`102525b`); the backend is on a later main commit (`0a8dfba` on 15 Dec at the latest).**
+- Six of those deploys (9, 9, 11, 14, 14 and 15 Dec) stopped after the database migration committed, because `/ready` did not answer 200 in time after the restart (the app was slow to start: gunicorn killed its workers at 30 s while building the routes took 25 to 47 s).
+- PR #196 (`d8675a5`, on main) is the fix: routes are built at start-up, gunicorn waits 120 s, and the deploy waits up to 4 minutes. It has **not been tested by a real deploy**, because the only run since it merged (16 Dec) failed to connect over SSH during the maintenance.
+
+## Checklist
+
+| # | Step | Pass looks like | Done (who, when) |
+| --- | --- | --- | --- |
+| 1 | **SSH from GitHub Actions works on port 22.** The 16 Dec run failed with `dial tcp ***:22: i/o timeout`. Check the VM firewall / cloud security rule still allows GitHub's runner addresses on 22 and that `GCP_SSH_HOST`, `GCP_SSH_USER` and `GCP_SSH_KEY` are still the right secrets (look at the names and who last changed them; never read the values). If the key or host changed during the maintenance, update the secret first. | A deploy run gets past "SSH and deploy backend + frontend" connecting; no `i/o timeout`, no `unable to authenticate`. (Step 6 is the real proof.) | |
+| 2 | **Tax identifier keys are unchanged.** `TAX_IDENTIFIER_ENCRYPTION_KEY` and `TAX_IDENTIFIER_HASH_KEY` are written to the server `backend/.env` from the GitHub secrets on every deploy. They must be the same keys as before the maintenance; never generate new ones (customer tax IDs would become unreadable). Compare **fingerprints, not values**: on the server and for the secret, someone who holds each takes the first 8 characters of the SHA-256 of the value and the two are compared. Also confirm there is no unexpected `*_PREVIOUS` line (it would mean a key changed). | Both keys "set", fingerprints equal, no unexpected `_PREVIOUS` line. If the deploy later prints `::warning::... changed; old key kept as _PREVIOUS`, stop and ask the Security lead. | |
+| 3 | **Record the running backend commit and the database revision.** On the server, in the backend folder with the venv active: the git commit the backend files are on, and `alembic current`. Write both down. | `alembic current` equals the head of the main commit that last deployed (the last deploy that ran migrations was 15 Dec, `0a8dfba`); it is **not** `b3d5f7a9c1e2` (that is only on tax/p0-gaps). Note that the frontend is still the 8 Dec build. | |
+| 4 | **Both systemd units exist and the deploy user can restart them.** Units: `zoiko-billing-backend` and `zoiko-billing-tax-worker`. Check `systemctl status` for each, and that the deploy user can `sudo systemctl restart` them without a password prompt (the deploy does exactly this). Check the backend unit's service user is not root. | Both show loaded; both `active`; restart works without a password. | |
+| 5 | **The Python environment works.** In the backend folder: `venv/bin/python` starts, `pip check` is clean enough to import the app, and the app's key check passes (`python -c "from app.modules.tax.identifier_crypto import validate_keys_at_startup as v; v()"` prints nothing and exits 0; it names a missing key but never prints a value). | No error. | |
+| 6 | **Deploy main once, by hand.** GitHub, Actions, "Deploy Zoiko Billing Platform", "Run workflow", branch `main` (workflow_dispatch). Do not re-run old failed runs. Preflight needs green CI on the deployed commit. | In the run: preflight green, backend steps green, `systemd unit zoiko-billing-backend active: YES`, worker active, **`Smoke: /ready 200, database revision <head> matches the expected head`**, **`Smoke: unauthenticated login answered 401 (expected 4xx)`**, then the frontend steps and **`Live html verified: index.html present`** and `Deploy complete.` | |
+| 7 | **Confirm the new start-up behaviour on the server.** The Actions log does **not** print the backend journal when the deploy passes (it prints it only when `/ready` fails), so the line "Routes ready in X s" will normally not be in a green run's log. Read it from the server: `journalctl -u zoiko-billing-backend --since "<restart time from step 6>"` and find `Routes ready in <X>s`. Record X. | The line is there, X is well under 120 s (it was 25 to 47 s before), and there are no repeated `WORKER TIMEOUT` / "Booting worker" loops. | |
+| 8 | **Frontend smoke (the frontend jumps from 8 Dec to current main in one go).** Open the site in a private window: login page loads, sign in as a test user, open Dashboard, Invoices and Tax, no blank page and no red errors in the browser console. Check an old tab still lazy-loads (hashed assets from 8 Dec are kept for 14 days by the swap). | Pages load; nothing 404s. | |
+| 9 | **Staging rehearsal, then merge PR #194.** Only after steps 1 to 8 pass: run "Deploy Zoiko Billing Staging" and the 34 rehearsal items in `STAGING_REHEARSAL.md` / `RELEASE_PACK_2026-12.md`. When those pass, take a database backup (`RELEASE_RUNBOOK.md`) and merge PR #194. After the merge, the main deploy runs itself: repeat steps 6 and 7 for that run and record the first-hour checks. No rollout flag is changed by the merge. | Rehearsal items 1 to 34 pass; one green production deploy after the merge. | |
+
+## If `/ready` still fails in step 6
+
+1. **Capture the full start-up journal** before anything is restarted again, from the restart time shown in the run log: `journalctl -u zoiko-billing-backend --since "<restart time>" --no-pager > startup.log`, and the same for `zoiko-billing-tax-worker`. Do not paste secrets; redact IPs and emails.
+2. **Check gunicorn really runs with timeout 120.** Look at the process arguments (`ps -o args -C gunicorn`): the command line should carry `--timeout 120` (from `scripts/start_server.sh`) or the unit's `ExecStart`; and `backend/gunicorn.conf.py` (which sets 120 by default) is loaded from the working directory `backend/`. If the unit sets its own `--timeout 30` or another working directory, that is the cause. Also check `GUNICORN_TIMEOUT` is not set to something small in the unit or `.env`.
+3. Look in the journal for `Routes ready in`, `WORKER TIMEOUT`, `Booting worker`, `Traceback`, `OperationalError`, or a missing key.
+4. Do not re-run blindly: the database is already migrated (the workflow says so). Follow the fix-forward or restore path in `RELEASE_RUNBOOK.md`.
+5. Send the journal and the run id to engineering. Engineering has not changed any deploy code for this: the decision on 18 Dec was that PR #196 is the fix and is untested.
+
+## Not part of this list
+
+Merging PR #194, changing any rollout flag, changing GitHub secrets or workflows, and the Tax Lead / gate work (see `STATUS_2026-12-18.md`).
