@@ -119,6 +119,47 @@ def count_queries(db):
     return _Guard()
 
 
+from app.modules.billing.services.exchange_rate_service import ExchangeRateService as _FxService
+
+# The real methods, kept so a test of the HTTP code itself (with httpx faked, no network) can put them back.
+_REAL_FX_METHODS = {name: getattr(_FxService, name) for name in ("_fetch_live_rate", "_fetch_all_rates")}
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "live_fx: the test may call the live exchange-rate provider (open.er-api.com). No test uses this today.",
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_live_fx_calls_in_tests(request, monkeypatch):
+    """Backlog BACKLOG-FX-TESTS-MOCK (18 Dec 2026): a test must never reach open.er-api.com. Both methods that make
+    the HTTP call raise, so a test that depends on a live rate fails loudly instead of using the network. Give the
+    test a saved rate (a BillingConfiguration row) or patch the method with a fake that returns a fixed Decimal.
+    A test patches these two methods itself with its own monkeypatch (that wins over this one). A test that really
+    needs the provider carries @pytest.mark.live_fx; none does."""
+    if request.node.get_closest_marker("live_fx"):
+        yield
+        return
+    from app.modules.billing.services.exchange_rate_service import ExchangeRateService
+
+    def _blocked(*args, **kwargs):
+        raise RuntimeError("live FX call in a test")
+
+    monkeypatch.setattr(ExchangeRateService, "_fetch_live_rate", _blocked)
+    monkeypatch.setattr(ExchangeRateService, "_fetch_all_rates", _blocked)
+    yield
+
+
+@pytest.fixture()
+def real_fx_methods(monkeypatch):
+    """For a test of ExchangeRateService's own HTTP code: it puts the real methods back, so the test MUST fake
+    httpx.Client itself (as test_automatic_live_rate_cache_write_is_audited does). It still never reaches the network."""
+    for name, real in _REAL_FX_METHODS.items():
+        monkeypatch.setattr(_FxService, name, real)
+
+
 @pytest.fixture(autouse=True)
 def _rollout_cache_is_empty_and_never_reads_the_database():
     """Rollout controls (17 Dec 2026): with nothing set the mode comes from the environment and code defaults. The
