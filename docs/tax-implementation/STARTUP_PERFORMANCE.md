@@ -92,8 +92,14 @@ Cost is proportional to the number of endpoints (about 1.1 ms each here); nothin
 - **The production VM:** number of cores, memory, and the real `WEB_CONCURRENCY` and gunicorn arguments. The 20 to 40 times difference to this machine is therefore an inference (a small or shared-core VM, four workers plus the tax worker starting together), not a measurement.
 - **A fork test of the proposal:** needs Linux. It can be done on staging or in a Linux container.
 
-## 6. Questions
+## 6. Decisions (18 December 2026)
 
-1. What is the VM's `nproc`, memory, and the output of `ps -o args -C gunicorn` (does it carry `--timeout 120`, how many workers)?
-2. Do you want me to prepare the `preload_app` change as a small commit with a test, to be tried first on staging?
-3. Is 25 to 47 s per restart acceptable once the PR #196 deploy has been proven, or should the preload step be done before the next release?
+1. **VM facts:** unknown until DevOps checks after the maintenance. Step 7a of `POST_MAINTENANCE_CHECKLIST.md` asks them to record `nproc`, `free -h`, the gunicorn arguments (timeout, workers) and the "Routes ready in X s" line. If there are fewer vCPUs than workers, lowering the worker count is the first thing to consider.
+2. **Preload:** to be built **behind a switch, default OFF** (`GUNICORN_PRELOAD`), as a separate commit. Section 7 describes it.
+3. **Release:** PR #196 is enough for the next release. Preload is a later improvement and is **not** part of what the release changes.
+
+## 7. Questions (answered above)
+
+1. What is the VM's `nproc`, memory, and the output of `ps -o args -C gunicorn`? Answer: unknown until DevOps checks (checklist step 7a).
+2. Prepare the `preload_app` change? Answer: yes, behind a switch, default off.
+3. Is 25 to 47 s per restart acceptable, or preload before the next release? Answer: PR #196 is enough for the next release; preload later.
