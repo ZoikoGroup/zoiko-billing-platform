@@ -497,6 +497,25 @@ def _with_operation_id(svc, invoice, organization_id: int):
     return invoice
 
 
+def _is_lock_loss(exc) -> bool:
+    text = str(exc).lower()
+    return "deadlock" in text or "could not serialize" in text
+
+
+def _wait_until_not_draft(db, organization_id: int, invoice_id: int, seconds: float = 15.0) -> None:
+    import time
+
+    from app.modules.billing.models import Invoice, InvoiceStatus
+
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        db.rollback()                                       # a fresh snapshot each look
+        if db.query(Invoice.status).filter(Invoice.id == invoice_id,
+                                           Invoice.organization_id == organization_id).scalar() != InvoiceStatus.DRAFT:
+            return
+        time.sleep(0.2)
+
+
 def commit_invoice(db, invoice_id: int, current_user, expected_revision: Optional[int], via: str = "billing",
                    quote_id: Optional[int] = None, idempotency_key: Optional[str] = None):
     """The one finalize path, shared by POST /billing/invoices/{id}/finalize and POST /tax/invoices/{id}/commit.
@@ -505,9 +524,11 @@ def commit_invoice(db, invoice_id: int, current_user, expected_revision: Optiona
     P3: quote_id (the tax quote the caller saw) is checked against the invoice. Idempotency-Key: the same key with the
     same request answers the first result again, another request with the same key is a 409; scope is the invoice.
     Two concurrent finalizes issue one document: the second waits at the claim and then replays or is refused."""
+    from sqlalchemy.exc import OperationalError
+
     from app.core.exceptions import ConflictException
     from app.core.revision_metrics import record_finalize
-    from app.modules.billing.models import BillingAuditAction, InvoiceStatus
+    from app.modules.billing.models import BillingAuditAction, Invoice, InvoiceStatus
 
     record_finalize(expected_revision, organization_id=current_user.organization_id, invoice_id=invoice_id, via=via)
     org = current_user.organization_id
@@ -529,9 +550,17 @@ def commit_invoice(db, invoice_id: int, current_user, expected_revision: Optiona
                 error_code="QUOTE_CONFLICT", extra={"current_quote_id": current_quote_id, "quote_id": quote_id,
                                                     "retryable": False})
     if key is None:
-        if expected_revision is not None or quote_id is not None:
-            return _finalize_answer(svc, invoice_id, current_user, expected_revision, True)
-        return _finalize_answer(svc, invoice_id, current_user, None, False)
+        try:
+            if expected_revision is not None or quote_id is not None:
+                return _finalize_answer(svc, invoice_id, current_user, expected_revision, True)
+            return _finalize_answer(svc, invoice_id, current_user, None, False)
+        except OperationalError as exc:
+            if not _is_lock_loss(exc):
+                raise
+            db.rollback()                                   # deadlock victim of a concurrent finalize: same answer as the loser
+            _wait_until_not_draft(db, org, invoice_id)
+            raise ConflictException("This invoice was finalized by another request.", error_code="ALREADY_FINALIZED",
+                                    extra={"retryable": False})
 
     request_hash = _finalize_request_hash(invoice_id, expected_revision, quote_id)
 
@@ -561,21 +590,32 @@ def commit_invoice(db, invoice_id: int, current_user, expected_revision: Optiona
         attempt = None
     try:
         return _finalize_answer(svc, invoice_id, current_user, expected_revision, True)
-    except ConflictException as exc:
+    except (ConflictException, OperationalError) as exc:
         db.rollback()
-        if exc.error_code == "ALREADY_FINALIZED":
-            from app.modules.billing.models import BillingAuditLog
+        lost = (exc.error_code == "ALREADY_FINALIZED") if isinstance(exc, ConflictException) else _is_lock_loss(exc)
+        if not lost:
+            raise
+        # Lost the race: PostgreSQL may also pick this request as the deadlock victim while both recalculate the same
+        # lines. Wait for the winner to finish, drop our own key record, then answer what the key's first request answers.
+        _wait_until_not_draft(db, org, invoice_id)
+        if db.query(Invoice.status).filter(Invoice.id == invoice_id).scalar() == InvoiceStatus.DRAFT:
+            raise ConflictException("Another finalize of this invoice is still running. Try again shortly.",
+                                    error_code="FINALIZE_IN_PROGRESS", extra={"retryable": True})
+        from app.modules.billing.models import BillingAuditLog
 
-            if attempt is not None:                        # our own record may have been committed on the way: drop it
-                for row in db.query(BillingAuditLog).filter(
-                        BillingAuditLog.organization_id == org, BillingAuditLog.entity_type == FINALIZE_KEY_ENTITY,
-                        BillingAuditLog.entity_id == invoice_id).all():
-                    if (row.new_values or {}).get("attempt") == attempt:
-                        db.delete(row)
-                db.commit()
-            if _seen() is not None:                        # another request with this key issued it: same answer
-                return _with_operation_id(svc, svc.repo.get_by_id(invoice_id, org), org)
-        raise
+        if attempt is not None:                            # our own record may have been committed on the way: drop it
+            for row in db.query(BillingAuditLog).filter(
+                    BillingAuditLog.organization_id == org, BillingAuditLog.entity_type == FINALIZE_KEY_ENTITY,
+                    BillingAuditLog.entity_id == invoice_id).all():
+                if (row.new_values or {}).get("attempt") == attempt:
+                    db.delete(row)
+            db.commit()
+        if _seen() is not None:                            # another request with this key issued it: same answer
+            return _with_operation_id(svc, svc.repo.get_by_id(invoice_id, org), org)
+        if isinstance(exc, ConflictException):
+            raise
+        raise ConflictException("This invoice was finalized by another request.", error_code="ALREADY_FINALIZED",
+                                extra={"retryable": False})
     except Exception:
         db.rollback()          # a refused or failed attempt leaves no key record: the same key can be used again
         raise
