@@ -160,3 +160,18 @@ def test_no_new_table_and_no_workflow_call():
     src = inspect.getsource(rpr)
     for forbidden in ("RulePackService", ".publish(", ".approve(", ".submit(", "Base.metadata", "Column("):
         assert forbidden not in src, forbidden
+
+
+def test_fixture_list_shows_expected_and_actual_side_by_side(db_session, pack, people):  # noqa: F811
+    listed = rr.list_rule_pack_fixtures(pack.id, db=db_session, current_user=people["maker"])["fixtures"]
+    one = next(f for f in listed if f["fixture_id"] == "DRAFT-UK-001")
+    assert one["expected"]["tax"] == "20.00" and one["actual"]["tax"] == "20.00" and one["matches"] is True
+
+
+def test_comment_list_carries_the_rules_and_whether_commenting_is_open(db_session, pack, people):  # noqa: F811
+    out = rr.list_rule_pack_comments(pack.id, db=db_session, current_user=people["maker"])
+    assert out["commentable"] is True and {"UK-R01", "UK-R02"} <= {r["id"] for r in out["rules"]}
+    assert all(r["market"] == "GB" for r in out["rules"])
+    pack.status = PlatformVersionStatus.ACTIVE
+    db_session.commit()
+    assert rr.list_rule_pack_comments(pack.id, db=db_session, current_user=people["maker"])["commentable"] is False

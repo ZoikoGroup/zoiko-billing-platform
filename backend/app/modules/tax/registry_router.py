@@ -1296,7 +1296,9 @@ def _tax_role_name(user) -> str:
 def list_rule_pack_comments(version_id: int, rule_id: Optional[str] = Query(None, max_length=20),
                             db: Session = Depends(get_db), current_user=Depends(require_capability("tax_registry.read"))):
     from app.modules.tax import rule_pack_review as rpr
-    return {"items": rpr.list_comments(db, version_id=version_id, rule_id=rule_id)}
+    row = rpr._pack(db, version_id)
+    return {"items": rpr.list_comments(db, version_id=version_id, rule_id=rule_id),
+            "rules": rpr.rules_view(row), "commentable": rpr.commentable(row)}
 
 
 @admin_router.post("/rule-packs/{version_id}/review-comments", status_code=status.HTTP_201_CREATED,
@@ -1315,7 +1317,7 @@ def list_rule_pack_fixtures(version_id: int, db: Session = Depends(get_db),
                             current_user=Depends(require_capability("tax_registry.read"))):
     from app.modules.tax import rule_pack_review as rpr
     row = rpr._pack(db, version_id)
-    return {"fixtures": rpr.signable_fixtures(row), "decisions": rpr.list_decisions(db, version_id=version_id)}
+    return {"fixtures": rpr.signable_fixtures(row, db), "decisions": rpr.list_decisions(db, version_id=version_id)}
 
 
 @admin_router.post("/rule-packs/{version_id}/fixtures/{fixture_id}/decision", status_code=status.HTTP_201_CREATED,

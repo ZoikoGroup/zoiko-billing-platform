@@ -48,6 +48,17 @@ def _rules_of(row: TaxRulePackVersion) -> dict:
     return {r["id"]: r for r in DRAFT_RULES if r["market"] in markets}
 
 
+def rules_view(row: TaxRulePackVersion) -> list:
+    """The draft rules a reviewer can comment on (this pack's markets), in the order of the review pack."""
+    return [{"id": r["id"], "market": r["market"], "topic": r["topic"], "statement": r["statement"],
+             "cited_value": r["cited_value"], "sources": list(r["sources"]), "implemented_by": r["implemented_by"]}
+            for r in _rules_of(row).values()]
+
+
+def commentable(row: TaxRulePackVersion) -> bool:
+    return row.status in _UNPUBLISHED
+
+
 def _view(e: PlatformAuditLog) -> dict:
     return {"id": e.id, "actor_id": e.actor_id, "actor_role": e.actor_role, "at": e.created_at,
             "pack_version_id": e.entity_id, **(e.new_values or {})}
@@ -89,11 +100,26 @@ def _load() -> dict:
     return json.loads(_FIXTURE_FILE.read_text(encoding="utf-8"))
 
 
-def signable_fixtures(row: TaxRulePackVersion) -> list:
+def signable_fixtures(row: TaxRulePackVersion, db: Optional[Session] = None) -> list:
+    """Fixtures of this pack's code that can be signed. With ``db``, each also carries the code result today
+    (``actual``), the expected values and whether they agree, so a reader sees both side by side."""
     doc = _load()
-    return [{"fixture_id": f["id"], "fixture_version": doc["name"], "title": f["title"]}
-            for f in doc["fixtures"] if f.get("kind") == "pack" and not f.get("blocked")
-            and f["case"]["pack"] == row.code]
+    out = []
+    for f in doc["fixtures"]:
+        if f.get("kind") != "pack" or f.get("blocked") or f["case"]["pack"] != row.code:
+            continue
+        item = {"fixture_id": f["id"], "fixture_version": doc["name"], "title": f["title"]}
+        if db is not None:
+            item["expected"], item["actual"] = f["expected"], _actual(db, f, row)
+            item["matches"] = _same(item["actual"], f["expected"])
+        out.append(item)
+    return out
+
+
+def _same(actual: dict, expected: dict) -> bool:
+    return actual.get("tax") == expected["tax"] and \
+        [(l["outcome"], l["rate"], l["tax"]) for l in actual.get("lines", [])] == \
+        [(l["outcome"], l["rate"], l["tax"]) for l in expected["lines"]]
 
 
 def _actual(db: Session, fx: dict, row: TaxRulePackVersion) -> dict:
@@ -121,9 +147,7 @@ def decide_fixture(db: Session, *, actor, version_id: int, fixture_id: str, deci
         raise BadRequestException("A reason is required to reject a fixture.")
     actual = _actual(db, full, row)
     expected = full["expected"]
-    matches = actual.get("tax") == expected["tax"] and \
-        [(l["outcome"], l["rate"], l["tax"]) for l in actual.get("lines", [])] == \
-        [(l["outcome"], l["rate"], l["tax"]) for l in expected["lines"]]
+    matches = _same(actual, expected)
     if decision == "sign" and not matches:
         raise ConflictException("The code result differs from the expected values; reject the fixture with a reason "
                                 "instead of signing it. Expected values are never edited to match the code.")

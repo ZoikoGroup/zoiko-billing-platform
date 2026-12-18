@@ -73,7 +73,7 @@ Source rows (URLs, dates, quotes) are in `sources/SOURCE_REGISTER.md`.
 
 ## 3. Fixtures to sign
 
-Files: `backend/tests/fixtures/golden_draft/uk_au_draft_v1.json`. Run result against the draft code: every fixture with an expected value matches the code; nothing was adjusted to fit. To sign one, copy it into `backend/tests/fixtures/golden_signed/` with your role, signature reference and date (see the template there). A fixture you do not sign stays a draft.
+Files: `backend/tests/fixtures/golden_draft/uk_au_draft_v1.json`. Run result against the draft code: every fixture with an expected value matches the code; nothing was adjusted to fit. You can sign or reject each one in the app (section 5, step 6), which records your decision as gate-04 evidence. A fixture you do not sign stays a draft. The acceptance matrix moves a row to PROVEN only when the signed record is also placed in `backend/tests/fixtures/golden_signed/` (see the template there): the in-app signature does not replace that step.
 
 | Fixture | Spec row | Case | Expected (draft) | State |
 |---|---|---|---|---|
@@ -115,7 +115,8 @@ Roles: a person with the **tax_reviewer** role prepares; you act as **tax_publis
 3. After approval, select **Publish** (MFA) with the start date (the tax date from which the pack applies). Publishing is refused if a source it depends on is not approved or the regression report is not current.
 4. Rates are separate: Tax Control Center, **Rates & change review**: the reviewer stages the rate with its source row, you approve and publish. No rate exists in code.
 5. Market availability and tenant activation are separate steps in **Market availability**; until you publish them no tenant sees any of this.
-
-What the app does not do today: it stores no per-rule comments (use the rejection reason and the pack notes, and answer the questions above), and it has no in-app fixture signature (signing is the file in `golden_signed/`, reviewed through git).
-
-Update 18 Dec 2026 (next release, API only, no screen yet): a tax reviewer or tax publisher can comment on a draft rule of a pack that is not yet published, and the tax publisher can sign or reject a draft fixture with MFA step-up (never the person who drafted the pack). Each decision is gate-04 evidence in the audit log (who, when, fixture id and version, expected vs actual, pack version, code hash) and never publishes or activates a pack. The signed file in `golden_signed/` is still what moves an acceptance row to PROVEN; the in-app signature does not replace it.
+6. **Review comments and fixtures, in the app** (Tax Control Center, Rule packs, open the pack, section **Review in the app**; shown while the pack is not yet approved):
+   - Under **Rules**, each draft rule has a comment thread. A tax reviewer or a tax publisher can add a comment and reply. Use it for your questions; they are kept in the audit log.
+   - Under **Fixtures**, each fixture shows the expected values and the code result side by side. As tax publisher choose **Sign** (MFA check) when they agree, or **Reject** with a reason when they do not. **Sign** is greyed out, with the reason beside it, if you drafted the pack or if the values differ.
+   - **Review status** at the top counts fixtures signed, rejected and pending.
+   - A signature records who, when, the fixture id and version, expected and actual values, the pack version and its code hash. It never approves, publishes or activates the pack: that stays steps 2 and 3.

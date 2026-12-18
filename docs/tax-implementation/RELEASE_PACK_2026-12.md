@@ -245,4 +245,4 @@ Work done after the release scope was frozen. Nothing here is counted in section
 
 | Item | What | Migration | Flag / default | Register row |
 |---|---|---|---|---|
-| Tax Lead review in the app (Part 1) | Per-rule comments and fixture sign/reject by existing roles (tax_reviewer / tax_publisher; sign needs tax_publisher + MFA, never the pack drafter); gate-04 evidence in the platform audit log. API only | None. Two new values (COMMENT, SIGN) on the audit action enum; the column is VARCHAR, so no schema change | Reachable only by the two tax roles; changes no tax result and never publishes a pack | APP-TAXLEAD-REVIEW-IN-APP |
+| Tax Lead review in the app (Part 1) | Per-rule comments and fixture sign/reject by existing roles (tax_reviewer / tax_publisher; sign needs tax_publisher + MFA, never the pack drafter); gate-04 evidence in the platform audit log. API and a panel on the Rule packs screen (Part 1b) | None. Two new values (COMMENT, SIGN) on the audit action enum; the column is VARCHAR, so no schema change | Reachable only by the two tax roles; changes no tax result and never publishes a pack | APP-TAXLEAD-REVIEW-IN-APP |
