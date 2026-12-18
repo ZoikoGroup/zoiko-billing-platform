@@ -79,6 +79,36 @@ def money_json(amount, currency_code: str = None):
     text (1200.013, never 1200.0129999), so response shapes stay numbers but carry no binary float noise."""
     return float(round_money(amount if amount is not None else 0, currency_code))
 
+def amount_decimals_message(value, currency_code, label: str = "Amount"):
+    """Text refusing `value` when it has more decimals than the currency allows (same wording as the screens'
+    amountDecimalsError); None when it fits, is empty or is not a finite number."""
+    if value is None or value == "":
+        return None
+    try:
+        d = Decimal(str(value))
+    except Exception:  # noqa: BLE001
+        return None
+    if not d.is_finite():
+        return None
+    allowed = get_currency_decimal_digits(currency_code)
+    found = max(0, -d.normalize().as_tuple().exponent)
+    if found <= allowed:
+        return None
+    cur = (currency_code or "").strip().upper()
+    where = f" for {cur}" if cur else ""
+    if allowed == 0:
+        return f"{label} must be a whole number{where}."
+    return f"{label} can have at most {allowed} decimal place{'' if allowed == 1 else 's'}{where}."
+
+
+def check_amount_decimals(value, currency_code, label: str = "Amount") -> None:
+    """Refuse (422) an amount with more decimals than the currency allows, instead of storing or rounding it."""
+    msg = amount_decimals_message(value, currency_code, label)
+    if msg:
+        from app.core.exceptions import ZoikoException
+
+        raise ZoikoException(422, "VALIDATION_ERROR", msg)
+
 
 def split_amount(total, count: int, currency_code: str = None) -> list:
     """Split `total` over `count` periods at the currency's minor units: equal rounded shares, the last period

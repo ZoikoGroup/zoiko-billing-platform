@@ -24,7 +24,7 @@ from app.modules.billing.models import (
     Refund,
     RefundStatus,
 )
-from app.modules.billing.utils.currency_utils import VALID_CURRENCY_CODES, format_amount, get_currency_decimal_digits
+from app.modules.billing.utils.currency_utils import VALID_CURRENCY_CODES, check_amount_decimals, format_amount, get_currency_decimal_digits
 from app.modules.billing.repositories.payment import (
     PaymentAllocationRepository,
     PaymentAttemptRepository,
@@ -190,6 +190,8 @@ class PaymentService:
         if currency and currency.upper() not in VALID_CURRENCY_CODES:
             raise BadRequestException(f"Unsupported currency code: {currency}")
         data["currency"] = currency
+        check_amount_decimals(amount, currency, "Amount")
+        check_amount_decimals(data.get("gateway_fee"), currency, "Gateway fee")
         data.pop("transaction_id", None)
         # This method backs the manual "Record Payment" flow, where the funds have
         # already been collected — default to cleared so it can be allocated
@@ -509,6 +511,7 @@ class PaymentService:
         )
         if payment is None:
             raise BadRequestException(f"Payment {payment_id} not found in organization {organization_id}")
+        check_amount_decimals(amount, payment.currency, "Allocation amount")
 
         invoice = (
             self.db.query(Invoice)

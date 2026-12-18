@@ -680,6 +680,15 @@ class BillingConfigurationService:
         if data.get("base_currency") is not None:
             data["home_currency"] = data["base_currency"]
 
+        # A flat penalty is a money amount in the base currency: refuse extra decimals (422) instead of storing them.
+        _pen = data.get("penalty_settings")
+        if isinstance(_pen, dict) and str(_pen.get("type") or "").lower() == "flat":
+            from app.modules.billing.utils.currency_utils import check_amount_decimals
+            check_amount_decimals(
+                _pen.get("value"),
+                data.get("base_currency") or data.get("default_currency") or self.get_default_currency(organization_id),
+                "Flat penalty",
+            )
         # R2-15: the flat late fee and default credit limit are in the base currency: store them at its minor units.
         if data.get("late_payment_fee_flat") is not None or data.get("credit_limit") is not None:
             from app.modules.billing.utils.currency_utils import round_money
