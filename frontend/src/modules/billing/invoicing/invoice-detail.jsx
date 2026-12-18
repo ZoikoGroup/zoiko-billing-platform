@@ -32,6 +32,10 @@ const normalizeCommunicationStatus = (comm) => {
   return String(firstValue(comm.status, comm.delivery_status, comm.email_status, comm.metadata?.status, eventType.includes("failed") ? "failed" : eventType.includes("delivered") ? "delivered" : eventType.includes("sent") ? "sent" : "recorded")).toLowerCase();
 };
 
+// Part 3: a 409 FINALIZE_IN_PROGRESS is looked at again this many times, this far apart, before the page reloads.
+export const FINALIZE_RETRIES = 3;
+export const FINALIZE_RETRY_MS = 2000;
+
 export default function InvoiceDetailPage() {
   const { can } = useCapabilities();
   const { singular, plural, getLabel } = useTerminology();
@@ -134,6 +138,24 @@ export default function InvoiceDetailPage() {
       }
       await fetchInvoice({ silent: true });
     } catch (err) {
+      // Part 3: another request finalized this invoice first (409). Not an error: show what happened.
+      if (action === "finalize" && err?.code === "ALREADY_FINALIZED") {
+        await fetchInvoice({ silent: true });
+        setFlashMessage({ type: "info", polite: true, text: "This invoice was just finalized." });
+        return;
+      }
+      // Part 3: another finalize is still running (409, retryable): look again a few times, then reload.
+      if (action === "finalize" && err?.code === "FINALIZE_IN_PROGRESS") {
+        setFlashMessage({ type: "info", polite: true, text: "Finalizing…" });
+        for (let i = 0; i < FINALIZE_RETRIES; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, FINALIZE_RETRY_MS));
+          const latest = await invoiceApi.get(id).catch(() => null);
+          if (latest && String(latest.status).toLowerCase() !== "draft") break;
+        }
+        await fetchInvoice({ silent: true });
+        setFlashMessage({ type: "info", polite: true, text: "This invoice was just finalized." });
+        return;
+      }
       // `error` is only rendered when the invoice itself failed to load, so
       // an action failure set there (e.g. Mark as Paid rejected by the
       // backend after its modal had already closed) was never shown. Surface
@@ -957,7 +979,7 @@ export default function InvoiceDetailPage() {
                 ]}
               />
               {isDraft && (
-                <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} onClick={() => setConfirmFinalize(true)} className="min-h-11 flex-1">
+                <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} disabled={Boolean(actionLoading)} onClick={() => setConfirmFinalize(true)} className="min-h-11 flex-1">
                   Finalize
                 </Button>
               )}
@@ -970,7 +992,7 @@ export default function InvoiceDetailPage() {
           ) : (
           <div className="flex flex-wrap items-center gap-2">
             {isDraft && (
-              <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} onClick={() => setConfirmFinalize(true)}>
+              <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} disabled={Boolean(actionLoading)} onClick={() => setConfirmFinalize(true)}>
                 Finalize
               </Button>
             )}
