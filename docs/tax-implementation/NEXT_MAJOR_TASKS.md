@@ -35,7 +35,7 @@ CI after the push. Run the local full suite only if CI is unavailable.
 | 0 | Production login incident | Analysis | — | DONE — fixed 7 Dec (missing tax key secret) |
 | 1 | Round 3 merge readiness (migration fork) | Code | — | DONE (0479017 + graph test) |
 | 4 | Release safety: pre-flight, rollback, smoke test | CI/CD | 1 | Pre-flight, rollback and smoke test built. CI green on PR #194, but the last five main deploys (14 to 16 Dec) failed at the SSH deploy step and the staging workflow has never run; cause needs the Actions log |
-| 10 | **Close-out register** (the deliverable both close-out docs demand) | Analysis + docs | — | DONE: CLOSEOUT_REGISTER.csv/.md, 284 records (197 TESTED, 86 BLOCKED, 1 OPEN: BACKLOG-FX-TESTS-MOCK) |
+| 10 | **Close-out register** (the deliverable both close-out docs demand) | Analysis + docs | — | DONE: CLOSEOUT_REGISTER.csv/.md, 285 records (198 TESTED, 86 BLOCKED, 1 OPEN: APP-FX-UNAVAILABLE-CREDIT-NOTE) |
 | 2 | Close the acceptance-matrix gaps (now incl. close-out test IDs) | Code + tests | 10 | ENGINEERING DONE: 46 acceptance rows stay BLOCKED on vendors or people (QA lead, Tax Lead, Procurement) |
 | 11 | Stripe Connect webhooks & payment lifecycle (P01–P14) | Code + tests | — | ENGINEERING DONE 8 Dec (P13 logic on fixtures); needs the human Stripe sandbox run |
 | 12 | Operational readiness: metrics, alerts, exceptions, drills | Code + docs | — | ENGINEERING DONE 8 Dec; thresholds provisional, drills are people work |

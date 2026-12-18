@@ -157,7 +157,11 @@ def fixed_fx_rate(monkeypatch):
     """A test that creates credit notes (or anything else that converts a document currency to the organisation's
     base currency through ExchangeRateService.get_rate) gets a fixed Decimal rate of 1 instead of the live provider.
     Used module-wide with `pytestmark = pytest.mark.usefixtures("fixed_fx_rate")`. The amounts these tests assert are
-    tax and rounding behaviour, not the conversion, so a rate of 1 changes none of them. _fetch_all_rates stays blocked."""
+    tax and rounding behaviour, not the conversion, so a rate of 1 changes none of them. _fetch_all_rates stays blocked.
+
+    A rate of 1 means these tests do NOT prove currency conversion. Conversion stays covered by the FX tests that
+    put the real methods back with real_fx_methods (for example test_automatic_live_rate_cache_write_is_audited)
+    and by tests/test_exchange_rate_background_refresh.py and test_tax_fx_policy.py."""
     from datetime import datetime, timezone
     from decimal import Decimal
 
