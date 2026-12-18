@@ -518,6 +518,10 @@ class CreditNoteService:
         amount: Decimal, created_by: int,
     ) -> CreditNoteApplication:
         cn = self.repo.get_by_id(cn_id, organization_id)
+        # P6: the credit note row is locked, fresh, before its remaining amount is read, so one note applied twice at
+        # once cannot spend its credit twice (the invoice balance is changed by one atomic UPDATE in record_payment).
+        cn = (self.db.query(CreditNoteModel).filter(CreditNoteModel.id == cn_id, CreditNoteModel.organization_id == organization_id)
+              .with_for_update().populate_existing().first()) or cn
         if cn.status not in (CreditNoteStatus.ISSUED, CreditNoteStatus.PARTIALLY_APPLIED):
             raise BadRequestException("Credit note cannot be applied in its current status")
         invoice = self.invoice_repo.get_by_id(invoice_id, organization_id)
@@ -542,7 +546,11 @@ class CreditNoteService:
             cn.status = CreditNoteStatus.FULLY_APPLIED
         else:
             cn.status = CreditNoteStatus.PARTIALLY_APPLIED
-        self.invoice_service.record_payment(invoice_id, organization_id, amount, created_by)
+        try:
+            self.invoice_service.record_payment(invoice_id, organization_id, amount, created_by)
+        except Exception:
+            self.db.rollback()                                    # no application row and no spent credit without the balance
+            raise
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, cn.status.value, created_by, reason=f"Applied {amount} to invoice #{invoice_id}")
         self.audit.log(organization_id, created_by, BillingAuditAction.UPDATE, "CreditNoteApplication", app.id)

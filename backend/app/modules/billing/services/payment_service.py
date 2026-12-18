@@ -277,7 +277,7 @@ class PaymentService:
         payment = (
             self.db.query(Payment)
             .filter(Payment.id == payment_id, Payment.organization_id == organization_id)
-            .with_for_update()
+            .with_for_update().populate_existing()
             .first()
         )
         if payment is None:
@@ -377,7 +377,7 @@ class PaymentService:
                     Invoice.id == allocation.invoice_id,
                     Invoice.organization_id == organization_id,
                 )
-                .with_for_update()
+                .with_for_update().populate_existing()
                 .first()
             )
             if invoice is None:
@@ -507,7 +507,7 @@ class PaymentService:
         payment = (
             self.db.query(Payment)
             .filter(Payment.id == payment_id, Payment.organization_id == organization_id)
-            .with_for_update()
+            .with_for_update().populate_existing()
             .first()
         )
         if payment is None:
@@ -517,7 +517,7 @@ class PaymentService:
         invoice = (
             self.db.query(Invoice)
             .filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id)
-            .with_for_update()
+            .with_for_update().populate_existing()
             .first()
         )
         if invoice is None:
@@ -695,13 +695,13 @@ class PaymentService:
         payment = (
             self.db.query(Payment)
             .filter(Payment.id == payment_id, Payment.organization_id == organization_id)
-            .with_for_update()
+            .with_for_update().populate_existing()
             .first()
         )
         invoice = (
             self.db.query(Invoice)
             .filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id)
-            .with_for_update()
+            .with_for_update().populate_existing()
             .first()
         )
         if payment is None or invoice is None:
