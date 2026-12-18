@@ -45,11 +45,22 @@ def test_australia_cites_no_value_at_all():
     assert all(r["cited_value"] is None for r in dr.rules_for("AU"))
 
 
+# The review screen (Part 1, 18 Dec) lists these rules so a Tax Lead can comment on them. It is a review path, not a
+# determination path: nothing the engine, resolver or determination service imports may reach it.
+REVIEW_ONLY = ("draft_rules_uk_au.py", "rule_pack_review.py")
+
+
 def test_the_engine_never_imports_the_draft_rules():
     for p in APP.rglob("*.py"):
-        if p.name in ("draft_rules_uk_au.py",):
+        if p.name in REVIEW_ONLY:
             continue
         assert "draft_rules_uk_au" not in p.read_text(encoding="utf-8", errors="ignore"), p
+
+
+def test_only_the_review_routes_import_the_review_module():
+    importers = {p.name for p in APP.rglob("*.py")
+                 if p.name != "rule_pack_review.py" and "rule_pack_review" in p.read_text(encoding="utf-8", errors="ignore")}
+    assert importers == {"registry_router.py"}, importers
 
 
 @pytest.mark.parametrize("pack", ["GB-VAT-DOMESTIC-SERVICES", "AU-GST-DOMESTIC-SERVICES"])
