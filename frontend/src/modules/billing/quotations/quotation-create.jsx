@@ -6,7 +6,7 @@ import {
   quoteApi, customerApi, productApi, pricingApi, settingsApi
 } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions, UNIT_RATE_STEP} from "../../../utils/currency";
+import { getCurrencySelectOptions, UNIT_RATE_STEP, amountInputProps, amountDecimalsError, unitRateDecimalsError } from "../../../utils/currency";
 import { CalculationEngine } from "../utils/calculation-engine";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, useConfirmationDialog } from "../../../components/billing-shared";
@@ -15,7 +15,6 @@ import SellerEntityPicker, { useSellerEntities, hasChoice } from "../tax/seller-
 import CreditLimitWarning from "../customers/CreditLimitWarning";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE, useUnsavedChangesGuard } from "../../../components/billing-ui";
 
-import { currencyStep } from "../../../utils/currency";
 const STEPS = [
   { id: 1, label: "Customer", icon: User, description: "Select customer & addresses" },
   { id: 2, label: "Details", icon: FileText, description: "Subject, currency, dates, validity" },
@@ -553,6 +552,8 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       setError("All items need description, quantity, and unit price");
       return false;
     }
+    const lineMoneyError = items.map((i) => amountDecimalsError(i.unit_price, form.currency, "Unit price") || unitRateDecimalsError(i.overage_rate, "Overage rate")).find(Boolean);
+    if (s === 3 && lineMoneyError) { setError(lineMoneyError); return false; }
     return true;
   };
 
@@ -889,7 +890,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
                       </div>
                       <div>
                         <label className="block text-xs text-slate-500 mb-1">Unit Price *</label>
-                        <input type="number" min="0" step={currencyStep(form.currency)} value={item.unit_price}
+                        <input type="number" {...amountInputProps(form.currency)} value={item.unit_price}
                           onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)}
                           className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                       </div>

@@ -45,7 +45,7 @@ This pack replaces ROUND3_RELEASE_PACK.md for the next release. Round 3 was merg
 - `GET /billing/disputes` and `/billing/disputes/{id}` and the screens `/billing/disputes` and `/billing/disputes/:id`: provider dispute ID, status, amount, linked payment and invoice, evidence due date, outcome; the fee shows "Not recorded" (the webhook does not store it). Org Admin and Finance Approver view; Billing Admin reads; no write route; no Stripe code changed; another tenant's id answers 404. **No new migration and no flag.**
 
 ### Documentation and tooling
-- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (286 records: 200 TESTED, 86 BLOCKED, none OPEN or IN_PROGRESS; counted from the CSV on 18 Dec), development seed scripts (local only; they are not run by any workflow).
+- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (287 records: 201 TESTED, 86 BLOCKED, none OPEN or IN_PROGRESS; counted from the CSV on 18 Dec), development seed scripts (local only; they are not run by any workflow).
 
 ## 2. Migrations not on main, in order
 Main's only head is `a7d3e9b1c5f2` (support email on billing configuration). The branch adds six migrations in one chain and **one head**:
@@ -246,3 +246,4 @@ Work done after the release scope was frozen. Nothing here is counted in section
 | Item | What | Migration | Flag / default | Register row |
 |---|---|---|---|---|
 | Tax Lead review in the app (Part 1) | Per-rule comments and fixture sign/reject by existing roles (tax_reviewer / tax_publisher; sign needs tax_publisher + MFA, never the pack drafter); gate-04 evidence in the platform audit log. API and a panel on the Rule packs screen (Part 1b) | None. Two new values (COMMENT, SIGN) on the audit action enum; the column is VARCHAR, so no schema change | Reachable only by the two tax roles; changes no tax result and never publishes a pack | APP-TAXLEAD-REVIEW-IN-APP |
+| Money inputs from the currency (Part 2) | Contract, quotation, subscription, retainer, customer credit limit, settings late fee / penalty and payment-wizard amounts take the currency's step and refuse too many decimals before any API call (frontend only) | None | Applies to every tenant's screens; the server already validates, so nothing stored changes | APP-MONEY-INPUTS-CURRENCY |

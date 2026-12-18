@@ -13,7 +13,7 @@ import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { isEntitlementLimitError } from "../../../service/api";
 import CustomerImportWizard from "./customer-import-wizard";
 import { formatDisplayDate, formatDisplayCurrency } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions, getCurrencyForCountry } from "../../../utils/currency";
+import { getCurrencySelectOptions, getCurrencyForCountry, amountDecimalsError } from "../../../utils/currency";
 import { useCurrency, getOrgBaseCurrency } from "../utils/CurrencyContext";
 import { useTerminology } from "../utils/TerminologyContext";
 import useLatestRequest from "../utils/useLatestRequest";
@@ -615,6 +615,8 @@ export default function CustomerListPage() {
         : "A tax ID is required for new customers (Customer Settings). Choose a billing country to show its tax ID fields.");
       setFormLoading(false); return;
     }
+    const newLimitError = amountDecimalsError(newCustomer.credit_limit, newCustomer.currency || baseCurrency, "Credit limit");
+    if (newLimitError) { setFormError(newLimitError); setFormLoading(false); return; }
     try {
       const payload = {
         ...newCustomer,
@@ -663,6 +665,8 @@ export default function CustomerListPage() {
     if (editNameError) { setFormError(editNameError); setFormLoading(false); return; }
     const missingRequired = requiredFieldError(editCustomer, { isEdit: true });
     if (missingRequired) { setFormError(missingRequired); setFormLoading(false); return; }
+    const editLimitError = amountDecimalsError(editCustomer.credit_limit, editCustomer.currency || baseCurrency, "Credit limit");
+    if (editLimitError) { setFormError(editLimitError); setFormLoading(false); return; }
     try {
       const payload = { ...editCustomer };
       payload.display_name = editCustomer.display_name?.trim() || editCustomer.company_name.trim();

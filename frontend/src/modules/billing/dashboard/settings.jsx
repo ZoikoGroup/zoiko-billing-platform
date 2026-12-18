@@ -10,7 +10,7 @@ import { settingsApi } from "../../../service/billingService";
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { setOrgClock } from "../utils/DateRangeContext";
 import {
-  formatCurrency, getCurrencySelectOptions, currencyStep,
+  formatCurrency, getCurrencySelectOptions, amountDecimalsError, amountInputProps,
 } from "../../../utils/currency";
 import { formatNumber, getEffectiveLocale } from "../../../utils/locale";
 import { formatLastUpdated, DashboardHeader, ErrorState } from "../../../components/billing-shared";
@@ -1193,6 +1193,14 @@ export default function BillingSettingsPage() {
   };
 
   const handleSave = async () => {
+    const penalty = form.penalty_settings;
+    const moneyError = amountDecimalsError(String(form.late_payment_fee_flat ?? ""), form.base_currency, "Late fee (fixed)")
+      || (penalty?.type === "flat" ? amountDecimalsError(String(penalty.value ?? ""), form.base_currency, "Penalty value") : null);
+    if (moneyError) {
+      setError(moneyError);
+      setSaved(false);
+      return;
+    }
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -2167,7 +2175,7 @@ export default function BillingSettingsPage() {
                   }} />
               </Field>
               <Field id="late_payment_fee_flat" label="Late Fee (Fixed)" description={`A fixed amount in ${form.base_currency} added once overdue. 0 for none.`}>
-                <Input id="late_payment_fee_flat" type="number" value={form.late_payment_fee_flat} min={0} step={currencyStep(form.base_currency)} suffix={form.base_currency} ariaLabel="Late payment fee flat amount"
+                <Input id="late_payment_fee_flat" type="number" value={form.late_payment_fee_flat} {...amountInputProps(form.base_currency)} suffix={form.base_currency} ariaLabel="Late payment fee flat amount"
                   onChange={(e) => update("late_payment_fee_flat", Math.max(0, parseFloat(e.target.value) || 0))} />
               </Field>
             </div>
@@ -2202,7 +2210,7 @@ export default function BillingSettingsPage() {
                   options={[{ value: "none", label: "No penalty" }, { value: "percentage", label: "Percentage of balance" }, { value: "flat", label: "Fixed amount" }]} />
               </Field>
               <Field id="penalty_value" label="Penalty Value" description={form.penalty_settings?.type === "flat" ? `Amount in ${form.base_currency}.` : "Percent of the overdue balance."}>
-                <Input id="penalty_value" ariaLabel="Penalty value" type="number" value={(form.penalty_settings && form.penalty_settings.value) || 0} min={0} step={0.01}
+                <Input id="penalty_value" ariaLabel="Penalty value" type="number" value={(form.penalty_settings && form.penalty_settings.value) || 0} {...(form.penalty_settings?.type === "flat" ? amountInputProps(form.base_currency) : { min: 0, step: 0.01 })}
                   disabled={!form.penalty_settings?.type || form.penalty_settings.type === "none"}
                   onChange={(e) => update("penalty_settings", { ...(form.penalty_settings || {}), value: Math.max(0, parseFloat(e.target.value) || 0) })} />
               </Field>
