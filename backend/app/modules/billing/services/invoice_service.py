@@ -407,6 +407,10 @@ class InvoiceService:
         except BadRequestException:
             raise
         
+        from app.modules.billing.services.exchange_rate_service import fx_source_label
+        logger.info("Invoice line exchange rate %s->%s = %s (%s, as of %s)", original_currency, invoice_currency, rate,
+                    fx_source_label(source), timestamp)
+
         converted_amount = convert_amount(original_amount, rate, invoice_currency)
 
         item_data["invoice_currency"] = invoice_currency

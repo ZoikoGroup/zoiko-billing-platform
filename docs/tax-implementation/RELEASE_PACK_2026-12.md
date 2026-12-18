@@ -45,7 +45,7 @@ This pack replaces ROUND3_RELEASE_PACK.md for the next release. Round 3 was merg
 - `GET /billing/disputes` and `/billing/disputes/{id}` and the screens `/billing/disputes` and `/billing/disputes/:id`: provider dispute ID, status, amount, linked payment and invoice, evidence due date, outcome; the fee shows "Not recorded" (the webhook does not store it). Org Admin and Finance Approver view; Billing Admin reads; no write route; no Stripe code changed; another tenant's id answers 404. **No new migration and no flag.**
 
 ### Documentation and tooling
-- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (285 records: 198 TESTED, 86 BLOCKED, 1 OPEN (APP-FX-UNAVAILABLE-CREDIT-NOTE, P1: a credit note in a non-base currency can return HTTP 500 when the live FX source is down; no app code changed), none IN_PROGRESS; counted from the CSV on 18 Dec), development seed scripts (local only; they are not run by any workflow).
+- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (285 records: 199 TESTED, 86 BLOCKED, none OPEN or IN_PROGRESS; counted from the CSV on 18 Dec), development seed scripts (local only; they are not run by any workflow).
 
 ## 2. Migrations not on main, in order
 Main's only head is `a7d3e9b1c5f2` (support email on billing configuration). The branch adds six migrations in one chain and **one head**:
@@ -99,6 +99,7 @@ With the flags off and the environment unset, tax results, document numbers, app
 | **Rollout controls read at runtime** | Operations | Flags are read from the database with a 10 second cache; if the tables or a row are missing the environment and code default (off) apply |
 | **Disputes screen** | Org Admin, Finance Approver, Billing Admin | New read-only menu entry Payments > Disputes (hidden from the auditor); no data is changed |
 | **Super Admin screens** | Platform staff | Rollout controls and the role alignment report are new; the Zoiko migration card appears on Tenant approvals only when a migration exists |
+| **Exchange-rate failure no longer stops a document** | Billing Admin, Org Admin | Creating a credit note, refund, write-off or invoice line in a currency other than the base currency uses the live rate; if the rate service is down or slower than 5 seconds it uses the last saved rate for that pair (any age) and records its source and date in the audit entry; with no saved rate it answers a clear error (code FX_RATE_UNAVAILABLE, "Exchange rate for X->Y is unavailable. Try again later or add a rate in Settings.") instead of a server error. Tax amounts of governed documents are unchanged (they come from the original invoice snapshot). Decided 18 Dec 2026 |
 
 ## 4. New environment variables and secrets (names only)
 - New settings in `backend/app/config.py`, all with safe defaults and none a secret: `ROLE_ALIGNMENT_MODE`, `ROLE_ALIGNMENT_MODES` (JSON), `TENANT_PERIOD_CLOSE`, `APPROVAL_THRESHOLD_MODE`, `TENANT_REGIME_MIGRATION`.

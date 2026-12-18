@@ -254,8 +254,9 @@ class RefundService:
                 )
 
         # ── Resolve exchange rate if not provided ─────────────────────────
+        fx_audit: dict = {}
         if not data.get("exchange_rate") and data.get("currency"):
-            from app.modules.billing.services.exchange_rate_service import ExchangeRateService
+            from app.modules.billing.services.exchange_rate_service import ExchangeRateService, fx_audit_fields
             config_svc = BillingConfigurationService(self.db)
             org_config = config_svc.get_configuration(organization_id)
             if not org_config.base_currency:
@@ -266,8 +267,9 @@ class RefundService:
             )
             if data["currency"] != base_currency:
                 rate_svc = ExchangeRateService(self.db)
-                rate, _, _ = rate_svc.get_rate(organization_id, data["currency"], base_currency)
+                rate, fx_source, fx_date = rate_svc.get_rate(organization_id, data["currency"], base_currency)
                 data["exchange_rate"] = rate
+                fx_audit = fx_audit_fields(rate, fx_source, fx_date)
 
         # ── Refundable-amount guard, per source — never exceed what's left.
         # Uses the *reserved* total (every non-terminal-negative refund —
@@ -332,7 +334,7 @@ class RefundService:
                     return self._idempotent_replay(existing, customer_id, amount, data)
             raise
         self._record_status_history(organization_id, refund.id, None, RefundStatus.DRAFT.value, created_by)
-        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "Refund", refund.id, new_values=data)
+        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "Refund", refund.id, new_values={**data, **fx_audit})
         return refund
 
     @staticmethod

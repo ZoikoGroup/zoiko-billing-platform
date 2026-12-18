@@ -188,8 +188,9 @@ class CreditNoteService:
         assert_currency_supported(data.get("currency"), "credit notes")
 
         # Resolve exchange rate if not provided
+        fx_audit: dict = {}
         if not data.get("exchange_rate") and data.get("currency"):
-            from app.modules.billing.services.exchange_rate_service import ExchangeRateService
+            from app.modules.billing.services.exchange_rate_service import ExchangeRateService, fx_audit_fields
             config_svc = BillingConfigurationService(self.db)
             org_config = config_svc.get_configuration(organization_id)
             base_currency = (
@@ -199,8 +200,9 @@ class CreditNoteService:
             )
             if data["currency"] != base_currency:
                 rate_svc = ExchangeRateService(self.db)
-                rate, _, _ = rate_svc.get_rate(organization_id, data["currency"], base_currency)
+                rate, fx_source, fx_date = rate_svc.get_rate(organization_id, data["currency"], base_currency)
                 data["exchange_rate"] = rate
+                fx_audit = fx_audit_fields(rate, fx_source, fx_date)
 
         data.setdefault("discount_amount", Decimal("0"))
         self._validate_totals(
@@ -234,7 +236,7 @@ class CreditNoteService:
             issue_date=issue_date, created_by=created_by, **data,
         )
         self._record_status_history(organization_id, cn.id, None, CreditNoteStatus.DRAFT.value, created_by)
-        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "CreditNote", cn.id, new_values=data)
+        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "CreditNote", cn.id, new_values={**data, **fx_audit})
         if period_close is not None:                  # the date moved out of a closed period: keep the original date
             from app.modules.tax import tenant_period_close as tpc
 

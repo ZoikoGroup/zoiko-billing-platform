@@ -160,8 +160,9 @@ class WriteOffService:
             )
 
         # ── Resolve exchange rate if not provided ─────────────────────────
+        fx_audit: dict = {}
         if not data.get("exchange_rate") and data.get("currency"):
-            from app.modules.billing.services.exchange_rate_service import ExchangeRateService
+            from app.modules.billing.services.exchange_rate_service import ExchangeRateService, fx_audit_fields
             config_svc = BillingConfigurationService(self.db)
             org_config = config_svc.get_configuration(organization_id)
             base_currency = (
@@ -170,8 +171,9 @@ class WriteOffService:
             )
             if data["currency"] != base_currency:
                 rate_svc = ExchangeRateService(self.db)
-                rate, _, _ = rate_svc.get_rate(organization_id, data["currency"], base_currency)
+                rate, fx_source, fx_date = rate_svc.get_rate(organization_id, data["currency"], base_currency)
                 data["exchange_rate"] = rate
+                fx_audit = fx_audit_fields(rate, fx_source, fx_date)
 
         # ── Never allow a write-off to exceed the outstanding balance ─────
         # Both branches use a *reserved/committed* total rather than just the
@@ -212,7 +214,7 @@ class WriteOffService:
             amount=amount, status=WriteOffStatus.DRAFT, created_by=created_by, **data,
         )
         self._record_status_history(organization_id, write_off.id, None, WriteOffStatus.DRAFT.value, created_by)
-        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "WriteOff", write_off.id, new_values=data)
+        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "WriteOff", write_off.id, new_values={**data, **fx_audit})
         return write_off
 
     def update_write_off(self, write_off_id: int, organization_id: int, updated_by: int, **data: Any) -> WriteOff:
