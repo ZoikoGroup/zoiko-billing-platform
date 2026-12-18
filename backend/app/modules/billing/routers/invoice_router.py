@@ -362,14 +362,35 @@ def revoke_invoice_public_link(
     )
 
 
+def _check_edit_revision(db, current_user, invoice_id: int, expected_revision: Optional[int], route: str) -> None:
+    """P3: optional expected_revision on the edit routes (query parameter), counted and logged like ARCH-09-API."""
+    from app.core.revision_metrics import record_edit
+
+    record_edit(expected_revision, organization_id=current_user.organization_id, invoice_id=invoice_id, route=route)
+    if expected_revision is None:
+        return
+    from app.core.exceptions import ConflictException
+    from app.modules.billing.models import Invoice
+
+    InvoiceService(db).repo.get_by_id(invoice_id, current_user.organization_id)       # 404 for another tenant
+    stored = db.query(Invoice.revision).filter(Invoice.id == invoice_id).scalar() or 1
+    if stored != expected_revision:
+        raise ConflictException(
+            "The invoice changed since you loaded it. Reload it, check the lines and totals, and save again.",
+            error_code="REVISION_CONFLICT",
+            extra={"current_revision": stored, "expected_revision": expected_revision, "retryable": False})
+
+
 @router.put("/{invoice_id}", response_model=InvoiceResponse)
 def update_invoice(
     invoice_id: int,
     body: InvoiceUpdate,
+    expected_revision: Optional[int] = Query(None, ge=1),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     _admin=Depends(get_current_billing_admin),
 ):
+    _check_edit_revision(db, current_user, invoice_id, expected_revision, "update_invoice")
     svc = InvoiceService(db)
     return svc.update_invoice(
         invoice_id=invoice_id,
@@ -391,52 +412,173 @@ def complete_save(
 
 
 class FinalizeRequest(BaseModel):
-    """Optional body (R2-4). Sending expected_revision opts in to the operation contract: 409 when the invoice
-    changed since it was loaded, and 202 + an operation id when issuing continues asynchronously."""
+    """Optional body (R2-4, P3). expected_revision opts in to the operation contract: 409 when the invoice changed
+    since it was loaded, and 202 + an operation id when issuing continues asynchronously. quote_id is the tax quote the
+    caller saw: 409 QUOTE_CONFLICT when the invoice now carries another one."""
     expected_revision: Optional[int] = Field(None, ge=1)
+    quote_id: Optional[int] = Field(None, ge=1)
 
 
 @router.post(
     "/{invoice_id}/finalize", response_model=InvoiceResponse,
     responses={202: {"description": "Issuing continues asynchronously (provider or tax authority). Body: operation, "
                                     "invoice_id, invoice_status. Follow GET /api/v1/tax/operations/{operation_id}."},
-               409: {"description": "expected_revision no longer matches the invoice (error REVISION_CONFLICT)."}},
+               409: {"description": "expected_revision or quote_id no longer matches (REVISION_CONFLICT, "
+                                    "QUOTE_CONFLICT), or the Idempotency-Key was used with a different request "
+                                    "(IDEMPOTENCY_KEY_REUSED)."}},
 )
 def finalize_invoice(
     invoice_id: int,
     data: Optional[FinalizeRequest] = Body(None),
+    idempotency_key_header: Optional[str] = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     _admin=Depends(get_current_billing_admin),
     _revenue_gate=Depends(require_new_revenue_generation_allowed("billing")),
 ):
-    return commit_invoice(db, invoice_id, current_user, data.expected_revision if data is not None else None, via="billing")
+    return commit_invoice(db, invoice_id, current_user, data.expected_revision if data is not None else None, via="billing",
+                          quote_id=data.quote_id if data is not None else None, idempotency_key=idempotency_key_header)
 
 
-def commit_invoice(db, invoice_id: int, current_user, expected_revision: Optional[int], via: str = "billing"):
+FINALIZE_KEY_ENTITY = "InvoiceFinalizeKey"
+
+
+def _finalize_request_hash(invoice_id: int, expected_revision, quote_id) -> str:
+    import hashlib
+    import json
+
+    return hashlib.sha256(json.dumps([invoice_id, expected_revision, quote_id]).encode()).hexdigest()
+
+
+def _finalize_key_record(db, organization_id: int, invoice_id: int, key: str):
+    from app.modules.billing.models import BillingAuditLog
+
+    rows = db.query(BillingAuditLog).filter(
+        BillingAuditLog.organization_id == organization_id, BillingAuditLog.entity_type == FINALIZE_KEY_ENTITY,
+        BillingAuditLog.entity_id == invoice_id).all()
+    return next((r for r in rows if (r.new_values or {}).get("key") == key), None)
+
+
+def _claim_for_finalize(db, organization_id: int, invoice_id: int) -> bool:
+    """One atomic claim of a DRAFT invoice. The UPDATE takes the row (or database) write lock, so a second finalize
+    waits for the first to commit and then finds the invoice no longer DRAFT (0 rows): at most one finalize runs the
+    issuing steps. Changes no column value, so the content revision does not move."""
+    from app.modules.billing.models import Invoice, InvoiceStatus
+
+    n = db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id,
+                                 Invoice.status == InvoiceStatus.DRAFT).update(
+        {Invoice.status: Invoice.status}, synchronize_session=False)
+    return bool(n)
+
+
+def _finalize_answer(svc, invoice_id: int, current_user, expected_revision, opted_in: bool):
+    """200 with the invoice (and the tax operation id when there is one), or 202 while issuing continues."""
+    from app.modules.tax.operation_service import OperationService, view_operation
+
+    org = current_user.organization_id
+    if opted_in:
+        invoice, operation = svc.finalize_with_operation(invoice_id, org, current_user.id,
+                                                         expected_revision=expected_revision)
+        if operation is not None:
+            return JSONResponse(
+                status_code=202, headers={"Location": f"/api/v1/tax/operations/{operation.operation_id}"},
+                content=jsonable_encoder({"operation": view_operation(operation), "invoice_id": invoice.id,
+                                          "invoice_status": invoice.status.value}))
+    else:
+        invoice = svc.finalize_invoice(invoice_id=invoice_id, organization_id=org, updated_by=current_user.id)
+    return _with_operation_id(svc, invoice, org)
+
+
+def _with_operation_id(svc, invoice, organization_id: int):
+    from app.modules.tax.operation_service import OperationService
+
+    row = OperationService(svc.db).latest_for(organization_id, "invoice", invoice.id)
+    invoice.operation_id = row.operation_id if row is not None else None      # not a column: read by InvoiceResponse
+    return invoice
+
+
+def commit_invoice(db, invoice_id: int, current_user, expected_revision: Optional[int], via: str = "billing",
+                   quote_id: Optional[int] = None, idempotency_key: Optional[str] = None):
     """The one finalize path, shared by POST /billing/invoices/{id}/finalize and POST /tax/invoices/{id}/commit.
     expected_revision is optional (ARCH-09-API, decided 9 Dec): without it the call still works but is counted and
-    logged so it can be made mandatory later."""
+    logged so it can be made mandatory later.
+    P3: quote_id (the tax quote the caller saw) is checked against the invoice. Idempotency-Key: the same key with the
+    same request answers the first result again, another request with the same key is a 409; scope is the invoice.
+    Two concurrent finalizes issue one document: the second waits at the claim and then replays or is refused."""
+    from app.core.exceptions import ConflictException
     from app.core.revision_metrics import record_finalize
+    from app.modules.billing.models import BillingAuditAction, InvoiceStatus
 
     record_finalize(expected_revision, organization_id=current_user.organization_id, invoice_id=invoice_id, via=via)
+    org = current_user.organization_id
     svc = InvoiceService(db)
-    if expected_revision is not None:
-        from app.modules.tax.operation_service import view_operation
+    key = (idempotency_key or "").strip() or None
+    if key and len(key) > 255:
+        raise BadRequestException("Idempotency-Key must be 255 characters or fewer")
+    opted_in = expected_revision is not None or quote_id is not None or key is not None
 
-        invoice, operation = svc.finalize_with_operation(
-            invoice_id, current_user.organization_id, current_user.id, expected_revision=expected_revision)
-        if operation is None:
-            return invoice
-        return JSONResponse(
-            status_code=202, headers={"Location": f"/api/v1/tax/operations/{operation.operation_id}"},
-            content=jsonable_encoder({"operation": view_operation(operation), "invoice_id": invoice.id,
-                                      "invoice_status": invoice.status.value}))
-    return svc.finalize_invoice(
-        invoice_id=invoice_id,
-        organization_id=current_user.organization_id,
-        updated_by=current_user.id,
-    )
+    if quote_id is not None:
+        inv = svc.repo.get_by_id(invoice_id, org)                     # 404 for another tenant
+        current_quote_id = inv.tax_quote_id
+        if inv.status == InvoiceStatus.DRAFT and svc._is_governed(inv):
+            latest = svc._governed_gate()._latest_quote(inv)           # the quote finalize would use
+            current_quote_id = latest.id if latest is not None else None
+        if current_quote_id != quote_id:
+            raise ConflictException(
+                "The invoice carries a different tax quote than the one you saw. Reload it and check the tax figures.",
+                error_code="QUOTE_CONFLICT", extra={"current_quote_id": current_quote_id, "quote_id": quote_id,
+                                                    "retryable": False})
+    if key is None:
+        if expected_revision is not None or quote_id is not None:
+            return _finalize_answer(svc, invoice_id, current_user, expected_revision, True)
+        return _finalize_answer(svc, invoice_id, current_user, None, False)
+
+    request_hash = _finalize_request_hash(invoice_id, expected_revision, quote_id)
+
+    def _seen():
+        record = _finalize_key_record(db, org, invoice_id, key)
+        if record is not None and (record.new_values or {}).get("request_hash") != request_hash:
+            raise ConflictException("This Idempotency-Key was already used with a different finalize request.",
+                                    error_code="IDEMPOTENCY_KEY_REUSED", extra={"retryable": False})
+        return record
+
+    claimed = _claim_for_finalize(db, org, invoice_id)
+    record = _seen()
+    if record is not None and not claimed:
+        # The first request finished (or is finishing) this invoice: answer what it answers, issue nothing again.
+        inv = svc.repo.get_by_id(invoice_id, org)
+        if inv.status == InvoiceStatus.DRAFT:
+            raise ConflictException("The first request with this Idempotency-Key is still running.",
+                                    error_code="FINALIZE_IN_PROGRESS", extra={"retryable": True})
+        return _with_operation_id(svc, inv, org)
+    if claimed:                                    # every attempt writes its own record (told apart by `attempt`)
+        import uuid
+
+        attempt = uuid.uuid4().hex
+        svc.audit.log_no_commit(org, current_user.id, BillingAuditAction.SEND, FINALIZE_KEY_ENTITY, invoice_id,
+                                new_values={"key": key, "request_hash": request_hash, "attempt": attempt})
+    else:
+        attempt = None
+    try:
+        return _finalize_answer(svc, invoice_id, current_user, expected_revision, True)
+    except ConflictException as exc:
+        db.rollback()
+        if exc.error_code == "ALREADY_FINALIZED":
+            from app.modules.billing.models import BillingAuditLog
+
+            if attempt is not None:                        # our own record may have been committed on the way: drop it
+                for row in db.query(BillingAuditLog).filter(
+                        BillingAuditLog.organization_id == org, BillingAuditLog.entity_type == FINALIZE_KEY_ENTITY,
+                        BillingAuditLog.entity_id == invoice_id).all():
+                    if (row.new_values or {}).get("attempt") == attempt:
+                        db.delete(row)
+                db.commit()
+            if _seen() is not None:                        # another request with this key issued it: same answer
+                return _with_operation_id(svc, svc.repo.get_by_id(invoice_id, org), org)
+        raise
+    except Exception:
+        db.rollback()          # a refused or failed attempt leaves no key record: the same key can be used again
+        raise
 
 
 @router.post("/{invoice_id}/send", response_model=InvoiceResponse)
@@ -535,10 +677,12 @@ def list_items(
 def add_item(
     invoice_id: int,
     body: InvoiceItemCreate,
+    expected_revision: Optional[int] = Query(None, ge=1),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     _admin=Depends(get_current_billing_admin),
 ):
+    _check_edit_revision(db, current_user, invoice_id, expected_revision, "add_item")
     svc = InvoiceService(db)
     return svc.add_item(
         invoice_id=invoice_id,
@@ -551,10 +695,12 @@ def add_item(
 def bulk_set_items(
     invoice_id: int,
     body: InvoiceItemBulkCreate,
+    expected_revision: Optional[int] = Query(None, ge=1),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     _admin=Depends(get_current_billing_admin),
 ):
+    _check_edit_revision(db, current_user, invoice_id, expected_revision, "bulk_set_items")
     svc = InvoiceService(db)
     return svc.bulk_set_items(
         invoice_id=invoice_id,

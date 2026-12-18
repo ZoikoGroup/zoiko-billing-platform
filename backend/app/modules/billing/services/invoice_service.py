@@ -152,6 +152,18 @@ class InvoiceService:
         operations.record_hold(organization_id, "invoice", inv.id, "SELLER_ENTITY_MISSING", message)
         raise ZoikoException(status_code=400, error_code="SELLER_ENTITY_MISSING", message=message)
 
+    def _claim_issue(self, inv: Invoice) -> None:
+        """P3: the one atomic DRAFT -> SENT claim. finalize commits in steps, so a lock taken earlier does not last to
+        the end; this conditional UPDATE does: of two concurrent finalizes the second waits for the first to commit,
+        updates 0 rows and is refused before any history, audit, number or notification is written."""
+        n = self.db.query(Invoice).filter(Invoice.id == inv.id, Invoice.status == InvoiceStatus.DRAFT).update(
+            {Invoice.status: InvoiceStatus.SENT}, synchronize_session=False)
+        if not n:
+            from app.core.exceptions import ConflictException
+
+            raise ConflictException("This invoice was finalized by another request.", error_code="ALREADY_FINALIZED",
+                                    extra={"retryable": False})
+
     def complete_governed_issue(self, inv: Invoice, quote, actor_id: Optional[int], commit: bool = True,
                                 reason: Optional[str] = None) -> Invoice:
         """DRAFT -> SENT from a validated governed quote, as ONE unit: tax
@@ -163,6 +175,7 @@ class InvoiceService:
 
         gate = self._governed_gate()
         old_status = inv.status.value
+        self._claim_issue(inv)
         gate.apply(inv, quote)
         inv.status = InvoiceStatus.SENT
         inv.sent_at = datetime.utcnow()
@@ -1162,6 +1175,7 @@ class InvoiceService:
         if enforce_credit_limit:
             self._enforce_credit_limit(inv)
         self._stamp_issue_tax_context(inv, organization_id)
+        self._claim_issue(inv)
         inv.status = InvoiceStatus.SENT
         inv.sent_at = datetime.utcnow()
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.SENT, updated_by)

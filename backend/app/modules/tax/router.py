@@ -1359,6 +1359,7 @@ class InvoiceCommitRequest(_PydBase):
     """expected_revision is optional for now; a commit without it is counted and logged (see RELEASE notes)."""
     model_config = _PydConfig(extra="forbid")
     expected_revision: Optional[int] = Field(None, ge=1)
+    quote_id: Optional[int] = Field(None, ge=1)
 
 
 class InvoiceVoidRequest(_PydBase):
@@ -1381,10 +1382,16 @@ class InvoiceAdjustRequest(_PydBase):
              summary="Commit (issue) a quoted invoice: the tax figures are fixed from its committed quote",
              dependencies=[Depends(get_current_billing_admin), Depends(require_new_revenue_generation_allowed("billing"))])
 def commit_governed_invoice(invoice_id: int, data: Optional[InvoiceCommitRequest] = None, db: Session = Depends(get_db),
-                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user),
+                            idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key", max_length=255)):
     from app.modules.billing.routers.invoice_router import commit_invoice
 
-    return commit_invoice(db, invoice_id, current_user, data.expected_revision if data is not None else None, via="tax")
+    from app.modules.billing.schemas import InvoiceResponse
+    from fastapi.responses import Response as _Response
+
+    result = commit_invoice(db, invoice_id, current_user, data.expected_revision if data is not None else None, via="tax",
+                            quote_id=data.quote_id if data is not None else None, idempotency_key=idempotency_key)
+    return result if isinstance(result, _Response) else InvoiceResponse.model_validate(result)
 
 
 @router.post("/invoices/{invoice_id}/void", summary="Void an invoice (its number is never reused)",
