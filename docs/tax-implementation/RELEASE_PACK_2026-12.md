@@ -78,6 +78,7 @@ None takes a lock on a large existing table beyond adding nullable columns (2 an
 | `zoikosuite.outbox_recording` | `ZOIKOSUITE_OUTBOX_RECORDING` (already on main, false) | off | records effects in the outbox; nothing is sent |
 | `zoikosuite.allocation_effects` | none (per tenant only) | off | DRAFT receipt allocation effects; needs recording on as well |
 | `tenant_regime_migration` | `TENANT_REGIME_MIGRATION` | off | shows and allows the legacy-to-governed move |
+| Gunicorn preload (a server variable, not a rollout control) | `GUNICORN_PRELOAD`, read by `backend/gunicorn.conf.py` (not a `config.py` setting) | off | builds the routes once in the gunicorn master before the workers fork; not used in the release; try on staging first (`STARTUP_PERFORMANCE.md` section 8) |
 
 The existing tax flags on main (payments, native tax, provider, tenant managed, reporting in audit; e-invoice enforce) are **not changed by this branch**; `config.py` adds only the settings in section 4.
 
@@ -213,7 +214,7 @@ The method is in FA_FLAGS_SUPER_ADMIN.md: off, then audit (nothing blocked, read
 `a1c3e5b7d9f1`, `b2d4f6a8c0e2`, `c4e6a8b0d2f4`, `d6f8a0c2e4b6`, `a2c4e6f8b0d3`, `b3d5f7a9c1e2` (head). One Alembic head, chained on main's `a7d3e9b1c5f2`.
 
 ## Flags
-All off by default; the five new environment settings stay unset. No new secret.
+All off by default; the five new environment settings stay unset. No new secret. One server variable is added and also stays unset: `GUNICORN_PRELOAD` (see the flags table).
 
 ## Changes without a flag
 Customer-delete guard; assistant permission checks; Finance Approver read access and menu; Org Admin fallback for tenants without a Finance Approver; approvals inbox and notices; UX wording and fixes; country and state on registrations; two scheduler jobs that do nothing while their flags are off. Details and user impact: RELEASE_PACK_2026-12.md section 3.

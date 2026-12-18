@@ -95,7 +95,7 @@ Cost is proportional to the number of endpoints (about 1.1 ms each here); nothin
 ## 6. Decisions (18 December 2026)
 
 1. **VM facts:** unknown until DevOps checks after the maintenance. Step 7a of `POST_MAINTENANCE_CHECKLIST.md` asks them to record `nproc`, `free -h`, the gunicorn arguments (timeout, workers) and the "Routes ready in X s" line. If there are fewer vCPUs than workers, lowering the worker count is the first thing to consider.
-2. **Preload:** to be built **behind a switch, default OFF** (`GUNICORN_PRELOAD`), as a separate commit. Section 7 describes it.
+2. **Preload:** to be built **behind a switch, default OFF** (`GUNICORN_PRELOAD`), as a separate commit. Section 8 describes it.
 3. **Release:** PR #196 is enough for the next release. Preload is a later improvement and is **not** part of what the release changes.
 
 ## 7. Questions (answered above)
@@ -103,3 +103,33 @@ Cost is proportional to the number of endpoints (about 1.1 ms each here); nothin
 1. What is the VM's `nproc`, memory, and the output of `ps -o args -C gunicorn`? Answer: unknown until DevOps checks (checklist step 7a).
 2. Prepare the `preload_app` change? Answer: yes, behind a switch, default off.
 3. Is 25 to 47 s per restart acceptable, or preload before the next release? Answer: PR #196 is enough for the next release; preload later.
+
+## 8. The preload switch (`GUNICORN_PRELOAD`, built 18 December 2026, default OFF)
+
+**What it is.** `backend/gunicorn.conf.py` reads `GUNICORN_PRELOAD` (`1`, `true`, `yes` or `on`; anything else, or unset, is off).
+
+- **Off (the default):** the file defines only `timeout`, exactly as before. A test proves this (`tests/test_gunicorn_preload_switch.py`). Nothing else changes: no new module is imported by the app.
+- **On:** `preload_app = True`; the master imports `app.main`, and the `on_starting` hook builds the routes once (`warm_up_routes`) and then closes any pooled database connection (`prepare_for_fork`) before the workers are forked. Each worker's `post_fork` hook calls `app/core/fork_safety.py: reset_after_fork()`.
+
+**What `reset_after_fork()` resets** (the import-time objects I found, 18 Dec 2026):
+
+| Object | What the import creates | Handling |
+| --- | --- | --- |
+| `app.database.engine` (SQLAlchemy engine and pool) | one engine; connections opened lazily | master: `dispose()` before the fork (nothing pooled is shared). Worker: `dispose(close=False)`, a new empty pool |
+| `app.core.cache_service._redis` / `_redis_ok` (Redis client and its reachable probe) | created on first use, never at import | reset to "not probed" in the worker |
+| `app.services.email_foundation.async_dispatcher._email_executor` (a `ThreadPoolExecutor`) | created at import; its threads start on first use | replaced by a new executor in the worker |
+| `app.core.rate_limiter.limiter` (slowapi) | memory storage unless `REDIS_URL` is set | nothing: redis-py detects a fork and reconnects |
+| httpx / requests clients | none at import (created per call) | nothing |
+| Threads (scheduler, reconciliation runner) | started in the app's lifespan, which runs in each worker | nothing |
+
+**Tests.** `tests/test_gunicorn_preload_switch.py`: switch off leaves the config unchanged; switch on adds `preload_app`, `on_starting` and `post_fork` and nothing else; `on_starting` builds the routes then empties the pool; `post_fork` calls the reset; the reset replaces the pool, leaves the master's own checked-out connection open, resets the Redis probe and the email executor; on Linux a **real `os.fork`** test: the master opens a connection and returns it to the pool, `prepare_for_fork` closes it, and the child gets a new pool and a new connection while the master keeps working. The fork test and the check that the hook names are real gunicorn settings need Linux; they are skipped on Windows and run in CI. They were not run on the machine that wrote them.
+
+**How to try it on staging** (after the PR #196 deploy has been proven and checklist step 7a numbers are recorded):
+
+1. **Baseline, switch off.** Restart the backend (`sudo systemctl restart zoiko-billing-backend`). Write down the seconds until `/ready` answers 200 and each worker's `Routes ready in <X>s` line from `journalctl -u zoiko-billing-backend --since "<restart time>"`.
+2. **Switch on, on the server only** (not in GitHub secrets or workflows): `sudo systemctl edit zoiko-billing-backend`, add `[Service]` and `Environment=GUNICORN_PRELOAD=1`, then `sudo systemctl daemon-reload` and restart. If the unit starts gunicorn through `scripts/start_server.sh` nothing else is needed; gunicorn reads `gunicorn.conf.py` from `backend/`.
+3. **Expect:** one `Routes ready in <X>s` from the master (about the same X as a single worker had before) and then near-zero values from the workers; `/ready` answers sooner than the baseline; `ps -o pid,ppid,args -C gunicorn` shows one master and N workers; no `WORKER TIMEOUT` and no `Booting worker` loop; `free -h` equal or lower.
+4. **Check it works:** log in, open a few screens, create and save something (database writes), upload nothing sensitive. Kill one worker (`kill <worker pid>`): gunicorn forks a new one and requests still work. `systemctl status zoiko-billing-tax-worker` is unchanged (it is a separate unit, not affected).
+5. **A boot failure is now earlier:** with preload an import error stops the master at once (`systemctl status` shows failed) instead of workers crash-looping.
+6. **Roll back:** remove the `Environment=` line (or `sudo systemctl revert zoiko-billing-backend`), `daemon-reload`, restart. Nothing is stored; no migration.
+7. Record both timings here before anyone decides to switch it on in production.

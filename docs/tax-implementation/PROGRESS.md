@@ -900,3 +900,7 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 
 ## 18 Dec 2026 (start-up performance analysis, docs only)
 - STARTUP_PERFORMANCE.md: the 25 to 47 s first request is FastAPI 0.141 building the effective route of each of 1068 endpoints (11,969 dependency nodes, 2273 pydantic validators) once per worker: 1.2 s on a dev machine, no duplicate routers or mounts. Smallest proposed fix, not applied: preload the app and build the routes once in the gunicorn master before the workers fork. Needs a Linux/staging test; VM cores and gunicorn arguments are unknown.
+
+## 18 Dec 2026 (preload switch, default OFF)
+- Decisions: PR #196 is enough for the next release; preload is a later improvement. Checklist step 7a added (DevOps records nproc, free -h, gunicorn args, "Routes ready in X s"; lower the workers if vCPUs < workers).
+- Built GUNICORN_PRELOAD in backend/gunicorn.conf.py (off: the file defines only timeout, as before). On: preload_app, on_starting builds the routes in the master and empties the DB pool, post_fork calls app/core/fork_safety.py reset_after_fork() (engine dispose(close=False), Redis probe, email executor). Tests: tests/test_gunicorn_preload_switch.py (the real-fork test and the gunicorn-names test run on Linux CI only). Listed under flags in the release pack, not under changes without a flag. How to try it on staging: STARTUP_PERFORMANCE.md section 8.
