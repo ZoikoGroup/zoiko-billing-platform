@@ -32,6 +32,7 @@ Two responsibilities run as one daily job:
 No-ops unless settings.ENABLE_COMMERCIAL_RENEWAL_REMINDER is True.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import datetime, timedelta, timezone
@@ -435,7 +436,7 @@ def _auto_charge_open_renewal_invoices(db, summary: Dict[str, Any]) -> None:
                 continue
 
             payment.status = PlatformPaymentStatus.CLEARED
-            payment.cleared_at = datetime.utcnow()
+            payment.cleared_at = utc_now_naive()
             payment.gateway_payment_intent_id = pi.get("id")
             payment.transaction_id = pi.get("id")
             db.flush()

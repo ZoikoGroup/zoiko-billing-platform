@@ -20,6 +20,7 @@ Scope: operates ONLY on PlatformInvoice / PlatformPayment rows.
 Never touches Plane 2 tables.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime
 from decimal import Decimal
@@ -152,7 +153,7 @@ class PlatformReconciliationService:
             run.state = ReconciliationRunState.FAILED
         else:
             run.state = ReconciliationRunState.VERIFIED
-        run.finished_at = datetime.utcnow()
+        run.finished_at = utc_now_naive()
         self.db.flush()
         return run
 
@@ -169,7 +170,7 @@ class PlatformReconciliationService:
             raise ValueError("Cannot acknowledge a resolved exception")
         exc.status = ReconciliationExceptionStatus.ACKNOWLEDGED
         exc.owner_user_id = owner_user_id
-        exc.acknowledged_at = datetime.utcnow()
+        exc.acknowledged_at = utc_now_naive()
         self.db.flush()
         return exc
 
@@ -186,6 +187,6 @@ class PlatformReconciliationService:
             raise ValueError("A resolution note is required")
         exc.status = ReconciliationExceptionStatus.RESOLVED
         exc.resolution_note = note[:500]
-        exc.resolved_at = datetime.utcnow()
+        exc.resolved_at = utc_now_naive()
         self.db.flush()
         return exc

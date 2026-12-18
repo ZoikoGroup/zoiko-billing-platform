@@ -14,6 +14,7 @@ it must explicitly pass an organization_id (get_super_admin_organization_id
 or require_organization_access), or it is blocked.
 """
 
+from app.core.time_utils import utc_now_naive
 from datetime import datetime
 
 from fastapi import Depends
@@ -108,7 +109,7 @@ def get_current_user(
     # Temporary support-access accounts die at access_expires_at, even if a
     # still-valid token or a cached auth entry says otherwise.
     expires_at = getattr(user, "access_expires_at", None)
-    if expires_at is not None and datetime.utcnow() >= expires_at:
+    if expires_at is not None and utc_now_naive() >= expires_at:
         raise UnauthorizedException("This temporary support access has ended.")
 
     # A super_admin token must not carry an organization_id.

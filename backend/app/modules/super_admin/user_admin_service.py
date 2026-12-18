@@ -24,6 +24,7 @@ Users who never logged in simply carry last_login_at=None and are shown as
 "never logged in" — never a fabricated recency.
 """
 
+from app.core.time_utils import utc_now_naive
 import secrets
 from datetime import datetime
 
@@ -72,7 +73,7 @@ class UserAdminService:
                 .filter(SuperAdminMFA.user_id == user.id)
                 .scalar()
             )
-            if locked_until is not None and locked_until > datetime.utcnow():
+            if locked_until is not None and locked_until > utc_now_naive():
                 return STATUS_LOCKED
         if not user.is_verified:
             return STATUS_INVITED

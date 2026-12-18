@@ -26,6 +26,7 @@ and the same unimplemented-policy skips as the sweeps apply. Never raises:
 a failure is logged and rolled back so the calling request still proceeds.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime, timedelta
 
@@ -174,7 +175,7 @@ def enforce_trial_lifecycle_for_org(db: Session, organization_id: int) -> bool:
         from app.modules.super_admin.audit_service import PlatformAuditService
         from app.modules.super_admin.models import PlatformAuditAction
 
-        now = datetime.utcnow()
+        now = utc_now_naive()
         account = db.query(CommercialAccount).filter(CommercialAccount.organization_id == organization_id).first()
         if account is None:
             return False

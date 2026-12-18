@@ -23,6 +23,7 @@ commits once; router endpoints commit; the lazy ensure paths are used by read
 endpoints that persist via the caller).
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import uuid
 from datetime import datetime, timedelta
@@ -756,7 +757,7 @@ class CommercialPlanVersionService:
         ApprovalService(self.db).approve(request, approver_user_id)  # raises SelfApprovalError if self
 
         version.status = CommercialPlanVersionStatus.PUBLISHED
-        version.published_at = datetime.utcnow()
+        version.published_at = utc_now_naive()
         self.db.flush()
         from app.modules.commercial.cache import invalidate_latest_published_version
         invalidate_latest_published_version(version.plan_id)
@@ -1119,7 +1120,7 @@ class CommercialSubscriptionService:
         if status == CommercialSubscriptionStatus.ACTIVE:
             # An ACTIVE subscription always has a billing period: without
             # current_period_end the renewal job can never pick it up.
-            subscription.start_at = subscription.start_at or datetime.utcnow()
+            subscription.start_at = subscription.start_at or utc_now_naive()
             self.stamp_period_if_missing(subscription)
         logger.info(
             "Created CommercialSubscription for account %s on plan %s (status=%s)",
@@ -1208,7 +1209,7 @@ class CommercialSubscriptionService:
         is missing (an existing start is kept). Returns True when it stamped."""
         if subscription.current_period_start and subscription.current_period_end:
             return False
-        begin = subscription.current_period_start or start or datetime.utcnow()
+        begin = subscription.current_period_start or start or utc_now_naive()
         subscription.current_period_start = begin
         subscription.current_period_end = self._add_months(begin, self.billing_months(subscription))
         self.db.flush()
@@ -1223,7 +1224,7 @@ class CommercialSubscriptionService:
         subscription.is_complimentary = True
         subscription.complimentary_reason = reason[:1000]
         subscription.complimentary_set_by = actor_id
-        subscription.complimentary_set_at = datetime.utcnow()
+        subscription.complimentary_set_at = utc_now_naive()
         self.db.flush()
 
     def has_billable_invoice(self, subscription: CommercialSubscription) -> bool:
@@ -1284,7 +1285,7 @@ class CommercialSubscriptionService:
         (monthly/annual) after a renewal invoice is generated."""
         from app.modules.commercial.enums import CommercialBillingInterval
 
-        start = subscription.current_period_end or datetime.utcnow()
+        start = subscription.current_period_end or utc_now_naive()
         months = 12 if interval == CommercialBillingInterval.ANNUAL else 1
 
         subscription.current_period_start = start
@@ -1303,7 +1304,7 @@ class CommercialSubscriptionService:
         downgrade with no date that the scheduler never applied."""
         from app.modules.commercial.enums import CommercialBillingInterval
 
-        now = now or datetime.utcnow()
+        now = now or utc_now_naive()
         end = subscription.current_period_end
         if end is not None and end > now:
             return end
@@ -1495,7 +1496,7 @@ class CommercialSubscriptionService:
             .first()
         )
 
-        now = datetime.utcnow()
+        now = utc_now_naive()
         if program is not None:
             duration_days = program.duration_days
             payment_requirement = program.payment_requirement
@@ -1992,7 +1993,7 @@ class CommercialSubscriptionService:
                 f"SubscriptionChange {change.id} is {change.status.name}, not SCHEDULED; cannot reverse."
             )
         change.status = SubscriptionChangeStatus.REVERSED
-        change.reversed_at = datetime.utcnow()
+        change.reversed_at = utc_now_naive()
         change.reversed_by_user_id = actor_id
         self.db.flush()
 

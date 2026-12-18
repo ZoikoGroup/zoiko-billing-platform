@@ -6,6 +6,7 @@ template tier — T0/T1 mandatory mail bypasses marketing-consent checks
 (see consent_service) but NEVER bypasses hard suppression.
 """
 
+from app.core.time_utils import utc_now_naive
 from datetime import datetime
 from typing import Optional
 
@@ -62,6 +63,6 @@ def record_suppression(
 def lift_suppression(db: Session, suppression_id: int) -> Optional[SuppressedRecipient]:
     row = db.query(SuppressedRecipient).filter(SuppressedRecipient.id == suppression_id).first()
     if row is not None and row.lifted_at is None:
-        row.lifted_at = datetime.utcnow()
+        row.lifted_at = utc_now_naive()
         db.flush()
     return row

@@ -33,6 +33,7 @@ Covers the mandated 9-step sequence end-to-end:
 """
 
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 import logging
 import secrets
@@ -323,12 +324,12 @@ class TrialConversionService:
         ):
             svc.transition(subscription, CommercialSubscriptionStatus.CONVERTED)
             svc.transition(subscription, CommercialSubscriptionStatus.ACTIVE)
-            subscription.converted_at = datetime.utcnow()
+            subscription.converted_at = utc_now_naive()
             reason = "trial_converted"
         elif previous == CommercialSubscriptionStatus.CONVERTED:
             # Interrupted commit recovery: re-drive the second half only.
             svc.transition(subscription, CommercialSubscriptionStatus.ACTIVE)
-            subscription.converted_at = datetime.utcnow()
+            subscription.converted_at = utc_now_naive()
             reason = "trial_converted_redriven"
         elif previous == CommercialSubscriptionStatus.ACTIVE and subscription.converted_at is not None:
             return subscription
@@ -342,7 +343,7 @@ class TrialConversionService:
         # starts now. current_period_start/end are set so advance_billing_period
         # (renewal invoicing) and the API exposure of "next billing date" have
         # correct anchors from the very first payment.
-        now = datetime.utcnow()
+        now = utc_now_naive()
         subscription.trial_ends_at = None
         subscription.recovery_ends_at = None
         subscription.current_period_start = now

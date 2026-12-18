@@ -24,6 +24,7 @@ HONEST SCOPE (mirrors FinancialConsistencyService):
   the Attention Engine (source "reconciliation") like financial integrity.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import uuid
 from datetime import date, datetime, timedelta
@@ -385,7 +386,7 @@ class ReconciliationService:
             # — never claim VERIFIED from credential presence alone (the
             # exact fabrication Phase 9 removed). Cap at PARTIAL.
             run.state = ReconciliationRunState.PARTIAL
-        run.finished_at = datetime.utcnow()
+        run.finished_at = utc_now_naive()
         self.db.flush()
 
         # ── ZB-PAY-021 / ZB-PAY-022 email notifications ──────────────────────
@@ -445,7 +446,7 @@ class ReconciliationService:
             raise ValueError("Cannot acknowledge a resolved exception")
         exc.status = ReconciliationExceptionStatus.ACKNOWLEDGED
         exc.owner_user_id = owner_user_id
-        exc.acknowledged_at = datetime.utcnow()
+        exc.acknowledged_at = utc_now_naive()
         self.db.flush()
         return exc
 
@@ -460,7 +461,7 @@ class ReconciliationService:
             raise ValueError("A resolution note is required")
         exc.status = ReconciliationExceptionStatus.RESOLVED
         exc.resolution_note = note[:500]
-        exc.resolved_at = datetime.utcnow()
+        exc.resolved_at = utc_now_naive()
         self.db.flush()
         return exc
 

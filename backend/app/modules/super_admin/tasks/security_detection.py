@@ -14,6 +14,7 @@ Periodically evaluates six detection rules:
 Triggers Attention Items via AttentionService.report_or_update on any detection.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -55,7 +56,7 @@ def run_security_detection_job(db: Optional[Session] = None) -> dict:
 
     try:
         attention = AttentionService(db)
-        now = datetime.utcnow()
+        now = utc_now_naive()
 
         # ── 1. Repeated access denials ─────────────────────────────────────────
         denial_threshold = getattr(settings, "DETECTION_REPEATED_DENIALS_THRESHOLD", 5) or 5

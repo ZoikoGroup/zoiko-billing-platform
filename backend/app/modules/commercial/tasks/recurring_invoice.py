@@ -12,6 +12,7 @@ subscription billing). No-ops unless
 settings.ENABLE_COMMERCIAL_RECURRING_INVOICING is explicitly true.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import date, datetime, timedelta
@@ -31,7 +32,7 @@ def run_commercial_recurring_invoice_job() -> Dict[str, Any]:
 
     start_time = time.monotonic()
     summary: Dict[str, Any] = {
-        "started_at": datetime.utcnow().isoformat(),
+        "started_at": utc_now_naive().isoformat(),
         "generated": 0,
         "skipped_no_price": 0,
         "complimentary_renewed": 0,
@@ -60,7 +61,7 @@ def run_commercial_recurring_invoice_job() -> Dict[str, Any]:
             .filter(
                 CommercialSubscription.status == CommercialSubscriptionStatus.ACTIVE,
                 CommercialSubscription.current_period_end.isnot(None),
-                CommercialSubscription.current_period_end <= datetime.utcnow(),
+                CommercialSubscription.current_period_end <= utc_now_naive(),
             )
             .all()
         )

@@ -19,6 +19,7 @@ via its read endpoint / this service directly.
 """
 
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 from datetime import datetime, timedelta
 from typing import Any, Dict
@@ -351,7 +352,7 @@ class CommercialEntitlementAnalyticsService:
             .filter(SubscriptionChange.status == SubscriptionChangeStatus.BLOCKED)
             .scalar()
         ) or 0
-        overdue_cutoff = datetime.utcnow() - timedelta(hours=grace_hours)
+        overdue_cutoff = utc_now_naive() - timedelta(hours=grace_hours)
         overdue_scheduled = (
             self.db.query(func.count(SubscriptionChange.id))
             .filter(

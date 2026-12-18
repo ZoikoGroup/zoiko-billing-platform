@@ -10,6 +10,7 @@ Any user:  /auth/me, /auth/logout, /auth/change-password
 Org admin: /auth/admin/users (list/create/update/deactivate/reset)
 """
 
+from app.core.time_utils import utc_now_naive
 import json
 import logging
 
@@ -337,7 +338,7 @@ def validate_invite_token(token: str = Query(...), db: Session = Depends(get_db)
             FROM security_action_tokens WHERE token_hash = :hash
             """
         ),
-        {"hash": token_hash, "now": datetime.utcnow()},
+        {"hash": token_hash, "now": utc_now_naive()},
     ).fetchone()
     if row is None:
         return {"valid": False, "error": "invalid_token"}
@@ -387,7 +388,7 @@ def validate_reset_token(token: str = Query(...), db: Session = Depends(get_db))
             FROM security_action_tokens WHERE token_hash = :hash
             """
         ),
-        {"hash": token_hash, "now": datetime.utcnow()},
+        {"hash": token_hash, "now": utc_now_naive()},
     ).fetchone()
     if row is None:
         return {"valid": False, "error": "invalid_token"}

@@ -9,6 +9,7 @@ Integrates with FastAPI startup/shutdown lifecycle. Only started when
 settings.ENABLE_RECURRING_BILLING_SCHEDULER is true — see app/main.py.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime
 from typing import Optional
@@ -45,7 +46,7 @@ def _tracked_job_runner(func_ref: str, job_id: str, display_name: str) -> None:
         job_name=job_id,
         display_name=display_name,
         status=JobRunStatus.RUNNING,
-        started_at=datetime.utcnow(),
+        started_at=utc_now_naive(),
     )
     try:
         db.add(run)
@@ -57,7 +58,7 @@ def _tracked_job_runner(func_ref: str, job_id: str, display_name: str) -> None:
         run.error_message = str(exc)[:2000]
         logger.error("[SCHEDULER] Job %s failed: %s", job_id, exc, exc_info=True)
     finally:
-        run.finished_at = datetime.utcnow()
+        run.finished_at = utc_now_naive()
         try:
             db.commit()
         except Exception:
@@ -395,7 +396,7 @@ def run_job_now(job_name: str) -> bool:
     if definition is None:
         return False
     func_ref, _interval_minutes, job_id, display_name = definition
-    run_at = datetime.utcnow()
+    run_at = utc_now_naive()
     _scheduler.add_job(
         func=_tracked_job_runner,
         args=[func_ref, job_id, display_name],

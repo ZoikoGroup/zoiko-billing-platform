@@ -5,6 +5,7 @@ Marketing consent checks. Gates T3/T4 sends ONLY (templates carrying
 ControlRuleFlag.REQUIRES_MARKETING_CONSENT) — T0/T1/T2 never call this.
 """
 
+from app.core.time_utils import utc_now_naive
 from datetime import datetime
 from typing import Optional
 
@@ -59,7 +60,7 @@ def record_consent(
     source: Optional[str] = None,
     created_by_user_id: Optional[int] = None,
 ) -> MarketingConsent:
-    now = datetime.utcnow()
+    now = utc_now_naive()
     row = MarketingConsent(
         email=email.strip().lower(),
         organization_id=organization_id,

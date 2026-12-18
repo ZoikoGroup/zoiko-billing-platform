@@ -44,6 +44,7 @@ table (billing_customers, invoices, payments, credit_notes, refunds, etc.).
 All financial relationships stay within the commercial schema.
 """
 
+from app.core.time_utils import utc_now_naive
 from datetime import date, datetime
 
 from sqlalchemy import (
@@ -132,8 +133,8 @@ class CommercialAccount(Base):
     # (PlatformStripeService.get_or_create_customer).
     stripe_customer_id = Column(String(255), nullable=True, index=True)
 
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
 
     organization = relationship(
         "Organization",
@@ -201,8 +202,8 @@ class CommercialPlan(Base):
     max_storage_gb = Column(Integer, nullable=True)
     features = Column(JSON, nullable=True)
 
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
 
     subscriptions = relationship("CommercialSubscription", back_populates="plan")
 
@@ -269,8 +270,8 @@ class CommercialPlanVersion(Base):
     approval_request_id = Column(Integer, ForeignKey("approval_requests.id", ondelete="SET NULL"), nullable=True)
     published_at = Column(DateTime, nullable=True)
 
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
 
     plan = relationship("CommercialPlan", backref="versions")
 
@@ -319,7 +320,7 @@ class EntitlementDefinition(Base):
     # "pause while we investigate", the wrong shape for "this key is
     # permanently, legally prohibited" which must never silently auto-lift.
     is_globally_disabled = Column(Boolean, default=False, server_default="0", nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
     def __repr__(self):
         return (
@@ -354,7 +355,7 @@ class PlanEntitlement(Base):
     value = Column(JSON, nullable=True)
     is_contracted = Column(Boolean, default=False, server_default="0", nullable=False)
 
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
     plan_version = relationship("CommercialPlanVersion", backref="plan_entitlements")
     entitlement_definition = relationship("EntitlementDefinition")
@@ -421,7 +422,7 @@ class CommercialEvaluationProgram(Base):
     # program with no approved_by.
     created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     approved_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
     # §5: the plan whose entitlement bundle is GRANTED during the trial.
     # Separate from plan_id (which plan's signup triggers the program).
@@ -469,7 +470,7 @@ class CommercialEvaluationProgramCap(Base):
     )
     cap_value = Column(JSON, nullable=True)
 
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
     evaluation_program = relationship("CommercialEvaluationProgram", backref="caps")
     entitlement_definition = relationship("EntitlementDefinition")
@@ -583,8 +584,8 @@ class CommercialSubscription(Base):
     # super-admin-initiated conversion actually runs.
     converted_at = Column(DateTime, nullable=True)
 
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
 
     account = relationship("CommercialAccount", back_populates="subscriptions")
     plan = relationship("CommercialPlan", back_populates="subscriptions")
@@ -1308,7 +1309,7 @@ class EntitlementSnapshot(Base):
         nullable=True,
     )
     values = Column(JSON, nullable=False, default=dict)
-    computed_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    computed_at = Column(DateTime, default=utc_now_naive, nullable=False)
     computed_reason = Column(String(100), nullable=True)
     # ZB-COM-ENT-001 Part 3 (AC-03) — incremented by EntitlementSnapshotService
     # on every recompute. This row is still overwritten in place (not an
@@ -1316,7 +1317,7 @@ class EntitlementSnapshot(Base):
     # assert "exactly one recompute happened" across a transaction (e.g. a
     # plan-change commit), not to reconstruct historical values.
     snapshot_version = Column(Integer, default=0, server_default="0", nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
     def __repr__(self):
         return (
@@ -1369,8 +1370,8 @@ class CommercialOverride(Base):
     revoked_at = Column(DateTime, nullable=True)
     revoked_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
 
     entitlement_definition = relationship("EntitlementDefinition")
 
@@ -1403,7 +1404,7 @@ class UsageIncrementEvent(Base):
     amount = Column(Integer, default=1, nullable=False)
     status = Column(String(20), default="processed", nullable=False)
     error = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
     __table_args__ = (
         UniqueConstraint(
@@ -1438,8 +1439,8 @@ class UsageCounter(Base):
     window_key = Column(String(32), nullable=False)
     count = Column(Integer, default=0, nullable=False)
     soft_warned_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
 
     __table_args__ = (
         UniqueConstraint(
@@ -1499,7 +1500,7 @@ class SubscriptionChange(Base):
         index=True,
     )
     effective_at = Column(DateTime, nullable=True)
-    requested_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    requested_at = Column(DateTime, default=utc_now_naive, nullable=False)
     requested_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     applied_at = Column(DateTime, nullable=True)
     reversed_at = Column(DateTime, nullable=True)
@@ -1512,8 +1513,8 @@ class SubscriptionChange(Base):
     blockers = Column(JSON, nullable=True)
     price_impact = Column(JSON, nullable=True)
     correlation_id = Column(String(100), nullable=True, index=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
 
     __table_args__ = (
         Index("ix_subscription_changes_status_effective_at", "status", "effective_at"),

@@ -14,6 +14,7 @@ process restart — with no samples the readiness check reports UNKNOWN,
 never a fabricated PASS.
 """
 
+from app.core.time_utils import utc_now_naive
 import threading
 import time
 from collections import deque
@@ -62,7 +63,7 @@ def snapshot(window_seconds: int = WINDOW_SECONDS) -> dict:
         "error_rate": None,
         "client_error_rate": None,
         "measured_since": (
-            (datetime.utcnow() - timedelta(seconds=window_seconds)).isoformat() + "Z"
+            (utc_now_naive() - timedelta(seconds=window_seconds)).isoformat() + "Z"
         ),
     }
     if not samples:
@@ -95,7 +96,7 @@ def snapshot(window_seconds: int = WINDOW_SECONDS) -> dict:
             round(client_errors / status_known, 4) if status_known else None
         ),
         "measured_since": (
-            (datetime.utcnow() - timedelta(seconds=window_seconds)).isoformat() + "Z"
+            (utc_now_naive() - timedelta(seconds=window_seconds)).isoformat() + "Z"
         ),
     }
 

@@ -28,6 +28,7 @@ Honesty rules:
 Read-only: opens no transaction of its own and writes nothing.
 """
 
+from app.core.time_utils import utc_now_naive
 import inspect
 import json
 from datetime import datetime
@@ -84,7 +85,7 @@ class ConfigurationGovernanceService:
         environment = "SANDBOX" if settings.DEBUG else "PRODUCTION"
 
         return {
-            "generated_at": datetime.utcnow(),
+            "generated_at": utc_now_naive(),
             "environment": environment,
             "entries": entries,
             "summary": summary,
