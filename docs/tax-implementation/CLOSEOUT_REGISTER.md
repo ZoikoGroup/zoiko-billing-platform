@@ -20,10 +20,10 @@ This is the one consolidated close-out register that spec 04 ("Direction to engi
 | TESTED | 197 |
 | IN_PROGRESS | 0 |
 | BLOCKED | 86 |
-| OPEN | 0 |
+| OPEN | 1 |
 | APPROVED | 0 |
 | LIVE | 0 |
-| **Total** | **283** |
+| **Total** | **284** |
 
 Of these, 150 are acceptance-test rows (ids ARCH-T##, D03-P/T/S/R##, CL-P/T/S/R##, C04-T##): TESTED 104, IN_PROGRESS 0, BLOCKED 46, OPEN 0 (counted from CLOSEOUT_REGISTER.csv on 18 Dec). Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
 
@@ -60,7 +60,7 @@ Payments (all markets): Connect OAuth, Account Links, webhook inbox, handlers, r
 
 | Milestone | Meaning | Status today | Evidence |
 | --- | --- | --- | --- |
-| 1. Technical completion | Engineering controls built and tested for the certified-scope functionality | **197 of 283 records TESTED** (0 IN_PROGRESS, 86 BLOCKED, 0 OPEN; counted from CLOSEOUT_REGISTER.csv on 18 Dec 2026). Engineering work remaining is listed below; vendor-dependent and people-dependent items cannot be completed by engineering. | This register; ACCEPTANCE_MATRIX.md (48 PROVEN, 3 PARTIAL, 1 NOT PROVEN, 7 NEEDS VENDOR, 3 NEEDS PEOPLE of 62 on 8 Dec) |
+| 1. Technical completion | Engineering controls built and tested for the certified-scope functionality | **197 of 284 records TESTED** (0 IN_PROGRESS, 86 BLOCKED, 1 OPEN; counted from CLOSEOUT_REGISTER.csv on 18 Dec 2026). Engineering work remaining is listed below; vendor-dependent and people-dependent items cannot be completed by engineering. | This register; ACCEPTANCE_MATRIX.md (48 PROVEN, 3 PARTIAL, 1 NOT PROVEN, 7 NEEDS VENDOR, 3 NEEDS PEOPLE of 62 on 8 Dec) |
 | 2. Certified readiness | Per scope: gates G1 Legal, G2 Finance, G3 Tax, G4 Engineering+QA, G5 Security, G6 Operations, G7 Procurement, G8 CTO+Release signed | **No scope has any gate signature on record.** G4 (engineering) has a partial evidence pack; G1-G3, G5-G8 are not started or need people. Scope flags are not enforcing. | privacy/test_tax_certification_register.py (mechanism only) |
 | 3. Live operation | A scope in PILOT_LIVE/LIVE with reconciliation, monitoring, filing evidence | **None. Nothing is live for tax or payments.** Platform availability is not tax certification (spec 04). | none |
 
@@ -373,6 +373,7 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | ZS-INT-ALLOCATION-PROJ2 | Decision 1 (16 Dec 2026), INT-002 B08 | DRAFT projection proj/2 with RECEIPT_ALLOCATED and RECEIPT_UNALLOCATED effects behind rollout flag zoikosuite.allocation_effects (off, per tenant only); proj/1 stays the frozen default | ZoikoSuite | zoikosuite/effects.py; recording.py; payment_service.py | Needs the Suite team's agreement on proj/2 (questions 19-21); engineering draft is built and tested behind a flag, off | Suite team (ZoikoSuite) | Suite team answers questions 19-21 in ZS_INTEGRATION_GAP_MAP.md | P2 | BLOCKED | tests/test_zoikosuite_allocation_draft.py (5): built and tested as a draft only | Suite team agrees or changes proj/2 (events, fields, partial reductions); then Finance signs fixtures |
 | BACKLOG-TENANT-DISPUTES-VIEW | Decision 5 (16 Dec 2026); 05 Engineering Close-out dispute handling | Tenant read-only disputes list and detail: provider dispute ID, status, amount and currency, linked payment and invoice, evidence due date, outcome (fee shown as Not recorded: the webhook does not store it). Org Admin and Finance Approver view; Billing Admin reads | Tenant | billing/routers/dispute_router.py; payments/disputes.jsx | Dispute fee is not stored by the Stripe webhook (no Stripe code changed) | Engineering lead | Product | P3 | TESTED | tests/test_tenant_disputes_view.py (6); disputes.test.jsx (5); IDOR sweep | Store the fee only if the webhook owner adds it |
 | QUALITY-PASS-2026-12 | MASTER_PROMPT (December 2026 code-quality pass) | Quality pass over tax, approvals, rollout, tenant migration and ZoikoSuite code: unused imports removed, approval-limit inbox reads once (no N+1), user-name lookup reused, branch tests added, Decimal check, index review (no new index or migration needed) | Platform | see PROGRESS.md December 2026 | none | Engineering lead | - | P2 | TESTED | tests/test_quality_pass_branches.py (9) | Keep |
+| BACKLOG-FX-TESTS-MOCK | 18 Dec 2026 report (Postgres rehearsal, run outside this machine) | Backend tests that reach the exchange-rate service call open.er-api.com live. Replace the live call with a mock (patch the HTTP call in ExchangeRateService / the exchange-rate task) so tests need no network and cannot fail on the provider | Platform | backend/app/modules/billing/services/exchange_rate_service.py (OPEN_ER_API_BASE); backend/app/modules/billing/tasks/exchange_rates.py; the tests that reach them (not yet identified) | Reported by the user from the 18 Dec Postgres run; the exact tests have not been listed yet. Tax code is fenced from this service (test_tax_fx_fence.py), so no tax result is affected | Engineering lead | - | P2 | OPEN | none yet | Find the tests that make the live call (run the suite with network blocked), mock the HTTP call, add a guard that fails a test that opens a socket |
 
 ## How this register is maintained
 

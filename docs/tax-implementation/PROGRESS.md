@@ -881,3 +881,7 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
 
 ## 18 Dec 2026 (post-maintenance checklist)
 - POST_MAINTENANCE_CHECKLIST.md written: SSH from Actions, key fingerprints, alembic current vs expected, units, venv, one manual main deploy, journal check (the green log does not print "Routes ready in X s"), frontend smoke (still the 8 Dec build), then staging rehearsal and PR #194. Part 2 (Postgres migration rehearsal) not run: Docker Desktop engine would not start on this machine.
+
+## 18 Dec 2026 (Postgres migration rehearsal, recorded as reported)
+- Reported by the user, done outside this machine on a throwaway Postgres 16 (not re-run or verified here): origin/main upgraded from empty to a7d3e9b1c5f2; the six new migrations upgraded to b3d5f7a9c1e2; all six downgrades and re-upgrades passed. The *_pg.py tests: 83 passed, 1 skipped; the CI race list: 5 passed. This closes the "downgrades read, not run" gap for the six migrations on Postgres 16.
+- Backlog row added: BACKLOG-FX-TESTS-MOCK (OPEN, P2): tests call open.er-api.com live; mock it. Register is now 284 records: TESTED 197, BLOCKED 86, OPEN 1. Docs only.

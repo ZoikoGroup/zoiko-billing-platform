@@ -1,4 +1,4 @@
-> **Superseded by STATUS_2026-12-18.md.** This report is a record of Rounds 1 to 3 as of 4 Dec 2026 and is not current: Round 3 is now part of PR #194 (open, not merged), and the close-out register totals are in CLOSEOUT_REGISTER.md (283 records: 197 TESTED, 86 BLOCKED).
+> **Superseded by STATUS_2026-12-18.md.** This report is a record of Rounds 1 to 3 as of 4 Dec 2026 and is not current: Round 3 is now part of PR #194 (open, not merged), and the close-out register totals are in CLOSEOUT_REGISTER.md (284 records: 197 TESTED, 86 BLOCKED, 1 OPEN).
 
 # Global Tax & Payments: final report (refreshed 2026-12-04, Round 3)
 
