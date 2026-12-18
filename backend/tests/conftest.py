@@ -153,6 +153,21 @@ def _no_live_fx_calls_in_tests(request, monkeypatch):
 
 
 @pytest.fixture()
+def fixed_fx_rate(monkeypatch):
+    """A test that creates credit notes (or anything else that converts a document currency to the organisation's
+    base currency through ExchangeRateService.get_rate) gets a fixed Decimal rate of 1 instead of the live provider.
+    Used module-wide with `pytestmark = pytest.mark.usefixtures("fixed_fx_rate")`. The amounts these tests assert are
+    tax and rounding behaviour, not the conversion, so a rate of 1 changes none of them. _fetch_all_rates stays blocked."""
+    from datetime import datetime, timezone
+    from decimal import Decimal
+
+    def _fixed(self, config, from_currency, to_currency):
+        return Decimal("1"), "live_api", datetime.now(timezone.utc)
+
+    monkeypatch.setattr(_FxService, "_fetch_live_rate", _fixed)
+
+
+@pytest.fixture()
 def real_fx_methods(monkeypatch):
     """For a test of ExchangeRateService's own HTTP code: it puts the real methods back, so the test MUST fake
     httpx.Client itself (as test_automatic_live_rate_cache_write_is_audited does). It still never reaches the network."""

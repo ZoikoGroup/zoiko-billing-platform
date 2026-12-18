@@ -32,6 +32,8 @@ from app.modules.tax.tenant_tax_service import TenantTaxService
 from tests.conftest import make_customer, make_organization, make_payment
 from tests.test_tax_phase3a_governed import build_world, buyer, draft, finalize, quote
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 ROLES = (UserRole.ORG_ADMIN, UserRole.BILLING_ADMIN, UserRole.FINANCE_APPROVER, UserRole.AUDITOR)
 SECRET = "IDOR-A-SECRET-REF-91"
 

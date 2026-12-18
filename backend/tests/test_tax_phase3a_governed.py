@@ -96,6 +96,8 @@ from app.modules.tax.provider_contract import ProviderMode
 from tests.fixtures.tax_fake_provider import FakeTaxProvider, register_fake_provider
 from tests.fixtures.tax_test_rulepack import TEST_PACK_CODE, TestOnlyRulePack
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 GATES = {g.name: {"status": "PASSED", "evidence_ref": f"EV-{g.name}"} for g in MarketGate}
 TAX_DATE = date(2026, 6, 1)
 NOW = datetime.now(timezone.utc)

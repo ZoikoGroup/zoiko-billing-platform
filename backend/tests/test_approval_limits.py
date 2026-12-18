@@ -26,6 +26,8 @@ from tests.test_finance_checker import _fa, _hold_or_create, _issued, mode  # no
 from tests.test_tax_phase2_policy import _user
 from tests.test_tax_phase3a_governed import w as gw  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 
 @pytest.fixture()
 def world(gw, monkeypatch):

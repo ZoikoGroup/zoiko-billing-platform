@@ -15,6 +15,8 @@ from tests.privacy.conftest import make_super_admin
 from tests.conftest import make_organization
 from tests.test_tax_phase3a_governed import TAX_DATE, build_world, buyer, draft, finalize, quote
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 LIAB = "/api/v1/tax/reports/liabilities"
 HIST = "/api/v1/tax/reports/rule-history"
 FAILED = "/api/v1/tax/reports/failed-calculations"

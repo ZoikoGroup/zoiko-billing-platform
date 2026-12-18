@@ -18,6 +18,8 @@ from app.modules.tax.registry_service import legal_date_at
 from app.modules.tax.regression.runner import run_case
 from tests.test_tax_phase3a_governed import TAX_DATE, build_world, buyer, draft, finalize, quote, registry_rate
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 GB_CASE = {"id": "B", "pack": "GB-VAT-DOMESTIC-SERVICES", "seller_country": "GB", "buyer_country": "GB",
            "business": True, "currency": "GBP", "transaction_class": "B2B_SERVICES", "lines": [{"net": "100.00"}]}
 AU_CASE = {**GB_CASE, "pack": "AU-GST-DOMESTIC-SERVICES", "seller_country": "AU", "buyer_country": "AU",

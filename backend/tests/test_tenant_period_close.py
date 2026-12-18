@@ -23,6 +23,8 @@ from app.modules.tax.tenant_period_close import PeriodDateRedirect
 from tests.conftest import make_customer, make_invoice
 from tests.test_tax_phase2_policy import _user, w  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 NOV = "2026-11"
 
 

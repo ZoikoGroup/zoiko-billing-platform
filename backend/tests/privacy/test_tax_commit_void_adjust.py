@@ -10,6 +10,8 @@ from app.modules.billing.models import CreditNote, Invoice, InvoiceItem, Invoice
 from tests.conftest import make_organization
 from tests.test_tax_phase4b_canada import build_canada, quote_for
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 T = "/api/v1/tax/invoices"
 BILLING_FINALIZE = "/billing/invoices/{}/finalize"
 
