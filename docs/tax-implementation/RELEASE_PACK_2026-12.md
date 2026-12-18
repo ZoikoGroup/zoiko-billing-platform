@@ -45,7 +45,7 @@ This pack replaces ROUND3_RELEASE_PACK.md for the next release. Round 3 was merg
 - `GET /billing/disputes` and `/billing/disputes/{id}` and the screens `/billing/disputes` and `/billing/disputes/:id`: provider dispute ID, status, amount, linked payment and invoice, evidence due date, outcome; the fee shows "Not recorded" (the webhook does not store it). Org Admin and Finance Approver view; Billing Admin reads; no write route; no Stripe code changed; another tenant's id answers 404. **No new migration and no flag.**
 
 ### Documentation and tooling
-- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (285 records: 199 TESTED, 86 BLOCKED, none OPEN or IN_PROGRESS; counted from the CSV on 18 Dec), development seed scripts (local only; they are not run by any workflow).
+- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (286 records: 200 TESTED, 86 BLOCKED, none OPEN or IN_PROGRESS; counted from the CSV on 18 Dec), development seed scripts (local only; they are not run by any workflow).
 
 ## 2. Migrations not on main, in order
 Main's only head is `a7d3e9b1c5f2` (support email on billing configuration). The branch adds six migrations in one chain and **one head**:
@@ -238,3 +238,11 @@ No flag switched on, no real ZoikoSuite delivery (refusing transport), no agreed
 - Finance Approver export and payout reconciliation access: confirmed in the rehearsal (item 29).
 - Suite team: allocation projection `proj/2` is drafted behind its own flag (off) and is BLOCKED on the Suite team (ZS-INT-ALLOCATION-PROJ2 is BLOCKED in the register, not OPEN).
 - Release owner: PR #194 (tax/p0-gaps into main) is open, clean and CI green; it is not merged. The last five main deploys failed at the SSH deploy step and staging has never run (STATUS_2026-12-18.md).
+
+## 10. Next release (NOT in the scope of PR #194)
+
+Work done after the release scope was frozen. Nothing here is counted in sections 1 to 9, none of it is needed for the 2026 December release, and everything that changes behaviour is off or additive. Each item is a separate commit.
+
+| Item | What | Migration | Flag / default | Register row |
+|---|---|---|---|---|
+| Tax Lead review in the app (Part 1) | Per-rule comments and fixture sign/reject by existing roles (tax_reviewer / tax_publisher; sign needs tax_publisher + MFA, never the pack drafter); gate-04 evidence in the platform audit log. API only | None. Two new values (COMMENT, SIGN) on the audit action enum; the column is VARCHAR, so no schema change | Reachable only by the two tax roles; changes no tax result and never publishes a pack | APP-TAXLEAD-REVIEW-IN-APP |

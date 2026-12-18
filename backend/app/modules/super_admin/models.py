@@ -61,6 +61,9 @@ class PlatformAuditAction(str, enum.Enum):
     SUBMIT = "submit"
     PUBLISH = "publish"
     REJECT = "reject"
+    # Part 1 (18 Dec): rule-pack review comments and fixture signatures (no new table; this log is the record).
+    COMMENT = "comment"
+    SIGN = "sign"
 
     # ── Super Admin MFA (release-blocker pass, Blocker 4) ──────────────
     MFA_ENROLLED = "mfa_enrolled"

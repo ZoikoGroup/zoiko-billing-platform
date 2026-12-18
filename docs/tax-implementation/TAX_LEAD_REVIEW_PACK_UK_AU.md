@@ -117,3 +117,5 @@ Roles: a person with the **tax_reviewer** role prepares; you act as **tax_publis
 5. Market availability and tenant activation are separate steps in **Market availability**; until you publish them no tenant sees any of this.
 
 What the app does not do today: it stores no per-rule comments (use the rejection reason and the pack notes, and answer the questions above), and it has no in-app fixture signature (signing is the file in `golden_signed/`, reviewed through git).
+
+Update 18 Dec 2026 (next release, API only, no screen yet): a tax reviewer or tax publisher can comment on a draft rule of a pack that is not yet published, and the tax publisher can sign or reject a draft fixture with MFA step-up (never the person who drafted the pack). Each decision is gate-04 evidence in the audit log (who, when, fixture id and version, expected vs actual, pack version, code hash) and never publishes or activates a pack. The signed file in `golden_signed/` is still what moves an acceptance row to PROVEN; the in-app signature does not replace it.
