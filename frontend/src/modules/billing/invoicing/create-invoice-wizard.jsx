@@ -8,7 +8,7 @@ import { invoiceApi, customerApi, productApi, settingsApi, taxApi, pricingApi } 
 import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { isEntitlementLimitError } from "../../../service/api";
 import { formatDisplayCurrency as fmtCurrency, parseTaxRatePercent, formatTaxRatePercent } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions, normalizeCountryCode, UNIT_RATE_STEP } from "../../../utils/currency";
+import { getCurrencySelectOptions, normalizeCountryCode } from "../../../utils/currency";
 import { CalculationEngine, calcItemNet, calcItemTotal, calcItemDiscount } from "../utils/calculation-engine";
 import { withLineFinancials, mergeLineItems } from "./invoice-line-items";
 import InvoicePDFPreview from "./invoice-pdf-preview";
@@ -750,8 +750,6 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
       tax_amount: calcs.convertedTaxAmount,
       total: calcs.convertedLineTotal,
       billing_period: full.billing_period || full.billing_frequency || "monthly",
-      included_hours: full.included_hours || "",
-      overage_rate: full.overage_rate || "",
       available_plans: availablePlans,
     };
   };
@@ -1588,16 +1586,6 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                         <option value="annual">Annual</option>
                         <option value="one_time">One-Time</option>
                       </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-amber-700 mb-1">Included Hours</label>
-                      <input type="number" min="0" step="1" value={item.included_hours || ""} onChange={(e) => updateLineItem(idx, "included_hours", e.target.value)} aria-label={`Included hours for item ${idx + 1}`}
-                        className="block w-full rounded-lg border border-amber-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 bg-white" placeholder="e.g. 40" />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-amber-700 mb-1">Overage Rate</label>
-                      <input type="number" min="0" step={UNIT_RATE_STEP} value={item.overage_rate || ""} onChange={(e) => updateLineItem(idx, "overage_rate", e.target.value)} aria-label={`Overage rate for item ${idx + 1}`}
-                        className="block w-full rounded-lg border border-amber-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 bg-white" placeholder="Per hour" />
                     </div>
                   </div>
                 )}

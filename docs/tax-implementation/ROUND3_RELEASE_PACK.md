@@ -1,5 +1,7 @@
 # Round 3 release pack (tax/p0-gaps into main)
 
+> **Superseded for the next release by RELEASE_PACK_2026-12.md.** Round 3 (PR #183) is merged and deployed; this file is kept as the record of that release and its 22-item check list.
+
 Written for: the person who will open, review and merge the Round 3 pull request, and the people who watch the staging rehearsal and the production deploy.
 
 Status: **prepared 8 Dec 2026. Nothing was opened, merged or deployed by writing this.** Every statement about the branch comes from `git diff origin/main...tax/p0-gaps` and was re-checked against the branch on 8 Dec evening after the India evidence API and screens were added (the migration list, setting names and workflow facts below were re-read from the files, not from memory). Names of people, dates for the window and any production values are left blank for the owners to fill in.

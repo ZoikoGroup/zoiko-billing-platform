@@ -86,3 +86,37 @@ describe("ProtectedRoute — super_admin cannot reach org-scoped surfaces", () =
     expect(screen.getByText("ORG ADMIN USERS PAGE")).toBeInTheDocument();
   });
 });
+
+
+describe("ProtectedRoute — Finance Approver (15 Dec 2026)", () => {
+  const visit = (path) => {
+    getStoredUser.mockReturnValue({ role: "finance_approver", email: "fa@x.test" });
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route element={<ProtectedRoute />}>
+            <Route path="/organization-admin/accounting-export" element={<div>EXPORT PAGE</div>} />
+            <Route path="/organization-admin/payout-reconciliation" element={<div>RECON PAGE</div>} />
+            <Route path="/organization-admin/stripe-onboarding" element={<div>STRIPE PAGE</div>} />
+          </Route>
+          <Route path="/billing" element={<div>BILLING HOME</div>} />
+          <Route path="/billing/approvals" element={<div>BILLING HOME</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+  };
+
+  it("reaches accounting export and payout reconciliation", () => {
+    visit("/organization-admin/accounting-export");
+    expect(screen.getByText("EXPORT PAGE")).toBeInTheDocument();
+  });
+  it("reaches payout reconciliation", () => {
+    visit("/organization-admin/payout-reconciliation");
+    expect(screen.getByText("RECON PAGE")).toBeInTheDocument();
+  });
+  it("still cannot reach Stripe", () => {
+    visit("/organization-admin/stripe-onboarding");
+    expect(screen.queryByText("STRIPE PAGE")).not.toBeInTheDocument();
+    expect(screen.getByText("BILLING HOME")).toBeInTheDocument();
+  });
+});

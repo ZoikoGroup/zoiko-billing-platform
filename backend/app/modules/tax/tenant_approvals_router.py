@@ -30,6 +30,13 @@ def inbox(db: Session = Depends(get_db), user=Depends(require_capability("tenant
     return {"items": svc.list_pending(db, user)}
 
 
+@router.get("/tenant-tax-approvals/regime-migrations", summary="Moves to governed tax waiting for Zoiko's confirmation (redacted)")
+def regime_migrations(db: Session = Depends(get_db), user=Depends(require_capability("tenant_tax.read"))):
+    from app.modules.tax import tenant_migration
+
+    return tenant_migration.pending_confirmations(db, user)
+
+
 @router.get("/tenant-tax-approvals/{kind}/{proposal_id}", summary="One tenant tax proposal (redacted)")
 def detail(kind: str, proposal_id: int, db: Session = Depends(get_db),
            _user=Depends(require_capability("tenant_tax.read"))):

@@ -215,7 +215,7 @@ export default function PrivilegedAccessLogPage() {
               )}
             </h2>
             {pending.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-5 text-center text-xs text-slate-500">
+              <p className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-5 text-center text-xs text-slate-600">
                 No requests right now. When Zoiko support asks for access, it appears here and your admins get an email.
               </p>
             ) : (

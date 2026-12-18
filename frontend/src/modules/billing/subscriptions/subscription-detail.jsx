@@ -1,3 +1,4 @@
+import useCapabilities from "../../../hooks/useCapabilities";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Repeat, RefreshCw, AlertCircle, Loader2, Play, XCircle, FileText, FileText as FileTextIcon, DollarSign, DollarSign as DollarSignIcon, CreditCard, Calendar, Receipt, Shield as ShieldIcon, Activity, Package, Building2, Clock, FileEdit, History, RotateCcw as RotateCcwIcon, CheckCircle, PauseCircle, AlertTriangle } from "lucide-react";
@@ -68,6 +69,10 @@ function KpiCard({ label, value, sub, color, icon: Icon }) {
 }
 
 export default function SubscriptionDetailPage() {
+  const { can } = useCapabilities();
+  const mayWrite = can("billing_document.write");   // a Finance Approver reads a subscription, nothing more
+  // Only roles that may read the audit log ask for it (no background refusals for the others).
+  const auditList = (query) => (can("audit_log.read") ? auditApi.list(query) : Promise.resolve([]));
   const { id } = useParams();
   const navigate = useNavigate();
   const { singular } = useTerminology();
@@ -113,7 +118,7 @@ export default function SubscriptionDetailPage() {
 
       invoiceApi.list({ subscription_id: id, per_page: 20 }).then((d) => setInvoiceList(extractArray(d))).catch((err) => console.error("[SubDetail] Failed to load invoices:", err));
       paymentApi.list({ subscription_id: id, per_page: 20 }).then((d) => setPaymentList(extractArray(d))).catch((err) => console.error("[SubDetail] Failed to load payments:", err));
-      auditApi.list({ resource_type: "subscription", resource_id: id, per_page: 20 }).then((d) => setAuditLogs(extractArray(d))).catch((err) => console.error("[SubDetail] Failed to load audit logs:", err));
+      auditList({ resource_type: "subscription", resource_id: id, per_page: 20 }).then((d) => setAuditLogs(extractArray(d))).catch((err) => console.error("[SubDetail] Failed to load audit logs:", err));
     } catch (err) {
       setError(err?.detail || err?.message || "Failed to load subscription");
     } finally {
@@ -767,7 +772,7 @@ export default function SubscriptionDetailPage() {
             </div>
           </div>
 
-          <div className="bg-white rounded-3xl border border-slate-200 p-6">
+          {mayWrite && (<div className="bg-white rounded-3xl border border-slate-200 p-6">
             <h3 className="text-sm font-semibold text-slate-900 mb-3">Actions</h3>
             <div className="space-y-3">
 {subscription.status === "active" && (
@@ -796,7 +801,7 @@ export default function SubscriptionDetailPage() {
               )}
               {subscription.status === "paused" && (
                 <button onClick={() => handleAction("resume", () => subscriptionApi.resume(id))} disabled={isActing("resume")}
-                  className={`${btnClass} w-full text-white bg-emerald-600 hover:bg-emerald-700`}>                  {isActing("resume") ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                  className={`${btnClass} w-full text-white bg-emerald-700 hover:bg-emerald-800`}>                  {isActing("resume") ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                   Resume Subscription
                 </button>
               )}
@@ -810,7 +815,7 @@ export default function SubscriptionDetailPage() {
 
               {subscription.status === "past_due" && (
                 <button onClick={() => handleAction("activate", () => subscriptionApi.activate(id))} disabled={isActing("activate")}
-                  className={`${btnClass} w-full text-white bg-emerald-600 hover:bg-emerald-700`}>                  {isActing("activate") ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                  className={`${btnClass} w-full text-white bg-emerald-700 hover:bg-emerald-800`}>                  {isActing("activate") ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                   Reactivate Subscription
                 </button>
               )}
@@ -836,7 +841,7 @@ export default function SubscriptionDetailPage() {
                 </button>
               )}
             </div>
-          </div>
+          </div>)}
 
           <div className="bg-white rounded-3xl border border-slate-200 p-6">
             <h3 className="text-sm font-semibold text-slate-900 mb-3">Subscription Health</h3>

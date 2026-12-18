@@ -12,7 +12,7 @@ from typing import Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.modules.zoikosuite.models import SETTLED_STATES, ZoikoSuiteEffect, ZoikoSuiteOutbox, ZoikoSuiteReconRun
+from app.modules.zoikosuite.models import ZoikoSuiteEffect, ZoikoSuiteOutbox, ZoikoSuiteReconRun
 
 _EXPONENT = {"JPY": 0, "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "KWD": 3, "BHD": 3, "OMR": 3, "JOD": 3, "TND": 3}
 

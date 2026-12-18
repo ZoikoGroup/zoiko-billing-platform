@@ -120,6 +120,8 @@ const RefundsPage = lazyRoute(() => import("./modules/billing/payments/refunds")
 const RefundDashboardPage = lazyRoute(() => import("./modules/billing/payments/refund-dashboard"));
 const RefundDetailPage = lazyRoute(() => import("./modules/billing/payments/refund-detail"));
 const WriteOffsPage = lazyRoute(() => import("./modules/billing/payments/write-offs"));
+const DisputesListPage = lazyRoute(() => import("./modules/billing/payments/disputes").then((m) => ({ default: m.DisputesList })));
+const DisputeDetailPage = lazyRoute(() => import("./modules/billing/payments/disputes").then((m) => ({ default: m.DisputeDetail })));
 const WriteOffDashboardPage = lazyRoute(() => import("./modules/billing/payments/write-off-dashboard"));
 const WriteOffDetailPage = lazyRoute(() => import("./modules/billing/payments/write-off-detail"));
 const TaxPage = lazyRoute(() => import("./modules/billing/tax/tax-rates"));
@@ -130,6 +132,8 @@ const TaxSettingsPage = lazyRoute(() => import("./modules/billing/tax/settings")
 const TaxExceptionsPage = lazyRoute(() => import("./modules/billing/tax/exceptions"));
 // ZB-TAX-ARCH-001 Phase 5b: tenant Settings → Taxes (governance screens T1–T8).
 const TaxGovernancePage = lazyRoute(() => import("./modules/tax-governance/TaxGovernancePage"));
+const ApprovalsPage = lazyRoute(() => import("./modules/approvals/ApprovalsPage"));
+const FinanceControlsPage = lazyRoute(() => import("./modules/approvals/FinanceControlsPage"));
 
 const CommercialOrganizationsPage = lazyRoute(() => import("./modules/super-admin/OrganizationsPage"));
 const PlanManagementPage = lazyRoute(() => import("./modules/super-admin/PlanManagementPage"));
@@ -157,6 +161,8 @@ const ConfigurationGovernancePage = lazyRoute(() => import("./modules/super-admi
 const ReliabilityPage = lazyRoute(() => import("./modules/super-admin/ReliabilityPage"));
 const WebhookInboxPage = lazyRoute(() => import("./modules/super-admin/WebhookInboxPage"));
 const OpsHealthPage = lazyRoute(() => import("./modules/super-admin/OpsHealthPage"));
+const RoleAlignmentPage = lazyRoute(() => import("./modules/super-admin/RoleAlignmentPage"));
+const RolloutControlsPage = lazyRoute(() => import("./modules/super-admin/RolloutControlsPage"));
 const MarketCapabilitiesPage = lazyRoute(() => import("./modules/tax-control-center/MarketCapabilitiesPage"));
 const WouldHaveBlockedPage = lazyRoute(() => import("./modules/tax-control-center/WouldHaveBlockedPage"));
 const PilotReadinessPage = lazyRoute(() => import("./modules/tax-control-center/PilotReadinessPage"));
@@ -246,6 +252,8 @@ const BILLING_ROUTES = [
   { path: "/billing/tax/exceptions", element: <TaxExceptionsPage /> },
   { path: "/billing/tax/governance", element: <Navigate to="/billing/tax/governance/overview" replace /> },
   { path: "/billing/tax/governance/:section", element: <TaxGovernancePage /> },
+  { path: "/billing/approvals", element: <ApprovalsPage /> },
+  { path: "/billing/finance/period-close", element: <FinanceControlsPage /> },
   { path: "/billing/collections-receivables", element: <CollectionsReceivablesPage /> },
   { path: "/billing/collections/dashboard", element: <CollectionsDashboardPage /> },
   { path: "/billing/collections/:id", element: <CollectionsCaseDetailPage /> },
@@ -268,6 +276,8 @@ const BILLING_ROUTES = [
   { path: "/billing/refunds", element: <RefundsPage /> },
   { path: "/billing/refunds/dashboard", element: <RefundDashboardPage /> },
   { path: "/billing/refunds/:id", element: <RefundDetailPage /> },
+  { path: "/billing/disputes", element: <DisputesListPage /> },
+  { path: "/billing/disputes/:id", element: <DisputeDetailPage /> },
   { path: "/billing/write-offs", element: <WriteOffsPage /> },
   { path: "/billing/write-offs/dashboard", element: <WriteOffDashboardPage /> },
   { path: "/billing/write-offs/:id", element: <WriteOffDetailPage /> },
@@ -308,6 +318,8 @@ const SUPER_ADMIN_ROUTES = [
   { path: "/super-admin/reliability", element: <ReliabilityPage /> },
   { path: "/super-admin/webhook-inbox", element: <WebhookInboxPage /> },
   { path: "/super-admin/ops-health", element: <OpsHealthPage /> },
+  { path: "/super-admin/role-alignment", element: <RoleAlignmentPage /> },
+  { path: "/super-admin/rollout-controls", element: <RolloutControlsPage /> },
   { path: "/super-admin/platform-roles", element: <PlatformRolesPage /> },
   { path: "/super-admin/tax-approvals", element: <TenantApprovalsPage /> },
   { path: "/super-admin/tax-compliance", element: <ComplianceDashboardPage /> },

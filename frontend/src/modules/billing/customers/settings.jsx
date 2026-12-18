@@ -5,7 +5,7 @@ import { settingsApi, invalidateConfigCache } from "../../../service/billingServ
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { ErrorState } from "../../../components/billing-shared";
 import ConfirmDialog from "../../../components/ConfirmDialog";
-import { currencyStep } from "../../../utils/currency";
+import { amountInputProps, amountDecimalsError } from "../../../utils/currency";
 import { SettingsSection, SettingRow, settingControlCls } from "../utils/SettingsLayout";
 import { KpiGrid, KpiCard } from "../utils/KpiGrid";
 
@@ -199,7 +199,7 @@ export default function CustomerSettingsPage() {
   const formatOption = NUMBER_FORMAT_OPTIONS.find((o) => o.value === form.customer_numbering_format) || NUMBER_FORMAT_OPTIONS[0];
   const exampleCode = formatOption.example(form.customer_numbering_prefix || "", dateParts);
   const termDays = PAYMENT_TERMS.find((t) => t.value === form.default_payment_terms)?.days;
-  const creditLimitProblem = form.credit_limit !== "" && !(Number(form.credit_limit) >= 0) ? "Enter 0 or a positive amount, or leave it empty." : null;
+  const creditLimitProblem = form.credit_limit !== "" && !(Number(form.credit_limit) >= 0) ? "Enter 0 or a positive amount, or leave it empty." : amountDecimalsError(form.credit_limit, orgCurrency, "Credit limit");
   const daysNum = Number(form.default_credit_days);
   const creditDaysProblem = form.default_credit_days !== "" && !(Number.isInteger(daysNum) && daysNum >= 0 && daysNum <= 365)
     ? "Enter a whole number of days from 0 to 365, or leave it empty." : null;
@@ -297,7 +297,7 @@ export default function CustomerSettingsPage() {
           </SettingRow>
           <SettingRow label="Credit limit" htmlFor="cs-limit"
             hint={<>The most a new customer may owe at once{orgCurrency ? `, in ${orgCurrency}` : ""}. Leave empty or 0 for no limit.</>}>
-            <input id="cs-limit" type="number" aria-label="Default credit limit" min="0" step={currencyStep(orgCurrency)} inputMode="decimal" placeholder="No limit"
+            <input id="cs-limit" type="number" aria-label="Default credit limit" {...amountInputProps(orgCurrency)} placeholder="No limit"
               value={form.credit_limit} onChange={(e) => updateField("credit_limit", e.target.value)}
               aria-invalid={creditLimitProblem ? "true" : undefined} className={controlCls(creditLimitProblem)} />
             {creditLimitProblem && <p role="alert" className="mt-1 text-xs text-red-600">{creditLimitProblem}</p>}

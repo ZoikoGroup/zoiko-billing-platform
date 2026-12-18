@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, cleanup , within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 // credit-note-detail.jsx money-affecting actions (approve / issue / void /
@@ -111,15 +111,24 @@ beforeEach(() => {
 });
 
 describe("CreditNoteDetailPage — happy path", () => {
-  it("approving a draft credit note fires creditNoteApi.approve exactly once with its id (single click, no confirm gate)", async () => {
+  it("approving a draft credit note fires creditNoteApi.approve exactly once with its id after the user confirms the consequence (UX-002)", async () => {
     signInAs("finance_approver");
     await loadPage({ status: "draft" });
 
     const approveBtn = await screen.findByRole("button", { name: "Approve" });
     fireEvent.click(approveBtn);
+    expect(mockApprove).not.toHaveBeenCalled();
+    expect(screen.getByText(/can then be issued/i)).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve" }));
 
     await waitFor(() => expect(mockApprove).toHaveBeenCalledTimes(1));
     expect(mockApprove).toHaveBeenCalledWith(77);
+  });
+
+  it("a credit note waiting for approval says so instead of showing Draft", async () => {
+    await loadPage({ status: "draft" });
+    expect((await screen.findAllByText("Waiting for approval")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Draft")).not.toBeInTheDocument();
   });
 
   it("an org admin sees why they cannot approve instead of an Approve button that 403s", async () => {
@@ -136,6 +145,9 @@ describe("CreditNoteDetailPage — happy path", () => {
 
     const issueBtn = await screen.findByRole("button", { name: "Issue" });
     fireEvent.click(issueBtn);
+    expect(mockIssue).not.toHaveBeenCalled();
+    expect(screen.getByText(/cannot be edited/i)).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Issue credit note" }));
 
     await waitFor(() => expect(mockIssue).toHaveBeenCalledTimes(1));
     expect(mockIssue).toHaveBeenCalledWith(77);

@@ -3,6 +3,7 @@ import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, FileText, RefreshCw, AlertCircle, Loader2, Send, CheckCircle, Ban, Repeat, Printer, Copy, CreditCard, Undo2, Mail, X, Receipt, Trash2, RotateCcw, Bell, ShieldAlert, Edit3 } from "lucide-react";
 import { PageHeader, Button, Modal, StickyFooter, OverflowMenu, ActivityTimeline, CommunicationHistory } from "../../../components/billing-ui";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
+import useCapabilities from "../../../hooks/useCapabilities";
 import { invoiceApi, auditApi, paymentApi, stripeApi, governedTaxApi } from "../../../service/billingService";
 import { isEntitlementLimitError } from "../../../service/api";
 import { SubscriptionLimitReached, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
@@ -10,7 +11,10 @@ import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing
 import { useTerminology } from "../utils/TerminologyContext";
 import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
 import GovernedTaxPanel from "../tax/governed-tax-panel";
+import { taxIsUndetermined } from "../tax/governed-tax-status";
+import ConfirmDialog from "../../../components/ConfirmDialog";
 import DraftSellerEntityCard from "../tax/draft-seller-entity-card";
+import MovedDateNote from "../../../components/MovedDateNote";
 
 function StatusBadge({ status }) {
   return <SharedStatusBadge status={status} />;
@@ -28,13 +32,21 @@ const normalizeCommunicationStatus = (comm) => {
   return String(firstValue(comm.status, comm.delivery_status, comm.email_status, comm.metadata?.status, eventType.includes("failed") ? "failed" : eventType.includes("delivered") ? "delivered" : eventType.includes("sent") ? "sent" : "recorded")).toLowerCase();
 };
 
+// Part 3: a 409 FINALIZE_IN_PROGRESS is looked at again this many times, this far apart, before the page reloads.
+export const FINALIZE_RETRIES = 3;
+export const FINALIZE_RETRY_MS = 2000;
+
 export default function InvoiceDetailPage() {
+  const { can } = useCapabilities();
   const { singular, plural, getLabel } = useTerminology();
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   const [flashMessage, setFlashMessage] = useState(location.state?.flashMessage || null);
   const [invoice, setInvoice] = useState(null);
+  const [govSummary, setGovSummary] = useState(null);
+  const [confirmFinalize, setConfirmFinalize] = useState(false);
+  const taxUndetermined = taxIsUndetermined(govSummary);
   const [items, setItems] = useState([]);
   const [statusHistory, setStatusHistory] = useState([]);
   const [emailHistory, setEmailHistory] = useState([]);
@@ -68,7 +80,8 @@ export default function InvoiceDetailPage() {
       // say "we attempted a send" — whether the email actually delivered lives
       // in the audit log's new_values.email_delivered. Surface it here so that
       // information isn't write-only after the initial send-time toast.
-      auditApi.list({ entity_type: "Invoice", entity_id: Number(id), per_page: 20 })
+      // Only roles that may read the audit log ask for it: no background refusals for the others.
+      (can("audit_log.read") ? auditApi.list({ entity_type: "Invoice", entity_id: Number(id), per_page: 20 }) : Promise.resolve([]))
         .then((d) => {
           const logs = Array.isArray(d) ? d : d?.items || [];
           setEmailHistory(logs.filter((log) => log.new_values && "email_delivered" in log.new_values));
@@ -125,6 +138,24 @@ export default function InvoiceDetailPage() {
       }
       await fetchInvoice({ silent: true });
     } catch (err) {
+      // Part 3: another request finalized this invoice first (409). Not an error: show what happened.
+      if (action === "finalize" && err?.code === "ALREADY_FINALIZED") {
+        await fetchInvoice({ silent: true });
+        setFlashMessage({ type: "info", polite: true, text: "This invoice was just finalized." });
+        return;
+      }
+      // Part 3: another finalize is still running (409, retryable): look again a few times, then reload.
+      if (action === "finalize" && err?.code === "FINALIZE_IN_PROGRESS") {
+        setFlashMessage({ type: "info", polite: true, text: "Finalizing…" });
+        for (let i = 0; i < FINALIZE_RETRIES; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, FINALIZE_RETRY_MS));
+          const latest = await invoiceApi.get(id).catch(() => null);
+          if (latest && String(latest.status).toLowerCase() !== "draft") break;
+        }
+        await fetchInvoice({ silent: true });
+        setFlashMessage({ type: "info", polite: true, text: "This invoice was just finalized." });
+        return;
+      }
       // `error` is only rendered when the invoice itself failed to load, so
       // an action failure set there (e.g. Mark as Paid rejected by the
       // backend after its modal had already closed) was never shown. Surface
@@ -353,10 +384,11 @@ export default function InvoiceDetailPage() {
   const paidAmount = Math.max(0, invoiceTotal - balanceDue);
   const currency = invoice.currency;
   const hasBalanceDue = balanceDue > 0.005;
-  const canFinalize = isDraft;
+  const mayIssue = can("invoice.issue");
+  const canFinalize = isDraft && mayIssue;
   const canRecordPayment = hasBalanceDue && (isSent || isOverdue || isPartiallyPaid);
   const canSendEmail = isDraft || isSent || isOverdue || isPartiallyPaid;
-  const canCancel = !isClosed;
+  const canCancel = !isClosed && mayIssue;
   const canRecalculate = !isClosed;
   const actionable = canFinalize || canRecordPayment || canSendEmail || canCancel || canRecalculate;
 
@@ -456,6 +488,7 @@ export default function InvoiceDetailPage() {
             </Button>
           }
         />
+        <MovedDateNote type="invoice" id={invoice.id} />
 
         {flashMessage && (
           <div role={flashMessage.type === "warning" && !flashMessage.polite ? "alert" : "status"} className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-sm ${
@@ -508,7 +541,7 @@ export default function InvoiceDetailPage() {
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Tax</p>
-                <p className="mt-1 text-lg font-bold text-slate-900 whitespace-nowrap">{formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</p>
+                <p className="mt-1 text-lg font-bold text-slate-900 whitespace-nowrap">{taxUndetermined ? <span title="Tax has not been determined yet. See Governed tax below.">Not determined</span> : formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</p>
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Total</p>
@@ -522,7 +555,7 @@ export default function InvoiceDetailPage() {
                 {invoice.paid_at && <p className="text-xs text-emerald-500 mt-0.5">{formatDisplayDate(invoice.paid_at)}</p>}
               </div>
               <div className="rounded-lg bg-amber-50 p-4">
-                <p className="text-xs font-medium text-amber-600">Balance Due</p>
+                <p className="text-xs font-medium text-amber-700">Balance Due</p>
                 <p className="mt-1 text-lg font-bold text-amber-700 whitespace-nowrap">{formatDisplayCurrency(balanceDue, "\u2014", currency)}</p>
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
@@ -600,7 +633,7 @@ export default function InvoiceDetailPage() {
                 </button>
               )}
               {canRecordPayment && (
-                <button onClick={() => setShowMarkPaidModal(true)} disabled={actionLoading === "mark-paid"} className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
+                <button onClick={() => setShowMarkPaidModal(true)} disabled={actionLoading === "mark-paid"} className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50">
                   {actionLoading === "mark-paid" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />} Mark as Paid
                 </button>
               )}
@@ -705,7 +738,7 @@ export default function InvoiceDetailPage() {
         </div>
 
         {/* ── GOVERNED TAX (ZB-TAX-ARCH-001 §11; renders nothing for legacy invoices) ── */}
-        <GovernedTaxPanel invoiceId={id} currency={currency} onQuoted={() => fetchInvoice({ silent: true })} />
+        <GovernedTaxPanel invoiceId={id} currency={currency} onSummary={setGovSummary} onQuoted={() => fetchInvoice({ silent: true })} />
 
         {/* ── FINANCIAL SUMMARY ── */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -714,7 +747,7 @@ export default function InvoiceDetailPage() {
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-slate-500">Tax Amount</span>
-                <span className="font-medium">{formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</span>
+                <span className="font-medium">{taxUndetermined ? "Not determined" : formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Tax %</span>
@@ -722,7 +755,7 @@ export default function InvoiceDetailPage() {
               </div>
               <div className="border-t border-slate-100 pt-2 flex justify-between">
                 <span className="font-semibold text-slate-700">Total Tax</span>
-                <span className="font-bold text-slate-900">{formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</span>
+                <span className="font-bold text-slate-900">{taxUndetermined ? "Not determined" : formatDisplayCurrency(invoice.tax_amount || 0, "\u2014", currency)}</span>
               </div>
             </div>
           </div>
@@ -946,7 +979,7 @@ export default function InvoiceDetailPage() {
                 ]}
               />
               {isDraft && (
-                <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} onClick={() => handleAction("finalize", () => finalizeWithRevision(id))} className="min-h-11 flex-1">
+                <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} disabled={Boolean(actionLoading)} onClick={() => setConfirmFinalize(true)} className="min-h-11 flex-1">
                   Finalize
                 </Button>
               )}
@@ -959,7 +992,7 @@ export default function InvoiceDetailPage() {
           ) : (
           <div className="flex flex-wrap items-center gap-2">
             {isDraft && (
-              <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} onClick={() => handleAction("finalize", () => finalizeWithRevision(id))}>
+              <Button variant="primary" icon={CheckCircle} loading={actionLoading === "finalize"} disabled={Boolean(actionLoading)} onClick={() => setConfirmFinalize(true)}>
                 Finalize
               </Button>
             )}
@@ -1066,6 +1099,18 @@ export default function InvoiceDetailPage() {
           </div>
         </div>
       </Modal>
+
+      {confirmFinalize && (
+        <ConfirmDialog
+          title="Issue this invoice?"
+          message={`Issuing fixes the tax, the invoice number and the amounts${taxUndetermined ? " (tax is not determined yet, so issuing will be refused until it is)" : ""}. An issued invoice cannot be edited; to correct it you must issue a credit note.`}
+          confirmLabel="Issue invoice"
+          tone="primary"
+          busy={actionLoading === "finalize"}
+          onClose={() => setConfirmFinalize(false)}
+          onConfirm={async () => { setConfirmFinalize(false); await handleAction("finalize", () => finalizeWithRevision(id)); }}
+        />
+      )}
 
       <Modal
         open={showCancelModal}

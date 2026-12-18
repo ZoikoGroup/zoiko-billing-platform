@@ -25,6 +25,8 @@ from app.modules.tax.governed_credit_service import GovernedCreditService
 from app.modules.tax.enums import TaxQuoteStatus
 from tests.test_tax_phase3b_packs import au, draft, issue, quote, uk, w  # noqa: F401  (fixtures and helpers)
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 D = Decimal
 
 

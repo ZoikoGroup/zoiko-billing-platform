@@ -22,6 +22,7 @@ and every grant it issues is:
   - read-only, with no export/download surface at all
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import secrets
 import string
@@ -248,7 +249,7 @@ class PrivilegedAccessService:
             status=PrivilegedAccessStatus.PENDING_APPROVAL,
             correlation_id=correlation_id,
             requested_minutes=minutes,
-            requested_at=datetime.utcnow(),
+            requested_at=utc_now_naive(),
         )
         self.db.add(grant)
         self.db.flush()
@@ -339,7 +340,7 @@ class PrivilegedAccessService:
         if grant.requested_by_user_id == tenant_user.id:
             raise ForbiddenException("Self-approval is forbidden.")
 
-        now = datetime.utcnow()
+        now = utc_now_naive()
         note = (note or "").strip() or None
         grant.tenant_approved_by_user_id = tenant_user.id
         grant.tenant_approved_at = now
@@ -490,7 +491,7 @@ class PrivilegedAccessService:
         ):
             raise BadRequestException(f"Grant cannot be revoked in status {grant.status.value}.")
 
-        now = datetime.utcnow()
+        now = utc_now_naive()
         was_active = (grant.status == PrivilegedAccessStatus.ACTIVE)
         grant.status = PrivilegedAccessStatus.REVOKED
         grant.revoked_at = now
@@ -596,7 +597,7 @@ class PrivilegedAccessService:
             self.db.commit()
             raise
 
-        now = datetime.utcnow()
+        now = utc_now_naive()
         correlation_id = uuid.uuid4().hex
         grant = PrivilegedTenantAccessGrant(
             organization_id=organization_id,
@@ -695,7 +696,7 @@ class PrivilegedAccessService:
         if not note:
             raise BadRequestException("A review note is required.")
 
-        now = datetime.utcnow()
+        now = utc_now_naive()
         grant.reviewed_by_user_id = reviewer.id
         grant.reviewed_at = now
         grant.review_outcome = outcome
@@ -734,7 +735,7 @@ class PrivilegedAccessService:
         grant = self._load_owned_grant(actor, grant_id)
         grant = self._expire_if_stale(grant)
         if grant.status == PrivilegedAccessStatus.ACTIVE:
-            now = datetime.utcnow()
+            now = utc_now_naive()
             grant.exited_at = now
             grant.status = PrivilegedAccessStatus.EXITED
             self._retire_support_account(grant, now)
@@ -770,7 +771,7 @@ class PrivilegedAccessService:
         for g in active_grants:
             g = self._expire_if_stale(g)
             if g.status == PrivilegedAccessStatus.ACTIVE:
-                now = datetime.utcnow()
+                now = utc_now_naive()
                 g.exited_at = now
                 g.status = PrivilegedAccessStatus.EXITED
                 self._retire_support_account(g, now)
@@ -795,7 +796,7 @@ class PrivilegedAccessService:
 
     def _expire_if_stale(self, grant: PrivilegedTenantAccessGrant) -> PrivilegedTenantAccessGrant:
         """Lazy expiry: checks both active grant duration and unapproved request age."""
-        now = datetime.utcnow()
+        now = utc_now_naive()
 
         # Check unapproved request older than 60 minutes
         if grant.status == PrivilegedAccessStatus.PENDING_APPROVAL:
@@ -921,7 +922,7 @@ class PrivilegedAccessService:
 
         reason = "Cancelled by requester before activation"
         grant.status = PrivilegedAccessStatus.REVOKED
-        grant.revoked_at = datetime.utcnow()
+        grant.revoked_at = utc_now_naive()
         grant.revoked_by_user_id = actor.id
         grant.revoke_reason = reason
         self.audit.log_no_commit(
@@ -1048,7 +1049,7 @@ class PrivilegedAccessService:
         """Background sweep: end every ACTIVE grant past its expiry (which
         retires its temporary login), and switch off any temporary account
         whose time is up. Returns how many grants were ended."""
-        now = datetime.utcnow()
+        now = utc_now_naive()
         due = (
             self.db.query(PrivilegedTenantAccessGrant)
             .filter(

@@ -19,6 +19,7 @@ DOCTRINE:
   - Every mutation writes PlatformAuditLog
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime
 from decimal import Decimal
@@ -100,7 +101,7 @@ class PlatformPaymentService:
             currency=currency,
             payment_method=payment_method,
             processor_account_identity=ZOIKO_PLATFORM_PROCESSOR_IDENTITY,
-            cleared_at=datetime.utcnow() if payment_method in ("manual", "wire_transfer", "ach") else None,
+            cleared_at=utc_now_naive() if payment_method in ("manual", "wire_transfer", "ach") else None,
             notes=notes,
             created_by=actor_id,
         )
@@ -194,7 +195,7 @@ class PlatformPaymentService:
         invoice.balance_due = invoice.total_amount - invoice.paid_amount
         if invoice.balance_due <= Decimal("0"):
             invoice.balance_due = Decimal("0")
-            invoice.paid_at = datetime.utcnow()
+            invoice.paid_at = utc_now_naive()
             invoice.status = PlatformInvoiceStatus.PAID
             invoice.payment_status = PlatformInvoicePaymentStatus.FULL
         else:

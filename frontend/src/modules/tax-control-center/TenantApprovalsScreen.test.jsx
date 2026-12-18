@@ -9,6 +9,11 @@ vi.mock("./taxComplianceService", () => ({
   openTenantEvidenceDocument: vi.fn(),
 }));
 
+vi.mock("./migrationConfirmService", () => ({
+  listRegimeMigrationCards: vi.fn().mockResolvedValue({ items: [], recent_rollbacks: [] }),
+  decideRegimeMigration: vi.fn(),
+}));
+
 import * as svc from "./taxComplianceService";
 import TenantApprovalsScreen from "./TenantApprovalsScreen";
 

@@ -5,7 +5,7 @@ import {
 import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import { settingsApi, taxApi, invoiceApi, invalidateConfigCache } from "../../../service/billingService";
 import { invalidateGlobalBillingConfig } from "../../../service/billingConfigCache";
-import { getCurrencySelectOptions, currencyStep } from "../../../utils/currency";
+import { getCurrencySelectOptions, amountInputProps, amountDecimalsError } from "../../../utils/currency";
 import { extractArray, formatTaxRatePercent } from "../../../utils/billing-helpers";
 import { Spinner, ErrorState } from "../../../components/billing-shared";
 import ConfirmDialog from "../../../components/ConfirmDialog";
@@ -142,7 +142,7 @@ export function toPayload(f) {
 const isWhole = (v, min, max) => v !== "" && Number.isInteger(Number(v)) && Number(v) >= min && Number(v) <= max;
 
 // Same rules the server enforces (settings_service), so Save never round-trips to a 400.
-export function validateInvoiceSettings(f) {
+export function validateInvoiceSettings(f, currency = "") {
   const e = {};
   const prefix = f.invoice_prefix.trim();
   if (!prefix) e.prefix = "Enter a prefix, e.g. INV-.";
@@ -158,6 +158,10 @@ export function validateInvoiceSettings(f) {
   if (f.late_payment_fee_flat !== "") {
     const a = Number(f.late_payment_fee_flat);
     if (!Number.isFinite(a) || a < 0) e.feeFlat = "Enter 0 or a positive amount, or leave it empty.";
+    else if (currency) {
+      const decimals = amountDecimalsError(f.late_payment_fee_flat, currency, "Late payment flat fee");
+      if (decimals) e.feeFlat = decimals;
+    }
   }
   const logo = f.invoice_logo_url.trim();
   if (logo && (!/^https?:\/\/\S+$/i.test(logo) || logo.length > 500)) e.logo = "Enter a full web address starting with https:// (up to 500 characters).";
@@ -224,7 +228,7 @@ export default function InvoiceSettingsPage() {
 
   const hasChanges = FIELDS.some((k) => form[k] !== original[k]);
   useUnsavedChangesGuard(hasChanges, "You have unsaved settings. Leave this page and discard them?");
-  const errors = validateInvoiceSettings(form);
+  const errors = validateInvoiceSettings(form, serverConfig.default_currency || serverConfig.base_currency || "");
   const invalid = Object.keys(errors).length > 0;
 
   const fetchSettings = useCallback(async () => {
@@ -459,7 +463,7 @@ export default function InvoiceSettingsPage() {
                 <Unit>%</Unit>
               </div>
               <div className="relative">
-                <input type="number" aria-label="Late Payment Flat Fee" min="0" step={currencyStep(currency)} inputMode="decimal" placeholder="0"
+                <input type="number" aria-label="Late Payment Flat Fee" {...amountInputProps(currency)}
                   value={form.late_payment_fee_flat} onChange={(e) => updateField("late_payment_fee_flat", e.target.value)}
                   aria-invalid={errors.feeFlat ? "true" : undefined} className={`pr-12 ${settingControlCls(errors.feeFlat)}`} />
                 <Unit>{currency || "flat"}</Unit>

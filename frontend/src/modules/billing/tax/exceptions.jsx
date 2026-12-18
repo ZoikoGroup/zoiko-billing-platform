@@ -4,7 +4,8 @@ import { RefreshCw, ShieldAlert } from "lucide-react";
 import { Button, PageHeader } from "../../../components/billing-ui";
 import { governedTaxApi } from "../../../service/billingService";
 import { formatDisplayDate } from "../../../utils/billing-helpers";
-import { OWNER_LABELS, TaxStatusBadge } from "./governed-tax-status";
+import ZoikoSuiteQueue from "./ZoikoSuiteQueue";
+import { TaxStatusBadge, ownerLabel, reasonLabel } from "./governed-tax-status";
 
 // Taxes -> Exceptions (ZB-TAX-ARCH-001 §11): every governed draft invoice that
 // cannot be issued, with the specific reason, the missing facts, who resolves
@@ -92,13 +93,13 @@ export default function TaxExceptionsPage() {
                     {item.missing?.length > 0 && (
                       <ul className="mt-1 list-disc pl-5 text-xs text-slate-600">
                         {item.missing.map((m, i) => (
-                          <li key={`${m.code}-${i}`}>{m.message || m.code} ({OWNER_LABELS[m.owner] || m.owner})</li>
+                          <li key={`${m.code}-${i}`}>{m.message || reasonLabel(m.code)} ({ownerLabel(m.owner)})</li>
                         ))}
                       </ul>
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="font-medium">{OWNER_LABELS[item.owner] || item.owner}</span>
+                    <span className="font-medium">{ownerLabel(item.owner)}</span>
                     <span className="block text-xs text-slate-600">{item.resolution}</span>
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -113,6 +114,7 @@ export default function TaxExceptionsPage() {
           </table>
         </div>
       )}
+      <ZoikoSuiteQueue />
     </div>
   );
 }

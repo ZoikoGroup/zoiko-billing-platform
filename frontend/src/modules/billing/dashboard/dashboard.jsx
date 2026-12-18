@@ -1,3 +1,4 @@
+import useCapabilities from "../../../hooks/useCapabilities";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { DollarSign, TrendingUp, Receipt, Users, FileSignature, UserCheck, FileText, Clock,
@@ -140,6 +141,7 @@ function ChartTooltip({ active, payload, label, format }) {
 
 
 export default function ZoikoBillingModule() {
+  const { can: canDo } = useCapabilities();
   const navigate = useNavigate();
   const { baseCurrency, currencySymbol, formatCurrency: ctxFormatCurrency } = useCurrency();
   const [error, setError] = useState(null);
@@ -323,6 +325,7 @@ export default function ZoikoBillingModule() {
   // absent, exactly like the other best-effort widgets on this page.
   useEffect(() => {
     let cancelled = false;
+    if (!canDo("settings_health.read")) return undefined;     // roles that cannot read it do not ask
     queueRef.current.run(() => settingsApi.getHealth(), { priority: PRIORITY_BACKGROUND })
       .then((data) => { if (!cancelled && mountedRef.current) setHealthSummary(data); })
       .catch(() => {});

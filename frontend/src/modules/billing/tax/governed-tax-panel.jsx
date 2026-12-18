@@ -8,7 +8,7 @@ import GovernedDebitNoteModal from "./governed-debit-note";
 import EInvoicePanel, { GstSplit, componentsOfSummary } from "./india-statutory";
 import { governedTaxApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
-import { OWNER_LABELS, TaxStatusBadge } from "./governed-tax-status";
+import { TaxStatusBadge, ownerLabel } from "./governed-tax-status";
 
 const titleize = (value) => String(value || "").replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 
@@ -17,7 +17,7 @@ const titleize = (value) => String(value || "").replace(/_/g, " ").toLowerCase()
 // labels, quote freshness and the reasons issuing is blocked. It shows only
 // what the server decided; nothing here computes tax. Renders nothing for
 // invoices of a LEGACY_MANUAL seller entity.
-export default function GovernedTaxPanel({ invoiceId, currency, onQuoted }) {
+export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSummary }) {
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState(null);
   const [quoting, setQuoting] = useState(false);
@@ -36,6 +36,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted }) {
   }, [invoiceId]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { onSummary?.(summary); }, [summary, onSummary]);
 
   const downloadPdf = async () => {
     setDownloading(true);
@@ -193,7 +194,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted }) {
               <li key={`${b.code}-${i}`}>
                 <span>{b.reason}</span>
                 <span className="block text-xs">
-                  Who resolves it: {OWNER_LABELS[b.owner] || b.owner}. {b.resolution}
+                  Who resolves it: {ownerLabel(b.owner)}. {b.resolution}
                 </span>
               </li>
             ))}

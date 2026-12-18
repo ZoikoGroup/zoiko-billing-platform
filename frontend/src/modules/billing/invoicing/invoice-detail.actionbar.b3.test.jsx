@@ -64,6 +64,10 @@ describe("Draft invoice action bar", () => {
     const bar = screen.getByText("Balance due").closest("div.fixed");
     expect(within(bar).queryByRole("button", { name: "Recalculate" })).not.toBeInTheDocument();
     fireEvent.click(within(bar).getByRole("button", { name: "Finalize" }));
+    // UX-002: issuing asks first, and says what it does.
+    expect(invoiceApi.finalize).not.toHaveBeenCalled();
+    expect(screen.getByText(/cannot be edited/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
     await waitFor(() => expect(invoiceApi.finalize).toHaveBeenCalledWith("7"));
   });
 
@@ -77,6 +81,10 @@ describe("Draft invoice action bar", () => {
     await renderDraft();
     const bar = screen.getByText("Balance due").closest("div.fixed");
     fireEvent.click(within(bar).getByRole("button", { name: "Finalize" }));
+    // UX-002: issuing asks first, and says what it does.
+    expect(invoiceApi.finalize).not.toHaveBeenCalled();
+    expect(screen.getByText(/cannot be edited/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
     await waitFor(() => expect(invoiceApi.finalize).toHaveBeenCalledWith("7", { expectedRevision: 4 }));
     expect(await screen.findByText(/not issued yet: Waiting for the tax authority/)).toBeInTheDocument();
   });
@@ -112,5 +120,13 @@ describe("Draft invoice action bar", () => {
     await waitFor(() => expect(governedTaxApi.downloadInvoicePdf).toHaveBeenCalledWith(7, "invoice-INV-0007.pdf"));
     expect(print).not.toHaveBeenCalled();
     print.mockRestore();
+  });
+});
+
+describe("Undetermined governed tax (UX-001)", () => {
+  it("shows Not determined, not 0.00, when the governed tax has no quote", async () => {
+    governedTaxApi.invoiceSummary.mockResolvedValue({ governed: true, status: "DRAFT", freshness: { status: "NONE" }, blocking_reasons: [], warnings: [], lines: [], totals: null, currency: "USD" });
+    await renderDraft();
+    await waitFor(() => expect(screen.getAllByText("Not determined").length).toBeGreaterThanOrEqual(2));
   });
 });

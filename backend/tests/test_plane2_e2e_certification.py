@@ -44,6 +44,8 @@ from app.modules.billing.services.dashboard_service import BillingDashboardServi
 
 from tests.conftest import make_organization
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 
 def _make_user(db, organization, role, email):
     user = User(

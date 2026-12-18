@@ -25,6 +25,7 @@ fail-open reads) catch this themselves.
 """
 
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -159,7 +160,7 @@ def _resolve_L2_kill_switch(ctx: EntitlementResolutionContext) -> ResolverResult
 
 
 def _resolve_L3_override(ctx: EntitlementResolutionContext) -> ResolverResult:
-    now = datetime.utcnow()
+    now = utc_now_naive()
     override = (
         ctx.db.query(CommercialOverride)
         .filter(

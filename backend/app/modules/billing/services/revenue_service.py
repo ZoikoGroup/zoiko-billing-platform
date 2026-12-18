@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime
 from decimal import Decimal
@@ -81,7 +82,7 @@ class RevenueRecognitionService:
             entry_date=sched.start_date,
             amount=sched.total_amount,
             is_released=True,
-            released_at=datetime.utcnow(),
+            released_at=utc_now_naive(),
         )
         self.sched_repo.update(sched.id, sched.organization_id,
             recognized_amount=sched.total_amount,
@@ -177,7 +178,7 @@ class RevenueRecognitionService:
         for entry in entries:
             if entry.entry_date <= as_of:
                 entry.is_released = True
-                entry.released_at = datetime.utcnow()
+                entry.released_at = utc_now_naive()
                 recognized += entry.amount
         if recognized > 0:
             sched.recognized_amount = (sched.recognized_amount or Decimal("0")) + recognized

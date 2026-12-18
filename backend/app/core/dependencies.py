@@ -14,6 +14,7 @@ it must explicitly pass an organization_id (get_super_admin_organization_id
 or require_organization_access), or it is blocked.
 """
 
+from app.core.time_utils import utc_now_naive
 from datetime import datetime
 
 from fastapi import Depends
@@ -108,7 +109,7 @@ def get_current_user(
     # Temporary support-access accounts die at access_expires_at, even if a
     # still-valid token or a cached auth entry says otherwise.
     expires_at = getattr(user, "access_expires_at", None)
-    if expires_at is not None and datetime.utcnow() >= expires_at:
+    if expires_at is not None and utc_now_naive() >= expires_at:
         raise UnauthorizedException("This temporary support access has ended.")
 
     # A super_admin token must not carry an organization_id.
@@ -164,6 +165,15 @@ def get_current_finance_approver(current_user=Depends(get_current_user)):
         raise ForbiddenException(
             f"This action requires Finance Approver privileges. Your role: {role}"
         )
+    return current_user
+
+
+def get_current_approver_or_fallback(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """A Finance Approver, or (16 Dec 2026) an Org Admin while the tenant has no active Finance Approver. Maker is never
+    allowed to decide their own item except under the single-user rule (see app.modules.tax.approval_fallback)."""
+    from app.modules.tax.approval_fallback import get_approver
+
+    get_approver(db, current_user.organization_id, current_user)
     return current_user
 
 

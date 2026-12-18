@@ -5,6 +5,9 @@ export const listUsers = ({ search = "", skip = 0, limit = 50 } = {}) =>
 
 export const getUserSummary = () => api.get("/api/auth/admin/users/summary");
 
+// Role descriptions for the picker, and whether approvals will go to Zoiko (one admin and no Finance Approver).
+export const getApproverStatus = () => api.get("/api/auth/admin/users/approver-status");
+
 export const inviteUser = (data) => api.post("/api/auth/admin/users", data);
 
 export const updateUser = (id, data) => api.put(`/api/auth/admin/users/${id}`, data);

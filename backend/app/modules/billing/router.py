@@ -29,6 +29,7 @@ from app.modules.billing.routers.stripe_account_link_router import router as str
 from app.modules.billing.routers.credit_note_router import router as credit_note_router
 from app.modules.billing.routers.refund_router import router as refund_router
 from app.modules.billing.routers.write_off_router import router as write_off_router
+from app.modules.billing.routers.dispute_router import router as dispute_router
 from app.modules.billing.routers.tax_router import router as tax_router
 from app.modules.billing.routers.dunning_router import router as dunning_router
 from app.modules.billing.routers.collection_router import router as collection_router
@@ -67,6 +68,7 @@ billing_router.include_router(stripe_account_link_router)
 billing_router.include_router(credit_note_router, dependencies=[Depends(require_feature("enable_credit_notes"))])
 billing_router.include_router(refund_router, dependencies=[Depends(require_feature("enable_refunds"))])
 billing_router.include_router(write_off_router)
+billing_router.include_router(dispute_router)
 billing_router.include_router(tax_router)
 billing_router.include_router(dunning_router)
 billing_router.include_router(collection_router)

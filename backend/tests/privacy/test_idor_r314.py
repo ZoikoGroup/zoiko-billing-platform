@@ -32,6 +32,8 @@ from app.modules.tax.tenant_tax_service import TenantTaxService
 from tests.conftest import make_customer, make_organization, make_payment
 from tests.test_tax_phase3a_governed import build_world, buyer, draft, finalize, quote
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 ROLES = (UserRole.ORG_ADMIN, UserRole.BILLING_ADMIN, UserRole.FINANCE_APPROVER, UserRole.AUDITOR)
 SECRET = "IDOR-A-SECRET-REF-91"
 
@@ -129,6 +131,7 @@ ENDPOINTS = [
     ("debit preview", "POST", T + "/invoices/{invoice_id}/debit-notes/preview", DLINE),
     ("debit create", "POST", T + "/invoices/{invoice_id}/debit-notes", DLINE),
     ("debit detail", "GET", T + "/debit-notes/{debit_note_id}", None),
+    ("debit send email", "POST", T + "/debit-notes/{debit_note_id}/send-email", None),
     ("debit pdf", "GET", T + "/debit-notes/{debit_note_id}/pdf", None),
     ("credit pdf", "GET", T + "/credit-notes/{credit_note_id}/pdf", None),
     ("debit void", "POST", T + "/debit-notes/{debit_note_id}/void", {"reason": "x"}),
@@ -265,6 +268,12 @@ def test_platform_routes_refuse_tenant_users(client_for, world):
 
 # Tax routes with an id placeholder that this module does not drive, and why.
 COVERAGE_EXEMPT = {
+    "Finance Approver checker routes (15 Dec 2026): tenant-scoped getters; another tenant gets 404, driven in "
+    "test_finance_checker.py": [
+        "/api/v1/tax/registrations/{registration_id}/check/approve", "/api/v1/tax/registrations/{registration_id}/check/reject",
+        "/api/v1/tax/activations/{activation_id}/check/approve", "/api/v1/tax/activations/{activation_id}/check/reject",
+        "/api/v1/tax/finance-approvals/{request_id}/approve", "/api/v1/tax/finance-approvals/{request_id}/reject",
+    ],
     "mutating tax-API names for billing operations (commit, void, adjust); driven in test_tax_commit_void_adjust.py "
     "(another tenant gets 404 on each, and the invoice is untouched)": [
         "/api/v1/tax/invoices/{invoice_id}/commit", "/api/v1/tax/invoices/{invoice_id}/void",
@@ -279,6 +288,14 @@ COVERAGE_EXEMPT = {
         "/api/v1/tax/provider-transactions/{row_id}/void-request",
         "/api/v1/tax/source-revisions/{revision_id}", "/api/v1/tax/retro-analyses/{analysis_id}/documents",
         "/api/v1/tax/shadow/comparisons/{comparison_id}",
+    ],
+    "legacy-to-governed migration routes (organization taken from the login and checked in the service getter; another tenant gets 404: "
+    "test_tenant_regime_migration.py::test_another_tenant_cannot_see_or_decide_a_migration; confirm/decline are platform routes that "
+    "take the organization from the record)": [
+        "/api/v1/tax/regime-migrations/readiness/{seller_entity_id}", "/api/v1/tax/regime-migrations/dry-run/{seller_entity_id}",
+        "/api/v1/tax/regime-migrations/{migration_id}/approve", "/api/v1/tax/regime-migrations/{migration_id}/reject",
+        "/api/v1/tax/regime-migrations/{migration_id}/confirm", "/api/v1/tax/regime-migrations/{migration_id}/decline",
+        "/api/v1/tax/regime-migrations/{migration_id}/rollback", "/api/v1/tax/regime-migrations/{migration_id}/cancel",
     ],
     "approve/reject/withdraw siblings of a listed route (same service getter)": [
         "/api/v1/tax/product-classifications/{classification_id}/approve",

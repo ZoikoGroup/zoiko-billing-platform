@@ -16,6 +16,7 @@ with the largest invoiced amount) and every figure that chart/card renders is
 explicitly scoped to one currency. Counts are safe to total and always global.
 """
 
+from app.core.time_utils import utc_now_naive
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
@@ -459,7 +460,7 @@ class BillingCommandCenterService:
                 sparklines["newly_overdue"].append(float(overdue_by_day.get(start, Decimal("0"))))
 
         result = {
-            "generated_at": datetime.utcnow(),
+            "generated_at": utc_now_naive(),
             "kpis": {
                 "currency_state": currency_state,
                 "primary_currency": primary,
@@ -685,7 +686,7 @@ class BillingCommandCenterService:
         record references, actors, amounts or customer names."""
         from app.modules.billing.models import Invoice, Payment, PaymentStatus, SubscriptionEvent
 
-        since = datetime.utcnow() - timedelta(days=30)
+        since = utc_now_naive() - timedelta(days=30)
         found: List[tuple] = []  # (org_id, event_type, count, last_at)
 
         for status, kind in ((PaymentStatus.CLEARED, "payment_received"), (PaymentStatus.FAILED, "payment_failed")):

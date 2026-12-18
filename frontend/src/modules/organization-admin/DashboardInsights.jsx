@@ -18,7 +18,7 @@ const LINE = "#E2E8F0";
 const GRID = "#EEF2F7";
 const INK = "#0F172A";
 const INK_SOFT = "#475569";
-const INK_FAINT = "#94A3B8";
+const INK_FAINT = "#5B6B80";
 const STATUS_COLORS = {
   paid: "#059669", sent: "#2563EB", partially_paid: "#0EA5E9", overdue: "#DC2626", draft: "#94A3B8",
   cancelled: "#64748B", void: "#64748B", refunded: "#D97706", written_off: "#7C3AED",

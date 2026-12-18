@@ -117,7 +117,7 @@ def _seed_org(db, base_ccy="USD", exchange_rates=None, last_refreshed=None):
 def _make_ctx(db, org):
     return AIContext(
         organization_id=org.id, user_id=1, tenant_context_id=1,
-        role="admin", permissions=[], request_id="fx-test",
+        role="org_admin", permissions=[], request_id="fx-test",
         tenant_name="FX Test Org",
     )
 

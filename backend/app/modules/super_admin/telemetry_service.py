@@ -17,6 +17,7 @@ today, and inventing plausible-looking numbers for either would violate the
 spec's "no fake metrics" law more than simply omitting them.
 """
 
+from app.core.time_utils import utc_now_naive
 from datetime import datetime, timedelta
 from typing import Any, Dict, List
 
@@ -56,7 +57,7 @@ class TelemetryService:
         tab slower.
         """
         job_names = [row[0] for row in self.db.query(JobRunLog.job_name).distinct().all()]
-        since_24h = datetime.utcnow() - timedelta(hours=24)
+        since_24h = utc_now_naive() - timedelta(hours=24)
 
         # Latest row per job_name: group by job_name for the max started_at,
         # then join back onto JobRunLog for the full row. Portable across
@@ -229,6 +230,6 @@ class TelemetryService:
                 "jobs_not_fresh": sum(1 for j in jobs if j["freshness"] != "fresh"),
             },
             "organizations": rows,
-            "generated_at": datetime.utcnow(),
+            "generated_at": utc_now_naive(),
             "plane": "PLATFORM",
         }

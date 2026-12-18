@@ -1625,8 +1625,8 @@ TEMPLATE_REGISTRY: Dict[str, TemplateMeta] = {
         required_variables=('debit_note_number', 'organization_name', 'recipient_first_name'),
         sender_identity_kind='tenant_branded',
         control_rule_flags=frozenset(),
-        active=False,
-        owner_hook='no document generation pipeline exists for debit note issued yet',
+        active=True,
+        owner_hook='tax/governed_debit_service.py:send_email',
     ),
     "ZB-INV-020": TemplateMeta(
         template_id="ZB-INV-020",

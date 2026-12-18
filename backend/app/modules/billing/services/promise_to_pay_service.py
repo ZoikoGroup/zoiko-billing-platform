@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -202,7 +203,7 @@ class PromiseToPayService:
             raise BadRequestException(f"Promise is already in a terminal '{promise.status.value}' status")
         old_status = promise.status.value
         promise.status = PromiseToPayStatus.FULFILLED
-        promise.fulfilled_at = datetime.utcnow()
+        promise.fulfilled_at = utc_now_naive()
         if notes:
             promise.notes = notes
         safe_commit_and_refresh(self.db, promise)
@@ -218,7 +219,7 @@ class PromiseToPayService:
             raise BadRequestException(f"Promise is already in a terminal '{promise.status.value}' status")
         old_status = promise.status.value
         promise.status = PromiseToPayStatus.BROKEN
-        promise.broken_at = datetime.utcnow()
+        promise.broken_at = utc_now_naive()
         if notes:
             promise.notes = notes
         safe_commit_and_refresh(self.db, promise)
@@ -234,7 +235,7 @@ class PromiseToPayService:
             raise BadRequestException(f"Promise is already in a terminal '{promise.status.value}' status")
         old_status = promise.status.value
         promise.status = PromiseToPayStatus.CANCELLED
-        promise.cancelled_at = datetime.utcnow()
+        promise.cancelled_at = utc_now_naive()
         if notes:
             promise.notes = notes
         safe_commit_and_refresh(self.db, promise)
@@ -265,7 +266,7 @@ class PromiseToPayService:
             if Decimal(str(invoice.balance_due or 0)) <= 0:
                 old_status = promise.status.value
                 promise.status = PromiseToPayStatus.FULFILLED
-                promise.fulfilled_at = datetime.utcnow()
+                promise.fulfilled_at = utc_now_naive()
                 safe_commit_and_refresh(self.db, promise)
                 self.audit.log(
                     organization_id, None, BillingAuditAction.UPDATE, "PromiseToPay", promise_id,
@@ -286,7 +287,7 @@ class PromiseToPayService:
         if new_status.value != old_status:
             promise.status = new_status
             if new_status == PromiseToPayStatus.BROKEN:
-                promise.broken_at = datetime.utcnow()
+                promise.broken_at = utc_now_naive()
             safe_commit_and_refresh(self.db, promise)
             self.audit.log(
                 organization_id, None, BillingAuditAction.UPDATE, "PromiseToPay", promise_id,

@@ -11,6 +11,7 @@ same convention as every other service in this module.
 """
 
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 from datetime import datetime
 
@@ -51,7 +52,7 @@ class EntitlementSnapshotService:
             snapshot.commercial_subscription_id = subscription.id
             snapshot.values = self._values_from_plan_entitlements(subscription)
 
-        snapshot.computed_at = datetime.utcnow()
+        snapshot.computed_at = utc_now_naive()
         snapshot.computed_reason = reason
         # ZB-COM-ENT-001 Part 3 (AC-03) — bumped on every recompute, so a
         # caller can assert "exactly one recompute happened" across a

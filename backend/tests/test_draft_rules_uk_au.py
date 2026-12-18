@@ -45,11 +45,22 @@ def test_australia_cites_no_value_at_all():
     assert all(r["cited_value"] is None for r in dr.rules_for("AU"))
 
 
+# The review screen (Part 1, 18 Dec) lists these rules so a Tax Lead can comment on them. It is a review path, not a
+# determination path: nothing the engine, resolver or determination service imports may reach it.
+REVIEW_ONLY = ("draft_rules_uk_au.py", "rule_pack_review.py")
+
+
 def test_the_engine_never_imports_the_draft_rules():
     for p in APP.rglob("*.py"):
-        if p.name in ("draft_rules_uk_au.py",):
+        if p.name in REVIEW_ONLY:
             continue
         assert "draft_rules_uk_au" not in p.read_text(encoding="utf-8", errors="ignore"), p
+
+
+def test_only_the_review_routes_import_the_review_module():
+    importers = {p.name for p in APP.rglob("*.py")
+                 if p.name != "rule_pack_review.py" and "rule_pack_review" in p.read_text(encoding="utf-8", errors="ignore")}
+    assert importers == {"registry_router.py"}, importers
 
 
 @pytest.mark.parametrize("pack", ["GB-VAT-DOMESTIC-SERVICES", "AU-GST-DOMESTIC-SERVICES"])
@@ -90,3 +101,27 @@ def test_a_pack_approved_but_not_published_still_resolves_to_no_engine(w):
     for act in TenantTaxService(w["db"]).list_activations(w["org"].id):
         engine, _ = EngineResolver(w["db"]).engine_for(act)
         assert engine is None
+
+
+def test_the_determination_path_cannot_reach_the_review_or_draft_modules_even_transitively():
+    """Fresh interpreter: import every module on the determination and issuance path, then the whole app, and check
+    that neither review-only module was loaded as a side effect."""
+    import os
+    import subprocess
+    import sys
+
+    code = (
+        "import sys\n"
+        "import app.modules.tax.engines, app.modules.tax.rule_packs, app.modules.tax.determination_service\n"
+        "import app.modules.tax.issuance_gate, app.modules.tax.provider_issuance, app.modules.tax.rule_pack_integrity\n"
+        "import app.modules.tax.regression.runner, app.modules.billing.services.invoice_service\n"
+        "bad = [m for m in ('app.modules.tax.rule_pack_review', 'app.modules.tax.draft_rules_uk_au') if m in sys.modules]\n"
+        "print('AFTER_PATH', bad)\n"
+        "import app.main\n"
+        "bad = [m for m in ('app.modules.tax.rule_pack_review', 'app.modules.tax.draft_rules_uk_au') if m in sys.modules]\n"
+        "print('AFTER_APP', bad)\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(APP.parent)}
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, cwd=str(APP.parent), timeout=100)
+    assert out.returncode == 0, out.stderr[-800:]
+    assert "AFTER_PATH []" in out.stdout and "AFTER_APP []" in out.stdout, out.stdout

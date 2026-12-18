@@ -8,6 +8,9 @@ from app.modules.tax import liability_report, pilot_service
 from app.modules.tax.certification_models import TaxCertificationScope
 from app.modules.tax.governed_credit_service import GovernedCreditService
 from tests.test_tax_phase3b_packs import draft, issue, quote, uk, w  # noqa: F401  (fixtures and helpers)
+import pytest
+
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
 
 D = Decimal
 

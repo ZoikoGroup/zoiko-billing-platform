@@ -22,9 +22,12 @@ from sqlalchemy.orm import Session
 
 PG_URL = os.environ.get("TAX_PG_TEST_URL", "").strip()
 
-pytestmark = pytest.mark.skipif(
-    not PG_URL, reason="TAX_PG_TEST_URL is not set: PostgreSQL-only Phase 3a tax guarantees not exercised",
-)
+pytestmark = [
+    pytest.mark.skipif(
+        not PG_URL, reason="TAX_PG_TEST_URL is not set: PostgreSQL-only Phase 3a tax guarantees not exercised",
+    ),
+    pytest.mark.usefixtures("fixed_fx_rate"),
+]
 
 if os.environ.get("TAX_PG_TESTS_REQUIRED") and not PG_URL:
     raise RuntimeError("TAX_PG_TESTS_REQUIRED is set but TAX_PG_TEST_URL is empty")

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { Upload } from "lucide-react";
+import ConfirmDialog from "../../components/ConfirmDialog";
 
 import { Button, Field, Select } from "../../components/billing-ui";
 import { fetchAllPages } from "../tax-control-center/taxRegistryService";
@@ -162,6 +163,27 @@ export function EvidenceUpload({ kind, id, onDone, label = "Evidence document" }
   );
 }
 
+
+/**
+ * Ask before a legally significant or irreversible action. `ask({ title, message, confirmLabel, tone }, run)`
+ * opens the shared ConfirmDialog; `run` is called only after the user confirms. Render `dialog` once.
+ */
+export function useConfirm() {
+  const [pending, setPending] = useState(null);
+  const ask = (config, run) => setPending({ config, run });
+  const dialog = pending ? (
+    <ConfirmDialog
+      title={pending.config.title}
+      message={pending.config.message}
+      confirmLabel={pending.config.confirmLabel}
+      tone={pending.config.tone || "primary"}
+      onClose={() => setPending(null)}
+      onConfirm={() => { const { run } = pending; setPending(null); run(); }}
+    />
+  ) : null;
+  return { ask, dialog };
+}
+
 // ── propose / decide bar (tenant two-person) ────────────────────────────
 
 /**
@@ -175,6 +197,7 @@ export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone
   const [error, setError] = useState(null);
   const [rejecting, setRejecting] = useState(false);
   const stepUp = useStepUp();
+  const confirm = useConfirm();
   if (record.status !== "PROPOSED") return null;
   const blocked = decisionBlockedReason(user, proposerId);
   const act = async (key, fn) => {
@@ -195,10 +218,12 @@ export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone
     return (
       <div className="mt-2">
         <InlineError message={error} />
+        {confirm.dialog}
         <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">Waiting for Zoiko tax approval</p>
         <ActionBar busyKey={busy} actions={[
           { key: `withdraw-${record.id}`, label: "Withdraw", hidden: !withdraw || !withdrawRoles.includes(user?.role),
-            onClick: () => act(`withdraw-${record.id}`, () => withdraw(record.id)) },
+            onClick: () => confirm.ask({ title: `Withdraw this ${noun}?`, message: "Zoiko's tax approver will no longer see it. You can propose it again later.", confirmLabel: "Withdraw" },
+              () => act(`withdraw-${record.id}`, () => withdraw(record.id))) },
         ]} />
       </div>
     );
@@ -208,11 +233,16 @@ export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone
       <InlineError message={error} />
       <ActionBar busyKey={busy} actions={[
         { key: `approve-${record.id}`, label: "Approve", variant: "primary", reason: blocked,
-          onClick: () => act(`approve-${record.id}`, () => stepUp.run((body) => decide(record.id, true, body))) },
+          onClick: () => confirm.ask({ title: `Approve this ${noun}?`,
+            message: "Approving is a legal tax decision recorded under your name. It takes effect straight away and cannot be undone here; to reverse it you would have to propose a change.",
+            confirmLabel: "Approve" },
+            () => act(`approve-${record.id}`, () => stepUp.run((body) => decide(record.id, true, body)))) },
         { key: `reject-${record.id}`, label: "Reject", reason: blocked, onClick: () => setRejecting(true) },
         { key: `withdraw-${record.id}`, label: "Withdraw", hidden: !withdraw || !withdrawRoles.includes(user?.role),
-          onClick: () => act(`withdraw-${record.id}`, () => withdraw(record.id)) },
+          onClick: () => confirm.ask({ title: `Withdraw this ${noun}?`, message: "The approver will no longer see it. You can propose it again later.", confirmLabel: "Withdraw" },
+            () => act(`withdraw-${record.id}`, () => withdraw(record.id))) },
       ]} />
+      {confirm.dialog}
       <ReasonModal open={rejecting} title={`Reject this ${noun}`} submitLabel="Reject" busy={false} error={null}
                    onCancel={() => setRejecting(false)}
                    onSubmit={(reason) => { setRejecting(false);

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.core.dependencies import get_current_user, get_current_billing_admin
+from app.core.role_alignment import org_admin_only
 from app.modules.billing.services.stripe_connect_service import StripeConnectService, online_payment_readiness
 
 router = APIRouter(prefix="/stripe/connect", tags=["Stripe Connect"])
@@ -75,7 +76,7 @@ def get_onboarding_url(
     body: OnboardingUrlRequest,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
-    _admin=Depends(get_current_billing_admin),
+    _admin=Depends(org_admin_only("stripe_connect.manage")),
 ):
     """Return the Stripe Connect OAuth URL that the tenant should be redirected to
     in order to connect their Stripe account.
@@ -100,7 +101,7 @@ def oauth_callback(
     body: OAuthCallbackRequest,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
-    _admin=Depends(get_current_billing_admin),
+    _admin=Depends(org_admin_only("stripe_connect.manage")),
 ):
     """Exchange the Stripe OAuth authorization_code for a connected account ID
     and persist the StripeConnectedAccount record.
@@ -125,7 +126,7 @@ def oauth_callback(
 def sync_status(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
-    _admin=Depends(get_current_billing_admin),
+    _admin=Depends(org_admin_only("stripe_connect.manage")),
 ):
     """Re-fetch the Stripe Account object and update local status.
     Use this after the tenant completes outstanding Stripe requirements.
@@ -142,7 +143,7 @@ def sync_status(
 def disconnect(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
-    _admin=Depends(get_current_billing_admin),
+    _admin=Depends(org_admin_only("stripe_connect.manage")),
 ):
     """Mark the tenant's Stripe connected account as DISCONNECTED.
 

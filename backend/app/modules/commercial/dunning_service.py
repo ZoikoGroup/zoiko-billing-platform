@@ -19,6 +19,7 @@ Like the other commercial/ services, this service does not commit — the
 caller (the scheduled task) owns the transaction.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime
 
@@ -108,7 +109,7 @@ class CommercialDunningService:
         try:
             for subscription in candidates:
                 try:
-                    days = (datetime.utcnow() - subscription.payment_failed_at).days
+                    days = (utc_now_naive() - subscription.payment_failed_at).days
 
                     # Determine the schedule step this subscription should be at
                     # today, then walk forward through every intermediate status

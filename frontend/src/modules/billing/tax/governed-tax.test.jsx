@@ -171,3 +171,13 @@ describe("Taxes -> Exceptions", () => {
     expect(screen.queryByText("No governed draft invoices are blocked.")).not.toBeInTheDocument();
   });
 });
+
+import { ownerLabel, reasonLabel } from "./governed-tax-status";
+describe("plain wording for owners and reasons (UX-011)", () => {
+  it("never shows a raw code", () => {
+    expect(ownerLabel("org_admin")).toBe("Organization admin");
+    expect(ownerLabel("some_new_owner")).toBe("Some new owner");
+    expect(ownerLabel(undefined)).toBe("Your administrator");
+    expect(reasonLabel("NO_TAX_ADDRESS")).toBe("No tax address");
+  });
+});

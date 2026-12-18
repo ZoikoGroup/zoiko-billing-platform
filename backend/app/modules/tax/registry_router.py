@@ -1204,7 +1204,7 @@ def platform_duplicate_tax_rows(db: Session = Depends(get_db),
 # tax_registry.approve and a different person from the one who froze it.
 # ═════════════════════════════════════════════════════════════════════════
 
-from pydantic import BaseModel as _LicBase  # noqa: E402
+from pydantic import BaseModel as _LicBase, Field  # noqa: E402
 
 
 class SourceLicenceCreate(_LicBase):
@@ -1266,3 +1266,68 @@ def reinstate_source_licence(licence_id: int, data: SourceLicenceReason, db: Ses
                                              expires_at=data.expires_at)
     db.commit()
     return view_licence(lic)
+
+
+# ══════════════════════════════════════════════════════════════
+# Part 1 (18 Dec): per-rule review comments and fixture signatures on a draft pack.
+# Comments: either tax role. Fixture sign/reject: TAX_PUBLISHER + MFA step-up, never the pack's drafter.
+# Neither ever publishes or activates a pack. See rule_pack_review.py.
+# ══════════════════════════════════════════════════════════════
+
+class _CommentRequest(_LicBase):
+    rule_id: str = Field(..., min_length=1, max_length=20)
+    text: str = Field(..., min_length=1, max_length=4000)
+    parent_id: Optional[int] = None
+
+
+class _FixtureDecisionRequest(_LicBase):
+    decision: str = Field(..., pattern="^(sign|reject)$")
+    reason: Optional[str] = Field(None, max_length=2000)
+    code: Optional[str] = Field(None, min_length=6, max_length=8)
+    recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+
+
+def _tax_role_name(user) -> str:
+    from app.core.capabilities import has_capability
+    return "tax_publisher" if has_capability(user, "tax_registry.approve") else "tax_reviewer"
+
+
+@admin_router.get("/rule-packs/{version_id}/review-comments", summary="Review comments on a pack's rules")
+def list_rule_pack_comments(version_id: int, rule_id: Optional[str] = Query(None, max_length=20),
+                            db: Session = Depends(get_db), current_user=Depends(require_capability("tax_registry.read"))):
+    from app.modules.tax import rule_pack_review as rpr
+    row = rpr._pack(db, version_id)
+    return {"items": rpr.list_comments(db, version_id=version_id, rule_id=rule_id),
+            "rules": rpr.rules_view(row), "commentable": rpr.commentable(row)}
+
+
+@admin_router.post("/rule-packs/{version_id}/review-comments", status_code=status.HTTP_201_CREATED,
+                   summary="Comment on one draft rule of a pack")
+def add_rule_pack_comment(version_id: int, data: _CommentRequest, db: Session = Depends(get_db),
+                          current_user=Depends(require_capability("tax_registry.read"))):
+    from app.modules.tax import rule_pack_review as rpr
+    out = rpr.add_comment(db, actor=current_user, version_id=version_id, rule_id=data.rule_id, text=data.text,
+                          parent_id=data.parent_id, actor_role=_tax_role_name(current_user))
+    db.commit()
+    return out
+
+
+@admin_router.get("/rule-packs/{version_id}/fixtures", summary="Fixtures a Tax Lead can sign, with decisions so far")
+def list_rule_pack_fixtures(version_id: int, db: Session = Depends(get_db),
+                            current_user=Depends(require_capability("tax_registry.read"))):
+    from app.modules.tax import rule_pack_review as rpr
+    row = rpr._pack(db, version_id)
+    return {"fixtures": rpr.signable_fixtures(row, db), "decisions": rpr.list_decisions(db, version_id=version_id)}
+
+
+@admin_router.post("/rule-packs/{version_id}/fixtures/{fixture_id}/decision", status_code=status.HTTP_201_CREATED,
+                   summary="Sign or reject a fixture (gate-04 evidence). Never publishes the pack.")
+def decide_rule_pack_fixture(version_id: int, fixture_id: str, data: _FixtureDecisionRequest,
+                             db: Session = Depends(get_db),
+                             current_user=Depends(require_capability("tax_registry.approve"))):
+    from app.modules.tax import rule_pack_review as rpr
+    require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
+    out = rpr.decide_fixture(db, actor=current_user, version_id=version_id, fixture_id=fixture_id,
+                             decision=data.decision, reason=data.reason, actor_role="tax_publisher")
+    db.commit()
+    return out

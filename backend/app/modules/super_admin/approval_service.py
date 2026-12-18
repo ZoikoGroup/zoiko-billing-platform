@@ -17,6 +17,7 @@ Like PlatformAuditService, this service never commits — the caller's
 transaction owns atomicity.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime
 from typing import Optional
@@ -77,7 +78,7 @@ class ApprovalService:
         request = ApprovalRequest(
             request_type=request_type,
             requested_by_user_id=requested_by_user_id,
-            requested_at=datetime.utcnow(),
+            requested_at=utc_now_naive(),
             reason=reason,
             scope=scope,
             before_state=before_state,
@@ -111,7 +112,7 @@ class ApprovalService:
             )
         request.status = ApprovalStatus.APPROVED
         request.approver_user_id = approver_user_id
-        request.approved_at = datetime.utcnow()
+        request.approved_at = utc_now_naive()
         self.db.flush()
         logger.info("ApprovalRequest %s approved by %s", request.id, approver_user_id)
         return request
@@ -127,7 +128,7 @@ class ApprovalService:
             )
         request.status = ApprovalStatus.REJECTED
         request.approver_user_id = approver_user_id
-        request.approved_at = datetime.utcnow()
+        request.approved_at = utc_now_naive()
         request.rejection_reason = rejection_reason
         self.db.flush()
         logger.info("ApprovalRequest %s rejected by %s", request.id, approver_user_id)

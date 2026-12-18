@@ -4,6 +4,7 @@ email_foundation/models.py
 SQLAlchemy database models for the Zoiko Billing Email System foundation infrastructure.
 """
 
+from app.core.time_utils import utc_now_naive
 from datetime import datetime
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, Index
 from app.database import Base
@@ -17,7 +18,7 @@ class EmailSuppression(Base):
     organization_id = Column(Integer, nullable=True, index=True)
     reason = Column(String(50), nullable=False)  # BOUNCE, COMPLAINT, LEGAL_HOLD, OPT_OUT
     details = Column(String(500), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
     __table_args__ = (
         Index("idx_suppression_email_org", "email_address", "organization_id"),
@@ -31,7 +32,7 @@ class EmailMarketingConsent(Base):
     email_address = Column(String(255), nullable=False, index=True)
     organization_id = Column(Integer, nullable=True, index=True)
     has_consented = Column(Boolean, default=False, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
 
     __table_args__ = (
         Index("idx_consent_email_org", "email_address", "organization_id"),
@@ -45,7 +46,7 @@ class EmailOrgPreference(Base):
     organization_id = Column(Integer, nullable=False, index=True)
     category = Column(String(100), nullable=False)  # e.g., "INV", "COL", "SUB", "PAY"
     is_enabled = Column(Boolean, default=True, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
 
     __table_args__ = (
         Index("idx_org_pref_org_cat", "organization_id", "category", unique=True),
@@ -68,7 +69,7 @@ class CommunicationAuditLog(Base):
     suppression_reason = Column(String(50), nullable=True)
     error_message = Column(Text, nullable=True)
     metadata_json = Column(Text, nullable=True)
-    sent_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    sent_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
 
 class EmailOutbox(Base):
@@ -106,8 +107,8 @@ class EmailOutbox(Base):
     from_display_name_override = Column(String(255), nullable=True)
     status = Column(String(20), nullable=False, index=True, default="QUEUED")  # QUEUED, SENT, FAILED
     attempts = Column(Integer, nullable=False, default=0)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False, index=True)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
     last_error = Column(Text, nullable=True)
 
     __table_args__ = (

@@ -20,6 +20,7 @@ Never commits — the caller's transaction owns atomicity.
 """
 
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 import logging
 from datetime import datetime, timezone
@@ -51,7 +52,7 @@ class CommercialOverrideService:
         return self.db.query(CommercialOverride).filter(CommercialOverride.id == override_id).first()
 
     def list_active_for_organization(self, organization_id: int) -> list[CommercialOverride]:
-        now = datetime.utcnow()
+        now = utc_now_naive()
         return (
             self.db.query(CommercialOverride)
             .filter(
@@ -80,7 +81,7 @@ class CommercialOverrideService:
             # The column is naive UTC; an offset-aware value would also make
             # the comparison below raise TypeError.
             expires_at = expires_at.astimezone(timezone.utc).replace(tzinfo=None)
-        if expires_at is not None and expires_at <= datetime.utcnow():
+        if expires_at is not None and expires_at <= utc_now_naive():
             raise ValueError("expires_at must be in the future — this override would never take effect.")
 
         existing_live = (
@@ -92,7 +93,7 @@ class CommercialOverrideService:
             )
             .filter(
                 (CommercialOverride.expires_at.is_(None))
-                | (CommercialOverride.expires_at > datetime.utcnow())
+                | (CommercialOverride.expires_at > utc_now_naive())
             )
             .first()
         )
@@ -171,7 +172,7 @@ class CommercialOverrideService:
                 f"CommercialOverride {override.id} is {override.status.name}, "
                 "not PENDING_APPROVAL; cannot approve."
             )
-        if override.expires_at is not None and override.expires_at <= datetime.utcnow():
+        if override.expires_at is not None and override.expires_at <= utc_now_naive():
             raise ValueError(
                 f"CommercialOverride {override.id} expired on {override.expires_at:%Y-%m-%d} before it was "
                 "approved; approving it would grant nothing. Reject it and submit a new override."
@@ -319,7 +320,7 @@ class CommercialOverrideService:
                 f"CommercialOverride {override.id} is {override.status.name}, not APPROVED; cannot revoke."
             )
         override.status = CommercialOverrideStatus.REVOKED
-        override.revoked_at = datetime.utcnow()
+        override.revoked_at = utc_now_naive()
         override.revoked_by_user_id = actor_id
         self.db.flush()
         logger.info("CommercialOverride %s revoked by %s", override.id, actor_id)

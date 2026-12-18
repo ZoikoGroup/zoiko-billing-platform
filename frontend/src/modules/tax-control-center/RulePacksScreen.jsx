@@ -15,6 +15,7 @@ import { RegressionPanel } from "./RegressionPanel";
 import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
 import { RollbackControls } from "./RollbackControls";
 import { RetroPreviewPanel } from "./RetroScreens";
+import { RulePackReviewPanel } from "./RulePackReviewPanel";
 
 /* P7 Rule packs: the native packs available in code (their declarations,
  * live source-dependency status), their registry versions, the golden-test
@@ -206,6 +207,7 @@ function PackDetail({ pack, catalogueEntry, user, onChanged }) {
         ) : <p className={`text-sm ${MUTED}`}>Not attached yet.</p>}
       </div>
       <SignoffChecklist code={pack.code} />
+      <RulePackReviewPanel pack={pack} user={user} />
       <div>
         <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>History</h3>
         <VersionTimeline version={pack} />

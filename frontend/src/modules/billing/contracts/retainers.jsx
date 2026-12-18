@@ -10,7 +10,7 @@ import { productApi, settingsApi } from "../../../service/billingService";
 import { formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
 import { Pagination } from "../../../components/billing-shared";
 import useLatestRequest from "../utils/useLatestRequest";
-import { currencyStep } from "../../../utils/currency";
+import { amountInputProps, amountDecimalsError } from "../../../utils/currency";
 
 const ITEMS_PER_PAGE = 10;
 const RETAINER_TYPE = "retainer";
@@ -131,6 +131,8 @@ export default function RetainersPage() {
   const openDeleteModal = (r) => { setSelectedRetainer(r); setShowDeleteModal(true); };
 
   const handleCreate = async () => {
+    const priceError = amountDecimalsError(form.unit_price, form.currency, "Unit price");
+    if (priceError) { setFormError(priceError); return; }
     try {
       setSaving(true); setFormError(null);
       const generatedCode = form.sku || `RET-${Date.now().toString(36).toUpperCase()}`;
@@ -152,6 +154,8 @@ export default function RetainersPage() {
 
   const handleEdit = async () => {
     if (!selectedRetainer) return;
+    const priceError = amountDecimalsError(form.unit_price, form.currency, "Unit price");
+    if (priceError) { setFormError(priceError); return; }
     try {
       setSaving(true); setFormError(null);
       await productApi.update(selectedRetainer.id, {
@@ -340,7 +344,7 @@ export default function RetainersPage() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Unit Price *</label>
-                <input type="number" min="0" step={currencyStep(form.currency)} value={form.unit_price} onChange={(e) => setForm((p) => ({ ...p, unit_price: e.target.value }))}
+                <input type="number" {...amountInputProps(form.currency)} value={form.unit_price} onChange={(e) => setForm((p) => ({ ...p, unit_price: e.target.value }))}
                   placeholder="0.00"
                   className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
@@ -402,7 +406,7 @@ export default function RetainersPage() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Unit Price *</label>
-                <input type="number" min="0" step={currencyStep(form.currency)} value={form.unit_price} onChange={(e) => setForm((p) => ({ ...p, unit_price: e.target.value }))}
+                <input type="number" {...amountInputProps(form.currency)} value={form.unit_price} onChange={(e) => setForm((p) => ({ ...p, unit_price: e.target.value }))}
                   className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
             </div>

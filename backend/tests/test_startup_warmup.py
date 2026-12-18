@@ -9,6 +9,9 @@ def test_app_startup_warms_up_the_routes_and_the_migration_head(monkeypatch):
     import app.main as main
     from app.core import schema_revision
 
+    # The startup guard fails closed when nothing says this is not production; CI sets no ENVIRONMENT, and the answer used
+    # to depend on which test file ran first in the shard.  Say it explicitly.
+    monkeypatch.setenv("ENVIRONMENT", "test")
     warmed = []
     monkeypatch.setattr(schema_revision, "_code_head", None)
     monkeypatch.setattr(warmup, "warm_up_routes", warmed.append)

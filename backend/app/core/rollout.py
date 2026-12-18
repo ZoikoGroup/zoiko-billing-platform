@@ -1,0 +1,450 @@
+"""Rollout controls (16-17 Dec 2026, Part 1): flag modes in the database, per tenant, without a restart.
+
+Resolution order for one flag and one tenant (first that exists wins):
+    1. the tenant's own override (rollout_settings, organization_id = that tenant)
+    2. the global mode in the database (rollout_settings, organization_id NULL)
+    3. the environment (the existing settings: ROLE_ALIGNMENT_MODES, TENANT_PERIOD_CLOSE, ...)
+    4. the code default (OFF)
+With nothing set in the database nothing changes: steps 3 and 4 are exactly what ran before this module existed.
+
+Modes: "off" | "audit" | "enforce" (role, approval, period and threshold flags) and "off" | "on" (switches). A move to an
+enforcing mode ("enforce" / "on") is a request that a SECOND platform administrator confirms; any move that loosens
+(back to audit or off) takes effect at once, so an emergency never waits for a second person. Every change is audited.
+
+Reads are cached in the process for a short time (CACHE_TTL_SECONDS), so a change reaches every worker within that time
+without a restart. A failure to read the database never changes a mode: it falls back to steps 3 and 4.
+"""
+from __future__ import annotations
+
+import logging
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import BadRequestException, ConflictException, ForbiddenException, NotFoundException
+from app.database import Base
+
+logger = logging.getLogger(__name__)
+
+CACHE_TTL_SECONDS = 10
+CHANGE_EXPIRY_DAYS = 7
+ENFORCING = {"enforce", "on"}
+LOOSENING_ORDER = {"off": 0, "audit": 1, "on": 2, "enforce": 2}
+PENDING, APPLIED, REJECTED, WITHDRAWN, EXPIRED = "pending", "applied", "rejected", "withdrawn", "expired"
+INHERIT = "inherit"
+
+
+class RolloutFlag(Base):
+    """The registry: one row per flag, written from REGISTRY (code is the source of the definition)."""
+    __tablename__ = "rollout_flags"
+
+    key = Column(String(80), primary_key=True)
+    label = Column(String(255), nullable=False)
+    kind = Column(String(30), nullable=False)
+    allowed_modes = Column(JSON, nullable=False)
+    default_mode = Column(String(10), nullable=False, default="off")
+    managed_by = Column(String(30), nullable=True)           # set when another screen owns the mode (certification)
+
+
+class RolloutSetting(Base):
+    __tablename__ = "rollout_settings"
+    __table_args__ = (UniqueConstraint("flag_key", "organization_id", name="uq_rollout_setting"),)
+
+    id = Column(Integer, primary_key=True)
+    flag_key = Column(String(80), nullable=False, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    mode = Column(String(10), nullable=False)
+    reason = Column(Text, nullable=True)
+    set_by = Column(Integer, nullable=True)
+    confirmed_by = Column(Integer, nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class RolloutChange(Base):
+    __tablename__ = "rollout_changes"
+
+    id = Column(Integer, primary_key=True)
+    flag_key = Column(String(80), nullable=False, index=True)
+    organization_id = Column(Integer, nullable=True, index=True)
+    from_mode = Column(String(10), nullable=True)
+    to_mode = Column(String(10), nullable=False)
+    reason = Column(Text, nullable=False)
+    status = Column(String(12), nullable=False, index=True)
+    requested_by = Column(Integer, nullable=False)
+    requested_at = Column(DateTime(timezone=True), nullable=False)
+    decided_by = Column(Integer, nullable=True)
+    decided_at = Column(DateTime(timezone=True), nullable=True)
+    decision_reason = Column(Text, nullable=True)
+
+
+# ── the registry (code definition) ──────────────────────────────────────────────────────────────────────────────
+TRI = ["off", "audit", "enforce"]
+ONOFF = ["off", "on"]
+
+_ROLE_ACTIONS = {                    # label text is shared with the Role alignment report
+    "stripe_connect.manage": "Connect, sync or disconnect Stripe",
+    "stripe_webhook.replay": "Replay a Stripe webhook event",
+    "provider_credentials.manage": "Set or revoke tax provider credentials",
+    "accounting_export.use": "Use the accounting export",
+    "payout_reconciliation.manage": "View or run payout reconciliation",
+    "tax_registration.write": "Record or update a tax registration",
+    "tax_activation.propose": "Propose or withdraw a tax activation",
+    "customer.hard_delete": "Permanently delete customers",
+    "product.bulk_delete": "Bulk-archive products",
+    "invoice.bulk_delete_drafts": "Bulk-delete draft invoices",
+    "legal_basis.propose": "Propose or withdraw a tax legal basis",
+}
+_APPROVAL_ACTIONS = {
+    "tax_registration.checker": "New or changed registration waits for the Finance Approver",
+    "tax_activation.checker": "Activation request waits for the Finance Approver",
+    "debit_note.approval": "Debit note waits for the Finance Approver",
+    "tax_adjustment.approval": "Tax adjustment waits for the Finance Approver",
+    "export_setup.approval": "Export setup, correction or redrive waits for the Finance Approver",
+    "org_users.last_admin_guard": "The last active Org Admin cannot be changed or deactivated",
+}
+
+
+def _build_registry() -> dict:
+    reg = {}
+    for key, label in _ROLE_ACTIONS.items():
+        reg[key] = dict(label=label, kind="role", modes=TRI, default="off")
+    for key, label in _APPROVAL_ACTIONS.items():
+        reg[key] = dict(label=label, kind="approval", modes=TRI, default="off")
+    reg["tenant_period_close"] = dict(label="A document dated in a closed tenant period moves to the next open period",
+                                      kind="period", modes=TRI, default="off")
+    reg["approval_threshold.apply"] = dict(label="A document below the approved limit skips approval", kind="threshold",
+                                           modes=TRI, default="off")
+    reg["zoikosuite.outbox_recording"] = dict(label="Record ZoikoSuite effects in the outbox (nothing is sent)",
+                                              kind="zoikosuite", modes=ONOFF, default="off")
+    reg["zoikosuite.allocation_effects"] = dict(label="DRAFT: record receipt allocation effects (projection proj/2, not agreed with the Suite team)",
+                                                kind="zoikosuite", modes=ONOFF, default="off")
+    reg["tenant_regime_migration"] = dict(label="Tenant move from legacy to governed tax (readiness, dry run, switch)",
+                                          kind="tax_migration", modes=ONOFF, default="off")
+    return reg
+
+
+REGISTRY: dict = _build_registry()
+
+
+def certification_flags() -> list[str]:
+    from app.modules.tax.certification_models import CapabilityFlag
+
+    return [f.name for f in CapabilityFlag]
+
+
+def definition(key: str) -> dict:
+    d = REGISTRY.get(key)
+    if d is None:
+        raise NotFoundException("Rollout flag", key)
+    return d
+
+
+def ensure_registry(db: Session) -> None:
+    """Make the registry table match the code (idempotent; never touches settings)."""
+    have = {r.key: r for r in db.query(RolloutFlag).all()}
+    for key, d in REGISTRY.items():
+        row = have.get(key)
+        if row is None:
+            db.add(RolloutFlag(key=key, label=d["label"], kind=d["kind"], allowed_modes=list(d["modes"]), default_mode=d["default"]))
+        elif row.label != d["label"] or list(row.allowed_modes) != list(d["modes"]):
+            row.label, row.allowed_modes = d["label"], list(d["modes"])
+    db.flush()
+
+
+# ── resolution (cached) ─────────────────────────────────────────────────────────────────────────────────────────
+_cache: dict = {"at": 0.0, "rows": None}
+
+
+def session_factory():
+    from app.database import SessionLocal
+
+    return SessionLocal()
+
+
+def invalidate() -> None:
+    _cache["at"], _cache["rows"] = 0.0, None
+
+
+def _rows() -> dict:
+    now = time.monotonic()
+    if _cache["rows"] is not None and now - _cache["at"] < CACHE_TTL_SECONDS:
+        return _cache["rows"]
+    rows: dict = {}
+    try:
+        db = session_factory()
+        try:
+            for s in db.query(RolloutSetting).all():
+                rows[(s.flag_key, s.organization_id)] = s.mode
+        finally:
+            db.close()
+    except Exception:                 # a missing table or a database error must never change a mode
+        logger.warning("[ROLLOUT] could not read rollout_settings; using the environment and code defaults", exc_info=True)
+        rows = {}
+    _cache["at"], _cache["rows"] = now, rows
+    return rows
+
+
+def stored_mode(key: str, organization_id: Optional[int] = None) -> Optional[str]:
+    """Steps 1 and 2: the tenant override, else the global database mode. None when nothing is stored."""
+    rows = _rows()
+    if organization_id is not None and (key, organization_id) in rows:
+        return rows[(key, organization_id)]
+    return rows.get((key, None))
+
+
+def is_on(key: str, organization_id: Optional[int], env_default: bool) -> bool:
+    """A switch flag (off | on): database first, else the environment value passed in."""
+    stored = stored_mode(key, organization_id)
+    return (stored == "on") if stored is not None else bool(env_default)
+
+
+# ── effective mode for the console (with its source) ────────────────────────────────────────────────────────────
+def _env_mode(key: str) -> str:
+    from app.config import settings
+
+    if key == "zoikosuite.outbox_recording":
+        return "on" if settings.ZOIKOSUITE_OUTBOX_RECORDING else "off"
+    if key == "zoikosuite.allocation_effects":
+        return "off"                                    # no environment switch: draft, per-tenant only
+    if key == "tenant_regime_migration":
+        return "on" if getattr(settings, "TENANT_REGIME_MIGRATION", False) else "off"
+    from app.core.role_alignment import env_mode
+
+    return env_mode(key)
+
+
+def effective(db: Session, key: str, organization_id: Optional[int] = None) -> tuple[str, str]:
+    """(mode, source) with source one of tenant | global | env | default. Reads the database directly (no cache)."""
+    definition(key)
+    if organization_id is not None:
+        row = db.query(RolloutSetting).filter_by(flag_key=key, organization_id=organization_id).first()
+        if row is not None:
+            return row.mode, "tenant"
+    row = db.query(RolloutSetting).filter(RolloutSetting.flag_key == key, RolloutSetting.organization_id.is_(None)).first()
+    if row is not None:
+        return row.mode, "global"
+    env = _env_mode(key)
+    return env, ("env" if env != REGISTRY[key]["default"] else "default")
+
+
+# ── changes ─────────────────────────────────────────────────────────────────────────────────────────────────────
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _clean_reason(reason) -> str:
+    r = (reason or "").strip()
+    if len(r) < 5:
+        raise BadRequestException("A change needs a reason (at least 5 characters).")
+    return r
+
+
+def _audit(db: Session, actor, what: str, key: str, organization_id, old, new, reason, extra=None) -> None:
+    from app.modules.super_admin.audit_service import PlatformAuditService
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    PlatformAuditService(db).log_no_commit(
+        actor_id=getattr(actor, "id", None), actor_role="platform_administrator", action=PlatformAuditAction.UPDATE,
+        entity_type="rollout_flag", organization_id=organization_id, old_values={"mode": old}, new_values={"mode": new},
+        metadata={"flag": key, "event": what, "scope": "tenant" if organization_id else "global", **(extra or {})}, reason=reason)
+
+
+def _check_scope(db: Session, key: str, to_mode: str, organization_id: Optional[int]) -> None:
+    d = definition(key)
+    if to_mode != INHERIT and to_mode not in d["modes"]:
+        raise BadRequestException(f"{key} accepts only: {', '.join(d['modes'])}.")
+    if to_mode == INHERIT and organization_id is None:
+        raise BadRequestException("Only a tenant override can go back to the global mode.")
+    if organization_id is not None:
+        from app.modules.organizations.models import Organization
+
+        if db.get(Organization, organization_id) is None:
+            raise NotFoundException("Organization", organization_id)
+
+
+def _apply(db: Session, actor, key: str, organization_id: Optional[int], to_mode: str, reason: str,
+           confirmed_by: Optional[int] = None, event: str = "change") -> str:
+    before, _ = effective(db, key, organization_id)
+    row = db.query(RolloutSetting).filter(RolloutSetting.flag_key == key, (RolloutSetting.organization_id == organization_id)
+                                          if organization_id is not None else RolloutSetting.organization_id.is_(None)).first()
+    if to_mode == INHERIT:
+        if row is not None:
+            db.delete(row)
+    elif row is None:
+        db.add(RolloutSetting(flag_key=key, organization_id=organization_id, mode=to_mode, reason=reason,
+                              set_by=getattr(actor, "id", None), confirmed_by=confirmed_by, updated_at=_now()))
+    else:
+        row.mode, row.reason, row.set_by, row.confirmed_by, row.updated_at = (to_mode, reason, getattr(actor, "id", None),
+                                                                              confirmed_by, _now())
+    db.flush()
+    after, _ = effective(db, key, organization_id)
+    _audit(db, actor, event, key, organization_id, before, after, reason, {"to": to_mode, "confirmed_by": confirmed_by})
+    invalidate()
+    return after
+
+
+def request_change(db: Session, actor, key: str, organization_id: Optional[int], to_mode: str, reason: str,
+                   before_change=None) -> dict:
+    """Set a flag's mode globally or for one tenant. Loosening (or no change in strictness) applies at once; a move to an
+    enforcing mode waits for a second platform administrator (confirm_change)."""
+    reason = _clean_reason(reason)
+    to_mode = (to_mode or "").strip().lower()
+    _check_scope(db, key, to_mode, organization_id)
+    if definition(key).get("managed_by"):
+        raise BadRequestException("This flag is managed on another screen.")
+    current, _ = effective(db, key, organization_id)
+    target = to_mode
+    if to_mode == INHERIT:
+        target, _ = effective(db, key, None)
+    own = (db.query(RolloutSetting).filter_by(flag_key=key, organization_id=organization_id).first()
+           if organization_id is not None else None)
+    same_here = (own is not None and own.mode == to_mode) if organization_id is not None else (target == current)
+    if same_here and to_mode != INHERIT:
+        raise ConflictException(f"{key} is already {current} here.", error_code="ROLLOUT_NO_CHANGE")
+    # A move to an enforcing mode needs a second person; so does pinning a tenant to it (the pin outlives the global mode).
+    tightening = target in ENFORCING and (current not in ENFORCING or (organization_id is not None and own is None))
+    if before_change is not None:
+        before_change()
+    if tightening:
+        pend = db.query(RolloutChange).filter_by(flag_key=key, organization_id=organization_id, status=PENDING).first()
+        if pend is not None and _fresh(pend):
+            raise ConflictException("A change to enforce is already waiting for a second administrator.",
+                                    error_code="ROLLOUT_ALREADY_PENDING")
+        ch = RolloutChange(flag_key=key, organization_id=organization_id, from_mode=current, to_mode=to_mode, reason=reason,
+                           status=PENDING, requested_by=actor.id, requested_at=_now())
+        db.add(ch)
+        db.flush()
+        _audit(db, actor, "requested", key, organization_id, current, target, reason, {"change_id": ch.id})
+        db.commit()
+        return {"state": "pending_confirmation", "change": view_change(ch)}
+    after = _apply(db, actor, key, organization_id, to_mode, reason)
+    db.commit()
+    return {"state": "applied", "mode": after}
+
+
+def _fresh(ch: RolloutChange) -> bool:
+    at = ch.requested_at
+    if at is not None and at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return at is not None and _now() - at < timedelta(days=CHANGE_EXPIRY_DAYS)
+
+
+def confirm_change(db: Session, actor, change_id: int, *, approve: bool, reason: Optional[str], before_change=None) -> dict:
+    ch = db.get(RolloutChange, change_id)
+    if ch is None:
+        raise NotFoundException("Rollout change", change_id)
+    if ch.status != PENDING:
+        raise ConflictException("This change has already been decided.", error_code="ROLLOUT_NOT_PENDING")
+    if ch.requested_by == actor.id:
+        raise ForbiddenException("A second platform administrator must confirm a move to enforce, not the person who asked.")
+    if not _fresh(ch):
+        ch.status = EXPIRED
+        db.commit()
+        raise ConflictException("This request has expired. Ask again.", error_code="ROLLOUT_EXPIRED")
+    if not approve and len((reason or "").strip()) < 3:
+        raise BadRequestException("Say why you are rejecting it.")
+    if before_change is not None:
+        before_change()
+    ch.decided_by, ch.decided_at, ch.decision_reason = actor.id, _now(), (reason or None)
+    if not approve:
+        ch.status = REJECTED
+        _audit(db, actor, "rejected", ch.flag_key, ch.organization_id, ch.from_mode, ch.to_mode, reason or "", {"change_id": ch.id})
+        db.commit()
+        return {"state": "rejected", "change": view_change(ch)}
+    ch.status = APPLIED
+    after = _apply(db, actor, ch.flag_key, ch.organization_id, ch.to_mode, ch.reason, confirmed_by=actor.id, event="confirmed")
+    db.commit()
+    return {"state": "applied", "mode": after, "change": view_change(ch)}
+
+
+def withdraw_change(db: Session, actor, change_id: int) -> dict:
+    ch = db.get(RolloutChange, change_id)
+    if ch is None or ch.status != PENDING:
+        raise NotFoundException("Pending rollout change", change_id)
+    if ch.requested_by != actor.id:
+        raise ForbiddenException("Only the person who asked can withdraw the request.")
+    ch.status, ch.decided_by, ch.decided_at = WITHDRAWN, actor.id, _now()
+    _audit(db, actor, "withdrawn", ch.flag_key, ch.organization_id, ch.from_mode, ch.to_mode, ch.reason, {"change_id": ch.id})
+    db.commit()
+    return {"state": "withdrawn", "change": view_change(ch)}
+
+
+def back_to_audit(db: Session, actor, key: str, organization_id: Optional[int], reason: str, before_change=None) -> dict:
+    """The emergency button: the flag (globally, or for one tenant) goes back to audit (to off for an on/off switch), at
+    once, with no second person. Every enforcing tenant override of that flag goes back too when the scope is global."""
+    reason = _clean_reason(reason)
+    d = definition(key)
+    if d.get("managed_by"):
+        raise BadRequestException("This flag is managed on another screen.")
+    safe = "audit" if "audit" in d["modes"] else "off"
+    if before_change is not None:
+        before_change()
+    changed = []
+    scopes = [organization_id]
+    if organization_id is None:
+        scopes += [s.organization_id for s in db.query(RolloutSetting).filter(
+            RolloutSetting.flag_key == key, RolloutSetting.organization_id.isnot(None), RolloutSetting.mode.in_(ENFORCING)).all()]
+    for scope in scopes:
+        cur, _ = effective(db, key, scope)
+        if cur in ENFORCING or (scope is None and cur != safe):
+            _apply(db, actor, key, scope, safe, reason, event="emergency_back_to_audit")
+            changed.append(scope)
+    for ch in db.query(RolloutChange).filter_by(flag_key=key, status=PENDING).all():       # nothing waits to tighten again
+        if organization_id is None or ch.organization_id == organization_id:
+            ch.status, ch.decided_by, ch.decided_at, ch.decision_reason = WITHDRAWN, actor.id, _now(), "Emergency back to audit"
+    db.commit()
+    return {"state": "applied", "mode": safe, "scopes_changed": changed}
+
+
+# ── views ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def view_change(ch: RolloutChange) -> dict:
+    return {"id": ch.id, "flag": ch.flag_key, "organization_id": ch.organization_id, "from": ch.from_mode, "to": ch.to_mode,
+            "reason": ch.reason, "status": ch.status, "requested_by": ch.requested_by,
+            "requested_at": ch.requested_at.isoformat() if ch.requested_at else None, "decided_by": ch.decided_by,
+            "decision_reason": ch.decision_reason, "expires_in_days": CHANGE_EXPIRY_DAYS}
+
+
+def console(db: Session, days: int = 30) -> dict:
+    """Everything the Rollout controls screen shows: per flag the global mode and source, tenant overrides, the counts and
+    pending changes. Counts only (no document data)."""
+    from datetime import date
+
+    from sqlalchemy import func
+
+    from app.core.role_alignment import RoleAlignmentEvent
+    from app.modules.organizations.models import Organization
+
+    ensure_registry(db)
+    since = date.today() - timedelta(days=days)
+    counts: dict = {}
+    for action, oid, n in (db.query(RoleAlignmentEvent.action, RoleAlignmentEvent.organization_id,
+                                    func.sum(RoleAlignmentEvent.would_refuse_count))
+                           .filter(RoleAlignmentEvent.day >= since).group_by(RoleAlignmentEvent.action,
+                                                                             RoleAlignmentEvent.organization_id)):
+        counts.setdefault(action, {})[oid] = int(n or 0)
+    names = {i: (n, c) for i, n, c in db.query(Organization.id, Organization.organization_name, Organization.organization_code)}
+    overrides: dict = {}
+    for s in db.query(RolloutSetting).filter(RolloutSetting.organization_id.isnot(None)).order_by(RolloutSetting.id):
+        overrides.setdefault(s.flag_key, []).append(s)
+    pending = [c for c in db.query(RolloutChange).filter_by(status=PENDING).order_by(RolloutChange.id) if _fresh(c)]
+    flags = []
+    for key, d in REGISTRY.items():
+        mode, source = effective(db, key)
+        per = counts.get(key, {})
+        flags.append({
+            "key": key, "label": d["label"], "kind": d["kind"], "modes": d["modes"], "default": d["default"], "mode": mode,
+            "source": source, "would_count": sum(per.values()), "count_note": "would refuse / hold / change, last %d days" % days,
+            "tenants": [{"organization_id": s.organization_id, "organization": (names.get(s.organization_id) or ("(unknown)", ""))[0],
+                         "organization_code": (names.get(s.organization_id) or ("", ""))[1], "mode": s.mode, "reason": s.reason,
+                         "would_count": per.get(s.organization_id, 0), "updated_at": s.updated_at.isoformat() if s.updated_at else None}
+                        for s in overrides.get(key, [])],
+            "pending": [view_change(c) for c in pending if c.flag_key == key]})
+    from app.modules.tax import certification_enforcement as cert
+
+    linked = [{"key": m["flag"], "label": f"Certification: {m['flag']}", "mode": m["mode"], "source": m["source"],
+               "managed_on": "/super-admin/tax-certification"} for m in cert.all_modes(db)]
+    return {"flags": flags, "certification": linked, "cache_seconds": CACHE_TTL_SECONDS, "days": days,
+            "organizations": [{"id": i, "name": n, "code": c} for i, (n, c) in sorted(names.items())][:500]}

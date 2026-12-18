@@ -17,6 +17,7 @@ app/core/scheduler.py) and is also safe to invoke directly (e.g. once at
 process startup, or from a test proving the crash-recovery guarantee).
 """
 
+from app.core.time_utils import utc_now_naive
 import base64
 import json
 import logging
@@ -49,7 +50,7 @@ def sweep_stuck_outbox_rows(db, grace_minutes: int = None, max_attempts: int = N
     grace_minutes = grace_minutes if grace_minutes is not None else _settings.EMAIL_QUEUE_RECOVERY_GRACE_MINUTES
     max_attempts = max_attempts if max_attempts is not None else _settings.EMAIL_QUEUE_MAX_DELIVERY_ATTEMPTS
 
-    cutoff = datetime.utcnow() - timedelta(minutes=grace_minutes)
+    cutoff = utc_now_naive() - timedelta(minutes=grace_minutes)
     summary: Dict[str, Any] = {"found": 0, "redelivered": 0, "failed": 0, "exhausted": 0, "errors": []}
 
     stuck_rows = (

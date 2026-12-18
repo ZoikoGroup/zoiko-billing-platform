@@ -605,15 +605,15 @@ export default function ProductListPage() {
           </div>
         </div>
         <div className="mt-4">
-          <label className="block text-sm font-medium text-slate-700 mb-1">Description</label>
-          <textarea value={data.description || ""} rows={3}
+          <label htmlFor="product-f-description" className="block text-sm font-medium text-slate-700 mb-1">Description</label>
+          <textarea id="product-f-description" value={data.description || ""} rows={3}
             onChange={(e) => setData((p) => ({ ...p, description: e.target.value }))}
             className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Category</label>
-            <select value={data.category_id || ""}
+            <label htmlFor="product-f-category" className="block text-sm font-medium text-slate-700 mb-1">Category</label>
+            <select id="product-f-category" value={data.category_id || ""}
               onChange={(e) => setData((p) => ({ ...p, category_id: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
               <option value="">No Category</option>
@@ -621,8 +621,8 @@ export default function ProductListPage() {
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Brand</label>
-            <input type="text" value={data.brand || ""} placeholder="e.g. Zoiko, Partner X"
+            <label htmlFor="product-f-brand" className="block text-sm font-medium text-slate-700 mb-1">Brand</label>
+            <input id="product-f-brand" type="text" value={data.brand || ""} placeholder="e.g. Zoiko, Partner X"
               onChange={(e) => setData((p) => ({ ...p, brand: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </div>
@@ -632,8 +632,8 @@ export default function ProductListPage() {
       {/* ── Product Type & Status ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Product Type *</label>
-          <select value={data.product_type || "service"}
+          <label htmlFor="product-f-product-type" className="block text-sm font-medium text-slate-700 mb-1">Product Type *</label>
+          <select id="product-f-product-type" value={data.product_type || "service"}
             onChange={(e) => handleTypeChange(e.target.value, data, setData)}
             className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
             {TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -650,8 +650,8 @@ export default function ProductListPage() {
           )}
         </div>
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Status</label>
-          <select value={data.is_active ? "active" : "inactive"}
+          <label htmlFor="product-f-status" className="block text-sm font-medium text-slate-700 mb-1">Status</label>
+          <select id="product-f-status" value={data.is_active ? "active" : "inactive"}
             onChange={(e) => setData((p) => ({ ...p, is_active: e.target.value === "active" }))}
             className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
             <option value="active">Active</option>
@@ -667,14 +667,14 @@ export default function ProductListPage() {
         </h4>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Default Price *</label>
-            <input type="number" {...amountInputProps(data.currency || baseCurrency)} value={data.default_price || ""}
+            <label htmlFor="product-f-default-price" className="block text-sm font-medium text-slate-700 mb-1">Default Price *</label>
+            <input id="product-f-default-price" type="number" {...amountInputProps(data.currency || baseCurrency)} value={data.default_price || ""}
               onChange={(e) => setData((p) => ({ ...p, default_price: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Preferred Currency</label>
-            <select value={data.currency || baseCurrency}
+            <label htmlFor="product-f-preferred-currency" className="block text-sm font-medium text-slate-700 mb-1">Preferred Currency</label>
+            <select id="product-f-preferred-currency" value={data.currency || baseCurrency}
               onChange={(e) => setData((p) => ({ ...p, currency: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
               {getCurrencySelectOptions().map((c) => (
@@ -685,8 +685,8 @@ export default function ProductListPage() {
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Billing Frequency</label>
-            <select value={data.billing_frequency || "one_time"}
+            <label htmlFor="product-f-billing-frequency" className="block text-sm font-medium text-slate-700 mb-1">Billing Frequency</label>
+            <select id="product-f-billing-frequency" value={data.billing_frequency || "one_time"}
               onChange={(e) => setData((p) => ({ ...p, billing_frequency: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
               {BILLING_FREQUENCY_OPTIONS.map((o) => (
@@ -695,15 +695,15 @@ export default function ProductListPage() {
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Default Discount (%)</label>
-            <input type="number" step="0.01" min="0" max="100" value={data.default_discount || ""}
+            <label htmlFor="product-f-default-discount" className="block text-sm font-medium text-slate-700 mb-1">Default Discount (%)</label>
+            <input id="product-f-default-discount" type="number" step="0.01" min="0" max="100" value={data.default_discount || ""}
               onChange={(e) => setData((p) => ({ ...p, default_discount: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </div>
         </div>
         <div className="mt-4">
-          <label className="block text-sm font-medium text-slate-700 mb-1">Invoice Description</label>
-          <textarea value={data.invoice_description || ""} rows={2} placeholder="Default description shown on invoices when this product is selected"
+          <label htmlFor="product-f-invoice-description" className="block text-sm font-medium text-slate-700 mb-1">Invoice Description</label>
+          <textarea id="product-f-invoice-description" value={data.invoice_description || ""} rows={2} placeholder="Default description shown on invoices when this product is selected"
             onChange={(e) => setData((p) => ({ ...p, invoice_description: e.target.value }))}
             className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </div>
@@ -720,42 +720,42 @@ export default function ProductListPage() {
           <div className="mt-4 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Unit / Meter</label>
-                <input type="text" value={data.unit_label || ""} placeholder="e.g. hours, licenses, seats"
+                <label htmlFor="product-f-unit-meter" className="block text-sm font-medium text-slate-700 mb-1">Unit / Meter</label>
+                <input id="product-f-unit-meter" type="text" value={data.unit_label || ""} placeholder="e.g. hours, licenses, seats"
                   onChange={(e) => setData((p) => ({ ...p, unit_label: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Original Price</label>
-                <input type="number" {...amountInputProps(data.currency || baseCurrency)} value={data.original_price || ""} placeholder="List price before discount"
+                <label htmlFor="product-f-original-price" className="block text-sm font-medium text-slate-700 mb-1">Original Price</label>
+                <input id="product-f-original-price" type="number" {...amountInputProps(data.currency || baseCurrency)} value={data.original_price || ""} placeholder="List price before discount"
                   onChange={(e) => setData((p) => ({ ...p, original_price: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Cost Price</label>
-                <input type="number" {...amountInputProps(data.currency || baseCurrency)} value={data.cost_price || ""}
+                <label htmlFor="product-f-cost-price" className="block text-sm font-medium text-slate-700 mb-1">Cost Price</label>
+                <input id="product-f-cost-price" type="number" {...amountInputProps(data.currency || baseCurrency)} value={data.cost_price || ""}
                   onChange={(e) => setData((p) => ({ ...p, cost_price: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Country</label>
-                <input type="text" value={data.country || ""} placeholder="e.g. US, IN, GB"
+                <label htmlFor="product-f-country" className="block text-sm font-medium text-slate-700 mb-1">Country</label>
+                <input id="product-f-country" type="text" value={data.country || ""} placeholder="e.g. US, IN, GB"
                   onChange={(e) => setData((p) => ({ ...p, country: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Tax Rate (%)</label>
-                <input type="number" step="0.000001" min="0" value={data.tax_percentage || ""}
+                <label htmlFor="product-f-tax-rate" className="block text-sm font-medium text-slate-700 mb-1">Tax Rate (%)</label>
+                <input id="product-f-tax-rate" type="number" step="0.000001" min="0" value={data.tax_percentage || ""}
                   onChange={(e) => setData((p) => ({ ...p, tax_percentage: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">GST / VAT Group</label>
-                <input type="text" value={data.gst_vat_group || ""} placeholder="e.g. STANDARD, REDUCED, EXEMPT"
+                <label htmlFor="product-f-gst-vat-group" className="block text-sm font-medium text-slate-700 mb-1">GST / VAT Group</label>
+                <input id="product-f-gst-vat-group" type="text" value={data.gst_vat_group || ""} placeholder="e.g. STANDARD, REDUCED, EXEMPT"
                   onChange={(e) => setData((p) => ({ ...p, gst_vat_group: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
@@ -785,8 +785,8 @@ export default function ProductListPage() {
             )}
             {includeImage && (
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Image URL</label>
-                <input type="text" value={data.image_url || ""} placeholder="https://example.com/image.jpg"
+                <label htmlFor="product-f-image-url" className="block text-sm font-medium text-slate-700 mb-1">Image URL</label>
+                <input id="product-f-image-url" type="text" value={data.image_url || ""} placeholder="https://example.com/image.jpg"
                   onChange={(e) => setData((p) => ({ ...p, image_url: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 {data.image_url && (

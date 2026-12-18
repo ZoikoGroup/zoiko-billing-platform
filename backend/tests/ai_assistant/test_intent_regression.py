@@ -61,7 +61,7 @@ def ctx(org):
     return AIContext(
         organization_id=org.id, user_id=1,
         tenant_context_id=1,
-        role="admin", permissions=[], request_id="test",
+        role="org_admin", permissions=[], request_id="test",
         tenant_name="Zoiko Test",
     )
 
@@ -1793,7 +1793,7 @@ class TestRevenueThisMonth:
 
         other_ctx = AIContext(
             organization_id=other_org.id, user_id=200, tenant_context_id=1,
-            role="admin", permissions=[], request_id="test", tenant_name="Rev-B-Org",
+            role="org_admin", permissions=[], request_id="test", tenant_name="Rev-B-Org",
         )
         other_result = self._ask(db, other_org, other_ctx, "revenue this month")
         assert other_result["mode"] == "M1_INSPECT"
@@ -4347,5 +4347,5 @@ class TestInvoiceDraftP0StopAtPreview:
         invoice = db.query(Invoice).filter(
             Invoice.customer_id == tom.id).first()
         assert invoice is not None
-        assert invoice.status == InvoiceStatus.SENT
+        assert invoice.status == InvoiceStatus.DRAFT      # 16 Dec 2026: the assistant never issues; a person does
         assert str(invoice.total_amount) == "500.00", str(invoice.total_amount)

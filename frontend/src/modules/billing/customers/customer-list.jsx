@@ -1,3 +1,4 @@
+import useCapabilities from "../../../hooks/useCapabilities";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Users, Search, Filter, X, RefreshCw, Download,
@@ -12,7 +13,7 @@ import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { isEntitlementLimitError } from "../../../service/api";
 import CustomerImportWizard from "./customer-import-wizard";
 import { formatDisplayDate, formatDisplayCurrency } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions, getCurrencyForCountry } from "../../../utils/currency";
+import { getCurrencySelectOptions, getCurrencyForCountry, amountDecimalsError } from "../../../utils/currency";
 import { useCurrency, getOrgBaseCurrency } from "../utils/CurrencyContext";
 import { useTerminology } from "../utils/TerminologyContext";
 import useLatestRequest from "../utils/useLatestRequest";
@@ -118,6 +119,7 @@ export function blankCustomer(cfg) {
 }
 
 export default function CustomerListPage() {
+  const { can: canDo } = useCapabilities();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { confirm, ConfirmationDialog } = useConfirmationDialog();
@@ -355,7 +357,7 @@ export default function CustomerListPage() {
   const loadTemplateRows = useCallback(() => {
     // Wrapped so a missing helper (older API module, test mocks) is a quiet no-op.
     Promise.resolve()
-      .then(() => customerApi.templateRows())
+      .then(() => (canDo("customer_import.use") ? customerApi.templateRows() : null))
       .then((r) => { setTemplateApiMissing(false); setTemplateRows(r && r.found > 0 ? r : null); })
       .catch((err) => {
         setTemplateRows(null);
@@ -613,6 +615,8 @@ export default function CustomerListPage() {
         : "A tax ID is required for new customers (Customer Settings). Choose a billing country to show its tax ID fields.");
       setFormLoading(false); return;
     }
+    const newLimitError = amountDecimalsError(newCustomer.credit_limit, newCustomer.currency || baseCurrency, "Credit limit");
+    if (newLimitError) { setFormError(newLimitError); setFormLoading(false); return; }
     try {
       const payload = {
         ...newCustomer,
@@ -661,6 +665,8 @@ export default function CustomerListPage() {
     if (editNameError) { setFormError(editNameError); setFormLoading(false); return; }
     const missingRequired = requiredFieldError(editCustomer, { isEdit: true });
     if (missingRequired) { setFormError(missingRequired); setFormLoading(false); return; }
+    const editLimitError = amountDecimalsError(editCustomer.credit_limit, editCustomer.currency || baseCurrency, "Credit limit");
+    if (editLimitError) { setFormError(editLimitError); setFormLoading(false); return; }
     try {
       const payload = { ...editCustomer };
       payload.display_name = editCustomer.display_name?.trim() || editCustomer.company_name.trim();
@@ -837,7 +843,7 @@ export default function CustomerListPage() {
             <span className={`truncate font-medium transition-colors group-hover/name:text-brand-600 group-hover/name:underline group-hover/name:decoration-brand-300 group-hover/name:underline-offset-2 ${template ? "text-slate-600" : "text-slate-800"}`}>{name}</span>
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
-            <span className="font-mono text-[11px] text-slate-400">{customer.customer_code || `#${customer.id}`}</span>
+            <span className="font-mono text-[11px] text-slate-600">{customer.customer_code || `#${customer.id}`}</span>
             {company && !showCol("company") && <><span aria-hidden="true">·</span><span className="truncate">{company}</span></>}
           </span>
         </span>

@@ -40,7 +40,9 @@ def enqueue_effect(db: Session, organization_id: int, candidate: dict, component
                    binding: Optional[ZoikoSuiteBinding] = None, force: bool = False) -> Optional[ZoikoSuiteOutbox]:
     """Writes the effect and its outbox row with flush only: the CALLER's commit or rollback decides both. Does nothing
     unless the flag is on (``force`` is for tests). A conflict goes to the exceptions queue and no outbox row is made."""
-    if not (force or settings.ZOIKOSUITE_OUTBOX_RECORDING):
+    from app.core import rollout
+
+    if not (force or rollout.is_on("zoikosuite.outbox_recording", organization_id, settings.ZOIKOSUITE_OUTBOX_RECORDING)):
         return None
     outcome, effect = EffectRegistry(db).record(organization_id, candidate, components)
     if effect is None or outcome == "CONFLICT":
@@ -96,7 +98,31 @@ def set_pause(db: Session, *, scope: str, paused: bool, reason: str, user_id: Op
     return row
 
 
-def create_binding(db: Session, organization_id: int, seller_entity_id: int, environment: str, user_id: Optional[int]) -> ZoikoSuiteBinding:
+class HeldForApproval(Exception):
+    """The export setup change was stored for the tenant's Finance Approver instead of being made (15 Dec 2026)."""
+
+    def __init__(self, request):
+        super().__init__("Waiting for the Finance Approver.")
+        self.request = request
+
+
+def _hold_export_setup(db: Session, organization_id: int, user_id: Optional[int], subject: str, payload: dict, reason: str):
+    """Export setup (binding, mapping, schedule) and manual corrections or redrive wait for the Finance Approver once
+    `export_setup.approval` is enforced and the tenant has one. Downloads and automated runs are not held."""
+    from app.core.role_alignment import must_hold
+    from app.modules.tax.finance_approvals import FinanceApprovalService
+
+    if must_hold(db, "export_setup.approval", organization_id):
+        raise HeldForApproval(FinanceApprovalService(db).hold(organization_id, user_id, "export_setup",
+                                                              subject_ref=subject, payload=payload, reason=reason))
+
+
+def create_binding(db: Session, organization_id: int, seller_entity_id: int, environment: str, user_id: Optional[int],
+                   *, approved: bool = False) -> ZoikoSuiteBinding:
+    if not approved:
+        _hold_export_setup(db, organization_id, user_id, f"binding:{seller_entity_id}:{environment}",
+                           {"op": "create_binding", "seller_entity_id": seller_entity_id, "environment": environment},
+                           "Create a ZoikoSuite binding")
     b = ZoikoSuiteBinding(organization_id=organization_id, seller_entity_id=seller_entity_id, environment=environment,
                           status="DRAFT", epoch=1, created_by=user_id)
     db.add(b)
@@ -218,13 +244,17 @@ class OutboxWorker:
         stats["posted"] += 1
 
 
-def redrive(db: Session, exception_id: int, organization_id: int, user_id: Optional[int], mfa_verified: bool, note: str) -> ZoikoSuiteOutbox:
+def redrive(db: Session, exception_id: int, organization_id: int, user_id: Optional[int], mfa_verified: bool, note: str,
+            *, approved: bool = False) -> ZoikoSuiteOutbox:
     """A person re-queues a BLOCKED or REJECTED row. MFA required, audited. A CONFLICT is never redriven: it needs a new revision."""
     from app.modules.billing.models import BillingAuditAction
     from app.modules.billing.services.audit_service import BillingAuditService
 
     if not mfa_verified:
         raise BadRequestException("Redrive needs a fresh MFA check.")
+    if not approved:
+        _hold_export_setup(db, organization_id, user_id, f"redrive:{exception_id}",
+                           {"op": "redrive", "exception_id": exception_id, "note": note}, note or "Redrive")
     exc = db.query(ZoikoSuiteException).filter_by(id=exception_id, organization_id=organization_id).first()
     if exc is None:
         raise BadRequestException("Exception not found.")

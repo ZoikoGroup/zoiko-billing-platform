@@ -7707,6 +7707,8 @@ class ConversationEngine:
                 answer_parts.append(f"**Invoice Number:** {result_data['invoice_number']}")
             if result_data.get("status"):
                 answer_parts.append(f"**Invoice Status:** {result_data['status']}")
+            if result_data.get("message"):
+                answer_parts.append(result_data["message"])
 
             return {
                 "answer": "\n".join(answer_parts),

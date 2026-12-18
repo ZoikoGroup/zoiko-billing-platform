@@ -1,5 +1,7 @@
+import NoAccessNotice from "./NoAccessNotice";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { prefetchHandlers } from "../routePrefetch";
+import useApprovalCounts from "../hooks/useApprovalCounts";
 import { Link, NavLink, Navigate, useLocation, useNavigate } from "react-router-dom";
 import {
   X,
@@ -53,8 +55,9 @@ import {
   Repeat,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import useCapabilities from "../hooks/useCapabilities";
 import { loadGlobalBillingConfig, subscribeBillingConfigInvalidation } from "../service/billingConfigCache";
-import { ROLE_LABELS } from "../config/roles";
+import { FINANCE_APPROVER_ALLOWED_PREFIXES, ROLE_LABELS, financeApproverMayOpen } from "../config/roles";
 import useCockpitStatus from "../hooks/useCockpitStatus";
 import useIsDesktopViewport from "../hooks/useIsDesktopViewport";
 import TopBar from "./TopBar";
@@ -181,6 +184,7 @@ const NAV_SECTIONS = [
       { label: "Refund Dashboard", href: "/billing/refunds/dashboard", icon: LayoutDashboard },
       { label: "Write-offs", href: "/billing/write-offs", icon: ScrollText },
       { label: "Write-off Dashboard", href: "/billing/write-offs/dashboard", icon: LayoutDashboard },
+      { label: "Disputes", href: "/billing/disputes", icon: ShieldAlert, notForAuditor: true },
       { label: "Dunning", href: "/billing/dunning", icon: ClipboardList },
       { label: "Dunning Levels", href: "/billing/dunning/levels", icon: Layers },
       { label: "Promise to Pay", href: "/billing/promise-to-pay", icon: HandCoins },
@@ -194,8 +198,9 @@ const NAV_SECTIONS = [
     icon: CircleDollarSign,
     children: [
       { label: "Dashboard", href: "/billing/tax/dashboard", icon: LayoutDashboard },
-      { label: "Tax Rates", href: "/billing/tax", icon: CircleDollarSign },
-      { label: "Tax Configuration", href: "/billing/tax/configuration", icon: Settings },
+      // Legacy (manual) tax: shown only while an entity of the organization is on the LEGACY regime.
+      { label: "Legacy tax (manual)", href: "/billing/tax", icon: CircleDollarSign, legacyTaxOnly: true },
+      { label: "Legacy tax configuration", href: "/billing/tax/configuration", icon: Settings, legacyTaxOnly: true },
       { label: "Exceptions", href: "/billing/tax/exceptions", icon: ShieldAlert },
       { label: "Tax Governance", href: "/billing/tax/governance/overview", icon: ShieldCheck },
       { label: "Reports", href: "/billing/tax/reports", icon: FileText },
@@ -244,6 +249,21 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
         href: "/super-admin/webhook-inbox",
         icon: Link2,
         visibleTo: (user) => user?.platform_role === "reliability_operator",
+      },
+      // 15 Dec 2026: governance.read (security, reliability, support operators, auditor); the backend is the authority.
+      {
+        label: "Role alignment",
+        href: "/super-admin/role-alignment",
+        icon: UserCheck,
+        visibleTo: (user) => ["security_operator", "reliability_operator", "support_operator", "auditor"]
+          .includes(user?.platform_role),
+      },
+      // 17 Dec 2026: rollout.read (platform administrator, release signatory, auditor); the backend is the authority.
+      {
+        label: "Rollout controls",
+        href: "/super-admin/rollout-controls",
+        icon: BadgeCheck,
+        visibleTo: (user) => ["platform_administrator", "release_signatory", "auditor"].includes(user?.platform_role),
       },
       // Task 12: ops_health.read (reliability_operator, auditor); the backend is the authority.
       {
@@ -346,6 +366,35 @@ export const FOOTER_NAV_ITEMS = [
   { label: "Platform Support Access", href: "/organization-admin/privileged-access-log", icon: Shield },
 ];
 
+// Approvals inbox (16 Dec 2026): the Org Admin sees it, the Finance Approver decides in it. `badge` shows the waiting count.
+export const APPROVALS_NAV_ITEM = { label: "Approvals", href: "/billing/approvals", icon: ClipboardCheck, badge: true };
+// Period close and approval limits, shown only while the server says the person may use them.
+export const FINANCE_CONTROLS_NAV_ITEM = { label: "Finance controls", href: "/billing/finance/period-close", icon: Scale };
+
+// A Finance Approver sees only what they can use: the inbox, finance controls, invoices / customers / notes to read, the
+// money screens they review, and the tax reports and approvals. Everything that creates or edits is not in their menu
+// (the server refuses it anyway). Matched by the start of the link.
+export const FINANCE_APPROVER_NAV_ALLOWED = FINANCE_APPROVER_ALLOWED_PREFIXES;
+
+export function financeApproverSections(sections) {
+  const allowed = (href) => Boolean(href) && financeApproverMayOpen(href);   // the same rule as the route guard
+  return sections
+    .map((section) => (section.children ? { ...section, children: section.children.filter((c) => allowed(c.href)) } : section))
+    .filter((section) => !section.children || section.children.length > 0);
+}
+
+// The Finance Approver has accounting export and payout reconciliation (15 Dec 2026), not Stripe connect.
+export const FINANCE_FOOTER_NAV_ITEMS = [
+  {
+    label: "Payments & Integrations",
+    icon: Landmark,
+    children: [
+      { label: "Accounting Export", href: "/organization-admin/accounting-export", icon: FileText },
+      { label: "Payout Reconciliation", href: "/organization-admin/payout-reconciliation", icon: Scale },
+    ],
+  },
+];
+
 function isActive(href, pathname, search = "") {
   if (!href) return false;
   const cleanHref = href.split(/[?#]/)[0];
@@ -407,7 +456,7 @@ export function toggleSectionIn(choice, section, pathname, search, sections) {
 
 const sectionPanelId = (label) => `nav-section-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
-function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sectionStyle = false, current }) {
+function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sectionStyle = false, current, badgeCount }) {
   const hasActiveChild = item.children
     ? item.children.some((child) => isActive(child.href, pathname, search))
     : false;
@@ -467,6 +516,12 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
     >
       <item.icon className="h-4 w-4 shrink-0" />
       <span className="flex-1 truncate">{item.label}</span>
+      {item.badge && typeof badgeCount === "number" && badgeCount > 0 ? (
+        <span data-testid="approvals-badge" aria-label={`${badgeCount} waiting`}
+          className="ml-auto inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-amber-400 px-1.5 text-[11px] font-bold leading-5 text-slate-900">
+          {badgeCount > 99 ? "99+" : badgeCount}
+        </span>
+      ) : null}
     </NavLink>
   );
 }
@@ -664,23 +719,30 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
 // which super_admin renders instead of this component entirely).
 export function SidebarContent({ onNavigate, role, locked = false }) {
   const { pathname, search } = useLocation();
+  const { can, usesLegacyTax } = useCapabilities();
 
   // NAV_SECTIONS no longer carries any superAdminOnly entries — those moved
   // to SUPER_ADMIN_NAV_SECTIONS entirely, so every remaining section here
   // applies to org_admin/billing_admin.
   const featureConfig = useBillingFeatureConfig();
   const visibleSections = filterNavByFeatures(NAV_SECTIONS, featureConfig).map((section) => (section.children
-    ? { ...section, children: section.children.filter((c) => !c.billingAdminOnly || role === "billing_admin") }
+    ? { ...section, children: section.children.filter((c) => (!c.billingAdminOnly || (role === "billing_admin" && can("stripe_connect.manage"))) && (!c.legacyTaxOnly || usesLegacyTax) && (!c.notForAuditor || role !== "auditor")) }
     : section));
+
+  const finance = role === "finance_approver";
+  const sectionsForRole = finance ? financeApproverSections(visibleSections) : visibleSections;
+  const showApprovals = can("approvals.view");
+  const showFinanceControls = can("period_close.view") || can("approval_threshold.propose") || can("approval_threshold.decide");
+  const { total: approvalsWaiting } = useApprovalCounts(showApprovals && !locked);
 
   const visibleTop = TOP_NAV_ITEMS.filter((item) => !item.orgAdminOnly || role !== "billing_admin");
 
   const showWorkspace = role === "billing_admin";
   const showOrgNav = role === "org_admin";
 
-  const visibleFooter = role === "org_admin" ? FOOTER_NAV_ITEMS : [];
+  const visibleFooter = role === "org_admin" ? FOOTER_NAV_ITEMS : role === "finance_approver" ? FINANCE_FOOTER_NAV_ITEMS : [];
   // Footer groups (Payments & Integrations) take part in the same single-expand accordion as the sections.
-  const accordionSections = [...visibleSections, ...visibleFooter.filter((item) => item.children)];
+  const accordionSections = [...sectionsForRole, ...visibleFooter.filter((item) => item.children)];
 
   // Single-expand: opening a section closes the previously open one. With no
   // explicit toggle on the current route, the section containing the route
@@ -772,6 +834,18 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
           </div>
         ) : null}
 
+        {showApprovals || showFinanceControls ? (
+          <div className={`${finance ? "mb-4" : "mb-6"} space-y-1.5`} data-testid="finance-nav">
+            {showApprovals ? (
+              <MenuItem item={APPROVALS_NAV_ITEM} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle
+                badgeCount={approvalsWaiting} />
+            ) : null}
+            {showFinanceControls ? (
+              <MenuItem item={FINANCE_CONTROLS_NAV_ITEM} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle />
+            ) : null}
+          </div>
+        ) : null}
+
         {showWorkspace ? (
           <div className="mb-6">
             <p className="mb-3 px-4 text-[10px] font-bold uppercase tracking-[0.32em] text-[#64748B]">
@@ -795,7 +869,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
           {showWorkspace ? "Billing" : "Navigation"}
         </p>
 
-        {visibleSections.map((section) => (
+        {sectionsForRole.map((section) => (
           <MenuItem
             key={section.label}
             item={section}
@@ -1079,6 +1153,7 @@ export default function BillingShell({ children }) {
               which would prevent sticky page bars from pinning to <main>. */}
           <div className="min-w-0 max-w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip px-4 pt-6 pb-24 sm:px-6 lg:px-8">
             {/* Super-admin page headers all take the sidebar's navy. */}
+            <NoAccessNotice />
             <PageHeaderAccentContext.Provider value={isSuperAdmin ? "navy" : null}>
               <Suspense fallback={<ContentSkeleton />}>
                 {lock.checking ? (

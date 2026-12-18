@@ -1,0 +1,142 @@
+"""Who decides when a tenant has NO Finance Approver (decisions of 16 Dec 2026, afternoon).
+
+Credit notes, refunds, write-offs, debit notes, tax adjustments, accounting-export setup changes and held registrations
+must never become impossible to decide. Without an active Finance Approver:
+
+* another Org Admin, who is not the maker, approves or rejects;
+* if the organization has only ONE active Org Admin and that person is the maker, they may approve their own entry after an
+  explicit confirmation; it is recorded in the audit as SINGLE_USER_SELF_APPROVED, and the screen suggests adding a Finance
+  Approver.
+
+Activations keep today's flow (Zoiko's tenant_tax_approver). Period close and approval limits still need a Finance Approver.
+With a Finance Approver, nothing here applies: only a Finance Approver other than the maker decides.
+"""
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import ConflictException, ForbiddenException
+
+SELF_APPROVED = "SINGLE_USER_SELF_APPROVED"
+CONFIRM_QUESTION = "You are the only admin. Approve your own entry?"
+FALLBACK_TYPES = ("credit_note", "refund", "write_off", "debit_note", "tax_adjustment", "export_setup", "registration", "regime_migration")
+BANNER = ("Your organization has no Finance Approver, so an Org Admin decides these. "
+          "Add a Finance Approver (Users > Invite User) so a second person always checks.")
+
+
+def _role(user) -> Optional[str]:
+    return getattr(getattr(user, "role", None), "value", getattr(user, "role", None))
+
+
+def has_finance_approver(db: Session, organization_id: int) -> bool:
+    from app.core.role_alignment import tenant_has_finance_approver
+
+    return tenant_has_finance_approver(db, organization_id)
+
+
+def active_org_admins(db: Session, organization_id: int) -> int:
+    from app.modules.auth.models import User, UserRole
+
+    return db.query(User.id).filter(User.organization_id == organization_id, User.role == UserRole.ORG_ADMIN,
+                                    User.is_active == True).count()  # noqa: E712
+
+
+def is_sole_admin(db: Session, organization_id: int, user) -> bool:
+    return _role(user) == "org_admin" and active_org_admins(db, organization_id) == 1
+
+
+def resolve(db: Session, organization_id: int, viewer, item_type: str, maker_id: Optional[int]) -> dict:
+    """What the viewer may do with one waiting item: {can, mode, needs_confirmation, reason}."""
+    role, own = _role(viewer), maker_id is not None and maker_id == viewer.id
+    if has_finance_approver(db, organization_id):
+        if role == "finance_approver" and not own:
+            return dict(can=True, mode="finance_approver", needs_confirmation=False, reason=None)
+        reason = ("You requested this; a different Finance Approver must decide it." if own and role == "finance_approver"
+                  else "Only a Finance Approver can approve or reject.")
+        return dict(can=False, mode=None, needs_confirmation=False, reason=reason)
+    if item_type not in FALLBACK_TYPES:
+        reason = ("Zoiko's tax approver decides this now that you have no Finance Approver." if item_type == "activation"
+                  else "This needs a Finance Approver. Add one first.")
+        return dict(can=False, mode=None, needs_confirmation=False, reason=reason)
+    if role != "org_admin":
+        return dict(can=False, mode=None, needs_confirmation=False,
+                    reason="Your organization has no Finance Approver. An Org Admin decides this.")
+    if not own:
+        return dict(can=True, mode="org_admin_fallback", needs_confirmation=False, reason=None)
+    if is_sole_admin(db, organization_id, viewer):
+        return dict(can=True, mode="single_user_self", needs_confirmation=True, reason=None)
+    return dict(can=False, mode=None, needs_confirmation=False,
+                reason="You requested this; another Org Admin must decide it, or add a Finance Approver.")
+
+
+def self_gate(db: Session, organization_id: int, user_id: int, *, confirm: bool, approve: bool, entity_type: str,
+              entity_id: int, refusal: str) -> None:
+    """Called by a service where the maker is also the person deciding. Returns only when the single-user rule applies and
+    (for an approval) was confirmed; otherwise raises the service's own refusal. Writes the audit entry."""
+    from app.modules.auth.models import User
+
+    user = db.query(User).filter(User.id == user_id, User.organization_id == organization_id).first()
+    if user is None or has_finance_approver(db, organization_id) or not is_sole_admin(db, organization_id, user):
+        raise ForbiddenException(refusal)
+    if approve and not confirm:
+        raise ConflictException(CONFIRM_QUESTION, error_code="SELF_APPROVAL_CONFIRMATION_REQUIRED")
+    if approve:
+        from app.modules.billing.models import BillingAuditAction
+        from app.modules.billing.services.audit_service import BillingAuditService
+
+        BillingAuditService(db).log_no_commit(
+            organization_id, user_id, BillingAuditAction.APPROVE, entity_type, entity_id,
+            changes={"event": SELF_APPROVED, "note": "The only active Org Admin approved their own entry after confirming."})
+
+
+def get_approver(db: Session, organization_id: int, user) -> None:
+    """The role gate for a decision route: a Finance Approver, or an Org Admin when the tenant has no Finance Approver."""
+    role = _role(user)
+    if role == "finance_approver":
+        return
+    if role == "org_admin" and not has_finance_approver(db, organization_id):
+        return
+    raise ForbiddenException(f"This action requires Finance Approver privileges. Your role: {role}")
+
+
+def banner_for(db: Session, organization_id: int, viewer, items: list[dict]) -> Optional[dict]:
+    if _role(viewer) != "org_admin" or has_finance_approver(db, organization_id):
+        return None
+    if not any(i["type"] in FALLBACK_TYPES for i in items):
+        return None
+    return {"message": BANNER, "link": "/organization-admin/users", "sole_admin": is_sole_admin(db, organization_id, viewer)}
+
+
+def after_user_change(db: Session, organization_id: int, actor_id: Optional[int], was_finance_approver: bool) -> int:
+    """Call after a user's role or active flag changed (before commit). When that took away the tenant's last active Finance
+    Approver: activations waiting for the tenant check go on to Zoiko's tenant_tax_approver (today's flow), every other waiting
+    item becomes decidable by another Org Admin (or by a single admin with confirmation), and the Org Admins are told."""
+    if not was_finance_approver or has_finance_approver(db, organization_id):
+        return 0
+    from app.modules.billing.models import BillingAuditAction
+    from app.modules.billing.services.audit_service import BillingAuditService
+    from app.modules.notifications import in_app
+    from app.modules.tax.enums import TenantApprovalStatus
+    from app.modules.tax.models import EntityTaxActivation
+
+    audit = BillingAuditService(db)
+    moved = 0
+    for a in db.query(EntityTaxActivation).filter(EntityTaxActivation.organization_id == organization_id,
+                                                  EntityTaxActivation.status == TenantApprovalStatus.PROPOSED,
+                                                  EntityTaxActivation.tenant_check_state == "pending").all():
+        a.tenant_check_state = None
+        audit.log_no_commit(organization_id, actor_id, BillingAuditAction.UPDATE, "EntityTaxActivation", a.id,
+                            changes={"event": "REROUTED_NO_FINANCE_APPROVER", "to": "tenant_tax_approver"})
+        moved += 1
+    from app.modules.tax import finance_approvals_inbox
+
+    waiting = [i for i in finance_approvals_inbox.collect(db, organization_id) if i["type"] in FALLBACK_TYPES]
+    sole = active_org_admins(db, organization_id) == 1
+    where = ("you, as the only Org Admin (you will be asked to confirm approving your own entries)" if sole
+             else "another Org Admin who did not request them")
+    in_app.notify_recipients(
+        db, organization_id, in_app.APPROVAL_REQUESTED, "Your last Finance Approver was removed",
+        roles=["org_admin"], body=f"Approvals now go to {where}; tax activations go to Zoiko's tax approver. "
+                                  f"{len(waiting)} item(s) are waiting. Add a Finance Approver to restore the second check.",
+        link="/billing/approvals", entity_type="Organization", entity_id=organization_id)
+    return moved + len(waiting)

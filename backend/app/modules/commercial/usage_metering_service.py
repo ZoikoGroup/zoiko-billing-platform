@@ -17,6 +17,7 @@ not dead code, forward-looking infrastructure for the next keys wired.
 """
 
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 import logging
 from datetime import datetime
@@ -34,7 +35,7 @@ class UsageMeteringService:
 
     @staticmethod
     def current_window_key(granularity: str = "monthly") -> str:
-        now = datetime.utcnow()
+        now = utc_now_naive()
         if granularity == "daily":
             return now.strftime("%Y-%m-%d")
         return now.strftime("%Y-%m")

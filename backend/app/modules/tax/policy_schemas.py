@@ -148,7 +148,11 @@ class RollbackProposeRequest(_Strict):
 
 class RegistrationCreate(_Strict):
     seller_entity_id: int
-    jurisdiction_id: int
+    # Either the jurisdiction, or the country (ISO 3166-1 alpha-2) with the state (ISO 3166-2, e.g. IN-KA) if the
+    # country has states in the tax reference data. The jurisdiction is looked up; it is never guessed.
+    jurisdiction_id: Optional[int] = None
+    country_code: Optional[str] = Field(None, min_length=2, max_length=2)
+    subdivision_code: Optional[str] = Field(None, min_length=3, max_length=10)
     tax_type_id: int
     registration_number: str = Field(..., min_length=1, max_length=100)
     valid_from: date

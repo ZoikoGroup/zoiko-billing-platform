@@ -48,7 +48,7 @@ export function KpiSection({ title, description, action, children }) {
       <div className="flex flex-wrap items-end justify-between gap-2 px-0.5">
         <div>
           <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
-          {description && <p className="text-xs text-slate-500">{description}</p>}
+          {description && <p className="text-xs text-slate-600">{description}</p>}
         </div>
         {action}
       </div>
@@ -114,7 +114,7 @@ export function KpiCard({
       >
         <span aria-hidden="true" className={`pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full blur-2xl transition-transform duration-300 group-hover:scale-150 ${t.glow}`} />
         <div className="relative flex items-start justify-between gap-3">
-          <p className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-wider text-slate-500" title={label}>{label}</p>
+          <p className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-wider text-slate-600" title={label}>{label}</p>
           {active ? (
             <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm ring-1 ${t.icon}`} title="Filter applied"><Check size={17} strokeWidth={2.5} /></span>
           ) : Icon && (
@@ -140,7 +140,7 @@ export function KpiCard({
                   {trend.direction === "down" ? <TrendingDown size={11} /> : <TrendingUp size={11} />}{trend.value}
                 </span>
               )}
-              {hint && <p className="min-w-0 truncate text-xs text-slate-500" title={typeof hint === "string" ? hint : undefined}>{hint}</p>}
+              {hint && <p className="min-w-0 truncate text-xs text-slate-600" title={typeof hint === "string" ? hint : undefined}>{hint}</p>}
             </div>
             {interactive && (
               <ArrowUpRight aria-hidden="true" size={15} className="shrink-0 -translate-x-1 translate-y-1 text-slate-400 opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:translate-y-0 group-hover:opacity-100" />

@@ -16,6 +16,7 @@ from app.core.dependencies import (
     get_current_billing_admin,
     require_new_revenue_generation_allowed,
 )
+from app.core.role_alignment import org_admin_only
 from app.modules.billing.services import CustomerService
 from app.modules.commercial.entitlement_enforcement import EntitlementEnforcementService
 from app.modules.billing.schemas import (
@@ -208,7 +209,7 @@ def export_customers(
     "/bulk-delete",
     response_model=SuccessResponse,
     summary="Hard-delete multiple customers",
-    dependencies=[Depends(get_current_billing_admin)],
+    dependencies=[Depends(org_admin_only("customer.hard_delete"))],
 )
 def bulk_delete_customers(
     data: BulkDeleteRequest,
@@ -791,7 +792,7 @@ def set_primary_contact(
     "/{customer_id}/hard-delete",
     response_model=SuccessResponse,
     summary="Permanently delete a customer",
-    dependencies=[Depends(get_current_billing_admin)],
+    dependencies=[Depends(org_admin_only("customer.hard_delete"))],
 )
 def hard_delete_customer(
     customer_id: int,

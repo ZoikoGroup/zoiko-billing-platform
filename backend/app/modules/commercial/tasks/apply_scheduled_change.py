@@ -19,6 +19,7 @@ trial_expiry.py uses for its own unimplemented branches.
 No-ops unless settings.ENABLE_SCHEDULED_PLAN_CHANGES is explicitly true.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import datetime
@@ -36,7 +37,7 @@ def run_scheduled_plan_change_job() -> Dict[str, Any]:
 
     start_time = time.monotonic()
     summary: Dict[str, Any] = {
-        "started_at": datetime.utcnow().isoformat(),
+        "started_at": utc_now_naive().isoformat(),
         "applied": 0,
         "skipped_subscription_not_scheduled": 0,
         "errors": [],
@@ -83,7 +84,7 @@ def run_scheduled_plan_change_job() -> Dict[str, Any]:
             .filter(
                 SubscriptionChange.status == SubscriptionChangeStatus.SCHEDULED,
                 SubscriptionChange.effective_at.isnot(None),
-                SubscriptionChange.effective_at <= datetime.utcnow(),
+                SubscriptionChange.effective_at <= utc_now_naive(),
             )
             .all()
         )
@@ -96,7 +97,7 @@ def run_scheduled_plan_change_job() -> Dict[str, Any]:
                     # another path in the meantime) — never guess; record it
                     # and move on.
                     change.status = SubscriptionChangeStatus.REVERSED
-                    change.reversed_at = datetime.utcnow()
+                    change.reversed_at = utc_now_naive()
                     db.commit()
                     summary["skipped_subscription_not_scheduled"] += 1
                     logger.warning(
@@ -115,7 +116,7 @@ def run_scheduled_plan_change_job() -> Dict[str, Any]:
                 sub_svc.transition(subscription, CommercialSubscriptionStatus.ACTIVE)
 
                 change.status = SubscriptionChangeStatus.APPLIED
-                change.applied_at = datetime.utcnow()
+                change.applied_at = utc_now_naive()
                 db.flush()
 
                 account = subscription.account

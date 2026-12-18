@@ -9,7 +9,7 @@ import { useCurrency } from "../utils/CurrencyContext";
 import { useTerminology } from "../utils/TerminologyContext";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import { useConfirmationDialog } from "../../../components/billing-shared";
-import { currencyStep } from "../../../utils/currency";
+import { amountInputProps, amountDecimalsError } from "../../../utils/currency";
 
 const WIZARD_STEPS = [
   { id: 1, label: "Source / Customer", icon: User, description: "Select customer or contract" },
@@ -214,6 +214,7 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
       if (creationMode === "direct" && !wizardData.customer_id) return "Please select a customer";
     }
     if (s === 3 && !wizardData.plan_id) return "Please select a subscription plan";
+    if (s === 3) return amountDecimalsError(String(wizardData.setup_fee ?? ""), wizardData.customer_currency || orgCurrency, "Setup fee");
     return null;
   };
 
@@ -333,13 +334,13 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
                   className="p-6 border-2 border-slate-200 rounded-lg hover:border-brand-200 hover:bg-brand-50 transition-all text-left">
                   <FileText size={28} className="text-brand-500 mb-3" />
                   <p className="font-semibold text-slate-800">From Contract</p>
-                  <p className="text-sm text-slate-500 mt-1">Link to an existing active contract. Currency and billing terms inherited from contract.</p>
+                  <p className="text-sm text-slate-600 mt-1">Link to an existing active contract. Currency and billing terms inherited from contract.</p>
                 </button>
                 <button onClick={() => setCreationMode("direct")}
                   className="p-6 border-2 border-slate-200 rounded-lg hover:border-brand-200 hover:bg-brand-50 transition-all text-left">
                   <User size={28} className="text-brand-500 mb-3" />
                   <p className="font-semibold text-slate-800">Direct Creation</p>
-                  <p className="text-sm text-slate-500 mt-1">Select a customer and create a subscription directly. Currency resolved from customer or organization defaults.</p>
+                  <p className="text-sm text-slate-600 mt-1">Select a customer and create a subscription directly. Currency resolved from customer or organization defaults.</p>
                 </button>
               </div>
             </div>
@@ -451,7 +452,7 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Start Date</label>
-              <input type="date" value={wizardData.start_date}
+              <input type="date" aria-label="Start date" value={wizardData.start_date}
                 onChange={(e) => setWizardData((p) => ({ ...p, start_date: e.target.value }))}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
@@ -490,13 +491,13 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">First Billing Date</label>
-                    <input type="date" value={wizardData.start_date}
+                    <input type="date" aria-label="First billing date" value={wizardData.start_date}
                       onChange={(e) => setWizardData((p) => ({ ...p, start_date: e.target.value }))}
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">Current Term End</label>
-                    <input type="date" value={wizardData.current_term_end || computeCurrentTermEnd(wizardData.start_date, wizardData.contract_billing_period)}
+                    <input type="date" aria-label="Current term end" value={wizardData.current_term_end || computeCurrentTermEnd(wizardData.start_date, wizardData.contract_billing_period)}
                       onChange={(e) => setWizardData((p) => ({ ...p, current_term_end: e.target.value }))}
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>
@@ -531,13 +532,13 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">First Billing Date</label>
-                    <input type="date" value={wizardData.start_date}
+                    <input type="date" aria-label="First billing date" value={wizardData.start_date}
                       onChange={(e) => setWizardData((p) => ({ ...p, start_date: e.target.value }))}
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">Current Term End</label>
-                    <input type="date" value={wizardData.current_term_end || computeCurrentTermEnd(wizardData.start_date, wizardData.plan_billing_period)}
+                    <input type="date" aria-label="Current term end" value={wizardData.current_term_end || computeCurrentTermEnd(wizardData.start_date, wizardData.plan_billing_period)}
                       onChange={(e) => setWizardData((p) => ({ ...p, current_term_end: e.target.value }))}
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>
@@ -614,7 +615,7 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
                       className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>
                   <div><span className="text-xs text-slate-500">Setup Fee</span>
-                    <input type="number" min="0" step={currencyStep(wizardData.customer_currency || orgCurrency)} value={wizardData.setup_fee}
+                    <input type="number" {...amountInputProps(wizardData.customer_currency || orgCurrency)} value={wizardData.setup_fee}
                       onChange={(e) => setWizardData((p) => ({ ...p, setup_fee: parseFloat(e.target.value) || 0 }))}
                       className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>
@@ -648,7 +649,7 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
             <div className="flex flex-wrap justify-between items-start gap-3 mb-6">
               <div>
                 <h2 className="text-2xl font-bold text-slate-800">SUBSCRIPTION PREVIEW</h2>
-                <p className="text-sm text-slate-500 mt-1">{wizardData.subscription_number?.trim() ? `#${wizardData.subscription_number.trim()}` : "Number assigned on create"}</p>
+                <p className="text-sm text-slate-600 mt-1">{wizardData.subscription_number?.trim() ? `#${wizardData.subscription_number.trim()}` : "Number assigned on create"}</p>
               </div>
               <div className="text-right">
                 <p className="text-sm text-slate-500">Date: {formatDisplayDate(wizardData.start_date)}</p>

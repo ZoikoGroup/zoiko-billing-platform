@@ -15,6 +15,7 @@ The stripe package is imported lazily so the rest of the app (and the test
 suite) never fails to import this module when the package is missing.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import uuid
 from datetime import datetime, timedelta
@@ -347,7 +348,7 @@ class PlatformStripeService:
                 PlatformPayment.commercial_account_id == invoice.commercial_account_id,
                 PlatformPayment.status == PlatformPaymentStatus.PENDING,
                 PlatformPayment.gateway_checkout_session_id.isnot(None),
-                PlatformPayment.created_at >= datetime.utcnow() - _REUSABLE_SESSION_MAX_AGE,
+                PlatformPayment.created_at >= utc_now_naive() - _REUSABLE_SESSION_MAX_AGE,
             )
             .order_by(PlatformPayment.id.desc())
             .limit(10)
@@ -530,7 +531,7 @@ class PlatformStripeService:
         try:
             result = self._route_event(event_type, data_object)
             record.status = "processed"
-            record.processed_at = datetime.utcnow()
+            record.processed_at = utc_now_naive()
             self.db.commit()
             if result.get("trial_converted"):
                 # ZB-COM-015 confirmation — only after the conversion is
@@ -623,7 +624,7 @@ class PlatformStripeService:
             return {"action": "already_recorded", "payment_id": payment.id}
 
         payment.status = PlatformPaymentStatus.CLEARED
-        payment.cleared_at = datetime.utcnow()
+        payment.cleared_at = utc_now_naive()
         payment.gateway_payment_intent_id = data_object.get("payment_intent") or payment.gateway_payment_intent_id
         payment.transaction_id = data_object.get("payment_intent") or payment.transaction_id
         self.db.flush()
@@ -798,7 +799,7 @@ class PlatformStripeService:
                 # is the canonical plan-start moment; trial_ends_at is already
                 # None for PENDING (never trialing), but cleared defensively for
                 # SUSPENDED (trial had expired and they are now paying).
-                now = datetime.utcnow()
+                now = utc_now_naive()
                 self._stamp_first_period(subscription, now=now)
 
         return {"action": "payment_recorded", "payment_id": payment.id}
@@ -882,7 +883,7 @@ class PlatformStripeService:
     def _stamp_first_period(self, subscription, now: Optional[datetime] = None) -> None:
         """Anchor the billing period on the first payment date (the canonical
         plan-start moment) and clear any trial/recovery markers."""
-        now = now or datetime.utcnow()
+        now = now or utc_now_naive()
         subscription.trial_ends_at = None
         subscription.recovery_ends_at = None
         subscription.current_period_start = now

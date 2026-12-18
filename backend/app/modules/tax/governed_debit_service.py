@@ -104,6 +104,10 @@ class GovernedDebitService:
         if entity is None:
             raise BadRequestException("The invoice's seller entity could not be found.")
         day = issue_date or _now().date()
+        from app.modules.tax import tenant_period_close as tpc
+
+        original_day = day
+        day, period_close = tpc.effective_date(self.db, organization_id, entity.id, day)   # a closed month moves to the next open day
         series = (series_code or numbering.DEFAULT_SERIES["debit_note"]).upper()
         period = numbering.period_key(entity.country_code, day)
         try:
@@ -126,6 +130,11 @@ class GovernedDebitService:
                         created_at=_now()))
             self.audit.log_no_commit(organization_id, actor_id, BillingAuditAction.CREATE, "DebitNote", note.id,
                                      new_values={"invoice_id": inv.id, "number": note.debit_note_number})
+            if period_close is not None:
+                tpc.record_redirect(self.db, organization_id, "debit_note", note.id, original_day, day, period_close)
+            from app.modules.zoikosuite import recording as zs_recording
+
+            zs_recording.record_debit_note_issued(self.db, note)   # same transaction; off unless the rollout flag is on
             self.db.commit()
         except Exception:
             self.db.rollback()                               # the series counter goes back with it: no gap
@@ -138,6 +147,56 @@ class GovernedDebitService:
         if row is None:
             raise NotFoundException("Debit note", debit_note_id)
         return row
+
+    def send_email(self, organization_id: int, actor_id: int, debit_note_id: int) -> dict:
+        """Email an ISSUED debit note to its customer, the way CreditNoteService.send_credit_note_via_email does: an
+        explicit send raises when the customer has no usable address; the PDF is attached when it can be rendered; a
+        failed or switched-off delivery (SMTP blank) is reported as email_delivered false, not as an error; one audit
+        entry. (Credit notes also keep a communications row; there is no such table for debit notes, so the audit
+        entry is the record.)"""
+        import logging
+
+        from app.modules.billing.models import BillingCustomer
+        from app.modules.billing.services.pdf_service import generate_debit_note_pdf
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+        from app.modules.billing.utils.currency_utils import format_amount
+        from app.services.email_service import send_debit_note_email
+
+        log = logging.getLogger(__name__)
+        note = self.get(organization_id, debit_note_id)
+        if note.status != DebitNoteStatus.ISSUED:
+            raise BadRequestException(f"Cannot email a debit note in '{note.status.value}' status.")
+        customer = self.db.query(BillingCustomer).filter(BillingCustomer.id == note.customer_id,
+                                                         BillingCustomer.organization_id == organization_id).first()
+        if customer is None:
+            raise NotFoundException("Customer", note.customer_id)
+        email = (customer.email or "").strip()
+        if not email or "@" not in email:
+            raise BadRequestException(
+                f"Customer '{customer.company_name}' does not have a valid email address. "
+                "Please update the customer profile before sending.")
+        invoice = self.db.query(Invoice).filter(Invoice.id == note.invoice_id, Invoice.organization_id == organization_id).first()
+        org_config = BillingConfigurationService(self.db).get_configuration(organization_id)
+        pdf_bytes = None
+        try:
+            pdf_bytes = generate_debit_note_pdf(note, customer, org_config, db=self.db,
+                                                invoice_number=invoice.invoice_number if invoice else None)
+        except Exception as exc:                                                    # noqa: BLE001
+            log.warning("Failed to generate PDF for debit note %d, sending without attachment: %s", note.id, exc)
+        delivered = False
+        try:
+            delivered = bool(send_debit_note_email(
+                email=email, customer_name=customer.display_name or customer.company_name,
+                debit_note_number=note.debit_note_number, issue_date=str(note.issue_date) if note.issue_date else "",
+                total_amount=format_amount(note.total_amount or 0, note.currency), currency=note.currency or "USD",
+                reason=note.reason or "", organization_id=organization_id, db=self.db, pdf_bytes=pdf_bytes,
+                pdf_filename=f"{(note.debit_note_number or f'debit-note-{note.id}').replace('/', '-')}.pdf",
+                organization_name=getattr(org_config, "company_name", None) or ""))
+        except Exception as exc:                                                    # noqa: BLE001
+            log.warning("Failed to send debit note email for debit note %d: %s", note.id, exc)
+        result = {"email_sent_to": email, "email_delivered": delivered}
+        self.audit.log(organization_id, actor_id, BillingAuditAction.SEND, "DebitNote", note.id, new_values=result)
+        return {"debit_note_id": note.id, "debit_note_number": note.debit_note_number, **result}
 
     def list_for_invoice(self, organization_id: int, invoice_id: int) -> list:
         from app.modules.billing.models import Invoice

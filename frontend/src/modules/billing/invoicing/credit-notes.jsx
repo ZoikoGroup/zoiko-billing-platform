@@ -326,8 +326,10 @@ export default function CreditNotesPage() {
     URL.revokeObjectURL(url);
   };
 
+  // A draft credit note is waiting for approval (a Finance Approver, or an Org Admin when there is none).
+  const WAITING = [{ value: "draft", label: "Waiting for approval", color: "bg-amber-100 text-amber-800" }];
   const StatusBadge = ({ status }) => (
-    <SharedStatusBadge status={status} />
+    status === "draft" ? <SharedStatusBadge status={status} options={WAITING} /> : <SharedStatusBadge status={status} />
   );
 
   const actionBtn = "rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-40 disabled:cursor-not-allowed";

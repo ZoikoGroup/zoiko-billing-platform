@@ -16,6 +16,8 @@ from app.modules.billing.services.audit_service import BillingAuditService
 from tests.conftest import make_customer, make_organization
 from tests.test_tax_phase3a_governed import build_world
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 DAY = date(2026, 6, 1)
 
 

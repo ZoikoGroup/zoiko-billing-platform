@@ -14,7 +14,7 @@ Five roles handle tax: three Super Admin roles and two Organization roles. No pe
 | Tax Publisher (`tax_publisher`) | Super Admin | Tax Control Center | Approves and publishes what the Tax Reviewer prepared, with MFA. Never their own work. Usually the Tax Lead. |
 | Tenant Tax Approver (new) | Super Admin | Tax Control Center → Tenant approvals | Approves or rejects an organization's tax activation, regime change, legal basis or e-invoice obligation, with MFA. Replaces the Finance Approver for these. |
 | Org Admin | Organization | Tax Governance | Registers the company's seller legal entities; proposes switching an entity to GOVERNED tax. |
-| Billing Admin | Organization | Tax Governance, invoice editor | Records registrations, customer tax addresses, buyer tax IDs and exemption certificates; proposes tax activations and legal bases; issues invoices and credit notes. |
+| Billing Admin | Organization | Tax Governance, invoice editor | Records customer tax addresses, buyer tax IDs and exemption certificates; classifies products; issues invoices and credit notes. Today (role alignment off) also records registrations and proposes activations and legal bases; after those switches are enforced these are Org Admin only (see "Role alignment" below). |
 
 A normal Super Admin (`platform_administrator`) gets none of the three tax roles automatically; each must be assigned on purpose.
 
@@ -96,7 +96,66 @@ Why registrations should not move to Super Admin:
 
 If the Zoiko Payroll compliance centre is the model, the parts that carry over are the Super Admin approval queue, cross-tenant monitoring by counts, and the global reference data. Tenant data entry stays with the tenant.
 
-UI text to update when the Tenant Tax Approver lands: the Tax governance header now says "Every proposal needs a different finance approver"; it should say "Every proposal is approved by Zoiko's tax approver".
+UI text (updated 14 Dec 2026, UX-019): the Tax governance header now reads "Activations and regime changes are approved by Zoiko's tax approver; other proposals by a different finance approver in your organization." Both statements are true today: activations and regime changes go to Zoiko, classifications and provider connections stay with the tenant's finance approver.
+
+
+## Role alignment: how it works today, and after it is switched on (15 Dec 2026)
+
+The specs give some actions to fewer roles than the system allowed (Billing Admin passes most Org Admin checks). Each action has its own switch with three modes, set by the Super Admin in the server environment (`ROLE_ALIGNMENT_MODES`, for example `{"stripe_connect.manage": "audit"}`; `ROLE_ALIGNMENT_MODE` sets the default for every action). The default is **off**.
+
+| Mode | What happens |
+| --- | --- |
+| off | Exactly today's behaviour. Nothing is counted. |
+| audit | Today's behaviour, and every request the new rule would refuse (or hold) is counted per organization, action and role. See Super Admin → Role alignment. |
+| enforce | The new rule decides. A role outside it gets "This action requires … privileges"; a held action waits for the Finance Approver. |
+
+**Who can do what: today (off) and after enforce**
+
+| Action (switch name) | Today | After enforce |
+| --- | --- | --- |
+| Connect, sync or disconnect Stripe (`stripe_connect.manage`) | Org Admin, Billing Admin | Org Admin only |
+| Replay a Stripe webhook (`stripe_webhook.replay`) | Org Admin, Billing Admin | Org Admin only |
+| Tax provider credentials (`provider_credentials.manage`) | Org Admin, Billing Admin | Org Admin only |
+| Record or change a tax registration (`tax_registration.write`) | Org Admin, Billing Admin | Org Admin only |
+| Propose or withdraw an activation (`tax_activation.propose`) | Org Admin, Billing Admin | Org Admin only |
+| Propose or withdraw a legal basis (`legal_basis.propose`) | Org Admin, Billing Admin | Org Admin only |
+| Accounting export (`accounting_export.use`) | Org Admin, Billing Admin, Finance Approver | Org Admin, Finance Approver |
+| Payout reconciliation (`payout_reconciliation.manage`) | Org Admin, Billing Admin, Finance Approver | Org Admin, Finance Approver |
+| Permanently delete customers (`customer.hard_delete`) | Org Admin, Billing Admin | Org Admin only (Billing Admin archives) |
+| Bulk-delete draft invoices (`invoice.bulk_delete_drafts`), bulk-delete products (`product.bulk_delete`) | Org Admin, Billing Admin | Org Admin only |
+
+Already in force for everyone, with no switch: the Finance Approver has accounting export and payout reconciliation (it only adds access), and a customer that has invoices or other billing documents cannot be permanently deleted (archive it instead).
+
+**Held actions: the Finance Approver as checker.** These switches never refuse a role; they make the action wait for a second person when the organization has an active Finance Approver. An organization **without** a Finance Approver keeps today's flow in every mode.
+
+| Action (switch name) | Today | After enforce, when the organization has a Finance Approver |
+| --- | --- | --- |
+| New or changed registration (`tax_registration.checker`) | Takes effect when the Org Admin records it | Held (status PENDING, not used for tax) until a Finance Approver other than the proposer approves. A change waits too and the registration stays as it was. Registrations recorded before the switch stay effective. |
+| Activation request (`tax_activation.checker`) | Zoiko's tenant tax approver decides | The Finance Approver approves first (step 1 of 2), then Zoiko's tax approver. If the organization loses its last Finance Approver, today's flow applies. Requests created before the switch are not re-routed. |
+| Debit note (`debit_note.approval`) | Issued by the Billing Admin or Org Admin | Held with no number and no tax effect; issued when a Finance Approver other than the creator approves. Credit notes keep their existing maker-checker. |
+| Tax adjustment, debit kind (`tax_adjustment.approval`) | Issued at once | Same as a debit note |
+| Accounting export setup and manual correction or redrive (`export_setup.approval`) | Immediate | Held for the Finance Approver. Not per batch: running or downloading an export is never held, and automated exports run on their own once their setup is approved. |
+
+Not built: Finance Approver approval of period close (decision C5, a separate task).
+
+**Switching on, one action at a time.** (1) Set the action to `audit` and read Super Admin → Role alignment after a normal period: it lists, per organization, what would be refused or held and which organizations have no Finance Approver. (2) Tell the affected organizations (or ask them to invite a Finance Approver). (3) Set the action to `enforce`. To go back, set it to `off`; nothing is lost.
+
+## Finance Approver: a tenant role, end to end (16 Dec 2026)
+
+The Finance Approver (FA) is a role inside the tenant. Organization Admin makes and the FA checks; nobody checks their own entry (enforced on the server).
+
+| Change | Maker | Checker |
+| --- | --- | --- |
+| Tax registrations, legal bases | Org Admin | FA (no FA: today's flow, Zoiko tenant_tax_approver) |
+| Activations | Org Admin proposes | FA first, then Zoiko tenant_tax_approver |
+| Credit notes, refunds, write-offs | Billing / Org Admin | FA |
+| Debit notes, tax adjustments | Billing / Org Admin | FA when the tenant has one |
+| Export setup, manual correction, redrive | Org Admin | FA |
+| Export runs and downloads | Org Admin or FA | none |
+| Period close (new, flag TENANT_PERIOD_CLOSE) | Org Admin | FA |
+| Reports (tax liability, rule history, failed calculations, payout reconciliation, India evidence) | view / export: Org Admin and FA | none |
+
+The FA cannot change organization settings, users or roles; cannot create or edit customers, products, quotes or invoices; cannot issue invoices; cannot connect payments; cannot change tax setup. They can view invoices and customers read-only. The Approvals screen (`/billing/approvals`) lists everything waiting; a tenant with no FA sees the warning on the Users page. Flags (all default off): the per-action role-alignment modes, `TENANT_PERIOD_CLOSE`, `APPROVAL_THRESHOLD_MODE`; would-refuse / would-hold / would-redirect counts are in Super Admin > Role alignment. See docs/help/FINANCE_APPROVER.md.
 
 ## What changes after the planned implementation
 
@@ -135,3 +194,9 @@ Code changes needed:
 - [x] R2-3: `POST /api/v1/tax/legal-bases/{id}/approve` and `/reject` use `get_current_tenant_tax_approver` (MFA step-up, organization from the record, approver is not the proposer); the legal basis appears in the Tenant Approvals inbox (`kind: legal_basis`) and in the Compliance Dashboard pending count; Tax governance shows "Waiting for Zoiko tax approval" for a proposed legal basis. Tests: `tests/privacy/test_legal_basis_approver.py`.
 
 - [x] R2-14: `POST /api/v1/tax/einvoice-obligations/{id}/approve` and `/reject` use `get_current_tenant_tax_approver` (eight approver routes in total); evidence view endpoints under `/api/v1/super-admin/tenant-tax-approvals/{kind}/{id}/evidence`; Certification modes screen `/super-admin/certification-modes`; `organizations.tax_no` encrypted and masked. Tests: `tests/privacy/test_einvoice_obligation_approver.py`, `test_approver_evidence_view.py`, `test_cert_modes_panel_r214.py`, `tests/test_org_tax_no_encrypted.py`.
+
+## Finance Approver (16 Dec 2026)
+
+The Finance Approver is the tenant's own checker for tax registrations, activations (step 1 of 2), credit notes, refunds, write-offs, debit notes, tax adjustments, export setup, period close and approval limits. Maker and checker must differ; the server enforces it. See docs/help/FINANCE_APPROVER.md and docs/ux/FINANCE_APPROVER_RULES.md.
+
+Without a Finance Approver (16 Dec 2026, afternoon): another Org Admin who is not the maker decides credit notes, refunds, write-offs, debit notes, tax adjustments, export setup changes and held registrations; a sole Org Admin may approve their own entry after confirming (audited as SINGLE_USER_SELF_APPROVED). Activations go to the platform tenant_tax_approver. See docs/ux/FINANCE_APPROVER_RULES.md.

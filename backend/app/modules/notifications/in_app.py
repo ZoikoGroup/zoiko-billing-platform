@@ -34,6 +34,11 @@ SUBSCRIPTION_CANCELLED = "subscription_cancelled"
 CUSTOMER_CREATED = "customer_created"
 QUOTE_ACCEPTED = "quote_accepted"
 EMAIL_FAILED = "email_failed"
+# Finance Approver flow (16 Dec 2026): something waits for approval / the maker is told the decision.
+APPROVAL_REQUESTED = "approval_requested"
+APPROVAL_DECIDED = "approval_decided"
+# A move to governed tax was rolled back by the Org Admin before the first governed document (16 Dec 2026).
+REGIME_MIGRATION_ROLLED_BACK = "regime_migration_rolled_back"
 
 # A failing mail server would otherwise post one bell row per attempted
 # email; one per kind of email per window is enough to say "email is broken".
@@ -156,6 +161,48 @@ def notify_org(
         if user_ids:
             publish_on_commit(db, organization_id)
         return len(user_ids)
+    except Exception:  # noqa: BLE001 - never block the business event
+        logger.exception("[in_app] notification failed org=%s kind=%s", organization_id, kind)
+        return 0
+
+
+def notify_recipients(
+    db: Session,
+    organization_id: int,
+    kind: str,
+    title: str,
+    *,
+    roles: Optional[List[str]] = None,
+    user_ids: Optional[List[int]] = None,
+    exclude_user_ids: Optional[List[int]] = None,
+    body: Optional[str] = None,
+    link: Optional[str] = None,
+    entity_type: Optional[str] = None,
+    entity_id: Optional[int] = None,
+) -> int:
+    """Bell notification for chosen recipients of one organization: every active user holding one of `roles`, and/or the
+    listed `user_ids` (only if they belong to the organization). Joins the caller's transaction inside a savepoint and
+    never raises into the business flow. Returns the number of rows written."""
+    try:
+        from app.modules.auth.models import User, UserRole
+
+        with db.begin_nested():
+            ids = set()
+            if roles:
+                ids |= {r[0] for r in db.query(User.id).filter(
+                    User.organization_id == organization_id, User.role.in_([UserRole(r) for r in roles]),
+                    User.is_active == True).all()}  # noqa: E712
+            if user_ids:
+                ids |= {r[0] for r in db.query(User.id).filter(
+                    User.organization_id == organization_id, User.id.in_(list(user_ids)), User.is_active == True).all()}  # noqa: E712
+            ids -= set(exclude_user_ids or [])
+            for uid in sorted(ids):
+                db.add(InAppNotification(organization_id=organization_id, user_id=uid, kind=kind, title=title[:255],
+                                         body=body, link=link, entity_type=entity_type, entity_id=entity_id))
+            db.flush()
+        if ids:
+            publish_on_commit(db, organization_id)
+        return len(ids)
     except Exception:  # noqa: BLE001 - never block the business event
         logger.exception("[in_app] notification failed org=%s kind=%s", organization_id, kind)
         return 0

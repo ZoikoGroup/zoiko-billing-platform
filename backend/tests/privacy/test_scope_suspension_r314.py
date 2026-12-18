@@ -20,6 +20,8 @@ from tests.privacy.test_cert_flag_enforcement import (  # noqa: F401
 )
 from tests.test_tax_phase3a_governed import finalize, quote
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 
 def _live_then_issued(w):
     db = w["db"]

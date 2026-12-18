@@ -5,6 +5,7 @@ Consent, Suppression, Idempotency, Supersession, and Audit Logging Engine
 for the Zoiko Billing Email System.
 """
 
+from app.core.time_utils import utc_now_naive
 import json
 import logging
 import hashlib
@@ -237,7 +238,7 @@ class CommunicationAuditLogger:
             suppression_reason=suppression_reason.value if hasattr(suppression_reason, "value") and suppression_reason else None,
             error_message=error_message,
             metadata_json=json.dumps(metadata) if metadata else None,
-            sent_at=datetime.utcnow(),
+            sent_at=utc_now_naive(),
         )
         db.add(log_entry)
         db.commit()

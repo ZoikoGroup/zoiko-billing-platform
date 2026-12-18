@@ -442,7 +442,17 @@ export default function RefundsPage() {
     {
       key: "status",
       label: "Status",
-      render: (r) => <StatusBadge status={r.status} />,
+      render: (r) => (
+        <div>
+          <StatusBadge status={r.status} />
+          {r.status === "rejected" && (
+            <p className="mt-1 max-w-xs text-xs text-slate-600" data-testid={`refund-rejected-${r.id}`}>
+              {r.cancellation_reason ? `Reason: ${r.cancellation_reason}. ` : ""}
+              Next: create a new refund request if it is still needed.
+            </p>
+          )}
+        </div>
+      ),
     },
     {
       key: "amount",

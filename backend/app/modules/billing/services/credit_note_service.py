@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime
 from decimal import Decimal
@@ -188,8 +189,9 @@ class CreditNoteService:
         assert_currency_supported(data.get("currency"), "credit notes")
 
         # Resolve exchange rate if not provided
+        fx_audit: dict = {}
         if not data.get("exchange_rate") and data.get("currency"):
-            from app.modules.billing.services.exchange_rate_service import ExchangeRateService
+            from app.modules.billing.services.exchange_rate_service import ExchangeRateService, fx_audit_fields
             config_svc = BillingConfigurationService(self.db)
             org_config = config_svc.get_configuration(organization_id)
             base_currency = (
@@ -199,8 +201,9 @@ class CreditNoteService:
             )
             if data["currency"] != base_currency:
                 rate_svc = ExchangeRateService(self.db)
-                rate, _, _ = rate_svc.get_rate(organization_id, data["currency"], base_currency)
+                rate, fx_source, fx_date = rate_svc.get_rate(organization_id, data["currency"], base_currency)
                 data["exchange_rate"] = rate
+                fx_audit = fx_audit_fields(rate, fx_source, fx_date)
 
         data.setdefault("discount_amount", Decimal("0"))
         self._validate_totals(
@@ -209,6 +212,8 @@ class CreditNoteService:
         )
 
         self.customer_service.get_customer(customer_id, organization_id)
+        original_date = issue_date
+        issue_date, period_close = self._apply_period_close(organization_id, data.get("invoice_id"), issue_date)
         auto_number = not credit_note_number or credit_note_number.strip().lower() in ("auto", "auto-generated", "")
         governed_number = self._governed_document_number(organization_id, data, issue_date) if auto_number else None
         if governed_number is not None:
@@ -232,7 +237,22 @@ class CreditNoteService:
             issue_date=issue_date, created_by=created_by, **data,
         )
         self._record_status_history(organization_id, cn.id, None, CreditNoteStatus.DRAFT.value, created_by)
-        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "CreditNote", cn.id, new_values=data)
+        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "CreditNote", cn.id, new_values={**data, **fx_audit})
+        if period_close is not None:                  # the date moved out of a closed period: keep the original date
+            from app.modules.tax import tenant_period_close as tpc
+
+            tpc.record_redirect(self.db, organization_id, "credit_note", cn.id, original_date, issue_date, period_close)
+            self.db.commit()
+        from app.modules.tax.approval_thresholds import below_limit
+
+        if below_limit(self.db, organization_id, cn.currency, cn.total_amount):
+            # Below the organization's approved limit: no approval is needed (its Finance Approver approved the limit).
+            cn.status, cn.approved_at, cn.approved_by = CreditNoteStatus.APPROVED, utc_now_naive(), None
+            self._record_status_history(organization_id, cn.id, CreditNoteStatus.DRAFT.value, CreditNoteStatus.APPROVED.value,
+                                        created_by, "Below the organization's approval limit")
+            self.db.commit()
+        else:
+            self._notify_requested(organization_id, created_by, cn)
         return cn
 
     def update_credit_note(self, cn_id: int, organization_id: int, updated_by: int, **data: Any) -> CreditNote:
@@ -296,30 +316,92 @@ class CreditNoteService:
 
     # ── Status Transitions ─────────────────────────────────────────────────
 
-    def approve_credit_note(self, cn_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> CreditNote:
+    def approve_credit_note(self, cn_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None,
+                            confirm_self: bool = False) -> CreditNote:
         cn = self.repo.get_by_id(cn_id, organization_id)
         # §25 SoD: the user who created a credit note cannot approve it,
         # even if they hold a role that could approve someone else's.
         if cn.created_by == updated_by:
-            raise ForbiddenException(
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, updated_by, confirm=confirm_self, approve=True, entity_type="CreditNote",
+                      entity_id=cn_id, refusal=(
                 "You cannot approve a credit note you created yourself. "
                 "Ask another Finance Approver to review it."
-            )
+            ))
         self._validate_status_transition(cn.status, CreditNoteStatus.APPROVED)
         old_status = cn.status.value
         cn.status = CreditNoteStatus.APPROVED
-        cn.approved_at = datetime.utcnow()
+        cn.approved_at = utc_now_naive()
         cn.approved_by = updated_by
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.APPROVED.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "CreditNote", cn_id)
+        self._notify_decided(organization_id, cn, True, reason)
         return cn
+
+    def reject_credit_note(self, cn_id: int, organization_id: int, updated_by: int, reason: str,
+                           confirm_self: bool = False) -> CreditNote:
+        """The checker turns a draft credit note down: it is voided with the reason (a draft has nothing applied and no
+        tax effect). Never by the user who created it."""
+        cn = self.repo.get_by_id(cn_id, organization_id)
+        if cn.created_by == updated_by:
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, updated_by, confirm=confirm_self, approve=False, entity_type="CreditNote",
+                      entity_id=cn_id, refusal=(
+                "You cannot reject a credit note you created yourself. "
+                "Ask another Finance Approver to review it."
+            ))
+        if cn.status != CreditNoteStatus.DRAFT:
+            raise BadRequestException(f"Only a draft credit note can be rejected; this one is {cn.status.value}.")
+        if len((reason or "").strip()) < 3:
+            raise BadRequestException("Say why you are rejecting it.")
+        old_status = cn.status.value
+        cn.status = CreditNoteStatus.VOIDED
+        cn.voided_at = utc_now_naive()
+        cn.voided_reason = f"Rejected by the Finance Approver: {reason.strip()}"
+        safe_commit_and_refresh(self.db, cn)
+        self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.VOIDED.value, updated_by, reason)
+        self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "CreditNote", cn_id)
+        self._notify_decided(organization_id, cn, False, reason)
+        return cn
+
+    def _apply_period_close(self, organization_id, invoice_id, issue_date):
+        """A credit note dated in a closed period takes the next open day (TENANT_PERIOD_CLOSE=enforce); the original date
+        is recorded after it is created. Returns (date to use, the close that moved it or None)."""
+        from app.modules.tax import tenant_period_close as tpc
+
+        if tpc.mode(organization_id) == "off" or issue_date is None:
+            return issue_date, None
+        entity_id = None
+        if invoice_id:
+            entity_id = getattr(self.invoice_service.get_invoice(invoice_id, organization_id), "seller_entity_id", None)
+        return tpc.effective_date(self.db, organization_id, entity_id, issue_date)
+
+    def _notify_requested(self, organization_id, created_by, cn) -> None:
+        from app.modules.tax.approval_notices import approval_requested
+
+        approval_requested(self.db, organization_id, created_by, f"Credit note {cn.credit_note_number}",
+                           entity_type="CreditNote", entity_id=cn.id)
+        self.db.commit()
+
+    def _notify_decided(self, organization_id, cn, approved, reason) -> None:
+        from app.modules.tax.approval_notices import approval_decided
+
+        approval_decided(self.db, organization_id, cn.created_by, f"Credit note {cn.credit_note_number}", approved,
+                         reason=reason, entity_type="CreditNote", entity_id=cn.id)
+        self.db.commit()
 
     def issue_credit_note(self, cn_id: int, organization_id: int, updated_by: int) -> CreditNote:
         cn = self.repo.get_by_id(cn_id, organization_id)
         self._validate_status_transition(cn.status, CreditNoteStatus.ISSUED)
         old_status = cn.status.value
         cn.status = CreditNoteStatus.ISSUED
+        from app.modules.zoikosuite import recording as zs_recording
+
+        self.db.flush()
+        zs_recording.record_credit_note_issued(self.db, cn)        # same transaction; off unless the rollout flag is on
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.ISSUED.value, updated_by)
 
@@ -422,7 +504,7 @@ class CreditNoteService:
             )
         old_status = cn.status.value
         cn.status = CreditNoteStatus.VOIDED
-        cn.voided_at = datetime.utcnow()
+        cn.voided_at = utc_now_naive()
         cn.voided_reason = reason
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, CreditNoteStatus.VOIDED.value, updated_by, reason)
@@ -436,6 +518,10 @@ class CreditNoteService:
         amount: Decimal, created_by: int,
     ) -> CreditNoteApplication:
         cn = self.repo.get_by_id(cn_id, organization_id)
+        # P6: the credit note row is locked, fresh, before its remaining amount is read, so one note applied twice at
+        # once cannot spend its credit twice (the invoice balance is changed by one atomic UPDATE in record_payment).
+        cn = (self.db.query(CreditNoteModel).filter(CreditNoteModel.id == cn_id, CreditNoteModel.organization_id == organization_id)
+              .with_for_update().populate_existing().first()) or cn
         if cn.status not in (CreditNoteStatus.ISSUED, CreditNoteStatus.PARTIALLY_APPLIED):
             raise BadRequestException("Credit note cannot be applied in its current status")
         invoice = self.invoice_repo.get_by_id(invoice_id, organization_id)
@@ -460,7 +546,11 @@ class CreditNoteService:
             cn.status = CreditNoteStatus.FULLY_APPLIED
         else:
             cn.status = CreditNoteStatus.PARTIALLY_APPLIED
-        self.invoice_service.record_payment(invoice_id, organization_id, amount, created_by)
+        try:
+            self.invoice_service.record_payment(invoice_id, organization_id, amount, created_by)
+        except Exception:
+            self.db.rollback()                                    # no application row and no spent credit without the balance
+            raise
         safe_commit_and_refresh(self.db, cn)
         self._record_status_history(organization_id, cn_id, old_status, cn.status.value, created_by, reason=f"Applied {amount} to invoice #{invoice_id}")
         self.audit.log(organization_id, created_by, BillingAuditAction.UPDATE, "CreditNoteApplication", app.id)

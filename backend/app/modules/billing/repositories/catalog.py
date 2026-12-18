@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, or_
@@ -786,7 +787,7 @@ class DiscountRepository(BaseRepository[Discount]):
     ) -> List[Discount]:
         from sqlalchemy import or_, and_
         from datetime import datetime
-        now = datetime.utcnow()
+        now = utc_now_naive()
         query = self.db.query(Discount).filter(
             Discount.organization_id == organization_id,
             Discount.is_active == True,

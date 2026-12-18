@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -242,7 +243,7 @@ class InvoiceRepository(BaseRepository[Invoice]):
     def mark_sent(self, id: int, organization_id: int) -> Invoice:
         inv = self.get_by_id(id, organization_id)
         inv.status = InvoiceStatus.SENT
-        inv.sent_at = datetime.utcnow()
+        inv.sent_at = utc_now_naive()
         self.db.commit()
         self.db.refresh(inv)
         return inv
@@ -252,7 +253,7 @@ class InvoiceRepository(BaseRepository[Invoice]):
         inv.paid_amount = amount
         inv.balance_due = inv.total_amount - amount
         inv.status = InvoiceStatus.PAID if inv.balance_due <= 0 else InvoiceStatus.PARTIALLY_PAID
-        inv.paid_at = datetime.utcnow()
+        inv.paid_at = utc_now_naive()
         self.db.commit()
         self.db.refresh(inv)
         return inv
