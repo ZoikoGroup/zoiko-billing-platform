@@ -117,7 +117,7 @@ TEMPLATE_REGISTRY: Dict[str, TemplateDefinition] = {
     "ZB-INV-016": TemplateDefinition("ZB-INV-016", TemplateTier.T1, "INV", ['invoice_number', 'recipient_first_name'], ActivationState.STUB, 'Invoice voided'),
     "ZB-INV-017": TemplateDefinition("ZB-INV-017", TemplateTier.T1, "INV", ['invoice_number', 'organization_name', 'recipient_first_name'], ActivationState.STUB, 'Corrected or replacement invoice issued'),
     "ZB-INV-018": TemplateDefinition("ZB-INV-018", TemplateTier.T1, "INV", ['credit_note_number', 'company_name'], ActivationState.ACTIVE, 'Credit note issued'),
-    "ZB-INV-019": TemplateDefinition("ZB-INV-019", TemplateTier.T1, "INV", ['debit_note_number', 'organization_name', 'recipient_first_name'], ActivationState.STUB, 'Debit note issued'),
+    "ZB-INV-019": TemplateDefinition("ZB-INV-019", TemplateTier.T1, "INV", ['debit_note_number', 'organization_name', 'recipient_first_name'], ActivationState.ACTIVE, 'Debit note issued'),
     "ZB-INV-020": TemplateDefinition("ZB-INV-020", TemplateTier.T2, "INV", ['invoice_number', 'recipient_first_name'], ActivationState.STUB, 'Invoice canceled before issue'),
     "ZB-INV-021": TemplateDefinition("ZB-INV-021", TemplateTier.T1, "INV", ['invoice_number', 'recipient_first_name'], ActivationState.STUB, 'Invoice PDF or document generation failed'),
     "ZB-INV-022": TemplateDefinition("ZB-INV-022", TemplateTier.T1, "INV", ['customer_name', 'recipient_first_name'], ActivationState.STUB, 'Recurring invoice generation failed'),

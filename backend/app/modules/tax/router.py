@@ -2008,6 +2008,17 @@ def _pdf_response(content: bytes, filename: str):
                     headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{filename}"'})
 
 
+@router.post("/debit-notes/{debit_note_id}/send-email",
+             summary="Email a debit note to its customer with the PDF attached (same rules as credit notes)",
+             dependencies=[Depends(get_current_billing_admin)])
+def send_governed_debit_note_email(debit_note_id: int, db: Session = Depends(get_db),
+                                   organization_id: int = Depends(get_organization_id),
+                                   current_user=Depends(get_current_user)):
+    from app.modules.tax.governed_debit_service import GovernedDebitService
+
+    return GovernedDebitService(db).send_email(organization_id, current_user.id, debit_note_id)
+
+
 @router.get("/debit-notes/{debit_note_id}/pdf", summary="The debit note as a PDF (tax split and IRN/QR when present)",
             dependencies=[Depends(get_tax_evidence_reader)])
 def governed_debit_note_pdf(debit_note_id: int, db: Session = Depends(get_db),

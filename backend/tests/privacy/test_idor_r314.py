@@ -131,6 +131,7 @@ ENDPOINTS = [
     ("debit preview", "POST", T + "/invoices/{invoice_id}/debit-notes/preview", DLINE),
     ("debit create", "POST", T + "/invoices/{invoice_id}/debit-notes", DLINE),
     ("debit detail", "GET", T + "/debit-notes/{debit_note_id}", None),
+    ("debit send email", "POST", T + "/debit-notes/{debit_note_id}/send-email", None),
     ("debit pdf", "GET", T + "/debit-notes/{debit_note_id}/pdf", None),
     ("credit pdf", "GET", T + "/credit-notes/{credit_note_id}/pdf", None),
     ("debit void", "POST", T + "/debit-notes/{debit_note_id}/void", {"reason": "x"}),
