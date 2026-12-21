@@ -54,13 +54,13 @@ def test_a_payment_is_a_relative_change_and_keeps_another_requests_payment(db_se
     assert row(db_session, iid) == (PlatformInvoiceStatus.PARTIALLY_PAID, Decimal("50"), Decimal("50"))
 
 
-def test_payments_to_the_full_total_mark_paid_and_overpayment_clamps_at_zero(db_session):
+def test_payments_to_the_full_total_mark_paid_and_an_excess_stays_as_unallocated_credit(db_session):
     _, iid = issued_invoice(db_session)
     svc = PlatformInvoiceService(db_session)
     svc.record_payment(invoice_id=iid, amount=Decimal("60"), actor_id=1)
-    svc.record_payment(invoice_id=iid, amount=Decimal("60"), actor_id=1)       # as before: overpayment clamps, no error
+    svc.record_payment(invoice_id=iid, amount=Decimal("60"), actor_id=1)       # only 40 fits; 20 stays on the payment
     status, paid, balance = row(db_session, iid)
-    assert status == PlatformInvoiceStatus.PAID and balance == Decimal("0")
+    assert (status, paid, balance) == (PlatformInvoiceStatus.PAID, Decimal("100"), Decimal("0"))
 
 
 def test_a_payment_on_an_invoice_voided_meanwhile_is_refused_and_writes_nothing(db_session):
@@ -90,7 +90,11 @@ def test_a_write_off_is_relative_to_the_balance_now(db_session):
     another_request_changes(db_session, iid, balance_due=Decimal("40"))
     svc.record_write_off(invoice_id=iid, amount=Decimal("10"), actor_id=1)
     assert row(db_session, iid)[2] == Decimal("30")
-    svc.record_write_off(invoice_id=iid, amount=Decimal("500"), actor_id=1)       # clamps at 0 and closes it, as before
+    db_session.commit()
+    with pytest.raises(PlatformInvoiceStateChanged):                              # more than the balance: refused, never below 0
+        svc.record_write_off(invoice_id=iid, amount=Decimal("500"), actor_id=1)
+    db_session.rollback()
+    svc.record_write_off(invoice_id=iid, amount=Decimal("30"), actor_id=1)        # the whole balance closes it
     status, _, balance = row(db_session, iid)
     assert balance == Decimal("0") and status == PlatformInvoiceStatus.CREDITED
 

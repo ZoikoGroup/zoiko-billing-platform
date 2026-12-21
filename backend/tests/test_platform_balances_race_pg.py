@@ -17,7 +17,7 @@ pytestmark = pytest.mark.skipif(
     reason="needs TAX_PG_TEST_URL and TAX_PG_RACE_COMMITS=1 (commits to a throwaway PostgreSQL database)",
 )
 
-from app.modules.commercial.models import CommercialAccount, PlatformInvoice, PlatformPaymentAllocation  # noqa: E402
+from app.modules.commercial.models import CommercialAccount, PlatformInvoice, PlatformPayment, PlatformPaymentAllocation  # noqa: E402
 from app.modules.commercial.platform_invoice_service import PlatformInvoiceService  # noqa: E402
 from app.modules.commercial.platform_payment_service import PlatformPaymentService  # noqa: E402
 
@@ -120,3 +120,28 @@ def test_two_concurrent_write_offs_both_count(engine):
     _no_error(out)
     assert [o[0] for o in out] == ["ok", "ok"], out
     assert _row(engine, inv_id)[1] == Decimal("40")
+
+
+def test_two_concurrent_overpayments_allocate_to_the_balance_and_keep_the_rest(engine):
+    inv_id, _ = _seed(engine)
+    out = _race(engine, [lambda db: PlatformInvoiceService(db).record_payment(invoice_id=inv_id, amount=Decimal("80"), actor_id=1)
+                         for _ in range(2)])
+    _no_error(out)
+    assert [o[0] for o in out] == ["ok", "ok"], out
+    assert _row(engine, inv_id) == (Decimal("100"), Decimal("0"))                     # never below 0, never above the total
+    with Session(engine) as s:
+        from sqlalchemy import func
+        paid_in = s.query(func.sum(PlatformPayment.amount)).filter(PlatformPayment.commercial_account_id == s.get(PlatformInvoice, inv_id).commercial_account_id).scalar()
+        allocated = s.query(func.sum(PlatformPaymentAllocation.amount)).filter_by(platform_invoice_id=inv_id).scalar()
+    assert (paid_in, allocated) == (Decimal("160"), Decimal("100"))                   # 60 kept as unallocated credit, none lost
+
+
+def test_a_payment_and_a_write_off_at_once_both_count_in_either_order(engine):
+    inv_id, _ = _seed(engine)
+    out = _race(engine, [
+        lambda db: PlatformInvoiceService(db).record_payment(invoice_id=inv_id, amount=Decimal("30"), actor_id=1),
+        lambda db: PlatformInvoiceService(db).record_write_off(invoice_id=inv_id, amount=Decimal("20"), actor_id=1),
+    ])
+    _no_error(out)
+    assert [o[0] for o in out] == ["ok", "ok"], out
+    assert _row(engine, inv_id) == (Decimal("30"), Decimal("50"))                     # 100 - 30 paid - 20 written off

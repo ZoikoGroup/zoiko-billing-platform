@@ -185,7 +185,8 @@ class PlatformPaymentService:
 
         # Update invoice paid_amount and balance_due FIRST, with one atomic UPDATE whose condition (balance still
         # >= amount) is part of the statement: a loser of a race writes no allocation row at all.
-        apply_balance_change(self.db, invoice_id, paid_delta=amount, min_balance=amount)
+        apply_balance_change(self.db, invoice_id, paid_delta=amount, balance_delta=-amount, min_balance=amount,
+                             forbid_statuses=(PlatformInvoiceStatus.VOIDED, PlatformInvoiceStatus.CREDITED))
         self.db.refresh(invoice)
         allocation = PlatformPaymentAllocation(
             platform_payment_id=payment_id,
@@ -248,7 +249,7 @@ class PlatformPaymentService:
         # Reverse the invoice balance update
         invoice = self.db.query(PlatformInvoice).get(invoice_id)
         if invoice:
-            apply_balance_change(self.db, invoice_id, paid_delta=-amount)
+            apply_balance_change(self.db, invoice_id, paid_delta=-amount, balance_delta=amount, min_paid=amount)
             self.db.refresh(invoice)
             if invoice.paid_amount <= Decimal("0"):
                 invoice.payment_status = PlatformInvoicePaymentStatus.NONE

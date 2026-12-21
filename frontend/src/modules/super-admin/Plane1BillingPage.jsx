@@ -1398,6 +1398,17 @@ export default function Plane1BillingPage() {
       align: "right",
       render: (r) => <span className="font-semibold tabular-nums text-slate-800">{formatCurrency(r.amount, r.currency)}</span>,
     },
+    {
+      key: "unallocated_amount",
+      label: "Unallocated credit",
+      align: "right",
+      // What the payment holds that is not applied to an invoice yet (an overpayment or money received early):
+      // it can still be allocated to another invoice with Allocate.
+      render: (r) => {
+        const open = Number(r.unallocated_amount || 0);
+        return <span className={`tabular-nums ${open > 0 ? "font-semibold text-amber-700" : "text-slate-400"}`}>{open > 0 ? formatCurrency(open, r.currency) : "—"}</span>;
+      },
+    },
     { key: "payment_method", label: "Method", render: (r) => labelFor(PAYMENT_METHOD_LABELS, r.payment_method) },
     { key: "transaction_id", label: "Reference", render: (r) => r.transaction_id || "—" },
     { key: "created_at", label: "Recorded", render: (r) => formatServerDateTime(r.created_at) },
