@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { publicInvoiceApi } from "../service/billingService";
-import { formatDisplayCurrency, formatDisplayDate } from "../utils/billing-helpers";
+import { formatDisplayCurrency, formatDisplayDate, deductionSign } from "../utils/billing-helpers";
 
 // After a successful Stripe Checkout redirect, the webhook (not this page) is
 // the source of truth for money movement. We poll the public invoice a few
@@ -236,6 +236,8 @@ export default function PublicInvoicePage() {
   // window to land, so this just avoids one last stale render.
   const isPaid       = status === "paid" || (paidParam && !confirmingPayment && balanceDue <= 0.005);
   const stillConfirmingNote = paidParam && !confirmingPayment && !isPaid;
+  // Nothing left to pay: marked paid, or paid in full (not a cancelled/void one).
+  const settled      = isPaid || (balanceDue <= 0.005 && paidAmount > 0.005 && !isCancelled);
   const canPay       = payment?.payable === true && !isPaid && !isCancelled && balanceDue > 0.005;
   // The public view reports whether card payments are set up; don't offer a
   // Pay button that can only fail.
@@ -336,18 +338,29 @@ export default function PublicInvoicePage() {
             )}
           </div>
           <div className="pub-hero-right">
-            <div className="pub-amount-card">
-              <p className="pub-amount-label">Amount Due</p>
-              <p className={classNames("pub-amount-value", isPaid && "pub-amount-value--paid", isOverdue && "pub-amount-value--overdue")}>
-                {fmtCcy(balanceDue, currency)}
-              </p>
-              <p className="pub-amount-currency">{currency}</p>
-              {invoice.due_date && (
-                <p className={classNames("pub-amount-due", isOverdue && "pub-amount-due--overdue")}>
-                  Due {fmtDate(invoice.due_date)}
+            {/* BUG-11: once nothing is owed, the card leads with what was
+                paid, not "Amount Due 0.00". */}
+            {settled ? (
+              <div className="pub-amount-card" data-testid="amount-card">
+                <p className="pub-amount-label">Total Paid</p>
+                <p className="pub-amount-value pub-amount-value--paid">{fmtCcy(paidAmount || invoiceTotal, currency)}</p>
+                <p className="pub-amount-currency">{currency}</p>
+                <p className="pub-amount-due">{invoice.paid_at ? `Paid on ${fmtDate(invoice.paid_at)}` : "Paid in full"}</p>
+              </div>
+            ) : (
+              <div className="pub-amount-card" data-testid="amount-card">
+                <p className="pub-amount-label">Amount Due</p>
+                <p className={classNames("pub-amount-value", isOverdue && "pub-amount-value--overdue")}>
+                  {fmtCcy(balanceDue, currency)}
                 </p>
-              )}
-            </div>
+                <p className="pub-amount-currency">{currency}</p>
+                {invoice.due_date && (
+                  <p className={classNames("pub-amount-due", isOverdue && "pub-amount-due--overdue")}>
+                    Due {fmtDate(invoice.due_date)}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -548,7 +561,7 @@ export default function PublicInvoicePage() {
                 {invoice.display?.show_discount !== false && parseMoney(invoice.discount_percentage || 0) > 0 && (
                   <div className="pub-fin-row pub-fin-row--discount">
                     <span>Discount ({invoice.discount_percentage}%)</span>
-                    <span className="pub-mono">-{fmtCcy(parseMoney(invoice.discount_amount || 0), currency)}</span>
+                    <span className="pub-mono">{deductionSign(parseMoney(invoice.discount_amount || 0))}{fmtCcy(parseMoney(invoice.discount_amount || 0), currency)}</span>
                   </div>
                 )}
                 {invoice.display?.show_tax_breakdown !== false && parseMoney(invoice.tax_amount || 0) > 0 && (
@@ -586,7 +599,7 @@ export default function PublicInvoicePage() {
                 {paidAmount > 0 && (
                   <div className="pub-fin-row pub-fin-row--paid">
                     <span>Already Paid</span>
-                    <span className="pub-mono">-{fmtCcy(paidAmount, currency)}</span>
+                    <span className="pub-mono">{deductionSign(paidAmount)}{fmtCcy(paidAmount, currency)}</span>
                   </div>
                 )}
                 <div className={classNames("pub-fin-row pub-fin-row--due", isOverdue && "pub-fin-row--overdue")}>

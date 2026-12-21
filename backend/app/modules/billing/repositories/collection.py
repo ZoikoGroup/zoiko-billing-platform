@@ -252,6 +252,21 @@ class CollectionsCaseRepository(BaseRepository[CollectionsCase]):
         query = self._org_filter(query, organization_id)
         return query.first()
 
+    def open_cases_by_invoice(self, organization_id: int, invoice_ids) -> Dict[int, CollectionsCase]:
+        """get_by_invoice_open() for many invoices in one query (the
+        collections queue used to run one query per overdue invoice)."""
+        ids = list({i for i in invoice_ids if i is not None})
+        if not ids:
+            return {}
+        query = self.db.query(CollectionsCase).filter(
+            CollectionsCase.invoice_id.in_(ids),
+            ~CollectionsCase.status.in_(["resolved", "closed"]),
+        )
+        out: Dict[int, CollectionsCase] = {}
+        for case_row in self._org_filter(query, organization_id).order_by(CollectionsCase.id).all():
+            out.setdefault(case_row.invoice_id, case_row)
+        return out
+
     def get_dashboard_stats(self, organization_id: int) -> Dict[str, Any]:
         """Single grouped-aggregate query instead of 9 separate round trips
         (1 count + 2 sums + 6 status/priority-filtered counts) -- see the

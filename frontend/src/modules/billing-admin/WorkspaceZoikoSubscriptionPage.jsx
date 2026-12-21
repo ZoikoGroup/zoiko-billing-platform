@@ -323,6 +323,17 @@ export default function WorkspaceZoikoSubscriptionPage() {
   const currentCatalogPlan = currentCatalogKey ? PLAN_CATALOG[currentCatalogKey] : null;
   const isContractPlan = currentCatalogKey === "enterprise";
 
+  // While the free trial runs, count limits are capped below the plan's own
+  // (see TRIAL_ITEM_LIMIT on the server). Compare Plans shows both figures.
+  const trialLimits = useMemo(() => {
+    if (status !== "trialing" || !planLimits) return null;
+    const map = Object.fromEntries(
+      planLimits.filter((e) => typeof e.value === "number").map((e) => [e.key, e.value]),
+    );
+    if (typeof seats?.limit === "number") map.users = seats.limit;
+    return map;
+  }, [status, planLimits, seats]);
+
   // Effective limits/features: the live resolved entitlements win; the plan
   // catalog is only a fallback so the section is never blank.
   const { limitRows, featureRows, pricingModels, otherCounters, limitsSource } = useMemo(() => {
@@ -462,7 +473,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
 
   if (loading) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8 min-h-[calc(100vh-4rem)] bg-white flex items-center justify-center" role="status" aria-live="polite">
+      <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center" role="status" aria-live="polite">
         <div className="w-8 h-8 border-2 border-slate-200 border-t-[#1A56DB] rounded-full animate-spin" aria-hidden="true" />
         <span className="sr-only">Loading your Zoiko subscription…</span>
       </div>
@@ -471,7 +482,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
 
   if (error) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8 min-h-[calc(100vh-4rem)] bg-white">
+      <div>
         <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <p className="font-semibold text-red-900">Failed to load subscription</p>
@@ -491,8 +502,8 @@ export default function WorkspaceZoikoSubscriptionPage() {
   const displayName = user?.first_name || user?.full_name || (user?.email || "").split("@")[0] || "there";
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-[#F8FAFC] text-[#1E293B]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="min-h-[calc(100vh-4rem)] text-[#1E293B]">
+      <div className="mx-auto w-full space-y-6">
 
         {/* Header Banner */}
         <div className="bg-[#1A56DB]/10 rounded-2xl p-6 border border-[#1A56DB]/20 shadow-xs flex flex-col md:flex-row items-start md:items-center gap-5 justify-between">
@@ -551,7 +562,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
             <h3 className="text-lg font-bold text-[#0B192C] mb-2">No Active Zoiko Subscription</h3>
             <p className="text-sm text-slate-500 max-w-md mx-auto">
               {account.intended_plan_code
-                ? `Your ${account.intended_plan_code} plan wasn't set up when you registered.`
+                ? `Your ${PLAN_CATALOG[catalogKeyFor(account.intended_plan_code)]?.name || account.intended_plan_code} plan wasn't set up when you registered.`
                 : "Your organization doesn't have a subscription yet."}{" "}
               {account.trial_eligible === false
                 ? "Your organization has already used its free trial. Contact Zoiko to choose a paid plan."
@@ -606,11 +617,6 @@ export default function WorkspaceZoikoSubscriptionPage() {
                         : undefined
                       }
                     />
-                    {subscription.plan_code && (
-                      <span className="text-xs font-mono font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
-                        {subscription.plan_code}
-                      </span>
-                    )}
                   </div>
 
                   <p className="text-sm text-slate-500 mt-1.5">
@@ -667,7 +673,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
                       <h4 className={`text-sm font-bold ${isTrialRecovery ? "text-amber-900" : "text-blue-950"}`}>
                         {isTrialRecovery
                           ? "Activate your plan before access is revoked"
-                          : "Ready to unlock unlimited platform access?"}
+                          : "Ready to move to the full plan limits?"}
                       </h4>
                       <p className={`text-xs mt-1 ${isTrialRecovery ? "text-amber-800" : "text-blue-700"}`}>
                         {isTrialRecovery
@@ -824,7 +830,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
 
             {/* Compare plans */}
             <SectionCard icon={Layers} title="Compare Plans" subtitle="Every plan's limits and features side by side">
-              <ComparePlansTable currentKey={currentCatalogKey} />
+              <ComparePlansTable currentKey={currentCatalogKey} trialLimits={trialLimits} />
             </SectionCard>
 
             {/* Plan limits */}
@@ -833,7 +839,7 @@ export default function WorkspaceZoikoSubscriptionPage() {
               title="Plan Limits"
               subtitle={
                 limitsSource === "live"
-                  ? "Live limits for your organization"
+                  ? (trialLimits ? "Your limits during the free trial" : "Live limits for your organization")
                   : limitsSource === "catalog"
                     ? "Standard limits for your plan"
                     : undefined

@@ -80,3 +80,27 @@ describe("WorkspaceUsagePage", () => {
     await waitFor(() => expect(screen.getByText(/usage service unavailable/i)).toBeInTheDocument());
   });
 });
+
+describe("BUG-33 plan name", () => {
+  it("shows the plan name without its internal code", async () => {
+    platformSelfServiceApi.getWorkspaceUsage.mockResolvedValue(USAGE);
+    render(<WorkspaceUsagePage />);
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(/^Starter Plan$/);
+    expect(screen.queryByText(/STARTER/)).not.toBeInTheDocument();
+  });
+});
+
+describe("BUG-9 plan heading", () => {
+  it("shows the plan name without its code", async () => {
+    platformSelfServiceApi.getWorkspaceUsage.mockResolvedValue(USAGE);
+    render(<WorkspaceUsagePage />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Starter Plan" })).toBeInTheDocument();
+    expect(screen.queryByText("(STARTER)")).toBeNull();
+  });
+
+  it("tidies the code when the plan has no name", async () => {
+    platformSelfServiceApi.getWorkspaceUsage.mockResolvedValue({ ...USAGE, plan_name: null, plan_code: "business_plus" });
+    render(<WorkspaceUsagePage />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Business Plus" })).toBeInTheDocument();
+  });
+});

@@ -162,6 +162,49 @@ function persist(next) {
   listeners.forEach((fn) => fn(next));
 }
 
+// List pages (contracts, payments, quotations, subscriptions) start on
+// "All Time": a record list must show every record until the user narrows
+// it. They used to share the dashboards' remembered range, so picking
+// "Today" on a dashboard silently hid every older contract (BUG-67).
+export const ALL_TIME_RANGE = "all_time";
+export const LIST_DATE_RANGE_OPTIONS = [
+  { value: ALL_TIME_RANGE, label: "All Time" },
+  ...DASHBOARD_DATE_RANGE_OPTIONS,
+];
+
+/**
+ * A list page's own date filter: same shape as useBillingDateRange(), but
+ * local to the page and starting at "All Time" (no date_from/date_to).
+ */
+export function useListDateRange() {
+  const [state, setState] = useState({ range: ALL_TIME_RANGE, customStart: "", customEnd: "" });
+  const [, setClockTick] = useState(0);
+
+  useEffect(() => {
+    const clockHandler = () => setClockTick((n) => n + 1);
+    clockListeners.add(clockHandler);
+    loadOrgClock();
+    return () => { clockListeners.delete(clockHandler); };
+  }, []);
+
+  const setRange = useCallback((range) => setState((s) => ({ ...s, range })), []);
+  const setCustomStart = useCallback((customStart) => setState((s) => ({ ...s, customStart })), []);
+  const setCustomEnd = useCallback((customEnd) => setState((s) => ({ ...s, customEnd })), []);
+  const applyCustomRange = useCallback((customStart, customEnd) => setState({ range: "custom", customStart, customEnd }), []);
+  const reset = useCallback(() => setState({ range: ALL_TIME_RANGE, customStart: "", customEnd: "" }), []);
+
+  const dateRange = state.range === ALL_TIME_RANGE
+    ? { date_from: undefined, date_to: undefined }
+    : resolveDateRange(state.range, state.customStart, state.customEnd);
+
+  return {
+    range: state.range, setRange,
+    customStart: state.customStart, setCustomStart,
+    customEnd: state.customEnd, setCustomEnd,
+    applyCustomRange, dateRange, reset,
+  };
+}
+
 /**
  * Shared, persisted date-range filter for every Billing dashboard.
  * Reads/writes a single module-wide bucket (range/customStart/customEnd)

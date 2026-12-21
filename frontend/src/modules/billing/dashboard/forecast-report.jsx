@@ -111,7 +111,7 @@ const scrollTo = (id) => document.getElementById(id)?.scrollIntoView?.({ behavio
 
 function Panel({ id, title, description, icon: Icon, action, children, className = "" }) {
   return (
-    <section id={id} className={`group/panel min-w-0 scroll-mt-24 rounded-3xl border border-slate-200 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.02)] transition-all duration-200 hover:border-slate-300 hover:shadow-[0_10px_30px_rgba(15,23,42,0.06)] ${className}`}>
+    <section id={id} className={`group/panel min-w-0 scroll-mt-24 rounded-3xl border border-slate-200 bg-white card-shadow transition-all duration-200 hover:border-slate-300 hover:shadow-[0_10px_30px_rgba(15,23,42,0.06)] ${className}`}>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
         <div className="flex min-w-0 items-start gap-3">
           {Icon && (
@@ -221,7 +221,7 @@ export default function ForecastReport() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6" aria-label="Loading forecast">
+      <div className="space-y-6" aria-label="Loading forecast">
         <DashboardHeader {...headerProps} />
         <KpiGrid count={4}>{[0, 1, 2, 3].map((i) => <KpiCardSkeleton key={i} />)}</KpiGrid>
         <DashboardChartCardSkeleton />
@@ -231,7 +231,7 @@ export default function ForecastReport() {
 
   if (error) {
     return (
-      <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+      <div className="space-y-6">
         <DashboardHeader {...headerProps} />
         <ErrorState title="Couldn't load the forecast" message={error} onRetry={fetchData} />
       </div>
@@ -263,7 +263,7 @@ export default function ForecastReport() {
   );
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+    <div className="space-y-6">
       <DashboardHeader {...headerProps} />
 
       <KpiSection title={`Next ${horizon} months`} description="Projected from the straight-line trend of your actual history" action={horizonControl}>
@@ -380,7 +380,7 @@ export default function ForecastReport() {
       )}
 
       {tableRows.length > 0 && (
-        <section id="forecast-table" className="scroll-mt-24 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.02)] transition-shadow duration-200 hover:shadow-[0_10px_30px_rgba(15,23,42,0.06)]">
+        <section id="forecast-table" className="scroll-mt-24 overflow-hidden rounded-3xl border border-slate-200 bg-white card-shadow transition-shadow duration-200 hover:shadow-[0_10px_30px_rgba(15,23,42,0.06)]">
           <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 px-6 py-4">
             <h2 className="text-lg font-bold text-slate-800">Month by month</h2>
             <p className="text-xs text-slate-500">All amounts in {currency}{model.projection.length ? " · projected rows are shaded" : ""}</p>
@@ -389,8 +389,8 @@ export default function ForecastReport() {
             <table className="w-full text-sm">
               <thead className="bg-slate-50/80">
                 <tr>
-                  {["Month", "Billed", "Collected", "MRR", ""].map((h, i) => (
-                    <th key={h || i} scope="col" className={`px-6 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 ${i === 0 ? "text-left" : "text-right"}`}>{h || <span className="sr-only">Type</span>}</th>
+                  {["Month", "Billed", "Collected", "MRR", "Type"].map((h, i) => (
+                    <th key={h} scope="col" className={`px-6 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 ${i === 0 ? "text-left" : "text-right"}`}>{h}</th>
                   ))}
                 </tr>
               </thead>

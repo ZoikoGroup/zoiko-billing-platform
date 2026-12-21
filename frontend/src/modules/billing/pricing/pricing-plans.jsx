@@ -16,6 +16,7 @@ function planAmountError(plan, fallbackCurrency) {
 import { formatDisplayDate, formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
 import { Spinner, Pagination, ProductSelector, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import useLatestRequest from "../utils/useLatestRequest";
+import TierRow, { BLANK_TIER_ROW, tierErrors, tierReady, tierStarted } from "./tier-row";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 
 const ITEMS_PER_PAGE = 10;
@@ -143,7 +144,9 @@ export default function PricingPlansPage() {
   const [previewPlan, setPreviewPlan] = useState(null);
 
   const [formTiers, setFormTiers] = useState([]);
-  const [newTier, setNewTier] = useState({ from: "", to: "", price: "", flat_fee: "" });
+  // True when the plan was saved but some tiers were not: the form can only be closed.
+  const [planCreated, setPlanCreated] = useState(false);
+  const [newTier, setNewTier] = useState(BLANK_TIER_ROW);
 
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [productLoading, setProductLoading] = useState(false);
@@ -373,6 +376,17 @@ export default function PricingPlansPage() {
         setFormError(amountError);
         return;
       }
+      const usesTiers = MODEL_DYNAMIC_FIELDS[enriched.pricing_model]?.showTiers;
+      if (usesTiers && tierStarted(newTier)) {
+        setFormError("A pricing tier is typed in but not added. Press Add to include it, or clear its fields.");
+        return;
+      }
+      const badTier = usesTiers && formTiers.find((t, i) => !tierReady(t, tierErrors(t, enriched.currency || orgCurrency, formTiers.slice(0, i))));
+      if (badTier) {
+        const problem = Object.values(tierErrors(badTier, enriched.currency || orgCurrency))[0];
+        setFormError(`Tier ${badTier.from} → ${badTier.to || "∞"} cannot be saved: ${problem || "it overlaps another tier."}`);
+        return;
+      }
       const payload = {
         ...enriched,
         unit_price: parseFloat(enriched.price) || 0,
@@ -400,13 +414,25 @@ export default function PricingPlansPage() {
         // The id of the plan just created (never "the newest plan", which can be someone else's).
         const newPlanId = created?.id;
         if (newPlanId) {
-          for (const tier of formTiers) {
-            await pricingApi.addTier(newPlanId, {
-              from_quantity: parseInt(tier.from),
-              to_quantity: tier.to ? parseInt(tier.to) : null,
-              unit_price: parseFloat(tier.price) || 0,
-              flat_fee: parseFloat(tier.flat_fee) || 0,
-            });
+          const saved = [];
+          try {
+            for (const tier of formTiers) {
+              await pricingApi.addTier(newPlanId, {
+                from_quantity: parseInt(tier.from, 10),
+                to_quantity: tier.to ? parseInt(tier.to, 10) : null,
+                unit_price: parseFloat(tier.price) || 0,
+                flat_fee: parseFloat(tier.flat_fee) || 0,
+              });
+              saved.push(tier);
+            }
+          } catch (tierErr) {
+            // The plan itself exists now: creating it again would duplicate it.
+            fetchPlans();
+            setFormError(`The plan was created, but ${formTiers.length - saved.length} of its ${formTiers.length} tiers could not be saved: `
+              + `${tierErr?.message || "unknown error"}. Close this form and add them with Manage Tiers on the plan.`);
+            setFormTiers([]);
+            setPlanCreated(true);
+            return;
           }
         }
       }
@@ -414,6 +440,7 @@ export default function PricingPlansPage() {
       setShowCreateModal(false);
       setNewPlan(getDefaultPlan());
       setFormTiers([]);
+      setNewTier(BLANK_TIER_ROW);
       setSelectedProduct(null);
       setCurrentPage(1);
       fetchPlans();
@@ -517,14 +544,13 @@ export default function PricingPlansPage() {
   };
 
   const addFormTier = () => {
-    if (!newTier.from || !newTier.price) return;
-    const tierError = unitRateDecimalsError(newTier.price, "Tier price") || amountDecimalsError(newTier.flat_fee, newPlan.currency || orgCurrency, "Tier flat fee");
-    if (tierError) { setFormError(tierError); return; }
+    if (!tierReady(newTier, tierErrors(newTier, newPlan.currency || orgCurrency, formTiers))) return;
+    setFormError(null);
     setFormTiers([...formTiers, { ...newTier, id: Date.now() }]);
-    setNewTier({ from: "", to: "", price: "", flat_fee: "" });
+    setNewTier(BLANK_TIER_ROW);
   };
 
-  const removeFormTier = (id) => {
+    const removeFormTier = (id) => {
     setFormTiers(formTiers.filter((t) => t.id !== id));
   };
 
@@ -744,27 +770,23 @@ export default function PricingPlansPage() {
           )}
         </div>
 
-        {modelCfg.showTiers && (
+        {modelCfg.showTiers && isEdit && (
+          <div className="border-t border-slate-100 pt-4">
+            <p className="block text-sm font-medium text-slate-700 mb-1">Pricing Tiers</p>
+            <button type="button" onClick={() => navigate(`/billing/pricing/tier-management?plan_id=${data.id}`)}
+              className="text-sm font-medium text-brand-600 hover:underline">Manage this plan's tiers</button>
+          </div>
+        )}
+
+        {modelCfg.showTiers && !isEdit && (
           <div className="border-t border-slate-100 pt-4">
             <p className="block text-sm font-medium text-slate-700 mb-2">Pricing Tiers</p>
-            <div className="flex items-center gap-2 mb-3">
-              <input type="number" placeholder="From" value={newTier.from} onChange={(e) => setNewTier((p) => ({ ...p, from: e.target.value }))}
-                className="w-20 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              <span className="text-slate-500">→</span>
-              <input type="number" placeholder="To" value={newTier.to} onChange={(e) => setNewTier((p) => ({ ...p, to: e.target.value }))}
-                className="w-20 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              <input type="number" {...unitRateInputProps()} placeholder="Price" value={newTier.price} onChange={(e) => setNewTier((p) => ({ ...p, price: e.target.value }))}
-                className="w-24 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              <input type="number" {...amountInputProps(data.currency || orgCurrency)} placeholder="Flat fee" value={newTier.flat_fee} onChange={(e) => setNewTier((p) => ({ ...p, flat_fee: e.target.value }))}
-                className="w-24 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              <button onClick={addFormTier} disabled={!newTier.from || !newTier.price}
-                className="px-3 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 disabled:opacity-50">Add</button>
-            </div>
+            <TierRow value={newTier} onChange={setNewTier} onAdd={addFormTier} currency={data.currency || orgCurrency} existing={formTiers} />
             {formTiers.length > 0 && (
               <div className="space-y-1.5 max-h-40 overflow-y-auto">
                 {formTiers.map((tier) => (
                   <div key={tier.id} className="flex items-center justify-between px-3 py-2 bg-slate-50 rounded-lg text-sm">
-                    <span className="text-slate-700">{tier.from} → {tier.to || "∞"} @ {formatDisplayCurrency(tier.price)}{tier.flat_fee ? ` + ${formatDisplayCurrency(tier.flat_fee)} flat` : ""}</span>
+                    <span className="text-slate-700">{tier.from} → {tier.to || "∞"} @ {formatDisplayCurrency(tier.price, data.currency || orgCurrency)}{Number(tier.flat_fee) > 0 ? ` + ${formatDisplayCurrency(tier.flat_fee, data.currency || orgCurrency)} flat` : ""}</span>
                     <button onClick={() => removeFormTier(tier.id)} className="text-slate-500 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 rounded" aria-label="Remove tier"><X size={14} /></button>
                   </div>
                 ))}
@@ -791,15 +813,15 @@ export default function PricingPlansPage() {
       <Modal
         open
         dense
-        onClose={() => { setShow(false); setShowAdvanced(false); setFormTiers([]); }}
+        onClose={() => { setShow(false); setShowAdvanced(false); setFormTiers([]); setNewTier(BLANK_TIER_ROW); setPlanCreated(false); setFormError(null); }}
         closeOnBackdrop={false}
         title={title}
         description={isEdit ? "Update pricing plan parameters" : "Define how this product is priced and billed"}
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => { setShow(false); setShowAdvanced(false); setFormTiers([]); }}>Cancel</Button>
-            <Button variant="primary" onClick={onSubmit} disabled={formLoading || !data.name || !data.product_id}>{btnLabel}</Button>
+            <Button variant="secondary" onClick={() => { setShow(false); setShowAdvanced(false); setFormTiers([]); setNewTier(BLANK_TIER_ROW); setPlanCreated(false); setFormError(null); }}>Cancel</Button>
+            <Button variant="primary" onClick={onSubmit} disabled={formLoading || (!isEdit && planCreated) || !data.name || !data.product_id}>{btnLabel}</Button>
           </>
         }
       >

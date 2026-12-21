@@ -4,7 +4,8 @@
 // send the admin back to it afterwards.
 
 export const STRIPE_CONNECT_CALLBACK_PATH = "/billing/payments/stripe-connect/callback";
-export const STRIPE_CONNECT_DEFAULT_RETURN_PATH = "/organization-admin/stripe-onboarding";
+// Inside /billing so every role that can connect Stripe can land on it (BUG-5).
+export const STRIPE_CONNECT_DEFAULT_RETURN_PATH = "/billing/payments/stripe";
 
 const STORAGE_KEY = "zoiko.stripeConnect.returnTo";
 

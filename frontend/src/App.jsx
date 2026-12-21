@@ -8,22 +8,27 @@ import { useAuth } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import BillingShell from "./components/BillingShell";
 import LoginPage from "./pages/LoginPage";
-import RegisterPage from "./pages/RegisterPage";
-import RegistrationSuccessPage from "./pages/RegistrationSuccessPage";
-import ForgotPasswordPage from "./pages/ForgotPasswordPage";
-import AcceptInvitePage from "./pages/AcceptInvitePage";
-import ResetPasswordPage from "./pages/ResetPasswordPage";
-import PublicEstimatePage from "./pages/PublicEstimatePage";
-import PublicInvoicePage from "./pages/PublicInvoicePage";
-import PublicPlatformQuotePage from "./pages/PublicPlatformQuotePage";
-import PublicPlatformInvoicePage from "./pages/PublicPlatformInvoicePage";
-import PaymentSuccessPage from "./pages/PaymentSuccessPage";
-import PlatformCheckoutPage from "./pages/PlatformCheckoutPage";
-import OrgAdminDashboardPage from "./modules/organization-admin/DashboardPage";
-import OrgAdminOrganizationPage from "./modules/organization-admin/OrganizationPage";
-import OrgAdminUserManagementPage from "./modules/organization-admin/UserManagementPage";
 import { ROLE_DEFAULT_REDIRECT, VALID_ROLES } from "./config/roles";
 import BillingSettingsErrorBoundary from "./modules/billing/dashboard/BillingSettingsErrorBoundary";
+
+// Performance: only the login page ships in the entry bundle. Every other
+// page (sign-up, public invoice/quote pages, the organization admin pages)
+// loads on demand. The org admin dashboard pulled the chart library into
+// the entry chunk, so even the login screen downloaded recharts.
+const RegisterPage = lazyRoute(() => import("./pages/RegisterPage"));
+const RegistrationSuccessPage = lazyRoute(() => import("./pages/RegistrationSuccessPage"));
+const ForgotPasswordPage = lazyRoute(() => import("./pages/ForgotPasswordPage"));
+const AcceptInvitePage = lazyRoute(() => import("./pages/AcceptInvitePage"));
+const ResetPasswordPage = lazyRoute(() => import("./pages/ResetPasswordPage"));
+const PublicEstimatePage = lazyRoute(() => import("./pages/PublicEstimatePage"));
+const PublicInvoicePage = lazyRoute(() => import("./pages/PublicInvoicePage"));
+const PublicPlatformQuotePage = lazyRoute(() => import("./pages/PublicPlatformQuotePage"));
+const PublicPlatformInvoicePage = lazyRoute(() => import("./pages/PublicPlatformInvoicePage"));
+const PaymentSuccessPage = lazyRoute(() => import("./pages/PaymentSuccessPage"));
+const PlatformCheckoutPage = lazyRoute(() => import("./pages/PlatformCheckoutPage"));
+const OrgAdminDashboardPage = lazyRoute(() => import("./modules/organization-admin/DashboardPage"));
+const OrgAdminOrganizationPage = lazyRoute(() => import("./modules/organization-admin/OrganizationPage"));
+const OrgAdminUserManagementPage = lazyRoute(() => import("./modules/organization-admin/UserManagementPage"));
 
 const BillingAdminWorkspaceDashboard = lazyRoute(() => import("./modules/billing-admin/WorkspaceDashboardPage"));
 const BillingAdminWorkspaceOrganization = lazyRoute(() => import("./modules/billing-admin/WorkspaceOrganizationPage"));
@@ -264,6 +269,10 @@ const BILLING_ROUTES = [
   { path: "/billing/payments/reports", element: <PaymentReportsPage /> },
   { path: "/billing/payments/settings", element: <PaymentSettingsPage /> },
   { path: "/billing/payments/stripe-connect/callback", element: <StripeConnectCallbackPage /> },
+  // BUG-5: the Stripe screen inside /billing, which every billing role may
+  // open. A Billing Admin may not open /organization-admin/*, so the old
+  // address sent them back to the dashboard.
+  { path: "/billing/payments/stripe", element: <OrgAdminStripeOnboardingPage /> },
   { path: "/billing/credits", element: <CreditsPage /> },
   { path: "/billing/refunds", element: <RefundsPage /> },
   { path: "/billing/refunds/dashboard", element: <RefundDashboardPage /> },
@@ -331,9 +340,12 @@ const SUPER_ADMIN_ROUTES = [
 // Legacy Super Admin paths that must keep working (bookmarks, old links)
 // but no longer render their own copy of a page — they redirect to the one
 // canonical location above.
+// For tests: the /billing routes (every billing role may open them).
+export { BILLING_ROUTES as BILLING_ROUTES_FOR_TEST };
+
 export const SUPER_ADMIN_LEGACY_REDIRECTS = [
   // R3-7: the Billing "Payments > Stripe Connect" screen was merged into the one Stripe screen in Org Admin.
-  { from: "/billing/payments/stripe-connect", to: "/organization-admin/stripe-onboarding" },
+  { from: "/billing/payments/stripe-connect", to: "/billing/payments/stripe" },
   { from: "/dashboard", to: "/super-admin/dashboard" },
   { from: "/users", to: "/super-admin/users" },
   { from: "/settings", to: "/super-admin/dashboard" },
@@ -395,6 +407,9 @@ export const SUPER_ADMIN_LEGACY_REDIRECTS = [
 registerRoutePreloads([
   ...BILLING_ROUTES,
   ...SUPER_ADMIN_ROUTES,
+  { path: "/organization-admin/dashboard", element: <OrgAdminDashboardPage /> },
+  { path: "/organization-admin/organization", element: <OrgAdminOrganizationPage /> },
+  { path: "/organization-admin/users", element: <OrgAdminUserManagementPage /> },
   { path: "/organization-admin/privileged-access-log", element: <OrgAdminPrivilegedAccessLogPage /> },
   { path: "/organization-admin/accounting-export", element: <OrgAdminAccountingExportPage /> },
   { path: "/organization-admin/stripe-onboarding", element: <OrgAdminStripeOnboardingPage /> },
@@ -412,7 +427,7 @@ registerRoutePreloads([
 
 function ModuleSpinner() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F8F7F4]">
+    <div className="flex min-h-screen items-center justify-center bg-[#f4f6fb]">
       <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
     </div>
   );

@@ -81,7 +81,7 @@ export default function FinancialOpsLens() {
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       {/* F1: Billings & Collections */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2">
             <CircleDollarSign size={15} className="text-brand-600" />
@@ -111,7 +111,7 @@ export default function FinancialOpsLens() {
       </div>
 
       {/* F2: Payment Recovery */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2">
             <CreditCard size={15} className="text-amber-600" />
@@ -148,7 +148,7 @@ export default function FinancialOpsLens() {
 
 
       {/* F3: Reconciliation & Integrity */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2">
             <ShieldCheck size={15} className="text-slate-600" />
@@ -184,7 +184,7 @@ export default function FinancialOpsLens() {
       </div>
 
       {/* F4: Revenue Leakage */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2">
             <TrendingDown size={15} className={(data?.leakage?.over_allocated_count ?? 0) > 0 ? "text-rose-600" : "text-slate-500"} />

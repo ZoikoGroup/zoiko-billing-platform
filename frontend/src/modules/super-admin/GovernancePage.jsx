@@ -708,7 +708,7 @@ export default function GovernancePage({ embedded = false } = {}) {
   const unownedCount = items.filter((i) => !i.owner_user_id).length;
 
   return (
-    <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+    <div>
       {!embedded && (
         <PageHeader
           title="Data Governance"

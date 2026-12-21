@@ -474,7 +474,7 @@ export default function EvaluationProgramsPage({ embedded = false } = {}) {
   const selectedPlan = plans.find((p) => String(p.id) === String(form.plan_id));
 
   return (
-    <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+    <div>
       <PageHeader
         embedded={embedded}
         accent="violet"

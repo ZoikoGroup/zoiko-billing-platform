@@ -159,7 +159,8 @@ def test_calendar_month_alignment_makes_a_short_first_term_billed_pro_rata(db_se
     assert anniversary.current_term_end == date(2026, 2, 16)                          # the default: anniversary
 
     _save(db_session, org.id, subscription_extra_settings={"billing_cycle_alignment": "calendar_month"})
-    aligned = svc.create_subscription(org.id, 1, cust.id, plan.id, start_date=date(2026, 1, 16), subscription_number="A-2")
+    other = make_customer(db_session, org.id, code="ALIGNED", email="aligned@example.com")  # one subscription per customer and plan
+    aligned = svc.create_subscription(org.id, 1, other.id, plan.id, start_date=date(2026, 1, 16), subscription_number="A-2")
     assert aligned.current_term_end == date(2026, 2, 1)                               # ends on the 1st
 
     aligned.next_billing_at = date(2026, 1, 16)
@@ -239,12 +240,15 @@ def test_prorate_on_plan_change_bills_or_credits_the_difference(db_session):
     assert db_session.query(Invoice).filter(Invoice.invoice_number.like("%ADJ%")).count() == 0
 
     _save(db_session, org.id, subscription_extra_settings={"prorate_on_change": True})
-    sub2, _ = _billed_subscription(db_session, org, cust, cheap, paid=True, number="SUB-2")
+    # A customer can hold only one subscription to a plan, so each case has its own customer.
+    cust2 = make_customer(db_session, org.id, code="SECOND", email="second@example.com")
+    sub2, _ = _billed_subscription(db_session, org, cust2, cheap, paid=True, number="SUB-2")
     svc.change_plan(sub2.id, org.id, dear.id, 1)
     adjustment = db_session.query(Invoice).filter(Invoice.invoice_number.like("%ADJ%")).one()
     assert adjustment.total_amount == Decimal("200.00") and adjustment.status == InvoiceStatus.DRAFT   # new 400 left - old 200 unused
 
-    sub3, _ = _billed_subscription(db_session, org, cust, dear, paid=True, number="SUB-3", amount="600.00")
+    cust3 = make_customer(db_session, org.id, code="THIRD", email="third@example.com")
+    sub3, _ = _billed_subscription(db_session, org, cust3, dear, paid=True, number="SUB-3", amount="600.00")
     back = svc.change_plan(sub3.id, org.id, cheap.id, 1)                     # downgrade: the customer is credited
     note = db_session.query(CreditNote).one()
     assert note.total_amount == Decimal("200.00") and back.plan_id == cheap.id   # unused 400 of the old plan - 200 for the new one

@@ -234,26 +234,26 @@ export default function CreditsPage() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <Receipt className="h-5 w-5 text-brand-500" />
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Available Credits</p>
+        <div className="kpi-card kpi-edge group p-5">
+          <div className="mb-1 flex items-start justify-between gap-2">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Available Credits</p>
+            <span className="kpi-icon"><Receipt size={18} /></span>
           </div>
           <p className="text-2xl font-bold text-slate-900">{formatDisplayCurrency(availableTotal, baseCurrency)}</p>
           <p className="text-xs text-slate-500 mt-1">{availableCredits.length} credit(s) on this page, unapplied remainder</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <CheckCircle className="h-5 w-5 text-blue-500" />
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Issued (MTD)</p>
+        <div className="kpi-card kpi-edge group p-5">
+          <div className="mb-1 flex items-start justify-between gap-2">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Issued (MTD)</p>
+            <span className="kpi-icon"><CheckCircle size={18} /></span>
           </div>
           <p className="text-2xl font-bold text-blue-600">{formatDisplayCurrency(issuedMtdTotal, baseCurrency)}</p>
           <p className="text-xs text-slate-500 mt-1">{issuedMtd.length} credit(s)</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <Clock className="h-5 w-5 text-amber-500" />
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Applied (MTD)</p>
+        <div className="kpi-card kpi-edge group p-5">
+          <div className="mb-1 flex items-start justify-between gap-2">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Applied (MTD)</p>
+            <span className="kpi-icon"><Clock size={18} /></span>
           </div>
           <p className="text-2xl font-bold text-amber-600">{formatDisplayCurrency(appliedMtdTotal, baseCurrency)}</p>
           <p className="text-xs text-slate-500 mt-1">{appliedMtd.length} credit(s)</p>

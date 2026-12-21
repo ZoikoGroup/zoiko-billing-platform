@@ -4,6 +4,7 @@ Uses reportlab (already a project dependency — see payroll/service.py for the
 payslip-generation precedent).
 """
 
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from io import BytesIO
 from typing import Any, List, Optional
 from app.modules.billing.services.document_prefs import prefs_from_config
@@ -171,6 +172,39 @@ def _number_to_words_in(num: Any) -> str:
     if paise:
         words += " and " + two_digits(paise) + " Paise"
     return words + " Only"
+
+
+def _amount_in_words(value: Any, currency: str = "") -> str:
+    """The invoice total in words, in the document's own currency: rupees with
+    lakh/crore for INR, otherwise "GBP Five Thousand Eighty Three and 50/100 Only"."""
+    code = (currency or "").strip().upper()
+    if code in ("", "INR"):
+        return _number_to_words_in(value)
+    from app.modules.tax.currencies import iso_minor_units
+
+    decimals = iso_minor_units(code)
+    decimals = 2 if decimals is None else decimals
+    try:
+        amount = Decimal(str(value or 0)).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError):
+        amount = Decimal(0)
+    sign, amount = ("Minus ", -amount) if amount < 0 else ("", amount)
+    whole = int(amount)
+    fraction = int((amount - whole).scaleb(decimals))
+
+    ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+            "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"]
+    tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"]
+    parts = []
+    for scale in ("", " Thousand", " Million", " Billion", " Trillion"):
+        whole, group = divmod(whole, 1000)
+        if group:
+            hundreds, rest = divmod(group, 100)
+            small = ones[rest] if rest < 20 else f"{tens[rest // 10]} {ones[rest % 10]}".strip()
+            parts.insert(0, f"{ones[hundreds] + ' Hundred ' if hundreds else ''}{small}".strip() + scale)
+    words = " ".join(parts) or "Zero"
+    cents = f" and {fraction:0{decimals}d}/{10 ** decimals}" if fraction else ""
+    return f"{code} {sign}{words}{cents} Only"
 
 
 def _fetch_logo_flowable(logo_url: Optional[str], max_width_mm: float = 35, max_height_mm: float = 18):
@@ -901,7 +935,7 @@ def _build_invoice_document(
     words_block = [
         p("Amount in words", section_label_style),
         Spacer(1, 2 * mm),
-        p(_number_to_words_in(total), word_style),
+        p(_amount_in_words(total, currency), word_style),
     ]
     words_cell = Table([[words_block]], colWidths=[80 * mm])
     words_cell.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
@@ -964,13 +998,10 @@ def _build_invoice_document(
             right_children.append(Spacer(1, 2 * mm))
             for t in terms_list:
                 right_children.append(p(f"-  {t}", panel_text_style))
-        panel_cells = []
-        if bank_rows:
-            panel_cells.append(Table([[left_children]], colWidths=[80 * mm]))
-        if terms_list:
-            panel_cells.append(Table([[right_children]], colWidths=[87 * mm]))
-        panel_row = [left_children if bank_rows else [], right_children if terms_list else []]
-        panel = Table([panel_row], colWidths=[80 * mm, 87 * mm])
+        # Two columns only when both blocks exist. On its own, either block
+        # takes the full panel width so its text starts at the left margin.
+        panel_row = [cell for cell in (left_children, right_children) if cell]
+        panel = Table([panel_row], colWidths=[80 * mm, 87 * mm] if len(panel_row) == 2 else [167 * mm])
         panel.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), PANEL),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -1278,7 +1309,7 @@ def _build_quote_document(
     words_block = [
         p("Amount in words", section_label_style),
         Spacer(1, 2 * mm),
-        p(_number_to_words_in(total), word_style),
+        p(_amount_in_words(total, currency), word_style),
     ]
     words_cell = Table([[words_block]], colWidths=[80 * mm])
     words_cell.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))

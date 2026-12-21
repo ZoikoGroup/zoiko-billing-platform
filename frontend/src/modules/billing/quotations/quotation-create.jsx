@@ -5,7 +5,7 @@ import { User, Package, FileText, Calculator, Eye, Send,
 import {
   quoteApi, customerApi, productApi, pricingApi, settingsApi
 } from "../../../service/billingService";
-import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
+import { formatDisplayCurrency, formatDisplayDate, deductionSign } from "../../../utils/billing-helpers";
 import { getCurrencySelectOptions, UNIT_RATE_STEP} from "../../../utils/currency";
 import { CalculationEngine } from "../utils/calculation-engine";
 import { useTerminology } from "../utils/TerminologyContext";
@@ -975,9 +975,9 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6">
         <div className="space-y-3">
           <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal ({items.length} items)</span><span className="font-medium text-slate-800">{formatDisplayCurrency(totals.subtotal, form.currency)}</span></div>
-          {totals.itemDisc > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Item Discounts</span><span className="font-medium text-red-500">-{formatDisplayCurrency(totals.itemDisc, form.currency)}</span></div>}
-          <div className="flex justify-between text-sm"><span className="text-slate-500">Quote Discount ({form.discount_percentage}%)</span><span className="font-medium text-red-500">-{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
-          <div className="flex justify-between text-sm"><span className="text-slate-500">Total Discount</span><span className="font-medium text-red-500">-{formatDisplayCurrency(totals.totalDisc, form.currency)}</span></div>
+          {totals.itemDisc > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Item Discounts</span><span className={`font-medium ${Number(totals.itemDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.itemDisc)}{formatDisplayCurrency(totals.itemDisc, form.currency)}</span></div>}
+          <div className="flex justify-between text-sm"><span className="text-slate-500">Quote Discount ({form.discount_percentage}%)</span><span className={`font-medium ${Number(totals.quoteDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.quoteDisc)}{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
+          <div className="flex justify-between text-sm"><span className="text-slate-500">Total Discount</span><span className={`font-medium ${Number(totals.totalDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.totalDisc)}{formatDisplayCurrency(totals.totalDisc, form.currency)}</span></div>
           <div className="flex justify-between text-sm"><span className="text-slate-500">After Discount</span><span className="font-medium text-slate-800">{formatDisplayCurrency(totals.afterDisc, form.currency)}</span></div>
           <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span className="font-medium text-slate-800">{formatDisplayCurrency(totals.itemTax, form.currency)}</span></div>
           <div className="flex justify-between text-lg font-bold text-slate-800 border-t border-slate-200 pt-3"><span>Grand Total</span><span>{formatDisplayCurrency(totals.total, form.currency)}</span></div>
@@ -1045,8 +1045,8 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
           </div>
           <div className="mt-6 bg-slate-50 rounded-lg p-4 space-y-2">
             <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal, form.currency)}</span></div>
-            {totals.itemDisc > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Item Discounts</span><span className="font-medium text-red-500">-{formatDisplayCurrency(totals.itemDisc, form.currency)}</span></div>}
-            <div className="flex justify-between text-sm"><span className="text-slate-500">Quote Discount ({form.discount_percentage}%)</span><span className="font-medium text-red-500">-{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
+            {totals.itemDisc > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Item Discounts</span><span className={`font-medium ${Number(totals.itemDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.itemDisc)}{formatDisplayCurrency(totals.itemDisc, form.currency)}</span></div>}
+            <div className="flex justify-between text-sm"><span className="text-slate-500">Quote Discount ({form.discount_percentage}%)</span><span className={`font-medium ${Number(totals.quoteDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.quoteDisc)}{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
             <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span className="font-medium">{formatDisplayCurrency(totals.itemTax, form.currency)}</span></div>
             <div className="flex justify-between text-lg font-bold text-slate-800 border-t border-slate-200 pt-2"><span>Total</span><span>{formatDisplayCurrency(totals.total, form.currency)}</span></div>
           </div>
@@ -1130,7 +1130,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
         />
       </div>
 
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <Stepper
           steps={STEPS.map((s) => ({ key: s.id, label: s.id === 1 ? singular : s.label }))}
           current={step - 1}

@@ -305,23 +305,23 @@ export default function PaymentReportsPage() {
       {activeTab === "overview" && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Collected</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Collected</p>
               <KpiAmount className="text-emerald-700" value={formatCurrency(totalCollected, baseCurrency)} />
               <p className="text-xs text-slate-500 mt-1">{completed.length} completed payments</p>
             </div>
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Refunded</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Refunded</p>
               <KpiAmount className="text-red-600" value={formatCurrency(totalRefunded, baseCurrency)} />
               <p className="text-xs text-slate-500 mt-1">{fRefunds.length} refunds</p>
             </div>
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Net Cash Flow</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Net Cash Flow</p>
               <KpiAmount className="text-slate-900" value={formatCurrency(netCashflow, baseCurrency)} />
               <p className="text-xs text-slate-500 mt-1">Collected minus refunds</p>
             </div>
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Outstanding</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Outstanding</p>
               <KpiAmount className="text-amber-600" value={formatCurrency(totalOutstanding, baseCurrency)} />
               <p className="text-xs text-slate-500 mt-1">{agingOpenCount} open invoices</p>
             </div>
@@ -397,16 +397,16 @@ export default function PaymentReportsPage() {
       {activeTab === "collection" && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Cases</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Cases</p>
               <p className="text-2xl font-bold text-slate-900 mt-1">{fCollectionsCases.length}</p>
             </div>
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Active Cases</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Active Cases</p>
               <p className="text-2xl font-bold text-amber-600 mt-1">{fCollectionsCases.filter((c) => c.status === "open" || c.status === "in_progress").length}</p>
             </div>
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Escalated</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Escalated</p>
               <p className="text-2xl font-bold text-red-600 mt-1">{fCollectionsCases.filter((c) => c.status === "escalated").length}</p>
             </div>
           </div>
@@ -478,18 +478,18 @@ export default function PaymentReportsPage() {
       {activeTab === "outstanding" && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Outstanding</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Outstanding</p>
               <KpiAmount className="text-amber-600" value={formatCurrency(totalOutstanding, baseCurrency)} />
               <p className="text-xs text-slate-500 mt-1">{agingOpenCount} open invoices</p>
             </div>
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Available Credits</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Available Credits</p>
               <KpiAmount className="text-blue-600" value={formatCurrency(totalCredits, baseCurrency)} />
               <p className="text-xs text-slate-500 mt-1">{fCredits.filter((c) => c.status === "issued").length} issued</p>
             </div>
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Net Receivable</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Net Receivable</p>
               <KpiAmount className="text-slate-900" value={formatCurrency(Math.max(0, totalOutstanding - totalCredits), baseCurrency)} />
               <p className="text-xs text-slate-500 mt-1">Outstanding minus credits</p>
             </div>
@@ -517,38 +517,38 @@ export default function PaymentReportsPage() {
       {activeTab === "credit" && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Credits</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Credits</p>
               <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{fCredits.length}</p>
             </div>
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Credit Value</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Credit Value</p>
               <KpiAmount className="text-blue-600" value={formatCurrency(sumInBaseCurrency(fCredits, baseCurrency).total, baseCurrency)} />
             </div>
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Refunds</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Refunds</p>
               <p className="text-2xl font-bold text-red-600 mt-1 whitespace-nowrap">{fRefunds.length}</p>
             </div>
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Refund Value</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Refund Value</p>
               <KpiAmount className="text-red-600" value={formatCurrency(totalRefunded, baseCurrency)} />
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Write-offs</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Write-offs</p>
               <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{fWriteOffs.length}</p>
             </div>
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Written-off Value</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Written-off Value</p>
               <KpiAmount className="text-amber-600" value={formatCurrency(totalWrittenOff, baseCurrency)} />
             </div>
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Pending Approval</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Pending Approval</p>
               <p className="text-2xl font-bold text-amber-600 mt-1 whitespace-nowrap">{fWriteOffs.filter((w) => w.status === "pending_approval").length}</p>
             </div>
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Reversed</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Reversed</p>
               <p className="text-2xl font-bold text-orange-600 mt-1 whitespace-nowrap">{fWriteOffs.filter((w) => w.status === "reversed").length}</p>
             </div>
           </div>
@@ -625,20 +625,20 @@ export default function PaymentReportsPage() {
             </a>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Recovery Rate</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Recovery Rate</p>
               <p className="text-2xl font-bold text-emerald-700 mt-1">{recoveryRate}%</p>
             </div>
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Resolved Cases</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Resolved Cases</p>
               <p className="text-2xl font-bold text-slate-900 mt-1">{fCollectionsCases.filter((c) => c.status === "resolved" || c.status === "closed").length}</p>
             </div>
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Active Dunning</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Active Dunning</p>
               <p className="text-2xl font-bold text-amber-600 mt-1">{fDunningCases.filter((c) => c.status === "active").length}</p>
             </div>
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Resolved Dunning</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Resolved Dunning</p>
               <p className="text-2xl font-bold text-emerald-700 mt-1">{fDunningCases.filter((c) => c.status === "resolved").length}</p>
             </div>
           </div>
@@ -689,20 +689,20 @@ export default function PaymentReportsPage() {
       {activeTab === "cashflow" && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Collected</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Collected</p>
               <KpiAmount className="text-emerald-700" value={formatCurrency(totalCollected, baseCurrency)} />
             </div>
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Refunded</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Refunded</p>
               <KpiAmount className="text-red-600" value={formatCurrency(totalRefunded, baseCurrency)} />
             </div>
-            <div className="min-w-0 bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Net Cash Flow</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Net Cash Flow</p>
               <KpiAmount className="text-brand-600" value={formatCurrency(netCashflow, baseCurrency)} />
             </div>
-            <div className="bg-white rounded-3xl border border-slate-200 p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Payment Count</p>
+            <div className="min-w-0 kpi-card kpi-edge p-5">
+              <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Payment Count</p>
               <p className="text-2xl font-bold text-slate-900 mt-1">{fPayments.length}</p>
             </div>
           </div>

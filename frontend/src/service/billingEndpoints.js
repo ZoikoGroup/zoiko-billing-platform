@@ -165,6 +165,7 @@ export const ENDPOINTS = {
   SUBSCRIPTION_EVENTS: (id) => `${BILLING}/subscriptions/${id}/events`,
   SUBSCRIPTION_REPORTING: `${BILLING}/subscriptions/reporting`,
   SUBSCRIPTION_PROCESS_BILLING: `${BILLING}/subscriptions/process-billing`,
+  SUBSCRIPTION_INVOICE_PREVIEW: (id) => `${BILLING}/subscriptions/${id}/invoice-preview`,
   SUBSCRIPTION_GENERATE_INVOICE: (id) => `${BILLING}/subscriptions/${id}/generate-invoice`,
 
   INVOICES: `${BILLING}/invoices`,
@@ -190,6 +191,7 @@ export const ENDPOINTS = {
   INVOICE_VOID: (id) => `${BILLING}/invoices/${id}/void`,
   INVOICE_RECALCULATE: (id) => `${BILLING}/invoices/${id}/recalculate`,
   INVOICE_ITEMS: (id) => `${BILLING}/invoices/${id}/items`,
+  INVOICE_DUPLICATE: (id) => `${BILLING}/invoices/${id}/duplicate`,
   INVOICE_STATUS_HISTORY: (id) => `${BILLING}/invoices/${id}/status-history`,
   INVOICE_COMMUNICATIONS: (id) => `${BILLING}/invoices/${id}/communications`,
   INVOICE_TIMELINE: (id) => `${BILLING}/invoices/${id}/timeline`,

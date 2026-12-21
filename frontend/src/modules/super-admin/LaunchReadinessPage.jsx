@@ -81,7 +81,7 @@ export default function LaunchReadinessPage() {
     .sort((a, b) => rank(a.status) - rank(b.status));
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         title="Launch Readiness"
         description="Real checks against the Command Center's own operational state — database, secrets, MFA step-up status, audit logging, scheduler health, CORS, open P0/P1 attention, and internal financial consistency. UNKNOWN means genuinely not verifiable here (e.g. accessibility, performance), never a hidden PASS."
@@ -106,7 +106,7 @@ export default function LaunchReadinessPage() {
                 Couldn't re-run the checks: {error} Showing the previous results.
               </p>
             )}
-            <div className="rounded-3xl border-2 border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
+            <div className="rounded-3xl border-2 border-slate-200 bg-white p-6 card-shadow">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Overall Status</p>
               <p className={`mt-1 flex items-center gap-2 text-2xl font-extrabold ${overallStyle.className}`}>
                 <overallStyle.icon size={26} /> {report.overall_status}
@@ -136,7 +136,7 @@ export default function LaunchReadinessPage() {
                 </div>
               )}
             </div>
-            <div className="rounded-3xl border border-slate-200 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+            <div className="rounded-3xl border border-slate-200 bg-white card-shadow">
               {items.length === 0 ? (
                 <p className="p-6 text-center text-sm text-slate-500">The server returned no readiness checks.</p>
               ) : (

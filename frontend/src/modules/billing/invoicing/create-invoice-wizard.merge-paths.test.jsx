@@ -209,36 +209,40 @@ describe("duplicate catalogue products — the real add paths", () => {
     await settle();
   });
 
-  it("same product but the price was edited on the first row: the new add stays separate", async () => {
+  it.each([
+    ["price", /unit price for item 1/i, "1400"],
+    ["tax rate", /tax for item 1/i, "18"],
+    ["discount", /discount for item 1/i, "5"],
+    ["description", /description for item 1/i, "Audit, phase 1"],
+  ])("BUG-31: the %s was edited on the first row: adding again raises its quantity and keeps the edit", async (_, label, value) => {
     renderWizard();
     await goToLineItems();
     await addProducts("Web", ["Website Audit"]);
-    fireEvent.change(await screen.findByLabelText(/unit price for item 1/i), { target: { value: "1400" } });
+    fireEvent.change(await screen.findByLabelText(label), { target: { value } });
     await addProducts("Web", ["Website Audit"]);
-    await screen.findByLabelText(/unit price for item 2/i);
-    expect(rows()).toHaveLength(2);
+    await waitFor(() => expect(qty(1)).toBe(2));
+    expect(rows()).toHaveLength(1);
+    expect(screen.getByText("Website Audit is already on this invoice, so its quantity is now 2.")).toBeInTheDocument();
     await settle();
+    expect(screen.getByLabelText(label).value).toBe(value);
   });
 
-  it("same product but the tax rate was edited on the first row: stays separate", async () => {
+  it("BUG-31: volume pricing gives one row, priced for the combined quantity", async () => {
+    mockPricingResolvePrice.mockImplementation(({ quantity }) => Promise.resolve({
+      ...catalogResolution(AUDIT), price_source: "pricing_plan", pricing_plan_id: 9,
+      resolved_price: quantity >= 3 ? "1000.00" : quantity === 2 ? "1200.00" : "1500.00",
+    }));
     renderWizard();
     await goToLineItems();
     await addProducts("Web", ["Website Audit"]);
-    fireEvent.change(await screen.findByLabelText(/tax for item 1/i), { target: { value: "18" } });
+    await screen.findByLabelText(/unit price for item 1/i);
     await addProducts("Web", ["Website Audit"]);
-    await screen.findByLabelText(/unit price for item 2/i);
-    expect(rows()).toHaveLength(2);
-    await settle();
-  });
-
-  it("same product but the discount was edited on the first row: stays separate", async () => {
-    renderWizard();
-    await goToLineItems();
+    await waitFor(() => expect(Number(screen.getByLabelText(/unit price for item 1/i).value)).toBe(1200));
     await addProducts("Web", ["Website Audit"]);
-    fireEvent.change(await screen.findByLabelText(/discount for item 1/i), { target: { value: "5" } });
-    await addProducts("Web", ["Website Audit"]);
-    await screen.findByLabelText(/unit price for item 2/i);
-    expect(rows()).toHaveLength(2);
+    await waitFor(() => expect(Number(screen.getByLabelText(/unit price for item 1/i).value)).toBe(1000));
+    expect(qty(1)).toBe(3);
+    expect(rows()).toHaveLength(1);
+    expect(screen.getByText(/Amount: .*3,000\.00/)).toBeInTheDocument();
     await settle();
   });
 
@@ -277,7 +281,10 @@ describe("duplicate catalogue products — the real add paths", () => {
     await waitFor(() => expect(qty(1)).toBe(2));
     await settle();
     clickNext(); await screen.findByLabelText(/global discount/i);
-    clickNext(); clickNext(); clickNext();
+    clickNext();
+    await screen.findByText("Line Items (1)");
+    expect(screen.getByText(/^2 × .*1,500\.00$/)).toBeInTheDocument();
+    clickNext(); clickNext();
     await screen.findByText(/Ready to Save/i);
     fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
     await waitFor(() => expect(mockInvoiceBulkSetItems).toHaveBeenCalledTimes(1));

@@ -30,7 +30,7 @@ export default class BillingSettingsErrorBoundary extends React.Component {
       const errorMsg = this.state.error?.message || "Unknown error";
       return (
         <div className="space-y-8">
-          <div className="rounded-3xl bg-white border border-slate-200 p-6 md:p-8 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
+          <div className="rounded-3xl bg-white border border-slate-200 p-6 md:p-8 card-shadow">
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-2xl bg-gradient-to-r from-[var(--color-brand)] to-[var(--color-brand-700)] text-white flex items-center justify-center shadow-sm shrink-0">
                 <Settings2 size={22} />
@@ -41,7 +41,7 @@ export default class BillingSettingsErrorBoundary extends React.Component {
               </div>
             </div>
           </div>
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-8 text-center" role="alert">
+          <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-8 text-center" role="alert">
             <div className="h-16 w-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-4">
               <AlertCircle size={32} />
             </div>

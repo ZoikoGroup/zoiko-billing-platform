@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   HandCoins, History, CheckCircle, XCircle, Ban, Loader2, AlertTriangle,
@@ -123,6 +123,11 @@ export default function PromiseToPayPage() {
   }, []);
 
   useEffect(() => { if (showCreateModal) fetchCustomers(); }, [showCreateModal, fetchCustomers]);
+  // Names for rows from an older server that does not send customer_name.
+  const customerNames = useMemo(
+    () => Object.fromEntries(customers.map((c) => [c.id, c.display_name || c.company_name])),
+    [customers],
+  );
 
   /* ---------------- actions ---------------- */
 
@@ -206,7 +211,12 @@ export default function PromiseToPayPage() {
     {
       key: "customer",
       label: "Customer",
-      render: (p) => <span className="font-medium text-slate-800">{p.customer_name || `#${p.customer_id}`}</span>,
+      render: (p) => (
+        <div className="min-w-0">
+          <p className="truncate font-medium text-slate-800">{p.customer_name || customerNames[p.customer_id] || "Unknown customer"}</p>
+          {p.invoice_number && <p className="truncate text-xs text-slate-500">{p.invoice_number}</p>}
+        </div>
+      ),
     },
     {
       key: "promise_amount",

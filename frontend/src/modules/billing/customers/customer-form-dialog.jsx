@@ -34,6 +34,7 @@ import { SubscriptionLimitReached } from "../../../components/billing-shared";
 import { getCurrencySelectOptions, getCountrySelectOptions, currencyStep} from "../../../utils/currency";
 import { getCustomerTaxFields } from "../utils/countryIntelligence";
 import { nameFieldError } from "../../../utils/text-validation";
+import { phoneInput, phoneProblem, PHONE_HINT } from "../../../utils/phone-rules";
 
 const CUSTOMER_TYPES = [
   { value: "business", label: "Business" },
@@ -59,13 +60,15 @@ const SELECT_CLASS = `${FORM_CONTROL_CLASS} bg-white`;
 // in their inline error.
 const NAME_FIELDS = { company_name: "Company name", display_name: "Display name" };
 
-/** Inline errors for the form's name fields, keyed by field; {} when all are fine. */
-function customerNameErrors(values) {
+/** Inline errors for the name fields and phone, keyed by field; {} when all are fine. */
+function customerFieldErrors(values) {
   const errors = {};
   for (const [field, label] of Object.entries(NAME_FIELDS)) {
     const msg = nameFieldError(label, values?.[field]);
     if (msg) errors[field] = msg;
   }
+  const phone = phoneProblem(values?.phone);
+  if (phone) errors.phone = phone;
   return errors;
 }
 
@@ -137,19 +140,19 @@ export default function CustomerFormDialog({
   };
 
   // Shown as the user types; Save stays disabled while any is present.
-  const nameErrors = customerNameErrors(values);
-  const hasNameErrors = Object.keys(nameErrors).length > 0;
+  const fieldErrors = customerFieldErrors(values);
+  const hasFieldErrors = Object.keys(fieldErrors).length > 0;
 
-  const textField = (field, label, { type = "text", required = false, placeholder, ariaLabel } = {}) => (
-    <Field label={label} htmlFor={`${idp}-${field}`} required={required} error={nameErrors[field]}>
+  const textField = (field, label, { type = "text", required = false, placeholder, ariaLabel, hint } = {}) => (
+    <Field label={label} htmlFor={`${idp}-${field}`} required={required} error={fieldErrors[field]} hint={hint}>
       <input
         id={`${idp}-${field}`}
         type={type}
         aria-label={ariaLabel}
         aria-required={required || undefined}
-        aria-invalid={nameErrors[field] ? true : undefined}
+        aria-invalid={fieldErrors[field] ? true : undefined}
         value={values[field] ?? ""}
-        onChange={set(field)}
+        onChange={type === "tel" ? phoneInput(set(field)) : set(field)}
         placeholder={placeholder}
         className={FORM_CONTROL_CLASS}
       />
@@ -194,7 +197,7 @@ export default function CustomerFormDialog({
             variant="primary"
             onClick={onSubmit}
             loading={loading}
-            disabled={(isCreate && !values.company_name) || hasNameErrors}
+            disabled={(isCreate && !values.company_name) || hasFieldErrors}
             className="min-h-11 sm:min-h-0"
           >
             {isCreate ? (loading ? "Creating..." : `Create ${singular}`) : loading ? "Saving..." : "Save Changes"}
@@ -219,7 +222,7 @@ export default function CustomerFormDialog({
             {textField("company_name", "Company Name", { required: true })}
             {textField("display_name", "Display Name")}
             {textField("email", "Email", { type: "email", required: isCreate })}
-            {textField("phone", "Phone")}
+            {textField("phone", "Phone", { type: "tel", hint: PHONE_HINT })}
             {textField("website", "Website", { placeholder: "https://example.com" })}
             <Field label="Customer Type" htmlFor={`${idp}-customer_type`}>
               <select

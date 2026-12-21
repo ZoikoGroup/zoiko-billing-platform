@@ -192,6 +192,18 @@ def mfa_step_up_enabled():
 
 
 @pytest.fixture(autouse=True)
+def _no_email_domain_lookups(monkeypatch):
+    """Saving an organization email looks its domain up in DNS. Tests use made-up
+    domains and must not need a network, so every domain has a mail server here;
+    tests/test_organization_email_bug39.py supplies its own answers."""
+    from types import SimpleNamespace
+
+    from app.core import email_domain
+
+    monkeypatch.setattr(email_domain, "_records", lambda domain, kind: [SimpleNamespace(exchange="mail.test.")])
+
+
+@pytest.fixture(autouse=True)
 def _clear_in_process_caches():
     """Every test gets a fresh in-memory DB (above) with auto-increment ids
     restarting at 1 — so any cache from a previous test would serve stale

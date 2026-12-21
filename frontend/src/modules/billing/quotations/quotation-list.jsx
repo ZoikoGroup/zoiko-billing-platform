@@ -4,12 +4,12 @@ import { FileSignature, Search, Filter, X, ChevronDown, RefreshCw, Plus, AlertCi
 import HRPage from "../../../components/HRPage";
 import { Button, Modal, Stepper } from "../../../components/billing-ui";
 import { quoteApi, customerApi, productApi, pricingApi } from "../../../service/billingService";
-import { formatDisplayDate, formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
+import { formatDisplayDate, formatDisplayCurrency, extractArray, deductionSign } from "../../../utils/billing-helpers";
 import { CalculationEngine } from "../utils/calculation-engine";
 import { ErrorState, EmptyState, PageSkeleton, DashboardStatCard, DASHBOARD_KPI_GRID, DashboardDateRangeFilter, Pagination, useConfirmationDialog, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import { useCurrency } from "../utils/CurrencyContext";
 import { useTerminology } from "../utils/TerminologyContext";
-import { useBillingDateRange } from "../utils/DateRangeContext";
+import { useListDateRange, LIST_DATE_RANGE_OPTIONS } from "../utils/DateRangeContext";
 import { useListUrlFilters } from "../utils/useListUrlFilters";
 import ActiveUrlFilterChips from "../utils/ActiveUrlFilterChips";
 import useLatestRequest from "../utils/useLatestRequest";
@@ -84,7 +84,7 @@ export default function QuotationListPage() {
   const urlFilters = useListUrlFilters(STATUS_FILTER_OPTIONS.map((o) => o.value));
   const statusFilter = urlFilters.status;
   const setStatusFilter = urlFilters.setStatus;
-  const { range: dateRangeValue, setRange: setDateRangeValue, customStart, customEnd, applyCustomRange, reset: resetDateRange, dateRange } = useBillingDateRange();
+  const { range: dateRangeValue, setRange: setDateRangeValue, customStart, customEnd, applyCustomRange, reset: resetDateRange, dateRange } = useListDateRange();
   const [showFilters, setShowFilters] = useState(() => Boolean(statusFilter));
   const [sortField, setSortField] = useState("created_at");
   const [sortDir, setSortDir] = useState("desc");
@@ -563,7 +563,7 @@ export default function QuotationListPage() {
           <DashboardStatCard title="Pipeline Value" value={kpiPipeline.value} currency={kpiPipeline.currency} subtitle={kpiPipeline.subtitle} tooltip={kpiPipeline.tooltip} icon={DollarSign} color="from-brand to-brand-hover" loading={summaryLoading} onClick={() => applyCard({ status: PIPELINE_STATUS_FILTER })} />
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-3xl card-shadow overflow-hidden">
           <div className="p-6 border-b border-slate-100">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3 flex-1 max-sm:basis-full">
@@ -632,7 +632,7 @@ export default function QuotationListPage() {
                   </select>
                   <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
                 </div>
-                <DashboardDateRangeFilter range={dateRangeValue} onRangeChange={(v) => { urlFilters.setAllDates(false); setDateRangeValue(v); }} customStart={customStart} customEnd={customEnd} onApplyCustom={(a, b) => { urlFilters.setAllDates(false); applyCustomRange(a, b); }} onResetCustom={resetDateRange} />
+                <DashboardDateRangeFilter range={dateRangeValue} onRangeChange={(v) => { urlFilters.setAllDates(false); setDateRangeValue(v); }} customStart={customStart} customEnd={customEnd} onApplyCustom={(a, b) => { urlFilters.setAllDates(false); applyCustomRange(a, b); }} onResetCustom={resetDateRange} options={LIST_DATE_RANGE_OPTIONS} />
                 {(statusFilter || urlFilters.allDates || dateRange.date_from || dateRange.date_to) && (
                   <button onClick={() => { urlFilters.clearUrlFilters(); resetDateRange(); setCurrentPage(1); }}
                     className="text-xs text-brand-600 hover:text-brand-700 font-medium">Clear filters</button>
@@ -1040,7 +1040,7 @@ export default function QuotationListPage() {
                 </div>
                 <div className="flex justify-between text-sm text-slate-600 mb-1">
                   <span>Discount</span>
-                  <span className="text-red-500">-{formatDisplayCurrency(calcWizardTotals().discount, wizardData.currency)}</span>
+                  <span className={`${Number(calcWizardTotals().discount) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(calcWizardTotals().discount)}{formatDisplayCurrency(calcWizardTotals().discount, wizardData.currency)}</span>
                 </div>
                 <div className="flex justify-between text-sm text-slate-600 mb-1">
                   <span>Tax</span>
@@ -1126,7 +1126,7 @@ export default function QuotationListPage() {
                   {calcWizardTotals().discount > 0 && (
                     <div className="flex justify-between text-sm text-red-500 mb-1">
                       <span>Discount</span>
-                      <span>-{formatDisplayCurrency(calcWizardTotals().discount, wizardData.currency)}</span>
+                      <span>{deductionSign(calcWizardTotals().discount)}{formatDisplayCurrency(calcWizardTotals().discount, wizardData.currency)}</span>
                     </div>
                   )}
                   {calcWizardTotals().taxAmount > 0 && (

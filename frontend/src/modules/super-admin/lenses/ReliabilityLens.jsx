@@ -123,7 +123,7 @@ export default function ReliabilityLens({ telemetry, jobs }) {
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       {/* R1: Subsystem Health */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <div>
             <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">R1 · Subsystem Health</h3>
@@ -150,7 +150,7 @@ export default function ReliabilityLens({ telemetry, jobs }) {
       </div>
 
       {/* R2: Integration Health */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <div>
             <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">R2 · Integration Health</h3>
@@ -174,7 +174,7 @@ export default function ReliabilityLens({ telemetry, jobs }) {
       </div>
 
       {/* R3: Queues & Jobs */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">R3 · Background Job Health</h3>
           <button
@@ -205,7 +205,7 @@ export default function ReliabilityLens({ telemetry, jobs }) {
       </div>
 
       {/* R4: SLO / Error Budget — real measured telemetry (G-05) */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">R4 · API Latency &amp; Errors</h3>
           <span className="text-xs font-semibold text-slate-600">

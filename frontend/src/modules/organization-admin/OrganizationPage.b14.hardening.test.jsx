@@ -104,11 +104,11 @@ describe("B14 save behaviour", () => {
   it("invalid email / phone / website are caught before the API, next to the field", async () => {
     await openEdit();
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "not-an-email" } });
-    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "call me" } });
+    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "12345" } });
     fireEvent.change(screen.getByLabelText("Website"), { target: { value: "nope" } });
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
-    expect(await screen.findByText("Enter a valid email address.")).toBeInTheDocument();
-    expect(screen.getByText(/Enter a valid phone number/)).toBeInTheDocument();
+    expect(await screen.findByText(/Enter a valid email address/)).toBeInTheDocument();
+    expect(screen.getByText(/Enter a valid phone number|phone numbers must have/)).toBeInTheDocument();
     expect(screen.getByText(/Enter a valid website/)).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toHaveAttribute("aria-invalid", "true");
     expect(m.update).not.toHaveBeenCalled();

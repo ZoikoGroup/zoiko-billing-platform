@@ -1611,7 +1611,7 @@ export default function SupportAccessPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         title={pageTitle}
         description="Ask a tenant for time-limited, read-only access. Once their organisation admin approves, you get a temporary user ID and password that stop working automatically. Everything is audited."

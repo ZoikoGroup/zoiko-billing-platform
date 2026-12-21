@@ -9,6 +9,9 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.core.credential_rules import validate_new_password, validate_public_email
+from app.core.organization_name import validate_organization_name
+from app.core.person_name import validate_person_name
+from app.core.phone_rules import validate_phone
 from app.modules.auth.country_currency import is_valid_currency_code
 from app.modules.auth.models import UserRole
 
@@ -70,6 +73,16 @@ class RegisterRequest(BaseModel):
     # intended_plan as PENDING and return a pay link; the plan activates when
     # the first payment clears.
     start_mode: Literal["trial", "paid"] = "trial"
+
+    @field_validator("organization", "legal_name")
+    @classmethod
+    def _check_names(cls, v: Optional[str], info) -> Optional[str]:
+        return validate_organization_name(v, "Legal name" if info.field_name == "legal_name" else "Organization name")
+
+    @field_validator("phone")
+    @classmethod
+    def _check_phone(cls, v: Optional[str]) -> Optional[str]:
+        return validate_phone(v)
 
     @model_validator(mode="after")
     def _password_or_google_ticket(self):
@@ -260,6 +273,21 @@ class UserCreateRequest(BaseModel):
     phone: Optional[str] = None
     send_invite: bool = True
 
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def _check_name(cls, v: Optional[str], info) -> Optional[str]:
+        return validate_person_name(v, "First name" if info.field_name == "first_name" else "Last name")
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, v: str) -> str:
+        return validate_public_email(v)
+
+    @field_validator("phone")
+    @classmethod
+    def _check_phone(cls, v: Optional[str]) -> Optional[str]:
+        return validate_phone(v)
+
 
 class UserUpdateRequest(BaseModel):
     first_name: Optional[str] = Field(None, min_length=1, max_length=120)
@@ -267,6 +295,16 @@ class UserUpdateRequest(BaseModel):
     role: Optional[UserRole] = None
     phone: Optional[str] = None
     is_active: Optional[bool] = None
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def _check_name(cls, v: Optional[str], info) -> Optional[str]:
+        return validate_person_name(v, "First name" if info.field_name == "first_name" else "Last name")
+
+    @field_validator("phone")
+    @classmethod
+    def _check_phone(cls, v: Optional[str]) -> Optional[str]:
+        return validate_phone(v)
 
 
 class UserListResponse(BaseModel):

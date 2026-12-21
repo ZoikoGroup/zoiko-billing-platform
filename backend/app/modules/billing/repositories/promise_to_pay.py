@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy import case, func
 
-from app.modules.billing.models import PromiseToPay, PromiseToPayStatus
+from app.modules.billing.models import BillingCustomer, Invoice, PromiseToPay, PromiseToPayStatus
 from app.modules.billing.repositories.base import BaseRepository
 
 _OPEN_STATUSES = (PromiseToPayStatus.PENDING.value, PromiseToPayStatus.OVERDUE.value)
@@ -69,7 +69,7 @@ class PromiseToPayRepository(BaseRepository[PromiseToPay]):
         if invoice_id:
             filters["invoice_id"] = invoice_id
         filters.pop("search_fields", None)
-        return super().list_paginated(
+        result = super().list_paginated(
             organization_id=organization_id,
             page=page,
             per_page=per_page,
@@ -80,6 +80,21 @@ class PromiseToPayRepository(BaseRepository[PromiseToPay]):
             search_fields=search_fields or ["notes"],
             **filters,
         )
+        self._load_related(result["items"])
+        return result
+
+    def _load_related(self, promises: List[PromiseToPay]) -> None:
+        """Load the page's customers and invoices in two queries, so each
+        row's customer_name/invoice_number/currency costs no query of its own."""
+        customer_ids = {p.customer_id for p in promises}
+        invoice_ids = {p.invoice_id for p in promises if p.invoice_id}
+        loaded = []
+        if customer_ids:
+            loaded += self.db.query(BillingCustomer).filter(BillingCustomer.id.in_(customer_ids)).all()
+        if invoice_ids:
+            loaded += self.db.query(Invoice).filter(Invoice.id.in_(invoice_ids)).all()
+        for promise in promises:
+            promise.customer, promise.invoice  # resolved from the session, no query
 
     def get_dashboard_stats(self, organization_id: int) -> Dict[str, Any]:
         """Single grouped-aggregate query instead of 7 separate round trips

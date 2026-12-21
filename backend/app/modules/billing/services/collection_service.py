@@ -330,14 +330,16 @@ class CollectionService:
 
     def get_collections_queue(self, organization_id: int) -> List[Dict[str, Any]]:
         overdue = self.invoice_repo.list_overdue_with_customer(organization_id)
+        open_cases = self.repo.open_cases_by_invoice(organization_id, [inv.id for inv in overdue])
         queue = []
         for inv in overdue:
-            existing_case = self.repo.get_by_invoice_open(organization_id, inv.id)
+            existing_case = open_cases.get(inv.id)
             queue.append({
                 "invoice_id": inv.id,
                 "invoice_number": inv.invoice_number,
                 "customer_id": inv.customer_id,
-                "customer_name": inv.customer.company_name if inv.customer else None,
+                "customer_name": (inv.customer.display_name or inv.customer.company_name) if inv.customer else None,
+                "currency": inv.currency,
                 "balance_due": money_json(inv.balance_due, inv.currency),
                 "due_date": inv.due_date,
                 "days_overdue": compute_days_overdue(inv.due_date),
@@ -463,8 +465,28 @@ class CollectionService:
             organization_id, currency_rates=build_currency_rates(self.db, organization_id),
         )
 
+        # BUG-61: the receivables page shows these next to the case counts,
+        # so it agrees with the Payments page ("Collected" = every cleared
+        # payment, all time) instead of showing 0 until a case is opened.
+        from datetime import date as _date
+
+        from app.modules.billing.models import Invoice
+        from app.modules.billing.services.metrics import BillingMetrics, overdue_invoice_clause
+        metrics = BillingMetrics(self.db, organization_id)
+        today = _date.today()
+        due_dates = [d for (d,) in self.db.query(Invoice.due_date).filter(
+            Invoice.organization_id == organization_id, overdue_invoice_clause(today),
+        ).all()]
+        receivables = {
+            "total_collected": metrics.collected_revenue(),
+            "open_invoice_count": sum(b["count"] for b in aging["buckets"]),
+            "overdue_invoice_count": len(due_dates),
+            "avg_days_overdue": round(sum((today - d).days for d in due_dates) / len(due_dates)) if due_dates else 0,
+        }
+
         return {
             **case_stats,
+            **receivables,
             "real_overdue_amount": real_overdue_amount,
             "real_amount_collected": real_amount_collected,
             "real_total_outstanding": real_total_outstanding,

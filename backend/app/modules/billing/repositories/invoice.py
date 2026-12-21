@@ -450,7 +450,7 @@ class InvoiceRepository(BaseRepository[Invoice]):
         ]
 
     def get_recent_activity(self, organization_id: int, limit: int = 10) -> List[Dict[str, Any]]:
-        history = self.db.query(InvoiceStatusHistory).filter(
+        history = self.db.query(InvoiceStatusHistory).options(joinedload(InvoiceStatusHistory.invoice)).filter(
             InvoiceStatusHistory.organization_id == organization_id,
         ).order_by(InvoiceStatusHistory.created_at.desc()).limit(limit).all()
 
@@ -458,6 +458,7 @@ class InvoiceRepository(BaseRepository[Invoice]):
             {
                 "id": h.id,
                 "invoice_id": h.invoice_id,
+                "invoice_number": h.invoice.invoice_number if h.invoice else None,
                 "from_status": h.from_status,
                 "to_status": h.to_status,
                 "changed_by": h.changed_by,

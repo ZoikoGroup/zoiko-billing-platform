@@ -192,10 +192,10 @@ class TestOrgAdminAuditTrail:
     def test_no_op_update_writes_no_audit_row(self, db_session, org_a):
         """Sending the same value back must not create audit noise."""
         actor = _make_user(db_session, org_a, UserRole.ORG_ADMIN, "admin@p15a.com")
-        target = _make_user(db_session, org_a, UserRole.BILLING_ADMIN, "target3@p15a.com", phone="555")
+        target = _make_user(db_session, org_a, UserRole.BILLING_ADMIN, "target3@p15a.com", phone="+1 555 010 0000")
 
         before_count = db_session.query(PlatformAuditLog).count()
-        update_user(target.id, UserUpdateRequest(phone="555"), current_user=actor, db=db_session)
+        update_user(target.id, UserUpdateRequest(phone="+1 555 010 0000"), current_user=actor, db=db_session)
         assert db_session.query(PlatformAuditLog).count() == before_count
 
     def test_deactivation_is_audited(self, db_session, org_a):

@@ -41,6 +41,15 @@ from app.services.email_service import send_credit_note_email
 
 logger = logging.getLogger("zoiko_billing")
 
+def _email_event_id(kind: str, record_id, trigger: str) -> str:
+    """Dedupe scope for a record email: the automatic send happens once per
+    record; every manual resend is its own send."""
+    if trigger == "manual_resend":
+        import uuid
+        return f"{kind}:{record_id}:resend:{uuid.uuid4().hex}"
+    return f"{kind}:{record_id}:{trigger}"
+
+
 CREDIT_NOTE_ALLOWED_FIELDS = {
     "customer_id", "credit_note_number", "credit_note_type",
     "subtotal", "discount_amount", "tax_amount",
@@ -386,6 +395,11 @@ class CreditNoteService:
                 db=self.db,
                 pdf_bytes=pdf_bytes,
                 pdf_filename=f"{cn.credit_note_number or f'credit-note-{cn.id}'}.pdf",
+                # BUG-15: one dedupe key per credit_note send. Without it the email engine keyed on
+                # template+recipient, so every credit note email after the first to a customer
+                # was dropped as a duplicate. The automatic send is idempotent per record;
+                # a manual resend is a new send each time.
+                event_id=_email_event_id("credit_note", cn.id, trigger),
             )
         except Exception as e:
             logger.warning("Failed to send credit note email for credit note %d: %s", cn.id, e)

@@ -239,48 +239,48 @@ export default function InvoiceSchedulesPage() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <Calendar className="h-5 w-5 text-brand-500" />
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Active Schedules</p>
+        <div className="kpi-card kpi-edge group p-5">
+          <div className="mb-1 flex items-start justify-between gap-2">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Active Schedules</p>
+            <span className="kpi-icon"><Calendar size={18} /></span>
           </div>
           <p className="text-2xl font-bold text-slate-900">{activeSchedules.length}</p>
           <p className="text-xs text-slate-500 mt-1">{schedules.length} total</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <CheckCircle className="h-5 w-5 text-emerald-500" />
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Due Today</p>
+        <div className="kpi-card kpi-edge group p-5">
+          <div className="mb-1 flex items-start justify-between gap-2">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Due Today</p>
+            <span className="kpi-icon"><CheckCircle size={18} /></span>
           </div>
           <p className="text-2xl font-bold text-emerald-700">{dueToday.length}</p>
           <p className="text-xs text-slate-500 mt-1">Ready to invoice</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <Clock className="h-5 w-5 text-blue-500" />
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Due This Week</p>
+        <div className="kpi-card kpi-edge group p-5">
+          <div className="mb-1 flex items-start justify-between gap-2">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Due This Week</p>
+            <span className="kpi-icon"><Clock size={18} /></span>
           </div>
           <p className="text-2xl font-bold text-blue-600">{dueThisWeek.length}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <Calendar className="h-5 w-5 text-amber-500" />
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Due This Month</p>
+        <div className="kpi-card kpi-edge group p-5">
+          <div className="mb-1 flex items-start justify-between gap-2">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Due This Month</p>
+            <span className="kpi-icon"><Calendar size={18} /></span>
           </div>
           <p className="text-2xl font-bold text-amber-600">{dueThisMonth.length}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <AlertCircle className="h-5 w-5 text-red-500" />
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Overdue</p>
+        <div className="kpi-card kpi-edge group p-5">
+          <div className="mb-1 flex items-start justify-between gap-2">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Overdue</p>
+            <span className="kpi-icon"><AlertCircle size={18} /></span>
           </div>
           <p className="text-2xl font-bold text-red-600">{overdue.length}</p>
           <p className="text-xs text-slate-500 mt-1">Past billing date</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <RefreshCw className="h-5 w-5 text-indigo-500" />
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Renewals</p>
+        <div className="kpi-card kpi-edge group p-5">
+          <div className="mb-1 flex items-start justify-between gap-2">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Renewals</p>
+            <span className="kpi-icon"><RefreshCw size={18} /></span>
           </div>
           <p className="text-2xl font-bold text-indigo-600">{renewalReminders.length}</p>
           <p className="text-xs text-slate-500 mt-1">Term ends this month</p>

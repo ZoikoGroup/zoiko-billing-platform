@@ -243,6 +243,9 @@ class PaymentService:
                     db=self.db,
                     subject=(payment_settings.get("receipt_email_subject") or "").strip() or None,
                     payment_notes=payment_settings.get("payment_notes") or "",
+                    # One receipt per payment (BUG-15: without a per-payment
+                    # key a customer's second receipt was dropped as a duplicate).
+                    event_id=f"payment_receipt:{organization_id}:{payment.id}",
                 )
         except Exception as e:
             logger.warning("Failed to send payment receipt email for payment %s: %s", payment_number, e)
@@ -403,11 +406,12 @@ class PaymentService:
         status: Optional[str] = None, payment_type: Optional[str] = None,
         sort_by: str = "payment_date", sort_order: str = "desc",
         date_from: Optional[str] = None, date_to: Optional[str] = None,
+        subscription_id: Optional[int] = None,
     ) -> Dict[str, Any]:
         return self.repo.list_paginated(
             organization_id=organization_id, page=page, per_page=per_page,
             sort_by=sort_by, sort_order=sort_order,
-            search_term=search_term, customer_id=customer_id,
+            search_term=search_term, customer_id=customer_id, subscription_id=subscription_id,
             status=status, payment_type=payment_type,
             date_from=date_from, date_to=date_to,
         )

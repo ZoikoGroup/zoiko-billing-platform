@@ -181,23 +181,23 @@ export default function SubscriptionReportsPage() {
           {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={fetchSubscriptions} /> : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Subscriptions</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Subscriptions</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{fSubscriptions.length}</p>
                   <p className="text-xs text-slate-500 mt-1">{active.length} active</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">MRR</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">MRR</p>
                   <p className="text-2xl font-bold text-emerald-700 mt-1 whitespace-nowrap">{formatCurrency(totalMRR, orgCurrency)}</p>
                   <p className="text-xs text-slate-500 mt-1 whitespace-nowrap">{formatCurrency(totalARR, orgCurrency)} ARR</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Churn Rate</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Churn Rate</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{churnRate.toFixed(1)}%</p>
                   <p className="text-xs text-slate-500 mt-1">{churnedCount} cancelled</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Est. LTV</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Est. LTV</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatLTV(reportingCurrency)}</p>
                   <p className="text-xs text-slate-500 mt-1">Per subscriber</p>
                 </div>
@@ -346,21 +346,21 @@ export default function SubscriptionReportsPage() {
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Monthly Recurring Revenue</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Monthly Recurring Revenue</p>
                   <p className="text-2xl font-bold text-emerald-700 mt-1 whitespace-nowrap">{formatCurrency(totalMRR, orgCurrency)}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Annual Recurring Revenue</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Annual Recurring Revenue</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(totalARR, orgCurrency)}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg Revenue/Sub</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Avg Revenue/Sub</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(avgRevenuePerSub, orgCurrency)}</p>
                   <p className="text-xs text-slate-500 mt-1">Monthly</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Estimated LTV</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Estimated LTV</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatLTV(reportingCurrency)}</p>
                   <p className="text-xs text-slate-500 mt-1">24-month estimate</p>
                 </div>
@@ -461,16 +461,16 @@ export default function SubscriptionReportsPage() {
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Months Tracked</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Months Tracked</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{monthlyChartData.length}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg Monthly Growth</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Avg Monthly Growth</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{formatCurrency(totalValue / Math.max(monthlyChartData.length, 1), orgCurrency)}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg Subs/Month</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Avg Subs/Month</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{(fSubscriptions.length / Math.max(monthlyChartData.length, 1)).toFixed(1)}</p>
                 </div>
               </div>

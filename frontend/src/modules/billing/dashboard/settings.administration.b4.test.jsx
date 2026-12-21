@@ -90,3 +90,11 @@ describe("B4-08 Administration tab", () => {
     expect([...document.querySelectorAll("style")].some((s) => s.textContent.includes("display:none"))).toBe(false);
   });
 });
+
+describe("BUG-25 settings tab bar", () => {
+  it("has no vertical scrollbar: the strip's padding holds the active underline", async () => {
+    render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
+    const bar = await screen.findByRole("tablist", { name: "Billing settings tabs" });
+    expect(bar).toHaveClass("overflow-x-auto", "overflow-y-hidden", "p-1.5");
+  });
+});

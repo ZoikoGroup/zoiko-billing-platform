@@ -178,7 +178,7 @@ export default function KillSwitchPage() {
   const expiryPassed = expiresAt ? expiresAt.getTime() <= Date.now() : false;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         title="Billing Kill Switch"
         description="Pause or resume the one live commercial-charging path in this platform: new platform subscription creation and activation. Every change is audited (ZB-COM-BILL-001 §30.1)."
@@ -206,7 +206,7 @@ export default function KillSwitchPage() {
                 Couldn't refresh: {error} Showing the last loaded state.
               </p>
             )}
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Commercial Subscription Charging</p>

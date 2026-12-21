@@ -76,4 +76,14 @@ describe("Forecast page", () => {
     render(<MemoryRouter><ForecastReport /></MemoryRouter>);
     expect(await screen.findByText("Service unavailable")).toBeInTheDocument();
   });
+
+  it("BUG-13: every column of the month-by-month table has a visible header, including Type", async () => {
+    m.revenue.mockResolvedValue(series([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 120, 150]));
+    m.reporting.mockResolvedValue({ mrr: 900, reporting_currency: "USD", mrr_trend: [] });
+    render(<MemoryRouter><ForecastReport /></MemoryRouter>);
+    await screen.findByText(/A projection appears after 3 months/);
+    const headers = within(screen.getByRole("table")).getAllByRole("columnheader").map((th) => th.textContent.trim());
+    expect(headers).toEqual(["Month", "Billed", "Collected", "MRR", "Type"]);
+    within(screen.getByRole("table")).getAllByRole("columnheader").forEach((th) => expect(th.querySelector(".sr-only")).toBeNull());
+  });
 });

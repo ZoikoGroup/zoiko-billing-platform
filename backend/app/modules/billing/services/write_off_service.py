@@ -42,6 +42,15 @@ from app.services.email_service import send_write_off_email
 
 logger = logging.getLogger("zoiko_billing")
 
+def _email_event_id(kind: str, record_id, trigger: str) -> str:
+    """Dedupe scope for a record email: the automatic send happens once per
+    record; every manual resend is its own send."""
+    if trigger == "manual_resend":
+        import uuid
+        return f"{kind}:{record_id}:resend:{uuid.uuid4().hex}"
+    return f"{kind}:{record_id}:{trigger}"
+
+
 WRITE_OFF_ALLOWED_FIELDS = {
     "customer_id", "write_off_number", "write_off_type", "adjustment_type",
     "amount", "invoice_id", "write_off_source", "reason", "notes",
@@ -403,6 +412,14 @@ class WriteOffService:
             **result,
         }
 
+    def _invoice_number(self, write_off: WriteOff, organization_id: int) -> str:
+        if not write_off.invoice_id:
+            return ""
+        from app.modules.billing.models import Invoice
+        inv = self.db.query(Invoice.invoice_number).filter(
+            Invoice.id == write_off.invoice_id, Invoice.organization_id == organization_id).first()
+        return (inv[0] if inv else "") or ""
+
     def _send_email_best_effort(
         self, write_off: WriteOff, organization_id: int, actor_id: int, trigger: str,
         raise_on_missing_email: bool = False,
@@ -440,6 +457,12 @@ class WriteOffService:
                 db=self.db,
                 pdf_bytes=pdf_bytes,
                 pdf_filename=f"{write_off.write_off_number or f'write-off-{write_off.id}'}.pdf",
+                # BUG-15: one dedupe key per write_off send. Without it the email engine keyed on
+                # template+recipient, so every write off email after the first to a customer
+                # was dropped as a duplicate. The automatic send is idempotent per record;
+                # a manual resend is a new send each time.
+                event_id=_email_event_id("write_off", write_off.id, trigger),
+                invoice_number=self._invoice_number(write_off, organization_id),
             )
         except Exception as e:
             logger.warning("Failed to send write-off email for write-off %d: %s", write_off.id, e)

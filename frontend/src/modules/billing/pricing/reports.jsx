@@ -25,7 +25,7 @@ const TABS = [
 
 function ReportSection({ title, icon: Icon, children }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)] min-w-0">
+    <div className="bg-white border border-slate-200 rounded-3xl p-6 card-shadow min-w-0">
       <div className="flex items-center gap-3 mb-6">
         <div className="h-10 w-10 rounded-xl bg-gradient-to-r from-brand to-brand-hover text-white flex items-center justify-center shrink-0">
           <Icon size={22} />
@@ -39,7 +39,7 @@ function ReportSection({ title, icon: Icon, children }) {
 
 function StatBox({ label, value }) {
   return (
-    <div className="bg-slate-50 rounded-2xl p-4 border border-slate-100 min-w-0">
+    <div className="kpi-card kpi-edge p-4">
       <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider truncate">{label}</p>
       <p className="text-2xl font-extrabold text-slate-800 mt-1 whitespace-nowrap overflow-hidden text-ellipsis">{value}</p>
     </div>

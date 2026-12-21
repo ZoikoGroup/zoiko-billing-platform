@@ -45,7 +45,7 @@ export default function GovernanceLens({ readiness, activity }) {
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       {/* G1: Approval Center */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">G1 · Approval Center</h3>
           <button
@@ -95,7 +95,7 @@ export default function GovernanceLens({ readiness, activity }) {
       </div>
 
       {/* G2: Privileged Access */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">G2 · Privileged Access (JIT)</h3>
           <button
@@ -125,7 +125,7 @@ export default function GovernanceLens({ readiness, activity }) {
       </div>
 
       {/* G3: Audit & Evidence */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">G3 · Audit &amp; Evidence</h3>
           <button
@@ -162,7 +162,7 @@ export default function GovernanceLens({ readiness, activity }) {
       </div>
 
       {/* G4: Release Control */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">G4 · Release Control</h3>
           <button

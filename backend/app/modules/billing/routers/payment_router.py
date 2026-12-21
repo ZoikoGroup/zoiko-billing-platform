@@ -150,6 +150,7 @@ def list_payments(
     per_page: int = Query(20, ge=1),
     search_term: Optional[str] = Query(None),
     customer_id: Optional[int] = Query(None),
+    subscription_id: Optional[int] = Query(None),
     status: Optional[str] = Query(None),
     payment_type: Optional[str] = Query(None),
     date_from: Optional[str] = Query(None),
@@ -159,6 +160,7 @@ def list_payments(
 ):
     svc = PaymentService(db)
     return svc.list_payments(
+        subscription_id=subscription_id,
         organization_id=current_user.organization_id,
         page=page,
         per_page=per_page,

@@ -19,6 +19,7 @@ import { KpiGrid, KpiCard } from "../utils/KpiGrid";
 import { SettingsSaveBar, OverflowMenu, DataTable, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import { formatDisplayDate, formatDisplayDateTime } from "../../../utils/billing-helpers";
+import { phoneInput, phoneProblem } from "../../../utils/phone-rules";
 
 const TABS = [
   { id: "general", label: "General", icon: Building2 },
@@ -588,10 +589,10 @@ function Select({ id, value, onChange, options, className = "", ariaLabel, ariaD
   );
 }
 
-function Input({ id, value, onChange, type = "text", placeholder, min, max, step, className = "", ariaLabel, ariaDescribedBy, suffix, disabled }) {
+function Input({ id, value, onChange, onBlur, type = "text", placeholder, min, max, step, className = "", ariaLabel, ariaDescribedBy, suffix, disabled }) {
   const highlightClass = useHighlightClass(id);
   const input = (
-    <input id={id} type={type} value={value ?? ""} onChange={onChange} placeholder={placeholder} disabled={disabled}
+    <input id={id} type={type} value={value ?? ""} onChange={onChange} onBlur={onBlur} placeholder={placeholder} disabled={disabled}
       min={min} max={max} step={step} aria-label={ariaLabel} aria-describedby={ariaDescribedBy}
       className={`${CONTROL_BASE} h-10 ${suffix ? "pr-14" : ""} ${highlightClass} ${className}`} />
   );
@@ -811,6 +812,9 @@ const fmtMonthDay = (v) => {
   const [m, d] = String(v || "").split("-").map(Number);
   return m >= 1 && m <= 12 && d ? `${MONTHS[m - 1]} ${d}` : (v || "—");
 };
+// One value for the whole format preview, so only the formatting differs (BUG-40).
+const SAMPLE_AMOUNT = 123456.78;
+
 const PROFILE_FIELDS = ["company_name", "billing_email", "address_line1", "city", "postal_code", "country"];
 
 export default function BillingSettingsPage() {
@@ -1192,7 +1196,23 @@ export default function BillingSettingsPage() {
     setForm((prev) => ({ ...prev, [field]: !prev[field] }));
   };
 
+  // The selected country sets the length of a number typed without its country
+  // code; a number saved earlier is only held to the general rule.
+  const billingPhoneProblem = () => phoneProblem(
+    form.billing_phone,
+    form.billing_phone === original?.billing_phone ? {} : { country: form.country },
+  );
+
   const handleSave = async () => {
+    const badPhone = billingPhoneProblem();
+    if (badPhone) {
+      setSaved(false);
+      setFieldErrors({ billing_phone: badPhone });
+      setError(`Billing Phone: ${badPhone}`);
+      setActiveTab("general");
+      setTimeout(() => highlightField("billing_phone"), 200);
+      return false;
+    }
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -1239,11 +1259,12 @@ export default function BillingSettingsPage() {
       const msg = err.message || "Failed to save configuration. Please try again.";
       setError(msg);
       if (msg.includes(":")) {
-        const parts = msg.split(",");
+        // "Validation failed: billing_phone: <reason>; website: <reason>"
         const errs = {};
-        parts.forEach((p) => {
-          const [key, val] = p.split(":");
-          if (key && val) errs[key.trim()] = val.trim();
+        msg.replace(/^Validation failed:\s*/i, "").split(";").forEach((p) => {
+          const at = p.indexOf(":");
+          const key = p.slice(0, at).trim();
+          if (at > 0 && /^[a-z0-9_]+$/.test(key)) errs[key] = p.slice(at + 1).trim();
         });
         if (Object.keys(errs).length > 0) setFieldErrors(errs);
       }
@@ -1408,7 +1429,7 @@ export default function BillingSettingsPage() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-7xl bg-transparent text-slate-800 sm:p-6 font-sans min-h-screen space-y-6" aria-label="Loading billing configuration">
+      <div className="mx-auto max-w-7xl text-slate-800 space-y-6" aria-label="Loading billing configuration">
         <div className="rounded-2xl bg-white border border-slate-200 p-6 md:p-8 shadow-sm animate-pulse">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-2xl bg-slate-200 shrink-0" />
@@ -1445,7 +1466,7 @@ export default function BillingSettingsPage() {
 
   if (loadFailed) {
     return (
-      <div className="mx-auto max-w-7xl bg-transparent text-slate-800 sm:p-6 font-sans min-h-screen space-y-6">
+      <div className="mx-auto max-w-7xl text-slate-800 space-y-6">
         <ErrorState title="Couldn't load billing configuration" message={error} onRetry={fetchConfig} />
       </div>
     );
@@ -1453,7 +1474,7 @@ export default function BillingSettingsPage() {
 
   return (
     <HighlightContext.Provider value={highlightedField}>
-    <div className="mx-auto max-w-7xl bg-transparent text-slate-800 sm:p-6 font-sans min-h-screen space-y-6">
+    <div className="mx-auto max-w-7xl text-slate-800 space-y-6">
       <style>{`
         @keyframes fieldHighlightPulse {
           0% { box-shadow: 0 0 0 0 rgba(234, 179, 8, 0.5); border-color: #eab308; }
@@ -1658,7 +1679,9 @@ export default function BillingSettingsPage() {
       })()}
 
       <div className="rounded-2xl border border-slate-200 bg-gradient-to-b from-white to-slate-50/95 p-1.5 shadow-sm">
-        <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Billing settings tabs">
+        {/* BUG-25: the active underline sits 6px below its tab. The strip's own
+            padding (-m/p-1.5) holds it, or it overflows and adds a vertical scrollbar. */}
+        <div className="-m-1.5 flex gap-1 overflow-x-auto overflow-y-hidden p-1.5" role="tablist" aria-label="Billing settings tabs">
           {TABS.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -1715,7 +1738,8 @@ export default function BillingSettingsPage() {
                 <Input id="support_email" ariaLabel="Support Email" type="email" placeholder="support@example.com" value={form.support_email} onChange={(e) => update("support_email", e.target.value)} />
               </Field>
               <Field id="billing_phone" label="Billing Phone" description="Printed on invoices. Include the country code." error={fieldErrors.billing_phone}>
-                <Input id="billing_phone" ariaLabel="Billing Phone" type="tel" placeholder="+1 555 010 0000" value={form.billing_phone} onChange={(e) => update("billing_phone", e.target.value)} />
+                <Input id="billing_phone" ariaLabel="Billing Phone" type="tel" placeholder="+1 555 010 0000" value={form.billing_phone} onChange={phoneInput((e) => update("billing_phone", e.target.value))}
+                  onBlur={() => { const problem = billingPhoneProblem(); if (problem) setFieldErrors((prev) => ({ ...prev, billing_phone: problem })); }} />
               </Field>
               <Field id="logo_url" label="Logo URL" description="Public link to a PNG or JPG logo (https://). Used on invoices, quotes and emails." error={fieldErrors.logo_url}>
                 <div className="flex items-center gap-3">
@@ -1863,8 +1887,8 @@ export default function BillingSettingsPage() {
 
             <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 text-sm sm:grid-cols-4" aria-label="How your settings look">
               {[
-                ["Amount", formatCurrency(123456.78, form.base_currency, form.currency_symbol_position)],
-                ["Number", formatNumber(1234567.89, getEffectiveLocale(form.language, form.base_currency), form.currency_precision)],
+                ["Amount", formatCurrency(SAMPLE_AMOUNT, form.base_currency, form.currency_symbol_position)],
+                ["Number", formatNumber(SAMPLE_AMOUNT, getEffectiveLocale(form.language, form.base_currency), form.currency_precision)],
                 ["Today", sampleDate(form.date_format)],
                 ["Fiscal year", `${form.fiscal_year_start || "—"} → ${form.fiscal_year_end || "—"}`],
               ].map(([k, v]) => (

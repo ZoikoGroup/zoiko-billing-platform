@@ -61,7 +61,7 @@ export default function WorkspaceHelpPage() {
   const [openFaq, setOpenFaq] = useState(null);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8" style={{ background: "#ffffff", minHeight: "calc(100vh - 4rem)" }}>
+    <div>
       <WorkspaceHeader title="Help & Documentation" subtitle="Billing guides and support" icon={HelpCircle} />
 
       <div className="mb-8">

@@ -25,7 +25,7 @@ export const CUSTOMER_LIMIT_KEY = "billing.customer.max";
 export const NEAR_LIMIT_PERCENT = 80;
 
 /**
- * { limit, used, remaining, reached, near } from a plan-limits payload, or
+ * { limit, used, remaining, reached, near, trial } from a plan-limits payload, or
  * null when the plan has no customer cap (value null = unlimited /
  * contract-governed) or usage wasn't counted.
  */
@@ -41,6 +41,7 @@ export function customerLimitFromPlanLimits(payload) {
     used,
     remaining: Math.max(limit - used, 0),
     reached,
+    trial: payload?.trial === true,
     near: !reached && limit > 0 && (used / limit) * 100 >= NEAR_LIMIT_PERCENT,
   };
 }
@@ -74,13 +75,14 @@ export function customerLimitError(customerLimit) {
     currentUsage: customerLimit.used,
     limit: customerLimit.limit,
     remaining: customerLimit.remaining,
+    trial: customerLimit.trial,
   };
 }
 
 /** Page banner: limit reached (amber alert) or near it (quiet hint). Renders nothing otherwise. */
 export function CustomerLimitBanner({ customerLimit, plural = "Customers" }) {
   if (!customerLimit || (!customerLimit.reached && !customerLimit.near)) return null;
-  const { limit, used, remaining, reached } = customerLimit;
+  const { limit, used, remaining, reached, trial } = customerLimit;
   const noun = plural.toLowerCase();
 
   if (reached) {
@@ -89,12 +91,12 @@ export function CustomerLimitBanner({ customerLimit, plural = "Customers" }) {
         className="mb-4 flex flex-wrap items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
         <Lock size={18} className="mt-0.5 shrink-0 text-amber-600" />
         <div className="min-w-0 flex-1">
-          <p className="font-semibold">You've reached your plan's limit of {limit} {noun}.</p>
+          <p className="font-semibold">You've reached your {trial ? "free trial's" : "plan's"} limit of {limit} {noun}.</p>
           <p className="mt-0.5 text-amber-800/90">
             {used > limit
-              ? `You have ${used} ${noun}, which is above your current plan's limit. `
+              ? `You have ${used} ${noun}, which is above your ${trial ? "free trial's" : "current plan's"} limit. `
               : ""}
-            Upgrade your plan to add more {noun}.
+            {trial ? "Activate a paid plan" : "Upgrade your plan"} to add more {noun}.
           </p>
         </div>
         <Link to={SUBSCRIPTION_PAGE}
@@ -110,7 +112,7 @@ export function CustomerLimitBanner({ customerLimit, plural = "Customers" }) {
       className="mb-4 flex flex-wrap items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
       <AlertTriangle size={18} className="mt-0.5 shrink-0 text-sky-600" />
       <p className="min-w-0 flex-1">
-        You're using {used} of {limit} {noun} on your plan ({remaining} left).
+        You're using {used} of {limit} {noun} {trial ? "in your free trial" : "on your plan"} ({remaining} left).
         {" "}Upgrade before you reach the limit to keep adding {noun}.
       </p>
       <Link to={SUBSCRIPTION_PAGE} className="shrink-0 text-xs font-semibold text-sky-700 underline-offset-2 hover:underline">

@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { FileDown } from "lucide-react";
+import { AlertCircle, CheckCircle2, Download, FileDown, Info, Link2, Package, Send } from "lucide-react";
 import { downloadExportJson, downloadExportPackage, getExportContext, listExportBatches, listExportTargets, runExport } from "../../service/accountingExportService";
-import { PageHeader, Button } from "../../components/billing-ui";
-import { ErrorState, Spinner, EmptyState } from "../../components/billing-shared";
+import { PageHeader, Button, DataTable, Field, FORM_CONTROL_CLASS, Select } from "../../components/billing-ui";
+import { ErrorState, Spinner, StatusBadge } from "../../components/billing-shared";
+import { formatDisplayDate, formatDisplayDateTime } from "../../utils/billing-helpers";
+import PanelSection from "./PanelSection";
 
 const LABELS = { file_json: "JSON file download", zoikosuite: "ZoikoSuite" };
 const NOT_CONNECTED = "Not connected \u2014 available once your ZoikoSuite connection is set up";
@@ -19,6 +21,23 @@ const RECON = {
 /** Old servers send no states: never infer "Matched" from the old boolean, because that never meant ZoikoSuite confirmed anything. */
 const deliveryLabel = (b) => DELIVERY[b.delivery_state] || "Not recorded";
 const reconLabel = (b) => RECON[b.reconciliation_state] || "Not verified";
+
+const GREEN = "bg-emerald-100 text-emerald-700";
+const AMBER = "bg-amber-100 text-amber-700";
+const RED = "bg-red-100 text-red-700";
+const DELIVERY_COLOR = { POSTED: GREEN, DUPLICATE_POSTED: GREEN, QUEUED: AMBER, SUBMITTED_PENDING: AMBER, UNKNOWN: AMBER, BLOCKED: RED, REJECTED: RED, CONFLICT: RED };
+const RECON_COLOR = { MATCHED_AS_OF: GREEN, PARTIAL: AMBER, MISMATCH: RED };
+const NEUTRAL = "bg-slate-100 text-slate-600";
+const badge = (label, color) => <StatusBadge status={label} options={[{ value: label, label, color: color || NEUTRAL }]} />;
+
+const COLUMNS = [
+  { key: "period", label: "Period", mobileRole: "title", render: (b) => `${formatDisplayDate(b.period_start)} to ${formatDisplayDate(b.period_end)}` },
+  { key: "target", label: "Target", render: (b) => labelOf(b.target) },
+  { key: "records_sent", label: "Sent", numeric: true },
+  { key: "records_failed", label: "Failed", numeric: true },
+  { key: "delivery", label: "Delivery", render: (b) => badge(deliveryLabel(b), DELIVERY_COLOR[b.delivery_state]) },
+  { key: "reconciliation", label: "Reconciliation", render: (b) => badge(reconLabel(b), RECON_COLOR[b.reconciliation_state]) },
+];
 
 /** Readable name for a target code; the code itself is never shown. */
 const labelOf = (code) => LABELS[code] || "Other target";
@@ -134,63 +153,63 @@ export default function AccountingExportPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Accounting export" description="Send invoices, payments, tax and credit/debit notes to your accounting system, or download them as a JSON file. Re-running a period never duplicates." icon={FileDown} />
-      {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
-      <dl aria-label="Export context" className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm md:grid-cols-5">
-        {[["Organization", context?.organization], ["Seller", context?.seller], ["Destination", context?.destination || "ZoikoSuite"],
-          ["Environment", context?.environment], ["Data as of", context?.data_as_of ? new Date(context.data_as_of).toUTCString() : null]].map(([k, v]) => (
-          <div key={k}><dt className="text-slate-500">{k}</dt><dd>{v || "Not recorded"}</dd></div>
-        ))}
-      </dl>
-      <section aria-label="ZoikoSuite connection" className="rounded border p-3 text-sm">
-        <h2 className="font-medium">ZoikoSuite</h2>
-        {connection?.state === "CONNECTED" ? (
-          <p>Connected</p>
-        ) : (
-          <>
-            <p>Not connected &middot; {connection?.detail || "Connection unavailable"}</p>
-            <div className="mt-2 flex gap-2">
-              <Button disabled aria-disabled="true">Send to ZoikoSuite</Button>
-              <Button disabled aria-disabled="true">Check connection</Button>
-            </div>
-          </>
-        )}
-        <p className="mt-2 text-slate-600">Downloading a file is not the same as posting to ZoikoSuite. Nothing is marked as matched until ZoikoSuite confirms it.</p>
-      </section>
-      <p role="status" aria-live="polite" className="text-sm text-emerald-800">{notice}</p>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="text-sm">Target
-          <select aria-label="Target" className="block rounded border px-2 py-1" value={target} onChange={(e) => setTarget(e.target.value)}>
-            {targets.map((t) => (
-              <option key={t.code} value={t.code} disabled={!t.available}>
-                {t.available ? t.label : `${t.label} (not connected)`}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">From<input aria-label="From" type="date" className="block rounded border px-2 py-1" value={start} onChange={(e) => setStart(e.target.value)} /></label>
-        <label className="text-sm">To<input aria-label="To" type="date" className="block rounded border px-2 py-1" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
-        <Button onClick={submit} disabled={busy || !usable || !start || !end}>{target === "file_json" ? "Download JSON file" : "Export period"}</Button>
-        <Button onClick={downloadPackage} disabled={busy || !start || !end}>Download CSV + JSON package</Button>
+      {error ? (
+        <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <AlertCircle size={16} aria-hidden="true" className="mt-0.5 shrink-0" /><span>{error}</span>
+        </div>
+      ) : null}
+      {/* Always in the page, so a new message is announced by screen readers. */}
+      <div role="status" aria-live="polite" className={notice ? "flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" : "sr-only"}>
+        {notice ? <><CheckCircle2 size={16} aria-hidden="true" className="mt-0.5 shrink-0" /><span>{notice}</span></> : null}
       </div>
-      {targets.filter((t) => !t.available).map((t) => (
-        <p key={t.code} className="text-sm text-slate-600">{t.label}: {t.reason}</p>
-      ))}
-      {batches.length === 0 ? (
-        <EmptyState title="No exports yet" message="Choose a period and export it." />
-      ) : (
-        <table className="w-full text-sm">
-          <caption className="sr-only">Accounting export history</caption>
-          <thead><tr className="text-left"><th scope="col">Period</th><th scope="col">Target</th><th scope="col">Sent</th><th scope="col">Failed</th><th scope="col">Delivery</th><th scope="col">Reconciliation</th></tr></thead>
-          <tbody>
-            {batches.map((b) => (
-              <tr key={b.id}>
-                <td>{b.period_start} to {b.period_end}</td><td>{labelOf(b.target)}</td><td>{b.records_sent}</td>
-                <td>{b.records_failed}</td><td>{deliveryLabel(b)}</td><td>{reconLabel(b)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+
+      <PanelSection title="Export details" icon={Info} aria-label="Export details">
+        <dl aria-label="Export context" className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          {[["Organization", context?.organization], ["Seller", context?.seller], ["Destination", context?.destination || "ZoikoSuite"],
+            ["Environment", context?.environment], ["Data as of", context?.data_as_of ? formatDisplayDateTime(context.data_as_of, { zone: true }) : null]].map(([k, v]) => (
+            <div key={k} className="min-w-0">
+              <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">{k}</dt>
+              <dd className="mt-1 text-sm font-medium text-slate-800 wrap-anywhere">{v || "Not recorded"}</dd>
+            </div>
+          ))}
+        </dl>
+      </PanelSection>
+
+      <PanelSection title="ZoikoSuite" icon={Link2} aria-label="ZoikoSuite connection"
+        description={connection?.state === "CONNECTED" ? "Connected" : <>Not connected &middot; {connection?.detail || "Connection unavailable"}</>}
+        action={connection?.state === "CONNECTED" ? null : (
+          <div className="flex flex-wrap gap-2">
+            <Button icon={Send} disabled aria-disabled="true">Send to ZoikoSuite</Button>
+            <Button disabled aria-disabled="true">Check connection</Button>
+          </div>
+        )}>
+        <p className="mt-4 border-t border-slate-100 pt-4 text-xs leading-5 text-slate-600">Downloading a file is not the same as posting to ZoikoSuite. Nothing is marked as matched until ZoikoSuite confirms it.</p>
+      </PanelSection>
+
+      <PanelSection title="Export a period" icon={FileDown} aria-label="Export a period" description="Choose where to send the records and which dates to include.">
+        <div className="mt-5 grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Field label="Target" htmlFor="export-target" className="sm:col-span-2 lg:col-span-1">
+            <Select id="export-target" value={target} onChange={setTarget} placeholder=""
+              options={targets.map((t) => ({ value: t.code, label: t.available ? t.label : `${t.label} (not connected)`, disabled: !t.available }))} />
+          </Field>
+          <Field label="From" htmlFor="export-from">
+            <input id="export-from" type="date" className={FORM_CONTROL_CLASS} value={start} max={end || undefined} onChange={(e) => setStart(e.target.value)} />
+          </Field>
+          <Field label="To" htmlFor="export-to">
+            <input id="export-to" type="date" className={FORM_CONTROL_CLASS} value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} />
+          </Field>
+        </div>
+        {targets.filter((t) => !t.available).map((t) => (
+          <p key={t.code} className="mt-3 text-xs text-slate-600">{t.label}: {t.reason}</p>
+        ))}
+        <div className="mt-5 flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
+          <Button icon={Package} onClick={downloadPackage} disabled={busy || !start || !end}>Download CSV + JSON package</Button>
+          <Button variant="primary" icon={target === "file_json" ? Download : Send} onClick={submit} disabled={busy || !usable || !start || !end}>{target === "file_json" ? "Download JSON file" : "Export period"}</Button>
+        </div>
+      </PanelSection>
+
+      <DataTable caption="Accounting export history" columns={COLUMNS} data={batches} rowKey={(b) => b.id}
+        emptyTitle="No exports yet" emptyMessage="Choose a period and export it." emptyIcon={FileDown} />
     </div>
   );
 }

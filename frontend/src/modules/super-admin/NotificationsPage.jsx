@@ -214,7 +214,7 @@ export default function NotificationsPage() {
   );
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         title={title}
         description={`Open attention items and platform audit events from other admins (last ${windowDays} days). The bell in the top bar shows the same unread count.`}

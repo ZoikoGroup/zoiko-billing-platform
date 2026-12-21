@@ -1,6 +1,6 @@
 import { Component, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, AlertTriangle, Check, CheckCircle, Minus, RefreshCw, Search, Star, Clock, X, ChevronDown, Calendar, Download, ChevronRight, ChevronLeft, TrendingUp, TrendingDown, FileText, Sparkles, Lock } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowUpRight, Check, CheckCircle, Minus, RefreshCw, Search, Star, Clock, X, ChevronDown, Calendar, Download, ChevronRight, ChevronLeft, TrendingUp, TrendingDown, FileText, Sparkles, Lock } from "lucide-react";
 import { errorReferenceFor, formatReference } from "../service/errorReference";
 import { formatCompactMoney, formatCompactNumber } from "../utils/billing-helpers";
 // ZB-SA-CMD-003 §17 — Domain B containment: shared export entry points are
@@ -12,6 +12,7 @@ import { assertExportsAllowed, getExportSuppression, triggerDownload } from "../
 // to every one of them. The stat-card sparkline below is hand-rolled SVG for
 // exactly this reason; ExecutiveSummary is likewise recharts-free by design.
 import { ExecutiveSummary } from "./executive-summary";
+import { accentOf, KpiRing, KpiSparkline, percentOf } from "./kpi-visuals";
 import { CrumbLink, OverflowMenu } from "./billing-ui";
 import useMediaQuery, { BELOW_SM } from "../hooks/useMediaQuery";
 
@@ -320,7 +321,7 @@ export function Pagination({ page, totalPages, onPageChange, children }) {
  * (Invoice Dashboard is the reference implementation these were lifted from)
  * ---------------------------------------------------------------------- */
 
-export const DASHBOARD_KPI_GRID = "grid gap-5 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4";
+export const DASHBOARD_KPI_GRID = "kpi-rows grid gap-3 grid-cols-2 sm:gap-4 xl:grid-cols-4";
 export const DASHBOARD_CHART_GRID = "grid gap-6 xl:grid-cols-2 items-stretch";
 export const DASHBOARD_CHART_GRID_3 = "grid gap-6 md:grid-cols-2 xl:grid-cols-3 items-stretch";
 export const DASHBOARD_TIME_RANGES = ["week", "month", "quarter", "year"];
@@ -483,7 +484,7 @@ export function DashboardHeader({
     : [];
 
   return (
-    <div className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-6 md:p-8 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
+    <div className="page-hero card-shadow rounded-3xl bg-white border border-slate-200 p-4 sm:p-6">
       {crumbs.length > 0 && (
         <nav aria-label="Breadcrumb" className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-500 sm:mb-3">
           {crumbs.map((crumb, idx) => {
@@ -505,12 +506,12 @@ export function DashboardHeader({
         <div className="min-w-0">
           <div className="flex items-center gap-3">
             {Icon && (
-              <div className={`h-10 w-10 rounded-2xl bg-gradient-to-r ${iconGradient} text-white flex items-center justify-center shadow-sm shrink-0`}>
+              <div className={`h-11 w-11 rounded-xl bg-gradient-to-br ${iconGradient} text-white flex items-center justify-center shadow-md shadow-slate-900/10 ring-1 ring-inset ring-white/20 shrink-0`}>
                 <Icon size={22} />
               </div>
             )}
             <div>
-              <h1 className="wrap-break-word text-xl sm:text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight dark:text-white">{title}</h1>
+              <h1 className="wrap-break-word text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight dark:text-white">{title}</h1>
               {subtitle && <p className="text-slate-500 text-sm mt-0.5 dark:text-slate-400">{subtitle}</p>}
             </div>
           </div>
@@ -692,9 +693,9 @@ const QuickActionTile = memo(function QuickActionTile({ icon: Icon, label, hint,
     <button
       type="button"
       onClick={handleClick}
-      className="group flex flex-col items-start gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 text-left transition-all hover:border-brand/40 hover:bg-white hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+      className="group card-shadow flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-lg hover:shadow-brand/10 max-sm:flex-col max-sm:items-start focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
     >
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-brand-500 shadow-sm transition-colors group-hover:border-brand group-hover:bg-brand group-hover:text-white">
+      <span className="flex h-9 w-9 items-center justify-center shrink-0 rounded-xl border border-brand-100 bg-brand-50 text-brand-600 transition-colors duration-200 group-hover:border-brand group-hover:bg-brand group-hover:text-white">
         <Icon size={17} />
       </span>
       <span>
@@ -722,33 +723,6 @@ export function QuickActions({ title = "Quick Actions", actions = [] }) {
   );
 }
 
-function Sparkline({ data, name }) {
-  const w = 120;
-  const h = 32;
-  const pad = 2;
-  const min = Math.min(...data);
-  const max = Math.max(...data);
-  const range = max - min || 1;
-  const step = data.length > 1 ? (w / (data.length - 1)) : 0;
-  const line = data
-    .map((v, i) => `${i === 0 ? "M" : "L"}${(i * step).toFixed(2)},${(pad + (1 - (v - min) / range) * (h - pad * 2)).toFixed(2)}`)
-    .join(" ");
-  const area = `${line} L${w},${h} L0,${h} Z`;
-  const gradientId = `sparkline-${String(name).replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="h-8 w-full text-brand-500" aria-hidden="true">
-      <defs>
-        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="5%" stopColor="currentColor" stopOpacity={0.25} />
-          <stop offset="95%" stopColor="currentColor" stopOpacity={0} />
-        </linearGradient>
-      </defs>
-      <path d={area} fill={`url(#${gradientId})`} />
-      <path d={line} fill="none" stroke="currentColor" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-}
-
 export function DashboardStatCard({
   title,
   value,
@@ -766,6 +740,8 @@ export function DashboardStatCard({
   // Optional: marks the card whose filter is currently applied to the list
   // below, so a click visibly "takes" (pages pass it; others ignore it).
   active,
+  // The one figure that leads the page: filled card, light text.
+  featured = false,
 }) {
   const navigate = useNavigate();
   const handleClick = onClick || (href ? () => navigate(href) : undefined);
@@ -784,14 +760,15 @@ export function DashboardStatCard({
 
   const fullValue = typeof value === "number" && Number.isFinite(value) ? value.toLocaleString("en-US", { maximumFractionDigits: 2 }) : value;
   const hasSparkline = sparkline && sparkline.length > 1;
+  // The card's form follows its number: a rate draws a ring, money gets the
+  // tinted wash, a plain count gets the accent edge.
+  const percent = percentOf(value);
+  const look = featured ? "kpi-solid" : currency || percent != null || hasSparkline ? "kpi-wash" : "kpi-edge";
 
   return (
     <div
-      className={`bg-white border rounded-3xl p-5 transition-all shadow-[0_4px_20px_rgba(0,0,0,0.02)] min-w-0 h-full ${
-        active ? "border-brand ring-2 ring-brand/30" : "border-slate-200"
-      } ${
-        interactive ? "cursor-pointer hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-[0_8px_30px_rgba(0,0,0,0.08)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50" : ""
-      }`}
+      className={`kpi-card group flex h-full flex-col p-4 sm:p-5 ${look} ${interactive ? "is-link" : ""} ${active ? "is-active" : ""}`}
+      style={{ "--kpi": featured ? "#bfdbfe" : accentOf(color) }}
       onClick={handleClick}
       aria-pressed={interactive && active !== undefined ? Boolean(active) : undefined}
       role={interactive ? "button" : undefined}
@@ -800,45 +777,47 @@ export function DashboardStatCard({
       aria-label={interactive ? `${title}: ${fullValue}${tooltip ? `. ${tooltip}` : ""}` : undefined}
       title={tooltip || undefined}
     >
-      <div className="flex justify-between items-start gap-4">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-slate-500 text-xs font-semibold uppercase tracking-wider truncate">{title}</p>
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider leading-snug line-clamp-2">{title}</p>
           {/* Not a heading: this is a KPI value, not a document section —
               rendering it as <h3> put a bare number directly into the page's
               heading outline (often straight after <h1>, skipping levels,
               flagged by axe-core's heading-order rule) with no useful
               meaning for heading-based screen-reader navigation. */}
-          <p
-            className="text-xl lg:text-2xl font-extrabold text-slate-800 mt-2 leading-tight truncate"
-            title={fullValue}
-          >
-            {displayValue}
-          </p>
-          {trend ? (
-            <span
-              title={trendValue}
-              className={`inline-flex items-center gap-1 mt-2 text-xs font-semibold rounded-full px-2 py-0.5 border ${
-                trend === "up"
-                  ? "text-emerald-700 bg-emerald-50 border-emerald-200"
-                  : trend === "down"
-                  ? "text-red-700 bg-red-50 border-red-200"
-                  : "text-slate-600 bg-slate-50 border-slate-200"
-              }`}
-            >
-              {trend === "up" ? <TrendingUp size={12} /> : trend === "down" ? <TrendingDown size={12} /> : <Minus size={12} />}
-              <span className="truncate">{trendValue}</span>
-            </span>
-          ) : subtitle ? (
-            <p className="mt-2 text-xs text-slate-500 truncate">{subtitle}</p>
-          ) : null}
+          <p className="kpi-value mt-2 text-lg font-extrabold leading-tight wrap-anywhere sm:truncate sm:text-2xl" title={fullValue}>{displayValue}</p>
         </div>
-        <div className={`h-10 w-10 rounded-xl bg-linear-to-r ${color} text-white flex items-center justify-center shrink-0 ml-3 shadow-sm`}>
-          {Icon && <Icon size={20} />}
-        </div>
+        {percent != null ? (
+          <KpiRing percent={percent}>{Icon && <Icon size={17} />}</KpiRing>
+        ) : Icon ? (
+          <span className="kpi-icon"><Icon size={19} /></span>
+        ) : null}
       </div>
+      {trend ? (
+        <span
+          title={trendValue}
+          className={`mt-2 inline-flex max-w-full items-center gap-1 self-start rounded-full border px-2 py-0.5 text-xs font-semibold ${
+            trend === "up"
+              ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+              : trend === "down"
+              ? "text-red-700 bg-red-50 border-red-200"
+              : "text-slate-600 bg-slate-50 border-slate-200"
+          }`}
+        >
+          {trend === "up" ? <TrendingUp size={12} /> : trend === "down" ? <TrendingDown size={12} /> : <Minus size={12} />}
+          <span className="truncate">{trendValue}</span>
+        </span>
+      ) : subtitle || interactive ? (
+        <div className="mt-auto flex items-end justify-between gap-2 pt-2">
+          <p className="kpi-sub min-w-0 truncate text-xs" title={typeof subtitle === "string" ? subtitle : undefined}>{subtitle}</p>
+          {interactive && (
+            <ArrowUpRight size={15} aria-hidden="true" className="kpi-sub shrink-0 -translate-x-1 translate-y-1 opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:translate-y-0 group-hover:opacity-100" />
+          )}
+        </div>
+      ) : null}
       {hasSparkline && (
-        <div className="mt-3 h-8 w-full" aria-hidden="true">
-          <Sparkline data={sparkline} name={title} />
+        <div className="-mx-4 -mb-4 mt-2 sm:-mx-5 sm:-mb-5" aria-hidden="true">
+          <KpiSparkline data={sparkline} className="block h-10 w-full" />
         </div>
       )}
     </div>
@@ -888,11 +867,14 @@ export class DashboardChartErrorBoundary extends Component {
 
 export function DashboardChartCard({ title, children, className = "", action }) {
   return (
-    <div className={`bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)] h-full flex flex-col min-w-0 ${className}`}>
+    <div className={`surface-hover card-shadow bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 h-full flex flex-col min-w-0 ${className}`}>
       {/* Wraps so a header action (e.g. a period toggle) drops under the
           title on phones instead of pushing past the card. */}
       <div className="flex flex-wrap items-center justify-between mb-6 gap-3">
-        <h2 className="min-w-0 text-lg font-bold text-slate-800 truncate">{title}</h2>
+        <h2 className="flex min-w-0 items-center gap-2.5 text-base font-bold text-slate-900">
+          <span aria-hidden="true" className="h-4 w-1 shrink-0 rounded-full bg-linear-to-b from-brand-400 to-brand-700" />
+          <span className="truncate">{title}</span>
+        </h2>
         {action}
       </div>
       <div className="flex-1 min-w-0 min-h-0">{children}</div>
@@ -1299,7 +1281,7 @@ export function ProductSelector({
   const resultsInner = (
     <>
       {(showCategoryFilter && categories.length > 0) || showTypeFilter ? (
-        <div className="border-b border-slate-100">
+        <div className="shrink-0 border-b border-slate-100">
           {showCategoryFilter && categories.length > 0 && (
             <div className="flex items-center gap-1.5 px-3 py-2 overflow-x-auto">
               <button type="button" onClick={() => { setActiveCategory(""); setActiveTab("search"); }}
@@ -1354,10 +1336,9 @@ export function ProductSelector({
         </div>
       )}
 
-      {/* Panel (modal) list height is viewport-relative: a fixed max-h-112
-          (448px) pushed the Prev/Next and Clear Selection controls below the
-          fold of the 85vh modal on laptop-height screens. */}
-      <div className={isPanel ? "max-h-[40vh] overflow-y-auto" : "max-h-64 overflow-y-auto"} role="listbox" aria-multiselectable={multiSelect}>
+      {/* In the modal the list takes whatever height is left between the filters
+          and the footer, so nothing above it can push the footer out (BUG-45). */}
+      <div className={isPanel ? "min-h-0 flex-1 overflow-y-auto" : "max-h-64 overflow-y-auto"} role="listbox" aria-multiselectable={multiSelect}>
         {activeTab === "search" && noQueryYet && (
           <div className="px-3 py-4 text-center text-xs text-slate-500">Type to search products or select a category above</div>
         )}
@@ -1384,7 +1365,7 @@ export function ProductSelector({
           comes back empty, so the user is never stranded without a way back.
           Only a genuinely empty first-page search hides the bar. */}
       {paginated && activeTab === "search" && (results.length > 0 || page > 1 || (searching && totalPages > 1)) && (
-        <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-slate-100 text-xs text-slate-500">
+        <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2 border-t border-slate-100 text-xs text-slate-500">
           <span>{totalCount} product{totalCount === 1 ? "" : "s"} · page {page} of {totalPages}</span>
           <div className="flex items-center gap-1">
             <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}
@@ -1400,9 +1381,9 @@ export function ProductSelector({
       )}
 
       {multiSelect && (
-        <div className={`px-3 py-2 border-t border-slate-100 bg-brand-50 flex items-center justify-between gap-2 flex-wrap ${isPanel ? "sticky bottom-0 z-10" : ""}`}>
+        <div className={`px-3 py-2 border-t border-slate-100 bg-brand-50 flex items-center justify-between gap-2 flex-wrap ${isPanel ? "shrink-0" : ""}`}>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-brand-700">{selectedProducts.length} selected</span>
+            <span role="status" className="text-xs font-medium text-brand-700">{selectedProducts.length} selected</span>
             <button type="button" onClick={handleSelectAllVisible} disabled={visibleList.length === 0}
               className="px-2 py-1 rounded-lg border border-brand-200 bg-white text-xs text-brand-700 hover:bg-brand-50 font-medium disabled:opacity-40 disabled:cursor-not-allowed">
               Select All ({visibleList.length})
@@ -1424,8 +1405,8 @@ export function ProductSelector({
   );
 
   return (
-    <div ref={containerRef} className={isPanel ? "" : "relative"}>
-      <div className="relative">
+    <div ref={containerRef} className={isPanel ? "flex min-h-80 flex-1 flex-col" : "relative"}>
+      <div className="relative shrink-0">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
         <input ref={inputRef} type="search" value={searchTerm}
           onChange={(e) => { setSearchTerm(e.target.value); setShowDropdown(true); setActiveTab("search"); }}
@@ -1447,7 +1428,7 @@ export function ProductSelector({
       </div>
 
       {isPanel ? (
-        <div id="product-selector-results" className="mt-2 w-full bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div id="product-selector-results" className="mt-2 flex min-h-0 w-full flex-1 flex-col bg-white border border-slate-200 rounded-xl overflow-hidden">
           {resultsInner}
         </div>
       ) : (
@@ -1513,19 +1494,20 @@ export function BulkProductPickerModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="bulk-product-picker-title" className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col outline-none">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+        <div className="flex shrink-0 items-center justify-between px-6 py-4 border-b border-slate-100">
           <div>
             <h2 id="bulk-product-picker-title" className="text-lg font-bold text-slate-900">{title}</h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Search the catalog, check the items you need, set quantities, then add them all as editable line items.
-              {selectedProducts.length > 0 && <span className="ml-1 font-medium text-brand-600">{selectedProducts.length} selected</span>}
             </p>
           </div>
           <button type="button" onClick={handleClose} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-600" aria-label="Close">
             <X size={18} />
           </button>
         </div>
-        <div className="px-6 py-4 overflow-y-auto flex-1">
+        {/* Only the product list scrolls; the selection footer stays in view. This
+            area scrolls too, but only on screens too short for the panel's minimum. */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-4">
           <ProductSelector
             mode="panel"
             multiSelect
@@ -1851,7 +1833,7 @@ export function SubscriptionLimitReached({ error, terminology, onClose, onPrimar
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-bold text-slate-800">{entitySingular} Limit Reached</h3>
           <p className="mt-1 text-sm text-slate-600">
-            {error.planName ? `Your ${error.planName} subscription` : "Your current subscription"}
+            {error.trial ? "Your free trial" : error.planName ? `Your ${error.planName} subscription` : "Your current subscription"}
             {hasCounts
               ? ` allows a maximum of ${error.limit} ${error.limit === 1 ? entitySingular.toLowerCase() : entityPlural}.`
               : ` has reached its ${entitySingular.toLowerCase()} limit.`}
@@ -1861,7 +1843,7 @@ export function SubscriptionLimitReached({ error, terminology, onClose, onPrimar
               {overLimit ? (
                 <>
                   Current usage: <span className="font-semibold text-slate-800">{error.currentUsage}</span>.
-                  {" "}Your organization is already above the current plan limit, so additional {entityPlural} cannot be created.
+                  {" "}Your organization is already above {error.trial ? "the free trial limit" : "the current plan limit"}, so additional {entityPlural} cannot be created.
                 </>
               ) : (
                 <>Current usage: <span className="font-semibold text-slate-800">{error.currentUsage} / {error.limit}</span></>
@@ -1869,7 +1851,7 @@ export function SubscriptionLimitReached({ error, terminology, onClose, onPrimar
             </p>
           )}
           <p className="mt-2 text-sm text-slate-600">
-            To add more {entityPlural}, upgrade your subscription or contact your administrator.
+            To add more {entityPlural}, {error.trial ? "activate a paid plan" : "upgrade your subscription"} or contact your administrator.
           </p>
           <div className="mt-4 flex items-center gap-3">
             {onPrimaryAction && (

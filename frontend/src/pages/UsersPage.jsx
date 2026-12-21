@@ -7,6 +7,10 @@ import { ErrorState, SuccessMessage, Pagination } from "../components/billing-sh
 import { formatTrialRemaining, TrialProgressBar } from "../modules/super-admin/constants";
 import DeleteOrganizationModal from "../modules/super-admin/DeleteOrganizationModal";
 import { formatDisplayDateTime } from "../utils/billing-helpers";
+import { phoneInput, phoneProblem, PHONE_HINT } from "../utils/phone-rules";
+import { personNameError } from "../utils/text-validation";
+import { checkEmail } from "../utils/credential-rules";
+import EmailFieldError from "../components/EmailFieldError";
 
 // This page is scoped to Organization Admins only — one tenant-facing
 // administrator role per organization. Billing/finance/auditor roles are
@@ -182,8 +186,8 @@ function AccountStatusTiles({ counts, selected, onSelect }) {
             type="button"
             aria-pressed={active}
             onClick={() => onSelect(tile.key)}
-            className={`rounded-2xl border p-4 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
-              active ? "border-brand-500 bg-brand-50 shadow-sm" : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm"
+            className={`kpi-card kpi-edge is-link p-4 text-left ${
+              active ? "is-active" : ""
             } ${tile.key && tile.count === 0 && !active ? "opacity-60" : ""}`}
           >
             <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -719,6 +723,7 @@ function InviteUserModal({ organizations, onClose, onInvited }) {
     send_invite: true,
   };
   const [form, setForm] = useState(EMPTY_FORM);
+  const [emailChecked, setEmailChecked] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -727,8 +732,20 @@ function InviteUserModal({ organizations, onClose, onInvited }) {
   // Read the input synchronously, outside the state updater.
   const set = (key) => (e) => setValue(key, e.target.type === "checkbox" ? e.target.checked : e.target.value);
 
+  const phoneError = phoneProblem(form.phone);
+  const firstNameError = personNameError("First name", form.first_name);
+  const lastNameError = personNameError("Last name", form.last_name);
+  const emailProblem = emailChecked && form.email ? checkEmail(form.email) : null;
+
   async function handleSubmit(e) {
     e.preventDefault();
+    setEmailChecked(true);
+    const badField = checkEmail(form.email) ? "invite-email" : phoneError ? "invite-phone"
+      : firstNameError ? "invite-first" : lastNameError ? "invite-last" : null;
+    if (badField) {
+      document.getElementById(badField)?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -777,15 +794,16 @@ function InviteUserModal({ organizations, onClose, onInvited }) {
           </Field>
         </div>
         <Field label="Email" htmlFor="invite-email" required>
-          <input id="invite-email" type="email" required value={form.email} onChange={set("email")} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+          <input id="invite-email" type="email" required value={form.email} onChange={set("email")} onBlur={() => setEmailChecked(true)} aria-invalid={emailProblem ? true : undefined} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+          <EmailFieldError id="invite-email-error" problem={emailProblem} onUse={(v) => setValue("email", v)} />
         </Field>
-        <Field label="Phone" htmlFor="invite-phone">
-          <input id="invite-phone" value={form.phone} onChange={set("phone")} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+        <Field label="Phone" htmlFor="invite-phone" error={phoneError} hint={PHONE_HINT}>
+          <input id="invite-phone" type="tel" aria-invalid={phoneError ? true : undefined} value={form.phone} onChange={phoneInput(set("phone"))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
         </Field>
-        <Field label="First name" htmlFor="invite-first">
+        <Field label="First name" htmlFor="invite-first" error={firstNameError}>
           <input id="invite-first" value={form.first_name} onChange={set("first_name")} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
         </Field>
-        <Field label="Last name" htmlFor="invite-last">
+        <Field label="Last name" htmlFor="invite-last" error={lastNameError}>
           <input id="invite-last" value={form.last_name} onChange={set("last_name")} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" />
         </Field>
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 sm:col-span-2">

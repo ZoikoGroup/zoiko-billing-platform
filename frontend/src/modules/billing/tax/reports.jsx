@@ -185,23 +185,23 @@ export default function TaxReportsPage() {
           {loadingTax ? <Spinner /> : errorTax ? <ErrorState message={errorTax} onRetry={fetchTaxRates} /> : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Tax Rates</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Tax Rates</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{fTaxRates.length}</p>
                   <p className="text-xs text-slate-500 mt-1">{activeRates.length} active</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Tax Invoiced</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Tax Invoiced</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(totalTaxCollected, baseCurrency)}</p>
                   <p className="text-xs text-slate-500 mt-1">On {taxedInvoiceCount} billed invoices</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Jurisdictions</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Jurisdictions</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{jurisdictionCount}</p>
                   <p className="text-xs text-slate-500 mt-1">Countries / regions</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg Rate</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Avg Rate</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{fTaxRates.length ? `${(activeRates.reduce((s, r) => s + parseFloat(r.rate || 0), 0) / Math.max(activeRates.length, 1)).toFixed(1)}%` : "—"}</p>
                 </div>
               </div>
@@ -246,16 +246,16 @@ export default function TaxReportsPage() {
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Tax Invoiced</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Tax Invoiced</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(totalTaxCollected, baseCurrency)}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Taxed Invoices</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Taxed Invoices</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{taxedInvoiceCount}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg Tax Per Invoice</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Avg Tax Per Invoice</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{taxedInvoiceCount ? formatCurrency(totalTaxCollected / taxedInvoiceCount, baseCurrency) : "—"}</p>
                 </div>
               </div>

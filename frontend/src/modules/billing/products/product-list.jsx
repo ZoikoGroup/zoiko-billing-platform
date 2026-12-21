@@ -24,6 +24,8 @@ import ImportWizardModal from "./import-wizard";
 import { KpiGrid, KpiCard, KpiCardSkeleton } from "../utils/KpiGrid";
 import { useConfirmationDialog, PageSkeleton, SuccessMessage, ErrorState, Pagination, StatusBadge } from "../../../components/billing-shared";
 import { productNameError, PRODUCT_NAME_MAX } from "./product-name";
+import { productPriceError } from "./product-price";
+import { taxRateProblem } from "../tax/tax-helpers";
 
 const PRODUCT_STATUS_BADGE_OPTIONS = [
   { value: "active", label: "active", color: "bg-green-100 text-green-700" },
@@ -411,9 +413,12 @@ export default function ProductListPage() {
 
     const nameError = productNameError(newProduct.name);
     if (nameError) { setFormError(nameError); setFormLoading(false); return; }
+    const taxError = taxRateProblem(newProduct.tax_percentage, { required: false });
+    if (taxError) { setFormError(taxError); setFormLoading(false); return; }
     const price = parseFloat(newProduct.default_price || 0);
     const discount = parseFloat(newProduct.default_discount || 0);
-    if (price < 0) { setFormError("Default price cannot be negative."); setFormLoading(false); return; }
+    const priceError = productPriceError(newProduct);
+    if (priceError) { setFormError(priceError); setFormLoading(false); return; }
     if (discount < 0 || discount > 100) { setFormError("Default discount must be between 0 and 100."); setFormLoading(false); return; }
     const amountError = productAmountError(newProduct, baseCurrency);
     if (amountError) { setFormError(amountError); setFormLoading(false); return; }
@@ -451,9 +456,12 @@ export default function ProductListPage() {
 
     const nameError = productNameError(editProduct.name);
     if (nameError) { setFormError(nameError); setFormLoading(false); return; }
+    const taxError = taxRateProblem(editProduct.tax_percentage, { required: false });
+    if (taxError) { setFormError(taxError); setFormLoading(false); return; }
     const price = parseFloat(editProduct.default_price || 0);
     const discount = parseFloat(editProduct.default_discount || 0);
-    if (price < 0) { setFormError("Default price cannot be negative."); setFormLoading(false); return; }
+    const priceError = productPriceError(editProduct);
+    if (priceError) { setFormError(priceError); setFormLoading(false); return; }
     if (discount < 0 || discount > 100) { setFormError("Default discount must be between 0 and 100."); setFormLoading(false); return; }
     const amountError = productAmountError(editProduct, baseCurrency);
     if (amountError) { setFormError(amountError); setFormLoading(false); return; }
@@ -591,7 +599,7 @@ export default function ProductListPage() {
             <label htmlFor="product-code" className="block text-sm font-medium text-slate-700 mb-1">
               SKU / Code{!data.id && codeInfo?.require_sku ? " *" : ""}
             </label>
-            <input id="product-code" type="text" value={data.code || ""}
+            <input maxLength={50} id="product-code" type="text" value={data.code || ""}
               placeholder={!data.id && !codeInfo?.require_sku && codeInfo?.next_code ? codeInfo.next_code : undefined}
               onChange={(e) => setData((p) => ({ ...p, code: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
@@ -622,7 +630,7 @@ export default function ProductListPage() {
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Brand</label>
-            <input type="text" value={data.brand || ""} placeholder="e.g. Zoiko, Partner X"
+            <input type="text" maxLength={255} value={data.brand || ""} placeholder="e.g. Zoiko, Partner X"
               onChange={(e) => setData((p) => ({ ...p, brand: e.target.value }))}
               className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
           </div>
@@ -667,10 +675,24 @@ export default function ProductListPage() {
         </h4>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Default Price *</label>
-            <input type="number" {...amountInputProps(data.currency || baseCurrency)} value={data.default_price || ""}
-              onChange={(e) => setData((p) => ({ ...p, default_price: e.target.value }))}
-              className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+            <label htmlFor="product-default-price" className="block text-sm font-medium text-slate-700 mb-1">Default Price{isSubscriptionType(data) || isUsageType(data) ? "" : " *"}</label>
+            {(() => {
+              // Quiet until something is typed; the save buttons check it too.
+              const typed = data.default_price !== "" && data.default_price !== null && data.default_price !== undefined;
+              const priceErr = typed ? productPriceError(data) : null;
+              return (
+                <>
+                  <input id="product-default-price" type="number" {...amountInputProps(data.currency || baseCurrency)} value={data.default_price ?? ""}
+                    onChange={(e) => setData((p) => ({ ...p, default_price: e.target.value }))}
+                    aria-invalid={priceErr ? true : undefined} aria-describedby={priceErr ? "product-default-price-error" : undefined}
+                    className={`w-full px-4 py-2.5 border rounded-xl text-sm focus:outline-none focus:ring-2 ${priceErr ? "border-red-300 focus:ring-red-200" : "border-slate-300 focus:ring-brand/30"}`} />
+                  {priceErr && <p id="product-default-price-error" role="alert" className="mt-1 text-xs text-red-600">{priceErr}</p>}
+                  {(isSubscriptionType(data) || isUsageType(data)) && (
+                    <p className="mt-1 text-xs text-slate-500">Can stay empty when a pricing plan sets the price.</p>
+                  )}
+                </>
+              );
+            })()}
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Preferred Currency</label>
@@ -721,7 +743,7 @@ export default function ProductListPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Unit / Meter</label>
-                <input type="text" value={data.unit_label || ""} placeholder="e.g. hours, licenses, seats"
+                <input type="text" maxLength={50} value={data.unit_label || ""} placeholder="e.g. hours, licenses, seats"
                   onChange={(e) => setData((p) => ({ ...p, unit_label: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
@@ -741,21 +763,30 @@ export default function ProductListPage() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Country</label>
-                <input type="text" value={data.country || ""} placeholder="e.g. US, IN, GB"
+                <input type="text" maxLength={100} value={data.country || ""} placeholder="e.g. US, IN, GB"
                   onChange={(e) => setData((p) => ({ ...p, country: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Tax Rate (%)</label>
-                <input type="number" step="0.000001" min="0" value={data.tax_percentage || ""}
-                  onChange={(e) => setData((p) => ({ ...p, tax_percentage: e.target.value }))}
-                  className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                <label htmlFor="product-tax-rate" className="block text-sm font-medium text-slate-700 mb-1">Tax Rate (%)</label>
+                {(() => {
+                  const taxErr = taxRateProblem(data.tax_percentage, { required: false });
+                  return (
+                    <>
+                      <input id="product-tax-rate" type="number" step="0.000001" min="0" max="100" value={data.tax_percentage || ""}
+                        onChange={(e) => setData((p) => ({ ...p, tax_percentage: e.target.value }))}
+                        aria-invalid={taxErr ? true : undefined} aria-describedby={taxErr ? "product-tax-rate-error" : undefined}
+                        className={`w-full px-4 py-2.5 border rounded-xl text-sm focus:outline-none focus:ring-2 ${taxErr ? "border-red-300 focus:ring-red-200" : "border-slate-300 focus:ring-brand/30"}`} />
+                      {taxErr && <p id="product-tax-rate-error" role="alert" className="mt-1 text-xs text-red-600">{taxErr}</p>}
+                    </>
+                  );
+                })()}
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">GST / VAT Group</label>
-                <input type="text" value={data.gst_vat_group || ""} placeholder="e.g. STANDARD, REDUCED, EXEMPT"
+                <input type="text" maxLength={50} value={data.gst_vat_group || ""} placeholder="e.g. STANDARD, REDUCED, EXEMPT"
                   onChange={(e) => setData((p) => ({ ...p, gst_vat_group: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
@@ -786,14 +817,14 @@ export default function ProductListPage() {
             {includeImage && (
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Image URL</label>
-                <input type="text" value={data.image_url || ""} placeholder="https://example.com/image.jpg"
+                <input type="text" maxLength={2048} value={data.image_url || ""} placeholder="https://example.com/image.jpg"
                   onChange={(e) => setData((p) => ({ ...p, image_url: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 {data.image_url && (
                   <div className="mt-2 flex items-center gap-2">
                     <img src={data.image_url} alt="Preview"
                       onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = IMAGE_FALLBACK_SRC; }}
-                      className="h-10 w-10 rounded-lg object-cover border" />
+                      className="h-10 w-10 rounded-lg object-cover border border-slate-200" />
                     <button onClick={() => setData((p) => ({ ...p, image_url: "" }))} className="text-xs text-red-600 hover:text-red-800">Remove</button>
                   </div>
                 )}
@@ -993,7 +1024,7 @@ export default function ProductListPage() {
         </KpiGrid>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden transition-shadow duration-300 hover:shadow-[0_10px_40px_rgba(15,23,42,0.06)]">
+      <div className="bg-white border border-slate-200 rounded-3xl card-shadow overflow-hidden transition-shadow duration-300 hover:shadow-[0_10px_40px_rgba(15,23,42,0.06)]">
         <div className="p-6 border-b border-slate-100 bg-gradient-to-b from-slate-50/70 to-white">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3 flex-1 max-sm:basis-full">
@@ -1381,7 +1412,7 @@ export default function ProductListPage() {
                       {product.image_url ? (
                         <img src={product.image_url} alt={product.name ? `${product.name} thumbnail` : "Product thumbnail"}
                           onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = IMAGE_FALLBACK_SRC; }}
-                          className="h-10 w-10 rounded-lg object-cover border" />
+                          className="h-10 w-10 rounded-lg object-cover border border-slate-200" />
                       ) : (
                         <div className="h-10 w-10 rounded-lg bg-slate-100 flex items-center justify-center">
                           <Image size={16} className="text-slate-500" />

@@ -89,7 +89,7 @@ export default function CommercialLens({ commercial }) {
         />
       </div>
 
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">Commercial Domain Boundary (Domain A)</h3>
         <p className="mt-2 text-xs text-slate-600 leading-relaxed">
           Plane 1 (Zoiko SaaS commercial billing) is capability-gated. Commercial accounts and plan versions are governed under ZB-COM-BILL-001 with maker-checker approvals required for price book changes.

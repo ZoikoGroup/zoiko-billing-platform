@@ -73,11 +73,13 @@ def test_manual_numbering_and_payment_method_requirement(db_session):
 
     # Saved before the rule was enforced: not applied until the page is saved again.
     _settings(db_session, org.id, legacy=True, require_payment_method=True)
-    assert svc.create_subscription(org.id, 1, cust.id, plan.id).id
+    other = make_customer(db_session, org.id, code="OTHER", email="other@example.com")  # one subscription per customer and plan
+    assert svc.create_subscription(org.id, 1, other.id, plan.id).id
 
     _settings(db_session, org.id, require_payment_method=True)
+    third = make_customer(db_session, org.id, code="THIRD", email="third@example.com")
     with pytest.raises(BadRequestException, match="payment method"):
-        svc.create_subscription(org.id, 1, cust.id, plan.id)
+        svc.create_subscription(org.id, 1, third.id, plan.id)
 
 
 def test_end_of_period_cancellation_keeps_the_paid_term(db_session):

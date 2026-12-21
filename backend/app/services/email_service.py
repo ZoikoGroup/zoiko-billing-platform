@@ -1705,7 +1705,11 @@ def send_payment_receipt_email(
     db=None,
     subject: str = None,
     payment_notes: str = "",
+    event_id: str = None,
 ) -> bool:
+    """event_id scopes the dedupe key to this payment. Without one the key is
+    template+recipient only, so a customer's second receipt was blocked as a
+    "duplicate" of the first."""
     return send_approval_email(email, "payment_received.html", {
         # Payment Settings "Payment notes": printed on the receipt when set.
         "payment_notes": (payment_notes or "").strip(),
@@ -1720,7 +1724,8 @@ def send_payment_receipt_email(
         "amount": amount,
         "currency": currency,
         "payment_method": payment_method,
-    }, db=db, organization_id=organization_id)
+    }, db=db, organization_id=organization_id, event_id=event_id or f"payment_receipt:{payment_number}",
+       target_record_id=str(payment_number))
 
 
 def send_refund_email(
@@ -1735,17 +1740,21 @@ def send_refund_email(
     db=None,
     pdf_bytes: bytes = None,
     pdf_filename: str = None,
+    event_id: str = None,
 ) -> bool:
     attachments = [(pdf_filename or f"{refund_number}.pdf", pdf_bytes)] if pdf_bytes else None
     return send_approval_email(email, "refund_processed.html", {
         "subject": f"Your refund from {{{{company_name}}}} is complete",
         "customer_name": customer_name,
         "refund_number": refund_number,
+        # ZB-PAY-013 requires refund_reference; without it every refund email
+        # failed variable validation and was never sent (BUG-15).
+        "refund_reference": refund_number,
         "refund_date": refund_date,
         "amount": amount,
         "currency": currency,
         "reason": reason,
-    }, db=db, organization_id=organization_id, attachments=attachments)
+    }, db=db, organization_id=organization_id, attachments=attachments, event_id=event_id)
 
 
 def send_write_off_email(
@@ -1760,6 +1769,8 @@ def send_write_off_email(
     db=None,
     pdf_bytes: bytes = None,
     pdf_filename: str = None,
+    event_id: str = None,
+    invoice_number: str = "",
 ) -> bool:
     attachments = [(pdf_filename or f"{write_off_number}.pdf", pdf_bytes)] if pdf_bytes else None
     return send_approval_email(email, "write_off_executed.html", {
@@ -1767,10 +1778,14 @@ def send_write_off_email(
         "customer_name": customer_name,
         "write_off_number": write_off_number,
         "write_off_date": write_off_date,
+        # ZB-COL-011 requires invoice_number and written_off_amount; without
+        # them every write-off email failed validation and was never sent.
+        "invoice_number": invoice_number or "",
+        "written_off_amount": amount,
         "amount": amount,
         "currency": currency,
         "reason": reason,
-    }, db=db, organization_id=organization_id, attachments=attachments)
+    }, db=db, organization_id=organization_id, attachments=attachments, event_id=event_id)
 
 
 def send_credit_note_email(
@@ -1785,6 +1800,7 @@ def send_credit_note_email(
     db=None,
     pdf_bytes: bytes = None,
     pdf_filename: str = None,
+    event_id: str = None,
 ) -> bool:
     attachments = [(pdf_filename or f"{credit_note_number}.pdf", pdf_bytes)] if pdf_bytes else None
     return send_approval_email(email, "credit_note_issued.html", {
@@ -1795,7 +1811,7 @@ def send_credit_note_email(
         "total_amount": total_amount,
         "currency": currency,
         "reason": reason,
-    }, db=db, organization_id=organization_id, attachments=attachments, event_name="credit_note.issued")
+    }, db=db, organization_id=organization_id, attachments=attachments, event_name="credit_note.issued", event_id=event_id)
 
 
 # ── ZB-INV-011: Invoice pre-due reminder ─────────────────────────────────────

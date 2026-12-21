@@ -71,7 +71,7 @@ class EntitlementLimitExceededException(EntitlementBlockedException):
 
     def __init__(
         self, *, entity: str, current_usage: int, limit: int, plan_name: str | None,
-        entitlement_key: str, message: str,
+        entitlement_key: str, message: str, trial: bool = False,
     ):
         super().__init__(message)
         self.error_code = "SUBSCRIPTION_LIMIT_REACHED"
@@ -82,6 +82,8 @@ class EntitlementLimitExceededException(EntitlementBlockedException):
             "limit": limit,
             "remaining": max(limit - current_usage, 0),
             "plan_name": plan_name,
+            # True when the free-trial allowance, not the plan's own limit, was hit.
+            "trial": trial,
             # Retained for engineering/support debugging via the Network tab
             # only — never rendered as the primary message to an org admin.
             "entitlement_key": entitlement_key,
@@ -144,6 +146,15 @@ def _limit_message(entity: str | None, limit: int, plan_name: str | None, key: s
 def _trial_limit_message(entity: str, limit: int) -> str:
     noun = "invoices" if entity == "invoice" else _ENTITY_PLURALS.get(entity, f"{entity}s")
     return f"Your trial allows up to {limit} {noun} during the trial. Upgrade your plan to add more."
+
+
+def is_trialing(db: Session, organization_id: int) -> bool:
+    """True while the org's free trial runs and the trial allowances apply."""
+    from app.modules.commercial.entitlement_resolver import resolve_open_subscription
+    from app.modules.commercial.enums import CommercialSubscriptionStatus
+
+    subscription = resolve_open_subscription(db, organization_id)
+    return subscription is not None and subscription.status == CommercialSubscriptionStatus.TRIALING
 
 
 def _enforcement_paused(db: Session) -> bool:
@@ -363,7 +374,7 @@ class EntitlementEnforcementService:
                 message = _trial_limit_message(entity, limit) if is_trial else _limit_message(entity, limit, plan_name, key)
                 raise EntitlementLimitExceededException(
                     entity=entity, current_usage=current_count, limit=limit, plan_name=plan_name,
-                    entitlement_key=key, message=message,
+                    entitlement_key=key, message=message, trial=is_trial,
                 )
             raise EntitlementBlockedException(f"'{key}' limit ({limit}) exceeded and the grace period has elapsed.")
 
@@ -383,7 +394,7 @@ class EntitlementEnforcementService:
             message = _trial_limit_message(entity, limit) if is_trial else _limit_message(entity, limit, plan_name, key)
             raise EntitlementLimitExceededException(
                 entity=entity, current_usage=current_count, limit=limit, plan_name=plan_name,
-                entitlement_key=key, message=message,
+                entitlement_key=key, message=message, trial=is_trial,
             )
         raise EntitlementBlockedException(_limit_message(None, limit, None, key))
 
@@ -402,18 +413,15 @@ class EntitlementEnforcementService:
             return
         _emit_usage_signal(self.db, organization_id=organization_id, key="max_users", event="usage.limit.reached")
         plan_name = _resolve_plan_name(self.db, organization_id)
-        from app.modules.commercial.entitlement_resolver import resolve_open_subscription
-        from app.modules.commercial.enums import CommercialSubscriptionStatus
-
-        subscription = resolve_open_subscription(self.db, organization_id)
+        is_trial = is_trialing(self.db, organization_id)
         message = (
             _trial_limit_message("user", limit)
-            if subscription is not None and subscription.status == CommercialSubscriptionStatus.TRIALING
+            if is_trial
             else _limit_message("user", limit, plan_name, "max_users")
         )
         raise EntitlementLimitExceededException(
             entity="user", current_usage=current, limit=limit, plan_name=plan_name,
-            entitlement_key="max_users", message=message,
+            entitlement_key="max_users", message=message, trial=is_trial,
         )
 
     def assert_pricing_model_allowed(self, *, organization_id: int | None, pricing_model) -> None:
@@ -524,6 +532,7 @@ def assert_trial_resource_limit(
         plan_name=plan_name,
         entitlement_key=f"trial.{entity}.max",
         message=_trial_limit_message(entity, 5),
+        trial=True,
     )
 
 
@@ -565,8 +574,11 @@ def customer_capacity(db: Session, organization_id: int | None) -> tuple[int | N
     limit = resolve_entitlement(db, organization_id, "billing.customer.max").value
     if limit is None:
         return None, None
-    plan_name = _resolve_plan_name(db, organization_id)
     remaining = max(int(limit) - count_customers(db, organization_id), 0)
+    if is_trialing(db, organization_id):
+        # The 5-customer allowance is the trial's, not the plan's (BUG-32).
+        return remaining, _trial_limit_message("customer", int(limit))
+    plan_name = _resolve_plan_name(db, organization_id)
     return remaining, _limit_message("customer", int(limit), plan_name, "billing.customer.max")
 
 

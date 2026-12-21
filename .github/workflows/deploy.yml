@@ -45,8 +45,28 @@ jobs:
   deploy:
     needs: preflight
     runs-on: ubuntu-latest
+    env:
+      # Written on the server as the script's very last action; the confirm step below compares it.
+      DEPLOY_RUN_MARKER: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
+      # A deploy once ended with `dial tcp ***:22: i/o timeout` from the runner. Wait (bounded) for the SSH port so a
+      # short network blip or a VM still booting does not fail the deploy, and say clearly what to check if it never opens.
+      - name: Wait for SSH on the server
+        env:
+          SSH_HOST: ${{ secrets.GCP_SSH_HOST }}
+        run: |
+          for i in $(seq 1 20); do
+            if timeout 10 bash -c 'exec 3<>"/dev/tcp/$SSH_HOST/22"' 2>/dev/null; then echo "SSH port reachable (attempt $i)"; exit 0; fi
+            echo "SSH port not reachable yet (attempt $i/20); retrying in 15s"; sleep 15
+          done
+          echo "::error::Port 22 on the deploy host stayed unreachable for ~8 minutes. Check that the VM is running, that its external IP still matches the GCP_SSH_HOST secret (an ephemeral IP changes on stop/start), and that the firewall allows TCP 22 from GitHub-hosted runners."
+          exit 1
+
       - name: SSH and deploy backend + frontend
+        id: ssh_deploy
+        # A transport error (e.g. the connection dropping after the script finished) is not a failed deploy by itself:
+        # the confirm step below decides, from the marker the script writes last on the server.
+        continue-on-error: true
         uses: appleboy/ssh-action@v1.0.3
         env:
           DEPLOY_GIT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -82,7 +102,9 @@ jobs:
           # Covers the backend steps, the smoke test wait (up to 4 min) and the frontend build. The action's default
           # is 10m, which could cut the build off half way.
           command_timeout: 20m
-          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,BACKEND_HEALTH_PORT,ENABLE_RECURRING_BILLING_SCHEDULER,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID,TAX_IDENTIFIER_ENCRYPTION_KEY,TAX_IDENTIFIER_HASH_KEY
+          # Connection (dial) timeout; the action's default of 30s is short for a busy VM.
+          timeout: 60s
+          envs: DEPLOY_RUN_MARKER,DEPLOY_GIT_TOKEN,DEPLOY_REPO,BACKEND_HEALTH_PORT,ENABLE_RECURRING_BILLING_SCHEDULER,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID,TAX_IDENTIFIER_ENCRYPTION_KEY,TAX_IDENTIFIER_HASH_KEY
           script: |
             # Fail fast on any error so a bad install/build is never reported as a success.
             set -euo pipefail
@@ -92,7 +114,7 @@ jobs:
             : "${TAX_IDENTIFIER_ENCRYPTION_KEY:?TAX_IDENTIFIER_ENCRYPTION_KEY is not provided by GitHub Actions secrets}"
             : "${TAX_IDENTIFIER_HASH_KEY:?TAX_IDENTIFIER_HASH_KEY is not provided by GitHub Actions secrets}"
 
-            # ── Safe rollback ────────────────────────────────────────────────────────────────────────────────
+            # ── Safe rollback ──────
             # PHASE records how far the backend got. On any failure the EXIT trap decides:
             #  * before the migration committed (sync, .env, pip, key check, alembic): Postgres applies the whole
             #    upgrade in ONE transaction, so the database is unchanged. The files are put back on the previous
@@ -220,7 +242,7 @@ jobs:
             cd backend
             PHASE=env
             echo "Python: $(python --version 2>&1)"
-            # ── Inject Stripe configuration into backend/.env ─────────────────────
+            # ── Inject Stripe configuration into backend/.env ──────
             # backend/.env is gitignored (never committed) and excluded from the
             # Docker image (.dockerignore), but it IS read by the running backend
             # process via pydantic-settings' env_file loader (see app/config.py).
@@ -259,7 +281,7 @@ jobs:
               echo "Plane 2 Stripe credentials written to backend/.env (values redacted)"
             fi
             bash scripts/set_scheduler_flag.sh "$ENV_FILE"; unset ENABLE_RECURRING_BILLING_SCHEDULER
-            # ── Tax identifier keys (P0-2) ────────────────────────────────────────────────────────────────────
+            # ── Tax identifier keys (P0-2) ──────
             # Written from GitHub Actions secrets ONLY (checked present at the top of this script and by the
             # pre-flight job). Never hand-edit these in the VM .env: the next deploy overwrites them from the
             # secrets, and a key that exists only on the VM is lost with the VM.
@@ -289,7 +311,7 @@ jobs:
             unset PLATFORM_STRIPE_SECRET_KEY PLATFORM_STRIPE_PUBLISHABLE_KEY PLATFORM_STRIPE_WEBHOOK_SECRET \
                   STRIPE_SECRET_KEY STRIPE_PUBLISHABLE_KEY STRIPE_WEBHOOK_SECRET STRIPE_CONNECT_CLIENT_ID \
                   TAX_IDENTIFIER_ENCRYPTION_KEY TAX_IDENTIFIER_HASH_KEY
-            # ─────────────────────────────────────────────────────────────────────
+            # ──────
             source venv/bin/activate
             echo "pip: $(pip --version 2>&1)"
             PHASE=pip
@@ -341,7 +363,7 @@ jobs:
             # `ai_knowledge_document.is_public` column exists.
             python -m seed_knowledge
             deactivate
-            # ── Tax reconciliation worker (ZB-TAX-ARCH-001 Phase 4d-0) ─────────────
+            # ── Tax reconciliation worker (ZB-TAX-ARCH-001 Phase 4d-0) ──────
             # Provider reconciliation runs in its own process (systemd unit
             # zoiko-billing-tax-worker); the web app stops scheduling it
             # (TAX_PROVIDER_RECONCILIATION_MODE=worker, written before the
@@ -375,7 +397,7 @@ jobs:
             fi
             echo "systemd unit ${WORKER_UNIT} active: YES"
             PHASE=restarted
-            # ── Post-deploy smoke test ───────────────────────────────────────────────────────────────────────
+            # ── Post-deploy smoke test ──────
             # 1) /ready returns 200 and reports the database on the revision the new code expects;
             # 2) an unauthenticated login call is answered with a 4xx (an unknown user), never a 5xx.
             # A failure marks the deploy failed. Nothing is rolled back (the database is already migrated).
@@ -486,4 +508,38 @@ jobs:
             echo "Frontend : dist staged and swapped into $TARGET_BASE/html"
             echo "::endgroup::"
             PHASE=done
+            echo "$DEPLOY_RUN_MARKER" > "$HOME/.zoiko-last-deploy"
             echo "Deploy complete."
+
+      # Runs only when the SSH step reported a failure. Passes only if the server shows THIS run's script ran to its
+      # last line (so a connection lost after "Deploy complete." is not a failed deploy); otherwise the job fails.
+      - name: Wait for SSH before confirming
+        if: steps.ssh_deploy.outcome == 'failure'
+        env:
+          SSH_HOST: ${{ secrets.GCP_SSH_HOST }}
+        run: |
+          for i in $(seq 1 20); do
+            if timeout 10 bash -c 'exec 3<>"/dev/tcp/$SSH_HOST/22"' 2>/dev/null; then echo "SSH port reachable (attempt $i)"; exit 0; fi
+            echo "SSH port not reachable yet (attempt $i/20); retrying in 15s"; sleep 15
+          done
+          echo "::error::Port 22 on the deploy host stayed unreachable for ~8 minutes. Check that the VM is running, that its external IP still matches the GCP_SSH_HOST secret (an ephemeral IP changes on stop/start), and that the firewall allows TCP 22 from GitHub-hosted runners."
+          exit 1
+
+      - name: Confirm the deploy finished on the server
+        if: steps.ssh_deploy.outcome == 'failure'
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.GCP_SSH_HOST }}
+          username: ${{ secrets.GCP_SSH_USER }}
+          key: ${{ secrets.GCP_SSH_KEY }}
+          timeout: 60s
+          command_timeout: 2m
+          envs: DEPLOY_RUN_MARKER
+          script: |
+            if [ "$(cat "$HOME/.zoiko-last-deploy" 2>/dev/null)" = "$DEPLOY_RUN_MARKER" ]; then
+              echo "::warning::The SSH step lost its connection, but the deploy script ran to completion on the server. Treating the deploy as successful."
+              systemctl is-active zoiko-billing-backend
+            else
+              echo "::error::The deploy script did not finish on the server (no completion marker for this run). Read the 'SSH and deploy backend + frontend' step log above."
+              exit 1
+            fi

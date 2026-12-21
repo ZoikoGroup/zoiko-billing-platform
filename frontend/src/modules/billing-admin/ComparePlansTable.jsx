@@ -7,8 +7,21 @@ const num = (n) => Number(n).toLocaleString("en-US");
  * Side-by-side comparison of the four public Zoiko plans: price, limits and
  * features, with the organization's current plan highlighted. Display values
  * come from the plan catalogue (zoikoPlanCatalog.js mirrors the seeded plans).
+ *
+ * trialLimits ({ limitKey: number }, only during a free trial) are the live
+ * caps the organization has right now. Where one differs from the plan's own
+ * figure it is shown under it, so the table never promises more than the
+ * trial allows (BUG-32).
  */
-export default function ComparePlansTable({ currentKey = null }) {
+export default function ComparePlansTable({ currentKey = null, trialLimits = null }) {
+  const trialCap = (planKey, metaKey, planValue) => {
+    const cap = planKey === currentKey ? trialLimits?.[metaKey] : null;
+    return cap != null && cap !== planValue ? cap : null;
+  };
+  const hasTrialCaps = Boolean(currentKey) && LIMIT_META.some((m) => {
+    const p = PLAN_CATALOG[currentKey];
+    return trialCap(currentKey, m.key, m.key === "users" ? p?.maxUsers : p?.limits?.[m.key]) != null;
+  });
   const cell = (k) =>
     `px-4 py-3 text-center text-sm ${k === currentKey ? "bg-blue-50/70 font-semibold text-slate-900" : "text-slate-700"}`;
 
@@ -59,12 +72,16 @@ export default function ComparePlansTable({ currentKey = null }) {
               {PLAN_ORDER.map((k) => {
                 const p = PLAN_CATALOG[k];
                 const v = m.key === "users" ? p.maxUsers : p.limits[m.key];
+                const cap = trialCap(k, m.key, v);
                 return (
                   <td key={k} className={cell(k)}>
                     {v != null ? (
                       <>{num(v)}{m.key === "audit.search_months" ? " months" : ""}</>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-xs text-slate-500"><FileSignature className="h-3.5 w-3.5" />Per contract</span>
+                    )}
+                    {cap != null && (
+                      <span className="mt-0.5 block text-xs font-medium text-amber-700">{num(cap)} during your trial</span>
                     )}
                   </td>
                 );
@@ -110,6 +127,11 @@ export default function ComparePlansTable({ currentKey = null }) {
           </tr>
         </tbody>
       </table>
+      {hasTrialCaps && (
+        <p className="border-t border-amber-100 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+          You're on a free trial, so the trial limits shown apply for now. The full {PLAN_CATALOG[currentKey].name} limits start when you activate a paid plan.
+        </p>
+      )}
       <p className="border-t border-slate-100 px-4 py-2.5 text-[11px] text-slate-400">
         Prices are shown in USD. Billed monthly; Enterprise limits, features and pricing are agreed in your order form.
       </p>

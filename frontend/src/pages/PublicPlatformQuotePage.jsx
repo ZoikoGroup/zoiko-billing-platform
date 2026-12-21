@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { publicPlatformQuoteApi } from "../service/platformPublicService";
-import { formatDisplayDate } from "../utils/billing-helpers";
+import { formatDisplayDate, deductionSign } from "../utils/billing-helpers";
 
 function fmtCcy(v, currency) {
   const num = Number(v ?? 0);
@@ -179,7 +179,7 @@ export default function PublicPlatformQuotePage() {
           <div className="pquo-fin-rows">
             <div className="pquo-fin-row"><span>Subtotal</span><span className="pquo-mono">{fmtCcy(quote.subtotal, currency)}</span></div>
             {Number(quote.discount_amount) > 0 && (
-              <div className="pquo-fin-row"><span>Discount</span><span className="pquo-mono">-{fmtCcy(quote.discount_amount, currency)}</span></div>
+              <div className="pquo-fin-row"><span>Discount</span><span className="pquo-mono">{deductionSign(quote.discount_amount)}{fmtCcy(quote.discount_amount, currency)}</span></div>
             )}
             {Number(quote.tax_amount) > 0 && (
               <div className="pquo-fin-row"><span>Tax</span><span className="pquo-mono">{fmtCcy(quote.tax_amount, currency)}</span></div>

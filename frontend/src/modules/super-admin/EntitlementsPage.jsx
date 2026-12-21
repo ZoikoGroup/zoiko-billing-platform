@@ -234,7 +234,7 @@ export default function EntitlementsPage({ embedded = false, initialSearch = "" 
   const showSummary = !error && !(loading && definitions.length === 0);
 
   return (
-    <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+    <div>
       <PageHeader
         embedded={embedded}
         accent="violet"

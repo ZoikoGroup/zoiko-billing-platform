@@ -109,3 +109,26 @@ describe("RegisterPage", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 });
+
+describe("BUG-32 trial limits on the registration page", () => {
+  it("states the trial allowance for a trial, and only the plan limits when buying", () => {
+    renderPage();
+    expect(screen.getByText(/up to 5 each of customers, invoices, products/)).toBeInTheDocument();
+    expect(screen.getAllByText("5 during trial")).toHaveLength(3);
+    fireEvent.click(screen.getByRole("radio", { name: /Buy a plan now/ }));
+    expect(screen.queryByText("5 during trial")).not.toBeInTheDocument();
+  });
+});
+
+describe("BUG-37 / BUG-38 registration input rules", () => {
+  it("phone takes no letters, and a symbol in the organization name blocks sign-up", () => {
+    renderPage();
+    fillForm();
+    fireEvent.change(screen.getByLabelText(/Phone number/), { target: { value: "+1 555 abc 123 4567" } });
+    expect(screen.getByLabelText(/Phone number/).value).not.toMatch(/[a-z]/i);
+    fireEvent.change(screen.getByLabelText(/Organization name/), { target: { value: "Acme #1" } });
+    expect(screen.getByText(/can't contain emojis or symbols/)).toBeInTheDocument();
+    submit();
+    expect(apiFetch.mock.calls.some(([p]) => p === "/api/auth/register")).toBe(false);
+  });
+});

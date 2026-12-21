@@ -224,7 +224,7 @@ export default function InAppNotificationFeed({ onChange }) {
               {badge > 0 && (
                 <span className={`rounded-full px-1.5 py-px text-[10px] font-bold ${active ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-600"}`}>{badge > 99 ? "99+" : badge}</span>
               )}
-              {active && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-blue-600" aria-hidden="true" />}
+              {active && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-blue-600" aria-hidden="true" />}
             </button>
           );
         })}

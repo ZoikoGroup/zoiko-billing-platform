@@ -306,7 +306,9 @@ def email_delivery_status(db: Session, organization_id: int) -> Dict[str, Any]:
             return None
         return {
             "status": row.status,
-            "at": row.sent_at.isoformat() if row.sent_at else None,
+            # Stored as naive UTC. Without the offset a browser reads it as its
+            # own local time (BUG-26: 12:23 PM in India was shown as 6:53 AM).
+            "at": f"{row.sent_at.isoformat()}Z" if row.sent_at else None,
             "template_id": row.template_id,
             "event_name": row.event_name,
             "reason": row.error_message or row.suppression_reason,
@@ -315,7 +317,8 @@ def email_delivery_status(db: Session, organization_id: int) -> Dict[str, Any]:
     return {
         "smtp_configured": configured,
         "from_email": smtp.get("from_email") or None,
-        "last_attempt": _last(),
+        # Not DUPLICATE/QUEUED/SUPERSEDED rows: nothing was sent for those.
+        "last_attempt": _last("SENT", "FAILED", "SUPPRESSED"),
         "last_success": _last("SENT"),
         "last_failure": _last("FAILED", "SUPPRESSED"),
     }

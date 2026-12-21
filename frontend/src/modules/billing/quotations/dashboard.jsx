@@ -280,9 +280,13 @@ export default function QuotationDashboardPage() {
         {q.quote_number || `#${q.id}`}
       </button>
     ) },
-    { key: "customer", label: "Customer", render: (q) => getCustomerName(q) },
-    { key: "amount", label: "Amount", align: "right", render: (q) => <span className="font-medium text-slate-800">{formatDisplayCurrency(q.total_amount || q.total, q.currency || baseCurrency)}</span> },
-    { key: "status", label: "Status", render: (q) => <StatusBadge status={q.status} options={STATUS_OPTIONS} icon={STATUS_ICONS[q.status] || Clock} /> },
+    // BUG-6: a long name is cut with "…" (full name on hover) so Amount and
+    // Status always fit the card.
+    { key: "customer", label: "Customer", render: (q) => (
+      <span className="block max-w-[11rem] truncate" title={getCustomerName(q)}>{getCustomerName(q)}</span>
+    ) },
+    { key: "amount", label: "Amount", align: "right", render: (q) => <span className="font-medium text-slate-800 whitespace-nowrap">{formatDisplayCurrency(q.total_amount || q.total, q.currency || baseCurrency)}</span> },
+    { key: "status", label: "Status", render: (q) => <span className="whitespace-nowrap"><StatusBadge status={q.status} options={STATUS_OPTIONS} icon={STATUS_ICONS[q.status] || Clock} /></span> },
   ], [navigate, getCustomerName, baseCurrency]);
 
   const handleExport = useCallback((format) => {
@@ -470,6 +474,7 @@ export default function QuotationDashboardPage() {
                 <DataTable
                   columns={recentQuotationColumns}
                   data={recentQuotations}
+                  minWidth={0}
                   rowKey={(row) => row.id}
                   onRowClick={(row) => navigate(`/billing/quotations/${row.id}`)}
                   stickyHeader={false}
