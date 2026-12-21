@@ -30,7 +30,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
 from app.modules.commercial.enums import (
@@ -132,6 +132,42 @@ def _invoice_snapshot(inv: PlatformInvoice) -> dict:
         "issue_date": inv.issue_date.isoformat() if inv.issue_date else None,
         "due_date": inv.due_date.isoformat() if inv.due_date else None,
     }
+
+
+class PlatformInvoiceStateChanged(ValueError):
+    """The invoice's status or balance changed between the read and the write (another request got there first)."""
+
+
+def apply_balance_change(db, invoice_id: int, *, paid_delta: Decimal = Decimal("0"), write_off: Decimal = Decimal("0"),
+                         forbid_statuses=(), min_balance: Optional[Decimal] = None) -> None:
+    """P6 pattern for platform invoices: paid_amount and balance_due change with ONE atomic UPDATE computed from the
+    values in the database now (SET paid_amount = paid_amount + :x ...), never from values read earlier, so two
+    simultaneous payments, allocations, refunds or write-offs cannot lose one another's change. Same clamps as before
+    (paid never below 0, balance = total - paid and never below 0; a write-off only lowers the balance). The conditions
+    (status not forbidden, balance still >= min_balance) are part of the statement; 0 rows -> PlatformInvoiceStateChanged
+    and nothing is written."""
+    T = PlatformInvoice
+    raw_paid = T.paid_amount + paid_delta
+    new_paid = case((raw_paid < 0, Decimal("0")), else_=raw_paid)
+    if write_off:
+        raw_bal = T.balance_due - write_off
+    else:
+        raw_bal = T.total_amount - raw_paid
+    new_bal = case((raw_bal < 0, Decimal("0")), else_=raw_bal)
+    q = db.query(T).filter(T.id == invoice_id)
+    if forbid_statuses:
+        q = q.filter(~T.status.in_(list(forbid_statuses)))
+    if min_balance is not None:
+        q = q.filter(T.balance_due >= min_balance)
+    values = {T.balance_due: new_bal}
+    if not write_off:
+        values[T.paid_amount] = new_paid
+    if not q.update(values, synchronize_session=False):
+        raise PlatformInvoiceStateChanged(
+            "The invoice changed while this request was running (status or balance). Reload it and try again.")
+    row = db.get(T, invoice_id)
+    if row is not None:
+        db.expire(row)
 
 
 class PlatformInvoiceService:
@@ -460,11 +496,11 @@ class PlatformInvoiceService:
             raise ValueError("Payment amount must be positive")
 
         old = _invoice_snapshot(invoice)
-        invoice.paid_amount = invoice.paid_amount + amount
-        invoice.balance_due = invoice.total_amount - invoice.paid_amount
+        apply_balance_change(self.db, invoice_id, paid_delta=amount,
+                             forbid_statuses=(PlatformInvoiceStatus.VOIDED, PlatformInvoiceStatus.CREDITED))
+        self.db.refresh(invoice)
 
         if invoice.balance_due <= 0:
-            invoice.balance_due = Decimal("0")
             invoice.paid_at = utc_now_naive()
             invoice.status = PlatformInvoiceStatus.PAID
             invoice.payment_status = PlatformInvoicePaymentStatus.FULL
@@ -488,14 +524,11 @@ class PlatformInvoiceService:
             raise ValueError("Refund amount must be positive")
 
         old = _invoice_snapshot(invoice)
-        invoice.paid_amount = invoice.paid_amount - amount
-        invoice.balance_due = invoice.total_amount - invoice.paid_amount
-
-        if invoice.balance_due <= 0:
-            invoice.balance_due = Decimal("0")
+        apply_balance_change(self.db, invoice_id, paid_delta=-amount,
+                             forbid_statuses=(PlatformInvoiceStatus.VOIDED,))
+        self.db.refresh(invoice)
 
         if invoice.paid_amount <= 0:
-            invoice.paid_amount = Decimal("0")
             invoice.payment_status = PlatformInvoicePaymentStatus.NONE
             if invoice.status == PlatformInvoiceStatus.PAID:
                 invoice.status = PlatformInvoiceStatus.DUE
@@ -518,9 +551,9 @@ class PlatformInvoiceService:
             raise ValueError("Write-off amount must be positive")
 
         old = _invoice_snapshot(invoice)
-        invoice.balance_due = invoice.balance_due - amount
-        if invoice.balance_due < Decimal("0"):
-            invoice.balance_due = Decimal("0")
+        apply_balance_change(self.db, invoice_id, write_off=amount,
+                             forbid_statuses=(PlatformInvoiceStatus.VOIDED, PlatformInvoiceStatus.CREDITED))
+        self.db.refresh(invoice)
 
         if invoice.balance_due == Decimal("0"):
             invoice.status = PlatformInvoiceStatus.CREDITED

@@ -38,6 +38,7 @@ from app.modules.commercial.models import (
     PlatformPayment,
     PlatformPaymentAllocation,
 )
+from app.modules.commercial.platform_invoice_service import apply_balance_change
 from app.modules.super_admin.audit_service import PlatformAuditService
 from app.modules.super_admin.models import PlatformAuditAction
 
@@ -182,6 +183,10 @@ class PlatformPaymentService:
                 f"Allocation amount {amount} exceeds invoice balance {invoice.balance_due}"
             )
 
+        # Update invoice paid_amount and balance_due FIRST, with one atomic UPDATE whose condition (balance still
+        # >= amount) is part of the statement: a loser of a race writes no allocation row at all.
+        apply_balance_change(self.db, invoice_id, paid_delta=amount, min_balance=amount)
+        self.db.refresh(invoice)
         allocation = PlatformPaymentAllocation(
             platform_payment_id=payment_id,
             platform_invoice_id=invoice_id,
@@ -189,12 +194,7 @@ class PlatformPaymentService:
         )
         self.db.add(allocation)
         self.db.flush()
-
-        # Update invoice paid_amount, balance_due, and payment status
-        invoice.paid_amount = invoice.paid_amount + amount
-        invoice.balance_due = invoice.total_amount - invoice.paid_amount
         if invoice.balance_due <= Decimal("0"):
-            invoice.balance_due = Decimal("0")
             invoice.paid_at = utc_now_naive()
             invoice.status = PlatformInvoiceStatus.PAID
             invoice.payment_status = PlatformInvoicePaymentStatus.FULL
@@ -248,12 +248,9 @@ class PlatformPaymentService:
         # Reverse the invoice balance update
         invoice = self.db.query(PlatformInvoice).get(invoice_id)
         if invoice:
-            invoice.paid_amount = invoice.paid_amount - amount
-            invoice.balance_due = invoice.total_amount - invoice.paid_amount
-            if invoice.balance_due < Decimal("0"):
-                invoice.balance_due = Decimal("0")
+            apply_balance_change(self.db, invoice_id, paid_delta=-amount)
+            self.db.refresh(invoice)
             if invoice.paid_amount <= Decimal("0"):
-                invoice.paid_amount = Decimal("0")
                 invoice.payment_status = PlatformInvoicePaymentStatus.NONE
                 invoice.paid_at = None
                 if invoice.status == PlatformInvoiceStatus.PAID:
