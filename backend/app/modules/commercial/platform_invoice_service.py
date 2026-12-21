@@ -129,6 +129,7 @@ def _invoice_snapshot(inv: PlatformInvoice) -> dict:
         "total_amount": str(inv.total_amount),
         "paid_amount": str(inv.paid_amount),
         "balance_due": str(inv.balance_due),
+        "written_off_amount": str(inv.written_off_amount or 0),
         "currency": inv.currency,
         "issue_date": inv.issue_date.isoformat() if inv.issue_date else None,
         "due_date": inv.due_date.isoformat() if inv.due_date else None,
@@ -141,7 +142,8 @@ class PlatformInvoiceStateChanged(ValueError):
 
 def apply_balance_change(db, invoice_id: int, *, paid_delta: Decimal = Decimal("0"), balance_delta: Decimal = Decimal("0"),
                          forbid_statuses=(), min_balance: Optional[Decimal] = None,
-                         min_paid: Optional[Decimal] = None) -> None:
+                         min_paid: Optional[Decimal] = None,
+                         written_off_delta: Decimal = Decimal("0")) -> None:
     """Platform invoice balances change with ONE atomic, RELATIVE UPDATE (SET paid_amount = paid_amount + :p,
     balance_due = balance_due + :b), never from values read earlier and never recomputed as total - paid.
 
@@ -150,6 +152,8 @@ def apply_balance_change(db, invoice_id: int, *, paid_delta: Decimal = Decimal("
     after a write-off). Adding and subtracting only the amount of THIS event keeps every earlier event, including the
     write-off, in the number. The conditions (status not forbidden, balance still >= min_balance, paid still >=
     min_paid) are part of the statement, so a balance can never go below 0 and a refund can never exceed what was paid.
+    A write-off also raises written_off_amount in the same statement, so balance_due = total - paid - written_off_amount
+    always holds.
     0 rows -> PlatformInvoiceStateChanged and nothing is written."""
     T = PlatformInvoice
     q = db.query(T).filter(T.id == invoice_id)
@@ -164,6 +168,8 @@ def apply_balance_change(db, invoice_id: int, *, paid_delta: Decimal = Decimal("
         values[T.paid_amount] = T.paid_amount + paid_delta
     if balance_delta:
         values[T.balance_due] = T.balance_due + balance_delta
+    if written_off_delta:
+        values[T.written_off_amount] = T.written_off_amount + written_off_delta
     if values and not q.update(values, synchronize_session=False):
         raise PlatformInvoiceStateChanged(
             "The invoice changed while this request was running (status or balance), or the amount is more than the "
@@ -174,9 +180,9 @@ def apply_balance_change(db, invoice_id: int, *, paid_delta: Decimal = Decimal("
 
 
 def implied_written_off(invoice: PlatformInvoice) -> Decimal:
-    """Written off so far = total - paid - balance_due (applied credits are not applied to platform invoices yet,
-    so they add 0). Not stored; reconciliation can only flag a balance that differs from total - paid, not tell a
-    write-off from an error, until a written_off_amount column exists (planned in NEXT_BATCH.md, needs a migration)."""
+    """What the balance implies was written off = total - paid - balance_due (applied credits are not applied to
+    platform invoices yet, so they add 0). The stored value is invoice.written_off_amount; this is kept for the
+    migration backfill and for checking that the two agree."""
     return (invoice.total_amount or Decimal("0")) - (invoice.paid_amount or Decimal("0")) - (invoice.balance_due or Decimal("0"))
 
 
@@ -278,7 +284,7 @@ class PlatformInvoiceService:
         invoice.discount_amount = sum(i.discount_amount for i in items) if items else Decimal("0")
         invoice.tax_amount = sum(i.tax_amount for i in items) if items else Decimal("0")
         invoice.total_amount = invoice.subtotal - invoice.discount_amount + invoice.tax_amount
-        invoice.balance_due = invoice.total_amount - invoice.paid_amount
+        invoice.balance_due = invoice.total_amount - invoice.paid_amount - (invoice.written_off_amount or Decimal("0"))
         self.db.flush()
 
     def finalize(self, *, invoice_id: int, actor_id: int) -> PlatformInvoice:
@@ -567,7 +573,7 @@ class PlatformInvoiceService:
             raise ValueError("Write-off amount must be positive")
 
         old = _invoice_snapshot(invoice)
-        apply_balance_change(self.db, invoice_id, balance_delta=-amount, min_balance=amount,
+        apply_balance_change(self.db, invoice_id, balance_delta=-amount, written_off_delta=amount, min_balance=amount,
                              forbid_statuses=(PlatformInvoiceStatus.VOIDED, PlatformInvoiceStatus.CREDITED))
         self.db.refresh(invoice)
 
