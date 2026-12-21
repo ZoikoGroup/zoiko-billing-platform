@@ -6,6 +6,7 @@ import { canApproveTaxRegistry } from "./access";
 import { decideRollback, listRollbackCandidates, proposeRollback } from "./taxRegistryService";
 import { InlineError, MUTED, ReasonModal, STRONG, usePeopleNames } from "./shared";
 
+import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 3: emergency rollback. A TAX_PUBLISHER proposes with a reason
  * and a severity; a different TAX_PUBLISHER approves with MFA and it applies
  * at once. For a pack, R runs the restored version's code from today; the
@@ -100,7 +101,7 @@ export function RollbackControls({ kind, version, user, stepUp, onChanged }) {
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const publisher = canApproveTaxRegistry(user?.platform_role);
+  const publisher = canApproveTaxRegistry(platformRolesOf(user));
   const request = version.rollback;
   const open = request?.status === "PROPOSED" ? request : null;
 

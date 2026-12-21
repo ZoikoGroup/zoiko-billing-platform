@@ -233,7 +233,7 @@ def reopen(scope_id: int, data: Reopen, db: Session = Depends(get_db),
 @router.get("/signatories", summary="Release signatories and the gates assigned to each")
 def signatories(db: Session = Depends(get_db), _user=Depends(require_capability("tax_certification.read"))):
     users = db.query(User).filter(User.role == UserRole.SUPER_ADMIN,
-                                  User.platform_role == PlatformRole.RELEASE_SIGNATORY).order_by(User.id).all()
+                                  User.holds_platform_role(PlatformRole.RELEASE_SIGNATORY)).order_by(User.id).all()
     return {"items": [{"user_id": u.id, "name": f"{u.first_name} {u.last_name}".strip(),
                        "gates": svc.assigned_gates(db, u.id)} for u in users]}
 

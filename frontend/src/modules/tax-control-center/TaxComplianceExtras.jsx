@@ -9,6 +9,7 @@ import TenantApprovalsScreen from "./TenantApprovalsScreen";
 import ComplianceDashboardScreen from "./ComplianceDashboardScreen";
 import CertificationScreen from "./CertificationScreen";
 
+import { platformRolesOf } from "../../config/roles";
 /* Tax & Compliance pages (D6) outside the Tax Control Center console: Tenant
  * Approvals, Compliance Dashboard, Certification & Release. Each is guarded by
  * its own role set (mirroring the backend capability) and shows a no-access
@@ -40,20 +41,20 @@ function Shell({ title, description, children }) {
 export function TenantApprovalsPage() {
   const user = getStoredUser();
   if (!user) return <Navigate to="/login" replace />;
-  if (!canReadTenantApprovals(user.platform_role)) return <NoAccess title="Tenant Approvals" roles="the Tenant Tax Approver" />;
+  if (!canReadTenantApprovals(platformRolesOf(user))) return <NoAccess title="Tenant Approvals" roles="the Tenant Tax Approver" />;
   return <Shell title="Tenant Approvals" description="Approve or reject organizations' tax activations and regime changes from a redacted view."><TenantApprovalsScreen /></Shell>;
 }
 
 export function ComplianceDashboardPage() {
   const user = getStoredUser();
   if (!user) return <Navigate to="/login" replace />;
-  if (!canReadComplianceDashboard(user.platform_role)) return <NoAccess title="the Compliance Dashboard" roles="the Tenant Tax Approver, Tax Publisher and Auditor" />;
+  if (!canReadComplianceDashboard(platformRolesOf(user))) return <NoAccess title="the Compliance Dashboard" roles="the Tenant Tax Approver, Tax Publisher and Auditor" />;
   return <Shell title="Compliance Dashboard" description="Counts per organization. No identifiers, names or amounts."><ComplianceDashboardScreen /></Shell>;
 }
 
 export function CertificationPage() {
   const user = getStoredUser();
   if (!user) return <Navigate to="/login" replace />;
-  if (!canReadCertification(user.platform_role)) return <NoAccess title="Certification & Release" roles="release signatories, the Tax Publisher and the Auditor" />;
+  if (!canReadCertification(platformRolesOf(user))) return <NoAccess title="Certification & Release" roles="release signatories, the Tax Publisher and the Auditor" />;
   return <Shell title="Certification & Release" description="Release scopes, the eight gates, capability flags and GO / NO-GO."><CertificationScreen user={user} /></Shell>;
 }

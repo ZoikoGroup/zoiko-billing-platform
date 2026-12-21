@@ -364,7 +364,7 @@ def backfill_scope_identity_for_admin(db: Session, actor, mappings: list, reason
 def set_signatory_gates(db: Session, actor, user, gates: list) -> list:
     from app.modules.auth.models import PlatformRole
 
-    if user.platform_role != PlatformRole.RELEASE_SIGNATORY:
+    if not user.has_platform_role(PlatformRole.RELEASE_SIGNATORY):
         raise BadRequestException("Gates can be assigned only to a user with the release_signatory platform role.")
     wanted = set()
     for g in gates:
@@ -595,14 +595,14 @@ def sign_grandfather(db: Session, actor, grandfather_id: int, role: str, before_
     if status in ("REVOKED", "EXPIRED"):
         raise BadRequestException(f"This exception is {status}; request a new one.")
     if role == "publisher":
-        if actor.platform_role != PlatformRole.TAX_PUBLISHER:
+        if not actor.has_platform_role(PlatformRole.TAX_PUBLISHER):
             raise ForbiddenException("The first signature is the tax publisher's (Tax Lead).")
         if row.publisher_signed_by is not None:
             raise BadRequestException("The tax publisher has already signed this exception.")
         if row.signatory_signed_by == actor.id:
             raise ForbiddenException("The two signatures must be from different people.")
     elif role == "signatory":
-        if actor.platform_role != PlatformRole.RELEASE_SIGNATORY or "G8" not in assigned_gates(db, actor.id):
+        if not actor.has_platform_role(PlatformRole.RELEASE_SIGNATORY) or "G8" not in assigned_gates(db, actor.id):
             raise ForbiddenException("The second signature is a release signatory holding G8 (CTO + Release Manager).")
         if row.signatory_signed_by is not None:
             raise BadRequestException("The release signatory has already signed this exception.")

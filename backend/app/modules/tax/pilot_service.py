@@ -133,14 +133,14 @@ def sign_pilot_tenant(db: Session, actor, pilot_id: int, role: str, before_chang
     if pilot_status(row) == "REVOKED":
         raise BadRequestException("This pilot entry is revoked; request a new one.")
     if role == "publisher":
-        if actor.platform_role != PlatformRole.TAX_PUBLISHER:
+        if not actor.has_platform_role(PlatformRole.TAX_PUBLISHER):
             raise ForbiddenException("The first signature is the tax publisher's (Tax Lead).")
         if row.publisher_signed_by is not None:
             raise BadRequestException("The tax publisher has already signed.")
         if row.signatory_signed_by == actor.id:
             raise ForbiddenException("The two signatures must be from different people.")
     elif role == "signatory":
-        if actor.platform_role != PlatformRole.RELEASE_SIGNATORY or "G8" not in svc.assigned_gates(db, actor.id):
+        if not actor.has_platform_role(PlatformRole.RELEASE_SIGNATORY) or "G8" not in svc.assigned_gates(db, actor.id):
             raise ForbiddenException("The second signature is a release signatory holding G8.")
         if row.signatory_signed_by is not None:
             raise BadRequestException("The release signatory has already signed.")

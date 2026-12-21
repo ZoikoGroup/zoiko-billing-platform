@@ -23,7 +23,7 @@ async function expectNoViolations(container) {
 const m = vi.hoisted(() => ({
   user: { id: 1, platform_role: "platform_administrator", role: "org_admin" },
   auth: { role: "billing_admin" },
-  platform: { listPlatformUsers: vi.fn(), getPlatformRole: vi.fn(), setPlatformRole: vi.fn() },
+  platform: { listPlatformUsers: vi.fn(), getPlatformRole: vi.fn(), setPlatformRoles: vi.fn() },
   stripe: { getOnboardingStatus: vi.fn(), startAccountLink: vi.fn(), completeAccountLinkReturn: vi.fn(), listReconciliationMismatches: vi.fn() },
   tcc: Object.fromEntries([
     "listTenantApprovals", "decideTenantProposal", "getComplianceDashboard", "listCertificationScopes", "createCertificationScope",
@@ -47,7 +47,7 @@ vi.mock("../../context/AuthContext", () => ({ useAuth: () => m.auth }));
 vi.mock("../../service/platformRoleService", () => ({
   listPlatformUsers: (...a) => m.platform.listPlatformUsers(...a),
   getPlatformRole: (...a) => m.platform.getPlatformRole(...a),
-  setPlatformRole: (...a) => m.platform.setPlatformRole(...a),
+  setPlatformRoles: (...a) => m.platform.setPlatformRoles(...a),
 }));
 vi.mock("../../service/stripeReconciliationService", () => ({
   getOnboardingStatus: (...a) => m.stripe.getOnboardingStatus(...a), startAccountLink: (...a) => m.stripe.startAccountLink(...a),
@@ -127,7 +127,7 @@ beforeEach(() => {
     { id: 2, email: "sig@x.test", role: "super_admin", platform_role: "support_operator" },
   ] });
   m.platform.getPlatformRole.mockResolvedValue({ gates: [], pending_tenant_proposals: 0, other_active_tenant_tax_approvers: 0 });
-  m.platform.setPlatformRole.mockResolvedValue({ message: "Platform role for sig@x.test set." });
+  m.platform.setPlatformRoles.mockResolvedValue({ message: "Platform roles for sig@x.test set." });
   m.tcc.getEnforcementModes.mockResolvedValue({ items: [{ flag: "TAX_NATIVE", mode: "audit", source: "db" }, { flag: "PAYMENTS", mode: "enforce", source: "env" }] });
   m.tcc.listGrandfathers.mockResolvedValue({ items: [{ id: 4, scope_title: "UK VAT B2B", jurisdiction_code: "GB", flags: ["TAX_NATIVE"], status: "ACTIVE", days_left: 40, publisher_signed: false, signatory_signed: false }] });
   m.gov.invoiceSummary.mockResolvedValue(SUMMARY);
@@ -142,7 +142,7 @@ describe("axe scan of the Round 2 screens (WCAG 2.2 A/AA rules jsdom can evaluat
   it("Platform Roles (list and open role dialog)", async () => {
     const { container } = wrap(<PlatformRolesPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Change platform role for sig@x.test" }));
-    await screen.findByRole("radio", { name: /Tenant Tax Approver/ });
+    await screen.findByRole("checkbox", { name: /Tenant Tax Approver/ });
     await expectNoViolations(container);
     await expectNoViolations(document.body);
   });
@@ -305,19 +305,20 @@ describe("open item 2 (keyboard): operation by keyboard, focus into and back out
     const open = await screen.findByRole("button", { name: "Change platform role for sig@x.test" });
     open.focus();
     await user.keyboard("{Enter}");
-    const heading = await screen.findByRole("heading", { name: /Platform role for sig@x.test/ });
+    const heading = await screen.findByRole("heading", { name: /Platform roles for sig@x.test/ });
     await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
-  it("Platform Roles: the roles are one radio group reachable by arrow keys (a single tab stop)", async () => {
+  it("Platform Roles: the roles are a group of checkboxes, each reachable by Tab", async () => {
     const user = userEvent.setup();
     wrap(<PlatformRolesPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Change platform role for sig@x.test" }));
-    const radios = await screen.findAllByRole("radio");
-    expect(new Set(radios.map((r) => r.getAttribute("name"))).size).toBe(1);
+    const radios = await screen.findAllByRole("checkbox");
+    expect(radios.length).toBeGreaterThan(1);
+    expect(screen.getByRole("group", { name: "Roles" })).toBeInTheDocument();
     radios.find((r) => r.checked).focus();
-    await user.keyboard("{ArrowDown}");
-    expect(document.activeElement.getAttribute("type")).toBe("radio");
+    await user.keyboard("{Tab}");
+    expect(document.activeElement.getAttribute("type")).toBe("checkbox");
   });
 });
 
@@ -325,9 +326,9 @@ describe("open item 3 (screen reader): status changes are announced from live re
   it("Platform Roles: a saved change is announced with role=status", async () => {
     wrap(<PlatformRolesPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Change platform role for sig@x.test" }));
-    fireEvent.click(await screen.findByRole("radio", { name: /Auditor/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save platform role" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Platform role for sig@x.test set.");
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Auditor/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Platform roles for sig@x.test set.");
   });
 
   it("Stripe onboarding: the state section is a polite live region so a refreshed status is announced (fixed in R2-13)", async () => {
@@ -424,10 +425,10 @@ describe("open item 5 (target size): small controls declare a minimum 24 by 24 C
     expect((await screen.findByRole("button", { name: "Sign G1 for UK VAT B2B" })).className).toMatch(/py-1(\s|$)/);
   });
 
-  it("Platform Roles radio rows are at least 44 px", async () => {
+  it("Platform Roles checkbox rows are at least 44 px", async () => {
     wrap(<PlatformRolesPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Change platform role for sig@x.test" }));
-    const row = (await screen.findAllByRole("radio"))[0].closest("label");
+    const row = (await screen.findAllByRole("checkbox"))[0].closest("label");
     expect(row.className).toMatch(/min-h-11/);
   });
 });
@@ -435,12 +436,12 @@ describe("open item 5 (target size): small controls declare a minimum 24 by 24 C
 describe("open item 7 (error messages): an error is tied to the field it is about", () => {
   it("MFA step-up prompt: the code field is described by the error and marked invalid (fixed in R2-13)", async () => {
     const stepUp = Object.assign(new Error("MFA step-up is required"), { code: "TAX_REGISTRY_STEP_UP_REQUIRED" });
-    m.platform.setPlatformRole.mockReset();
-    m.platform.setPlatformRole.mockRejectedValueOnce(stepUp).mockRejectedValueOnce(new Error("That code is not valid. Try the next code."));
+    m.platform.setPlatformRoles.mockReset();
+    m.platform.setPlatformRoles.mockRejectedValueOnce(stepUp).mockRejectedValueOnce(new Error("That code is not valid. Try the next code."));
     wrap(<PlatformRolesPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Change platform role for sig@x.test" }));
-    fireEvent.click(await screen.findByRole("radio", { name: /Auditor/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save platform role" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Auditor/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
     const mfa = await screen.findByRole("dialog", { name: /Confirm with MFA/ });
     const input = within(mfa).getByLabelText(/Authenticator code/);
     fireEvent.change(input, { target: { value: "000000" } });

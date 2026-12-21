@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "./AuthContext";
-import { canReadReliabilityTelemetry } from "../config/roles";
+import { canReadReliabilityTelemetry, platformRolesOf } from "../config/roles";
 import { getActivePrivilegedAccess, getJobTelemetry } from "../service/privilegedAccessService";
 import { getAttentionCounts, getConfigurationInventory, getTriageSummary } from "../service/commandCenterService";
 import { getPlatformNotificationUnreadCount } from "../service/superAdminNotificationsService";
@@ -31,7 +31,7 @@ const AUTO_REFRESH_DEDUPE_MS = 5000;
 export function CommandCenterProvider({ children }) {
   const { role, user, isAuthenticated } = useAuth();
   const isSuperAdmin = isAuthenticated && role === "super_admin";
-  const canReadJobs = canReadReliabilityTelemetry(user?.platform_role);
+  const canReadJobs = canReadReliabilityTelemetry(platformRolesOf(user));
 
   // Lens management (Default: "triage", ZB-SA-CMD-003 §11)
   const [activeLens, setActiveLens] = useState("triage");

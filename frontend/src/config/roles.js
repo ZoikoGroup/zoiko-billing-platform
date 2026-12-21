@@ -63,6 +63,18 @@ export function financeApproverMayOpen(pathname) {
 // explicit platform_administrator is treated as full access here.
 const NULL_LIKE = ["platform_administrator"];
 
+// A Zoiko user may hold several platform roles (21 Dec 2026). The API returns platform_roles (all) and platform_role
+// (primary); every check below accepts one role or a list and passes when ANY held role is allowed.
+export function platformRolesOf(user) {
+  if (Array.isArray(user?.platform_roles) && user.platform_roles.length) return user.platform_roles;
+  return user?.platform_role ? [user.platform_role] : [];
+}
+
+export function hasAnyPlatformRole(held, allowed) {
+  const list = Array.isArray(held) ? held : held ? [held] : [];
+  return list.some((r) => allowed.includes(r));
+}
+
 export const PLATFORM_ROLE_LABELS = {
   platform_administrator: "Platform Administrator",
   support_operator: "Support Operator",
@@ -82,7 +94,7 @@ export const PLATFORM_ROLE_LABELS = {
 const RELIABILITY_READ_ROLES = ["reliability_operator", "security_operator", "auditor", "support_operator"];
 
 export function canReadReliabilityTelemetry(platformRole) {
-  return NULL_LIKE.includes(platformRole) || RELIABILITY_READ_ROLES.includes(platformRole);
+  return hasAnyPlatformRole(platformRole, NULL_LIKE) || hasAnyPlatformRole(platformRole, RELIABILITY_READ_ROLES);
 }
 
 // Mirrors backend capabilities.py's platform_config.read role set (support_operator,
@@ -91,7 +103,7 @@ export function canReadReliabilityTelemetry(platformRole) {
 const CONFIGURATION_READ_ROLES = ["support_operator", "security_operator", "reliability_operator", "auditor"];
 
 export function canReadConfiguration(platformRole) {
-  return NULL_LIKE.includes(platformRole) || CONFIGURATION_READ_ROLES.includes(platformRole);
+  return hasAnyPlatformRole(platformRole, NULL_LIKE) || hasAnyPlatformRole(platformRole, CONFIGURATION_READ_ROLES);
 }
 
 // Mirrors backend capabilities.py's Plane 1 commercial-billing capability map
@@ -108,31 +120,31 @@ const COMMERCIAL_FINANCIAL_WRITE_ROLES = ["security_operator"];
 // backend (platform_administrator only) — NULL_LIKE already covers that.
 
 export function canWriteCommercialQuote(platformRole) {
-  return NULL_LIKE.includes(platformRole) || COMMERCIAL_QUOTE_WRITE_ROLES.includes(platformRole);
+  return hasAnyPlatformRole(platformRole, NULL_LIKE) || hasAnyPlatformRole(platformRole, COMMERCIAL_QUOTE_WRITE_ROLES);
 }
 
 export function canApproveCommercialQuote(platformRole) {
-  return NULL_LIKE.includes(platformRole) || COMMERCIAL_QUOTE_APPROVE_ROLES.includes(platformRole);
+  return hasAnyPlatformRole(platformRole, NULL_LIKE) || hasAnyPlatformRole(platformRole, COMMERCIAL_QUOTE_APPROVE_ROLES);
 }
 
 export function canWriteCommercialPayment(platformRole) {
-  return NULL_LIKE.includes(platformRole) || COMMERCIAL_PAYMENT_WRITE_ROLES.includes(platformRole);
+  return hasAnyPlatformRole(platformRole, NULL_LIKE) || hasAnyPlatformRole(platformRole, COMMERCIAL_PAYMENT_WRITE_ROLES);
 }
 
 // Read-only Plane 1 financial views (invoice/quote/payment lists and detail).
 export function canReadCommercialFinancial(platformRole) {
-  return NULL_LIKE.includes(platformRole) || COMMERCIAL_FINANCIAL_READ_ROLES.includes(platformRole);
+  return hasAnyPlatformRole(platformRole, NULL_LIKE) || hasAnyPlatformRole(platformRole, COMMERCIAL_FINANCIAL_READ_ROLES);
 }
 
 // Mutating Plane 1 invoice actions (create/add-item/finalize/void/send) —
 // gated by commercial_financial.write on the backend.
 export function canWriteCommercialFinancial(platformRole) {
-  return NULL_LIKE.includes(platformRole) || COMMERCIAL_FINANCIAL_WRITE_ROLES.includes(platformRole);
+  return hasAnyPlatformRole(platformRole, NULL_LIKE) || hasAnyPlatformRole(platformRole, COMMERCIAL_FINANCIAL_WRITE_ROLES);
 }
 
 // Creating/activating a Plane 1 evaluation (trial) program — platform_administrator only.
 export function canWriteEvaluationProgram(platformRole) {
-  return NULL_LIKE.includes(platformRole);
+  return hasAnyPlatformRole(platformRole, NULL_LIKE);
 }
 
 // ── Privileged tenant support capabilities (ZB-SEC-PRIV-001) ───────────────
@@ -140,26 +152,26 @@ export function canWriteEvaluationProgram(platformRole) {
 // tenant_support.approve: platform_administrator, security_operator
 // tenant_support.request / activate / exit: support_operator (+ platform_administrator implicitly)
 export function canRequestTenantSupport(platformRole) {
-  return ["platform_administrator", "support_operator"].includes(platformRole);
+  return hasAnyPlatformRole(platformRole, ["platform_administrator", "support_operator"]);
 }
 
 export function canApproveTenantSupport(platformRole) {
-  return ["platform_administrator", "security_operator"].includes(platformRole);
+  return hasAnyPlatformRole(platformRole, ["platform_administrator", "security_operator"]);
 }
 
 // tenant_support.revoke: platform_administrator, security_operator
 export function canRevokeTenantSupport(platformRole) {
-  return ["platform_administrator", "security_operator"].includes(platformRole);
+  return hasAnyPlatformRole(platformRole, ["platform_administrator", "security_operator"]);
 }
 
 // tenant_support.break_glass: SECURITY_OPERATOR only (in EXPLICIT_ONLY_CAPABILITIES)
 export function canBreakGlass(platformRole) {
-  return platformRole === "security_operator";
+  return hasAnyPlatformRole(platformRole, ["security_operator"]);
 }
 
 // tenant_support.review_break_glass: platform_administrator, security_operator, auditor
 export function canReviewBreakGlass(platformRole) {
-  return ["platform_administrator", "security_operator", "auditor"].includes(platformRole);
+  return hasAnyPlatformRole(platformRole, ["platform_administrator", "security_operator", "auditor"]);
 }
 
 // R2-1: plain-language description of every platform role, shown on the Platform
@@ -177,6 +189,24 @@ export const PLATFORM_ROLE_DESCRIPTIONS = {
   release_signatory: "Signs the release gates (G1 to G8) assigned to them in Certification & Release, registers release scopes and switches capability flags. Signs only the gates ticked for them below.",
 };
 
+// Pairs one user may not hold together (mirrors platform_role_service.ROLE_CONFLICTS; the server enforces it).
+export const PLATFORM_ROLE_CONFLICTS = [
+  {
+    roles: ["tax_reviewer", "tax_publisher"],
+    reason: "A tax reviewer proposes rates and a tax publisher approves them. One person holding both could propose and publish the same rate, so the two roles can never sit on the same user.",
+  },
+];
+
+export function conflictingRolesOf(selected, conflicts = PLATFORM_ROLE_CONFLICTS) {
+  const out = {};
+  for (const c of conflicts) {
+    const [a, b] = c.roles;
+    if (selected.includes(a)) out[b] = { with: a, reason: c.reason };
+    if (selected.includes(b)) out[a] = { with: b, reason: c.reason };
+  }
+  return out;
+}
+
 export const SENSITIVE_PLATFORM_ROLES = ["tenant_tax_approver", "tax_publisher", "release_signatory"];
 
 export const RELEASE_GATES = [
@@ -187,5 +217,5 @@ export const RELEASE_GATES = [
 // platform_role.manage has an empty role set on the backend: only an explicit
 // platform_administrator holds it (convenience gate; the backend decides).
 export function canManagePlatformRoles(platformRole) {
-  return platformRole === "platform_administrator";
+  return hasAnyPlatformRole(platformRole, ["platform_administrator"]);
 }

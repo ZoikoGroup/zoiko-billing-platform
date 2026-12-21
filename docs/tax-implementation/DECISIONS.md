@@ -1,0 +1,33 @@
+# Decisions (21 December 2026)
+
+Recorded by engineering from the product owner's instruction of 21 December 2026. These are role assignments and policy decisions, not approvals of any release. No person is named beyond what the instruction named; "team member A" and "team member B" stay as written until the product owner gives the names.
+
+## D-2026-12-21-1: who holds the tax platform roles
+
+| Role | Held by | Notes |
+| --- | --- | --- |
+| `tax_reviewer` (the Tax Lead's maker role) | The product owner (Nikhil), with a review by the team | Drafts and submits tax registry changes and reviews the packs, sources and fixtures. |
+| `tax_publisher` | Team member A | Approves and publishes registry changes; signs the publisher side of a grandfather exception. |
+| `release_signatory` | Team member B | Signs the release gates assigned by a platform administrator (G1 to G8 per scope). |
+
+What this changes in the register: the rows that waited for "Tax Lead (unassigned)" (DR-02, DR-05, DR-06, DR-08) and the gate-signing row D03-GATES now have a decided owner. They stay BLOCKED: the decision names who, it does not do the work. The Tax Lead's review of UK sources, the UK pack and fixtures, the AU source fetch, and the gate signatures are all still to be done, by those people, in the app.
+
+Setting these roles up (a platform administrator does it on Platform Roles, with MFA, never to themselves) is a production action and is not done by engineering.
+
+## D-2026-12-21-2: the roles above can be held together with other roles, with refused pairs
+
+One Zoiko user may hold several platform roles (see D-2026-12-21-3). The product owner holds `tax_reviewer`; team member A holds `tax_publisher`. Because the two are different people, per-item maker and checker stay different people without any special case.
+
+## D-2026-12-21-3: several platform roles per user, with a conflict matrix enforced by the server
+
+- A user may hold several platform roles. Capabilities add up: any held role that grants a capability is enough.
+- Refused pairs (server, error `ROLE_CONFLICT`, 409): **`tax_reviewer` + `tax_publisher`** (one person could propose and publish the same rate).
+- A move to enforce (rollout controls) still needs a second, different platform administrator. It is compared by user, so holding more roles never lets one person be both.
+- Per-item maker is not the checker stays: nobody approves or publishes their own item, whatever roles they hold.
+- Kept as before: no self-assignment of `tenant_tax_approver`, `tax_publisher`, `release_signatory`; a fresh MFA step-up to grant or remove them; the last-holder guard; the G1 to G8 gate list (cleared when the signatory role is removed); one audit entry per change with the old and new role lists.
+- Storage: new link table `user_platform_roles` (migration `a9d3f5b7c1e4`, additive, downgrade drops only the table). The existing `users.platform_role` column stays as the primary role and as the fallback: a user with no link rows holds exactly that role, so no existing user changes and nothing is backfilled.
+- API: `PUT /api/super-admin/users/{id}/platform-roles` with the complete list; the single-role `PUT .../platform-role` still works and replaces every role with that one. User responses carry `platform_roles` (all) and `platform_role` (primary).
+
+## D-2026-12-21-4: Finance Approver fallback is APPROVED
+
+When a tenant has no Finance Approver: another Org Admin who is not the maker decides money items, held actions and held registrations. A sole Org Admin may approve their own item after an explicit confirmation, and the audit row says `SINGLE_USER_SELF_APPROVED`. Built and tested already (register row ROLE-FA-FALLBACK, `test_fa_fallback.py`); this records the decision as APPROVED by the product owner. The Approvals page shows the matching text for each situation.

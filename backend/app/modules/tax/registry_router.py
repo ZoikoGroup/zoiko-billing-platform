@@ -214,7 +214,7 @@ def registry_readiness(
 
     def _active(role):
         return db.query(User).filter(
-            User.role == UserRole.SUPER_ADMIN, User.platform_role == role, User.is_active.is_(True),
+            User.role == UserRole.SUPER_ADMIN, User.holds_platform_role(role), User.is_active.is_(True),
         ).all()
 
     reviewers = _active(PlatformRole.TAX_REVIEWER)
@@ -687,15 +687,21 @@ def list_tax_people(page: PageParams = Depends(), db: Session = Depends(get_db),
                     _user=Depends(require_capability("tax_registry.read"))):
     """Only platform users holding a tax role (TAX_REVIEWER / TAX_PUBLISHER):
     id, name and role. No email, no other platform users, no tenant users."""
+    from sqlalchemy import or_
+
     from app.modules.auth.models import PlatformRole, User, UserRole
+
+    def _tax_role_name(u):
+        held = [r for r in (PlatformRole.TAX_REVIEWER, PlatformRole.TAX_PUBLISHER) if u.has_platform_role(r)]
+        return held[0].name if held else (u.platform_role.name if u.platform_role else None)
 
     rows = db.query(User).filter(
         User.role == UserRole.SUPER_ADMIN, User.organization_id.is_(None),
-        User.platform_role.in_([PlatformRole.TAX_REVIEWER, PlatformRole.TAX_PUBLISHER]),
+        or_(User.holds_platform_role(PlatformRole.TAX_REVIEWER), User.holds_platform_role(PlatformRole.TAX_PUBLISHER)),
     ).order_by(User.id).all()
     rows, next_cursor = paginate(rows, page)
     return {"items": [{"id": u.id, "name": f"{u.first_name or ''} {u.last_name or ''}".strip() or f"User {u.id}",
-                       "platform_role": u.platform_role.name, "active": bool(u.is_active)} for u in rows],
+                       "platform_role": _tax_role_name(u), "active": bool(u.is_active)} for u in rows],
             "next_cursor": next_cursor}
 
 

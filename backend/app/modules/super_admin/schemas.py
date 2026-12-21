@@ -125,6 +125,15 @@ class SuperAdminUserResponse(BaseModel):
     created_at: datetime
     mfa_enabled: Optional[bool] = None  # only meaningful for role == super_admin
     platform_role: Optional[str] = None  # only meaningful for role == super_admin; None means no platform role assigned (grants no capabilities)
+    # Every platform role the user holds (a user may hold several; platform_role above is the primary one).
+    platform_roles: list[str] = []
+
+    @field_validator("platform_roles", mode="before")
+    @classmethod
+    def _roles_as_sorted_values(cls, v):
+        if v is None:
+            return []
+        return sorted(getattr(r, "value", r) for r in v)
     # P14: truthful invite-email outcome — None = no email attempted
     # (send_invite=False), True/False = the actual SMTP result.
     invite_email_sent: Optional[bool] = None

@@ -5,6 +5,7 @@ import { canWriteTaxRegistry } from "./access";
 import { InlineError, MUTED, STRONG, TaxStatusBadge, formatDateTime } from "./shared";
 import { getRegression, runRegression } from "./taxRegistryService";
 
+import { platformRolesOf } from "../../config/roles";
 /* Historical regression (Phase 7 PR 2): replays anonymised invoice fixtures
  * through the engine before and after this version and lists every change.
  * Approval is refused without a current report; the backend decides. */
@@ -52,7 +53,7 @@ export function RegressionPanel({ kind, id, user }) {
           )}
         </div>
       )}
-      {canWriteTaxRegistry(user?.platform_role) && (
+      {canWriteTaxRegistry(platformRolesOf(user)) && (
         <Button size="sm" loading={busy} onClick={run}>{report ? "Run regression again" : "Run regression"}</Button>
       )}
     </div>

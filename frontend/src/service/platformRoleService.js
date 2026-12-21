@@ -11,5 +11,9 @@ export const listPlatformUsers = () =>
 export const getPlatformRole = (userId) => api.get(base(userId));
 
 // `body` may carry gates, reason and an MFA factor ({ code } or { recovery_code }).
+// All of a user's roles in one call (several allowed; the server refuses conflicting pairs).
+export const setPlatformRoles = (userId, roles, body = {}) =>
+  api.put(`/api/super-admin/users/${userId}/platform-roles`, { roles, ...body });
+
 export const setPlatformRole = (userId, platformRole, body = {}) =>
   api.put(base(userId), body, { params: { platform_role: platformRole } });

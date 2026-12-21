@@ -5,6 +5,7 @@ import { InlineError, MUTED, PANEL, STRONG, TaxTable, useStepUp } from "./shared
 import { approveFxPolicy, getFxStatus, listFxPolicies, listFxRates, retireFxPolicy } from "./taxComplianceService";
 import { canWriteTaxRegistry, canApproveTaxRegistry } from "./access";
 
+import { platformRolesOf } from "../../config/roles";
 /* Statutory FX policy (P1-1, D6). Platform data only. Policies say which approved
  * source and date rule convert a document currency into a jurisdiction's reporting
  * currency; with none approved, tax is held for review. The commercial display rate
@@ -21,7 +22,7 @@ const POLICY_COLUMNS = [
 ];
 
 export default function FxPolicyScreen() {
-  const role = getStoredUser()?.platform_role;
+  const role = platformRolesOf(getStoredUser());
   const [policies, setPolicies] = useState([]);
   const [status, setStatus] = useState([]);
   const [rates, setRates] = useState([]);

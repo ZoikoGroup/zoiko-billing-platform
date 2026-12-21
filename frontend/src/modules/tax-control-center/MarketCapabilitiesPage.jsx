@@ -7,6 +7,7 @@ import { canReadCertification } from "./access";
 import { getMarketCapabilities } from "./marketCapabilitiesService";
 import { InlineError, MUTED, PANEL, STRONG } from "./shared";
 
+import { platformRolesOf } from "../../config/roles";
 /* Market capability registry (spec 04 s7.1). Every country starts as "catalogued": known, nothing approved. A state
  * above that comes only from the certification register (signed gates); this screen cannot change anything. */
 
@@ -25,7 +26,7 @@ export default function MarketCapabilitiesPage() {
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState("");
   const [onlyAbove, setOnlyAbove] = useState(false);
-  const allowed = canReadCertification(user?.platform_role);
+  const allowed = canReadCertification(platformRolesOf(user));
   useEffect(() => {
     if (!allowed) return undefined;
     let alive = true;

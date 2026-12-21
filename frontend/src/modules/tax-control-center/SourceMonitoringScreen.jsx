@@ -8,6 +8,7 @@ import {
 } from "./taxRegistryService";
 import { InlineError, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatDateTime, humanize, usePeopleNames } from "./shared";
 
+import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 5: official source monitoring. Detection only: a change opens a
  * review; formal evidence is still captured through the source register.
  * Fetched text and diffs are untrusted: shown as escaped plain text, never
@@ -102,8 +103,8 @@ function Monitors({ user, monitors, reload }) {
   const nameOf = usePeopleNames();
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
-  const reviewer = canWriteTaxRegistry(user?.platform_role);
-  const decider = reviewer || canApproveTaxRegistry(user?.platform_role);
+  const reviewer = canWriteTaxRegistry(platformRolesOf(user));
+  const decider = reviewer || canApproveTaxRegistry(platformRolesOf(user));
   const run = async (fn, done) => {
     setError(null);
     setNotice(null);
@@ -169,7 +170,7 @@ function Reviews({ user, reviews, reload }) {
   const [asking, setAsking] = useState(null);                  // {id, outcome} for the reason dialog
   const [revisions, setRevisions] = useState({});             // review id -> typed source revision #
   const [error, setError] = useState(null);
-  const reviewer = canWriteTaxRegistry(user?.platform_role);
+  const reviewer = canWriteTaxRegistry(platformRolesOf(user));
   const close = async (review, outcome, reason) => {
     setError(null);
     try {
@@ -225,7 +226,7 @@ function Reviews({ user, reviews, reload }) {
 function Dues({ user, dues, reload }) {
   const [marking, setMarking] = useState(null);
   const [error, setError] = useState(null);
-  const reviewer = canWriteTaxRegistry(user?.platform_role);
+  const reviewer = canWriteTaxRegistry(platformRolesOf(user));
   return (
     <div className="space-y-2">
       <h3 className={`text-sm font-bold ${STRONG}`}>Revalidation due</h3>

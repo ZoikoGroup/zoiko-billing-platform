@@ -17,7 +17,13 @@ duties:
   * release_signatory carries a per-user list of gates G1-G8; leaving the role
     clears the list;
   * every change writes one platform audit entry: actor, target, old and new
-    role, old and new gates.
+    role(s), old and new gates.
+
+A user may hold SEVERAL platform roles (21 Dec 2026; table user_platform_roles, the single users.platform_role column
+stays as the primary role and the fallback). The server refuses the pairs in ROLE_CONFLICTS (never tax_reviewer with
+tax_publisher: one person could then both propose and publish a rate). Per-item maker != checker is untouched (nobody
+approves or publishes their own item) and a move to enforce still needs a DIFFERENT platform administrator (compared
+by user, so holding more roles never lets one person be both).
 
 Every other role keeps its earlier behaviour (no step-up, no new refusals).
 """
@@ -31,6 +37,34 @@ from app.modules.auth.models import PlatformRole, User, UserRole
 SENSITIVE_ROLES = frozenset({
     PlatformRole.TENANT_TAX_APPROVER, PlatformRole.TAX_PUBLISHER, PlatformRole.RELEASE_SIGNATORY,
 })
+
+
+# Pairs of platform roles one user may NOT hold together, with the reason shown on the Platform Roles screen.
+ROLE_CONFLICTS = {
+    frozenset({PlatformRole.TAX_REVIEWER, PlatformRole.TAX_PUBLISHER}):
+        "A tax reviewer proposes rates and a tax publisher approves them. One person holding both could propose and "
+        "publish the same rate, so the two roles can never sit on the same user.",
+}
+
+
+class RoleConflict(BadRequestException):
+    """409 ROLE_CONFLICT: the requested role set contains a refused pair."""
+
+    def __init__(self, pairs: list):
+        from app.core.exceptions import ZoikoException
+
+        text = " ".join(f"{' + '.join(sorted(r.value for r in p))}: {ROLE_CONFLICTS[p]}" for p in pairs)
+        ZoikoException.__init__(self, status_code=409, error_code="ROLE_CONFLICT",
+                                message=f"These platform roles cannot be held by the same user. {text}")
+
+
+def conflicts_in(roles) -> list:
+    roles = set(roles)
+    return [pair for pair in ROLE_CONFLICTS if pair <= roles]
+
+
+def conflict_matrix() -> list:
+    return [{"roles": sorted(r.value for r in pair), "reason": why} for pair, why in ROLE_CONFLICTS.items()]
 
 
 class LastHolderBlocked(BadRequestException):
@@ -94,7 +128,7 @@ def pending_signoff_gates(db: Session) -> dict:
 
 def other_active_approvers(db: Session, target: User) -> int:
     return db.query(User).filter(
-        User.role == UserRole.SUPER_ADMIN, User.platform_role == PlatformRole.TENANT_TAX_APPROVER,
+        User.role == UserRole.SUPER_ADMIN, User.holds_platform_role(PlatformRole.TENANT_TAX_APPROVER),
         User.is_active.is_(True), User.id != target.id).count()
 
 
@@ -102,23 +136,25 @@ def other_active_signatories(db: Session, target: User, gate: str) -> int:
     from app.modules.tax.certification_models import ReleaseGate, TaxReleaseSignatoryGate
 
     return db.query(User).join(TaxReleaseSignatoryGate, TaxReleaseSignatoryGate.user_id == User.id).filter(
-        User.role == UserRole.SUPER_ADMIN, User.platform_role == PlatformRole.RELEASE_SIGNATORY,
+        User.role == UserRole.SUPER_ADMIN, User.holds_platform_role(PlatformRole.RELEASE_SIGNATORY),
         User.is_active.is_(True), User.id != target.id, TaxReleaseSignatoryGate.gate == ReleaseGate[gate]).count()
 
 
-def guard_last_holder(db: Session, target: User) -> None:
+def guard_last_holder(db: Session, target: User, losing=None) -> None:
     """THE shared guard (R2-8). Call it from every path that stops `target` from being an active holder of its
     platform role: a role change, deactivation, suspension, deletion. It raises a 409 when that would leave
     tenant tax proposals with no active tenant_tax_approver (LAST_TENANT_TAX_APPROVER) or a pending sign-off
     with no active release_signatory for its gate (LAST_RELEASE_SIGNATORY). It changes nothing and writes no
-    audit row. Any other user or role passes straight through."""
+    audit row. Any other user or role passes straight through. `losing` = the roles the target is about to lose
+    (None = all of them: deactivation, deletion)."""
     if target.role != UserRole.SUPER_ADMIN or not target.is_active:
         return                                  # an inactive holder is already not counted
-    if target.platform_role == PlatformRole.TENANT_TAX_APPROVER:
+    lost = set(target.platform_roles) if losing is None else set(losing)
+    if PlatformRole.TENANT_TAX_APPROVER in lost and target.has_platform_role(PlatformRole.TENANT_TAX_APPROVER):
         pending = pending_tenant_proposals(db)
         if pending and other_active_approvers(db, target) == 0:
             raise LastApproverBlocked(pending)
-    elif target.platform_role == PlatformRole.RELEASE_SIGNATORY:
+    if PlatformRole.RELEASE_SIGNATORY in lost and target.has_platform_role(PlatformRole.RELEASE_SIGNATORY):
         waiting = pending_signoff_gates(db)
         if waiting:
             mine = set(current_gates(db, target.id))
@@ -137,7 +173,9 @@ def describe(db: Session, target: User) -> dict:
     return {
         "user_id": target.id, "email": target.email,
         "platform_role": target.platform_role.value if target.platform_role else None,
-        "gates": current_gates(db, target.id) if target.platform_role == PlatformRole.RELEASE_SIGNATORY else [],
+        "platform_roles": sorted(r.value for r in target.platform_roles),
+        "role_conflicts": conflict_matrix(),
+        "gates": current_gates(db, target.id) if target.has_platform_role(PlatformRole.RELEASE_SIGNATORY) else [],
         "pending_tenant_proposals": pending_tenant_proposals(db),
         "other_active_tenant_tax_approvers": other_active_approvers(db, target),
     }
@@ -145,54 +183,85 @@ def describe(db: Session, target: User) -> dict:
 
 def assign(db: Session, actor: User, target: User, new_role: PlatformRole, *, gates: Optional[list] = None,
            reason: Optional[str] = None, step_up=None) -> dict:
-    """`step_up` is a zero-argument callable that verifies a fresh MFA factor
-    (it commits the session, so it runs after validation and before any change)."""
-    from app.modules.tax.certification_models import TaxReleaseSignatoryGate
+    """Single-role call (kept for the existing endpoint): the user ends up with exactly this one role."""
+    return assign_roles(db, actor, target, [new_role], gates=gates, reason=reason, step_up=step_up)
+
+
+def assign_roles(db: Session, actor: User, target: User, new_roles: list, *, gates: Optional[list] = None,
+                 reason: Optional[str] = None, step_up=None) -> dict:
+    """Set the COMPLETE list of platform roles the target holds. `step_up` is a zero-argument callable that
+    verifies a fresh MFA factor (it commits the session, so it runs after validation and before any change)."""
+    from app.modules.tax.certification_models import ReleaseGate, TaxReleaseSignatoryGate
+    from app.modules.auth.models import UserPlatformRole
     from app.modules.super_admin.audit_service import PlatformAuditService
     from app.modules.super_admin.models import PlatformAuditAction
 
-    old_role = target.platform_role
-    touches_sensitive = new_role in SENSITIVE_ROLES or (old_role in SENSITIVE_ROLES and old_role != new_role)
+    ordered: list = []
+    for r in new_roles or []:
+        if r not in ordered:
+            ordered.append(r)
+    if not ordered:
+        raise BadRequestException("Choose at least one platform role.")
+    new_set = set(ordered)
+    old_set = set(target.platform_roles)
+    old_primary = target.platform_role
+    added, removed = new_set - old_set, old_set - new_set
+    touches_sensitive = bool((added | removed) & SENSITIVE_ROLES)
 
+    bad = conflicts_in(new_set)
+    if bad:
+        raise RoleConflict(bad)
     if gates is not None:
-        from app.modules.tax.certification_models import ReleaseGate
-
-        if new_role != PlatformRole.RELEASE_SIGNATORY:
+        if PlatformRole.RELEASE_SIGNATORY not in new_set:
             raise BadRequestException("Gates apply only to the release_signatory role.")
         for g in gates:
             if str(g).upper() not in ReleaseGate.__members__:
                 raise BadRequestException(f"Unknown gate {g!r}; use G1 to G8.")
-    if target.id == actor.id and new_role in SENSITIVE_ROLES:
+    if target.id == actor.id and (added & SENSITIVE_ROLES):
+        mine = sorted(r.value for r in added & SENSITIVE_ROLES)
         raise ForbiddenException(
-            f"You cannot assign the {new_role.value} role to yourself. Another platform administrator must do it.")
-    if new_role != old_role:
-        guard_last_holder(db, target)
+            f"You cannot assign the {', '.join(mine)} role to yourself. Another platform administrator must do it.")
+    if removed:
+        guard_last_holder(db, target, losing=removed)
 
     if touches_sensitive and step_up is not None:
         step_up()
 
-    old_gates = current_gates(db, target.id) if old_role == PlatformRole.RELEASE_SIGNATORY else []
-    target.platform_role = new_role
-    new_gates = old_gates if new_role == PlatformRole.RELEASE_SIGNATORY else []
-    if old_role == PlatformRole.RELEASE_SIGNATORY and new_role != old_role:
+    had_signatory = PlatformRole.RELEASE_SIGNATORY in old_set
+    old_gates = current_gates(db, target.id) if had_signatory else []
+    primary = old_primary if old_primary in new_set else ordered[0]
+    target.platform_role = primary
+    for link in list(target.platform_role_links):
+        if link.platform_role not in new_set:
+            db.delete(link)
+    have = {link.platform_role for link in target.platform_role_links}
+    for r in ordered:
+        if r not in have:
+            db.add(UserPlatformRole(user_id=target.id, platform_role=r, assigned_by=actor.id))
+    new_gates = old_gates if PlatformRole.RELEASE_SIGNATORY in new_set else []
+    if had_signatory and PlatformRole.RELEASE_SIGNATORY not in new_set:
         db.query(TaxReleaseSignatoryGate).filter(TaxReleaseSignatoryGate.user_id == target.id).delete()
     db.flush()
+    db.expire(target, ["platform_role_links"])
     if gates is not None:
         from app.modules.tax import certification_service as cs
 
         new_gates = sorted({str(g).upper() for g in gates})
 
+    actor_primary = actor.platform_role
     PlatformAuditService(db).log_no_commit(
         actor_id=actor.id,
-        actor_role=actor.platform_role.value if actor.platform_role else "super_admin",
+        actor_role=actor_primary.value if actor_primary else "super_admin",
         action=PlatformAuditAction.UPDATE, entity_type="User", entity_id=target.id,
-        old_values={"platform_role": old_role.value if old_role else None, "gates": old_gates},
-        new_values={"platform_role": new_role.value, "gates": new_gates},
+        old_values={"platform_role": old_primary.value if old_primary else None, "gates": old_gates},
+        new_values={"platform_role": primary.value, "gates": new_gates},
         metadata={"kind": "platform_role_change", "actor_user_id": actor.id, "target_user_id": target.id,
+                  "old_roles": sorted(r.value for r in old_set), "new_roles": sorted(r.value for r in new_set),
+                  "added": sorted(r.value for r in added), "removed": sorted(r.value for r in removed),
                   "step_up": bool(touches_sensitive and step_up is not None)},
         reason=reason)
     if gates is not None:
-        cs.set_signatory_gates(db, actor, target, new_gates)     # commits role, audit and gates together
+        cs.set_signatory_gates(db, actor, target, new_gates)     # commits roles, audit and gates together
     else:
         db.commit()
     return describe(db, target)

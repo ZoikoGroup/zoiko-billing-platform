@@ -21,6 +21,7 @@ import FxPolicyScreen from "./FxPolicyScreen";
 import SourceLicencesScreen from "./SourceLicencesScreen";
 import VerificationServicesScreen from "./VerificationServicesScreen";
 
+import { platformRolesOf } from "../../config/roles";
 /* Tax Control Center (ZB-TAX-ARCH-001 Phase 5a): the platform tax-ops
  * console's sign-off screens. Zoiko tax staff only (TAX_REVIEWER,
  * TAX_PUBLISHER); every other platform role, platform administrators
@@ -49,7 +50,7 @@ export const TAX_SECTIONS = [
 export default function TaxControlCenterPage() {
   const { section } = useParams();
   const user = getStoredUser();
-  if (!canReadTaxRegistry(user?.platform_role)) return <NoAccess />;
+  if (!canReadTaxRegistry(platformRolesOf(user))) return <NoAccess />;
   const current = TAX_SECTIONS.find((s) => s.key === section);
   if (!current) return <Navigate to="/super-admin/tax/inbox" replace />;
   const Screen = current.element;

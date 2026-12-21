@@ -7,8 +7,9 @@ import { PageHeader, Button } from "../../components/billing-ui";
 import { ErrorState, Spinner } from "../../components/billing-shared";
 import {
   PLATFORM_ROLE_DESCRIPTIONS, PLATFORM_ROLE_LABELS, RELEASE_GATES, SENSITIVE_PLATFORM_ROLES, canManagePlatformRoles,
+  conflictingRolesOf, platformRolesOf,
 } from "../../config/roles";
-import { getPlatformRole, listPlatformUsers, setPlatformRole } from "../../service/platformRoleService";
+import { getPlatformRole, listPlatformUsers, setPlatformRoles } from "../../service/platformRoleService";
 import { useStepUp } from "../tax-control-center/shared";
 
 /* Platform Roles (R2-1): a platform administrator sets a Super Admin's platform
@@ -28,10 +29,13 @@ function NoAccess() {
   );
 }
 
+// Every role a user holds: the list when the API sends it, else the single primary role.
+const heldOf = (t) => (Array.isArray(t.platform_roles) && t.platform_roles.length ? t.platform_roles : t.platform_role ? [t.platform_role] : []);
+
 const errText = (err, fallback) => err?.detail || err?.message || fallback;
 
 function RoleEditor({ target, onSaved, onClose }) {
-  const [role, setRole] = useState(target.platform_role || "");
+  const [roles, setRoles] = useState(heldOf(target));
   const [gates, setGates] = useState([]);
   const [reason, setReason] = useState("");
   const [info, setInfo] = useState(null);
@@ -47,7 +51,7 @@ function RoleEditor({ target, onSaved, onClose }) {
 
   useEffect(() => {
     let live = true;
-    setRole(target.platform_role || "");
+    setRoles(heldOf(target));
     setReason(""); setError(null); setDone(null);
     getPlatformRole(target.id).then((r) => {
       if (!live) return;
@@ -55,13 +59,20 @@ function RoleEditor({ target, onSaved, onClose }) {
       setGates(r?.gates || []);
     }).catch((err) => live && setError(errText(err, "Could not load this user's role.")));
     return () => { live = false; };
-  }, [target.id, target.platform_role]);
+  }, [target.id, target.platform_role, (target.platform_roles || []).join(",")]);
 
   const isSelf = getStoredUser()?.id === target.id;
-  const needsMfa = SENSITIVE_PLATFORM_ROLES.includes(role) || SENSITIVE_PLATFORM_ROLES.includes(target.platform_role);
-  const selfBlocked = isSelf && SENSITIVE_PLATFORM_ROLES.includes(role);
-  const unchanged = role === (target.platform_role || "")
-    && (role !== "release_signatory" || [...gates].sort().join() === [...(info?.gates || [])].sort().join());
+  const held = heldOf(target);
+  const changedRoles = [...roles.filter((r) => !held.includes(r)), ...held.filter((r) => !roles.includes(r))];
+  const needsMfa = changedRoles.some((r) => SENSITIVE_PLATFORM_ROLES.includes(r));
+  const addedSensitive = roles.filter((r) => !held.includes(r) && SENSITIVE_PLATFORM_ROLES.includes(r));
+  const selfBlocked = isSelf && addedSensitive.length > 0;
+  const conflicts = conflictingRolesOf(roles, info?.role_conflicts?.map((c) => ({ roles: c.roles, reason: c.reason })));
+  const signatory = roles.includes("release_signatory");
+  const unchanged = changedRoles.length === 0
+    && (!signatory || [...gates].sort().join() === [...(info?.gates || [])].sort().join());
+
+  const toggleRole = (r) => setRoles((cur) => (cur.includes(r) ? cur.filter((x) => x !== r) : [...cur, r]));
 
   const toggleGate = (g) => setGates((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g]));
 
@@ -69,10 +80,10 @@ function RoleEditor({ target, onSaved, onClose }) {
     setBusy(true); setError(null); setDone(null);
     try {
       const body = { reason: reason.trim() || undefined };
-      if (role === "release_signatory") body.gates = gates;
-      const result = await stepUp.run((factor) => setPlatformRole(target.id, role, { ...body, ...factor }));
+      if (signatory) body.gates = gates;
+      const result = await stepUp.run((factor) => setPlatformRoles(target.id, roles, { ...body, ...factor }));
       if (result) {
-        setDone(result.message || "Platform role saved.");
+        setDone(result.message || "Platform roles saved.");
         await onSaved();
       }
     } catch (err) {
@@ -97,7 +108,7 @@ function RoleEditor({ target, onSaved, onClose }) {
              className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex items-start justify-between gap-3">
         <h2 id="role-editor-title" ref={titleRef} tabIndex={-1} className="text-base font-semibold text-slate-900 focus:outline-none">
-          Platform role for {target.email}
+          Platform roles for {target.email}
         </h2>
         <button type="button" onClick={onClose} disabled={busy} aria-label="Close role editor"
                 className="-m-1 rounded-lg p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-50">
@@ -106,7 +117,7 @@ function RoleEditor({ target, onSaved, onClose }) {
       </div>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{String(error)}</p> : null}
       {done ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{done}</p> : null}
-      {info && info.pending_tenant_proposals > 0 && target.platform_role === "tenant_tax_approver"
+      {info && info.pending_tenant_proposals > 0 && held.includes("tenant_tax_approver")
         && info.other_active_tenant_tax_approvers === 0 ? (
           <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
             This is the last active tenant tax approver and {info.pending_tenant_proposals} tenant tax proposal(s) are
@@ -114,21 +125,35 @@ function RoleEditor({ target, onSaved, onClose }) {
           </p>
         ) : null}
       <fieldset>
-        <legend className="mb-2 text-sm font-medium text-slate-700">Role</legend>
+        <legend className="mb-1 text-sm font-medium text-slate-700">Roles</legend>
+        <p className="mb-2 text-xs text-slate-500">
+          Tick every role this person should hold; they get the powers of all of them. A role that conflicts with one you
+          ticked is turned off and says why. Nobody approves or publishes their own item, whatever roles they hold.
+        </p>
         <div className="space-y-2">
-          {Object.keys(PLATFORM_ROLE_LABELS).map((r) => (
-            <label key={r} className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3">
-              <input type="radio" name="platform-role" value={r} checked={role === r}
-                     onChange={() => setRole(r)} className="mt-1" />
-              <span>
-                <span className="block text-sm font-semibold text-slate-900">{PLATFORM_ROLE_LABELS[r]}</span>
-                <span className="block text-sm text-slate-600">{PLATFORM_ROLE_DESCRIPTIONS[r]}</span>
-              </span>
-            </label>
-          ))}
+          {Object.keys(PLATFORM_ROLE_LABELS).map((r) => {
+            const clash = conflicts[r];
+            return (
+              <label key={r} className={`flex min-h-11 items-start gap-3 rounded-lg border border-slate-200 p-3 ${clash ? "cursor-not-allowed bg-slate-50 opacity-80" : "cursor-pointer"}`}>
+                <input type="checkbox" name="platform-role" value={r} checked={roles.includes(r)}
+                       disabled={Boolean(clash) && !roles.includes(r)}
+                       onChange={() => toggleRole(r)} className="mt-1"
+                       aria-describedby={clash ? `conflict-${r}` : undefined} />
+                <span>
+                  <span className="block text-sm font-semibold text-slate-900">{PLATFORM_ROLE_LABELS[r]}</span>
+                  <span className="block text-sm text-slate-600">{PLATFORM_ROLE_DESCRIPTIONS[r]}</span>
+                  {clash ? (
+                    <span id={`conflict-${r}`} className="mt-1 block text-xs text-amber-800">
+                      Not available with {PLATFORM_ROLE_LABELS[clash.with]}. {clash.reason}
+                    </span>
+                  ) : null}
+                </span>
+              </label>
+            );
+          })}
         </div>
       </fieldset>
-      {role === "release_signatory" ? (
+      {signatory ? (
         <fieldset>
           <legend className="mb-2 text-sm font-medium text-slate-700">Gates this person may sign</legend>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -150,12 +175,12 @@ function RoleEditor({ target, onSaved, onClose }) {
                value={reason} onChange={(e) => setReason(e.target.value)} />
       </div>
       {selfBlocked ? (
-        <p className="text-sm text-amber-800">You cannot assign this role to yourself; another platform administrator must do it.</p>
+        <p className="text-sm text-amber-800">You cannot assign a tax or release role to yourself; another platform administrator must do it.</p>
       ) : null}
       {needsMfa ? <p className="text-xs text-slate-500">Changing a tax role needs a fresh MFA code; you will be asked on save.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" onClick={save} disabled={busy || !role || unchanged || selfBlocked}>
-          {busy ? "Saving" : "Save platform role"}
+        <Button variant="primary" onClick={save} disabled={busy || roles.length === 0 || unchanged || selfBlocked}>
+          {busy ? "Saving" : "Save platform roles"}
         </Button>
         {/* Discards any unsaved selection; after a save there is nothing to discard. */}
         <Button variant="secondary" onClick={onClose} disabled={busy}>
@@ -173,7 +198,7 @@ export default function PlatformRolesPage() {
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
-  const allowed = canManagePlatformRoles(user?.platform_role);
+  const allowed = canManagePlatformRoles(platformRolesOf(user));
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -213,7 +238,7 @@ export default function PlatformRolesPage() {
             <thead className="text-left text-xs uppercase text-slate-500">
               <tr>
                 <th scope="col" className="p-3">User</th>
-                <th scope="col" className="p-3">Platform role</th>
+                <th scope="col" className="p-3">Platform roles</th>
                 <th scope="col" className="p-3"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -225,7 +250,12 @@ export default function PlatformRolesPage() {
                     className={`border-t border-slate-100 ${u.id === selected ? "bg-blue-50/60" : ""}`}
                     aria-current={u.id === selected ? "true" : undefined}>
                   <td className="p-3">{u.email}</td>
-                  <td className="p-3">{PLATFORM_ROLE_LABELS[u.platform_role] || "None (no access)"}</td>
+                  <td className="p-3">
+                    {(() => {
+                      const all = heldOf(u);
+                      return all.length ? all.map((r) => PLATFORM_ROLE_LABELS[r] || r).join(", ") : "None (no access)";
+                    })()}
+                  </td>
                   <td className="p-3">
                     <Button size="sm" variant="secondary" aria-label={`Change platform role for ${u.email}`}
                             onClick={() => setSelected(u.id)} disabled={u.id === selected}>

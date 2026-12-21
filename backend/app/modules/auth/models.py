@@ -27,6 +27,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
 
@@ -135,8 +136,46 @@ class User(Base):
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}".strip()
 
+    # A Zoiko user may hold several platform roles (21 Dec 2026). The rows live in user_platform_roles; the single
+    # `platform_role` column stays as the primary role and as the fallback for a user who has no rows (every user that
+    # existed before the table). What the user holds is the UNION of both.
+    platform_role_links = relationship("UserPlatformRole", foreign_keys="UserPlatformRole.user_id",
+                                       cascade="all, delete-orphan", lazy="select")
+
+    @property
+    def platform_roles(self) -> frozenset:
+        held = {link.platform_role for link in (self.platform_role_links or [])}
+        if self.platform_role is not None:
+            held.add(self.platform_role)
+        return frozenset(held)
+
+    def has_platform_role(self, role: "PlatformRole") -> bool:
+        return role in self.platform_roles
+
+    @classmethod
+    def holds_platform_role(cls, role: "PlatformRole"):
+        """SQL condition: the user holds `role` (column or link row). Use in queries instead of `platform_role == role`."""
+        from sqlalchemy import exists, or_
+
+        return or_(cls.platform_role == role,
+                   exists().where(UserPlatformRole.user_id == cls.id).where(UserPlatformRole.platform_role == role))
+
     def __repr__(self):
         return f"<User id={self.id} email={self.email!r} role={self.role}>"
+
+
+class UserPlatformRole(Base):
+    """One platform role held by one Zoiko user (several per user are allowed; the server's conflict matrix in
+    platform_role_service decides which combinations are refused)."""
+
+    __tablename__ = "user_platform_roles"
+    __table_args__ = (UniqueConstraint("user_id", "platform_role", name="uq_user_platform_role"),)
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    platform_role = Column(CaseInsensitiveEnum(PlatformRole), nullable=False)
+    assigned_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
 
 class SecurityActionPurpose(str, enum.Enum):
