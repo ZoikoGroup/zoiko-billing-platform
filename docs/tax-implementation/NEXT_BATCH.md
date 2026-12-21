@@ -67,6 +67,11 @@ Local-only mode (from 21 December 2026): nothing here is pushed, no pull request
 - Tests (`tests/test_platform_written_off_b5.py`, 8): new invoice 0; partial write-offs; payment -> write-off -> payment; over-balance write-off refused; reconciliation passes for written-off invoices; real mismatch still flagged; unrecorded write-off flagged; migration backfill/up/down/repeat on SQLite.
 - Split: the tenant refund fix is only in `f48d0e1` on tax/p0-gaps; next-batch is rebased on it and keeps the platform fixes.
 
+## UX fixes (21 Dec, after PR #194 merged)
+- Sidebar: one current item for the whole sidebar, `match` and `exact` on items, guard test `BillingShell.activeItem.test.jsx` (every route x every role). Report: `docs/ux/UX_GAP_REPORT.md` UX-026 to UX-028.
+- Approvals page: intro and add-a-Finance-Approver banner by situation. Additive API field `approver_situation` on `GET /api/v1/approvals`; no permission change.
+- `origin/main` merged into `next-batch` (no conflicts); one Alembic head `f7c2a9e4b6d1`.
+
 ## Tests waiting for CI (cannot run locally)
 - tests/test_platform_balances_race_pg.py: now 5 races (added: two concurrent overpayments, a payment and a write-off at once)
 - tests/test_finalize_race_pg.py (3 races; now count rows in `invoice_finalize_keys`; run against a database where `alembic upgrade head` ran, or create_all)
