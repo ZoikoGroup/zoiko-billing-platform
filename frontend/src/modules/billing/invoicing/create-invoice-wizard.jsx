@@ -19,7 +19,7 @@ import SellerEntityPicker, { useSellerEntities, hasChoice } from "../tax/seller-
 import CreditLimitWarning from "../customers/CreditLimitWarning";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE } from "../../../components/billing-ui";
 
-import { currencyStep } from "../../../utils/currency";
+import { currencyStep, amountInputProps, amountDecimalsError } from "../../../utils/currency";
 const PAYMENT_TERMS = [
   { value: "due_on_receipt", label: "Due on Receipt" },
   { value: "net_7", label: "Net 7" },
@@ -944,7 +944,13 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     if (!dueDateError) setFormError((e) => (e && /date/i.test(e) && /due|invoice date/i.test(e) ? null : e));
   }, [dueDateError]);
 
+  // Shipping and round-off follow the invoice currency's decimals (JPY whole numbers, KWD 3), like the line prices.
+  const invoiceCurrency = form.currency || orgSettings?.base_currency || orgSettings?.default_currency;
+  const shippingDecimalsError = amountDecimalsError(String(shippingAmount), invoiceCurrency, "Shipping amount");
+  const roundOffDecimalsError = amountDecimalsError(String(roundOff), invoiceCurrency, "Round off");
+
   const validateStep = (s) => {
+    if (s >= 4) return shippingDecimalsError || roundOffDecimalsError || null;
     if (s === 1) {
       if (!form.customer_id) return `Please select a ${getLabel("singularLower")}`;
       return null;
@@ -1082,6 +1088,8 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
     if (lineItemsError) throw new Error(lineItemsError);
     const detailsError = validateStep(1) || validateStep(2);
     if (detailsError) throw new Error(detailsError);
+    const totalsError = shippingDecimalsError || roundOffDecimalsError;
+    if (totalsError) throw new Error(totalsError);
     const payload = buildPayload();
     const identity = headerIdentity(payload);
     let created;
@@ -1740,15 +1748,17 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               <label className="block text-xs font-medium text-slate-600 mb-1">Shipping Amount</label>
               <input type="number" min="0" step={currencyStep(form.currency)} value={shippingAmount}
                 onChange={(e) => setShippingAmount(Number(e.target.value))}
-                aria-label="Shipping amount"
+                aria-label="Shipping amount" aria-invalid={Boolean(shippingDecimalsError)}
                 className="block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+              {shippingDecimalsError && <p className="mt-1 text-xs text-red-600" role="alert">{shippingDecimalsError}</p>}
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Round Off</label>
-              <input type="number" step={currencyStep(form.currency || orgSettings?.base_currency || orgSettings?.default_currency)} value={roundOff}
+              <input type="number" step={amountInputProps(invoiceCurrency).step} value={roundOff}
                 onChange={(e) => setRoundOff(Number(e.target.value))}
-                aria-label="Round off"
+                aria-label="Round off" aria-invalid={Boolean(roundOffDecimalsError)}
                 className="block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+              {roundOffDecimalsError && <p className="mt-1 text-xs text-red-600" role="alert">{roundOffDecimalsError}</p>}
             </div>
           </div>
           <div className="bg-slate-50 rounded-xl p-4 border border-slate-100 space-y-2">

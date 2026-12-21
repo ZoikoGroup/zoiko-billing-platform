@@ -125,6 +125,13 @@ class CommercialPlanCreate(BaseModel):
     max_storage_gb: PlanMaxStorageGb = None
     features: Optional[dict] = None
 
+    @model_validator(mode="after")
+    def _price_follows_currency(self):
+        from app.modules.commercial.plan_limits import check_price_matches_currency
+
+        check_price_matches_currency(self.price_amount, self.currency)
+        return self
+
 
 class CommercialPlanUpdate(BaseModel):
     """Super Admin structural update (PHASE 8).
@@ -143,6 +150,13 @@ class CommercialPlanUpdate(BaseModel):
     max_users: PlanMaxUsers = None
     max_storage_gb: PlanMaxStorageGb = None
     features: Optional[dict] = None
+
+    @model_validator(mode="after")
+    def _price_follows_currency(self):
+        from app.modules.commercial.plan_limits import check_price_matches_currency
+
+        check_price_matches_currency(self.price_amount, self.currency)
+        return self
 
 
 class CommercialPlanStatusUpdate(BaseModel):
@@ -414,6 +428,13 @@ class CommercialPlanVersionUpdate(BaseModel):
     max_users: PlanMaxUsers = None
     max_storage_gb: PlanMaxStorageGb = None
     features: Optional[dict] = None
+
+    @model_validator(mode="after")
+    def _price_follows_currency(self):
+        from app.modules.commercial.plan_limits import check_price_matches_currency
+
+        check_price_matches_currency(self.price_amount, self.currency)
+        return self
 
 
 class PlanEntitlementSet(BaseModel):

@@ -60,6 +60,32 @@ def validate_plan_price(value: Any) -> Optional[Decimal]:
     return amount.quantize(quantum)
 
 
+def price_decimals_allowed(currency: Optional[str]) -> int:
+    """Decimals a plan price may carry in `currency`: the currency's own (JPY 0, KWD 3), but never more than the
+    stored column holds (Numeric(14, 2) = 2). No currency given: the column's 2."""
+    from app.modules.billing.utils.currency_utils import get_currency_decimal_digits
+
+    if not (currency or "").strip():
+        return PLAN_PRICE_DECIMAL_PLACES
+    return min(get_currency_decimal_digits(currency), PLAN_PRICE_DECIMAL_PLACES)
+
+
+def check_price_matches_currency(price: Optional[Decimal], currency: Optional[str]) -> None:
+    """Next batch (B3): a price with more decimals than its currency allows is refused (422 through pydantic) instead
+    of being stored rounded. Blank price or blank currency is left alone."""
+    if price is None:
+        return
+    allowed = price_decimals_allowed(currency)
+    found = max(0, -Decimal(price).normalize().as_tuple().exponent)
+    if found <= allowed:
+        return
+    cur = (currency or "").strip().upper()
+    where = f" for {cur}" if cur else ""
+    if allowed == 0:
+        raise ValueError(f"Price must be a whole number{where}.")
+    raise ValueError(f"Price can have at most {allowed} decimal place{'' if allowed == 1 else 's'}{where}.")
+
+
 def _whole_number(value: Any, label: str, lo: int, hi: int) -> Optional[int]:
     if value is None or (isinstance(value, str) and value.strip() == ""):
         return None

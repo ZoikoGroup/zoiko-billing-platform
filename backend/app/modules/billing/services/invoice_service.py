@@ -53,7 +53,7 @@ from app.modules.billing.services.settings_service import BillingConfigurationSe
 from app.modules.billing.services.exchange_rate_service import ExchangeRateService
 from app.modules.billing.services.tax_service import TaxService
 from app.modules.billing.utils.currency_guard import assert_currency_supported
-from app.modules.billing.utils.currency_utils import format_amount, round_money, convert_amount
+from app.modules.billing.utils.currency_utils import format_amount, round_money, convert_amount, check_amount_decimals
 
 logger = logging.getLogger("zoiko_billing")
 
@@ -615,6 +615,8 @@ class InvoiceService:
         if "currency" not in data or not data["currency"]:
             data["currency"] = customer.currency or self.config_service.get_default_currency(organization_id)
         assert_currency_supported(data["currency"], "invoices")
+        for field, label in (("shipping_amount", "Shipping amount"), ("round_off", "Round off")):   # B3: currency's decimals
+            check_amount_decimals(data.get(field), data["currency"], label)
 
         auto_numbering = not invoice_number or invoice_number.strip().lower() in ("auto", "auto-generated", "")
 
@@ -749,6 +751,8 @@ class InvoiceService:
         if inv.status != InvoiceStatus.DRAFT:
             raise BadRequestException("Only draft invoices can be edited")
         self._lock_draft(invoice_id, organization_id)
+        for field, label in (("shipping_amount", "Shipping amount"), ("round_off", "Round off")):   # B3
+            check_amount_decimals(data.get(field), inv.currency, label)
         if "seller_entity_id" in data:
             data["seller_entity_id"] = self._legal_entities().resolve_issuing_entity(
                 organization_id, data["seller_entity_id"],

@@ -52,7 +52,7 @@ import SubscriptionsPage from "./SubscriptionsPage";
 import OverridesPage from "./OverridesPage";
 import UsageDiagnosticsPage from "./UsageDiagnosticsPage";
 import PlanChangesPage from "./PlanChangesPage";
-import { PLAN_LIMIT_HINTS, PLAN_LIMIT_INPUT_PROPS, planLimitErrors } from "./planLimits";
+import { PLAN_LIMIT_HINTS, PLAN_LIMIT_INPUT_PROPS, planLimitErrors, planPriceStep } from "./planLimits";
 
 // The hub's own name, matching its sidebar label (BillingShell.jsx). The old
 // header read "Commercial Plans" unconditionally — wrong for the sidebar
@@ -297,7 +297,7 @@ function PlanForm({ form, setForm, submitting, error, onCancel, onSubmit, editin
         <input id="pp-currency" value={form.currency} onChange={set("currency")} maxLength={3} placeholder="USD" className={`${FORM_CONTROL_CLASS} uppercase`} />
       </Field>
       <Field label="Price" htmlFor="pp-price" hint={PLAN_LIMIT_HINTS.price_amount} error={limitErrors.price_amount}>
-        <input id="pp-price" type="number" {...PLAN_LIMIT_INPUT_PROPS.price_amount} {...invalidProps("price_amount")} value={form.price_amount} onChange={set("price_amount")} className={FORM_CONTROL_CLASS} />
+        <input id="pp-price" type="number" {...PLAN_LIMIT_INPUT_PROPS.price_amount} step={planPriceStep(form.currency)} {...invalidProps("price_amount")} value={form.price_amount} onChange={set("price_amount")} className={FORM_CONTROL_CLASS} />
       </Field>
       <Field label="Max users" htmlFor="pp-users" hint={PLAN_LIMIT_HINTS.max_users} error={limitErrors.max_users}>
         <input id="pp-users" type="number" {...PLAN_LIMIT_INPUT_PROPS.max_users} {...invalidProps("max_users")} value={form.max_users} onChange={set("max_users")} className={FORM_CONTROL_CLASS} />

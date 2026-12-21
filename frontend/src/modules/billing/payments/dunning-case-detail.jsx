@@ -10,7 +10,7 @@ import { Button, Modal } from "../../../components/billing-ui";
 import { StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import { dunningApi, promiseToPayApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
-import { currencyStep } from "../../../utils/currency";
+import { amountInputProps } from "../../../utils/currency";
 
 function StatusBadge({ status }) {
   return <SharedStatusBadge status={status} />;
@@ -63,6 +63,8 @@ export default function DunningCaseDetailPage() {
   };
 
   const handleCreatePromise = async () => {
+    // No client check of the decimals here: the case does not carry its invoice's currency (the server rounds in the
+    // invoice's), so the server's 422 message names the right currency and is shown below.
     setActionLoading("promise");
     try {
       await promiseToPayApi.create({
@@ -285,7 +287,7 @@ export default function DunningCaseDetailPage() {
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Amount *</label>
-              <input autoFocus type="number" min="0" step={currencyStep(baseCurrency)} value={promiseModal.amount} onChange={(e) => setPromiseModal((p) => ({ ...p, amount: e.target.value }))}
+              <input autoFocus type="number" {...amountInputProps(baseCurrency)} value={promiseModal.amount} onChange={(e) => setPromiseModal((p) => ({ ...p, amount: e.target.value }))}
                 className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
             <div>
