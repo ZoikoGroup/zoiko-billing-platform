@@ -650,11 +650,18 @@ def commit_invoice(db, invoice_id: int, current_user, expected_revision: Optiona
                                     error_code="FINALIZE_IN_PROGRESS", extra={"retryable": True})
         from app.modules.billing.models import InvoiceFinalizeKey
 
-        if inserted:                                       # our own record may have been committed on the way: drop it
-            db.query(InvoiceFinalizeKey).filter(
+        if inserted:
+            # Our own record may have been committed on the way (the issuing steps commit before the status changes).
+            # Drop it only when ANOTHER key issued the invoice. If it is the only record, another request with this same
+            # key may be relying on it (it saw our record, skipped its own insert, and won): keep it, so it answers.
+            other_keys = db.query(InvoiceFinalizeKey.id).filter(
                 InvoiceFinalizeKey.organization_id == org, InvoiceFinalizeKey.invoice_id == invoice_id,
-                InvoiceFinalizeKey.idempotency_key == key).delete(synchronize_session=False)
-            db.commit()
+                InvoiceFinalizeKey.idempotency_key != key).count()
+            if other_keys:
+                db.query(InvoiceFinalizeKey).filter(
+                    InvoiceFinalizeKey.organization_id == org, InvoiceFinalizeKey.invoice_id == invoice_id,
+                    InvoiceFinalizeKey.idempotency_key == key).delete(synchronize_session=False)
+                db.commit()
         if _seen() is not None:                            # another request with this key issued it: same answer
             return _with_operation_id(svc, svc.repo.get_by_id(invoice_id, org), org)
         if isinstance(exc, ConflictException):

@@ -33,11 +33,20 @@ def engine():
     eng.dispose()
 
 
+ACTOR = {"id": None}        # a real user row: created_by and similar columns have foreign keys on PostgreSQL
+
+
 def _seed(engine, payments=0):
+    from app.modules.auth.models import User, UserRole
     from app.modules.organizations.models import Organization
 
     tag = uuid.uuid4().hex[:8]
     with Session(engine) as s:
+        actor = User(email=f"race-{tag}@example.test", hashed_password="x", role=UserRole.ORG_ADMIN,
+                     first_name="Race", last_name="Actor", is_active=True)
+        s.add(actor)
+        s.flush()
+        ACTOR["id"] = actor.id
         org = Organization(organization_name=f"Platform Race {tag}", organization_code=f"PR{tag}"[:20])
         s.add(org)
         s.flush()
@@ -45,13 +54,13 @@ def _seed(engine, payments=0):
         s.add(account)
         s.flush()
         inv_svc = PlatformInvoiceService(s)
-        inv = inv_svc.create_draft(account_id=account.id, actor_id=1)
-        inv_svc.add_item(invoice_id=inv.id, actor_id=1, line_number=1, description="Plan", quantity=Decimal("1"),
+        inv = inv_svc.create_draft(account_id=account.id, actor_id=ACTOR["id"])
+        inv_svc.add_item(invoice_id=inv.id, actor_id=ACTOR["id"], line_number=1, description="Plan", quantity=Decimal("1"),
                          unit_price=Decimal("100.00"))
-        inv_svc.finalize(invoice_id=inv.id, actor_id=2)
+        inv_svc.finalize(invoice_id=inv.id, actor_id=ACTOR["id"])
         ids = []
         for _ in range(payments):
-            p = PlatformPaymentService(s).record(account_id=account.id, actor_id=1, amount=Decimal("500"),
+            p = PlatformPaymentService(s).record(account_id=account.id, actor_id=ACTOR["id"], amount=Decimal("500"),
                                                  payment_method="manual")
             ids.append(p.id)
         s.commit()
@@ -94,7 +103,7 @@ def _no_error(out):
 
 def test_two_concurrent_payments_both_count(engine):
     inv_id, _ = _seed(engine)
-    out = _race(engine, [lambda db: PlatformInvoiceService(db).record_payment(invoice_id=inv_id, amount=Decimal("30"), actor_id=1)
+    out = _race(engine, [lambda db: PlatformInvoiceService(db).record_payment(invoice_id=inv_id, amount=Decimal("30"), actor_id=ACTOR["id"])
                          for _ in range(2)])
     _no_error(out)
     assert [o[0] for o in out] == ["ok", "ok"], out
@@ -104,7 +113,7 @@ def test_two_concurrent_payments_both_count(engine):
 def test_two_concurrent_allocations_that_do_not_both_fit_exactly_one_applies(engine):
     inv_id, pays = _seed(engine, payments=2)
     out = _race(engine, [lambda db, p=p: PlatformPaymentService(db).allocate(payment_id=p, invoice_id=inv_id,
-                                                                            amount=Decimal("60"), actor_id=1)
+                                                                            amount=Decimal("60"), actor_id=ACTOR["id"])
                          for p in pays])
     _no_error(out)
     assert sorted(o[0] for o in out) == ["ok", "refused"], out
@@ -115,7 +124,7 @@ def test_two_concurrent_allocations_that_do_not_both_fit_exactly_one_applies(eng
 
 def test_two_concurrent_write_offs_both_count(engine):
     inv_id, _ = _seed(engine)
-    out = _race(engine, [lambda db: PlatformInvoiceService(db).record_write_off(invoice_id=inv_id, amount=Decimal("30"), actor_id=1)
+    out = _race(engine, [lambda db: PlatformInvoiceService(db).record_write_off(invoice_id=inv_id, amount=Decimal("30"), actor_id=ACTOR["id"])
                          for _ in range(2)])
     _no_error(out)
     assert [o[0] for o in out] == ["ok", "ok"], out
@@ -124,7 +133,7 @@ def test_two_concurrent_write_offs_both_count(engine):
 
 def test_two_concurrent_overpayments_allocate_to_the_balance_and_keep_the_rest(engine):
     inv_id, _ = _seed(engine)
-    out = _race(engine, [lambda db: PlatformInvoiceService(db).record_payment(invoice_id=inv_id, amount=Decimal("80"), actor_id=1)
+    out = _race(engine, [lambda db: PlatformInvoiceService(db).record_payment(invoice_id=inv_id, amount=Decimal("80"), actor_id=ACTOR["id"])
                          for _ in range(2)])
     _no_error(out)
     assert [o[0] for o in out] == ["ok", "ok"], out
@@ -139,8 +148,8 @@ def test_two_concurrent_overpayments_allocate_to_the_balance_and_keep_the_rest(e
 def test_a_payment_and_a_write_off_at_once_both_count_in_either_order(engine):
     inv_id, _ = _seed(engine)
     out = _race(engine, [
-        lambda db: PlatformInvoiceService(db).record_payment(invoice_id=inv_id, amount=Decimal("30"), actor_id=1),
-        lambda db: PlatformInvoiceService(db).record_write_off(invoice_id=inv_id, amount=Decimal("20"), actor_id=1),
+        lambda db: PlatformInvoiceService(db).record_payment(invoice_id=inv_id, amount=Decimal("30"), actor_id=ACTOR["id"]),
+        lambda db: PlatformInvoiceService(db).record_write_off(invoice_id=inv_id, amount=Decimal("20"), actor_id=ACTOR["id"]),
     ])
     _no_error(out)
     assert [o[0] for o in out] == ["ok", "ok"], out
