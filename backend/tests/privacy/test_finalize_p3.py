@@ -5,7 +5,7 @@ import logging
 import pytest
 
 from app.core import revision_metrics
-from app.modules.billing.models import BillingAuditLog, Invoice, InvoiceItem, InvoiceStatus, InvoiceStatusHistory
+from app.modules.billing.models import BillingAuditLog, Invoice, InvoiceFinalizeKey, InvoiceItem, InvoiceStatus, InvoiceStatusHistory
 from app.modules.tax.operation_models import OperationState, TaxOperation
 from tests.test_tax_phase4b_canada import build_canada, quote_for
 
@@ -106,7 +106,7 @@ def test_a_refused_finalize_does_not_burn_the_key(db_session, client_for, ca):
     db_session.commit()
     assert client.post(FINALIZE.format(inv.id), headers=h).status_code == 400
     db_session.expire_all()
-    assert db_session.query(BillingAuditLog).filter(BillingAuditLog.entity_type == "InvoiceFinalizeKey").count() == 0
+    assert db_session.query(InvoiceFinalizeKey).count() == 0
 
 
 def test_another_tenant_cannot_use_the_key_or_the_invoice(db_session, client_for, ca):
@@ -212,7 +212,7 @@ def _count_issued(Session):
     try:
         return (db.query(Invoice).filter(Invoice.status == InvoiceStatus.SENT).count(),
                 db.query(InvoiceStatusHistory).filter(InvoiceStatusHistory.to_status == InvoiceStatus.SENT).count(),
-                db.query(BillingAuditLog).filter(BillingAuditLog.entity_type == "InvoiceFinalizeKey").count())
+                db.query(InvoiceFinalizeKey).count())
     finally:
         db.close()
 
