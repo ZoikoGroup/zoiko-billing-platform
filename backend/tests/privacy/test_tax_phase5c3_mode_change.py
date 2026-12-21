@@ -29,6 +29,18 @@ from tests.test_tax_phase4a2 import issue_via_connection, provider_invoice
 BASE = "/api/v1/tax/provider-connections"
 
 
+@pytest.fixture(autouse=True)
+def _strictly_increasing_clock(monkeypatch):
+    """The ORM guard on `mode` requires mode_changed_at to CHANGE on every approved change (that is how it knows the
+    decision was written). Two approvals in one test can read the same wall-clock value when the OS clock is coarse
+    (about 15 ms on Windows), SQLAlchemy then sees no change and the guard refuses a perfectly valid second approval.
+    So the service's clock moves forward on every call here. The guard itself is untouched and still tested below."""
+    from datetime import datetime, timezone
+
+    start, calls = datetime.now(timezone.utc), iter(range(1, 1_000_000))
+    monkeypatch.setattr(conn_mod, "_now", lambda: start + timedelta(seconds=next(calls)))
+
+
 @pytest.fixture()
 def w(db_session):
     w = build_world(db_session, org_code="P5C3")
