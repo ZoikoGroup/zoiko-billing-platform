@@ -226,6 +226,7 @@ TEMPLATE_NAME_TO_ID = {
     "platform_invoice_sent.html": "ZB-INV-006",
     "past_due_notice.html": "ZB-INV-013",
     "credit_note_issued.html": "ZB-INV-018",
+    "debit_note_issued.html": "ZB-INV-019",
     "quote_sent.html": "ZB-CHG-006",
     "payment_received.html": "ZB-PAY-002",
     "refund_processed.html": "ZB-PAY-013",
@@ -1812,6 +1813,35 @@ def send_credit_note_email(
         "currency": currency,
         "reason": reason,
     }, db=db, organization_id=organization_id, attachments=attachments, event_name="credit_note.issued", event_id=event_id)
+
+
+def send_debit_note_email(
+    email: str,
+    customer_name: str,
+    debit_note_number: str,
+    issue_date: str,
+    total_amount: str,
+    currency: str = "USD",
+    reason: str = "",
+    organization_id=None,
+    db=None,
+    pdf_bytes: bytes = None,
+    pdf_filename: str = None,
+    organization_name: str = "",
+) -> bool:
+    """Same path as send_credit_note_email: ZB-INV-019, PDF attached when it could be rendered."""
+    attachments = [(pdf_filename or f"{debit_note_number}.pdf", pdf_bytes)] if pdf_bytes else None
+    return send_approval_email(email, "debit_note_issued.html", {
+        "subject": f"Debit note {debit_note_number} from {{{{company_name}}}}",
+        "customer_name": customer_name,
+        "recipient_first_name": customer_name,
+        "organization_name": organization_name,
+        "debit_note_number": debit_note_number,
+        "issue_date": issue_date,
+        "total_amount": total_amount,
+        "currency": currency,
+        "reason": reason,
+    }, db=db, organization_id=organization_id, attachments=attachments, event_name="debit_note.issued")
 
 
 # ── ZB-INV-011: Invoice pre-due reminder ─────────────────────────────────────

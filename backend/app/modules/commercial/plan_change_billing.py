@@ -18,6 +18,7 @@ The entitlements therefore never race ahead of the money (same §B4 principle
 the first-payment subscription activation already follows).
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import secrets
 from datetime import datetime
@@ -147,7 +148,7 @@ def abandon_pending_upgrade(db: Session, change: SubscriptionChange, *, actor_id
             PlatformInvoiceService(db).void(invoice_id=invoice.id, actor_id=actor_id or 0, reason=reason)
 
     change.status = SubscriptionChangeStatus.REVERSED
-    change.reversed_at = datetime.utcnow()
+    change.reversed_at = utc_now_naive()
     change.reversed_by_user_id = actor_id
     db.flush()
 
@@ -221,7 +222,7 @@ def complete_plan_change_for_invoice(
             return None
 
     change.status = SubscriptionChangeStatus.APPLIED
-    change.applied_at = datetime.utcnow()
+    change.applied_at = utc_now_naive()
     db.flush()
     return PlanChangeApplied(change.id, converted_from_trial)
 

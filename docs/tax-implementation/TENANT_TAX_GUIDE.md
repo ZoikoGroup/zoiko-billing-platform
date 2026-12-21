@@ -10,10 +10,26 @@ The one rule to remember: if anything the tax needs is missing, the invoice show
 
 | Role | What you do |
 | --- | --- |
-| Org Admin | Registers your seller legal entities, proposes switching an entity to governed tax, sets up Stripe and the accounting export. |
+| Org Admin | Registers your seller legal entities, proposes switching an entity to governed tax, sets up Stripe and the accounting export (the Finance Approver can also use the accounting export and payout reconciliation). |
 | Billing Admin | Records your tax registrations, customer tax addresses and tax IDs, proposes activations, classifies products, issues invoices and credit notes, and clears blocked invoices. |
 
 Zoiko's tax approver decides your proposals. You cannot approve your own proposals, and nobody at your organization approves them on Zoiko's behalf.
+
+
+## Roles: today, and after the role rules are switched on (15 Dec 2026)
+
+Your organization's roles keep working as they do today until Zoiko switches each rule on. Super Admin decides when; you will be told.
+
+| | Today | After the rules are enforced |
+| --- | --- | --- |
+| Org Admin | Everything in this guide. | Only the Org Admin connects Stripe, sets provider credentials, records registrations and proposes activations and legal bases, and permanently deletes records. |
+| Billing Admin | Also records registrations and proposes activations; can connect Stripe. | Day-to-day invoicing: customers (archive, not delete), products, quotations, invoices, credit notes, customer tax evidence, exceptions. No Stripe connect, no registrations, no activations. |
+| Finance Approver | Accounting export and payout reconciliation (new); approves credit notes and refunds; reads tax reports. | Also checks what the others propose: see below. |
+| Auditor | Read only. | Read only (customer tax IDs and addresses stay readable). |
+
+**If your organization has a Finance Approver (after the checker rules are enforced):** a new or changed tax registration, an activation request, a debit note, a debit adjustment, and a change to the accounting export setup do not take effect until a Finance Approver other than the person who asked approves them. Nothing is issued and no tax changes while they wait: no document number is used. Open **Tax governance → Approvals → Finance Approver queue** to see what waits; the Finance Approver approves or rejects there (a rejection needs a reason). Activation requests then also go to Zoiko's tax approver, as before. Registrations recorded before the switch stay in effect. **If you have no Finance Approver**, nothing changes: the flows in this guide apply as written. Ask your Org Admin to invite a Finance Approver if you want the second check.
+
+**Screens:** Tax governance is arranged as Setup, Work queues, Reports and Approvals (every page keeps its address). A registration is recorded by **country** and, where the country has them, **state** (ISO codes); registrations recorded earlier were filled in automatically from their jurisdiction, and any that could not be (for example an EU-wide one) show a note asking you to check them with Zoiko; tax is calculated exactly as before. The old tax-rate pages are called **Legacy tax (manual)** and appear only while a seller entity is on the manual regime; they link to Tax governance.
 
 ## The set-up path in short
 
@@ -121,6 +137,10 @@ Most tax set-up lives under **Tax > Tax Governance** in the left-hand menu (path
 - If the portal does not answer, the system checks whether the invoice was already registered before it tries again, so you never end up with two registrations.
 - A buyer without a GSTIN is not an e-invoice customer, and the normal invoice is used.
 
+## Your Finance Approver (16 Dec 2026)
+
+You can add a Finance Approver from Users > Invite User. They check, in your own organization, the tax registrations you propose, credit notes, refunds, write-offs, debit notes, tax adjustments and accounting-export changes, in **Approvals**. Zoiko's tax approver still gives the final approval to activating a jurisdiction. If you have no Finance Approver, nothing changes: Zoiko's tax approver decides registrations and activations as before. Full explanation: docs/help/FINANCE_APPROVER.md.
+
 ## Who can see your tax data
 
 - Your tax data is visible only to your own organization. Zoiko's tax approver sees the limited view described above. Zoiko support staff can see more only through a time-limited access that you can review under **Platform Support Access** (`/organization-admin/privileged-access-log`).
@@ -131,3 +151,15 @@ Most tax set-up lives under **Tax > Tax Governance** in the left-hand menu (path
 - An invoice that cannot be issued: open Tax > Exceptions.
 - An error message may show a short "Reference" code. Quote it when you contact support.
 - Waiting for approval: check the proposal's status on its screen; approval is by Zoiko, so there is nothing to do at your end except answer a rejection.
+
+## What the screens now do (UX review, 14 Dec 2026)
+
+- **Issuing, approving and revoking ask first.** Finalizing an invoice, approving or issuing a credit note, approving or withdrawing a proposal, retiring a tax ID and revoking an exemption certificate open a short confirmation that says what will happen. Nothing is sent until you confirm.
+- **"Not determined" is not zero.** While tax has not been determined for a governed invoice (no quote, or the quote is out of date), the Tax boxes say "Not determined". The Governed tax panel below them says why and who resolves it.
+- **Pages your role cannot open.** You are taken to your start page with a message naming the page you asked for. Ask an organization admin if you need it. (The menu follows your role: a link you cannot use is not shown. Today Billing Admin still has Stripe, as the server allows it; once Stripe connect is Org Admin only, the link disappears for Billing Admin.)
+
+## With a Finance Approver (16 Dec 2026)
+
+Once your organization has an active Finance Approver, a tax registration or activation you propose is first checked by them in Approvals, with a reason if rejected. An activation then goes to Zoiko's tax approver (step 2). Without one, Zoiko's tax approver decides as before. See docs/help/FINANCE_APPROVER.md.
+
+If your last Finance Approver is removed, activations waiting for your check go on to Zoiko's tax approver and your Org Admins are told; other waiting items are decided by another Org Admin (or a sole admin after confirming).

@@ -13,6 +13,9 @@ from tests.conftest import make_customer, make_invoice, make_organization
 from tests.test_tax_phase3a_governed import (  # noqa: F401  (fixture and helpers)
     NOW, buyer, draft, finalize, quote, registry_rate, w,
 )
+import pytest
+
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
 
 
 def _canon(facts):

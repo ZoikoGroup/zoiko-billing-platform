@@ -2523,6 +2523,7 @@ class InvoiceResponse(BaseModel):
     contract_id: Optional[int]
     seller_entity_id: Optional[int] = None
     revision: Optional[int] = None           # R2-4: send it back as expected_revision on finalize
+    operation_id: Optional[str] = None        # P3: the tax operation of a finalize (governed invoices), else null
     invoice_number: str
     invoice_type: InvoiceType
     status: InvoiceStatus

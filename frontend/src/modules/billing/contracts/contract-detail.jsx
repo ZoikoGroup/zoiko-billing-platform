@@ -1,3 +1,4 @@
+import useCapabilities from "../../../hooks/useCapabilities";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
@@ -64,6 +65,9 @@ function TimelineEvent({ icon: Icon, label, date, color }) {
 }
 
 export default function ContractDetailPage() {
+  const { can } = useCapabilities();
+  // Only roles that may read the audit log ask for it (no background refusals for the others).
+  const auditList = (query) => (can("audit_log.read") ? auditApi.list(query) : Promise.resolve([]));
   const { id } = useParams();
   const navigate = useNavigate();
   const { singular } = useTerminology();
@@ -105,7 +109,7 @@ export default function ContractDetailPage() {
 
       invoiceApi.list({ contract_id: id, per_page: 20 }).then((d) => setInvoices(extractArray(d))).catch((err) => console.error("[ContractDetail] Failed to load invoices:", err));
       subscriptionApi.list({ contract_id: id, per_page: 20 }).then((d) => setSubscriptions(extractArray(d))).catch((err) => console.error("[ContractDetail] Failed to load subscriptions:", err));
-      auditApi.list({ resource_type: "contract", resource_id: id, per_page: 20 }).then((d) => setAuditLogs(extractArray(d))).catch((err) => console.error("[ContractDetail] Failed to load audit logs:", err));
+      auditList({ resource_type: "contract", resource_id: id, per_page: 20 }).then((d) => setAuditLogs(extractArray(d))).catch((err) => console.error("[ContractDetail] Failed to load audit logs:", err));
       
       // Fetch contract items and amendments
       contractApi.getItems(id).then((d) => setContractItems(extractArray(d))).catch((err) => console.error("[ContractDetail] Failed to load items:", err));

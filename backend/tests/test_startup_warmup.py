@@ -11,7 +11,8 @@ def test_app_startup_warms_up_the_routes_and_the_migration_head(monkeypatch):
 
     # Startup runs the production secret guard; CI sets neither ENVIRONMENT nor DEBUG, which counts as production
     # (fail closed) and refuses the default BILLING_SECRET_KEY. That guard has its own tests
-    # (test_startup_secret_guard.py); this test is about warm-up only.
+    # (test_startup_secret_guard.py); this test is about warm-up only. The answer used to depend on which test file ran
+    # first in the shard, so say it explicitly.
     monkeypatch.setenv("ENVIRONMENT", "test")
     warmed = []
     monkeypatch.setattr(schema_revision, "_code_head", None)

@@ -51,6 +51,7 @@ Disabling a switch stops the ONE gated action; it never mutates, cancels,
 or deletes existing data, and read access is unaffected.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime, timedelta
 from typing import Optional
@@ -205,7 +206,7 @@ class BillingKillSwitchService:
         matching Attention item, inside the caller's transaction."""
         if switch.enabled or switch.expires_at is None:
             return False
-        if datetime.utcnow() < switch.expires_at:
+        if utc_now_naive() < switch.expires_at:
             return False
         scope = switch.scope
         previous_expiry = switch.expires_at
@@ -213,7 +214,7 @@ class BillingKillSwitchService:
         switch.expires_at = None
         switch.reason = f"Auto-expired (was paused until {previous_expiry.isoformat()}Z)."
         switch.changed_by_user_id = None
-        switch.changed_at = datetime.utcnow()
+        switch.changed_at = utc_now_naive()
         self.db.flush()
         logger.warning("Circuit breaker '%s' auto-expired and was re-enabled", scope)
 
@@ -315,9 +316,9 @@ class BillingKillSwitchService:
         switch.enabled = enabled
         switch.reason = reason
         switch.changed_by_user_id = actor_id
-        switch.changed_at = datetime.utcnow()
+        switch.changed_at = utc_now_naive()
         switch.expires_at = (
-            datetime.utcnow() + timedelta(minutes=auto_expire_minutes) if not enabled else None
+            utc_now_naive() + timedelta(minutes=auto_expire_minutes) if not enabled else None
         )
         self.db.flush()
         try:

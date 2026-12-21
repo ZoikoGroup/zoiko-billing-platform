@@ -19,6 +19,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
+from app.core.time_utils import utc_now_naive
+
 from app.modules.billing.models import ImportSession
 
 SESSION_MINUTES = 60
@@ -48,12 +50,12 @@ def _decode(obj: Dict[str, Any]) -> Any:
 
 
 def _expiry() -> datetime:
-    return datetime.utcnow() + timedelta(minutes=SESSION_MINUTES)
+    return utc_now_naive() + timedelta(minutes=SESSION_MINUTES)
 
 
 def save_import_session(db: Session, kind: str, organization_id: int, payload: Dict[str, Any]) -> Tuple[str, str]:
     """Store a previewed import. Returns (session_id, expires_at as ISO UTC)."""
-    db.query(ImportSession).filter(ImportSession.expires_at <= datetime.utcnow()).delete(synchronize_session=False)
+    db.query(ImportSession).filter(ImportSession.expires_at <= utc_now_naive()).delete(synchronize_session=False)
     # Confirm never reads the untouched file cells, so they are not kept.
     rows = [{k: v for k, v in row.items() if k != "raw_data"} for row in payload["rows"]]
     session = ImportSession(
@@ -77,7 +79,7 @@ def load_import_session(db: Session, kind: str, organization_id: int, session_id
             ImportSession.id == session_id,
             ImportSession.kind == kind,
             ImportSession.organization_id == organization_id,
-            ImportSession.expires_at > datetime.utcnow(),
+            ImportSession.expires_at > utc_now_naive(),
         )
         .first()
     )

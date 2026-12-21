@@ -7,6 +7,7 @@ exceptions count.
 The unit is the organization's reconciliation exceptions (ReconciliationException) raised by runs that started inside
 the period. Exceptions with no organization (platform-wide) are not part of any tenant period.
 """
+from app.core.time_utils import utc_now_naive
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 from typing import Optional
@@ -62,7 +63,7 @@ def request_close(db: Session, organization_id: int, actor_id: int, start: date,
     if row is not None and row.status in (CLOSED, CLOSED_WITH_OVERRIDE):
         raise ConflictException("This period is already closed.")
     open_items = unresolved_in_period(db, organization_id, start, end)
-    now = datetime.utcnow()
+    now = utc_now_naive()
     if row is None:
         row = ReconciliationPeriodClose(organization_id=organization_id, period_start=start, period_end=end,
                                         status=BLOCKED, requested_by=actor_id, requested_at=now)
@@ -93,7 +94,7 @@ def override_close(db: Session, organization_id: int, actor_id: int, period_id: 
         raise BadRequestException(f"A documented reason of at least {MIN_REASON_LENGTH} characters is required.")
     verify_mfa()
     open_items = unresolved_in_period(db, organization_id, row.period_start, row.period_end)
-    now = datetime.utcnow()
+    now = utc_now_naive()
     row.unresolved_count = len(open_items)                    # what was actually open when it was overridden
     row.unresolved_summary = dict(Counter(e.kind for e in open_items))
     row.status, row.override_by, row.override_reason, row.override_at = CLOSED_WITH_OVERRIDE, actor_id, reason[:500], now

@@ -15,6 +15,7 @@ Supports:
 """
 
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 import csv
 import io

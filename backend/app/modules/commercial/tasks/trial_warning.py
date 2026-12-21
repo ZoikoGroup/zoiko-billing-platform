@@ -7,6 +7,7 @@ Proactively notifies organization administrators when their trial period is
 settings.TRIAL_WARNING_LEAD_DAYS days away from expiring.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import date, datetime, timedelta
@@ -31,7 +32,7 @@ def run_commercial_trial_warning_job() -> Dict[str, Any]:
     logger.info("[SCHEDULER] Commercial trial ending warning job started")
 
     summary = {
-        "started_at": datetime.utcnow().isoformat(),
+        "started_at": utc_now_naive().isoformat(),
         "subscriptions_checked": 0,
         "warnings_sent": 0,
         "errors": [],
@@ -45,7 +46,7 @@ def run_commercial_trial_warning_job() -> Dict[str, Any]:
     db = SessionLocal()
     try:
         lead_days = settings.TRIAL_WARNING_LEAD_DAYS
-        target_date = datetime.utcnow().date() + timedelta(days=lead_days)
+        target_date = utc_now_naive().date() + timedelta(days=lead_days)
 
         # Query subscriptions whose trial_ends_at falls on target_date
         subs = (

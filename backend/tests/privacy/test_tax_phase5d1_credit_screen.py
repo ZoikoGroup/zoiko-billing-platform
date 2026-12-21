@@ -17,6 +17,8 @@ from tests.privacy.test_tax_phase3a_reports_access import _tenant_user
 from tests.test_tax_phase3a_governed import buyer, build_world, draft, finalize, quote
 from tests.test_tax_phase4a2 import _issued
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 T = "/api/v1/tax/invoices"
 
 

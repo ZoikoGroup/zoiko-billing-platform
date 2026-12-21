@@ -26,6 +26,7 @@ Signals this codebase cannot observe (external integrations) are reported
 as UNKNOWN — never guessed green.
 """
 
+from app.core.time_utils import utc_now_naive
 import uuid
 from datetime import datetime
 
@@ -355,7 +356,7 @@ class TenantLifecycleService:
             "onboarding_pipeline": pipeline,
             "blocked_organizations": blocked_items,
             "recent_transitions": recent_transitions,
-            "generated_at": datetime.utcnow(),
+            "generated_at": utc_now_naive(),
             "plane": "PLATFORM",
         }
 
@@ -379,4 +380,4 @@ class TenantLifecycleService:
 
     @staticmethod
     def now() -> datetime:
-        return datetime.utcnow()
+        return utc_now_naive()

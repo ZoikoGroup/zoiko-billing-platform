@@ -241,7 +241,7 @@
   box-shadow: 0 8px 16px -8px var(--kpi);
   transform: scale(1.06) rotate(-4deg);
 }
-.kpi-label, .kpi-sub { color: #64748b; }
+.kpi-label, .kpi-sub { color: #475569; } /* slate-600: keeps the contrast fix on the tinted tiles */
 .kpi-value { color: #0f172a; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 
 .kpi-solid {
@@ -643,6 +643,14 @@ body {
 }
 
 
+
+/* UX-005: a screen-reader-only label inside a table header (e.g. the "Actions" column) is absolutely
+   positioned. Without a positioned cell it is placed against the page, which widens the page on phones
+   even though the table sits in its own scroll box. Making cells the positioning context keeps it inside. */
+th,
+td {
+  position: relative;
+}
 
 /* BUG-69: Edge (and old IE) draws its own "reveal password" eye inside
    password fields. Our fields have their own show/hide button, so the two

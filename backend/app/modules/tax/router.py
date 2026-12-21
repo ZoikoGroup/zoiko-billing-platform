@@ -13,13 +13,16 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile, status
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel as _PydBase, ConfigDict as _PydConfig, Field
 from sqlalchemy.orm import Session
 
 from app.core.capabilities import get_current_tenant_tax_approver
+from app.core.role_alignment import org_admin_only
 from app.core.dependencies import (
     get_current_billing_admin,
     get_current_finance_approver,
+    get_current_approver_or_fallback,
     get_current_org_admin,
     get_current_user,
     get_organization_id,
@@ -87,6 +90,8 @@ from app.modules.tax.schemas import (
     SellerLegalEntityUpdate,
 )
 
+from app.modules.tax import finance_approvals as _finance_approvals_models  # noqa: E402,F401  (registers the table for create_all)
+
 router = APIRouter(
     prefix="/api/v1/tax",
     tags=["🧾 Tax Domain"],
@@ -111,8 +116,24 @@ def latest_operation(document_id: int = Query(..., ge=1), document_type: str = Q
 
     row = OperationService(db).latest_for(organization_id, document_type, document_id)
     if row is None:
-        raise NotFoundException("Operation")
+        _not_applicable_or_404(db, organization_id, document_type, document_id, "Operation")
+        return {"applicable": False}
     return view_operation(row)
+
+
+def _not_applicable_or_404(db, organization_id: int, document_type: str, document_id: int, label: str) -> None:
+    """A document of this organization with no such record is simply "not applicable" (the caller returns 200
+    {applicable: false}); a document that is not this organization's, or does not exist, stays a 404 so nothing
+    reveals another tenant's documents."""
+    from app.core.exceptions import NotFoundException
+    from app.modules.billing.debit_note_models import DebitNote
+    from app.modules.billing.models import CreditNote, Invoice
+
+    model = {"invoice": Invoice, "credit_note": CreditNote, "debit_note": DebitNote}.get(document_type)
+    owned = model is not None and db.query(model.id).filter(
+        model.id == document_id, model.organization_id == organization_id).first() is not None
+    if not owned:
+        raise NotFoundException(label)
 
 
 @router.get("/market-capabilities/{country}", summary="What the platform supports in a country (states only)")
@@ -404,8 +425,16 @@ def list_registrations(
     return {"items": [view_registration(r) for r in rows], "next_cursor": next_cursor}
 
 
+@router.get("/registrations/geo-review", summary="Registrations whose country or state could not be derived (for a person to review)")
+def registrations_needing_geo_review(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.models import EntityTaxRegistration as Reg
+
+    rows = db.query(Reg).filter(Reg.organization_id == organization_id, Reg.geo_review == "needs_review").order_by(Reg.id).all()
+    return {"items": [view_registration(r) for r in rows]}
+
+
 @router.post("/registrations", status_code=status.HTTP_201_CREATED, summary="Record a tax registration",
-             dependencies=[Depends(get_current_billing_admin)])
+             dependencies=[Depends(org_admin_only("tax_registration.write"))])
 def create_registration(
     data: RegistrationCreate,
     db: Session = Depends(get_db),
@@ -416,7 +445,7 @@ def create_registration(
 
 
 @router.patch("/registrations/{registration_id}", summary="Record validity end, status or verification",
-              dependencies=[Depends(get_current_billing_admin)])
+              dependencies=[Depends(org_admin_only("tax_registration.write"))])
 def update_registration(
     registration_id: int,
     data: RegistrationUpdate,
@@ -426,6 +455,87 @@ def update_registration(
 ):
     return view_registration(TenantTaxService(db).update_registration(
         organization_id, current_user.id, registration_id, **data.model_dump(exclude_unset=True)))
+
+
+def _execute_held_debit(db):
+    def run(req):
+        from app.modules.tax.governed_debit_service import GovernedDebitService
+
+        p = req.payload
+        issue = date.fromisoformat(p["issue_date"]) if p.get("issue_date") else None
+        note = GovernedDebitService(db).create(req.organization_id, req.proposed_by, p["invoice_id"], lines=p["lines"],
+                                               reason=p["reason"], issue_date=issue)
+        return f"debit_note:{note.id}"
+    return run
+
+
+@router.get("/finance-approvals", summary="Held actions waiting for the Finance Approver",
+            dependencies=[Depends(lambda current_user=Depends(get_current_user): get_tax_evidence_reader(current_user))])
+def list_finance_approvals(state: Optional[str] = Query(None), kind: Optional[str] = Query(None),
+                           db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax.finance_approvals import FinanceApprovalService, view_request
+
+    return {"items": [view_request(r) for r in FinanceApprovalService(db).list(organization_id, state, kind)]}
+
+
+def _decide_finance_approval(approve: bool):
+    def handler(request_id: int, data: DecisionRequest, confirm_self_approval: bool = Query(False), db: Session = Depends(get_db),
+                organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_approver_or_fallback)):
+        from app.modules.tax.finance_approvals import FinanceApprovalService, view_request
+
+        executors = {"debit_note": _execute_held_debit(db), "tax_adjustment": _execute_held_debit(db),
+                     "export_setup": _execute_held_export_setup(db)}
+        return view_request(FinanceApprovalService(db).decide(
+            organization_id, current_user.id, request_id, approve=approve, reason=data.reason, executors=executors,
+            confirm_self=confirm_self_approval))
+    return handler
+
+
+def _execute_held_export_setup(db):
+    def run(req):
+        from app.modules.zoikosuite.setup_approval import apply_held_setup
+
+        return apply_held_setup(db, req)
+    return run
+
+
+router.add_api_route("/finance-approvals/{request_id}/approve", _decide_finance_approval(True), methods=["POST"],
+                     summary="Finance Approver approves a held action (runs it as the requester)")
+router.add_api_route("/finance-approvals/{request_id}/reject", _decide_finance_approval(False), methods=["POST"],
+                     summary="Finance Approver rejects a held action")
+
+
+@router.post("/registrations/{registration_id}/check/approve", summary="Finance Approver approves a held registration or change",
+             dependencies=[Depends(get_current_approver_or_fallback)])
+def approve_registration_check(registration_id: int, data: DecisionRequest, confirm_self_approval: bool = Query(False), db: Session = Depends(get_db),
+                               organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    return view_registration(TenantTaxService(db).decide_registration_check(
+        organization_id, current_user.id, registration_id, approve=True, reason=data.reason,
+        confirm_self=confirm_self_approval))
+
+
+@router.post("/registrations/{registration_id}/check/reject", summary="Finance Approver rejects a held registration or change",
+             dependencies=[Depends(get_current_approver_or_fallback)])
+def reject_registration_check(registration_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+                              organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    return view_registration(TenantTaxService(db).decide_registration_check(
+        organization_id, current_user.id, registration_id, approve=False, reason=data.reason))
+
+
+@router.post("/activations/{activation_id}/check/approve", summary="Finance Approver approves an activation request (step 1 of 2)",
+             dependencies=[Depends(get_current_finance_approver)])
+def approve_activation_check(activation_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+                             organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    return view_activation(TenantTaxService(db).decide_activation_check(
+        organization_id, current_user.id, activation_id, approve=True, reason=data.reason))
+
+
+@router.post("/activations/{activation_id}/check/reject", summary="Finance Approver rejects an activation request",
+             dependencies=[Depends(get_current_finance_approver)])
+def reject_activation_check(activation_id: int, data: DecisionRequest, db: Session = Depends(get_db),
+                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    return view_activation(TenantTaxService(db).decide_activation_check(
+        organization_id, current_user.id, activation_id, approve=False, reason=data.reason))
 
 
 # ── Legal bases (collecting without a registration) ─────────────────────
@@ -486,7 +596,7 @@ def list_legal_bases(page: PageParams = Depends(), db: Session = Depends(get_db)
 
 
 @router.post("/legal-bases", status_code=status.HTTP_201_CREATED, summary="Propose a legal basis",
-             dependencies=[Depends(get_current_billing_admin)])
+             dependencies=[Depends(org_admin_only("legal_basis.propose"))])
 def propose_legal_basis(
     data: LegalBasisCreate,
     db: Session = Depends(get_db),
@@ -512,7 +622,7 @@ router.add_api_route("/legal-bases/{basis_id}/reject", _decide_legal_basis(False
 
 
 @router.post("/legal-bases/{basis_id}/withdraw", summary="Withdraw a proposed legal basis",
-             dependencies=[Depends(get_current_billing_admin)])
+             dependencies=[Depends(org_admin_only("legal_basis.propose"))])
 def withdraw_legal_basis(basis_id: int, db: Session = Depends(get_db),
                          organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     return view_legal_basis(TenantTaxService(db).withdraw(
@@ -533,7 +643,7 @@ def list_activations(
 
 
 @router.post("/activations", status_code=status.HTTP_201_CREATED, summary="Propose a tax activation",
-             dependencies=[Depends(get_current_billing_admin)])
+             dependencies=[Depends(org_admin_only("tax_activation.propose"))])
 def propose_activation(
     data: ActivationCreate,
     db: Session = Depends(get_db),
@@ -558,7 +668,7 @@ def reject_activation(activation_id: int, data: DecisionRequest, db: Session = D
 
 
 @router.post("/activations/{activation_id}/withdraw", summary="Withdraw a proposed activation",
-             dependencies=[Depends(get_current_billing_admin)])
+             dependencies=[Depends(org_admin_only("tax_activation.propose"))])
 def withdraw_activation(activation_id: int, db: Session = Depends(get_db),
                         organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     return view_activation(TenantTaxService(db).withdraw(
@@ -1249,6 +1359,7 @@ class InvoiceCommitRequest(_PydBase):
     """expected_revision is optional for now; a commit without it is counted and logged (see RELEASE notes)."""
     model_config = _PydConfig(extra="forbid")
     expected_revision: Optional[int] = Field(None, ge=1)
+    quote_id: Optional[int] = Field(None, ge=1)
 
 
 class InvoiceVoidRequest(_PydBase):
@@ -1271,10 +1382,16 @@ class InvoiceAdjustRequest(_PydBase):
              summary="Commit (issue) a quoted invoice: the tax figures are fixed from its committed quote",
              dependencies=[Depends(get_current_billing_admin), Depends(require_new_revenue_generation_allowed("billing"))])
 def commit_governed_invoice(invoice_id: int, data: Optional[InvoiceCommitRequest] = None, db: Session = Depends(get_db),
-                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user),
+                            idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key", max_length=255)):
     from app.modules.billing.routers.invoice_router import commit_invoice
 
-    return commit_invoice(db, invoice_id, current_user, data.expected_revision if data is not None else None, via="tax")
+    from app.modules.billing.schemas import InvoiceResponse
+    from fastapi.responses import Response as _Response
+
+    result = commit_invoice(db, invoice_id, current_user, data.expected_revision if data is not None else None, via="tax",
+                            quote_id=data.quote_id if data is not None else None, idempotency_key=idempotency_key)
+    return result if isinstance(result, _Response) else InvoiceResponse.model_validate(result)
 
 
 @router.post("/invoices/{invoice_id}/void", summary="Void an invoice (its number is never reused)",
@@ -1303,9 +1420,12 @@ def adjust_governed_invoice(invoice_id: int, data: InvoiceAdjustRequest, db: Ses
 
     if not data.reason:
         raise BadRequestException("A debit adjustment needs a reason.")
-    return create_governed_debit_note(
-        invoice_id, GovernedDebitCreate(lines=data.lines, reason=data.reason, issue_date=data.issue_date),
-        db, organization_id, current_user)
+    from app.modules.tax.governed_debit_service import GovernedDebitService
+
+    return _create_or_hold_debit(
+        db, GovernedDebitService(db), organization_id, current_user, invoice_id,
+        GovernedDebitCreate(lines=data.lines, reason=data.reason, issue_date=data.issue_date),
+        "tax_adjustment.approval", "tax_adjustment")
 
 
 REPORT_CSV_COLUMNS = {
@@ -1599,7 +1719,7 @@ def withdraw_connection_mode_change(connection_id: int, db: Session = Depends(ge
 
 @router.put("/provider-connections/{connection_id}/credentials",
             summary="Set or rotate credentials (write-only; never returned)",
-            dependencies=[Depends(get_current_billing_admin)])
+            dependencies=[Depends(org_admin_only("provider_credentials.manage"))])
 def set_provider_credentials(connection_id: int, data: ProviderCredentialsSet, db: Session = Depends(get_db),
                              organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     from app.modules.tax.connection_service import ProviderConnectionService, view_connection
@@ -1610,7 +1730,7 @@ def set_provider_credentials(connection_id: int, data: ProviderCredentialsSet, d
 
 @router.post("/provider-connections/{connection_id}/credentials/revoke",
              summary="Revoke credentials: freezes the connection (T16)",
-             dependencies=[Depends(get_current_billing_admin)])
+             dependencies=[Depends(org_admin_only("provider_credentials.manage"))])
 def revoke_provider_credentials(connection_id: int, data: ReasonRequest, db: Session = Depends(get_db),
                                 organization_id: int = Depends(get_organization_id),
                                 current_user=Depends(get_current_user)):
@@ -1787,6 +1907,33 @@ def preview_governed_debit_note(invoice_id: int, data: GovernedDebitCreate, db: 
     return GovernedDebitService(db).preview(organization_id, invoice_id, lines=[l.model_dump() for l in data.lines])
 
 
+def _create_or_hold_debit(db, svc, organization_id, current_user, invoice_id, data, action, kind):
+    """Issue the debit note, or (flag enforced and the tenant has a Finance Approver) hold the request for them."""
+    from fastapi.responses import JSONResponse
+
+    from app.core.role_alignment import must_hold
+    from app.modules.tax.finance_approvals import FinanceApprovalService, held_response
+    from app.modules.tax.governed_debit_service import view_debit_note
+
+    lines = [l.model_dump(mode="json") for l in data.lines]
+    if must_hold(db, action, organization_id):
+        preview = svc.preview(organization_id, invoice_id, lines=lines)   # same checks as issuing: no number is used
+        from app.modules.tax.approval_thresholds import below_limit
+
+        if below_limit(db, organization_id, preview.get("currency"), preview.get("total_amount")):
+            # Below the organization's approved limit: issued without waiting (the limit was approved by its Finance Approver).
+            note = svc.create(organization_id, current_user.id, invoice_id, lines=lines, reason=data.reason,
+                              issue_date=data.issue_date)
+            return view_debit_note(db, note)
+        held = FinanceApprovalService(db).hold(
+            organization_id, current_user.id, kind, subject_ref=f"invoice:{invoice_id}", reason=data.reason,
+            payload={"invoice_id": invoice_id, "lines": lines, "reason": data.reason,
+                     "issue_date": data.issue_date.isoformat() if data.issue_date else None})
+        return JSONResponse(status_code=202, content=jsonable_encoder(held_response(held)))
+    note = svc.create(organization_id, current_user.id, invoice_id, lines=lines, reason=data.reason, issue_date=data.issue_date)
+    return view_debit_note(db, note)
+
+
 @router.post("/invoices/{invoice_id}/debit-notes", status_code=status.HTTP_201_CREATED,
              summary="Debit a governed invoice (tax from its snapshot; numbered gap-free per seller, series, period)",
              dependencies=[Depends(get_current_billing_admin)])
@@ -1796,9 +1943,7 @@ def create_governed_debit_note(invoice_id: int, data: GovernedDebitCreate, db: S
     from app.modules.tax.governed_debit_service import GovernedDebitService, view_debit_note
 
     svc = GovernedDebitService(db)
-    note = svc.create(organization_id, current_user.id, invoice_id, lines=[l.model_dump() for l in data.lines],
-                      reason=data.reason, issue_date=data.issue_date)
-    return view_debit_note(db, note)
+    return _create_or_hold_debit(db, svc, organization_id, current_user, invoice_id, data, "debit_note.approval", "debit_note")
 
 
 @router.get("/invoices/{invoice_id}/debit-notes", summary="Debit notes of an invoice",
@@ -1861,6 +2006,17 @@ def _pdf_response(content: bytes, filename: str):
 
     return Response(content=content, media_type="application/pdf",
                     headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@router.post("/debit-notes/{debit_note_id}/send-email",
+             summary="Email a debit note to its customer with the PDF attached (same rules as credit notes)",
+             dependencies=[Depends(get_current_billing_admin)])
+def send_governed_debit_note_email(debit_note_id: int, db: Session = Depends(get_db),
+                                   organization_id: int = Depends(get_organization_id),
+                                   current_user=Depends(get_current_user)):
+    from app.modules.tax.governed_debit_service import GovernedDebitService
+
+    return GovernedDebitService(db).send_email(organization_id, current_user.id, debit_note_id)
 
 
 @router.get("/debit-notes/{debit_note_id}/pdf", summary="The debit note as a PDF (tax split and IRN/QR when present)",
@@ -1931,7 +2087,8 @@ def get_einvoice(document_id: int = Query(..., ge=1), document_type: str = Query
 
     row = EInvoiceService(db).record_for(organization_id, document_type, document_id)
     if row is None:
-        raise NotFoundException("E-invoice record")
+        _not_applicable_or_404(db, organization_id, document_type, document_id, "E-invoice record")
+        return {"applicable": False}
     return view_record(row)
 
 

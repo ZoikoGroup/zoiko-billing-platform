@@ -787,6 +787,7 @@ import app.modules.tax.remediation_models  # noqa: F401,E402 — ZB-TAX-ARCH-001
 import app.modules.tax.retro_models  # noqa: F401,E402  Phase 8 PR 4: retroactive analysis
 import app.modules.tax.source_monitor_models  # noqa: F401,E402  Phase 8 PR 5: source monitoring
 import app.modules.tax.certification_models  # noqa: F401,E402  P0-10: certification register (platform, non-tenant)
+import app.modules.tax.tenant_migration  # noqa: F401,E402  Part 3 (17 Dec 2026): legacy to governed tax migration records (tenant)
 import app.modules.zoikosuite.models  # noqa: F401,E402  ZoikoSuite integration records (Billing side only)
 import app.modules.tax.operation_models  # noqa: F401,E402  P1-3: persisted finalize operations (tenant)
 import app.modules.tax.einvoice_models  # noqa: F401,E402  P1-5: India e-invoice obligations and records (tenant)

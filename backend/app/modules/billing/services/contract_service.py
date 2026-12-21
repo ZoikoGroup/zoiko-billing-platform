@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -137,7 +138,7 @@ class ContractService:
         # Recording the customer's signature (Contract Settings -> "Require
         # customer signature" blocks activation until it is) stamps when.
         if data.get("signed_by_customer") and not contract.signed_by_customer and not contract.signed_at:
-            data["signed_at"] = datetime.utcnow()
+            data["signed_at"] = utc_now_naive()
         updated = self.repo.update(contract_id, organization_id, **data)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Contract", contract_id)
         return updated
@@ -310,7 +311,7 @@ class ContractService:
             raise BadRequestException("The customer must sign this contract before it can be activated. Edit the contract and tick \"Signed by customer\" (required in Contract Settings).")
         if getattr(config, "require_org_signature", False) and not contract.signed_by_org:
             contract.signed_by_org = True
-            contract.signed_at = contract.signed_at or datetime.utcnow()
+            contract.signed_at = contract.signed_at or utc_now_naive()
 
         # Check if subscription already exists for this contract (idempotency)
         existing_sub = self.sub_repo.get_first(organization_id, contract_id=contract_id)
@@ -401,7 +402,7 @@ class ContractService:
 
         # Avoid duplicate subscription numbers (very unlikely but defensive)
         if self.sub_repo.exists(organization_id, subscription_number=subscription_number):
-            subscription_number = f"{subscription_number}-{int(datetime.utcnow().strftime('%Y%m%d%H%M%S'))}"
+            subscription_number = f"{subscription_number}-{int(utc_now_naive().strftime('%Y%m%d%H%M%S'))}"
 
         try:
             sub = Subscription(

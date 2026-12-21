@@ -22,6 +22,7 @@ sweeps share a single on/off switch for trial lifecycle enforcement.
 Registered in app/core/scheduler.py alongside the trial-expiry sweep.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import datetime
@@ -39,7 +40,7 @@ def run_commercial_recovery_window_expiry_job() -> Dict[str, Any]:
 
     start_time = time.monotonic()
     summary: Dict[str, Any] = {
-        "started_at": datetime.utcnow().isoformat(),
+        "started_at": utc_now_naive().isoformat(),
         "suspended": 0,
         "errors": [],
     }
@@ -66,7 +67,7 @@ def run_commercial_recovery_window_expiry_job() -> Dict[str, Any]:
             .filter(
                 CommercialSubscription.status == CommercialSubscriptionStatus.TRIAL_RECOVERY,
                 CommercialSubscription.recovery_ends_at.isnot(None),
-                CommercialSubscription.recovery_ends_at <= datetime.utcnow(),
+                CommercialSubscription.recovery_ends_at <= utc_now_naive(),
             )
             .all()
         )

@@ -10,6 +10,7 @@ import { useListDateRange, LIST_DATE_RANGE_OPTIONS } from "../utils/DateRangeCon
 import { useListUrlFilters } from "../utils/useListUrlFilters";
 import ActiveUrlFilterChips from "../utils/ActiveUrlFilterChips";
 import useLatestRequest from "../utils/useLatestRequest";
+import useCapabilities from "../../../hooks/useCapabilities";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 
 const ITEMS_PER_PAGE = 10;
@@ -42,6 +43,8 @@ function SortHeader({ field, label, sortField, sortDir, onSort, align }) {
 export default function SubscriptionListPage() {
   const navigate = useNavigate();
   const { singular } = useTerminology();
+  const { can } = useCapabilities();
+  const mayWrite = can("billing_document.write");   // a Finance Approver reads subscriptions, nothing more
 
   const [subscriptions, setSubscriptions] = useState([]);
   const [total, setTotal] = useState(0);
@@ -300,7 +303,7 @@ export default function SubscriptionListPage() {
                   className={`p-2.5 max-sm:p-3 rounded-xl border transition-colors ${showFilters ? "bg-brand-50 border-brand-200 text-brand-600" : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}>
                   <Filter size={18} />
                 </button>
-                {selectedIds.size > 0 && (
+                {mayWrite && selectedIds.size > 0 && (
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-slate-500 font-medium">{selectedIds.size} selected</span>
                     <button onClick={() => handleBulkAction("pause")} disabled={bulkLoading} aria-label={`Pause ${selectedIds.size} subscription(s)`}
@@ -321,10 +324,10 @@ export default function SubscriptionListPage() {
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button onClick={() => navigate("/billing/subscriptions/create")}
+                {mayWrite && <button onClick={() => navigate("/billing/subscriptions/create")}
                   className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-medium hover:shadow-lg">
                   <Plus size={18} /> Create Subscription
-                </button>
+                </button>}
               </div>
             </div>
 

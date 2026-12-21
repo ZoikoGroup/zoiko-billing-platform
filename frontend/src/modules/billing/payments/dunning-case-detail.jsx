@@ -188,7 +188,7 @@ export default function DunningCaseDetailPage() {
                     <HandCoins className="h-3.5 w-3.5" /> Log Promise to Pay
                   </button>
                   <button onClick={() => setResolveModal({ open: true, note: "" })}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-700">
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800">
                     <CheckCircle className="h-3.5 w-3.5" /> Resolve
                   </button>
                   <button onClick={() => handleAction("close", () => dunningApi.closeCase(dunningCase.id))} disabled={actionLoading === "close"}

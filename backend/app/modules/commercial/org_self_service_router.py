@@ -8,6 +8,7 @@ never a client-supplied account_id — via get_current_billing_admin's
 current_user.organization_id.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime
 from decimal import Decimal
@@ -641,7 +642,7 @@ def _price_impact_preview(subscription, current_price_info, target_price_info):
 
     days_remaining = None
     if subscription.current_period_end is not None:
-        days_remaining = max((subscription.current_period_end - datetime.utcnow()).days, 0)
+        days_remaining = max((subscription.current_period_end - utc_now_naive()).days, 0)
 
     estimated_delta = None
     if current_price is not None and target_price is not None and days_remaining is not None:
@@ -758,7 +759,7 @@ def _commit_upgrade(db: Session, current_user, account, subscription, target_pla
             to_plan_id=target_plan.id,
             direction=SubscriptionChangeDirection.UPGRADE,
             status=SubscriptionChangeStatus.APPLIED,
-            applied_at=datetime.utcnow(),
+            applied_at=utc_now_naive(),
             requested_by_user_id=current_user.id,
             reason=reason,
             blockers=preview["blockers"],
@@ -1042,7 +1043,7 @@ def commit_plan_change(
             to_plan_id=target_plan.id,
             direction=direction,
             status=SubscriptionChangeStatus.APPLIED,
-            applied_at=datetime.utcnow(),
+            applied_at=utc_now_naive(),
             requested_by_user_id=current_user.id,
             reason=data.reason,
             blockers=preview["blockers"],

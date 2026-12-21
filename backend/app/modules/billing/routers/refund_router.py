@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.aggregate_cache import cached_aggregate
 from app.database import get_db
-from app.core.dependencies import get_current_user, get_current_billing_admin, get_current_finance_approver
+from app.core.dependencies import get_current_user, get_current_billing_admin, get_current_approver_or_fallback
 from app.modules.billing.services import RefundService
 from app.modules.billing.schemas import (
     RefundApproveRequest,
@@ -251,14 +251,15 @@ def submit_refund_for_approval(
 def approve_refund(
     refund_id: int,
     body: RefundApproveRequest,
+    confirm_self_approval: bool = Query(False),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
-    _approver=Depends(get_current_finance_approver),
+    _approver=Depends(get_current_approver_or_fallback),
 ):
     svc = RefundService(db)
     return svc.approve_refund(
         refund_id=refund_id, organization_id=current_user.organization_id,
-        updated_by=current_user.id, reason=body.reason,
+        updated_by=current_user.id, reason=body.reason, confirm_self=confirm_self_approval,
     )
 
 
@@ -275,7 +276,7 @@ def reject_refund(
     # get_current_billing_admin, which let the MAKER role unilaterally kill
     # a pending-approval refund while the real Finance Approver was
     # rejected with 403 trying to use this very endpoint.)
-    _approver=Depends(get_current_finance_approver),
+    _approver=Depends(get_current_approver_or_fallback),
 ):
     svc = RefundService(db)
     return svc.reject_refund(

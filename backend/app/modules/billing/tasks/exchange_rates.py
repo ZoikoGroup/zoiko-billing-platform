@@ -24,6 +24,7 @@ the job is responsible for the final commit, exactly as it would be for any
 writer it uses a fresh session for.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import datetime
@@ -68,7 +69,7 @@ def run_exchange_rate_refresh_job() -> Dict[str, str]:
     logger.info("[SCHEDULER] Exchange-rate refresh job started")
 
     summary = {
-        "started_at": datetime.utcnow().isoformat(),
+        "started_at": utc_now_naive().isoformat(),
         "organisations_checked": 0,
         "organisations_refreshed": 0,
         "organisations_failed": 0,

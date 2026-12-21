@@ -12,7 +12,7 @@ import ActiveUrlFilterChips from "../utils/ActiveUrlFilterChips";
 import { Button, Modal, Stepper } from "../../../components/billing-ui";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 
-import { currencyStep, currencyPlaceholder, getCurrencySymbol } from "../../../utils/currency";
+import { amountInputProps, amountDecimalsError, getCurrencySymbol } from "../../../utils/currency";
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
@@ -471,8 +471,18 @@ export default function PaymentListPage() {
     return paymentAmt - totalAlloc;
   };
 
+  // Payment wizard amounts must not carry more decimals than the payment's currency allows (JPY 0, GBP 2, KWD 3).
+  const paymentAmountsError = () => {
+    const cur = wizardData.currency || baseCurrency;
+    return amountDecimalsError(String(wizardData.amount ?? ""), cur, "Payment amount")
+      || amountDecimalsError(String(wizardData.allocations?.[0]?.amount ?? ""), cur, "Allocation amount")
+      || amountDecimalsError(String(wizardData.gateway_fee ?? ""), cur, "Gateway fee");
+  };
+
   const handleCreatePayment = async () => {
     if (!wizardData.customer_id || !(parseFloat(wizardData.amount) > 0)) return;
+    const amountsError = paymentAmountsError();
+    if (amountsError) { setWizardError(amountsError); return; }
     setWizardLoading(true); setWizardError(null);
     try {
       const payResp = await paymentApi.create({
@@ -808,6 +818,8 @@ export default function PaymentListPage() {
                 <Button variant="primary" onClick={() => {
                   if (wizardStep === 1 && !wizardData.customer_id) { setWizardError("Please select a customer"); return; }
                   if (wizardStep === 1 && (!wizardData.amount || parseFloat(wizardData.amount) <= 0)) { setWizardError("Please enter a valid payment amount"); return; }
+                  const amountsError = paymentAmountsError();
+                  if (amountsError) { setWizardError(amountsError); return; }
                   if (wizardStep === 2 && wizardData.invoice_id) {
                     const allocAmt = parseFloat(wizardData.allocations[0]?.amount || 0);
                     if (allocAmt > parseFloat(wizardData.invoice_balance)) { setWizardError("Allocation amount cannot exceed invoice balance"); return; }
@@ -996,8 +1008,8 @@ export default function PaymentListPage() {
                     <span className="shrink-0 pl-4 pr-1 text-sm font-medium text-slate-500" data-testid="payment-amount-currency" aria-hidden="true">
                       {getCurrencySymbol(wizardData.currency || baseCurrency) || wizardData.currency || baseCurrency}
                     </span>
-                    <input id="payment-amount-input" type="number" min="0" step={currencyStep(wizardData.currency || baseCurrency)}
-                      value={wizardData.amount} placeholder={currencyPlaceholder(wizardData.currency || baseCurrency)}
+                    <input id="payment-amount-input" type="number" {...amountInputProps(wizardData.currency || baseCurrency)}
+                      value={wizardData.amount}
                       onChange={(e) => setWizardData((p) => ({ ...p, amount: amountText(e.target.value) }))}
                       className="w-full min-w-0 rounded-xl border-0 bg-transparent py-2.5 pl-1 pr-4 text-sm focus:outline-none focus:ring-0" />
                   </div>
@@ -1035,8 +1047,7 @@ export default function PaymentListPage() {
                   <div className="flex items-center gap-3">
                     <div className="flex-1">
                       <label className="block text-xs text-slate-500 mb-1">Allocation Amount</label>
-                      <input type="number" min="0" step={currencyStep(wizardData.currency || baseCurrency)} value={wizardData.allocations[0]?.amount ?? ""}
-                        placeholder={currencyPlaceholder(wizardData.currency || baseCurrency)}
+                      <input type="number" {...amountInputProps(wizardData.currency || baseCurrency)} value={wizardData.allocations[0]?.amount ?? ""}
                         onChange={(e) => updateAllocationAmount(0, e.target.value)}
                         className="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                     </div>
@@ -1140,8 +1151,7 @@ export default function PaymentListPage() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">Gateway Fee</label>
-                  <input type="number" min="0" step={currencyStep(wizardData.currency || baseCurrency)} value={wizardData.gateway_fee}
-                    placeholder={currencyPlaceholder(wizardData.currency || baseCurrency)}
+                  <input type="number" {...amountInputProps(wizardData.currency || baseCurrency)} value={wizardData.gateway_fee}
                     onChange={(e) => setWizardData((p) => ({ ...p, gateway_fee: amountText(e.target.value) }))}
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 </div>

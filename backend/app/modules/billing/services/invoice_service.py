@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import base64
 import hashlib
 import hmac
@@ -152,6 +153,76 @@ class InvoiceService:
         operations.record_hold(organization_id, "invoice", inv.id, "SELLER_ENTITY_MISSING", message)
         raise ZoikoException(status_code=400, error_code="SELLER_ENTITY_MISSING", message=message)
 
+    def _state_changed(self, message: str = "The invoice changed while this request was running. Reload it and try again."):
+        from app.core.exceptions import ConflictException
+
+        return ConflictException(message, error_code="INVOICE_STATE_CHANGED", extra={"retryable": False})
+
+    def _claim_status(self, inv: Invoice, allowed, to_status: InvoiceStatus) -> None:
+        """P6: the one atomic status write (a conditional UPDATE, as finalize's claim). The status the caller read must
+        still be the status in the database; otherwise nothing is written and the caller answers 409
+        INVOICE_STATE_CHANGED, so a stale read can never overwrite what another request just did (a void over an
+        issued invoice, a second finalize)."""
+        n = self.db.query(Invoice).filter(Invoice.id == inv.id, Invoice.organization_id == inv.organization_id,
+                                          Invoice.status.in_(list(allowed))).update(
+            {Invoice.status: to_status}, synchronize_session=False)
+        if not n:
+            self.db.rollback()
+            raise self._state_changed()
+
+    def _claim_issue(self, inv: Invoice) -> None:
+        """P3: the one atomic DRAFT -> SENT claim. finalize commits in steps, so a lock taken earlier does not last to
+        the end; this conditional UPDATE does: of two concurrent finalizes the second waits for the first to commit,
+        updates 0 rows and is refused before any history, audit, number or notification is written."""
+        n = self.db.query(Invoice).filter(Invoice.id == inv.id, Invoice.status == InvoiceStatus.DRAFT).update(
+            {Invoice.status: InvoiceStatus.SENT}, synchronize_session=False)
+        if not n:
+            from app.core.exceptions import ConflictException
+
+            now = self.db.query(Invoice.status).filter(Invoice.id == inv.id).scalar()
+            if now == InvoiceStatus.SENT:
+                raise ConflictException("This invoice was finalized by another request.", error_code="ALREADY_FINALIZED",
+                                        extra={"retryable": False})
+            raise self._state_changed()
+
+    def _lock_invoice(self, invoice_id: int, organization_id: int):
+        """P6: SELECT ... FOR UPDATE on the invoice row; returns its status as stored NOW. Columns only, so objects
+        already loaded (and not yet flushed) are left untouched. Every path that writes an invoice's lines takes this
+        FIRST (finalize too), so they queue instead of deadlocking on the lines."""
+        self.repo.get_by_id(invoice_id, organization_id)                       # 404 for another tenant
+        row = (self.db.query(Invoice.status).filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id)
+               .with_for_update().first())
+        return row[0] if row else None
+
+    def _lock_draft(self, invoice_id: int, organization_id: int) -> None:
+        """An edit needs the invoice to be a DRAFT at WRITE time, not only when the request first read it."""
+        if self._lock_invoice(invoice_id, organization_id) != InvoiceStatus.DRAFT:
+            self.db.rollback()
+            raise self._state_changed("The invoice is no longer a draft (it was finalized or changed). Reload it.")
+
+    def _apply_balance_delta(self, invoice_id: int, organization_id: int, *, paid_delta=Decimal("0"),
+                             balance_delta=Decimal("0"), forbid_statuses=(), min_balance=None, min_paid=None) -> None:
+        """P6: paid_amount / balance_due change with ONE atomic UPDATE (SET balance_due = balance_due + :x), never a
+        read-modify-write of values read earlier. The conditions (not cancelled, balance still >= amount, paid still
+        >= amount) are part of the same statement, so two concurrent applications cannot both pass a stale check
+        and drive a balance negative. 0 rows -> 409 INVOICE_STATE_CHANGED, nothing written."""
+        from sqlalchemy import func
+
+        q = self.db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id)
+        if forbid_statuses:
+            q = q.filter(~Invoice.status.in_(list(forbid_statuses)))
+        if min_balance is not None:
+            q = q.filter(func.coalesce(Invoice.balance_due, 0) >= min_balance)
+        if min_paid is not None:
+            q = q.filter(func.coalesce(Invoice.paid_amount, 0) >= min_paid)
+        n = q.update({Invoice.paid_amount: func.coalesce(Invoice.paid_amount, 0) + paid_delta,
+                      Invoice.balance_due: func.coalesce(Invoice.balance_due, 0) + balance_delta},
+                     synchronize_session=False)
+        if not n:
+            self.db.rollback()
+            raise self._state_changed("The invoice balance or status changed while this request was running. "
+                                      "Reload it and try again.")
+
     def complete_governed_issue(self, inv: Invoice, quote, actor_id: Optional[int], commit: bool = True,
                                 reason: Optional[str] = None) -> Invoice:
         """DRAFT -> SENT from a validated governed quote, as ONE unit: tax
@@ -163,9 +234,10 @@ class InvoiceService:
 
         gate = self._governed_gate()
         old_status = inv.status.value
+        self._claim_issue(inv)
         gate.apply(inv, quote)
         inv.status = InvoiceStatus.SENT
-        inv.sent_at = datetime.utcnow()
+        inv.sent_at = utc_now_naive()
         gate.commit(inv, quote, actor_id)
         self.db.add(InvoiceStatusHistory(organization_id=inv.organization_id, invoice_id=inv.id,
                                          from_status=old_status, to_status=InvoiceStatus.SENT.value,
@@ -175,6 +247,9 @@ class InvoiceService:
         from app.modules.tax.operation_service import OperationService
 
         OperationService(self.db).record_issued(inv.organization_id, "invoice", inv.id, quote.id)
+        from app.modules.zoikosuite import recording as zs_recording
+
+        zs_recording.record_invoice_issued(self.db, inv)          # same transaction; off unless the rollout flag is on
         if commit:
             safe_commit_and_refresh(self.db, inv)
             self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
@@ -393,7 +468,7 @@ class InvoiceService:
             item_data["exchange_rate"] = Decimal("1")
             item_data["converted_amount"] = Decimal(str(original_amount))
             item_data["unit_price"] = Decimal(str(original_amount))
-            item_data["exchange_rate_timestamp"] = datetime.utcnow()
+            item_data["exchange_rate_timestamp"] = utc_now_naive()
             return item_data
         
         # Fetch rate from ExchangeRateService
@@ -404,13 +479,17 @@ class InvoiceService:
         except BadRequestException:
             raise
         
+        from app.modules.billing.services.exchange_rate_service import fx_source_label
+        logger.info("Invoice line exchange rate %s->%s = %s (%s, as of %s)", original_currency, invoice_currency, rate,
+                    fx_source_label(source), timestamp)
+
         converted_amount = convert_amount(original_amount, rate, invoice_currency)
 
         item_data["invoice_currency"] = invoice_currency
         item_data["exchange_rate"] = rate
         item_data["converted_amount"] = converted_amount
         item_data["unit_price"] = converted_amount
-        item_data["exchange_rate_timestamp"] = timestamp or datetime.utcnow()
+        item_data["exchange_rate_timestamp"] = timestamp or utc_now_naive()
         
         return item_data
 
@@ -669,6 +748,7 @@ class InvoiceService:
         inv = self.repo.get_by_id(invoice_id, organization_id)
         if inv.status != InvoiceStatus.DRAFT:
             raise BadRequestException("Only draft invoices can be edited")
+        self._lock_draft(invoice_id, organization_id)
         if "seller_entity_id" in data:
             data["seller_entity_id"] = self._legal_entities().resolve_issuing_entity(
                 organization_id, data["seller_entity_id"],
@@ -877,6 +957,7 @@ class InvoiceService:
         apply_default_line_tax(self.db, organization_id, data, inv.currency)
         if inv.status != InvoiceStatus.DRAFT:
             raise BadRequestException("Cannot add items to a finalized invoice. Create a credit note or adjustment instead.")
+        self._lock_draft(invoice_id, organization_id)
         # Check for duplicate or missing line_number
         existing_items = self.item_repo.list_by_invoice(organization_id, invoice_id)
         if not data.get("line_number"):
@@ -948,6 +1029,7 @@ class InvoiceService:
         inv = self.repo.get_by_id(invoice_id, organization_id)
         if inv.status != InvoiceStatus.DRAFT:
             raise BadRequestException("Cannot modify items on a finalized invoice. Create a credit note or adjustment instead.")
+        self._lock_draft(invoice_id, organization_id)
         
         # Get invoice currency for conversion
         invoice_currency = inv.currency or self.config_service.get_default_currency(organization_id)
@@ -1023,6 +1105,7 @@ class InvoiceService:
         inv = self.repo.get_by_id(invoice_id, organization_id)
         if inv.status != InvoiceStatus.DRAFT:
             raise BadRequestException("Cannot recalculate a finalized invoice. Only draft invoices can be recalculated.")
+        self._lock_draft(invoice_id, organization_id)
         self.db.expire(inv)
         
         items_data = []
@@ -1173,6 +1256,7 @@ class InvoiceService:
         except BillingBlockedError as exc:
             raise BadRequestException(str(exc))
 
+        self._lock_invoice(invoice_id, organization_id)           # P6: the invoice row first, as every edit does
         inv = self.repo.get_by_id(invoice_id, organization_id)
         # R2-17: the counter is bumped by database triggers, which an object already loaded in this session
         # cannot see, so it is read from the row itself.
@@ -1190,6 +1274,7 @@ class InvoiceService:
         self._require_line_items(invoice_id, organization_id)
         self._require_customer_tax_id(inv, organization_id)
         self._refuse_missing_seller(inv, organization_id, updated_by)
+        self._apply_period_close(inv, organization_id)
         old_status = inv.status.value
         if self._is_governed(inv):
             # Tax comes from the committed governed quote, never from the
@@ -1225,15 +1310,41 @@ class InvoiceService:
         if enforce_credit_limit:
             self._enforce_credit_limit(inv)
         self._stamp_issue_tax_context(inv, organization_id)
+        self._claim_issue(inv)
         inv.status = InvoiceStatus.SENT
-        inv.sent_at = datetime.utcnow()
+        inv.sent_at = utc_now_naive()
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.SENT, updated_by)
         self._record_invoice_tax_snapshots(invoice_id, organization_id, updated_by)
+        from app.modules.zoikosuite import recording as zs_recording
+
+        self.db.flush()
+        zs_recording.record_invoice_issued(self.db, inv)          # same transaction; off unless the rollout flag is on
         self.audit.log(organization_id, updated_by, BillingAuditAction.SEND, "Invoice", invoice_id)
         safe_commit_and_refresh(self.db, inv)
         self._notify_invoice_event(inv, "invoice_issued", f"Invoice {inv.invoice_number} issued", self._issued_body(inv))
         self._after_issue(inv, updated_by, emailed=False)
         return self.repo.get_by_id(invoice_id, organization_id)
+
+    def _apply_period_close(self, inv: Invoice, organization_id: int) -> None:
+        """TENANT_PERIOD_CLOSE=enforce: an invoice dated in a closed period is not issued into it. A legacy (manual tax)
+        invoice takes the next open day and the original date is recorded; a governed invoice carries a committed tax
+        quote for its date, so it is refused with the reason and must be re-dated to an open period and re-quoted."""
+        from app.modules.tax import tenant_period_close as tpc
+
+        if tpc.mode(organization_id) == "off" or inv.issue_date is None:
+            return
+        original = inv.issue_date
+        effective, close = tpc.effective_date(self.db, organization_id, inv.seller_entity_id, original)
+        if close is None:
+            return
+        if self._is_governed(inv):
+            raise BadRequestException("This month is closed. Choose a date in an open month and get a new tax quote.")
+        inv.issue_date = effective
+        if inv.tax_date == original:
+            inv.tax_date = effective
+        if inv.due_date is not None:                        # payment terms stay the same length
+            inv.due_date = effective + (inv.due_date - original)
+        tpc.record_redirect(self.db, organization_id, "invoice", inv.id, original, effective, close)
 
     def _ensure_statutory_registration(self, inv: Invoice, quote, operations, actor_id, is_remote: bool) -> None:
         """P1-5: an invoice that needs an Indian IRN is issued only after the authority registered it. The
@@ -1400,7 +1511,7 @@ class InvoiceService:
         if balance <= 0:
             return None
 
-        today = datetime.utcnow().date()
+        today = utc_now_naive().date()
         if org_has_dunning_fees(self.db, organization_id):
             days_overdue = (today - inv.due_date).days if inv.due_date else 0
             level = late_fee_level(self.db, organization_id, days_overdue)
@@ -1554,8 +1665,8 @@ class InvoiceService:
 
         review_url = f"{settings.FRONTEND_URL.rstrip('/')}/invoice/{self._public_invoice_token(invoice_id)}"
 
-        issue_date_str = _fmt_short_date(inv.issue_date or inv.created_at or datetime.utcnow())
-        due_date_str = _fmt_short_date(inv.due_date or datetime.utcnow())
+        issue_date_str = _fmt_short_date(inv.issue_date or inv.created_at or utc_now_naive())
+        due_date_str = _fmt_short_date(inv.due_date or utc_now_naive())
         items = self.item_repo.list_by_invoice(organization_id, invoice_id)
         # Line items and totals formatted by the billing service
         # (document_lines); the email template only displays them, in the
@@ -1635,9 +1746,13 @@ class InvoiceService:
         # invoice actually transitioned to SENT and committed (with the
         # governed tax quote, when there is one, in the same transaction).
         inv.status = InvoiceStatus.SENT
-        inv.sent_at = datetime.utcnow()
+        inv.sent_at = utc_now_naive()
         if governed_quote is not None:
             self._governed_gate().commit(inv, governed_quote, sent_by)
+        from app.modules.zoikosuite import recording as zs_recording
+
+        self.db.flush()
+        zs_recording.record_invoice_issued(self.db, inv)          # same transaction; off unless the rollout flag is on
         self.db.commit()
         self.db.refresh(inv)
         # Emailing is "invoice sent" (Notifications switch notify_invoice_sent);
@@ -2090,11 +2205,12 @@ class InvoiceService:
         # (CreditNoteService.apply_to_invoice) as well as any other direct
         # caller — a credit note is not cash, but it reduces the same
         # collectible balance_due that cash payments draw down.
-        inv.paid_amount = (inv.paid_amount or Decimal("0")) + amount
-        inv.balance_due = (inv.balance_due or Decimal("0")) - amount
+        self._apply_balance_delta(invoice_id, organization_id, paid_delta=amount, balance_delta=-amount,
+                                  forbid_statuses=(InvoiceStatus.CANCELLED, InvoiceStatus.REFUNDED), min_balance=amount)
+        self.db.refresh(inv)
         if inv.balance_due <= 0:
             inv.status = InvoiceStatus.PAID
-            inv.paid_at = datetime.utcnow()
+            inv.paid_at = utc_now_naive()
         else:
             inv.status = InvoiceStatus.PARTIALLY_PAID
         safe_commit_and_refresh(self.db, inv)
@@ -2123,8 +2239,9 @@ class InvoiceService:
         # total_amount - paid_amount, which would silently discard any
         # write-off reduction already applied to balance_due independently
         # of paid_amount (see record_write_off).
-        inv.paid_amount = (inv.paid_amount or Decimal("0")) - amount
-        inv.balance_due = (inv.balance_due or Decimal("0")) + amount
+        self._apply_balance_delta(invoice_id, organization_id, paid_delta=-amount, balance_delta=amount,
+                                  forbid_statuses=(InvoiceStatus.CANCELLED,), min_paid=amount)
+        self.db.refresh(inv)
         if inv.paid_amount <= 0:
             inv.status = InvoiceStatus.REFUNDED
         elif inv.balance_due > 0:
@@ -2158,7 +2275,9 @@ class InvoiceService:
                 f"Write-off amount {amount} exceeds the invoice's outstanding balance {inv.balance_due}"
             )
         old_status = inv.status.value
-        inv.balance_due = (inv.balance_due or Decimal("0")) - amount
+        self._apply_balance_delta(invoice_id, organization_id, balance_delta=-amount, min_balance=amount,
+                                  forbid_statuses=(InvoiceStatus.CANCELLED, InvoiceStatus.PAID, InvoiceStatus.REFUNDED))
+        self.db.refresh(inv)
         if inv.balance_due <= 0:
             inv.status = InvoiceStatus.WRITTEN_OFF
         safe_commit_and_refresh(self.db, inv)
@@ -2182,11 +2301,12 @@ class InvoiceService:
         if amount <= 0:
             raise BadRequestException("Reversal amount must be positive")
         old_status = inv.status.value
-        inv.balance_due = (inv.balance_due or Decimal("0")) + amount
+        self._apply_balance_delta(invoice_id, organization_id, balance_delta=amount, forbid_statuses=(InvoiceStatus.CANCELLED,))
+        self.db.refresh(inv)
         if inv.balance_due > 0:
             if (inv.paid_amount or Decimal("0")) > 0:
                 inv.status = InvoiceStatus.PARTIALLY_PAID
-            elif inv.due_date and inv.due_date < datetime.utcnow().date():
+            elif inv.due_date and inv.due_date < utc_now_naive().date():
                 inv.status = InvoiceStatus.OVERDUE
             else:
                 inv.status = InvoiceStatus.SENT
@@ -2205,8 +2325,9 @@ class InvoiceService:
         inv = self.repo.get_by_id(invoice_id, organization_id)
         self._validate_status_transition(inv.status, InvoiceStatus.CANCELLED)
         old_status = inv.status.value
+        self._claim_status(inv, [inv.status], InvoiceStatus.CANCELLED)      # P6: only if still in the status we read
         inv.status = InvoiceStatus.CANCELLED
-        inv.cancelled_at = datetime.utcnow()
+        inv.cancelled_at = utc_now_naive()
         inv.cancellation_reason = reason
         inv.public_link_version = (getattr(inv, "public_link_version", 1) or 1) + 1
         self._void_provider_transaction(inv, updated_by)
@@ -2222,8 +2343,9 @@ class InvoiceService:
         if inv.status != InvoiceStatus.DRAFT:
             self._validate_status_transition(inv.status, InvoiceStatus.CANCELLED)
         old_status = inv.status.value
+        self._claim_status(inv, [inv.status], InvoiceStatus.CANCELLED)      # P6: only if still in the status we read
         inv.status = InvoiceStatus.CANCELLED
-        inv.cancelled_at = datetime.utcnow()
+        inv.cancelled_at = utc_now_naive()
         inv.cancellation_reason = reason or "Voided"
         # is_active is deliberately left alone: the invoice list filters on it,
         # so clearing it made a voided (issued, numbered) invoice vanish from

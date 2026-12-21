@@ -96,6 +96,8 @@ from app.modules.tax.provider_contract import ProviderMode
 from tests.fixtures.tax_fake_provider import FakeTaxProvider, register_fake_provider
 from tests.fixtures.tax_test_rulepack import TEST_PACK_CODE, TestOnlyRulePack
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 GATES = {g.name: {"status": "PASSED", "evidence_ref": f"EV-{g.name}"} for g in MarketGate}
 TAX_DATE = date(2026, 6, 1)
 NOW = datetime.now(timezone.utc)
@@ -864,8 +866,9 @@ def test_path_assistant_legacy_issue_gets_phase0_stamping(w):
     ctx = SimpleNamespace(user_id=w["maker"].id, organization_id=w["org"].id)
     result = ActionEngine(db)._execute_invoice_draft(draft_obj, preview, ctx)
     inv = db.get(Invoice, result["invoice_id"])
-    assert result["status"] == "invoice_sent" and inv.status == InvoiceStatus.SENT
-    assert inv.seller_entity_id == w["entity"].id and inv.tax_date == inv.issue_date
+    # 16 Dec 2026 decision: the assistant never issues an invoice. A person issues the draft, and the issue path then
+    # stamps the seller entity and tax date (covered by the finalize tests).
+    assert result["status"] == "invoice_draft_created" and inv.status == InvoiceStatus.DRAFT and inv.sent_at is None
 
 
 def test_f2_assistant_legacy_issue_obeys_the_finalization_kill_switch(w):
@@ -887,7 +890,8 @@ def test_f2_assistant_legacy_issue_obeys_the_finalization_kill_switch(w):
     ctx = SimpleNamespace(user_id=w["maker"].id, organization_id=w["org"].id)
     result = ActionEngine(db)._execute_invoice_draft(draft_obj, preview, ctx)
     inv = db.get(Invoice, result["invoice_id"])
-    assert result["status"] == "invoice_draft_finalization_paused"
+    # 16 Dec 2026: the assistant never issues, so the kill switch has nothing to pause here; the draft stays a draft.
+    assert result["status"] == "invoice_draft_created"
     assert inv.status == InvoiceStatus.DRAFT and inv.sent_at is None and inv.tax_date is None
 
 

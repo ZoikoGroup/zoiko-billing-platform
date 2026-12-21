@@ -17,6 +17,7 @@ Supports:
 """
 
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 import csv
 import io
@@ -485,6 +486,7 @@ class ProductImportService:
                 processed.append(_row_result(row_num, raw_row, "valid", mapped=mapped))
                 counts["valid"] += 1
 
+        # Stored in import_sessions (survives a restart and works across workers): rows, duplicate strategy, category option, organization
         session_id, expires_at = save_import_session(self.db, "product", organization_id, {
             "rows": processed,
             "column_map": effective_map,

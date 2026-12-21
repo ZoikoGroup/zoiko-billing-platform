@@ -29,6 +29,8 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
+from app.core.role_alignment import must_hold
+from app.modules.tax.registration_geo import REVIEW, geo_of
 from app.modules.billing.models import BillingAuditAction
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.tax.enums import (
@@ -70,6 +72,35 @@ def _name(value):
     return getattr(value, "name", value)
 
 
+_DATE_KEYS = {"valid_to"}
+_DATETIME_KEYS = {"verified_at", "verification_expires_at"}
+
+
+def _plain(value):
+    """A change value as JSON: enums by name, dates as ISO text."""
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return _name(value)
+
+
+def _restore(changes: dict) -> dict:
+    out = {}
+    for key, value in changes.items():
+        if value is None:
+            out[key] = None
+        elif key == "status":
+            out[key] = RegistrationStatus[value]
+        elif key == "verification_status":
+            out[key] = VerificationStatus[value]
+        elif key in _DATE_KEYS:
+            out[key] = date.fromisoformat(value)
+        elif key in _DATETIME_KEYS:
+            out[key] = datetime.fromisoformat(value)
+        else:
+            out[key] = value
+    return out
+
+
 class TenantTaxService:
     def __init__(self, db: Session):
         self.db = db
@@ -104,6 +135,23 @@ class TenantTaxService:
         if proposer_id is not None and proposer_id == approver_id:
             raise ForbiddenException("You proposed this change; a different user must approve or reject it.")
 
+    def _role_of(self, user_id):
+        from app.modules.auth.models import User
+
+        u = self.db.get(User, user_id)
+        return getattr(getattr(u, "role", None), "value", None)
+
+    def _notify_requested(self, organization_id, actor_id, what, entity_type, entity_id):
+        from app.modules.tax.approval_notices import approval_requested
+
+        approval_requested(self.db, organization_id, actor_id, what, entity_type=entity_type, entity_id=entity_id)
+
+    def _notify_decided(self, organization_id, maker_id, what, approved, reason, entity_type, entity_id):
+        from app.modules.tax.approval_notices import approval_decided
+
+        approval_decided(self.db, organization_id, maker_id, what, approved, reason=reason, entity_type=entity_type,
+                         entity_id=entity_id)
+
     # ── registrations ──
     def list_registrations(self, organization_id: int, seller_entity_id: Optional[int] = None):
         q = self.db.query(EntityTaxRegistration).filter(EntityTaxRegistration.organization_id == organization_id)
@@ -111,27 +159,67 @@ class TenantTaxService:
             q = q.filter(EntityTaxRegistration.seller_entity_id == seller_entity_id)
         return q.order_by(EntityTaxRegistration.id).all()
 
-    def create_registration(self, organization_id: int, actor_id: int, *, seller_entity_id: int, jurisdiction_id: int,
-                            tax_type_id: int, registration_number: str, valid_from: date,
+    def resolve_jurisdiction(self, jurisdiction_id: Optional[int], country_code: Optional[str],
+                             subdivision_code: Optional[str]) -> int:
+        """The jurisdiction a registration is for, from its id or from country (+ state). Refuses when the pair does not
+        match one jurisdiction in the tax reference data: nothing is guessed."""
+        country = (country_code or "").upper() or None
+        state = (subdivision_code or "").upper() or None
+        if jurisdiction_id is not None:
+            found = self.db.get(TaxJurisdiction, jurisdiction_id)
+            if found is None:
+                raise BadRequestException(f"Jurisdiction {jurisdiction_id} is not in the tax reference registry.")
+            if (country or state) and (geo_of(found) != (country, state) and not (state is None and geo_of(found)[0] == country)):
+                raise BadRequestException("The country and state do not match the chosen jurisdiction.")
+            return found.id
+        if country is None:
+            raise BadRequestException("Choose a country (and a state where the country has them).")
+        if state is not None and not state.startswith(f"{country}-"):
+            raise BadRequestException("The state does not belong to that country.")
+        suffix = state.split("-", 1)[1] if state else None
+        rows = self.db.query(TaxJurisdiction).filter(TaxJurisdiction.country_code == country, TaxJurisdiction.is_active == True)  # noqa: E712
+        rows = rows.filter(TaxJurisdiction.subdivision_code == suffix) if suffix else rows.filter(TaxJurisdiction.subdivision_code.is_(None))
+        matches = rows.all()
+        if len(matches) != 1:
+            where = f"{country}{'-' + suffix if suffix else ''}"
+            raise BadRequestException(
+                f"{where} is not set up in the tax reference data yet, so a registration cannot be recorded for it. "
+                "Ask your organization admin to contact Zoiko.")
+        return matches[0].id
+
+    def create_registration(self, organization_id: int, actor_id: int, *, seller_entity_id: int,
+                            jurisdiction_id: Optional[int] = None, tax_type_id: int, registration_number: str, valid_from: date,
+                            country_code: Optional[str] = None, subdivision_code: Optional[str] = None,
                             valid_to: Optional[date] = None, status: RegistrationStatus = RegistrationStatus.ACTIVE,
                             evidence_ref: Optional[str] = None, notes: Optional[str] = None) -> EntityTaxRegistration:
         self._entity(seller_entity_id, organization_id)
+        jurisdiction_id = self.resolve_jurisdiction(jurisdiction_id, country_code, subdivision_code)
         self._scope_refs(jurisdiction_id, tax_type_id)
         if not (registration_number or "").strip():
             raise BadRequestException("A registration number is required.")
         if valid_to is not None and valid_to <= valid_from:
             raise BadRequestException("valid_to must be after valid_from (the interval is end-exclusive).")
+        held = must_hold(self.db, "tax_registration.checker", organization_id)
+        country, subdivision = geo_of(self.db.get(TaxJurisdiction, jurisdiction_id))
         row = EntityTaxRegistration(
+            country_code=country, subdivision_code=subdivision, geo_review=None if country else REVIEW,
             organization_id=organization_id, seller_entity_id=seller_entity_id, jurisdiction_id=jurisdiction_id,
             tax_type_id=tax_type_id, registration_number=registration_number.strip(), valid_from=valid_from,
-            valid_to=valid_to, status=status, evidence_ref=evidence_ref, notes=notes,
+            valid_to=valid_to, evidence_ref=evidence_ref, notes=notes,
             created_by=actor_id, created_at=_now(),
+            # Held for the Finance Approver: stored PENDING (not effective, fail closed) with the wanted status kept.
+            status=RegistrationStatus.PENDING if held else status,
+            check_state="pending" if held else None,
+            pending_changes={"status": status.name} if held else None,
+            check_proposed_by=actor_id if held else None,
         )
         self.db.add(row)
         self.db.flush()
         self._log(organization_id, actor_id, BillingAuditAction.CREATE, "EntityTaxRegistration", row.id,
                   new_values={"jurisdiction_id": jurisdiction_id, "tax_type_id": tax_type_id,
                               "valid_from": valid_from.isoformat()})
+        if held:
+            self._notify_requested(organization_id, actor_id, "New tax registration", "EntityTaxRegistration", row.id)
         self.db.commit()
         return row
 
@@ -155,6 +243,20 @@ class TenantTaxService:
 
             if not check_gstin(row.registration_number).ok:
                 raise BadRequestException("This GSTIN fails the syntax/checksum check and cannot be recorded as VERIFIED.")
+        if row.check_state == "pending":
+            raise BadRequestException("This registration is waiting for the Finance Approver; it cannot be changed until "
+                                      "they approve or reject it.")
+        if must_hold(self.db, "tax_registration.checker", organization_id):
+            # The registration stays as it is (and stays effective) until the Finance Approver approves the change.
+            row.pending_changes = {k: _plain(v) for k, v in changes.items()}
+            row.check_state, row.check_proposed_by = "pending", actor_id
+            row.checked_by = row.checked_at = row.check_reason = None
+            self.db.flush()
+            self._log(organization_id, actor_id, BillingAuditAction.UPDATE, "EntityTaxRegistration", row.id,
+                      new_values={"held_for_finance_approver": sorted(changes)})
+            self._notify_requested(organization_id, actor_id, "Change to a tax registration", "EntityTaxRegistration", row.id)
+            self.db.commit()
+            return row
         before = {k: _name(getattr(row, k)) for k in changes}
         for key, value in changes.items():
             setattr(row, key, value)
@@ -163,6 +265,67 @@ class TenantTaxService:
         self.db.flush()
         self._log(organization_id, actor_id, BillingAuditAction.UPDATE, "EntityTaxRegistration", row.id,
                   old_values=before, new_values={k: _name(v) for k, v in changes.items()})
+        self.db.commit()
+        return row
+
+    def decide_registration_check(self, organization_id: int, approver_id: int, registration_id: int, *,
+                                  approve: bool, reason: Optional[str] = None,
+                                  confirm_self: bool = False) -> EntityTaxRegistration:
+        """The tenant Finance Approver approves or rejects a held registration or change. Never the proposer."""
+        row = self._get(EntityTaxRegistration, registration_id, organization_id, "Tax registration")
+        if row.check_state != "pending":
+            raise BadRequestException("This registration is not waiting for a decision.")
+        if approver_id in (row.check_proposed_by, row.created_by):
+            # Maker = checker is refused, except the single-user rule (no Finance Approver, only one Org Admin, confirmed).
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, approver_id, confirm=confirm_self, approve=approve,
+                      entity_type="EntityTaxRegistration", entity_id=row.id,
+                      refusal="You proposed this change; a different user must approve or reject it.")
+        if not approve and len((reason or "").strip()) < 3:
+            raise BadRequestException("Say why you are rejecting it.")
+        changes = _restore(row.pending_changes or {})
+        new_record = row.status == RegistrationStatus.PENDING and set(changes) == {"status"} and row.updated_at is None
+        if approve:
+            if changes.get("verification_status") == VerificationStatus.VERIFIED and self._is_indian_gst(row):
+                from app.modules.tax.india_gst import check_gstin
+
+                if not check_gstin(row.registration_number).ok:
+                    raise BadRequestException("This GSTIN fails the syntax/checksum check and cannot be recorded as VERIFIED.")
+            for key, value in changes.items():
+                setattr(row, key, value)
+            row.updated_by, row.updated_at = approver_id, _now()
+        # A rejected new registration stays PENDING (never effective); a rejected change leaves the row as it was.
+        row.check_state = "approved" if approve else "rejected"
+        row.pending_changes = None
+        row.checked_by, row.checked_at, row.check_reason = approver_id, _now(), (reason or None)
+        self.db.flush()
+        self._log(organization_id, approver_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
+                  "EntityTaxRegistration", row.id, new_values={"check_state": row.check_state, "new": new_record,
+                                                              "approved_by_role": self._role_of(approver_id)})
+        self._notify_decided(organization_id, row.check_proposed_by, "Tax registration", approve, reason,
+                             "EntityTaxRegistration", row.id)
+        self.db.commit()
+        return row
+
+    def decide_activation_check(self, organization_id: int, approver_id: int, activation_id: int, *,
+                                approve: bool, reason: Optional[str] = None) -> EntityTaxActivation:
+        """The tenant Finance Approver's step before Zoiko's tenant tax approver. Never the proposer."""
+        row = self._get(EntityTaxActivation, activation_id, organization_id, "Tax activation")
+        if row.status != TenantApprovalStatus.PROPOSED or row.tenant_check_state != "pending":
+            raise BadRequestException("This activation is not waiting for the Finance Approver.")
+        self._assert_checker(row.proposed_by, approver_id)
+        if not approve and len((reason or "").strip()) < 3:
+            raise BadRequestException("Say why you are rejecting it.")
+        row.tenant_check_state = "approved" if approve else "rejected"
+        row.tenant_checked_by, row.tenant_checked_at, row.tenant_check_reason = approver_id, _now(), (reason or None)
+        if not approve:
+            row.status, row.decision_reason = TenantApprovalStatus.REJECTED, f"Rejected by the Finance Approver: {reason.strip()}"
+        self.db.flush()
+        self._log(organization_id, approver_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
+                  "EntityTaxActivation", row.id, new_values={"tenant_check_state": row.tenant_check_state})
+        self._notify_decided(organization_id, row.proposed_by, "Tax activation request", approve, reason,
+                             "EntityTaxActivation", row.id)
         self.db.commit()
         return row
 
@@ -288,11 +451,14 @@ class TenantTaxService:
             tenant_source_url=tenant_source_url, provider_connection_id=provider_connection_id,
             status=TenantApprovalStatus.PROPOSED, proposed_by=actor_id,
             created_at=_now(),
+            tenant_check_state="pending" if must_hold(self.db, "tax_activation.checker", organization_id) else None,
         )
         self.db.add(row)
         self.db.flush()
         self._log(organization_id, actor_id, BillingAuditAction.CREATE, "EntityTaxActivation", row.id,
                   new_values={"mode": mode.name, "transaction_class": transaction_class.name})
+        if row.tenant_check_state == "pending":
+            self._notify_requested(organization_id, actor_id, "Tax activation request", "EntityTaxActivation", row.id)
         self.db.commit()
         return row
 
@@ -517,6 +683,12 @@ class TenantTaxService:
             "backing_activations": backed,
         }
 
+    def set_regime_for_migration(self, entity, target: EntityTaxRegime) -> None:
+        """The ONE place besides decide_regime_change that writes a seller's regime (tenant_migration calls it: the move on its
+        effective date, its rollback, and the dry run's temporary switch inside a savepoint that is always undone). No commit."""
+        entity.tax_regime = target
+        entity.version = (entity.version or 1) + 1           # open quotes go stale; issued records are untouched
+
     def propose_regime_change(self, organization_id: int, actor_id: int, entity_id: int, regime: EntityTaxRegime,
                               reason: Optional[str] = None):
         """A regime change in either direction is a proposal (product question
@@ -661,6 +833,10 @@ def view_registration(row: EntityTaxRegistration) -> dict:
         "verification_expires_at": row.verification_expires_at, "evidence_ref": row.evidence_ref,
         "evidence_attached": row.evidence_file_id is not None,
         "notes": row.notes, "created_by": row.created_by, "created_at": row.created_at,
+        "check_state": row.check_state, "pending_changes": row.pending_changes,
+        "check_proposed_by": row.check_proposed_by, "checked_by": row.checked_by, "checked_at": row.checked_at,
+        "check_reason": row.check_reason,
+        "country_code": row.country_code, "subdivision_code": row.subdivision_code, "geo_review": row.geo_review,
     }
 
 
@@ -693,4 +869,6 @@ def view_activation(row: EntityTaxActivation) -> dict:
         "status": row.status.name, "proposed_by": row.proposed_by, "approved_by": row.approved_by,
         "approved_at": row.approved_at, "decision_reason": row.decision_reason, "predecessor_id": row.predecessor_id,
         "created_at": row.created_at, "superseded_at": row.superseded_at,
+        "tenant_check_state": row.tenant_check_state, "tenant_checked_by": row.tenant_checked_by,
+        "tenant_checked_at": row.tenant_checked_at, "tenant_check_reason": row.tenant_check_reason,
     }

@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime
 from decimal import Decimal
@@ -169,8 +170,9 @@ class WriteOffService:
             )
 
         # ── Resolve exchange rate if not provided ─────────────────────────
+        fx_audit: dict = {}
         if not data.get("exchange_rate") and data.get("currency"):
-            from app.modules.billing.services.exchange_rate_service import ExchangeRateService
+            from app.modules.billing.services.exchange_rate_service import ExchangeRateService, fx_audit_fields
             config_svc = BillingConfigurationService(self.db)
             org_config = config_svc.get_configuration(organization_id)
             base_currency = (
@@ -179,8 +181,9 @@ class WriteOffService:
             )
             if data["currency"] != base_currency:
                 rate_svc = ExchangeRateService(self.db)
-                rate, _, _ = rate_svc.get_rate(organization_id, data["currency"], base_currency)
+                rate, fx_source, fx_date = rate_svc.get_rate(organization_id, data["currency"], base_currency)
                 data["exchange_rate"] = rate
+                fx_audit = fx_audit_fields(rate, fx_source, fx_date)
 
         # ── Never allow a write-off to exceed the outstanding balance ─────
         # Both branches use a *reserved/committed* total rather than just the
@@ -221,7 +224,7 @@ class WriteOffService:
             amount=amount, status=WriteOffStatus.DRAFT, created_by=created_by, **data,
         )
         self._record_status_history(organization_id, write_off.id, None, WriteOffStatus.DRAFT.value, created_by)
-        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "WriteOff", write_off.id, new_values=data)
+        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "WriteOff", write_off.id, new_values={**data, **fx_audit})
         return write_off
 
     def update_write_off(self, write_off_id: int, organization_id: int, updated_by: int, **data: Any) -> WriteOff:
@@ -264,34 +267,88 @@ class WriteOffService:
         safe_commit_and_refresh(self.db, write_off)
         self._record_status_history(organization_id, write_off_id, old_status, WriteOffStatus.PENDING_APPROVAL.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "WriteOff", write_off_id)
+        from app.modules.tax.approval_thresholds import below_limit
+
+        if below_limit(self.db, organization_id, write_off.currency, write_off.amount):
+            write_off.status, write_off.approved_at, write_off.approved_by = WriteOffStatus.APPROVED, utc_now_naive(), None
+            self._record_status_history(organization_id, write_off_id, WriteOffStatus.PENDING_APPROVAL.value,
+                                        WriteOffStatus.APPROVED.value, updated_by, "Below the organization's approval limit")
+            self.db.commit()
+            return write_off
+        from app.modules.tax.approval_notices import approval_requested
+
+        approval_requested(self.db, organization_id, updated_by, f"Write-off {write_off.write_off_number}",
+                           entity_type="WriteOff", entity_id=write_off.id)
+        self.db.commit()
         return write_off
 
-    def approve_write_off(self, write_off_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> WriteOff:
+    def approve_write_off(self, write_off_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None,
+                          confirm_self: bool = False) -> WriteOff:
         write_off = self.repo.get_by_id(write_off_id, organization_id)
         # §25 SoD: the user who requested/submitted a write-off cannot
         # approve it, even if they hold a role that could approve someone
         # else's.
         if write_off.created_by == updated_by:
-            raise ForbiddenException(
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, updated_by, confirm=confirm_self, approve=True, entity_type="WriteOff",
+                      entity_id=write_off_id, refusal=(
                 "You cannot approve a write-off you submitted yourself. "
                 "Ask another Finance Approver to review it."
-            )
+            ))
         self._validate_status_transition(write_off.status, WriteOffStatus.APPROVED)
         old_status = write_off.status.value
         write_off.status = WriteOffStatus.APPROVED
-        write_off.approved_at = datetime.utcnow()
+        write_off.approved_at = utc_now_naive()
         write_off.approved_by = updated_by
         safe_commit_and_refresh(self.db, write_off)
         self._record_status_history(organization_id, write_off_id, old_status, WriteOffStatus.APPROVED.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "WriteOff", write_off_id)
+        self._notify_decided(organization_id, write_off, True, reason)
         return write_off
+
+    def reject_write_off(self, write_off_id: int, organization_id: int, updated_by: int, reason: str,
+                         confirm_self: bool = False) -> WriteOff:
+        """The checker turns a submitted write-off down: it is cancelled with the reason. Never by the user who
+        created it."""
+        write_off = self.repo.get_by_id(write_off_id, organization_id)
+        if write_off.created_by == updated_by:
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, updated_by, confirm=confirm_self, approve=False, entity_type="WriteOff",
+                      entity_id=write_off_id, refusal=(
+                "You cannot reject a write-off you submitted yourself. "
+                "Ask another Finance Approver to review it."
+            ))
+        if len((reason or "").strip()) < 3:
+            raise BadRequestException("Say why you are rejecting it.")
+        self._validate_status_transition(write_off.status, WriteOffStatus.CANCELLED)
+        if write_off.status != WriteOffStatus.PENDING_APPROVAL:
+            raise BadRequestException(f"Only a write-off waiting for approval can be rejected; this one is {write_off.status.value}.")
+        old_status = write_off.status.value
+        write_off.status = WriteOffStatus.CANCELLED
+        write_off.cancelled_at = utc_now_naive()
+        write_off.cancelled_by = updated_by
+        write_off.cancellation_reason = f"Rejected by the Finance Approver: {reason.strip()}"
+        safe_commit_and_refresh(self.db, write_off)
+        self._record_status_history(organization_id, write_off_id, old_status, WriteOffStatus.CANCELLED.value, updated_by, reason)
+        self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "WriteOff", write_off_id)
+        self._notify_decided(organization_id, write_off, False, reason)
+        return write_off
+
+    def _notify_decided(self, organization_id, write_off, approved, reason) -> None:
+        from app.modules.tax.approval_notices import approval_decided
+
+        approval_decided(self.db, organization_id, write_off.created_by, f"Write-off {write_off.write_off_number}", approved,
+                         reason=reason, entity_type="WriteOff", entity_id=write_off.id)
+        self.db.commit()
 
     def cancel_write_off(self, write_off_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> WriteOff:
         write_off = self.repo.get_by_id(write_off_id, organization_id)
         self._validate_status_transition(write_off.status, WriteOffStatus.CANCELLED)
         old_status = write_off.status.value
         write_off.status = WriteOffStatus.CANCELLED
-        write_off.cancelled_at = datetime.utcnow()
+        write_off.cancelled_at = utc_now_naive()
         write_off.cancelled_by = updated_by
         write_off.cancellation_reason = reason
         safe_commit_and_refresh(self.db, write_off)
@@ -325,7 +382,7 @@ class WriteOffService:
 
         old_status = write_off.status.value
         write_off.status = WriteOffStatus.EXECUTED
-        write_off.executed_at = datetime.utcnow()
+        write_off.executed_at = utc_now_naive()
         write_off.executed_by = updated_by
         safe_commit_and_refresh(self.db, write_off)
         self._record_status_history(organization_id, write_off_id, old_status, WriteOffStatus.EXECUTED.value, updated_by)
@@ -374,7 +431,7 @@ class WriteOffService:
 
         old_status = write_off.status.value
         write_off.status = WriteOffStatus.REVERSED
-        write_off.reversed_at = datetime.utcnow()
+        write_off.reversed_at = utc_now_naive()
         write_off.reversed_by = updated_by
         write_off.reversal_reason = reason
         safe_commit_and_refresh(self.db, write_off)

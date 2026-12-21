@@ -8,6 +8,7 @@ Every billing row is scoped by organization_id; Super Admin is the only
 role that may see across organizations.
 """
 
+from app.core.time_utils import utc_now_naive
 import enum
 from datetime import datetime
 
@@ -135,8 +136,8 @@ class Organization(Base):
     created_by_user_id = Column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
 
     users = relationship(
         "User",

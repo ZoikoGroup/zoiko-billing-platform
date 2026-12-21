@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { ActionBar, InlineError, MUTED, PANEL, ReasonModal, STRONG, formatDateTime, humanize, useStepUp } from "./shared";
+import MigrationConfirmationCard from "./MigrationConfirmationCard";
 import { decideTenantProposal, getTenantEvidenceReference, listTenantApprovals, openTenantEvidenceDocument } from "./taxComplianceService";
 
 /* Tenant approvals (P0-9): Zoiko's Tenant Tax Approver decides a tenant's tax
@@ -98,6 +99,21 @@ function Facts({ item }) {
             {reg.valid_to ? ` to ${reg.valid_to}` : " (open-ended)"}
           </dd></div>
       )}
+      {item.kind === "activation" && item.registrations?.length > 0 && (
+        <div className="sm:col-span-2" data-testid="activation-registrations">
+          <dt className="font-semibold">Registrations for this seller and market</dt>
+          <dd>
+            <ul className="mt-0.5 space-y-0.5">
+              {item.registrations.map((r, i) => (
+                <li key={`${r.registration_number}-${i}`}>
+                  {r.registration_number} · {humanize(r.status)} · valid {r.valid_from}{r.valid_to ? ` to ${r.valid_to}` : " (open-ended)"}
+                  {" "}· <span className="font-medium">Approved by: {r.approved_by?.label}</span>
+                </li>
+              ))}
+            </ul>
+          </dd>
+        </div>
+      )}
       {item.kind === "activation" && (
         <div className="sm:col-span-2"><dt className="inline font-semibold">Market published: </dt>
           <dd className="inline">
@@ -160,6 +176,7 @@ export default function TenantApprovalsScreen() {
         Tax activations, regime changes, legal bases and e-invoice obligations proposed by organizations. You see only what is needed to decide; approving
         or rejecting needs MFA and is recorded in the audit log with your reason.
       </p>
+      <MigrationConfirmationCard />
       <InlineError message={error} />
       {notice && <p role="status" className="mb-3 text-sm font-medium text-emerald-800 dark:text-emerald-200">{notice}</p>}
       {!loading && items.length === 0 ? (

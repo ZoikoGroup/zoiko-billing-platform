@@ -37,7 +37,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.billing.models import Invoice, InvoiceItem, BillingCustomer, BillingConfiguration
 
-from ..context.ai_context import AIContext
+from ..context.ai_context import ROLE_PERMISSIONS, AIContext
 from ..models import (
     AIActionDraft,
     AIActionPreview,
@@ -133,11 +133,33 @@ class ActionEngineError(Exception):
         self.recovery = recovery or self.DEFAULT_RECOVERY.get(status_code)
 
 
+#: What the assistant can never do for anyone (16 Dec 2026): it prepares a DRAFT and nothing more. Approving, issuing,
+#: finalizing, posting and releasing money are done by a person on the screen that has its own checks (maker != checker).
+ASSISTANT_MONEY_ACTIONS = frozenset({"credit_note", "refund", "payment_allocation"})
+#: Who may use the assistant to prepare / run a draft: the roles that may create an invoice on the screen.
+DRAFT_PERMISSION = "billing:draft"
+#: Who may decide an assistant approval request: the role the request names, or the Finance Approver.
+APPROVER_ROLES = frozenset({"org_admin", "finance_approver"})
+
+
+def _real_context(ctx) -> bool:
+    """The permission checks apply to every real request context (the routes and the conversation engine always pass one)."""
+    return isinstance(ctx, AIContext)
+
+
 class ActionEngine:
     """Governed action lifecycle engine."""
 
     def __init__(self, db: Session):
         self.db = db
+
+    @staticmethod
+    def _require_draft_permission(ctx: AIContext) -> None:
+        if _real_context(ctx) and DRAFT_PERMISSION not in ROLE_PERMISSIONS.get(ctx.role, []):   # by role, as the screens do
+            raise ActionEngineError(
+                "Your role cannot prepare or run billing actions in the assistant. Ask an Organization Admin or Billing Admin.",
+                status_code=403, error_code="assistant_role_not_permitted",
+                recovery="Use the billing screen with a role that may create invoices, or ask someone who can.")
 
     # ── Phase 1: DRAFT (M2 — Prepare) ─────────────────────────────────
 
@@ -170,6 +192,20 @@ class ActionEngine:
         risk_class: str = "R2",
     ) -> dict:
         """Create an action draft. No mutation possible at this stage."""
+        self._require_draft_permission(ctx)
+        if conversation_id is None and _real_context(ctx):
+            # A draft always belongs to a conversation (the column is NOT NULL). A call without one (the direct route)
+            # gets its own, owned by the caller, so it never fails with a 500.
+            if not getattr(ctx, "tenant_context_id", None):
+                raise ActionEngineError("No assistant context for this user, so a draft cannot be created.", status_code=400)
+            from ..models import AIConversation, ConversationStatus
+
+            conv = AIConversation(conversation_uid=_uid(), session_id=None, tenant_context_id=ctx.tenant_context_id,
+                                  organization_id=ctx.organization_id, user_id=ctx.user_id, title="Assistant action",
+                                  conversation_status=ConversationStatus.OPEN)
+            self.db.add(conv)
+            self.db.flush()
+            conversation_id = conv.id
         proposed_params = dict(proposed_params if proposed_params else {})
         # Sec 8.2 currency pin: if the utterance named no currency, resolve the
         # authoritative one NOW (customer currency → org base) so the DRAFT
@@ -467,14 +503,21 @@ class ActionEngine:
         decision: str,
         comment: str | None = None,
     ) -> dict:
-        """Record an approval decision."""
-        approval = (
-            self.db.query(AIApprovalRequest)
-            .filter(AIApprovalRequest.approval_uid == approval_uid)
-            .first()
-        )
+        """Record an approval decision (a person's, never the assistant's)."""
+        q = self.db.query(AIApprovalRequest).filter(AIApprovalRequest.approval_uid == approval_uid)
+        if _real_context(ctx):                         # another organization's request is "not found", never decidable
+            q = q.filter(AIApprovalRequest.tenant_context_id == ctx.tenant_context_id)
+        approval = q.first()
         if not approval:
             raise ActionEngineError("Approval request not found.", status_code=404)
+        if _real_context(ctx) and ctx.role not in APPROVER_ROLES:
+            raise ActionEngineError(
+                "Only an Organization Admin or a Finance Approver can decide this.", status_code=403,
+                error_code="approver_role_required", recovery="Ask your Organization Admin or Finance Approver.")
+        if _real_context(ctx) and approval.required_approver_role and ctx.role not in (approval.required_approver_role, "finance_approver"):
+            raise ActionEngineError(
+                f"This needs the {approval.required_approver_role.replace('_', ' ')} or a Finance Approver.", status_code=403,
+                error_code="approver_role_required", recovery="Ask the right approver to decide it.")
 
         if approval.request_status != ApprovalRequestStatus.PENDING:
             raise ActionEngineError(
@@ -548,9 +591,16 @@ class ActionEngine:
         idempotency_key: str,
     ) -> dict:
         """Execute the confirmed/approved action through canonical billing service."""
+        self._require_draft_permission(ctx)           # the role may have changed since the draft was made
         draft = self._get_draft(action_uid, ctx)
         if not draft:
             raise ActionEngineError("Action draft not found.", status_code=404)
+        if draft.action_type in ASSISTANT_MONEY_ACTIONS:
+            raise ActionEngineError(
+                "The assistant does not issue credit notes, refunds or payment allocations. Make it on the screen, where it is "
+                "checked and approved by a different person.",
+                status_code=403, error_code="assistant_cannot_move_money",
+                recovery="Open the Credit notes, Refunds or Payments screen and create it there.")
 
         preview = (
             self.db.query(AIActionPreview)
@@ -1133,42 +1183,16 @@ class ActionEngine:
                 ],
             }
 
-        # Legacy issuance obeys the "pause invoice finalization" kill switch
-        # like every other DRAFT -> SENT path (Phase 3a fix (a) covers all
-        # invoices). While paused the invoice stays a DRAFT.
-        from app.modules.super_admin.kill_switch_service import (
-            TENANT_INVOICE_FINALIZATION,
-            BillingBlockedError,
-            BillingKillSwitchService,
-        )
-
-        try:
-            BillingKillSwitchService(self.db).require_enabled(TENANT_INVOICE_FINALIZATION)
-        except BillingBlockedError as exc:
-            return {
-                "operation_id": f"INV-DRAFT-{invoice.id}",
-                "invoice_id": invoice.id,
-                "invoice_number": invoice.invoice_number,
-                "status": "invoice_draft_finalization_paused",
-                "message": f"Draft created, not issued: {exc}",
-                "resources_created": [
-                    {"type": "invoice", "id": invoice.id, "version": "1"},
-                ],
-            }
-
-        # Legacy: issued immediately as before, with the Phase 0 tax point
-        # (tax date = issue date) the finalize path would have stamped.
-        if invoice.tax_date is None:
-            invoice.tax_date = invoice.issue_date
-        invoice.status = "SENT"
-        invoice.sent_at = datetime.utcnow()
+        # 16 Dec 2026: the assistant never issues an invoice. It leaves a DRAFT; a person opens it and issues it on the
+        # invoice screen, which applies the period-close, tax and numbering checks.
         self.db.flush()
 
         return {
-            "operation_id": f"INV-SENT-{invoice.id}",
+            "operation_id": f"INV-DRAFT-{invoice.id}",
             "invoice_id": invoice.id,
             "invoice_number": invoice.invoice_number,
-            "status": "invoice_sent",
+            "status": "invoice_draft_created",
+            "message": "Draft created. Open the invoice and issue it yourself; the assistant does not issue invoices.",
             "resources_created": [
                 {"type": "invoice", "id": invoice.id, "version": "1"},
             ],

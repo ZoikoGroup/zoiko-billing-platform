@@ -17,6 +17,7 @@ Domain-boundary guarantees enforced here:
     and states, zero currency figures.
 """
 
+from app.core.time_utils import utc_now_naive
 from datetime import datetime
 from typing import Optional
 
@@ -376,7 +377,7 @@ class OrganizationDirectoryService:
             "user_summary": user_summary,
             "recent_audit_events": recent_audit_events,
             "recent_privileged_grants": recent_privileged_grants,
-            "generated_at": datetime.utcnow(),
+            "generated_at": utc_now_naive(),
             "plane": "TENANT",
         }
 
@@ -500,7 +501,7 @@ class OrganizationDirectoryService:
         tzinfo on round-trip, which is why this never surfaced in the
         SQLite-backed test suite) while Organization.updated_at /
         AttentionItem.last_seen_at are naive DateTime (Python-side
-        datetime.utcnow()). max() over a mix of aware/naive datetimes
+        utc_now_naive()). max() over a mix of aware/naive datetimes
         raises TypeError. Normalize every candidate to naive UTC (the
         convention the rest of this codebase uses, e.g.
         billing/services/admin_service.py's staleness check) before

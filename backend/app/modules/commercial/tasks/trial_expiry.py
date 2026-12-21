@@ -34,6 +34,7 @@ No-ops unless settings.ENABLE_COMMERCIAL_TRIAL_ENFORCEMENT is explicitly
 true.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import datetime, timedelta
@@ -52,7 +53,7 @@ def run_commercial_trial_expiry_job() -> Dict[str, Any]:
 
     start_time = time.monotonic()
     summary: Dict[str, Any] = {
-        "started_at": datetime.utcnow().isoformat(),
+        "started_at": utc_now_naive().isoformat(),
         "recovery": 0,
         "skipped_auto_charge_unimplemented": 0,
         "skipped_downgrade_unimplemented": 0,
@@ -93,7 +94,7 @@ def run_commercial_trial_expiry_job() -> Dict[str, Any]:
                     CommercialSubscriptionStatus.TRIALING,
                 ]),
                 CommercialSubscription.trial_ends_at.isnot(None),
-                CommercialSubscription.trial_ends_at <= datetime.utcnow(),
+                CommercialSubscription.trial_ends_at <= utc_now_naive(),
             )
             .all()
         )
@@ -139,7 +140,7 @@ def run_commercial_trial_expiry_job() -> Dict[str, Any]:
                 # suspended without the warning period.
                 from app.modules.commercial.trial_lifecycle import _recovery_deadline
 
-                subscription.recovery_ends_at = _recovery_deadline(subscription.recovery_ends_at, datetime.utcnow())
+                subscription.recovery_ends_at = _recovery_deadline(subscription.recovery_ends_at, utc_now_naive())
                 sub_svc.transition(subscription, CommercialSubscriptionStatus.TRIAL_RECOVERY)
                 audit.log_no_commit(
                     actor_id=None,

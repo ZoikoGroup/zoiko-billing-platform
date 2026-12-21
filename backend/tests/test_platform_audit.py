@@ -628,3 +628,153 @@ def test_subscription_audit_unchanged_and_separate(db_session):
     )
     assert feed.total == platform_rows_after_plan
     assert all(log.entity_type == "CommercialPlan" for log in feed.logs)
+
+
+# ── 19-21: actor_role / reason / correlation_id are persisted + returned ────
+# These three columns were added after platform_audit_logs already existed in
+# deployed environments (see migrations/add_platform_audit_log_columns.py) --
+# a schema-drift class of bug where the ORM model and a live database can
+# disagree until the additive migration is actually run there. These tests
+# confirm the ORM/schema/service/endpoint contract is internally consistent;
+# they cannot (and do not claim to) verify any specific deployed database's
+# actual column list -- that requires running the migration's --check mode
+# against that database directly.
+
+def test_actor_role_reason_correlation_id_persist_and_return(db_session):
+    sa = _sa(db_session)
+    org = make_organization(db_session, code="AUDCOLS", name="Audit Columns Org")
+    db_session.flush()
+
+    PlatformAuditService(db_session).log_no_commit(
+        actor_id=sa.id,
+        actor_role="super_admin",
+        action=PlatformAuditAction.UPDATE,
+        entity_type="Organization",
+        entity_id=org.id,
+        organization_id=org.id,
+        new_values={"billing_classification": "internal"},
+        reason="Reclassifying for a pilot engagement",
+        correlation_id="test-correlation-123",
+    )
+    db_session.commit()
+
+    result = list_platform_audit_logs(
+        skip=0, limit=50, search="", entity_type="Organization", action="",
+        actor_id=None, organization_id=None, date_from=None, date_to=None,
+        current_user=sa, db=db_session,
+    )
+    assert result.total == 1
+    row = result.logs[0]
+    assert row.actor_role == "super_admin"
+    assert row.reason == "Reclassifying for a pilot engagement"
+    assert row.correlation_id == "test-correlation-123"
+
+
+# ── 22: nullable historical rows must never break list/count/pagination ────
+
+def test_pre_migration_rows_with_null_new_columns_do_not_break_the_feed(db_session):
+    """Directly inserts a row exactly as a pre-migration writer would have
+    (actor_role/reason/correlation_id all NULL) -- proves the endpoint's
+    query/count/serialization never assumes these columns are populated."""
+    sa = _sa(db_session)
+    legacy_row = PlatformAuditLog(
+        actor_id=sa.id,
+        action=PlatformAuditAction.CREATE,
+        entity_type="CommercialPlan",
+        entity_id=999,
+        organization_id=None,
+        old_values=None,
+        new_values={"plan_code": "LEGACY"},
+        metadata_=None,
+        actor_role=None,
+        reason=None,
+        correlation_id=None,
+    )
+    db_session.add(legacy_row)
+    db_session.commit()
+
+    result = list_platform_audit_logs(
+        skip=0, limit=50, search="", entity_type="", action="",
+        actor_id=None, organization_id=None, date_from=None, date_to=None,
+        current_user=sa, db=db_session,
+    )
+    assert result.total == 1
+    row = result.logs[0]
+    assert row.actor_role is None
+    assert row.reason is None
+    assert row.correlation_id is None
+
+
+def test_mixed_old_and_new_rows_paginate_correctly(db_session):
+    """24: a feed containing both a legacy (NULL-columns) row and a new
+    (populated-columns) row must count and paginate both correctly."""
+    sa = _sa(db_session)
+    org = make_organization(db_session, code="MIXED", name="Mixed Rows Org")
+    db_session.flush()
+
+    legacy_row = PlatformAuditLog(
+        actor_id=sa.id,
+        action=PlatformAuditAction.CREATE,
+        entity_type="CommercialPlan",
+        entity_id=1000,
+        organization_id=None,
+        new_values={"plan_code": "OLD"},
+    )
+    db_session.add(legacy_row)
+    db_session.commit()
+
+    PlatformAuditService(db_session).log_no_commit(
+        actor_id=sa.id,
+        actor_role="super_admin",
+        action=PlatformAuditAction.UPDATE,
+        entity_type="Organization",
+        entity_id=org.id,
+        organization_id=org.id,
+        new_values={"billing_classification": "internal"},
+        reason="New-style row",
+        correlation_id="corr-mixed",
+    )
+    db_session.commit()
+
+    result = list_platform_audit_logs(
+        skip=0, limit=50, search="", entity_type="", action="",
+        actor_id=None, organization_id=None, date_from=None, date_to=None,
+        current_user=sa, db=db_session,
+    )
+    assert result.total == 2
+    by_entity = {log.entity_type: log for log in result.logs}
+    assert by_entity["CommercialPlan"].actor_role is None
+    assert by_entity["Organization"].actor_role == "super_admin"
+    assert by_entity["Organization"].reason == "New-style row"
+
+    page1 = list_platform_audit_logs(
+        skip=0, limit=1, search="", entity_type="", action="",
+        actor_id=None, organization_id=None, date_from=None, date_to=None,
+        current_user=sa, db=db_session,
+    )
+    assert page1.total == 2
+    assert len(page1.logs) == 1
+
+
+# ── 23: audit rows are not editable/deletable through any registered route ─
+
+def test_no_mutating_route_exists_for_any_audit_endpoint():
+    """Introspects the ACTUAL FastAPI route table (not just 'no test calls
+    a mutating endpoint') -- proves no PUT/PATCH/DELETE route exists for
+    platform_audit_logs OR billing_audit_logs under any path containing
+    'audit'. Immutability here is enforced by the complete absence of a
+    mutating route, matching ZB-COM-BILL-001 R3 ("audit events are
+    append-only... in normal operations")."""
+    from app.main import app
+
+    mutating_methods = {"PUT", "PATCH", "DELETE"}
+    offending_routes = []
+    for route in app.routes:
+        path = getattr(route, "path", "")
+        methods = getattr(route, "methods", None) or set()
+        if "audit" in path.lower() and methods & mutating_methods:
+            offending_routes.append((path, methods))
+
+    assert offending_routes == [], (
+        f"Found mutating route(s) on an audit endpoint (must not exist): {offending_routes}"
+    )

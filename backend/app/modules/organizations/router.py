@@ -11,6 +11,7 @@ Registration of a brand-new org happens through /auth/register (public),
 which creates the Organization + first org_admin in one transaction.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 from typing import Optional
 from datetime import datetime
@@ -931,7 +932,7 @@ def update_billing_classification(
     from app.modules.super_admin.audit_service import PlatformAuditService
     from app.modules.super_admin.models import PlatformAuditAction
 
-    effective_at = datetime.utcnow()
+    effective_at = utc_now_naive()
     PlatformAuditService(db).log_no_commit(
         actor_id=current_user.id,
         actor_role="super_admin",

@@ -100,6 +100,9 @@ Operations (INT-002 §04), logical only. Every cell is OPEN until the Suite atta
 16. Revocation: what is the fence semantics for in-flight submissions, and how is the status of committed journals preserved?
 17. Which sandbox fixtures and expected journals will Finance sign (F01–F12)?
 18. Do you accept the proposed canonical envelope and effect-id rules (INT-002 §05–06), or what changes?
+19. B08 allocation (draft, 16 Dec 2026): Billing has drafted projection `proj/2` with two new effects, `RECEIPT_ALLOCATED` (event `billing.receipt.allocated.v1`) and `RECEIPT_UNALLOCATED` (`billing.receipt.unallocated.v1`), each with fields currency, allocation_date, amount, payment_id, invoice_id, seller_entity_id. They are recorded only when the tenant flag `zoikosuite.allocation_effects` is on (off by default; `proj/1` stays the frozen default). Do you accept these two effects and fields, or what changes?
+20. Do you want allocation as its own effect at all, or as a field of the receipt effect? Does an allocation depend on the receipt effect and the invoice effect being posted first (`dependencyEffectIds`)?
+21. A refund can reduce an allocation without removing it. Billing records nothing for a partial reduction yet. Should each reduction be its own `RECEIPT_UNALLOCATED` effect (needs a unique source id per reduction), or a new financial revision of the allocation effect?
 
 ## 6. New register rows (IDs ZS-INT-xxx), added to CLOSEOUT_REGISTER
 

@@ -8,6 +8,7 @@ daily). Entirely independent of billing/tasks/dunning_process.py (Plane 2,
 tenant-to-customer dunning) — see N4.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import datetime
@@ -24,7 +25,7 @@ def run_commercial_dunning_job() -> Dict[str, Any]:
     start_time = time.monotonic()
     logger.info("[SCHEDULER] Commercial (Plane-1) dunning sweep started")
 
-    summary: Dict[str, Any] = {"started_at": datetime.utcnow().isoformat()}
+    summary: Dict[str, Any] = {"started_at": utc_now_naive().isoformat()}
 
     db = SessionLocal()
     try:

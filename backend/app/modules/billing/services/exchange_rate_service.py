@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import BadRequestException
+from app.core.exceptions import BadRequestException, ZoikoException
 from app.modules.billing.models import BillingConfiguration, ExchangeRateProvider
 from app.modules.billing.repositories.settings import BillingConfigurationRepository
 
@@ -23,6 +23,37 @@ logger = logging.getLogger("zoiko_billing")
 
 OPEN_ER_API_BASE = "https://open.er-api.com/v6/latest"
 REQUEST_TIMEOUT = 10
+# A document waits on this call (a credit note, a refund, an invoice line), so it is short: after this the last saved
+# rate is used instead (18 Dec 2026 decision, APP-FX-UNAVAILABLE-CREDIT-NOTE).
+LIVE_LOOKUP_TIMEOUT = 5
+
+
+class FxRateUnavailable(BadRequestException):
+    """No live rate and no saved rate for this currency pair. A client error (400, code FX_RATE_UNAVAILABLE), never a
+    500: the person can try again later or add a rate in Settings. Safe to repeat, so it is marked retryable."""
+
+    def __init__(self, from_currency: str, to_currency: str):
+        ZoikoException.__init__(
+            self, 400, "FX_RATE_UNAVAILABLE",
+            f"Exchange rate for {from_currency}->{to_currency} is unavailable. "
+            "Try again later or add a rate in Settings.",
+            extra={"retryable": True, "from_currency": from_currency, "to_currency": to_currency},
+        )
+
+
+def fx_source_label(source: Optional[str]) -> str:
+    """live / saved / saved-stale: how a document's exchange rate was obtained (what the audit entry records)."""
+    return {"live_api": "live", "cached": "saved", "manual": "saved", "cached_stale": "saved-stale",
+            "self": "same-currency"}.get(source or "", source or "unknown")
+
+
+def fx_audit_fields(rate, source: Optional[str], timestamp) -> Dict[str, Any]:
+    """The rate, where it came from and its date, for the audit entry of a document that stores only the rate."""
+    return {
+        "exchange_rate_applied": str(rate) if rate is not None else None,
+        "exchange_rate_source": fx_source_label(source),
+        "exchange_rate_date": timestamp.isoformat() if hasattr(timestamp, "isoformat") else None,
+    }
 
 
 def coerce_rates_dict(raw):
@@ -116,25 +147,31 @@ class ExchangeRateService:
             if rate is not None:
                 return rate, source, ts
 
-        # Fallback: try live API (cached stale or missing)
-        rate, source, ts = self._fetch_live_rate(config, from_currency, to_currency)
+        # Live API (saved rates stale or missing). A network error, timeout or bad reply never raises out of here:
+        # the last saved rate is used instead (decided 18 Dec 2026).
+        try:
+            rate, source, ts = self._fetch_live_rate(config, from_currency, to_currency)
+        except Exception as exc:  # noqa: BLE001 - whatever the live call does, the document still gets a rate or a 4xx
+            logger.warning("Live exchange-rate lookup failed (%s->%s): %s", from_currency, to_currency, exc)
+            rate, source, ts = None, None, None
         if rate is not None:
             return rate, source, ts
 
-        # Fallback: use cached rates from BillingConfiguration
+        # Last saved rate for the pair, of any age. A rate older than the freshness limit is marked "cached_stale".
         rate, source, ts = self._get_cached_rate(config, from_currency, to_currency)
         if rate is not None:
+            if self.is_rate_stale(organization_id, config):
+                source = "cached_stale"
+                logger.warning("Using a stale saved exchange rate for %s->%s (org %s, saved %s)",
+                               from_currency, to_currency, organization_id, ts)
             return rate, source, ts
 
-        # Fallback: legacy hardcoded fields
+        # Manual rates entered in Settings (legacy fields)
         rate, source, ts = self._get_legacy_rate(config, from_currency, to_currency)
         if rate is not None:
             return rate, source, ts
 
-        raise BadRequestException(
-            f"Exchange rate not available for {from_currency} → {to_currency}. "
-            "Please refresh exchange rates in Billing Settings or configure manual rates."
-        )
+        raise FxRateUnavailable(from_currency, to_currency)
 
     def _audit_rate_write(self, config: BillingConfiguration, actor_id: Optional[int], trigger: str, **details: Any) -> None:
         """An exchange-rate refresh changes the configuration row (cached rates, legacy rate fields, version).
@@ -295,7 +332,7 @@ class ExchangeRateService:
                 raise ValueError("Base currency is not configured for the organization.")
             base = str(base_currency).upper()
             url = f"{OPEN_ER_API_BASE}/{base}"
-            with httpx.Client(timeout=REQUEST_TIMEOUT) as client:
+            with httpx.Client(timeout=LIVE_LOOKUP_TIMEOUT) as client:
                 resp = client.get(url)
                 resp.raise_for_status()
                 data = resp.json()

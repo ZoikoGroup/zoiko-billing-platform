@@ -173,6 +173,10 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     "tax_certification.backfill": set(),
     # R2-2: the tax publisher's (Tax Lead) signature on a grandfather exception. Explicit-only.
     "tax_certification.grandfather_publish": {PlatformRole.TAX_PUBLISHER},
+    # Rollout controls (17 Dec 2026): the platform administrator (implicit) changes modes; the release signatory and the
+    # auditor can read them. Not explicit-only, so the platform administrator holds both.
+    "rollout.read": {PlatformRole.RELEASE_SIGNATORY, PlatformRole.AUDITOR},
+    "rollout.manage": set(),
 }
 
 CAPABILITIES = set(_CAPABILITY_ROLE_MAP.keys())

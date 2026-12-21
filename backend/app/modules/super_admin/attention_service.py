@@ -25,6 +25,7 @@ table are approximated as elapsed wall-clock hours/days. A real
 business-calendar engine (holidays, per-region hours) is out of scope here.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -118,7 +119,7 @@ class AttentionService:
             .first()
         )
 
-        now = datetime.utcnow()
+        now = utc_now_naive()
 
         if existing and existing.status in _OPEN_LIKE_STATUSES:
             existing.occurrence_count += 1
@@ -234,7 +235,7 @@ class AttentionService:
         if item is None:
             return None
         item.status = AttentionStatus.RESOLVED
-        item.resolved_at = datetime.utcnow()
+        item.resolved_at = utc_now_naive()
         item.resolution_code = "auto_cleared"
         item.description = resolution_note
         self.audit.log_no_commit(
@@ -255,7 +256,7 @@ class AttentionService:
         return order[min(idx + 1, len(order) - 1)]
 
     def _set_sla_deadlines(self, item: AttentionItem) -> None:
-        base = item.opened_at or datetime.utcnow()
+        base = item.opened_at or utc_now_naive()
         item.sla_ack_deadline = base + timedelta(minutes=_ACK_TARGET_MINUTES[item.severity])
         item.sla_mitigate_deadline = base + timedelta(minutes=_MITIGATE_TARGET_MINUTES[item.severity])
 
@@ -274,7 +275,7 @@ class AttentionService:
         if item.status not in (AttentionStatus.OPEN,):
             raise BadRequestException(f"Cannot acknowledge from status {item.status.value}.")
         item.status = AttentionStatus.ACKNOWLEDGED
-        item.acknowledged_at = datetime.utcnow()
+        item.acknowledged_at = utc_now_naive()
         self.db.flush()
         self.audit.log_no_commit(
             actor_id=actor.id, actor_role="super_admin",
@@ -295,7 +296,7 @@ class AttentionService:
         if owner is None:
             raise NotFoundException("User", "id")
         item.owner_user_id = owner_user_id
-        item.assigned_at = datetime.utcnow()
+        item.assigned_at = utc_now_naive()
         if item.status in (AttentionStatus.OPEN, AttentionStatus.ACKNOWLEDGED):
             item.status = AttentionStatus.ASSIGNED
         self.db.flush()
@@ -347,7 +348,7 @@ class AttentionService:
         if to_status == AttentionStatus.RESOLVED and not resolution_code:
             raise BadRequestException("A resolution code is required to resolve an attention item.")
 
-        now = datetime.utcnow()
+        now = utc_now_naive()
         from_status = item.status
         item.status = to_status
         if to_status == AttentionStatus.MITIGATING:
@@ -382,7 +383,7 @@ class AttentionService:
         if minutes <= 0:
             raise BadRequestException("Suppression must be time-bound (minutes must be > 0).")
         item.status = AttentionStatus.SUPPRESSED
-        item.suppressed_until = datetime.utcnow() + timedelta(minutes=minutes)
+        item.suppressed_until = utc_now_naive() + timedelta(minutes=minutes)
         item.suppression_reason = reason
         self.db.flush()
         self.audit.log_no_commit(
@@ -400,7 +401,7 @@ class AttentionService:
         """Re-open suppressed items whose suppressed_until passed. A WRITE: it
         runs from the scheduled job (tasks/attention_maintenance.py, every
         minute), never from the polled read endpoints."""
-        now = datetime.utcnow()
+        now = utc_now_naive()
         expired = (
             self.db.query(AttentionItem)
             .filter(AttentionItem.status == AttentionStatus.SUPPRESSED, AttentionItem.suppressed_until <= now)
@@ -457,7 +458,7 @@ class AttentionService:
         without a review raises or escalates a P0 attention item."""
         from app.modules.super_admin.models import PrivilegedTenantAccessGrant
 
-        now = datetime.utcnow()
+        now = utc_now_naive()
         overdue_grants = (
             self.db.query(PrivilegedTenantAccessGrant)
             .filter(
@@ -557,7 +558,7 @@ class AttentionService:
         one COUNT of un-acknowledged SLA breaches. Expired suppressions are
         lifted by the scheduled job, not here."""
         self._lift_expired_if_no_scheduler()
-        now = datetime.utcnow()
+        now = utc_now_naive()
         rows = (
             self.db.query(AttentionItem.severity, func.count(AttentionItem.id))
             .filter(AttentionItem.status.in_(_OPEN_LIKE_STATUSES))

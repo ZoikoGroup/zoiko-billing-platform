@@ -45,6 +45,7 @@ their prices; converting a quote copies its prices (keep_quoted_price).
 """
 
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 import logging
 from dataclasses import dataclass, field
@@ -539,7 +540,7 @@ class PricingEngine:
             product_ids=[product.id], category_ids=[product.category_id] if product.category_id else None,
         )
         wanted = {c.strip().upper() for c in (codes or []) if c and c.strip()}
-        now = datetime.combine(on, datetime.max.time()) if on != date.today() else datetime.utcnow()
+        now = datetime.combine(on, datetime.max.time()) if on != date.today() else utc_now_naive()
         out = []
         for d in found:
             if d.deleted_at is not None or d.status != DiscountStatus.ACTIVE:

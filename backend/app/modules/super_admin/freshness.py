@@ -21,6 +21,7 @@ Two distinct freshness stories exist in this codebase today:
     stops firing. This is the case this module is actually built for.
 """
 
+from app.core.time_utils import utc_now_naive
 import enum
 from datetime import datetime
 from typing import Optional, Tuple
@@ -54,7 +55,7 @@ def compute_freshness(
     if last_updated_at is None or expected_interval_seconds is None:
         return FreshnessState.UNKNOWN, None
 
-    age_seconds = max(0.0, (datetime.utcnow() - last_updated_at).total_seconds())
+    age_seconds = max(0.0, (utc_now_naive() - last_updated_at).total_seconds())
 
     if expected_interval_seconds <= 0:
         return FreshnessState.FRESH, age_seconds

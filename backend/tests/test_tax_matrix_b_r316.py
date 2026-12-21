@@ -42,6 +42,8 @@ from tests.test_tax_phase3a_governed import (
     registry_rate,
 )
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 
 @pytest.fixture()
 def w(db_session):

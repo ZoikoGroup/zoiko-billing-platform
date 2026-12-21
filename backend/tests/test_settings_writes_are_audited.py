@@ -84,7 +84,7 @@ def test_exchange_rate_refresh_manual_and_scheduled_are_audited(db_session, monk
     assert refreshes[0].new_values["exchange_rate_refresh"]["currencies"] == 3
 
 
-def test_automatic_live_rate_cache_write_is_audited(db_session, monkeypatch):
+def test_automatic_live_rate_cache_write_is_audited(db_session, monkeypatch, real_fx_methods):
     org = _org(db_session, "AUD5")
     config = db_session.query(BillingConfiguration).filter_by(organization_id=org.id).one()
 

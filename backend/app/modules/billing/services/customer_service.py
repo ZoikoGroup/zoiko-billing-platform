@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -545,7 +546,30 @@ class CustomerService:
 
     # ── Hard Delete ───────────────────────────────────────────────────────
 
+    def _customers_with_documents(self, organization_id: int, ids: List[int]) -> List[int]:
+        """Customers that have any billing document (invoice of any status, quotation, payment, subscription,
+        contract, credit note, debit note, refund). Permanent deletion is refused for them: the database's RESTRICT
+        key is not a guard we can rely on (SQLite does not enforce it), and an issued document must never lose its
+        customer. They are archived (deactivated) instead."""
+        from app.modules.billing.debit_note_models import DebitNote
+        from app.modules.billing.models import Contract, CreditNote, Invoice, Payment, Quotation, Refund, Subscription
+
+        held = set()
+        for model in (Invoice, Quotation, Payment, Subscription, Contract, CreditNote, Refund, DebitNote):
+            held.update(cid for (cid,) in self.db.query(model.customer_id).filter(
+                model.organization_id == organization_id, model.customer_id.in_(ids)).distinct())
+        return sorted(held)
+
+    def _refuse_if_documents(self, organization_id: int, ids: List[int]) -> None:
+        held = self._customers_with_documents(organization_id, ids)
+        if held:
+            raise BadRequestException(
+                f"Customers {held} have invoices or other billing documents and cannot be permanently deleted. "
+                "Archive (deactivate) them instead; their documents stay intact."
+            )
+
     def hard_delete_customer(self, customer_id: int, organization_id: int) -> None:
+        self._refuse_if_documents(organization_id, [customer_id])
         self.repo.hard_delete(customer_id, organization_id)
         logger.info(f"[BILLING] Customer hard-deleted: org={organization_id} id={customer_id}")
 
@@ -558,6 +582,7 @@ class CustomerService:
         return customer
 
     def bulk_delete_customers(self, organization_id: int, ids: List[int]) -> int:
+        self._refuse_if_documents(organization_id, ids)
         # Customers holding recorded tax evidence (ZB-TAX-ARCH-001 Phase 2) are
         # retained: refuse clearly instead of failing on the RESTRICT foreign key.
         from app.modules.tax.models import CustomerExemptionCertificate, CustomerTaxAddress, CustomerTaxId
@@ -623,7 +648,7 @@ class CustomerService:
                               updated_by: Optional[int] = None) -> Dict[str, Any]:
         found = self.find_template_rows(organization_id)
         removed, skipped = [], []
-        now = datetime.utcnow()
+        now = utc_now_naive()
         for row in found:
             if row["linked_documents"]:
                 skipped.append(row)

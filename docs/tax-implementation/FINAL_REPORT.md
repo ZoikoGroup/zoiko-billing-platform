@@ -1,3 +1,5 @@
+> **Superseded by STATUS_2026-12-18.md.** This report is a record of Rounds 1 to 3 as of 4 Dec 2026 and is not current: Round 3 is now part of PR #194 (open, not merged), and the close-out register totals are in CLOSEOUT_REGISTER.md (285 records: 199 TESTED, 86 BLOCKED, none OPEN).
+
 # Global Tax & Payments: final report (refreshed 2026-12-04, Round 3)
 
 Two rounds of work, both merged into main (f2f6b52): **Round 1** (27 backlog items, PR #172, 14 migrations) and **Round 2** (NEXT_PROMPT_P0_GAPS.md items 1-7 and extras R2-8 to R2-18, PR #174 merged 2026-12-03 18:43, 8 migrations). The 22 migrations are not yet applied in production; they ship as ONE combined release started by merging tax/deploy-keys (workflows pass and pre-check the tax identifier keys; decision D-R2-e). Detail per item is in PROGRESS.md; decisions are there too.

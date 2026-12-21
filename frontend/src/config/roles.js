@@ -14,15 +14,46 @@ export const ROLE_LABELS = {
   [ROLES.AUDITOR]: "Auditor",
 };
 
+// One line per tenant role, shown in the role picker (mirrors GET /api/auth/admin/users/approver-status).
+export const ROLE_DESCRIPTIONS = {
+  [ROLES.ORG_ADMIN]: "Runs the organization: users, settings, tax setup and payments. Makes changes that a Finance Approver checks.",
+  [ROLES.BILLING_ADMIN]: "Day-to-day invoicing: customers, products, quotes, invoices, credit and debit notes. Cannot approve.",
+  [ROLES.FINANCE_APPROVER]: "The organization's second pair of eyes: approves credit notes, refunds, write-offs, tax changes, debit notes, export setup and period close. Cannot create or edit billing documents.",
+  [ROLES.AUDITOR]: "Read-only access for review. Cannot change or approve anything.",
+};
+
 export const ROLE_DEFAULT_REDIRECT = {
   [ROLES.SUPER_ADMIN]: "/dashboard",
   [ROLES.ORG_ADMIN]: "/organization-admin/dashboard",
   [ROLES.BILLING_ADMIN]: "/billing/workspace/dashboard",
-  [ROLES.FINANCE_APPROVER]: "/billing",
+  [ROLES.FINANCE_APPROVER]: "/billing/approvals",   // their own inbox, not the dashboard with creation buttons
   [ROLES.AUDITOR]: "/billing",
 };
 
 export const VALID_ROLES = Object.values(ROLES);
+
+// What a Finance Approver may open (16 Dec 2026): the inbox, finance controls, and the read-only money and tax screens.
+// Anything that creates or edits is not on the list (the server refuses it as well). Matched by the start of the path.
+export const FINANCE_APPROVER_ALLOWED_PREFIXES = [
+  "/billing/approvals", "/billing/finance", "/billing/customers", "/billing/invoices", "/billing/credit-notes",
+  "/billing/debit-notes", "/billing/invoicing/reports", "/billing/payments", "/billing/refunds", "/billing/write-offs",
+  "/billing/credits", "/billing/disputes", "/billing/tax/dashboard", "/billing/tax/exceptions", "/billing/tax/governance", "/billing/tax/reports",
+  "/billing/reports", "/billing/workspace/dashboard", "/billing/workspace/notifications", "/billing/workspace/help",
+];
+export const FINANCE_APPROVER_DENIED_SEGMENTS = ["create", "new", "edit", "settings", "profitability", "stripe-connect", "import"];
+
+// Subscriptions are read-only for a Finance Approver (decision of 16 Dec 2026): the list and one subscription's detail.
+// Plans, dashboard, reports and schedules are not on their menu; Payment settings stay with the Org Admin.
+const SUBSCRIPTIONS_ROOT = "/billing/subscriptions";
+
+export function financeApproverMayOpen(pathname) {
+  const path = String(pathname || "").split("?")[0].replace(/\/+$/, "");
+  if (path === "/billing") return true;
+  if (path === SUBSCRIPTIONS_ROOT) return true;
+  if (path.startsWith(`${SUBSCRIPTIONS_ROOT}/`)) return /^\d+$/.test(path.slice(SUBSCRIPTIONS_ROOT.length + 1));
+  if (path.split("/").some((seg) => FINANCE_APPROVER_DENIED_SEGMENTS.includes(seg))) return false;
+  return FINANCE_APPROVER_ALLOWED_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
+}
 
 // ── Platform roles (super_admin sub-roles, Phase 3B/4) ──────────────────────
 // Client-side MIRROR of backend app/core/capabilities.py. Used only to avoid

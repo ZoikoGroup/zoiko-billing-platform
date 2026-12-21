@@ -6,6 +6,7 @@ management (org admins / billing admins), admin-initiated password resets,
 and PlatformSetting configuration.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime, timedelta
 from typing import Literal, Optional
@@ -1676,7 +1677,7 @@ def list_commercial_overrides(
             query = query.filter(
                 CommercialOverride.status == CommercialOverrideStatus.APPROVED,
                 CommercialOverride.expires_at.isnot(None),
-                CommercialOverride.expires_at <= datetime.utcnow(),
+                CommercialOverride.expires_at <= utc_now_naive(),
             )
         else:
             try:
@@ -2369,7 +2370,7 @@ def list_circuit_breakers(
             )
         )
     db.commit()
-    return CircuitBreakerCatalogResponse(breakers=entries, generated_at=_dt.utcnow())
+    return CircuitBreakerCatalogResponse(breakers=entries, generated_at=utc_now_naive())
 
 
 # Legacy single-scope endpoints (kept for backward compatibility with the
@@ -3580,7 +3581,7 @@ def get_production_acceptance_report(
     latest_run = (
         db.query(ReconciliationRun)
         .filter(ReconciliationRun.plane == "plane2")
-        # started_at (datetime.utcnow()) is not fine-grained enough to
+        # started_at (utc_now_naive()) is not fine-grained enough to
         # order runs created in quick succession — on some platforms it
         # resolves to the same value for calls milliseconds apart, which
         # made "latest run" ambiguous. id is monotonically assigned in
@@ -3664,7 +3665,7 @@ def get_production_acceptance_report(
             # ground — tune here, not by touching the FAIL/WARNING branches
             # above, which are legitimate signals and must not be softened.
             STALE_RUN_MULTIPLIER = 2
-            run_age = datetime.utcnow() - latest_run.started_at
+            run_age = utc_now_naive() - latest_run.started_at
             stale_after = timedelta(minutes=settings.RECONCILIATION_INTERVAL_MINUTES * STALE_RUN_MULTIPLIER)
             if run_age > stale_after:
                 items.append(ProductionAcceptanceItem(
@@ -3736,7 +3737,7 @@ def get_production_acceptance_report(
         summary = "All assessed criteria pass or are not applicable. No outstanding blockers."
 
     return ProductionAcceptanceReport(
-        generated_at=datetime.utcnow(),
+        generated_at=utc_now_naive(),
         items=items,
         overall_status=overall_status,
         summary=summary,
@@ -4863,7 +4864,7 @@ def get_triage_summary(
         )
 
     summary = TriageSummaryResponse(
-        generated_at=_dt.utcnow(),
+        generated_at=utc_now_naive(),
         incidents=TriageIncidentsSection(counts=counts, top_items=top_items),
         pipeline_stages=[JobHealthItem(**j) for j in jobs],
         scheduler_enabled=settings.ENABLE_RECURRING_BILLING_SCHEDULER,

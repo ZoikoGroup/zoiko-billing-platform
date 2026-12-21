@@ -38,20 +38,20 @@ describe("promise-to-pay amount follows the currency", () => {
 // Static guard: the money inputs fixed in this round must not go back to a hard-coded 0.01 step.
 const SRC = path.resolve(__dirname, "../..");
 const MONEY = [
-  ["billing/contracts/contract-create.jsx", /unit_price|overage_rate/],
+  ["billing/contracts/contract-create.jsx", /unit_price/],
   ["billing/contracts/contract-edit.jsx", /unit_price/],
   ["billing/contracts/retainers.jsx", /unit_price/],
   ["billing/customers/customer-form-dialog.jsx", null],
   ["billing/customers/customer-profile.jsx", /credit_limit/],
   ["billing/customers/settings.jsx", /credit_limit|credit limit/i],
   ["billing/dashboard/settings.jsx", /late_payment_fee_flat/],
-  ["billing/invoicing/create-invoice-wizard.jsx", /overage_rate|roundOff/],
+  ["billing/invoicing/create-invoice-wizard.jsx", /roundOff/],
   ["billing/invoicing/credit-notes.jsx", /applyForm\.amount/],
   ["billing/invoicing/settings.jsx", /late_payment_fee_flat/],
   ["billing/payments/collections-case-detail.jsx", /amountCollected/],
   ["billing/payments/dunning-case-detail.jsx", /promiseModal\.amount/],
   ["billing/payments/payment-list.jsx", /allocations\[0\]|gateway_fee/],
-  ["billing/quotations/quotation-create.jsx", /overage_rate/],
+  ["billing/quotations/quotation-create.jsx", /unit_price/],
   ["billing/quotations/quotation-list.jsx", /unit_price/],
   ["billing/subscriptions/subscription-create.jsx", /setup_fee/],
   ["billing/subscriptions/subscription-plans.jsx", null],

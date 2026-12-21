@@ -317,6 +317,16 @@ from app.modules.tax.ops_health_router import router as tax_ops_health_router  #
 app.include_router(tax_ops_health_router)
 from app.modules.super_admin.reconciliation_period_router import router as recon_period_router  # noqa: E402  Task 12
 app.include_router(recon_period_router)
+from app.modules.super_admin.role_alignment_router import router as role_alignment_router  # noqa: E402  15 Dec role alignment
+app.include_router(role_alignment_router)
+from app.modules.super_admin.rollout_router import router as rollout_router  # noqa: E402  17 Dec rollout controls
+app.include_router(rollout_router)
+from app.core.my_capabilities import router as my_capabilities_router  # noqa: E402  15 Dec capability list
+app.include_router(my_capabilities_router)
+from app.modules.tax.approvals_router import router as approvals_router  # noqa: E402  16 Dec Approvals inbox, period close, limits
+app.include_router(approvals_router)
+from app.modules.tax.migration_router import router as regime_migration_router  # noqa: E402  17 Dec legacy to governed migration
+app.include_router(regime_migration_router)
 # Public estimate links live OUTSIDE billing_router (which is gated by
 # require_active_subscription) — the HMAC-signed token is the authentication.
 app.include_router(public_quote_router, prefix="/billing")

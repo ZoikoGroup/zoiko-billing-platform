@@ -5,6 +5,7 @@ Auth business logic: login, org registration, action tokens (invite /
 reset), change password, and org-admin user management.
 """
 
+from app.core.time_utils import utc_now_naive
 import hashlib
 import logging
 import secrets
@@ -74,7 +75,7 @@ def _action_link(purpose: SecurityActionPurpose, raw_token: str) -> str:
 
 def _issue_action_token(db: Session, email: str, organization_id, purpose) -> tuple[str, datetime]:
     raw_token = secrets.token_urlsafe(32)
-    expires_at = datetime.utcnow() + timedelta(hours=TOKEN_TTL_HOURS)
+    expires_at = utc_now_naive() + timedelta(hours=TOKEN_TTL_HOURS)
     db.add(SecurityActionToken(
         email=email,
         organization_id=organization_id,
@@ -103,7 +104,7 @@ def _consume_action_token(db: Session, raw_token: str, purpose) -> Optional[dict
             RETURNING email, organization_id
             """
         ),
-        {"hash": _token_hash(raw_token), "purpose": purpose.name, "now": datetime.utcnow()},
+        {"hash": _token_hash(raw_token), "purpose": purpose.name, "now": utc_now_naive()},
     ).fetchone()
     if row is None:
         return None
@@ -115,11 +116,11 @@ def validate_action_token(db: Session, raw_token: str, purpose) -> Optional[dict
 
     # P14 fix: the expiry check runs INSIDE SQL (matches
     # _consume_action_token's WHERE expires_at > :now above) instead of
-    # comparing a fetched `expires_at` against datetime.utcnow() in Python.
+    # comparing a fetched `expires_at` against utc_now_naive() in Python.
     # A raw text() SELECT returns the column as whatever the driver hands
     # back for a DateTime — on SQLite (this platform's local-dev/test
     # fallback DB per README) that's a plain string, not a datetime, so the
-    # old `expires_at <= datetime.utcnow()` raised TypeError on every call
+    # old `expires_at <= utc_now_naive()` raised TypeError on every call
     # once the dev DB was SQLite. Postgres was unaffected, which is why this
     # was not caught by earlier Postgres-only manual testing.
     row = db.execute(
@@ -130,7 +131,7 @@ def validate_action_token(db: Session, raw_token: str, purpose) -> Optional[dict
             FROM security_action_tokens WHERE token_hash = :hash
             """
         ),
-        {"hash": _token_hash(raw_token), "now": datetime.utcnow()},
+        {"hash": _token_hash(raw_token), "now": utc_now_naive()},
     ).fetchone()
     if row is None:
         return None
@@ -208,7 +209,7 @@ def _ensure_temporary_access_live(user, now: Optional[datetime] = None) -> None:
     """Temporary support-access accounts stop working at access_expires_at,
     whatever the background deactivation job has or hasn't done yet."""
     expires_at = getattr(user, "access_expires_at", None)
-    if expires_at is not None and (now or datetime.utcnow()) >= expires_at:
+    if expires_at is not None and (now or utc_now_naive()) >= expires_at:
         raise UnauthorizedException(TEMPORARY_ACCESS_ENDED)
 
 
@@ -218,7 +219,7 @@ def _access_token_lifetime(user, now: Optional[datetime] = None) -> Optional[tim
     if expires_at is None:
         return None
     default = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    return max(timedelta(seconds=1), min(default, expires_at - (now or datetime.utcnow())))
+    return max(timedelta(seconds=1), min(default, expires_at - (now or utc_now_naive())))
 
 def login_user(
     db: Session, email: str, password: str, background_tasks: Optional["BackgroundTasks"] = None
@@ -229,7 +230,7 @@ def login_user(
         logger.error("Database connection failed during login for %s", email)
         raise BadRequestException("The database is temporarily unavailable. Please try again in a moment.")
 
-    now = datetime.utcnow()
+    now = utc_now_naive()
     if user is not None and user.login_locked_until is not None:
         if user.login_locked_until > now:
             # Keep the response indistinguishable from a bad credential so a
@@ -321,7 +322,7 @@ def login_user_via_google(db: Session, email: str) -> dict:
     if not user.is_active:
         raise UnauthorizedException("Your account has been deactivated.")
 
-    user.last_login_at = datetime.utcnow()
+    user.last_login_at = utc_now_naive()
     db.commit()
 
     token_payload = {
@@ -888,7 +889,7 @@ def _dispatch_password_changed_email(
         # A password change is a distinct occurrence each time — dedupe on
         # a fresh key per call so a legitimate second change isn't
         # suppressed as a "duplicate" of the first.
-        idempotency_key=f"identity.password_changed:User:{user.id}:{datetime.utcnow().isoformat()}",
+        idempotency_key=f"identity.password_changed:User:{user.id}:{utc_now_naive().isoformat()}",
     )
 
 
@@ -911,7 +912,7 @@ def _dispatch_account_locked_email(
         # Each lockout is a distinct occurrence — dedupe per-call, not
         # per-user, so a later relock after the previous one expired isn't
         # suppressed as a duplicate of the first.
-        idempotency_key=f"identity.account_locked:User:{user.id}:{datetime.utcnow().isoformat()}",
+        idempotency_key=f"identity.account_locked:User:{user.id}:{utc_now_naive().isoformat()}",
     )
 
 

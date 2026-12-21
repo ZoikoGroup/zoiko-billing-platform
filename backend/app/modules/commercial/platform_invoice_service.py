@@ -23,6 +23,7 @@ DOCTRINE:
   - Every mutation writes PlatformAuditLog
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import secrets
 from datetime import date, datetime, timedelta
@@ -323,7 +324,7 @@ class PlatformInvoiceService:
 
         old = _invoice_snapshot(invoice)
         invoice.delivery_status = PlatformInvoiceDeliveryStatus.SENT
-        invoice.sent_at = datetime.utcnow()
+        invoice.sent_at = utc_now_naive()
         self.db.add(PlatformInvoiceDeliveryAttempt(
             platform_invoice_id=invoice.id,
             channel="email",
@@ -401,7 +402,7 @@ class PlatformInvoiceService:
         """Mark an invoice as delivered (called by delivery callback)."""
         invoice = self._get_invoice(invoice_id)
         invoice.delivery_status = PlatformInvoiceDeliveryStatus.DELIVERED
-        invoice.delivered_at = datetime.utcnow()
+        invoice.delivered_at = utc_now_naive()
         invoice.status = PlatformInvoiceStatus.DELIVERED
         self.db.flush()
         return invoice
@@ -410,7 +411,7 @@ class PlatformInvoiceService:
         """Mark an invoice delivery as failed."""
         invoice = self._get_invoice(invoice_id)
         invoice.delivery_status = PlatformInvoiceDeliveryStatus.FAILED
-        invoice.delivery_failed_at = datetime.utcnow()
+        invoice.delivery_failed_at = utc_now_naive()
         invoice.status = PlatformInvoiceStatus.DELIVERY_FAILED
         self.db.flush()
         return invoice
@@ -430,7 +431,7 @@ class PlatformInvoiceService:
 
         old = _invoice_snapshot(invoice)
         invoice.status = PlatformInvoiceStatus.VOIDED
-        invoice.voided_at = datetime.utcnow()
+        invoice.voided_at = utc_now_naive()
         invoice.voided_reason = reason
         self.db.flush()
 
@@ -464,7 +465,7 @@ class PlatformInvoiceService:
 
         if invoice.balance_due <= 0:
             invoice.balance_due = Decimal("0")
-            invoice.paid_at = datetime.utcnow()
+            invoice.paid_at = utc_now_naive()
             invoice.status = PlatformInvoiceStatus.PAID
             invoice.payment_status = PlatformInvoicePaymentStatus.FULL
         else:

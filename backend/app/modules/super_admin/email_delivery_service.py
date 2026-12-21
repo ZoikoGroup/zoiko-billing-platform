@@ -64,6 +64,7 @@ from "business-record-resendable" from "not resendable"; and (d) a test
 proving cross-tenant resend is refused.
 """
 
+from app.core.time_utils import utc_now_naive
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -217,7 +218,7 @@ class EmailDeliveryService:
         current SMTP health verdict. Also lazily evaluates + reports the
         smtp_health attention item — cheap (one COUNT-style query over the
         last _HEALTH_WINDOW rows), so no separate scheduled job is needed."""
-        now = datetime.utcnow()
+        now = utc_now_naive()
         last_24h = self._window_stats(now - timedelta(hours=24))
         last_7d = self._window_stats(now - timedelta(days=7))
         smtp_health = self.evaluate_smtp_health()

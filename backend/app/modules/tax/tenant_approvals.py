@@ -68,10 +68,51 @@ def _gates(availability) -> Optional[dict]:
     return {name: (g or {}).get("status") for name, g in (availability.gates or {}).items()}
 
 
+APPROVED_BY_LABEL = {
+    "finance_approver": "Finance Approver", "org_admin": "Another Org Admin",
+    "single_user_self_approved": "SINGLE_USER_SELF_APPROVED (the only Org Admin approved their own entry)",
+    "no_check": "No tenant check (recorded while the organization had no Finance Approver)",
+    "waiting": "Waiting for the organization's check", "rejected": "Rejected by the organization",
+}
+
+
+def registration_approved_by(reg: EntityTaxRegistration) -> dict:
+    """Who approved this registration inside the tenant: a Finance Approver, another Org Admin (no Finance Approver), the
+    only Org Admin approving their own entry (SINGLE_USER_SELF_APPROVED), or nobody (no check applied). No names: this
+    screen is redacted."""
+    from sqlalchemy.orm import object_session
+
+    from app.modules.billing.models import BillingAuditLog
+
+    state = reg.check_state
+    if state == "pending":
+        how = "waiting"
+    elif state == "rejected":
+        how = "rejected"
+    elif state != "approved" or reg.checked_by is None:
+        how = "no_check"
+    else:
+        db = object_session(reg)
+        rows = db.query(BillingAuditLog).filter(BillingAuditLog.organization_id == reg.organization_id,
+                                                BillingAuditLog.entity_type == "EntityTaxRegistration",
+                                                BillingAuditLog.entity_id == reg.id).order_by(BillingAuditLog.id.desc()).all()
+        if any((r.changes or {}).get("event") == "SINGLE_USER_SELF_APPROVED" for r in rows):
+            how = "single_user_self_approved"
+        else:
+            role = next(((r.new_values or {}).get("approved_by_role") for r in rows if (r.new_values or {}).get("approved_by_role")), None)
+            if role is None:
+                from app.modules.auth.models import User
+
+                u = db.get(User, reg.checked_by)
+                role = getattr(getattr(u, "role", None), "value", None)
+            how = "finance_approver" if role == "finance_approver" else "org_admin"
+    return {"how": how, "label": APPROVED_BY_LABEL[how]}
+
+
 def _registration_view(reg: Optional[EntityTaxRegistration]) -> Optional[dict]:
     if reg is None:
         return None
-    return {
+    return {"approved_by": registration_approved_by(reg),
         "registration_number": mask_from_last4(reg.registration_number_last4 or last4(reg.registration_number)),
         "status": reg.status.name, "verification_status": reg.verification_status.name,
         "valid_from": _iso(reg.valid_from), "valid_to": _iso(reg.valid_to),
@@ -94,6 +135,10 @@ def activation_view(db: Session, row: EntityTaxActivation) -> dict:
             "effective_from": _iso(row.effective_from), "effective_to": _iso(row.effective_to),
         },
         "registration": _registration_view(row.registration if row.registration_id else None),
+        "registrations": [_registration_view(r) for r in db.query(EntityTaxRegistration).filter(
+            EntityTaxRegistration.organization_id == row.organization_id,
+            EntityTaxRegistration.seller_entity_id == row.seller_entity_id,
+            EntityTaxRegistration.jurisdiction_id == row.jurisdiction_id).order_by(EntityTaxRegistration.id)],
         "legal_basis": ({"valid_from": _iso(row.legal_basis.valid_from), "valid_to": _iso(row.legal_basis.valid_to),
                          "status": row.legal_basis.status.name} if row.legal_basis_id and row.legal_basis else None),
         "market_published": availability is not None,
@@ -236,6 +281,12 @@ def decide(db: Session, user, kind: str, proposal_id: int, *, approve: bool, rea
         raise ForbiddenException(conflict)
     if _proposer(row) is not None and _proposer(row) == user.id:
         raise ForbiddenException("You proposed this change; a different user must approve or reject it.")
+    if kind == "activation" and row.tenant_check_state in ("pending", "rejected"):
+        # The tenant's Finance Approver decides first. If the tenant no longer has one, today's flow applies.
+        from app.core.role_alignment import tenant_has_finance_approver
+
+        if tenant_has_finance_approver(db, organization_id):
+            raise ForbiddenException("The organization's Finance Approver has not approved this activation yet.")
     if before_change is not None:
         before_change()
     svc = TenantTaxService(db)

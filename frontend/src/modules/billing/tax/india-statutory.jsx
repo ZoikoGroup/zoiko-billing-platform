@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import useCapabilities from "../../../hooks/useCapabilities";
 import { FileCheck2, Hourglass } from "lucide-react";
 
 import { governedTaxApi } from "../../../service/billingService";
@@ -139,9 +140,14 @@ export default function EInvoicePanel({ documentId, documentType = "invoice", re
   const [einvoice, setEinvoice] = useState(null);
   const [operation, setOperation] = useState(null);
 
+  const { can } = useCapabilities();
+  const allowed = can("einvoice.read");
+
   useEffect(() => {
+    if (!allowed) return undefined;          // a role that cannot read them does not ask
     let live = true;
-    const quiet = (fn) => Promise.resolve().then(fn).catch(() => null);
+    // The server answers {applicable: false} (200) for an own document with no IRN record: nothing to show.
+    const quiet = (fn) => Promise.resolve().then(fn).then((body) => (body && body.applicable === false ? null : body)).catch(() => null);
     (async () => {
       const [record, op] = await Promise.all([
         quiet(() => governedTaxApi.einvoice(documentId, documentType)),
@@ -150,7 +156,7 @@ export default function EInvoicePanel({ documentId, documentType = "invoice", re
       if (live) { setEinvoice(record || null); setOperation(op || null); }
     })();
     return () => { live = false; };
-  }, [documentId, documentType, refreshKey]);
+  }, [allowed, documentId, documentType, refreshKey]);
 
   return <EInvoiceFacts einvoice={einvoice} operation={operation} />;
 }

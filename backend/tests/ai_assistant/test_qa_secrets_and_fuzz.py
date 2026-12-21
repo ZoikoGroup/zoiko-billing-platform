@@ -57,7 +57,7 @@ def org(db):
 def ctx(org):
     return AIContext(
         organization_id=org.id, user_id=1, tenant_context_id=1,
-        role="admin", permissions=[], request_id="secrets", tenant_name="Secrets Org",
+        role="org_admin", permissions=[], request_id="secrets", tenant_name="Secrets Org",
     )
 
 

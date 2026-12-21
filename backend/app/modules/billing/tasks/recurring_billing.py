@@ -32,6 +32,7 @@ Batching (Phase 4.1 remediation):
     of the same run, regardless of how its own columns change afterward.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import date, datetime, timedelta
@@ -89,7 +90,7 @@ def run_recurring_billing_job(batch_size: int = BATCH_SIZE) -> Dict[str, Any]:
     logger.info("[SCHEDULER] Recurring billing job started (batch_size=%d)", batch_size)
 
     summary = {
-        "started_at": datetime.utcnow().isoformat(),
+        "started_at": utc_now_naive().isoformat(),
         "organisations_processed": 0,
         "total_subscriptions_found": 0,
         "total_processed": 0,

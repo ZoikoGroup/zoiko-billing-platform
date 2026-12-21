@@ -118,7 +118,7 @@ def main():
     db.add(org); db.flush()
     seed(db, org)
     ctx = AIContext(organization_id=org.id, user_id=1, tenant_context_id=1,
-                    role="admin", permissions=[], request_id="broad", tenant_name="Zoiko Test")
+                    role="org_admin", permissions=[], request_id="broad", tenant_name="Zoiko Test")
     engine = ConversationEngine(db, model_gateway=None)
     conv = AIConversation(conversation_uid="broad-conv", tenant_context_id=1,
                           organization_id=org.id, user_id=1, title="broad",

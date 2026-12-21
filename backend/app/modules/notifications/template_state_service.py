@@ -7,6 +7,7 @@ auto-expiry — disabling a template because its copy or legal review
 failed must never silently self-re-enable.
 """
 
+from app.core.time_utils import utc_now_naive
 from datetime import datetime
 from typing import Optional
 
@@ -53,6 +54,6 @@ class NotificationTemplateStateService:
         row.enabled = enabled
         row.reason = reason
         row.changed_by_user_id = actor_id
-        row.changed_at = datetime.utcnow()
+        row.changed_at = utc_now_naive()
         self.db.flush()
         return row

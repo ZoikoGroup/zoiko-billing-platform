@@ -14,6 +14,8 @@ from tests.conftest import make_customer, make_invoice, make_organization
 from tests.privacy.conftest import make_super_admin
 from tests.privacy.test_tax_phase3a_reports_access import _tenant_user
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 T = "/api/v1/tax/remediation"
 
 

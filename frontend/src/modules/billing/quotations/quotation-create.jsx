@@ -6,7 +6,7 @@ import {
   quoteApi, customerApi, productApi, pricingApi, settingsApi
 } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate, deductionSign } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions, UNIT_RATE_STEP} from "../../../utils/currency";
+import { getCurrencySelectOptions, amountInputProps, amountDecimalsError, UNIT_RATE_STEP } from "../../../utils/currency";
 import { CalculationEngine } from "../utils/calculation-engine";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, useConfirmationDialog } from "../../../components/billing-shared";
@@ -15,7 +15,6 @@ import SellerEntityPicker, { useSellerEntities, hasChoice } from "../tax/seller-
 import CreditLimitWarning from "../customers/CreditLimitWarning";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE, useUnsavedChangesGuard } from "../../../components/billing-ui";
 
-import { currencyStep } from "../../../utils/currency";
 const STEPS = [
   { id: 1, label: "Customer", icon: User, description: "Select customer & addresses" },
   { id: 2, label: "Details", icon: FileText, description: "Subject, currency, dates, validity" },
@@ -237,8 +236,6 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     pricing_model: resolved.pricing_model || null,
     tier_info: resolved.tier_info || null,
     billing_period: p.billing_period || p.billing_frequency || "monthly",
-    included_hours: p.included_hours || "",
-    overage_rate: p.overage_rate || "",
   });
 
   // What the line costs in the quote currency. When the pricing engine had no
@@ -275,7 +272,6 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       pricing_currency: from || null, pricing_model: null, tier_info: null,
       available_plans: [], needs_plan_selection: false,
       billing_period: p.billing_period || p.billing_frequency || "monthly",
-      included_hours: p.included_hours || "", overage_rate: p.overage_rate || "",
       ...conv,
     };
   };
@@ -322,7 +318,6 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
             resolved_price: null, price_source: null, pricing_currency: p.currency || null,
             pricing_model: null, tier_info: null, available_plans: active, needs_plan_selection: true,
             billing_period: p.billing_period || p.billing_frequency || "monthly",
-            included_hours: p.included_hours || "", overage_rate: p.overage_rate || "",
           } : i);
           return cur;
         });
@@ -369,8 +364,6 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       tax_percentage: productTax(p),
       is_tax_inclusive: p.tax_inclusive || false,
       billing_period: p.billing_period || p.billing_frequency || "monthly",
-      included_hours: p.included_hours || "",
-      overage_rate: p.overage_rate || "",
     };
     if (active.length > 1) {
       return {
@@ -553,6 +546,8 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       setError("All items need description, quantity, and unit price");
       return false;
     }
+    const lineMoneyError = items.map((i) => amountDecimalsError(i.unit_price, form.currency, "Unit price")).find(Boolean);
+    if (s === 3 && lineMoneyError) { setError(lineMoneyError); return false; }
     return true;
   };
 
@@ -889,7 +884,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
                       </div>
                       <div>
                         <label className="block text-xs text-slate-500 mb-1">Unit Price *</label>
-                        <input type="number" min="0" step={currencyStep(form.currency)} value={item.unit_price}
+                        <input type="number" {...amountInputProps(form.currency)} value={item.unit_price}
                           onChange={(e) => updateLineItem(item.id, "unit_price", e.target.value)}
                           className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                       </div>
@@ -924,16 +919,6 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
                             <option value="annual">Annual</option>
                             <option value="one_time">One-Time</option>
                           </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-amber-700 mb-1">Included Hours</label>
-                          <input type="number" min="0" step="1" value={item.included_hours || ""} onChange={(e) => updateLineItem(item.id, "included_hours", e.target.value)}
-                            className="w-full px-3 py-2 border border-amber-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 bg-white" placeholder="e.g. 40" />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-amber-700 mb-1">Overage Rate</label>
-                          <input type="number" min="0" step={UNIT_RATE_STEP} value={item.overage_rate || ""} onChange={(e) => updateLineItem(item.id, "overage_rate", e.target.value)}
-                            className="w-full px-3 py-2 border border-amber-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 bg-white" placeholder="Per hour" />
                         </div>
                       </div>
                     )}

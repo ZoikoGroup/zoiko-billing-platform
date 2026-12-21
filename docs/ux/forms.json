@@ -1,0 +1,1836 @@
+[
+ {
+  "screen": "gov-entities",
+  "role": "org-admin",
+  "path": "/billing/tax/governance/entities",
+  "openers": [
+   "Add entity"
+  ],
+  "forms": [
+   {
+    "opener": "Add entity",
+    "opened": {
+     "title": "Add a seller entity",
+     "fields": [
+      {
+       "label": "Entity code*",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Legal name*",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Country",
+       "tag": "input",
+       "type": "text",
+       "role": "combobox",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "State / province",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Timezone",
+       "tag": "input",
+       "type": "text",
+       "role": "combobox",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Address",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "City",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Postal code",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Primary tax ID",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*",
+      "*"
+     ],
+     "native": [
+      "Please fill out this field.",
+      "Please fill out this field."
+     ],
+     "buttons": [
+      "Cancel",
+      "Add entity"
+     ]
+    },
+    "emptySubmit": {
+     "title": "Add a seller entity",
+     "fields": [
+      {
+       "label": "Entity code*",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Legal name*",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Country",
+       "tag": "input",
+       "type": "text",
+       "role": "combobox",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "State / province",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Timezone",
+       "tag": "input",
+       "type": "text",
+       "role": "combobox",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Address",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "City",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Postal code",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Primary tax ID",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*",
+      "*"
+     ],
+     "native": [
+      "Please fill out this field.",
+      "Please fill out this field."
+     ],
+     "buttons": [
+      "Cancel",
+      "Add entity"
+     ]
+    },
+    "tabOrder": [
+     "input:_r_0_-legal_name",
+     "input:_r_0_-country_code",
+     "body:Zoiko Local Demo LtdOrga",
+     "input:_r_0_-timezone",
+     "body:Zoiko Local Demo LtdOrga",
+     "input:_r_0_-address_line1",
+     "input:_r_0_-city",
+     "input:_r_0_-postal_code"
+    ],
+    "longTextSubmit": {
+     "title": "Add a seller entity",
+     "fields": [
+      {
+       "label": "Entity code*",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Legal name*",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Country",
+       "tag": "input",
+       "type": "text",
+       "role": "combobox",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "State / province",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Timezone",
+       "tag": "input",
+       "type": "text",
+       "role": "combobox",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Address",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "City",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Postal code",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Primary tax ID",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "Legal name: String should have at most 255 characters, Address line1: String should have at most 255 characters, City: String should have at most 100 characters, Postal code: String should have at most 20 characters, Primary tax id: String should have at most 100 characters, Entity code: String should have at most 50 characters",
+      "*",
+      "*"
+     ],
+     "native": [],
+     "buttons": [
+      "Cancel",
+      "Add entity"
+     ]
+    },
+    "escCloses": true
+   }
+  ],
+  "consoleErrors": [
+   "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+  ]
+ },
+ {
+  "screen": "gov-registrations",
+  "role": "billing",
+  "path": "/billing/tax/governance/registrations",
+  "openers": [],
+  "forms": [],
+  "consoleErrors": []
+ },
+ {
+  "screen": "gov-activations",
+  "role": "billing",
+  "path": "/billing/tax/governance/activations",
+  "openers": [
+   "Propose activation"
+  ],
+  "forms": [
+   {
+    "opener": "Propose activation",
+    "opened": {
+     "title": "Propose an activation",
+     "fields": [
+      {
+       "label": "Seller entity*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Jurisdiction*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Tax type*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Transaction class*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Mode*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Effective from*",
+       "tag": "input",
+       "type": "date",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Registration",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Or approved legal basis",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*",
+      "*",
+      "*",
+      "*",
+      "*",
+      "*"
+     ],
+     "native": [
+      "Please select an item in the list.",
+      "Please select an item in the list.",
+      "Please select an item in the list.",
+      "Please select an item in the list.",
+      "Please select an item in the list.",
+      "Please fill out this field."
+     ],
+     "buttons": [
+      "Cancel",
+      "Propose"
+     ]
+    },
+    "emptySubmit": {
+     "title": "Propose an activation",
+     "fields": [
+      {
+       "label": "Seller entity*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Jurisdiction*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Tax type*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Transaction class*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Mode*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Effective from*",
+       "tag": "input",
+       "type": "date",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Registration",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Or approved legal basis",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*",
+      "*",
+      "*",
+      "*",
+      "*",
+      "*"
+     ],
+     "native": [
+      "Please select an item in the list.",
+      "Please select an item in the list.",
+      "Please select an item in the list.",
+      "Please select an item in the list.",
+      "Please select an item in the list.",
+      "Please fill out this field."
+     ],
+     "buttons": [
+      "Cancel",
+      "Propose"
+     ]
+    },
+    "tabOrder": [
+     "select:_r_1_-jurisdiction_id",
+     "select:_r_1_-tax_type_id",
+     "select:_r_1_-transaction_class",
+     "select:_r_1_-mode",
+     "input:_r_1_-effective_from",
+     "input:_r_1_-effective_from",
+     "input:_r_1_-effective_from",
+     "input:_r_1_-effective_from"
+    ],
+    "longTextSubmit": {
+     "title": "Propose an activation",
+     "fields": [
+      {
+       "label": "Seller entity*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Jurisdiction*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Tax type*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Transaction class*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Mode*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Effective from*",
+       "tag": "input",
+       "type": "date",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Registration",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Or approved legal basis",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*",
+      "*",
+      "*",
+      "*",
+      "*",
+      "*"
+     ],
+     "native": [
+      "Please select an item in the list.",
+      "Please select an item in the list.",
+      "Please select an item in the list.",
+      "Please select an item in the list.",
+      "Please select an item in the list.",
+      "Please fill out this field."
+     ],
+     "buttons": [
+      "Cancel",
+      "Propose"
+     ]
+    },
+    "escCloses": true
+   }
+  ],
+  "consoleErrors": []
+ },
+ {
+  "screen": "gov-regime",
+  "role": "org-admin",
+  "path": "/billing/tax/governance/regime",
+  "openers": [
+   "Propose switch to governed"
+  ],
+  "forms": [
+   {
+    "opener": "Propose switch to governed",
+    "error": "TimeoutError: locator.click: Timeout 4000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'Propose switch to governed', exact: true }).fir"
+   }
+  ],
+  "consoleErrors": []
+ },
+ {
+  "screen": "gov-classification",
+  "role": "billing",
+  "path": "/billing/tax/governance/classification",
+  "openers": [
+   "Propose classification"
+  ],
+  "forms": [
+   {
+    "opener": "Propose classification",
+    "opened": {
+     "title": "Propose a product classification",
+     "fields": [
+      {
+       "label": "Product",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Tax code*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "HSN / SAC code (India GST)",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": 8
+      },
+      {
+       "label": "Reason",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*"
+     ],
+     "native": [
+      "Please select an item in the list."
+     ],
+     "buttons": [
+      "Search",
+      "Cancel",
+      "Propose"
+     ]
+    },
+    "emptySubmit": {
+     "title": "Propose a product classification",
+     "fields": [
+      {
+       "label": "Product",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Tax code*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "HSN / SAC code (India GST)",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": 8
+      },
+      {
+       "label": "Reason",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*"
+     ],
+     "native": [
+      "Please select an item in the list."
+     ],
+     "buttons": [
+      "Search",
+      "Cancel",
+      "Propose"
+     ]
+    },
+    "tabOrder": [
+     "input:_r_1_",
+     "input:_r_2_",
+     "button:Cancel",
+     "button:Propose",
+     "button:Close dialog",
+     "input:_r_4_",
+     "button:Search",
+     "select:_r_0_"
+    ],
+    "longTextSubmit": {
+     "title": "Propose a product classification",
+     "fields": [
+      {
+       "label": "Product",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Tax code*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "HSN / SAC code (India GST)",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": 8
+      },
+      {
+       "label": "Reason",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*"
+     ],
+     "native": [
+      "Please select an item in the list."
+     ],
+     "buttons": [
+      "Search",
+      "Cancel",
+      "Propose"
+     ]
+    },
+    "escCloses": true
+   }
+  ],
+  "consoleErrors": [
+   "In HTML, %s cannot be a descendant of <%s>.\nThis will cause a hydration error.%s <form> form \n\n  ...\n    <main className=\"flex-1 min...\">\n      <TrialBanner>\n  ",
+   "<%s> cannot contain a nested %s.\nSee this log for the ancestor stack trace. form <form>"
+  ]
+ },
+ {
+  "screen": "gov-india-evidence",
+  "role": "billing",
+  "path": "/billing/tax/governance/india-evidence",
+  "openers": [],
+  "forms": [],
+  "consoleErrors": []
+ },
+ {
+  "screen": "gov-providers",
+  "role": "billing",
+  "path": "/billing/tax/governance/providers",
+  "openers": [
+   "Propose connection"
+  ],
+  "forms": [
+   {
+    "opener": "Propose connection",
+    "opened": {
+     "title": "Propose a provider connection",
+     "fields": [
+      {
+       "label": "Seller entity*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Provider*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Environment*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Mode*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*",
+      "*",
+      "*",
+      "*"
+     ],
+     "native": [
+      "Please select an item in the list.",
+      "Please select an item in the list."
+     ],
+     "buttons": [
+      "Cancel",
+      "Propose"
+     ]
+    },
+    "emptySubmit": {
+     "title": "Propose a provider connection",
+     "fields": [
+      {
+       "label": "Seller entity*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Provider*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Environment*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Mode*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*",
+      "*",
+      "*",
+      "*"
+     ],
+     "native": [
+      "Please select an item in the list.",
+      "Please select an item in the list."
+     ],
+     "buttons": [
+      "Cancel",
+      "Propose"
+     ]
+    },
+    "tabOrder": [
+     "select:_r_1_-p",
+     "select:_r_1_-env",
+     "select:_r_1_-m",
+     "button:Cancel",
+     "button:Propose",
+     "button:Close dialog",
+     "select:_r_1_-e",
+     "select:_r_1_-p"
+    ],
+    "longTextSubmit": {
+     "title": "Propose a provider connection",
+     "fields": [
+      {
+       "label": "Seller entity*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Provider*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Environment*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      },
+      {
+       "label": "Mode*",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": true,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*",
+      "*",
+      "*",
+      "*"
+     ],
+     "native": [
+      "Please select an item in the list.",
+      "Please select an item in the list."
+     ],
+     "buttons": [
+      "Cancel",
+      "Propose"
+     ]
+    },
+    "escCloses": true
+   }
+  ],
+  "consoleErrors": []
+ },
+ {
+  "screen": "org-accounting-export",
+  "role": "org-admin",
+  "path": "/organization-admin/accounting-export",
+  "openers": [],
+  "forms": [],
+  "consoleErrors": []
+ },
+ {
+  "screen": "org-stripe",
+  "role": "org-admin",
+  "path": "/organization-admin/stripe-onboarding",
+  "openers": [],
+  "forms": [],
+  "consoleErrors": []
+ },
+ {
+  "screen": "customers-list",
+  "role": "billing",
+  "path": "/billing/customers",
+  "openers": [
+   "New (30 days)5Sign-ups, last 6 months",
+   "New Customer"
+  ],
+  "forms": [
+   {
+    "opener": "New (30 days)5Sign-ups, last 6 months",
+    "error": "TimeoutError: locator.click: Timeout 4000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'New (30 days)5Sign-ups, last 6 months', exact: "
+   },
+   {
+    "opener": "New Customer",
+    "opened": {
+     "title": "New Customer",
+     "fields": [
+      {
+       "label": "Company Name*",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Display Name",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Email*",
+       "tag": "input",
+       "type": "email",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Phone",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Website",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Customer Type",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Currency",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Payment Terms",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Credit Limit",
+       "tag": "input",
+       "type": "number",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Credit Days",
+       "tag": "input",
+       "type": "number",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Billing Address",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Billing Country",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "input",
+       "type": "checkbox",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Shipping Address",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Shipping Country",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Tax ID",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Notes",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*",
+      "*",
+      "*"
+     ],
+     "native": [],
+     "buttons": [
+      "Cancel",
+      "Create Customer"
+     ]
+    },
+    "emptySubmit": {
+     "title": "New Customer",
+     "fields": [
+      {
+       "label": "Company Name*",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Display Name",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Email*",
+       "tag": "input",
+       "type": "email",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Phone",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Website",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Customer Type",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Currency",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Payment Terms",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Credit Limit",
+       "tag": "input",
+       "type": "number",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Credit Days",
+       "tag": "input",
+       "type": "number",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Billing Address",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Billing Country",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "input",
+       "type": "checkbox",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Shipping Address",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Shipping Country",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Tax ID",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Notes",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*",
+      "*",
+      "*"
+     ],
+     "native": [],
+     "buttons": [
+      "Cancel",
+      "Create Customer"
+     ]
+    },
+    "tabOrder": [
+     "button:Close dialog",
+     "input:customer-new-company_nam",
+     "input:customer-new-display_nam",
+     "input:customer-new-email",
+     "input:customer-new-phone",
+     "input:customer-new-website",
+     "select:customer-new-customer_ty",
+     "select:customer-new-currency"
+    ],
+    "longTextSubmit": {
+     "title": "New Customer",
+     "fields": [
+      {
+       "label": "Company Name*",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Display Name",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Email*",
+       "tag": "input",
+       "type": "email",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Phone",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Website",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Customer Type",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Currency",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Payment Terms",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Credit Limit",
+       "tag": "input",
+       "type": "number",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Credit Days",
+       "tag": "input",
+       "type": "number",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Billing Address",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Billing Country",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "input",
+       "type": "checkbox",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Shipping Address",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Shipping Country",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Tax ID",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Notes",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "*",
+      "Email is required",
+      "*",
+      "*"
+     ],
+     "native": [],
+     "buttons": [
+      "Cancel",
+      "Create Customer"
+     ]
+    },
+    "escCloses": false
+   }
+  ],
+  "consoleErrors": []
+ },
+ {
+  "screen": "products-list",
+  "role": "billing",
+  "path": "/billing/products",
+  "openers": [
+   "Add Product"
+  ],
+  "forms": [
+   {
+    "opener": "Add Product",
+    "opened": {
+     "title": "New Product",
+     "fields": [
+      {
+       "label": "",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "SKU / Code",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "e.g. Zoiko, Partner X",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "0.00",
+       "tag": "input",
+       "type": "number",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "input",
+       "type": "number",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Default description shown on invoices when this product is s",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [],
+     "native": [],
+     "buttons": [
+      "Show Advanced Fields",
+      "Cancel",
+      "Create Product"
+     ]
+    },
+    "emptySubmit": {
+     "title": "New Product",
+     "fields": [
+      {
+       "label": "",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "SKU / Code",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "e.g. Zoiko, Partner X",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "0.00",
+       "tag": "input",
+       "type": "number",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "input",
+       "type": "number",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Default description shown on invoices when this product is s",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [],
+     "native": [],
+     "buttons": [
+      "Show Advanced Fields",
+      "Cancel",
+      "Create Product"
+     ]
+    },
+    "tabOrder": [
+     "button:Close dialog",
+     "input:",
+     "input:product-code",
+     "textarea:",
+     "select:No Category",
+     "input:",
+     "select:ServiceGoodSubscriptionU",
+     "select:ActiveInactive"
+    ],
+    "longTextSubmit": {
+     "title": "New Product",
+     "fields": [
+      {
+       "label": "",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "SKU / Code",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "e.g. Zoiko, Partner X",
+       "tag": "input",
+       "type": "text",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "0.00",
+       "tag": "input",
+       "type": "number",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "select",
+       "type": "select-one",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "",
+       "tag": "input",
+       "type": "number",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      },
+      {
+       "label": "Default description shown on invoices when this product is s",
+       "tag": "textarea",
+       "type": "textarea",
+       "role": "",
+       "required": false,
+       "maxlength": null
+      }
+     ],
+     "alerts": [
+      "Name: String should have at most 255 characters, Code: String should have at most 50 characters"
+     ],
+     "native": [],
+     "buttons": [
+      "Show Advanced Fields",
+      "Cancel",
+      "Create Product"
+     ]
+    },
+    "escCloses": true
+   }
+  ],
+  "consoleErrors": [
+   "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+  ]
+ },
+ {
+  "screen": "invoice-create",
+  "role": "billing",
+  "path": "/billing/invoices/create",
+  "openers": [],
+  "forms": [],
+  "consoleErrors": []
+ },
+ {
+  "screen": "quotation-create",
+  "role": "billing",
+  "path": "/billing/quotations/create",
+  "openers": [],
+  "forms": [],
+  "consoleErrors": []
+ }
+]

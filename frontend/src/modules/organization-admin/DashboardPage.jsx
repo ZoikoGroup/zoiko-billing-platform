@@ -25,7 +25,7 @@ import {
 
 const INK = "#0F172A";
 const INK_SOFT = "#475569";
-const INK_FAINT = "#94A3B8";
+const INK_FAINT = "#5B6B80";
 const PRIMARY = "#2563EB";
 const PRIMARY_DEEP = "#1D4ED8";
 const PRIMARY_LIGHT = "#93C5FD";

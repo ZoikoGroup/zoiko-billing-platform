@@ -20,6 +20,7 @@ Security model
   responses.
 """
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 import base64
 import hashlib
@@ -374,7 +375,7 @@ def issue_oauth_state(
         seller_entity_id=seller_entity_id,
         environment=env or _resolve_environment(),
         redirect_uri=redirect_uri,
-        expires_at=datetime.utcnow() + timedelta(seconds=_OAUTH_STATE_TTL_SECONDS),
+        expires_at=utc_now_naive() + timedelta(seconds=_OAUTH_STATE_TTL_SECONDS),
     ))
     db.commit()
     return nonce
@@ -399,7 +400,7 @@ def consume_oauth_state(
     row = db.query(StripeOAuthState).filter(StripeOAuthState.state_hash == _state_hash(state)).first()
     if row is None:
         raise fail
-    now = datetime.utcnow()
+    now = utc_now_naive()
     expires = row.expires_at.replace(tzinfo=None) if row.expires_at.tzinfo else row.expires_at
     if (
         row.organization_id != int(organization_id)
@@ -601,7 +602,7 @@ class StripeConnectService:
             )
 
         status = _derive_status(acct)
-        now = datetime.utcnow()
+        now = utc_now_naive()
 
         existing = self._get_account(organization_id, env)
         if existing:
@@ -696,7 +697,7 @@ class StripeConnectService:
                 "Stripe account details could not be loaded. Please try again shortly."
             )
         status = _derive_status(acct)
-        self._sync_account_fields(row, acct, status, datetime.utcnow())
+        self._sync_account_fields(row, acct, status, utc_now_naive())
         try:
             self.db.commit()
             self.db.refresh(row)
@@ -737,7 +738,7 @@ class StripeConnectService:
         """
         row = self._require_account(organization_id)
         row.status = IntegrationConnectionStatus.DISCONNECTED
-        row.disconnected_at = datetime.utcnow()
+        row.disconnected_at = utc_now_naive()
         try:
             self.db.commit()
             self.db.refresh(row)

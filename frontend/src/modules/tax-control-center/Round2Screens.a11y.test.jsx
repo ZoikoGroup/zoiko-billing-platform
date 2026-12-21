@@ -236,6 +236,7 @@ describe("axe scan of the Round 2 screens (WCAG 2.2 A/AA rules jsdom can evaluat
     m.invoice.finalize.mockResolvedValue({ operation: { operation_id: "op_1", next_action: "waiting for the tax authority." } });
     const { container } = wrap(<Routes><Route path="/billing/invoices/:id" element={<InvoiceDetailPage />} /></Routes>, "/billing/invoices/7");
     fireEvent.click((await screen.findAllByRole("button", { name: "Finalize" }))[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Issue invoice" })); // UX-002: issuing asks first
     await screen.findByText(/The invoice is not issued yet/);
     await expectNoViolations(container);
   });
@@ -344,6 +345,7 @@ describe("open item 3 (screen reader): status changes are announced from live re
     m.invoice.finalize.mockResolvedValue({ operation: { operation_id: "op_1", next_action: "waiting for the tax authority." } });
     wrap(<Routes><Route path="/billing/invoices/:id" element={<InvoiceDetailPage />} /></Routes>, "/billing/invoices/7");
     fireEvent.click((await screen.findAllByRole("button", { name: "Finalize" }))[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Issue invoice" })); // UX-002: issuing asks first
     const notice = await screen.findByText(/The invoice is not issued yet/);
     expect(notice.closest('[role="status"]')).not.toBeNull();
     expect(notice.closest('[role="alert"]')).toBeNull();

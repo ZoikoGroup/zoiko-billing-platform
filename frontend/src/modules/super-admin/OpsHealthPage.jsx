@@ -50,7 +50,7 @@ export default function OpsHealthPage() {
       {error && <ErrorState message={error} onRetry={load} />}
       {data && (
         <>
-          <p className="text-xs text-slate-500">Thresholds: {data.threshold_status}. Generated {data.generated_at}.</p>
+          <p className="text-xs text-slate-600">Thresholds: {data.threshold_status}. Generated {data.generated_at}.</p>
           {data.scopes.map((s) => (
             <section key={s.scope} aria-label={`Scope ${s.scope}`} className="rounded-lg border border-slate-200 bg-white p-4">
               <h2 className="text-sm font-bold text-slate-900">{s.scope === "ALL" ? "Platform-wide" : `Market ${s.scope}`}</h2>

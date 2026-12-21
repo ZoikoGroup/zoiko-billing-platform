@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import datetime
 from decimal import Decimal
@@ -263,8 +264,9 @@ class RefundService:
                 )
 
         # ── Resolve exchange rate if not provided ─────────────────────────
+        fx_audit: dict = {}
         if not data.get("exchange_rate") and data.get("currency"):
-            from app.modules.billing.services.exchange_rate_service import ExchangeRateService
+            from app.modules.billing.services.exchange_rate_service import ExchangeRateService, fx_audit_fields
             config_svc = BillingConfigurationService(self.db)
             org_config = config_svc.get_configuration(organization_id)
             if not org_config.base_currency:
@@ -275,8 +277,9 @@ class RefundService:
             )
             if data["currency"] != base_currency:
                 rate_svc = ExchangeRateService(self.db)
-                rate, _, _ = rate_svc.get_rate(organization_id, data["currency"], base_currency)
+                rate, fx_source, fx_date = rate_svc.get_rate(organization_id, data["currency"], base_currency)
                 data["exchange_rate"] = rate
+                fx_audit = fx_audit_fields(rate, fx_source, fx_date)
 
         # ── Refundable-amount guard, per source — never exceed what's left.
         # Uses the *reserved* total (every non-terminal-negative refund —
@@ -341,7 +344,7 @@ class RefundService:
                     return self._idempotent_replay(existing, customer_id, amount, data)
             raise
         self._record_status_history(organization_id, refund.id, None, RefundStatus.DRAFT.value, created_by)
-        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "Refund", refund.id, new_values=data)
+        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "Refund", refund.id, new_values={**data, **fx_audit})
         return refund
 
     @staticmethod
@@ -404,38 +407,61 @@ class RefundService:
         safe_commit_and_refresh(self.db, refund)
         self._record_status_history(organization_id, refund_id, old_status, RefundStatus.PENDING_APPROVAL.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Refund", refund_id)
+        from app.modules.tax.approval_thresholds import below_limit
+
+        if below_limit(self.db, organization_id, refund.currency, refund.amount):
+            # Below the organization's approved limit: approved without a person (the limit itself was approved).
+            refund.status, refund.approved_at, refund.approved_by = RefundStatus.APPROVED, utc_now_naive(), None
+            self._record_status_history(organization_id, refund_id, RefundStatus.PENDING_APPROVAL.value,
+                                        RefundStatus.APPROVED.value, updated_by, "Below the organization's approval limit")
+            self.db.commit()
+            return refund
+        from app.modules.tax.approval_notices import approval_requested
+
+        approval_requested(self.db, organization_id, updated_by, f"Refund {refund.refund_number}", entity_type="Refund",
+                           entity_id=refund.id)
+        self.db.commit()
         return refund
 
-    def approve_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> Refund:
+    def approve_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None,
+                       confirm_self: bool = False) -> Refund:
         refund = self.repo.get_by_id(refund_id, organization_id)
         # §25 SoD: the user who requested/submitted a refund cannot approve
         # it, even if they hold a role that could approve someone else's.
         if refund.created_by == updated_by:
-            raise ForbiddenException(
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, updated_by, confirm=confirm_self, approve=True, entity_type="Refund",
+                      entity_id=refund_id, refusal=(
                 "You cannot approve a refund you submitted yourself. "
                 "Ask another Finance Approver to review it."
-            )
+            ))
         self._validate_status_transition(refund.status, RefundStatus.APPROVED)
         old_status = refund.status.value
         refund.status = RefundStatus.APPROVED
-        refund.approved_at = datetime.utcnow()
+        refund.approved_at = utc_now_naive()
         refund.approved_by = updated_by
         safe_commit_and_refresh(self.db, refund)
         self._record_status_history(organization_id, refund_id, old_status, RefundStatus.APPROVED.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.APPROVE, "Refund", refund_id)
+        self._notify_decided(organization_id, refund, True, reason)
         return refund
 
-    def reject_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: str) -> Refund:
+    def reject_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: str,
+                      confirm_self: bool = False) -> Refund:
         refund = self.repo.get_by_id(refund_id, organization_id)
         # §25 SoD: mirrors approve_refund's self-action guard (and
         # DiscountService.reject_discount's identical check) -- the user who
         # requested/submitted a refund cannot also be the one who rejects it,
         # even if they hold a role that could reject someone else's.
         if refund.created_by == updated_by:
-            raise ForbiddenException(
+            from app.modules.tax.approval_fallback import self_gate
+
+            self_gate(self.db, organization_id, updated_by, confirm=confirm_self, approve=False, entity_type="Refund",
+                      entity_id=refund_id, refusal=(
                 "You cannot reject a refund you submitted yourself. "
                 "Ask another Finance Approver to review it."
-            )
+            ))
         self._validate_status_transition(refund.status, RefundStatus.REJECTED)
         old_status = refund.status.value
         refund.status = RefundStatus.REJECTED
@@ -443,14 +469,22 @@ class RefundService:
         safe_commit_and_refresh(self.db, refund)
         self._record_status_history(organization_id, refund_id, old_status, RefundStatus.REJECTED.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.REJECT, "Refund", refund_id)
+        self._notify_decided(organization_id, refund, False, reason)
         return refund
+
+    def _notify_decided(self, organization_id, refund, approved, reason) -> None:
+        from app.modules.tax.approval_notices import approval_decided
+
+        approval_decided(self.db, organization_id, refund.created_by, f"Refund {refund.refund_number}", approved,
+                         reason=reason, entity_type="Refund", entity_id=refund.id)
+        self.db.commit()
 
     def cancel_refund(self, refund_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> Refund:
         refund = self.repo.get_by_id(refund_id, organization_id)
         self._validate_status_transition(refund.status, RefundStatus.CANCELLED)
         old_status = refund.status.value
         refund.status = RefundStatus.CANCELLED
-        refund.cancelled_at = datetime.utcnow()
+        refund.cancelled_at = utc_now_naive()
         refund.cancelled_by = updated_by
         refund.cancellation_reason = reason
         safe_commit_and_refresh(self.db, refund)
@@ -468,7 +502,7 @@ class RefundService:
         self._validate_status_transition(refund.status, RefundStatus.PROCESSING)
         old_status = refund.status.value
         refund.status = RefundStatus.PROCESSING
-        refund.processing_started_at = datetime.utcnow()
+        refund.processing_started_at = utc_now_naive()
         refund.processed_by = updated_by
         if gateway_refund_id:
             refund.gateway_refund_id = gateway_refund_id
@@ -495,7 +529,7 @@ class RefundService:
 
         old_status = refund.status.value
         refund.status = RefundStatus.COMPLETED
-        refund.completed_at = datetime.utcnow()
+        refund.completed_at = utc_now_naive()
         safe_commit_and_refresh(self.db, refund)
         self._record_status_history(organization_id, refund_id, old_status, RefundStatus.COMPLETED.value, updated_by)
         self.audit.log(organization_id, updated_by, BillingAuditAction.REFUND, "Refund", refund_id)

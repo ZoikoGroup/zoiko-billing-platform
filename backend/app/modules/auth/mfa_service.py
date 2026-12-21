@@ -30,6 +30,7 @@ hash is ever stored (same pattern as SecurityActionToken). Neither is ever
 logged.
 """
 
+from app.core.time_utils import utc_now_naive
 import hashlib
 import logging
 import secrets
@@ -98,14 +99,14 @@ TOTP_REPLAY_WINDOW_SECONDS = 120
 def _totp_code_is_replay(row: "SuperAdminMFA", code: str) -> bool:
     if not row.last_used_code_hash or not row.last_used_code_at:
         return False
-    if row.last_used_code_at < datetime.utcnow() - timedelta(seconds=TOTP_REPLAY_WINDOW_SECONDS):
+    if row.last_used_code_at < utc_now_naive() - timedelta(seconds=TOTP_REPLAY_WINDOW_SECONDS):
         return False
     return row.last_used_code_hash == _hash_code(code)
 
 
 def _record_totp_code_used(row: "SuperAdminMFA", code: str) -> None:
     row.last_used_code_hash = _hash_code(code)
-    row.last_used_code_at = datetime.utcnow()
+    row.last_used_code_at = utc_now_naive()
 
 
 def _generate_recovery_codes() -> list[str]:
@@ -180,7 +181,7 @@ def start_enrollment(db: Session, user: User, regenerate: bool = False) -> dict:
 
     raw_secret = pyotp.random_base32()
     row.secret_encrypted = encrypt_secret(raw_secret)
-    row.enrolled_at = datetime.utcnow()
+    row.enrolled_at = utc_now_naive()
     row.failed_attempts = 0
     row.locked_until = None
 
@@ -234,7 +235,7 @@ def verify_enrollment(
 
     re_enrolled = row.disabled_at is not None
     row.is_enabled = True
-    row.enabled_at = datetime.utcnow()
+    row.enabled_at = utc_now_naive()
     row.failed_attempts = 0
     row.locked_until = None
 
@@ -310,7 +311,7 @@ def _check_factor(db: Session, user: User, row: SuperAdminMFA, code: Optional[st
     disabling MFA (Phase 5d-F), so both go through one code path."""
     from app.modules.super_admin.models import PlatformAuditAction
 
-    if row.locked_until and row.locked_until > datetime.utcnow():
+    if row.locked_until and row.locked_until > utc_now_naive():
         raise UnauthorizedException(
             f"Too many failed MFA attempts. Try again after {row.locked_until.isoformat()}Z."
         )
@@ -329,7 +330,7 @@ def _check_factor(db: Session, user: User, row: SuperAdminMFA, code: Optional[st
             .first()
         )
         if recovery_row is not None:
-            recovery_row.used_at = datetime.utcnow()
+            recovery_row.used_at = utc_now_naive()
             verified = True
             used_recovery = True
     elif code:
@@ -343,7 +344,7 @@ def _check_factor(db: Session, user: User, row: SuperAdminMFA, code: Optional[st
         row.failed_attempts += 1
         locked = row.failed_attempts >= settings.MFA_MAX_FAILED_ATTEMPTS
         if locked:
-            row.locked_until = datetime.utcnow() + timedelta(minutes=settings.MFA_LOCKOUT_MINUTES)
+            row.locked_until = utc_now_naive() + timedelta(minutes=settings.MFA_LOCKOUT_MINUTES)
         MfaAudit(db, user).log_no_commit(
             action=PlatformAuditAction.MFA_CHALLENGE_FAILURE,
             entity_type="SuperAdminMFA",
@@ -398,7 +399,7 @@ def disable_mfa_self(
     _check_factor(db, user, row, code, recovery_code, stage="disable")
 
     row.is_enabled = False
-    row.disabled_at = datetime.utcnow()
+    row.disabled_at = utc_now_naive()
     row.secret_encrypted = ""
     db.query(SuperAdminMFARecoveryCode).filter(SuperAdminMFARecoveryCode.mfa_id == row.id).delete()
 
@@ -443,7 +444,7 @@ def admin_reset_mfa(
         raise BadRequestException("MFA is not currently enabled on that account.")
 
     row.is_enabled = False
-    row.disabled_at = datetime.utcnow()
+    row.disabled_at = utc_now_naive()
     row.secret_encrypted = ""
     row.failed_attempts = 0
     row.locked_until = None
@@ -503,7 +504,7 @@ def _dispatch_mfa_state_email(
         organization_id=user.organization_id,
         db=db,
         background_tasks=background_tasks,
-        idempotency_key=f"{event_name}:User:{user.id}:{datetime.utcnow().isoformat()}",
+        idempotency_key=f"{event_name}:User:{user.id}:{utc_now_naive().isoformat()}",
     )
 
 
@@ -553,7 +554,7 @@ def request_tenant_mfa_reset(db: Session, actor: User, target_user_id: int, reas
         raise BadRequestException("That user has no MFA to reset.")
     if row.reset_requested_by is not None:
         raise BadRequestException("A reset for that user is already waiting for a second admin.")
-    row.reset_requested_by, row.reset_requested_at, row.reset_reason = actor.id, datetime.utcnow(), reason.strip()
+    row.reset_requested_by, row.reset_requested_at, row.reset_reason = actor.id, utc_now_naive(), reason.strip()
     MfaAudit(db, actor).log_no_commit(action="mfa_reset_requested", entity_type="UserMFA", entity_id=target.id,
                                       metadata={"target_user_id": target.id}, reason=reason.strip())
     db.commit()
@@ -584,7 +585,7 @@ def approve_tenant_mfa_reset(db: Session, actor: User, target_user_id: int,
         raise ForbiddenException("You requested this reset; a different organization admin must approve it.")
     requested_by, reason = row.reset_requested_by, row.reset_reason
     row.is_enabled = False
-    row.disabled_at = datetime.utcnow()
+    row.disabled_at = utc_now_naive()
     row.secret_encrypted = ""
     row.failed_attempts = 0
     row.locked_until = None
@@ -628,7 +629,7 @@ def mask_ip(ip: Optional[str]) -> str:
 
 
 def _change_context(ip: Optional[str]) -> dict:
-    return {"changed_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"), "ip_hint": mask_ip(ip)}
+    return {"changed_at": utc_now_naive().strftime("%Y-%m-%d %H:%M UTC"), "ip_hint": mask_ip(ip)}
 
 
 def mfa_change_recipients(db: Session, subject: User) -> list:
@@ -658,7 +659,7 @@ def notify_mfa_change(db: Session, subject: User, change: str, *, ip: Optional[s
                          "change_description": change, **ctx},
                 event_name="identity.mfa_changed", entity_type="User", entity_id=subject.id,
                 organization_id=subject.organization_id, db=db, background_tasks=background_tasks,
-                idempotency_key=f"identity.mfa_changed:User:{subject.id}:{email}:{datetime.utcnow().isoformat()}",
+                idempotency_key=f"identity.mfa_changed:User:{subject.id}:{email}:{utc_now_naive().isoformat()}",
             )
             sent += 1
         except Exception:                               # a notice failure never undoes the change
@@ -674,7 +675,7 @@ def tax_step_up_usable_at(db: Session, user_id: int) -> Optional[datetime]:
     if row is None or not row.is_enabled or row.enabled_at is None:
         return None
     usable = row.enabled_at + timedelta(hours=max(0, int(settings.TAX_STEP_UP_NEW_FACTOR_DELAY_HOURS)))
-    return usable if usable > datetime.utcnow() else None
+    return usable if usable > utc_now_naive() else None
 
 
 def refuse_new_factor_for_tax(db: Session, user: User, control: str) -> None:

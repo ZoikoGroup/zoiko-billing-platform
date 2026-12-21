@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { Link } from "react-router-dom";
 import {
   Receipt, Search, Filter, X, ChevronDown, ArrowUpDown,
   Plus, AlertCircle, CheckCircle, Clock, Pencil, DollarSign, Landmark, Globe, Upload
@@ -239,8 +240,8 @@ export default function TaxRatesPage() {
   });
 
   const headerProps = {
-    title: "Tax Rates",
-    subtitle: "Manage tax rates, jurisdictions, and default rates",
+    title: "Legacy tax (manual)",
+    subtitle: "Manually entered tax rates, jurisdictions and default rates. Invoices of a seller entity on the governed regime do not use them.",
     icon: Receipt,
     iconGradient: "from-amber-500 to-orange-600",
     onRefresh: () => { setRefreshing(true); fetchTaxRates(); fetchAllTaxRatesForKpis(); },
@@ -289,6 +290,10 @@ export default function TaxRatesPage() {
   return (
     <div className="space-y-8">
       <DashboardHeader {...headerProps} />
+      <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="note">
+        These rates are entered by hand and are not verified by Zoiko. Governed tax (registrations, activations and evidence) is set up in{" "}
+        <Link to="/billing/tax/governance/overview" className="font-semibold underline">Tax governance</Link>.
+      </p>
 
       <div className={DASHBOARD_KPI_GRID}>
         <DashboardStatCard

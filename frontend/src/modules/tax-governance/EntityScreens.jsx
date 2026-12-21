@@ -6,6 +6,7 @@ import {
   DefinitionList, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, useCursorList,
 } from "../tax-control-center/shared";
 import { LocationFields } from "./GeoFields";
+import MigrationPanel from "./MigrationPanel";
 import { locationProblems, plainFieldErrors } from "../../utils/geo";
 import {
   DecisionBar, SectionTitle, TenantEvidenceExport, isOrgAdmin, useLegalEntities, useTenantNames,
@@ -157,7 +158,7 @@ export function EntitiesScreen({ user }) {
   return (
     <section className={PANEL} aria-labelledby="t2-title">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <SectionTitle id="t2-title" title="Legal entities">The entities that issue your invoices. Organization admins manage them.</SectionTitle>
+        <SectionTitle id="t2-title" title="Legal entities">The legal entities that issue your invoices. On an invoice or in a form each one is called the "seller entity". Organization admins manage them.</SectionTitle>
         {admin && <Button variant="primary" size="sm" icon={Plus} onClick={() => setForm({ existing: null })}>Add entity</Button>}
       </div>
       <InlineError message={error || actionError} />
@@ -278,6 +279,7 @@ export function RegimeScreen({ user }) {
               {open && <p id="t5-open" className={`mt-1 text-xs ${MUTED}`}>A regime change is already awaiting a decision.</p>}
             </div>
           )}
+          <MigrationPanel key={entity.id} entity={entity} user={user} />
           <h3 className={`mt-5 mb-2 text-sm font-bold ${STRONG}`}>Regime changes</h3>
           <ul className="space-y-2">
             {changes.items.map((c) => (

@@ -9,6 +9,7 @@ import { Button, Modal, PageHeader } from "../../../components/billing-ui";
 import { useAuth } from "../../../context/AuthContext";
 import { EInvoiceFacts, GstSplit } from "../tax/india-statutory";
 import { DEBIT_READER_ROLES, DEBIT_STATUS } from "./debit-notes";
+import MovedDateNote from "../../../components/MovedDateNote";
 
 /* One debit note: its amounts, the tax by component (CGST / SGST / IGST for India), the IRP facts when it has an
  * e-invoice record, the PDF, and void (finance approver only: a voided note keeps its number). */
@@ -61,6 +62,7 @@ export default function DebitNoteDetailPage() {
                       {canVoid && <Button variant="secondary" icon={Ban} onClick={() => setVoiding(true)}>Void</Button>}
                     </div>
                   )} />
+      <MovedDateNote type="debit_note" id={note.id} />
       {actionError && !voiding && <p role="alert" className="text-sm text-red-800">{actionError}</p>}
 
       <section aria-label="Debit note summary" className="space-y-3 rounded-3xl border border-slate-200 bg-white p-6">

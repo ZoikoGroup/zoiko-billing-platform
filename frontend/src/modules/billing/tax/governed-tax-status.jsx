@@ -35,3 +35,18 @@ export function TaxStatusBadge({ status }) {
     </span>
   );
 }
+
+// True when the server has not determined tax for a governed document (no quote, or the quote is stale,
+// expired or refused). The stored tax amount is then not a tax result, so screens show "Not determined"
+// instead of a misleading 0.00. Display only.
+export const taxIsUndetermined = (summary) =>
+  Boolean(summary?.governed) && ["NONE", "STALE", "EXPIRED", "REFUSED"].includes(summary?.freshness?.status || "NONE");
+
+const plainWords = (value) => {
+  const s = String(value || "").replace(/_/g, " ").trim().toLowerCase();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+};
+/** Who resolves it, in words; an owner or reason code the screen does not know is never shown raw. */
+export const ownerLabel = (owner) => OWNER_LABELS[owner] || plainWords(owner) || "Your administrator";
+/** A reason code as a sentence start, used only when the server sent no message for it. */
+export const reasonLabel = (code) => plainWords(code) || "Tax cannot be determined yet";

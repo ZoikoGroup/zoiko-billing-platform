@@ -22,6 +22,7 @@ legitimate explanation in this codebase's model (there is no OVERPAID
 invoice status) and is treated as a real integrity failure.
 """
 
+from app.core.time_utils import utc_now_naive
 import uuid
 from datetime import datetime
 from typing import Any, Dict
@@ -90,7 +91,7 @@ class FinancialConsistencyService:
             # imply a scheduled reconciliation pipeline exists (it does not —
             # see ISS-017 note below).
             "run_id": uuid.uuid4().hex,
-            "evaluated_at": datetime.utcnow(),
+            "evaluated_at": utc_now_naive(),
             "total_invoices_checked": total_invoices,
             # §12 coverage honesty: the invariant covers 100% of invoices BY
             # CONSTRUCTION (the query scans the whole ledger), but ledger-vs-

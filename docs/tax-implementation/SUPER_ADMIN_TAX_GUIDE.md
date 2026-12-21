@@ -110,6 +110,11 @@ Before any flag leaves audit mode, DevOps runs `backend/scripts/cert_flag_invent
 
 Accounts (domain `zoikolocal.com`): one for each of `platform_administrator`, `tax_reviewer`, `tax_publisher`, `tenant_tax_approver`, `release_signatory` (all gates G1 to G8 assigned), `auditor` and `reliability_operator`, plus a demo organization's Org Admin, Billing Admin and Finance Approver. All use the documented local-only password in README.md; no MFA is seeded, so enrol in the app before a step-up action. It also seeds pending proposals (activation, regime change, legal basis) for the approver to decide, and the six certification modes (audit, E-invoice enforce). Never run it against a shared or remote database.
 
+
+## Role alignment report (15 Dec 2026)
+
+**Platform → Role alignment** (platform auditor and the security, reliability and support operators; capability `governance.read`) shows, for the last 7, 30 or 90 days: the mode of every rule (off, audit, enforce), how many requests each rule would have refused or held in `audit` mode, per organization, action and role, and the organizations that have no active Finance Approver (the checker rules do nothing for them). Counts only; no names or documents. The screen does not change a mode: modes are set in the server environment (`ROLE_ALIGNMENT_MODES` per action, `ROLE_ALIGNMENT_MODE` as the default). Roll out one action at a time: audit, read the report, tell the organizations, enforce. The full list of actions and what each changes is in `TAX_ROLES_GUIDE.md`, "Role alignment".
+
 ## Quick reference: who can do what
 
 | Action | Role | MFA |
@@ -126,3 +131,4 @@ Accounts (domain `zoikolocal.com`): one for each of `platform_administrator`, `t
 | Read compliance counts | tenant_tax_approver, tax_publisher, auditor | no |
 | Read certification register | release_signatory, tax_publisher, auditor | no |
 | Read and replay the webhook inbox | reliability_operator | no |
+| Read the role alignment report | auditor, security_operator, reliability_operator, support_operator | no |

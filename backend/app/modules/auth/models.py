@@ -14,6 +14,7 @@ Roles:
     billing_admin  → runs billing day-to-day inside an org
 """
 
+from app.core.time_utils import utc_now_naive
 import enum
 from datetime import datetime
 
@@ -121,8 +122,8 @@ class User(Base):
     # working. Login, refresh and every authenticated request enforce it.
     access_expires_at = Column(DateTime, nullable=True)
 
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
 
     organization = relationship(
         "Organization",
@@ -160,7 +161,7 @@ class SecurityActionToken(Base):
     token_hash = Column(String(64), unique=True, index=True, nullable=False)
     expires_at = Column(DateTime, nullable=False)
     used_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
 
 # ── Super Admin MFA (TOTP) — Release-Blocker Pass, Blocker 4 ────────────────
@@ -200,7 +201,7 @@ class SuperAdminMFA(Base):
     last_used_code_hash = Column(String(64), nullable=True)
     last_used_code_at = Column(DateTime, nullable=True)
 
-    enrolled_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    enrolled_at = Column(DateTime, default=utc_now_naive, nullable=False)
     enabled_at = Column(DateTime, nullable=True)
     disabled_at = Column(DateTime, nullable=True)
 
@@ -210,8 +211,8 @@ class SuperAdminMFA(Base):
     reset_requested_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     reset_requested_at = Column(DateTime, nullable=True)
     reset_reason = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
 
     user = relationship("User", foreign_keys=[user_id])
 
@@ -227,6 +228,6 @@ class SuperAdminMFARecoveryCode(Base):
     mfa_id = Column(Integer, ForeignKey("super_admin_mfa.id", ondelete="CASCADE"), nullable=False, index=True)
     code_hash = Column(String(64), unique=True, index=True, nullable=False)
     used_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
     mfa = relationship("SuperAdminMFA", foreign_keys=[mfa_id])

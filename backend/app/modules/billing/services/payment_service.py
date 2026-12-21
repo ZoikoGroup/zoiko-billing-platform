@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime
 from decimal import Decimal
@@ -24,7 +25,7 @@ from app.modules.billing.models import (
     Refund,
     RefundStatus,
 )
-from app.modules.billing.utils.currency_utils import VALID_CURRENCY_CODES, format_amount, get_currency_decimal_digits
+from app.modules.billing.utils.currency_utils import VALID_CURRENCY_CODES, check_amount_decimals, format_amount, get_currency_decimal_digits
 from app.modules.billing.repositories.payment import (
     PaymentAllocationRepository,
     PaymentAttemptRepository,
@@ -190,6 +191,8 @@ class PaymentService:
         if currency and currency.upper() not in VALID_CURRENCY_CODES:
             raise BadRequestException(f"Unsupported currency code: {currency}")
         data["currency"] = currency
+        check_amount_decimals(amount, currency, "Amount")
+        check_amount_decimals(data.get("gateway_fee"), currency, "Gateway fee")
         data.pop("transaction_id", None)
         # This method backs the manual "Record Payment" flow, where the funds have
         # already been collected — default to cleared so it can be allocated
@@ -198,15 +201,28 @@ class PaymentService:
             data["payment_type"] = PaymentType.MANUAL
         if not data.get("status"):
             data["status"] = PaymentStatus.CLEARED
-        cleared_at = datetime.utcnow() if data["status"] == PaymentStatus.CLEARED else None
+        cleared_at = utc_now_naive() if data["status"] == PaymentStatus.CLEARED else None
+        from app.modules.zoikosuite import recording as zs_recording
+
         try:
-            payment = self.repo.create(
-                organization_id, customer_id=customer_id,
-                payment_number=payment_number, amount=amount,
-                payment_date=payment_date, net_amount=amount,
-                transaction_id=idempotency_key, cleared_at=cleared_at,
-                **data,
-            )
+            if zs_recording.enabled(organization_id) and data["status"] == PaymentStatus.CLEARED:
+                # Recording on: the payment and its ZoikoSuite effect are written and committed together.
+                payment = Payment(organization_id=organization_id, customer_id=customer_id,
+                                  payment_number=payment_number, amount=amount, payment_date=payment_date,
+                                  net_amount=amount, transaction_id=idempotency_key, cleared_at=cleared_at, **data)
+                self.db.add(payment)
+                self.db.flush()
+                zs_recording.record_payment(self.db, payment)
+                self.db.commit()
+                self.db.refresh(payment)
+            else:
+                payment = self.repo.create(
+                    organization_id, customer_id=customer_id,
+                    payment_number=payment_number, amount=amount,
+                    payment_date=payment_date, net_amount=amount,
+                    transaction_id=idempotency_key, cleared_at=cleared_at,
+                    **data,
+                )
         except IntegrityError:
             # Race-safe duplicate detection: the unique constraint on
             # (organization_id, transaction_id) is the source of truth, not the
@@ -264,7 +280,7 @@ class PaymentService:
         payment = (
             self.db.query(Payment)
             .filter(Payment.id == payment_id, Payment.organization_id == organization_id)
-            .with_for_update()
+            .with_for_update().populate_existing()
             .first()
         )
         if payment is None:
@@ -289,11 +305,15 @@ class PaymentService:
                 f"Cannot change status of payment {payment.payment_number} after it has been allocated"
             )
         if status == PaymentStatus.CLEARED:
-            payment.cleared_at = datetime.utcnow()
+            payment.cleared_at = utc_now_naive()
         payment.status = status
         for k, v in data.items():
             if hasattr(payment, k) and v is not None:
                 setattr(payment, k, v)
+        from app.modules.zoikosuite import recording as zs_recording
+
+        self.db.flush()
+        zs_recording.record_payment(self.db, payment)              # cleared or refunded only; same transaction
         safe_commit_and_refresh(self.db, payment)
         self.audit.log(
             organization_id, updated_by, BillingAuditAction.UPDATE, "Payment", payment_id,
@@ -360,13 +380,16 @@ class PaymentService:
                     Invoice.id == allocation.invoice_id,
                     Invoice.organization_id == organization_id,
                 )
-                .with_for_update()
+                .with_for_update().populate_existing()
                 .first()
             )
             if invoice is None:
                 continue
             invoice.paid_amount = Decimal(str(invoice.paid_amount or 0)) - take
-            invoice.balance_due = Decimal(str(invoice.total_amount or 0)) - invoice.paid_amount
+            # B4: reopen the balance by what was refunded, NOT total - paid: that would bring back any write-off or
+            # applied credit note (neither is a PaymentAllocation), exactly what _apply_payment_to_invoice and
+            # deallocation already avoid.
+            invoice.balance_due = Decimal(str(invoice.balance_due or 0)) + take
             if invoice.paid_amount <= 0:
                 invoice.status = InvoiceStatus.REFUNDED
             elif invoice.balance_due > 0:
@@ -375,6 +398,11 @@ class PaymentService:
                 invoice.status = InvoiceStatus.PAID
             allocation.amount = Decimal(str(allocation.amount)) - take
             if allocation.amount <= 0:
+                from app.modules.zoikosuite import recording as zs_recording
+
+                allocation.amount = Decimal(str(allocation.amount)) + take      # the amount that was allocated, for the record
+                zs_recording.record_unallocation(self.db, allocation)           # DRAFT proj/2, own flag, off by default
+                allocation.amount = Decimal(str(allocation.amount)) - take
                 self.db.delete(allocation)
             remaining -= take
         if remaining > 0:
@@ -391,6 +419,10 @@ class PaymentService:
         )
         if total_refunded >= Decimal(str(payment.amount)):
             payment.status = PaymentStatus.REFUNDED
+        from app.modules.zoikosuite import recording as zs_recording
+
+        self.db.flush()
+        zs_recording.record_payment(self.db, payment)              # a refund is its own effect; same transaction
         safe_commit_and_refresh(self.db, payment)
         return payment
 
@@ -482,16 +514,17 @@ class PaymentService:
         payment = (
             self.db.query(Payment)
             .filter(Payment.id == payment_id, Payment.organization_id == organization_id)
-            .with_for_update()
+            .with_for_update().populate_existing()
             .first()
         )
         if payment is None:
             raise BadRequestException(f"Payment {payment_id} not found in organization {organization_id}")
+        check_amount_decimals(amount, payment.currency, "Allocation amount")
 
         invoice = (
             self.db.query(Invoice)
             .filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id)
-            .with_for_update()
+            .with_for_update().populate_existing()
             .first()
         )
         if invoice is None:
@@ -554,6 +587,9 @@ class PaymentService:
         self.db.add(allocation)
         try:
             self.db.flush()
+            from app.modules.zoikosuite import recording as zs_recording
+
+            zs_recording.record_allocation(self.db, allocation)      # DRAFT proj/2, own flag, off by default
         except IntegrityError:
             # Unique (payment_id, invoice_id) — a second allocation for the
             # same payment+invoice pair is not allowed.
@@ -601,7 +637,7 @@ class PaymentService:
         if invoice.balance_due <= 0:
             invoice.balance_due = Decimal("0")
             invoice.status = InvoiceStatus.PAID
-            invoice.paid_at = datetime.utcnow()
+            invoice.paid_at = utc_now_naive()
         else:
             invoice.status = InvoiceStatus.PARTIALLY_PAID
         if old_status != invoice.status:
@@ -666,13 +702,13 @@ class PaymentService:
         payment = (
             self.db.query(Payment)
             .filter(Payment.id == payment_id, Payment.organization_id == organization_id)
-            .with_for_update()
+            .with_for_update().populate_existing()
             .first()
         )
         invoice = (
             self.db.query(Invoice)
             .filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id)
-            .with_for_update()
+            .with_for_update().populate_existing()
             .first()
         )
         if payment is None or invoice is None:
@@ -710,6 +746,9 @@ class PaymentService:
                 reason=f"Deallocated payment {payment.payment_number}",
             )
             self.db.add(history)
+        from app.modules.zoikosuite import recording as zs_recording
+
+        zs_recording.record_unallocation(self.db, allocation)        # DRAFT proj/2, own flag, off by default
         self.db.delete(allocation)
         try:
             safe_commit(self.db)

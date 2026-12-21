@@ -15,6 +15,7 @@ own completeness.
 """
 
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -71,7 +72,7 @@ def _resolve_target_plan_value(db: Session, organization_id: int, target_plan_id
     if definition is None:
         return None
 
-    now = datetime.utcnow()
+    now = utc_now_naive()
     override = (
         db.query(CommercialOverride)
         .filter(

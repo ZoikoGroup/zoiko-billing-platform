@@ -17,6 +17,7 @@ tasks/dunning_process.py. Each organisation, and each case within it, is
 processed independently — failures are isolated.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import datetime
@@ -37,7 +38,7 @@ def run_escalation_to_collections_job() -> Dict[str, Any]:
     logger.info("[SCHEDULER] Escalation-to-collections job started")
 
     summary = {
-        "started_at": datetime.utcnow().isoformat(),
+        "started_at": utc_now_naive().isoformat(),
         "organisations_checked": 0,
         "cases_escalated": 0,
         "errors": [],

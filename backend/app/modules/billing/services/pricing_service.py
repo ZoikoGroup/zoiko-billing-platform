@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -674,7 +675,7 @@ class DiscountService:
         old_status = discount.status.value
         discount.status = DiscountStatus.ACTIVE
         discount.approved_by = updated_by
-        discount.approved_at = datetime.utcnow()
+        discount.approved_at = utc_now_naive()
         safe_commit_and_refresh(self.db, discount)
         self.audit.log(
             organization_id, updated_by, BillingAuditAction.APPROVE, "Discount", pk,

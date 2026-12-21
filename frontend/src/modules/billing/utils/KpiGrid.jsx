@@ -49,7 +49,7 @@ export function KpiSection({ title, description, action, children }) {
       <div className="flex flex-wrap items-end justify-between gap-2 px-0.5">
         <div>
           <h2 className="text-sm font-bold text-slate-900">{title}</h2>
-          {description && <p className="text-xs text-slate-500">{description}</p>}
+          {description && <p className="text-xs text-slate-600">{description}</p>}
         </div>
         {action}
       </div>

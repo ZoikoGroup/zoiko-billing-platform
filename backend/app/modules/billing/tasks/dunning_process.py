@@ -10,6 +10,7 @@ existing DunningService.process_dunning() method.
 Each organisation is processed independently — failures are isolated.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import time
 from datetime import datetime
@@ -32,7 +33,7 @@ def run_dunning_process_job() -> Dict[str, Any]:
     logger.info("[SCHEDULER] Dunning process job started")
 
     summary = {
-        "started_at": datetime.utcnow().isoformat(),
+        "started_at": utc_now_naive().isoformat(),
         "organisations_processed": 0,
         "organisations_checked": 0,
         "total_actions_taken": 0,

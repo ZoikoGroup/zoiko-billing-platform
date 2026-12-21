@@ -188,6 +188,19 @@ class EntityTaxRegistration(Base):
     created_at              = Column(DateTime(timezone=True), nullable=False)
     updated_by              = _user_fk()
     updated_at              = Column(DateTime(timezone=True), nullable=True)
+    # Tenant Finance Approver check (15 Dec 2026). NULL = no check required (existing rows stay effective).
+    # "pending": a new registration (status PENDING, not effective) or a change (pending_changes) waits for the checker.
+    check_state             = Column(String(12), nullable=True)
+    pending_changes         = Column(JSON, nullable=True)
+    check_proposed_by       = Column(Integer, nullable=True)
+    checked_by              = Column(Integer, nullable=True)
+    checked_at              = Column(DateTime(timezone=True), nullable=True)
+    check_reason            = Column(Text, nullable=True)
+    # Country (ISO 3166-1 alpha-2) and state (ISO 3166-2) derived from the jurisdiction (15 Dec 2026). jurisdiction_id stays
+    # authoritative for every calculation; geo_review = 'needs_review' marks a row whose jurisdiction has no country.
+    country_code            = Column(String(2), nullable=True)
+    subdivision_code        = Column(String(10), nullable=True)
+    geo_review              = Column(String(16), nullable=True)
 
     jurisdiction            = relationship("TaxJurisdiction")
     tax_type                = relationship("TaxTypeDefinition")
@@ -257,6 +270,11 @@ class EntityTaxActivation(Base):
     predecessor_id          = _fk("entity_tax_activations.id", nullable=True)
     created_at              = Column(DateTime(timezone=True), nullable=False)
     superseded_at           = Column(DateTime(timezone=True), nullable=True)
+    # Tenant Finance Approver stage (15 Dec 2026): NULL = not required; pending/approved/rejected.
+    tenant_check_state      = Column(String(12), nullable=True)
+    tenant_checked_by       = Column(Integer, nullable=True)
+    tenant_checked_at       = Column(DateTime(timezone=True), nullable=True)
+    tenant_check_reason     = Column(Text, nullable=True)
 
     jurisdiction            = relationship("TaxJurisdiction")
     tax_type                = relationship("TaxTypeDefinition")

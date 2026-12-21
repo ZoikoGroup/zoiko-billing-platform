@@ -14,6 +14,7 @@ The stripe package is imported lazily so the rest of the app (and the test
 suite) never fails to import this module when the package is missing.
 """
 
+from app.core.time_utils import utc_now_naive
 import logging
 import uuid
 from datetime import date, datetime, timedelta
@@ -594,7 +595,7 @@ class StripeService:
                 raise
             raise _translate_stripe_error(e)
         sub.cancel_at_period_end = True
-        sub.stripe_cancel_at = datetime.utcnow()
+        sub.stripe_cancel_at = utc_now_naive()
         if not cancel_at_period_end:
             sub.status = BillingSubscriptionStatus.CANCELLED
         self.db.commit()
@@ -880,7 +881,7 @@ class StripeService:
             if reason:
                 row.error = reason
                 row.replayed_by = actor_id
-                row.replayed_at = datetime.utcnow()
+                row.replayed_at = utc_now_naive()
                 self._audit_replay(row, actor_id, previous, outcome="still_quarantined")
                 self.db.commit()
                 return {"status": "quarantined"}
@@ -890,7 +891,7 @@ class StripeService:
         row.processing_attempts = 1
         row.error = None
         row.replayed_by = actor_id
-        row.replayed_at = datetime.utcnow()
+        row.replayed_at = utc_now_naive()
         self._audit_replay(row, actor_id, previous)
         self.db.commit()
         return self.process_inbox_row(row.id) or {"status": row.status}
@@ -910,7 +911,7 @@ class StripeService:
     def _claim_row(self, row_id: int) -> Optional[StripeEvent]:
         """Atomically move a due row to `processing` with a lease; None if
         another worker claimed it or it is not due."""
-        now = datetime.utcnow()
+        now = utc_now_naive()
         row = self.db.query(StripeEvent).filter(StripeEvent.id == row_id).first()
         if row is None:
             return None
@@ -952,7 +953,7 @@ class StripeService:
     def run_inbox_worker(self, limit: int = 50) -> Dict[str, int]:
         """Process due rows: received, failed with next_attempt_at reached, and
         processing rows whose lease expired (a crashed worker)."""
-        now = datetime.utcnow()
+        now = utc_now_naive()
         ids = [
             r.id for r in self.db.query(StripeEvent.id)
             .filter(
@@ -1047,10 +1048,10 @@ class StripeService:
             if status == "failed":
                 if (row.processing_attempts or 1) >= self.INBOX_MAX_ATTEMPTS:
                     status = "dead_letter"
-                    row.dead_lettered_at = datetime.utcnow()
+                    row.dead_lettered_at = utc_now_naive()
                     row.next_attempt_at = None
                 else:
-                    row.next_attempt_at = datetime.utcnow() + timedelta(
+                    row.next_attempt_at = utc_now_naive() + timedelta(
                         seconds=self._backoff_seconds(row.processing_attempts or 1)
                     )
             else:
@@ -1180,7 +1181,7 @@ class StripeService:
             # not re-enable payments; only a fresh OAuth connection does.
             return {"action": "ignored", "reason": "connection deauthorized"}
         status = _derive_status(data_object)
-        now = datetime.utcnow()
+        now = utc_now_naive()
         row.charges_enabled = bool(data_object.get("charges_enabled"))
         row.payouts_enabled = bool(data_object.get("payouts_enabled"))
         row.details_submitted = bool(data_object.get("details_submitted"))
@@ -1233,7 +1234,7 @@ class StripeService:
         row.charges_enabled = False
         row.payouts_enabled = False
         row.disabled_reason = DEAUTHORIZED_REASON
-        row.disconnected_at = datetime.utcnow()
+        row.disconnected_at = utc_now_naive()
         self.db.commit()
         logger.warning("[stripe] application deauthorized for connection %s (org %s)", row.id, row.organization_id)
         return {"action": "connection_deauthorized", "connection_id": row.id}
@@ -1717,7 +1718,7 @@ class StripeService:
             return {"action": "ignored", "reason": "no matching local subscription"}
         sub.status = BillingSubscriptionStatus.CANCELLED
         sub.cancel_at_period_end = True
-        sub.stripe_cancel_at = datetime.utcnow()
+        sub.stripe_cancel_at = utc_now_naive()
         self.db.commit()
         self.db.add(SubscriptionEvent(
             organization_id=sub.organization_id,
@@ -1800,7 +1801,7 @@ class StripeService:
             gateway=PaymentGatewayType.CREDIT_CARD,
             gateway_refund_id=gateway_refund_id,
             reason=reason or f"Stripe gateway refund {gateway_refund_id}",
-            completed_at=datetime.utcnow(),
+            completed_at=utc_now_naive(),
         )
         self.db.add(refund)
         self.db.flush()
@@ -1901,7 +1902,7 @@ class StripeService:
             existing.status = status
             existing.evidence_due_by = evidence_due_by or existing.evidence_due_by
             if status in (DisputeStatus.WON, DisputeStatus.LOST, DisputeStatus.WARNING_CLOSED):
-                existing.closed_at = datetime.utcnow()
+                existing.closed_at = utc_now_naive()
             # DIS-3: only a genuine transition INTO lost, never a redelivery
             # of an already-LOST event, so this never double-adjusts.
             became_lost = previous_status != DisputeStatus.LOST and status == DisputeStatus.LOST
@@ -1928,7 +1929,7 @@ class StripeService:
             reason=data_object.get("reason"),
             evidence_due_by=evidence_due_by,
             is_charge_refundable=data_object.get("is_charge_refundable"),
-            closed_at=datetime.utcnow() if status in (
+            closed_at=utc_now_naive() if status in (
                 DisputeStatus.WON, DisputeStatus.LOST, DisputeStatus.WARNING_CLOSED,
             ) else None,
         )

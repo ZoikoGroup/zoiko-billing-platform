@@ -1,3 +1,5 @@
+import { ROLE_LABELS } from "../../../config/roles";
+import ConfirmDialog from "../../../components/ConfirmDialog";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
@@ -12,8 +14,9 @@ import { StatusBadge } from "../../../components/billing-shared";
 import { PageHeader, Button, Modal, ActivityTimeline, CommunicationHistory } from "../../../components/billing-ui";
 
 import { currencyStep } from "../../../utils/currency";
+import MovedDateNote from "../../../components/MovedDateNote";
 const STATUS_OPTIONS = [
-  { value: "draft", label: "Draft", color: "bg-slate-100 text-slate-700" },
+  { value: "draft", label: "Waiting for approval", color: "bg-amber-100 text-amber-800" },
   { value: "approved", label: "Approved", color: "bg-indigo-100 text-indigo-700" },
   { value: "issued", label: "Issued", color: "bg-blue-100 text-blue-700" },
   { value: "partially_applied", label: "Partially Applied", color: "bg-amber-100 text-amber-700" },
@@ -47,6 +50,7 @@ export default function CreditNoteDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(null);
+  const [confirmAction, setConfirmAction] = useState(null);
 
   const [showApplyModal, setShowApplyModal] = useState(false);
   const [applyForm, setApplyForm] = useState({ invoice_id: "", amount: "" });
@@ -247,6 +251,7 @@ export default function CreditNoteDetailPage() {
             </>
           }
         />
+        <MovedDateNote type="credit_note" id={cn.id} />
 
         {error && (
           <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
@@ -294,7 +299,7 @@ export default function CreditNoteDetailPage() {
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded-lg bg-amber-50 p-4">
-                <p className="text-xs font-medium text-amber-600">Remaining Balance</p>
+                <p className="text-xs font-medium text-amber-700">Remaining Balance</p>
                 <p className="mt-1 text-lg font-bold text-amber-700 whitespace-nowrap">{formatDisplayCurrency(cn.remaining_amount, "—", currency)}</p>
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
@@ -309,14 +314,14 @@ export default function CreditNoteDetailPage() {
               <Button size="sm" variant="secondary" icon={Printer} onClick={() => window.print()} className="w-full">Print</Button>
               <Button size="sm" variant="secondary" icon={Download} onClick={handleDownloadPdf} className="w-full">Download</Button>
               {isDraft && (canApprove ? (
-                <Button size="sm" variant="secondary" icon={CheckCircle} loading={actionLoading === "approve"} onClick={() => handleAction("approve", () => creditNoteApi.approve(cn.id))} className="col-span-2 w-full">Approve</Button>
+                <Button size="sm" variant="secondary" icon={CheckCircle} loading={actionLoading === "approve"} onClick={() => setConfirmAction("approve")} className="col-span-2 w-full">Approve</Button>
               ) : (
                 <div className="col-span-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" title="Only a Finance Approver can approve this credit note. This separation of duties cannot be bypassed from your role.">
-                  <span className="font-medium">Approval requires a Finance Approver.</span> Ask your Finance Approver to review this credit note — your role ({role || "unknown"}) cannot approve it.
+                  <span className="font-medium">Approval requires a Finance Approver.</span> Ask your Finance Approver to review this credit note — your role ({ROLE_LABELS[role] || role || "unknown"}) cannot approve it. They decide it in Approvals and you will be told the result.
                 </div>
               ))}
               {isApproved && (
-                <Button size="sm" variant="primary" icon={Send} loading={actionLoading === "issue"} onClick={() => handleAction("issue", () => creditNoteApi.issue(cn.id))} className="col-span-2 w-full">Issue</Button>
+                <Button size="sm" variant="primary" icon={Send} loading={actionLoading === "issue"} onClick={() => setConfirmAction("issue")} className="col-span-2 w-full">Issue</Button>
               )}
               {canApply && (
                 <Button size="sm" variant="primary" icon={Wallet} onClick={() => { setApplyForm({ invoice_id: cn.invoice_id ? String(cn.invoice_id) : "", amount: String(cn.remaining_amount || "") }); setFormError(null); setShowApplyModal(true); }} className="col-span-2 w-full">Apply to Invoice</Button>
@@ -468,6 +473,23 @@ export default function CreditNoteDetailPage() {
         </div>
       )}
 
+      {confirmAction && (
+        <ConfirmDialog
+          title={confirmAction === "approve" ? "Approve this credit note?" : "Issue this credit note?"}
+          message={confirmAction === "approve"
+            ? "Approving confirms the amounts and tax have been checked. It can then be issued."
+            : "Issuing reduces what the customer owes and reverses the tax on the original invoice. An issued credit note cannot be edited; to undo it you must void it with a reason."}
+          confirmLabel={confirmAction === "approve" ? "Approve" : "Issue credit note"}
+          tone="primary"
+          busy={actionLoading === confirmAction}
+          onClose={() => setConfirmAction(null)}
+          onConfirm={async () => {
+            const which = confirmAction;
+            setConfirmAction(null);
+            await handleAction(which, () => (which === "approve" ? creditNoteApi.approve(cn.id) : creditNoteApi.issue(cn.id)));
+          }}
+        />
+      )}
       <Modal
         open={showApplyModal}
         onClose={() => setShowApplyModal(false)}

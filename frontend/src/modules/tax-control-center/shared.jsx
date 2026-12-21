@@ -13,7 +13,7 @@ import { fetchAllPages, listApprovalsInbox, listTaxPeople } from "./taxRegistryS
  * the no-access page. */
 
 export const PANEL = "rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-700 dark:bg-slate-900";
-export const MUTED = "text-slate-500 dark:text-slate-400";
+export const MUTED = "text-slate-600 dark:text-slate-400";
 export const STRONG = "text-slate-900 dark:text-slate-100";
 
 // ── Status badges ────────────────────────────────────────────────────────

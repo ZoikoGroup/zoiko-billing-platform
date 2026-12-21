@@ -24,6 +24,7 @@ Fail-open vs fail-closed (§14, exact split):
 """
 
 from __future__ import annotations
+from app.core.time_utils import utc_now_naive
 
 import logging
 from datetime import datetime, timedelta
@@ -359,13 +360,13 @@ class EntitlementEnforcementService:
 
             counter = UsageMeteringService(self.db).get_or_create_counter(organization_id, resolved.definition.id)
             if counter.soft_warned_at is None:
-                counter.soft_warned_at = datetime.utcnow()
+                counter.soft_warned_at = utc_now_naive()
                 self.db.flush()
                 _emit_usage_signal(
                     self.db, organization_id=organization_id, key=key, event="usage.threshold.reached",
                 )
                 return
-            grace_elapsed = datetime.utcnow() - counter.soft_warned_at > timedelta(days=SOFT_THEN_HARD_GRACE_DAYS)
+            grace_elapsed = utc_now_naive() - counter.soft_warned_at > timedelta(days=SOFT_THEN_HARD_GRACE_DAYS)
             if not grace_elapsed:
                 return
             _emit_usage_signal(self.db, organization_id=organization_id, key=key, event="usage.limit.reached")
@@ -463,7 +464,7 @@ def count_invoices_this_month(db: Session, organization_id: int) -> int:
     current UTC calendar month, matching the key's own name."""
     from app.modules.billing.models import Invoice
 
-    period_start = datetime.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    period_start = utc_now_naive().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     return (
         db.query(Invoice)
         .filter(
@@ -597,7 +598,7 @@ def audit_search_cutoff(db: Session, organization_id: int | None) -> datetime | 
         # 0 is the resolver's safe default for "nothing configured", not a
         # real plan value: no published plan sets a zero-month window.
         return None
-    now = datetime.utcnow()
+    now = utc_now_naive()
     month_index = now.year * 12 + (now.month - 1) - int(months)
     year, month = divmod(month_index, 12)
     return now.replace(year=year, month=month + 1, day=1, hour=0, minute=0, second=0, microsecond=0)

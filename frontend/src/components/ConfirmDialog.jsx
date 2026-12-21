@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef } from "react";
 
-export default function ConfirmDialog({ title, message, confirmLabel = "Delete", onConfirm, onClose, busy }) {
+export default function ConfirmDialog({ title, message, confirmLabel = "Delete", tone = "danger", onConfirm, onClose, busy }) {
   const titleId = useId();
   const messageId = useId();
   const cancelRef = useRef(null);
@@ -46,7 +46,7 @@ export default function ConfirmDialog({ title, message, confirmLabel = "Delete",
         className="bg-white rounded-t-2xl shadow-lg w-full max-w-md p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-xl sm:p-6"
       >
         <h3 id={titleId} className="text-lg font-semibold text-slate-900">{title}</h3>
-        <p id={messageId} className="mt-2 text-sm text-slate-600">{message}</p>
+        <p id={messageId} className="mt-2 text-sm text-slate-700">{message}</p>
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
           <button
             ref={cancelRef}
@@ -59,7 +59,7 @@ export default function ConfirmDialog({ title, message, confirmLabel = "Delete",
           <button
             onClick={onConfirm}
             disabled={busy}
-            className="min-h-11 px-4 py-2 rounded-lg text-sm font-medium text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 sm:min-h-0"
+            className={`min-h-11 px-4 py-2 rounded-lg text-sm font-medium text-white ${tone === "primary" ? "bg-brand-600 hover:bg-brand-700" : "bg-red-600 hover:bg-red-700"} disabled:opacity-50 sm:min-h-0`}
           >
             {busy ? "Working…" : confirmLabel}
           </button>

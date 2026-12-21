@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import hashlib
 import json
 import logging
@@ -873,7 +874,7 @@ class SubscriptionService:
         if sub.cancel_at_period_end:
             sub.status = BillingSubscriptionStatus.CANCELLED
             sub.is_active = False
-            sub.cancelled_at = datetime.utcnow()
+            sub.cancelled_at = utc_now_naive()
             sub.next_billing_at = None
             self.db.commit()
             self._log_event(organization_id, sub.id, "cancelled", None,
@@ -1243,7 +1244,7 @@ class SubscriptionService:
         # monthly subscription was invoiced every other month. It still
         # decides whether there is a next bill at all (one-time / no plan).
         sub.next_billing_at = sub.current_term_end if self.compute_next_billing(sub) is not None else None
-        sub.last_billed_at = datetime.utcnow()
+        sub.last_billed_at = utc_now_naive()
 
         # Status history + subscription event, flushed with the same commit.
         self.db.add(InvoiceStatusHistory(

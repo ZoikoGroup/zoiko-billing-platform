@@ -3,6 +3,7 @@ import { useAuth } from "../../context/AuthContext";
 import {
   listUsers,
   getUserSummary,
+  getApproverStatus,
   inviteUser,
   updateUser,
   deactivateUser,
@@ -10,7 +11,7 @@ import {
 } from "../../service/userManagementService";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import useLatestRequest from "../billing/utils/useLatestRequest";
-import { ROLE_LABELS, ROLES } from "../../config/roles";
+import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLES } from "../../config/roles";
 import {
   X,
   CheckCircle,
@@ -37,7 +38,7 @@ import EmailFieldError from "../../components/EmailFieldError";
 
 const INK = "#0F172A";
 const INK_SOFT = "#374151";
-const INK_FAINT = "#9CA3AF";
+const INK_FAINT = "#5B6B80";
 const PRIMARY = "#2563EB";
 const SUCCESS = "#059669";
 const DANGER = "#DC2626";
@@ -45,7 +46,7 @@ const WARNING = "#D97706";
 const LINE = "#E5E7EB";
 
 const STATUS_STYLES = {
-  active: { bg: "#D1FAE5", color: "#059669", label: "Active" },
+  active: { bg: "#D1FAE5", color: "#047857", label: "Active" },
   invited: { bg: "#EDE9FE", color: "#7C3AED", label: "Invited" },
   inactive: { bg: "#F1F5F9", color: "#64748B", label: "Deactivated" },
 };
@@ -64,6 +65,13 @@ const INVITABLE_ROLES = [
 ];
 
 const PAGE_SIZE = 15;
+
+// The roles the signed-in user may give someone (the server decides; this only mirrors it). While the list is not known
+// the invite list is used, never the full set of roles. The person's current role is always shown so the field is never blank.
+export function assignableRoles(status, currentRole) {
+  const base = Array.isArray(status?.assignable_roles) ? status.assignable_roles : INVITABLE_ROLES;
+  return currentRole && !base.includes(currentRole) && currentRole !== ROLES.SUPER_ADMIN ? [currentRole, ...base] : base;
+}
 
 function getUserStatus(u) {
   if (!u.is_active) return "inactive";
@@ -124,6 +132,19 @@ function SkeletonRow() {
   );
 }
 
+// One line per role under the picker, so the person choosing sees what each role can do. The selected one is marked.
+function RoleDescriptions({ roles, selected }) {
+  return (
+    <ul className="mt-2 space-y-1" aria-label="What each role can do">
+      {roles.filter((r) => ROLE_DESCRIPTIONS[r]).map((r) => (
+        <li key={r} className="text-[11px] leading-snug" style={{ color: r === selected ? INK : INK_FAINT, fontWeight: r === selected ? 600 : 400 }}>
+          <span className="font-semibold">{ROLE_LABELS[r]}:</span> {ROLE_DESCRIPTIONS[r]}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function OrgAdminUserManagementPage() {
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState([]);
@@ -149,6 +170,13 @@ export default function OrgAdminUserManagementPage() {
   // P15 Step 22: per-row loading guard so a resend can't be double-fired by
   // a second click while the first request is still in flight.
   const [resendingId, setResendingId] = useState(null);
+
+  // Org Admin is warned (never blocked) while approvals would go to Zoiko: one admin and no Finance Approver.
+  const [approverStatus, setApproverStatus] = useState(null);
+  const fetchApproverStatus = useCallback(() => {
+    Promise.resolve().then(() => getApproverStatus()).then((res) => setApproverStatus(res || null)).catch(() => setApproverStatus(null));
+  }, []);
+  useEffect(() => { fetchApproverStatus(); }, [fetchApproverStatus]);
 
   const fetchSummary = useCallback(() => {
     setSummaryLoading(true);
@@ -252,7 +280,7 @@ export default function OrgAdminUserManagementPage() {
         showToast(`Invitation sent to ${inviteForm.email}.`);
       }
       fetchUsers(search, page * PAGE_SIZE);
-      fetchSummary();
+      fetchSummary(); fetchApproverStatus();
     } catch (err) {
       setFormError(err.message || "Failed to invite user.");
     } finally {
@@ -289,7 +317,7 @@ export default function OrgAdminUserManagementPage() {
       setEditUser(null);
       showToast("User updated successfully.");
       fetchUsers(search, page * PAGE_SIZE);
-      fetchSummary();
+      fetchSummary(); fetchApproverStatus();
     } catch (err) {
       setFormError(err.message || "Failed to update user.");
     } finally {
@@ -304,7 +332,7 @@ export default function OrgAdminUserManagementPage() {
       setConfirmAction(null);
       showToast("User deactivated successfully.");
       fetchUsers(search, page * PAGE_SIZE);
-      fetchSummary();
+      fetchSummary(); fetchApproverStatus();
     } catch (err) {
       showToast(err.message || "Failed to deactivate user.", "error");
     } finally {
@@ -319,7 +347,7 @@ export default function OrgAdminUserManagementPage() {
       setConfirmAction(null);
       showToast("User reactivated successfully.");
       fetchUsers(search, page * PAGE_SIZE);
-      fetchSummary();
+      fetchSummary(); fetchApproverStatus();
     } catch (err) {
       showToast(err.message || "Failed to reactivate user.", "error");
     } finally {
@@ -373,6 +401,17 @@ export default function OrgAdminUserManagementPage() {
           Invite User
         </button>
       </div>
+
+      {approverStatus?.warn_no_finance_approver ? (
+        <div role="status" data-testid="no-finance-approver-warning" className="mb-6 flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm"
+          style={{ background: "#FFFBEB", borderColor: "#FCD34D", color: "#78350F" }}>
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+          <p>
+            <span className="font-semibold">{approverStatus.message || "Approvals will go to Zoiko until you add a Finance Approver."}</span>{" "}
+            Invite a user as Finance Approver to have your own organization check credit notes, refunds, tax changes and period close.
+          </p>
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
         {summaryLoading ? (
@@ -443,6 +482,7 @@ export default function OrgAdminUserManagementPage() {
             </div>
             <div className="relative">
               <select
+                aria-label="Filter by role"
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value)}
                 className="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border appearance-none cursor-pointer outline-none transition-colors focus:border-blue-400"
@@ -725,6 +765,7 @@ export default function OrgAdminUserManagementPage() {
                       <option key={r} value={r}>{ROLE_LABELS[r]}</option>
                     ))}
                   </select>
+                  <RoleDescriptions roles={INVITABLE_ROLES} selected={inviteForm.role} />
                 </div>
               </div>
               <label className="flex items-center gap-2 text-sm" style={{ color: INK_SOFT }}>
@@ -828,10 +869,11 @@ export default function OrgAdminUserManagementPage() {
                   className="w-full text-sm px-3 py-2.5 rounded-lg border outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100 bg-white"
                   style={{ borderColor: LINE, color: INK }}
                 >
-                  {Object.values(ROLES).filter(r => r !== ROLES.SUPER_ADMIN).map((r) => (
+                  {assignableRoles(approverStatus, editUser.role).map((r) => (
                     <option key={r} value={r}>{ROLE_LABELS[r]}</option>
                   ))}
                 </select>
+                <RoleDescriptions roles={assignableRoles(approverStatus, editUser.role)} selected={editForm.role} />
               </div>
               {editUser.id !== currentUser?.id && (
                 <label className="flex items-center gap-2 text-sm" style={{ color: INK_SOFT }}>

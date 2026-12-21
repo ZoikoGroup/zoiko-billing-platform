@@ -31,7 +31,7 @@ import {
   useUnsavedChangesGuard,
 } from "../../../components/billing-ui";
 import { SubscriptionLimitReached } from "../../../components/billing-shared";
-import { getCurrencySelectOptions, getCountrySelectOptions, currencyStep} from "../../../utils/currency";
+import { getCurrencySelectOptions, getCountrySelectOptions, amountInputProps } from "../../../utils/currency";
 import { getCustomerTaxFields } from "../utils/countryIntelligence";
 import { nameFieldError } from "../../../utils/text-validation";
 import { phoneInput, phoneProblem, PHONE_HINT } from "../../../utils/phone-rules";
@@ -268,12 +268,9 @@ export default function CustomerFormDialog({
               <input
                 id={`${idp}-credit_limit`}
                 type="number"
-                min="0"
-                step={currencyStep(values.currency)}
-                inputMode="decimal"
+                {...amountInputProps(values.currency)}
                 value={values.credit_limit ?? ""}
                 onChange={set("credit_limit")}
-                placeholder="0.00"
                 className={FORM_CONTROL_CLASS}
               />
             </Field>

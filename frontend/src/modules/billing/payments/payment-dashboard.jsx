@@ -362,7 +362,7 @@ export default function PaymentDashboardPage() {
         <StatCard title="Pending" value={kpis.pendingCount.toLocaleString()} icon={Clock} color={CARD_GRADIENTS[2]} subtitle={formatDisplayCurrency(kpis.pendingAmount, baseCurrency)} href="/billing/payments?status=pending" />
         <StatCard title="Failed" value={kpis.failedCount.toLocaleString()} icon={XCircle} color={CARD_GRADIENTS[3]} href="/billing/payments?status=failed" />
       </div>
-      <p className="-mt-4 text-xs text-slate-400">
+      <p className="-mt-4 text-xs text-slate-600">
         Status and method charts below are drawn from the {AGGREGATION_WINDOW} most recent payments; every card and the monthly trend use the full org total.
       </p>
 

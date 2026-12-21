@@ -16,6 +16,8 @@ from app.modules.tax.quote_models import CreditNoteTaxLine
 from tests.test_tax_india_einvoice import _cert_flags_off, _ready, _record, fake, india, w  # noqa: F401
 from tests.test_tax_phase3a_governed import _approved_fx_jpy_to_gbp, buyer, draft, finalize, quote
 
+pytestmark = pytest.mark.usefixtures("fixed_fx_rate")
+
 
 def test_t18_kwd_quote_invoice_and_credit_keep_three_decimals(w):    # noqa: F811
     cust = buyer(w, verified=False, code="KWDC")

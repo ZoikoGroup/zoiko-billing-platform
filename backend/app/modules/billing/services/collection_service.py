@@ -1,3 +1,4 @@
+from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime
 from decimal import Decimal
@@ -180,7 +181,7 @@ class CollectionService:
         old_status = case.status.value
         case.status = CollectionsStatus.RESOLVED
         case.resolution = resolution
-        case.resolved_at = datetime.utcnow()
+        case.resolved_at = utc_now_naive()
         if amount_collected is not None:
             cur = self._invoice_currency(case)
             case.amount_collected = round_money(

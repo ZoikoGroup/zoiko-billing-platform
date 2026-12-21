@@ -119,6 +119,80 @@ def count_queries(db):
     return _Guard()
 
 
+from app.modules.billing.services.exchange_rate_service import ExchangeRateService as _FxService
+
+# The real methods, kept so a test of the HTTP code itself (with httpx faked, no network) can put them back.
+_REAL_FX_METHODS = {name: getattr(_FxService, name) for name in ("_fetch_live_rate", "_fetch_all_rates")}
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "live_fx: the test may call the live exchange-rate provider (open.er-api.com). No test uses this today.",
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_live_fx_calls_in_tests(request, monkeypatch):
+    """Backlog BACKLOG-FX-TESTS-MOCK (18 Dec 2026): a test must never reach open.er-api.com. Both methods that make
+    the HTTP call raise, so a test that depends on a live rate fails loudly instead of using the network. Give the
+    test a saved rate (a BillingConfiguration row) or patch the method with a fake that returns a fixed Decimal.
+    A test patches these two methods itself with its own monkeypatch (that wins over this one). A test that really
+    needs the provider carries @pytest.mark.live_fx; none does."""
+    if request.node.get_closest_marker("live_fx"):
+        yield
+        return
+    from app.modules.billing.services.exchange_rate_service import ExchangeRateService
+
+    def _blocked(*args, **kwargs):
+        raise RuntimeError("live FX call in a test")
+
+    monkeypatch.setattr(ExchangeRateService, "_fetch_live_rate", _blocked)
+    monkeypatch.setattr(ExchangeRateService, "_fetch_all_rates", _blocked)
+    yield
+
+
+@pytest.fixture()
+def fixed_fx_rate(monkeypatch):
+    """A test that creates credit notes (or anything else that converts a document currency to the organisation's
+    base currency through ExchangeRateService.get_rate) gets a fixed Decimal rate of 1 instead of the live provider.
+    Used module-wide with `pytestmark = pytest.mark.usefixtures("fixed_fx_rate")`. The amounts these tests assert are
+    tax and rounding behaviour, not the conversion, so a rate of 1 changes none of them. _fetch_all_rates stays blocked.
+
+    A rate of 1 means these tests do NOT prove currency conversion. Conversion stays covered by the FX tests that
+    put the real methods back with real_fx_methods (for example test_automatic_live_rate_cache_write_is_audited)
+    and by tests/test_exchange_rate_background_refresh.py and test_tax_fx_policy.py."""
+    from datetime import datetime, timezone
+    from decimal import Decimal
+
+    def _fixed(self, config, from_currency, to_currency):
+        return Decimal("1"), "live_api", datetime.now(timezone.utc)
+
+    monkeypatch.setattr(_FxService, "_fetch_live_rate", _fixed)
+
+
+@pytest.fixture()
+def real_fx_methods(monkeypatch):
+    """For a test of ExchangeRateService's own HTTP code: it puts the real methods back, so the test MUST fake
+    httpx.Client itself (as test_automatic_live_rate_cache_write_is_audited does). It still never reaches the network."""
+    for name, real in _REAL_FX_METHODS.items():
+        monkeypatch.setattr(_FxService, name, real)
+
+
+@pytest.fixture(autouse=True)
+def _rollout_cache_is_empty_and_never_reads_the_database():
+    """Rollout controls (17 Dec 2026): with nothing set the mode comes from the environment and code defaults. The
+    in-memory test database has ONE connection, so a rollout read that closes its own session would roll back the
+    test's open transaction (production reads on its own connection). Tests of the console invalidate the cache."""
+    import time
+
+    from app.core import rollout
+
+    rollout._cache["at"], rollout._cache["rows"] = time.monotonic() + 10 ** 9, {}
+    yield
+    rollout.invalidate()
+
+
 @pytest.fixture(autouse=True)
 def _regression_gate_off_by_default():
     """ZB-TAX-ARCH-001 Phase 7 PR 2: approving a rule pack or staged rate needs

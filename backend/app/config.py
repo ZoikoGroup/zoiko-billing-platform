@@ -10,7 +10,7 @@ old repo's app.config.
 """
 
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -366,9 +366,26 @@ class Settings(BaseSettings):
     # Dunning / recurring-billing / overdue-invoice jobs only start if this
     # is explicitly enabled — see app/core/scheduler.py.
     ENABLE_RECURRING_BILLING_SCHEDULER: bool = False
+    # Role alignment (decisions of 15 Dec 2026), see app/core/role_alignment.py. off = today's behaviour; audit = today's
+    # behaviour plus a per-tenant count of requests the aligned rule would refuse; enforce = the aligned rule decides.
+    ROLE_ALIGNMENT_MODE: Literal["off", "audit", "enforce"] = "off"
+    # One mode per action, e.g. {"stripe_connect.manage": "audit"} (JSON in the environment). An action not listed uses
+    # ROLE_ALIGNMENT_MODE. Action names are the ones in the Super Admin report.
+    ROLE_ALIGNMENT_MODES: dict[str, Literal["off", "audit", "enforce"]] = {}
+    # Tenant period close (16 Dec 2026, Part 5): Org Admin requests, Finance Approver approves. off = the feature does
+    # nothing and no document is ever refused or redirected; audit = same, plus a count of documents a closed period would
+    # have redirected; enforce = closed periods apply. Same as ROLE_ALIGNMENT_MODES['tenant_period_close'] (which wins).
+    TENANT_PERIOD_CLOSE: Literal["off", "audit", "enforce"] = "off"
+    # Approval limits (16 Dec 2026, Part 6): below an approved amount per currency, credit notes, refunds, write-offs and
+    # debit notes need no approval. off = everything needs approval as today; audit = same, plus a count of what would skip it;
+    # enforce = approved limits apply.
+    APPROVAL_THRESHOLD_MODE: Literal["off", "audit", "enforce"] = "off"
     # ZoikoSuite outbox: when True an effect is also written to the outbox in the issuing transaction. Default OFF;
     # it never sends anything (the only selectable transport refuses).
     ZOIKOSUITE_OUTBOX_RECORDING: bool = False
+    # Tenant move from legacy to governed tax (17 Dec 2026, Part 3): readiness, dry run, request and switch. Default OFF;
+    # also switchable per tenant in Super Admin > Rollout controls (that wins over this value).
+    TENANT_REGIME_MIGRATION: bool = False
     BILLING_AUTO_EXPIRY_ENABLED: bool = False
     RECURRING_BILLING_INTERVAL_MINUTES: int = 60
     OVERDUE_INVOICE_CHECK_INTERVAL_MINUTES: int = 60

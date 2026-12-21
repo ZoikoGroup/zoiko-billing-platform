@@ -17,6 +17,7 @@ operations. Platform events may reference an org (organization_id) or be
 org-agnostic (NULL), so the two audit domains never overlap.
 """
 
+from app.core.time_utils import utc_now_naive
 import enum
 from datetime import datetime
 
@@ -61,6 +62,9 @@ class PlatformAuditAction(str, enum.Enum):
     SUBMIT = "submit"
     PUBLISH = "publish"
     REJECT = "reject"
+    # Part 1 (18 Dec): rule-pack review comments and fixture signatures (no new table; this log is the record).
+    COMMENT = "comment"
+    SIGN = "sign"
 
     # ── Super Admin MFA (release-blocker pass, Blocker 4) ──────────────
     MFA_ENROLLED = "mfa_enrolled"
@@ -263,8 +267,8 @@ class PlatformSetting(Base):
     # SMTP override rows (category == "email").
     category = Column(String(100), nullable=False, default="general", server_default="general")
     is_public = Column(Boolean, default=False, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
     # Phase 4 (G-02/G-03) — real evidence of WHO last changed this setting.
     # Nullable/additive: rows that predate Phase 4 legitimately have no actor
     # and are surfaced as UNKNOWN in the configuration governance view rather
@@ -297,7 +301,7 @@ class ApprovalRequest(Base):
     id = Column(Integer, primary_key=True, index=True)
     request_type = Column(String(100), nullable=False, index=True)
     requested_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    requested_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    requested_at = Column(DateTime, default=utc_now_naive, nullable=False)
     reason = Column(Text, nullable=True)
     scope = Column(JSON, nullable=True)
     before_state = Column(JSON, nullable=True)
@@ -352,8 +356,8 @@ class BillingKillSwitch(Base):
     # is_enabled()/require_enabled() call (same pattern as grant expiry).
     expires_at = Column(DateTime, nullable=True)
     changed_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    changed_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    changed_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
     changed_by = relationship("User", foreign_keys=[changed_by_user_id])
 
@@ -425,7 +429,7 @@ class PrivilegedTenantAccessGrant(Base):
     correlation_id = Column(String(100), nullable=False, index=True)
     requested_minutes = Column(Integer, nullable=False, default=30, server_default="30")
 
-    requested_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    requested_at = Column(DateTime, default=utc_now_naive, nullable=False)
     activated_at = Column(DateTime, nullable=True)
     expires_at = Column(DateTime, nullable=True, index=True)
     exited_at = Column(DateTime, nullable=True)
@@ -519,7 +523,7 @@ class JobRunLog(Base):
         nullable=False,
         index=True,
     )
-    started_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    started_at = Column(DateTime, default=utc_now_naive, nullable=False, index=True)
     finished_at = Column(DateTime, nullable=True)
     error_message = Column(Text, nullable=True)
 
@@ -584,8 +588,8 @@ class AttentionItem(Base):
     occurrence_count = Column(Integer, nullable=False, default=1, server_default="1")
     correlation_id = Column(String(100), nullable=False, index=True)
 
-    opened_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    last_seen_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    opened_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    last_seen_at = Column(DateTime, default=utc_now_naive, nullable=False)
     acknowledged_at = Column(DateTime, nullable=True)
     assigned_at = Column(DateTime, nullable=True)
     mitigating_at = Column(DateTime, nullable=True)
@@ -644,7 +648,7 @@ class ReconciliationRun(Base):
     # ledger) runs — both use this same table. Never mix the two in a query.
     plane = Column(String(10), nullable=False, default="plane2", server_default="plane2")
     state = Column(CaseInsensitiveEnum(ReconciliationRunState), nullable=False, default=ReconciliationRunState.RUNNING)
-    started_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    started_at = Column(DateTime, nullable=False, default=utc_now_naive)
     finished_at = Column(DateTime, nullable=True)
     trigger = Column(String(20), nullable=False, default="manual")  # manual | scheduled
     checks_total = Column(Integer, nullable=False, default=0)
@@ -712,7 +716,7 @@ class PlatformNotificationRead(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     source = Column(String(20), nullable=False)
     source_id = Column(Integer, nullable=False)
-    read_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    read_at = Column(DateTime, nullable=False, default=utc_now_naive)
 
     __table_args__ = (
         sa.UniqueConstraint("user_id", "source", "source_id", name="uq_platform_notification_reads_item"),
@@ -737,7 +741,7 @@ class ReconciliationPeriodClose(Base):
     unresolved_count = Column(Integer, nullable=False, default=0)
     unresolved_summary = Column(JSON, nullable=True)           # {kind: count}; no entity ids, amounts or names
     requested_by = Column(Integer, ForeignKey("users.id"), nullable=False)
-    requested_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    requested_at = Column(DateTime, nullable=False, default=utc_now_naive)
     closed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     closed_at = Column(DateTime, nullable=True)
     override_by = Column(Integer, ForeignKey("users.id"), nullable=True)

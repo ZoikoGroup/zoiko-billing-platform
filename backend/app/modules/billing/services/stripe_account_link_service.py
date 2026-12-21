@@ -17,6 +17,7 @@ Reconciliation
     (gross, fee, currency) and payout total against the sum of its transactions. Counts and amounts only;
     every difference is flagged, nothing is adjusted, nothing moves money.
 """
+from app.core.time_utils import utc_now_naive
 import hashlib
 import hmac
 import secrets
@@ -144,7 +145,7 @@ class StripeAccountLinkService:
         acct = self.client.retrieve_account(att.connected_account_id)
         if acct.get("id") != att.connected_account_id:
             raise fail
-        StripeConnectService(self.db)._sync_account_fields(row, acct, _derive_status(acct), datetime.utcnow())
+        StripeConnectService(self.db)._sync_account_fields(row, acct, _derive_status(acct), utc_now_naive())
         self.db.commit()
         return {"status": row.status.value if hasattr(row.status, "value") else str(row.status),
                 "charges_enabled": row.charges_enabled, "payouts_enabled": row.payouts_enabled,
@@ -339,7 +340,7 @@ class StripeAccountLinkService:
         if acct.get("id") != row.connected_account_id:
             raise BadRequestException("Stripe returned a different account. Nothing was changed.")
         derived = _derive_status(acct)
-        StripeConnectService(self.db)._sync_account_fields(row, acct, derived, datetime.utcnow())
+        StripeConnectService(self.db)._sync_account_fields(row, acct, derived, utc_now_naive())
         self.db.commit()
         reqs = acct.get("requirements") or {}
         state = {IntegrationConnectionStatus.ACTIVE: "COMPLETE",
