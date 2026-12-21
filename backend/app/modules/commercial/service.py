@@ -73,6 +73,17 @@ def _plan_snapshot(plan: "CommercialPlan") -> dict:
     }
 
 
+
+def _check_price_in_currency(price, currency) -> None:
+    """B3: the price that will be stored must fit its currency's decimals (422), whichever of the two changed."""
+    from app.core.exceptions import ZoikoException
+    from app.modules.commercial.plan_limits import check_price_matches_currency
+
+    try:
+        check_price_matches_currency(price, currency)
+    except ValueError as exc:
+        raise ZoikoException(422, "VALIDATION_ERROR", str(exc))
+
 class CommercialAccountService:
     def __init__(self, db: Session):
         self.db = db
@@ -303,6 +314,9 @@ class CommercialPlanService:
         PHASE 11: an UPDATE platform-audit row is flushed when at least one
         provided field actually changed. No-op updates write no audit row.
         """
+        if currency is not None or price_amount is not None:
+            _check_price_in_currency(price_amount if price_amount is not None else plan.price_amount,
+                                     currency if currency is not None else plan.currency)
         snapshot_before = _plan_snapshot(plan)
         if plan_name is not None:
             plan.plan_name = plan_name
@@ -625,6 +639,9 @@ class CommercialPlanVersionService:
         if unknown:
             raise ValueError(f"Cannot set unknown field(s) on a CommercialPlanVersion: {sorted(unknown)}")
 
+        if "currency" in fields or "price_amount" in fields:
+            _check_price_in_currency(fields["price_amount"] if "price_amount" in fields else version.price_amount,
+                                     fields["currency"] if "currency" in fields else version.currency)
         old_values = _version_snapshot(version)
         for key, value in fields.items():
             setattr(version, key, value)

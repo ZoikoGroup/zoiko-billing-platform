@@ -163,6 +163,18 @@ describe("CreditNoteDetailPage — apply-to-invoice validation", () => {
       expect(amountInput.getAttribute("step")).toBe(step);
     });
 
+  it.each([["JPY", "10.5", /whole number for JPY/], ["KWD", "10.1234", /at most 3 decimal places for KWD/]])(
+    "B3: too many decimals for the credit note's currency is refused before the API call (%s %s)", async (currency, value, message) => {
+      await loadPage({ status: "issued", remaining_amount: 1000, currency });
+      fireEvent.click(screen.getByRole("button", { name: "Apply to Invoice" }));
+      const [invoiceInput, amountInput] = await waitFor(() => screen.getAllByRole("spinbutton"));
+      fireEvent.change(invoiceInput, { target: { value: "5" } });
+      fireEvent.change(amountInput, { target: { value: value } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      await screen.findByText(message);
+      expect(mockApplyToInvoice).not.toHaveBeenCalled();
+    });
+
   it("blocks the API call and shows an error when amount is zero", async () => {
     await loadPage({ status: "issued", remaining_amount: 110 });
 

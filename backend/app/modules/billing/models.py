@@ -1921,6 +1921,22 @@ class InvoiceItem(Base):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+class InvoiceFinalizeKey(Base):
+    """Next batch (B2): the Idempotency-Key store for finalize. One row per (organization, invoice, key); the database
+    UNIQUE constraint, not application code, guarantees a key is recorded once. request_hash tells the same request
+    (replay the first answer) from a different one (409 IDEMPOTENCY_KEY_REUSED)."""
+    __tablename__ = "invoice_finalize_keys"
+    __table_args__ = (UniqueConstraint("organization_id", "invoice_id", "idempotency_key", name="uq_invoice_finalize_key"),)
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
+    invoice_id      = Column(Integer, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
+    idempotency_key = Column(String(255), nullable=False)
+    request_hash    = Column(String(64), nullable=False)
+    created_by      = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class InvoiceStatusHistory(Base):
     __tablename__ = "invoice_status_history"
 

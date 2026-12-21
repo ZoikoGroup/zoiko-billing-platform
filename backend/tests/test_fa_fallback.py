@@ -276,3 +276,22 @@ def test_activation_review_shows_the_registrations_and_who_approved_each(nofa, m
     labels = {v["approved_by"]["how"] for v in view["registrations"]}
     assert {"finance_approver", "org_admin", "single_user_self_approved", "no_check"} <= labels
     assert all("label" in v["approved_by"] for v in view["registrations"])
+
+
+# ── the Approvals page says who decides, by situation (shown even when nothing waits) ──
+
+def test_the_situation_names_who_decides_in_each_of_the_three_cases(nofa):
+    db, org = nofa["db"], nofa["org"].id
+    _user(db, "admin2-sit@p2a.example", UserRole.ORG_ADMIN, org)
+    db.commit()
+    assert fb.active_org_admins(db, org) == 2
+    two = fb.situation_for(db, org, nofa["admin"])
+    assert two["mode"] == "org_admins" and not two["has_finance_approver"] and two["link"] == "/organization-admin/users"
+    for u in db.query(User).filter(User.organization_id == org, User.role == UserRole.ORG_ADMIN).all():
+        u.is_active = u.id == nofa["admin"].id
+    db.commit()
+    assert fb.situation_for(db, org, nofa["admin"])["mode"] == "sole_admin"
+    nofa["approver"].is_active = True
+    db.commit()
+    with_fa = fb.situation_for(db, org, nofa["admin"])
+    assert with_fa["mode"] == "finance_approver" and with_fa["has_finance_approver"]

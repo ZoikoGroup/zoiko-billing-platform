@@ -37,7 +37,7 @@ from app.modules.billing.models import CreditNote as CreditNoteModel
 from app.modules.billing.models import NumberFormat, SequenceReset
 from app.modules.billing.services.customer_service import CustomerService
 from app.modules.billing.services.invoice_service import InvoiceService
-from app.modules.billing.utils.currency_utils import format_amount, round_money
+from app.modules.billing.utils.currency_utils import format_amount, round_money, check_amount_decimals
 from app.services.email_service import send_credit_note_email
 
 logger = logging.getLogger("zoiko_billing")
@@ -546,6 +546,7 @@ class CreditNoteService:
                 f"Credit note currency ({cn.currency}) must match the invoice's currency "
                 f"({invoice.currency}). Cross-currency credit application is not supported."
             )
+        check_amount_decimals(amount, cn.currency or invoice.currency, "Amount")        # B3: the currency's decimals (422)
         if amount > cn.remaining_amount:
             raise BadRequestException(f"Amount exceeds remaining credit of {cn.remaining_amount}")
         remaining_invoice = invoice.balance_due

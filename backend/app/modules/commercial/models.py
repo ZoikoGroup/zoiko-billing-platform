@@ -821,6 +821,8 @@ class PlatformInvoice(Base):
     total_amount = Column(Numeric(14, 2), default=0, nullable=False)
     paid_amount = Column(Numeric(14, 2), default=0, nullable=False)
     balance_due = Column(Numeric(14, 2), default=0, nullable=False)
+    # Total written off so far. balance_due = total_amount - paid_amount - written_off_amount (reconciliation check).
+    written_off_amount = Column(Numeric(14, 2), default=0, server_default="0", nullable=False)
     currency = Column(String(3), default="USD", nullable=False)
 
     # ── Separate lifecycle columns (not merged into status) ─────────────────

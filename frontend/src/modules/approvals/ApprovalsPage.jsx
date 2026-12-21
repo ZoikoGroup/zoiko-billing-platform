@@ -111,6 +111,13 @@ function Diff({ rows }) {
   );
 }
 
+// Who decides, by situation (the server says which one applies).
+export function introFor(mode) {
+  if (mode === "org_admins") return "Your organization has no Finance Approver, so another Org Admin decides (never the person who asked).";
+  if (mode === "sole_admin") return "You're the only admin: you can approve your own requests after confirming. Add a Finance Approver for a second check.";
+  return "A Finance Approver decides these.";
+}
+
 export default function ApprovalsPage({ onChanged }) {
   let auth = null;
   try { auth = useAuth(); } catch { /* outside an AuthProvider */ }  // eslint-disable-line react-hooks/rules-of-hooks
@@ -168,12 +175,18 @@ export default function ApprovalsPage({ onChanged }) {
         <p className="mt-1 text-sm text-slate-700">
           {isFa
             ? "Everything waiting for your decision. Nothing here has taken effect yet. You cannot decide something you requested yourself."
-            : "Everything waiting for your organization's Finance Approver. You can see it here; a Finance Approver decides it."}
+            : introFor(data?.approver_situation?.mode)}
         </p>
       </header>
 
       <SuccessMessage message={done} onDismiss={() => setDone(null)} />
 
+      {!isFa && data?.approver_situation && !data.approver_situation.has_finance_approver && !data.fallback_banner && (
+        <div role="status" data-testid="fallback-banner" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          {data.approver_situation.banner}{" "}
+          <Link to={data.approver_situation.link} className="font-medium underline">Add a Finance Approver</Link>
+        </div>
+      )}
       {data?.fallback_banner && (
         <div role="status" data-testid="fallback-banner" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           {data.fallback_banner.message}{" "}

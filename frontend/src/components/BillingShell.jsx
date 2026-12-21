@@ -100,7 +100,7 @@ export const NAV_SECTIONS = [
       { label: "Product List", href: "/billing/products", icon: Package },
       { label: "Categories", href: "/billing/products/categories", icon: Tags },
       { label: "Usage Billing", href: "/billing/usage-billing", icon: TrendingUp },
-      { label: "Pricing Plans", href: "/billing/products/pricing-plans", icon: CreditCard },
+      { label: "Product Pricing Plans", href: "/billing/products/pricing-plans", icon: CreditCard },
       { label: "Reports", href: "/billing/products/reports", icon: FileText },
       { label: "Settings", href: "/billing/products/settings", icon: SlidersHorizontal },
     ],
@@ -177,9 +177,9 @@ export const NAV_SECTIONS = [
       { label: "Payment List", href: "/billing/payments", icon: Receipt },
       // R3 follow-up 3: org_admin reaches the merged Stripe screen from the Payments & Integrations footer group;
       // billing_admin has no footer group, so the same screen is listed here for that role only.
-      { label: "Stripe", href: "/billing/payments/stripe", icon: Link2, billingAdminOnly: true },
+      { label: "Stripe", href: "/billing/payments/stripe", icon: Link2, billingAdminOnly: true, match: ["/billing/payments/stripe-connect"] },
       { label: "Collections Dashboard", href: "/billing/collections/dashboard", icon: LayoutDashboard },
-      { label: "Receivables & Collections", href: "/billing/collections-receivables", icon: WalletCards },
+      { label: "Receivables & Collections", href: "/billing/collections-receivables", icon: WalletCards, match: ["/billing/collections"] },
       { label: "Credits", href: "/billing/credits", icon: CircleDollarSign },
       { label: "Refund Dashboard", href: "/billing/refunds/dashboard", icon: LayoutDashboard },
       { label: "Refunds", href: "/billing/refunds", icon: Undo2 },
@@ -197,12 +197,13 @@ export const NAV_SECTIONS = [
     label: "Tax",
     icon: CircleDollarSign,
     children: [
-      { label: "Dashboard", href: "/billing/tax/dashboard", icon: LayoutDashboard },
+      // Also the nearest item for any /billing/tax page without a link of its own.
+      { label: "Dashboard", href: "/billing/tax/dashboard", icon: LayoutDashboard, match: ["/billing/tax"] },
       // Legacy (manual) tax: shown only while an entity of the organization is on the LEGACY regime.
-      { label: "Legacy tax (manual)", href: "/billing/tax", icon: CircleDollarSign, legacyTaxOnly: true },
+      { label: "Legacy tax (manual)", href: "/billing/tax", icon: CircleDollarSign, legacyTaxOnly: true, exact: true },
       { label: "Legacy tax configuration", href: "/billing/tax/configuration", icon: Settings, legacyTaxOnly: true },
       { label: "Exceptions", href: "/billing/tax/exceptions", icon: ShieldAlert },
-      { label: "Tax Governance", href: "/billing/tax/governance/overview", icon: ShieldCheck },
+      { label: "Tax Governance", href: "/billing/tax/governance/overview", icon: ShieldCheck, match: ["/billing/tax/governance"] },
       { label: "Reports", href: "/billing/tax/reports", icon: FileText },
       { label: "Settings", href: "/billing/tax/settings", icon: SlidersHorizontal },
     ],
@@ -219,13 +220,15 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
   {
     label: "Command Center",
     items: [
-      { label: "Command Center Hub", href: "/super-admin/command-center", icon: Gauge },
+      // The hub opens the governance, tenant-health, notifications and launch-readiness pages (its lenses and bell link).
+      { label: "Command Center Hub", href: "/super-admin/command-center", icon: Gauge,
+        match: ["/super-admin/governance", "/super-admin/tenant-health", "/super-admin/notifications", "/super-admin/launch-readiness"] },
     ],
   },
   {
     label: "Platform",
     items: [
-      { label: "Organizations", href: "/super-admin/organizations", icon: Building2 },
+      { label: "Organizations", href: "/super-admin/organizations", icon: Building2, match: ["/super-admin/platform/lifecycle"] },
       { label: "Plan Management", href: "/super-admin/plan-management", icon: Repeat },
       { label: "Users", href: "/super-admin/users", icon: UserCog },
       // R2-1: platform_role.manage (platform_administrator); the backend is the authority.
@@ -277,8 +280,9 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
   {
     label: "Finance",
     items: [
-      { label: "Financial Operations Hub", href: "/super-admin/financial-operations", icon: CircleDollarSign },
-      { label: "Products & Pricing", href: "/super-admin/commercial/plans", icon: Package },
+      { label: "Financial Operations Hub", href: "/super-admin/financial-operations", icon: CircleDollarSign, match: ["/super-admin/commercial/invoices"] },
+      // Plans, subscriptions, entitlements, overrides, plan changes, evaluation programs and usage diagnostics are its tabs.
+      { label: "Products & Pricing", href: "/super-admin/commercial/plans", icon: Package, match: ["/super-admin/commercial"] },
     ],
   },
   {
@@ -292,7 +296,7 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
       .includes(user?.platform_role),
     items: [
       {
-        label: "Tax Control Center", href: "/super-admin/tax/inbox", icon: Landmark,
+        label: "Tax Control Center", href: "/super-admin/tax/inbox", icon: Landmark, match: ["/super-admin/tax"],
         visibleTo: (user) => ["tax_reviewer", "tax_publisher"].includes(user?.platform_role),
       },
       {
@@ -329,14 +333,22 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
     label: "Reporting",
     items: [
       { label: "Audit & Evidence", href: "/super-admin/audit-logs", icon: ScrollText },
-      { label: "System Health", href: "/super-admin/reliability", icon: Activity },
+      { label: "System Health", href: "/super-admin/reliability", icon: Activity, match: ["/super-admin/production-readiness"] },
       { label: "Email Delivery", href: "/super-admin/email-delivery", icon: Mail },
     ],
   },
 ];
 
+// Super Admin links that are not in SUPER_ADMIN_NAV_SECTIONS.
+const SUPER_ADMIN_OVERVIEW_ITEM = { label: "Platform Overview", href: "/super-admin/dashboard" };
+const SUPER_ADMIN_OPERATIONS_ITEMS = [
+  { label: "Triage & Attention", href: "/super-admin/triage" },
+  { label: "Kill Switch", href: "/super-admin/kill-switch" },
+];
+
 const TOP_NAV_ITEMS = [
-  { label: "Dashboard", href: "/organization-admin/dashboard", icon: LayoutDashboard, orgAdminOnly: true },
+  // Notifications has no item of its own for an Org Admin (the bell opens it): the Dashboard is the nearest.
+  { label: "Dashboard", href: "/organization-admin/dashboard", icon: LayoutDashboard, orgAdminOnly: true, match: ["/organization-admin/notifications"] },
   { label: "My Organization", href: "/organization-admin/organization", icon: Building2, orgAdminOnly: true },
   { label: "Zoiko Subscription", href: "/billing/workspace/zoiko-subscription", icon: CreditCard, orgAdminOnly: true },
 ];
@@ -359,7 +371,7 @@ export const FOOTER_NAV_ITEMS = [
     icon: Landmark,
     children: [
       { label: "Accounting Export", href: "/organization-admin/accounting-export", icon: FileText },
-      { label: "Stripe", href: "/organization-admin/stripe-onboarding", icon: Link2 },
+      { label: "Stripe", href: "/organization-admin/stripe-onboarding", icon: Link2, match: ["/billing/payments/stripe-connect"] },
       { label: "Payout Reconciliation", href: "/organization-admin/payout-reconciliation", icon: Scale },
     ],
   },
@@ -404,16 +416,42 @@ function isActive(href, pathname, search = "") {
   return pathname === cleanHref || pathname.startsWith(`${cleanHref}/`);
 }
 
+// An item may list extra route prefixes it owns in `match` (so it lights up for all of its sub-pages, e.g. every
+// /billing/tax/governance/* page, not only the link target) and may be `exact` (only its own path, not the pages below it).
+// Several items can match a route: the most specific one is the only one that is current (a tie goes to the exact item,
+// then to the first in the list).
+const cleanPath = (href) => (href || "").split(/[?#]/)[0];
+
+export function matchSpecificity(item, pathname, search = "") {
+  let best = -1;
+  if (item.href) {
+    if (item.exact) {
+      if (pathname === cleanPath(item.href)) best = item.href.length + 0.5;
+    } else if (isActive(item.href, pathname, search)) {
+      best = item.href.length;
+    }
+  }
+  for (const prefix of item.match || []) {
+    if (isActive(prefix, pathname, search)) best = Math.max(best, prefix.length);
+  }
+  return best;
+}
+
+export function pickCurrent(items, pathname, search = "") {
+  let best = null;
+  for (const item of items || []) {
+    const specificity = matchSpecificity(item, pathname, search);
+    if (specificity >= 0 && (!best || specificity > best.specificity)) best = { item, specificity };
+  }
+  return best;
+}
+
 // Among sibling links, only the most specific match is current: on
 // /billing/products/categories both "/billing/products" and
 // "/billing/products/categories" prefix-match, but only Categories is active.
 export function activeChildHref(children, pathname, search = "") {
-  let best = null;
-  for (const child of children || []) {
-    if (!isActive(child.href, pathname, search)) continue;
-    if (!best || child.href.length > best.length) best = child.href;
-  }
-  return best;
+  const best = pickCurrent(children, pathname, search);
+  return best ? best.item.href : null;
 }
 
 // Sidebar sections are single-expand (BUG-11.1, approved product decision):
@@ -434,8 +472,8 @@ const routeKey = (pathname) => pathname;
 function routeSectionLabel(sections, pathname, search) {
   let best = null;
   for (const section of sections || []) {
-    const href = activeChildHref(section.children, pathname, search);
-    if (href && (!best || href.length > best.href.length)) best = { label: section.label, href };
+    const found = pickCurrent(section.children, pathname, search);
+    if (found && (!best || found.specificity > best.specificity)) best = { label: section.label, specificity: found.specificity };
   }
   return best ? best.label : null;
 }
@@ -456,14 +494,15 @@ export function toggleSectionIn(choice, section, pathname, search, sections) {
 
 const sectionPanelId = (label) => `nav-section-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
-function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sectionStyle = false, current, badgeCount }) {
+function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sectionStyle = false, current, badgeCount, currentHref }) {
+  // currentHref: the one link of the whole sidebar that is current (see pickCurrent); without it the item decides alone.
   const hasActiveChild = item.children
-    ? item.children.some((child) => isActive(child.href, pathname, search))
+    ? item.children.some((child) => (currentHref !== undefined ? child.href === currentHref : matchSpecificity(child, pathname, search) >= 0))
     : false;
 
-  const active = isActive(item.href, pathname, search) || hasActiveChild;
-  const currentChildHref = item.children ? activeChildHref(item.children, pathname, search) : null;
-  const selfActive = current ?? isActive(item.href, pathname, search);
+  const active = (currentHref !== undefined ? item.href === currentHref : matchSpecificity(item, pathname, search) >= 0) || hasActiveChild;
+  const currentChildHref = item.children ? (currentHref !== undefined ? currentHref : activeChildHref(item.children, pathname, search)) : null;
+  const selfActive = current ?? (currentHref !== undefined ? item.href === currentHref : matchSpecificity(item, pathname, search) >= 0);
 
   if (item.children) {
     return (
@@ -492,7 +531,7 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
           <div id={sectionPanelId(item.label)} className="mt-1.5 space-y-1 border-l border-white/10 pl-3 ml-[22px]">
             {item.children.map((child) => (
               <MenuItem key={child.label} item={child} pathname={pathname} search={search} onNavigate={onNavigate}
-                current={child.href === currentChildHref} />
+                current={child.href === currentChildHref} currentHref={currentHref} />
             ))}
           </div>
         ) : null}
@@ -504,6 +543,7 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
     <NavLink
       to={item.href ?? "/billing"}
       end
+      data-nav-current={selfActive ? "true" : undefined}
       onClick={onNavigate}
       {...prefetchHandlers(item.href)}
       className={`group flex items-center gap-3 text-sm transition duration-200 ${
@@ -540,12 +580,12 @@ function FlatSectionLabel({ label }) {
   );
 }
 
-function FlatNavItem({ href, icon: Icon, label, pathname, search, onNavigate, collapsed }) {
-  const active = isActive(href, pathname, search);
+function FlatNavItem({ href, icon: Icon, label, active, onNavigate, collapsed }) {
   return (
     <NavLink
       to={href}
       end
+      data-nav-current={active ? "true" : undefined}
       onClick={onNavigate}
       {...prefetchHandlers(href)}
       title={collapsed ? label : undefined}
@@ -588,12 +628,12 @@ function CockpitBadge({ variant, value }) {
   );
 }
 
-function CockpitLink({ to, icon: Icon, label, badge, badgeVariant, pathname, search, onNavigate, collapsed }) {
-  const active = isActive(to, pathname, search);
+function CockpitLink({ to, icon: Icon, label, badge, badgeVariant, active, onNavigate, collapsed }) {
   return (
     <NavLink
       to={to}
       end
+      data-nav-current={active ? "true" : undefined}
       onClick={onNavigate}
       {...prefetchHandlers(to)}
       title={collapsed ? label : undefined}
@@ -750,6 +790,17 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   // Footer groups (Payments & Integrations) take part in the same single-expand accordion as the sections.
   const accordionSections = [...sectionsForRole, ...visibleFooter.filter((item) => item.children)];
 
+  // ONE link of the whole sidebar is current: the most specific match over everything this role sees (top links,
+  // approvals, workspace, every section, footer), so no page lights up two items or the wrong one.
+  const currentHref = pickCurrent([
+    ...(showOrgNav ? visibleTop : []),
+    ...(showApprovals ? [APPROVALS_NAV_ITEM] : []),
+    ...(showFinanceControls ? [FINANCE_CONTROLS_NAV_ITEM] : []),
+    ...(showWorkspace ? WORKSPACE_NAV_ITEMS : []),
+    ...sectionsForRole.flatMap((section) => section.children || [section]),
+    ...visibleFooter.flatMap((item) => item.children || [item]),
+  ], pathname, search)?.item.href ?? null;
+
   // Single-expand: opening a section closes the previously open one. With no
   // explicit toggle on the current route, the section containing the route
   // is the open one (see expandedSectionLabel).
@@ -790,7 +841,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
           </p>
         </div>
         <nav className="min-h-0 flex-1" aria-label="Locked account">
-          <FlatNavItem href={SUBSCRIPTION_PAGE} icon={CreditCard} label="Zoiko Subscription" pathname={pathname} search={search} onNavigate={onNavigate} />
+          <FlatNavItem href={SUBSCRIPTION_PAGE} icon={CreditCard} label="Zoiko Subscription" active={matchSpecificity({ href: SUBSCRIPTION_PAGE }, pathname, search) >= 0} onNavigate={onNavigate} />
         </nav>
         <SidebarFooter onNavigate={onNavigate} />
       </div>
@@ -832,6 +883,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
               <MenuItem
                 key={item.label}
                 item={item}
+                currentHref={currentHref}
                 pathname={pathname}
                 search={search}
                 onNavigate={onNavigate}
@@ -844,11 +896,11 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
         {showApprovals || showFinanceControls ? (
           <div className={`${finance ? "mb-4" : "mb-6"} space-y-1.5`} data-testid="finance-nav">
             {showApprovals ? (
-              <MenuItem item={APPROVALS_NAV_ITEM} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle
+              <MenuItem item={APPROVALS_NAV_ITEM} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle
                 badgeCount={approvalsWaiting} />
             ) : null}
             {showFinanceControls ? (
-              <MenuItem item={FINANCE_CONTROLS_NAV_ITEM} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle />
+              <MenuItem item={FINANCE_CONTROLS_NAV_ITEM} currentHref={currentHref} pathname={pathname} search={search} onNavigate={onNavigate} sectionStyle />
             ) : null}
           </div>
         ) : null}
@@ -863,6 +915,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
                 <MenuItem
                   key={item.label}
                   item={item}
+                  currentHref={currentHref}
                   pathname={pathname}
                   search={search}
                   onNavigate={onNavigate}
@@ -880,6 +933,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
           <MenuItem
             key={section.label}
             item={section}
+            currentHref={currentHref}
             pathname={pathname}
             search={search}
             onNavigate={onNavigate}
@@ -894,6 +948,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
               <MenuItem
                 key={item.label}
                 item={item}
+                currentHref={currentHref}
                 pathname={pathname}
                 search={search}
                 onNavigate={onNavigate}
@@ -915,9 +970,15 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
 // bold gradient-pill active state (see FlatNavItem/CockpitLink's quiet
 // treatment), a collapsible rail, and a real profile/sign-out footer.
 // org_admin/billing_admin keep SidebarContent above, completely unchanged.
-function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleCollapsed }) {
+export function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleCollapsed }) {
   const { pathname, search } = useLocation();
   const { user } = useAuth();
+  // One link is current: the most specific match over everything this person sees.
+  const visibleSuperAdminSections = SUPER_ADMIN_NAV_SECTIONS.filter((section) => !section.visibleTo || section.visibleTo(user))
+    .map((section) => ({ ...section, items: section.items.filter((item) => !item.visibleTo || item.visibleTo(user)) }));
+  const currentHref = pickCurrent([
+    SUPER_ADMIN_OVERVIEW_ITEM, ...visibleSuperAdminSections.flatMap((section) => section.items), ...SUPER_ADMIN_OPERATIONS_ITEMS,
+  ], pathname, search)?.item.href ?? null;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -961,25 +1022,23 @@ function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleColl
             to="/super-admin/dashboard"
             icon={LayoutDashboard}
             label="Platform Overview"
-            pathname={pathname}
-            search={search}
+            active={currentHref === SUPER_ADMIN_OVERVIEW_ITEM.href}
             onNavigate={onNavigate}
             collapsed={collapsed}
           />
         </div>
 
-        {SUPER_ADMIN_NAV_SECTIONS.filter((section) => !section.visibleTo || section.visibleTo(user)).map((section) => (
+        {visibleSuperAdminSections.map((section) => (
           <div key={section.label}>
             {collapsed ? null : <FlatSectionLabel label={section.label} />}
             <div className="space-y-1">
-              {section.items.filter((item) => !item.visibleTo || item.visibleTo(user)).map((item) => (
+              {section.items.map((item) => (
                 <FlatNavItem
                   key={item.href}
                   href={item.href}
                   icon={item.icon}
                   label={item.label}
-                  pathname={pathname}
-                  search={search}
+                  active={currentHref === item.href}
                   onNavigate={onNavigate}
                   collapsed={collapsed}
                 />
@@ -997,8 +1056,7 @@ function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleColl
               label="Triage & Attention"
               badge={cockpit.openIncidents}
               badgeVariant="count"
-              pathname={pathname}
-              search={search}
+              active={currentHref === "/super-admin/triage"}
               onNavigate={onNavigate}
               collapsed={collapsed}
             />
@@ -1008,8 +1066,7 @@ function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleColl
               label="Kill Switch"
               badge={cockpit.killSwitchEnabled}
               badgeVariant="dot"
-              pathname={pathname}
-              search={search}
+              active={currentHref === "/super-admin/kill-switch"}
               onNavigate={onNavigate}
               collapsed={collapsed}
             />

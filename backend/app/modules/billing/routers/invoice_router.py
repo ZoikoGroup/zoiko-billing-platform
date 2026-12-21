@@ -476,12 +476,23 @@ def _finalize_request_hash(invoice_id: int, expected_revision, quote_id) -> str:
 
 
 def _finalize_key_record(db, organization_id: int, invoice_id: int, key: str):
-    from app.modules.billing.models import BillingAuditLog
+    """The recorded key (an object with .request_hash) or None. The store is the invoice_finalize_keys table (one row
+    per key, guaranteed by a UNIQUE constraint). Keys recorded by the earlier code in billing_audit_logs are still
+    honoured (read only), so a deploy in between never forgets a key."""
+    from types import SimpleNamespace
 
+    from app.modules.billing.models import BillingAuditLog, InvoiceFinalizeKey
+
+    row = db.query(InvoiceFinalizeKey).filter(
+        InvoiceFinalizeKey.organization_id == organization_id, InvoiceFinalizeKey.invoice_id == invoice_id,
+        InvoiceFinalizeKey.idempotency_key == key).first()
+    if row is not None:
+        return SimpleNamespace(request_hash=row.request_hash)
     rows = db.query(BillingAuditLog).filter(
         BillingAuditLog.organization_id == organization_id, BillingAuditLog.entity_type == FINALIZE_KEY_ENTITY,
         BillingAuditLog.entity_id == invoice_id).all()
-    return next((r for r in rows if (r.new_values or {}).get("key") == key), None)
+    legacy = next((r for r in rows if (r.new_values or {}).get("key") == key), None)
+    return SimpleNamespace(request_hash=(legacy.new_values or {}).get("request_hash")) if legacy is not None else None
 
 
 def _claim_for_finalize(db, organization_id: int, invoice_id: int) -> bool:
@@ -591,7 +602,7 @@ def commit_invoice(db, invoice_id: int, current_user, expected_revision: Optiona
 
     def _seen():
         record = _finalize_key_record(db, org, invoice_id, key)
-        if record is not None and (record.new_values or {}).get("request_hash") != request_hash:
+        if record is not None and record.request_hash != request_hash:
             raise ConflictException("This Idempotency-Key was already used with a different finalize request.",
                                     error_code="IDEMPOTENCY_KEY_REUSED", extra={"retryable": False})
         return record
@@ -605,14 +616,25 @@ def commit_invoice(db, invoice_id: int, current_user, expected_revision: Optiona
             raise ConflictException("The first request with this Idempotency-Key is still running.",
                                     error_code="FINALIZE_IN_PROGRESS", extra={"retryable": True})
         return _with_operation_id(svc, inv, org)
-    if claimed:                                    # every attempt writes its own record (told apart by `attempt`)
-        import uuid
+    inserted = False
+    if claimed and record is None:                 # the first request with this key records it; the UNIQUE constraint decides
+        from sqlalchemy.exc import IntegrityError
 
-        attempt = uuid.uuid4().hex
-        svc.audit.log_no_commit(org, current_user.id, BillingAuditAction.SEND, FINALIZE_KEY_ENTITY, invoice_id,
-                                new_values={"key": key, "request_hash": request_hash, "attempt": attempt})
-    else:
-        attempt = None
+        from app.modules.billing.models import InvoiceFinalizeKey
+
+        try:
+            db.add(InvoiceFinalizeKey(organization_id=org, invoice_id=invoice_id, idempotency_key=key,
+                                      request_hash=request_hash, created_by=current_user.id))
+            db.flush()
+            inserted = True
+        except IntegrityError:                     # another request recorded this key first: we are the replay
+            db.rollback()
+            _seen()                                # a different request body under the same key -> 409 IDEMPOTENCY_KEY_REUSED
+            _wait_until_not_draft(db, org, invoice_id)
+            if db.query(Invoice.status).filter(Invoice.id == invoice_id).scalar() == InvoiceStatus.DRAFT:
+                raise ConflictException("The first request with this Idempotency-Key is still running.",
+                                        error_code="FINALIZE_IN_PROGRESS", extra={"retryable": True})
+            return _with_operation_id(svc, svc.repo.get_by_id(invoice_id, org), org)
     try:
         return _finalize_answer(svc, invoice_id, current_user, expected_revision, True)
     except (ConflictException, OperationalError) as exc:
@@ -626,15 +648,20 @@ def commit_invoice(db, invoice_id: int, current_user, expected_revision: Optiona
         if db.query(Invoice.status).filter(Invoice.id == invoice_id).scalar() == InvoiceStatus.DRAFT:
             raise ConflictException("Another finalize of this invoice is still running. Try again shortly.",
                                     error_code="FINALIZE_IN_PROGRESS", extra={"retryable": True})
-        from app.modules.billing.models import BillingAuditLog
+        from app.modules.billing.models import InvoiceFinalizeKey
 
-        if attempt is not None:                            # our own record may have been committed on the way: drop it
-            for row in db.query(BillingAuditLog).filter(
-                    BillingAuditLog.organization_id == org, BillingAuditLog.entity_type == FINALIZE_KEY_ENTITY,
-                    BillingAuditLog.entity_id == invoice_id).all():
-                if (row.new_values or {}).get("attempt") == attempt:
-                    db.delete(row)
-            db.commit()
+        if inserted:
+            # Our own record may have been committed on the way (the issuing steps commit before the status changes).
+            # Drop it only when ANOTHER key issued the invoice. If it is the only record, another request with this same
+            # key may be relying on it (it saw our record, skipped its own insert, and won): keep it, so it answers.
+            other_keys = db.query(InvoiceFinalizeKey.id).filter(
+                InvoiceFinalizeKey.organization_id == org, InvoiceFinalizeKey.invoice_id == invoice_id,
+                InvoiceFinalizeKey.idempotency_key != key).count()
+            if other_keys:
+                db.query(InvoiceFinalizeKey).filter(
+                    InvoiceFinalizeKey.organization_id == org, InvoiceFinalizeKey.invoice_id == invoice_id,
+                    InvoiceFinalizeKey.idempotency_key == key).delete(synchronize_session=False)
+                db.commit()
         if _seen() is not None:                            # another request with this key issued it: same answer
             return _with_operation_id(svc, svc.repo.get_by_id(invoice_id, org), org)
         if isinstance(exc, ConflictException):

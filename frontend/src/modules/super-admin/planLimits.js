@@ -1,3 +1,5 @@
+import { getCurrencyDecimals } from "../../utils/currency";
+
 // Allowed ranges for a commercial plan's price and limits. Mirrors
 // backend/app/modules/commercial/plan_limits.py (the server enforces the same
 // bounds with a 422) — keep the two in step. Blank always stays allowed:
@@ -13,6 +15,19 @@ export const PLAN_MAX_USERS_MAX = 100_000;
 export const PLAN_MAX_STORAGE_GB_MIN = 1;
 export const PLAN_MAX_STORAGE_GB_MAX = 100_000;
 
+// B3: decimals a price may have in `currency`: the currency's own (JPY 0, KWD 3) but never more than the stored column
+// holds (2). Mirrors price_decimals_allowed in backend/app/modules/commercial/plan_limits.py. No currency: 2.
+export function planPriceDecimals(currency) {
+  const code = String(currency || "").trim();
+  if (!code) return PLAN_PRICE_DECIMAL_PLACES;
+  return Math.min(getCurrencyDecimals(code), PLAN_PRICE_DECIMAL_PLACES);
+}
+
+export function planPriceStep(currency) {
+  const places = planPriceDecimals(currency);
+  return places === 0 ? "1" : `0.${"0".repeat(places - 1)}1`;
+}
+
 const fmt = (n) => n.toLocaleString("en-US");
 
 export const PLAN_LIMIT_HINTS = {
@@ -23,7 +38,7 @@ export const PLAN_LIMIT_HINTS = {
 
 const isBlank = (v) => v === "" || v === null || v === undefined || String(v).trim() === "";
 
-export function validatePlanPrice(value) {
+export function validatePlanPrice(value, currency) {
   if (isBlank(value)) return null;
   const text = String(value).trim();
   const n = Number(text);
@@ -32,11 +47,18 @@ export function validatePlanPrice(value) {
   }
   // Count decimals on the typed text (not the float), so 50 decimal places
   // are caught exactly. Trailing zeros don't change the value and are fine.
+  const places = planPriceDecimals(currency);
   const fraction = /^\d*\.(\d+)$/.exec(text);
   const tooPrecise = /e/i.test(text)
-    ? !Number.isInteger(Math.round(n * 10 ** PLAN_PRICE_DECIMAL_PLACES * 1e6) / 1e6)
-    : Boolean(fraction && fraction[1].replace(/0+$/, "").length > PLAN_PRICE_DECIMAL_PLACES);
-  if (tooPrecise) return `Price can have at most ${PLAN_PRICE_DECIMAL_PLACES} decimal places.`;
+    ? !Number.isInteger(Math.round(n * 10 ** places * 1e6) / 1e6)
+    : Boolean(fraction && fraction[1].replace(/0+$/, "").length > places);
+  if (tooPrecise) {
+    const cur = String(currency || "").trim().toUpperCase();
+    const where = cur ? ` for ${cur}` : "";
+    return places === 0
+      ? `Price must be a whole number${where}.`
+      : `Price can have at most ${places} decimal place${places === 1 ? "" : "s"}${where}.`;
+  }
   return null;
 }
 
@@ -67,7 +89,7 @@ export const validatePlanMaxStorageGb = (value) =>
 /** Per-field error messages ({} when everything is valid or blank). */
 export function planLimitErrors(form) {
   const errors = {};
-  const price = validatePlanPrice(form?.price_amount);
+  const price = validatePlanPrice(form?.price_amount, form?.currency);
   const users = validatePlanMaxUsers(form?.max_users);
   const storage = validatePlanMaxStorageGb(form?.max_storage_gb);
   if (price) errors.price_amount = price;

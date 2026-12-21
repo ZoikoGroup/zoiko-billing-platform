@@ -248,16 +248,6 @@ class InvoiceRepository(BaseRepository[Invoice]):
         self.db.refresh(inv)
         return inv
 
-    def mark_paid(self, id: int, organization_id: int, amount: Decimal) -> Invoice:
-        inv = self.get_by_id(id, organization_id)
-        inv.paid_amount = amount
-        inv.balance_due = inv.total_amount - amount
-        inv.status = InvoiceStatus.PAID if inv.balance_due <= 0 else InvoiceStatus.PARTIALLY_PAID
-        inv.paid_at = utc_now_naive()
-        self.db.commit()
-        self.db.refresh(inv)
-        return inv
-
     def get_dashboard_stats(self, organization_id: int, period: Optional[str] = None, currency_rates: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
         """Invoicing reports headline row, on the canonical definitions
         (services/metrics.py): total_amount is billed revenue in the period,

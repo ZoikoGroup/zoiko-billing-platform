@@ -21,7 +21,7 @@ pytestmark = pytest.mark.skipif(
 
 from app.core.exceptions import ZoikoException  # noqa: E402
 from app.modules.billing.models import (  # noqa: E402
-    BillingAuditLog, BillingCustomer, Invoice, InvoiceItem, InvoiceStatus, InvoiceStatusHistory,
+    BillingCustomer, Invoice, InvoiceFinalizeKey, InvoiceItem, InvoiceStatus, InvoiceStatusHistory,
 )
 from app.modules.billing.routers.invoice_router import commit_invoice  # noqa: E402
 
@@ -90,9 +90,8 @@ def _issued(engine, org_id, invoice_id):
         return (s.get(Invoice, invoice_id).status == InvoiceStatus.SENT,
                 s.query(InvoiceStatusHistory).filter(InvoiceStatusHistory.invoice_id == invoice_id,
                                                      InvoiceStatusHistory.to_status == InvoiceStatus.SENT).count(),
-                s.query(BillingAuditLog).filter(BillingAuditLog.organization_id == org_id,
-                                                BillingAuditLog.entity_type == "InvoiceFinalizeKey",
-                                                BillingAuditLog.entity_id == invoice_id).count())
+                s.query(InvoiceFinalizeKey).filter(InvoiceFinalizeKey.organization_id == org_id,
+                                                   InvoiceFinalizeKey.invoice_id == invoice_id).count())
 
 
 def test_same_key_two_concurrent_finalizes_issue_one_document_and_both_answer_it(engine):

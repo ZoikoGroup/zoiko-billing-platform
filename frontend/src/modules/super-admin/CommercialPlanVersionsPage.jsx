@@ -34,7 +34,7 @@ import {
   formatDateTime,
   displayValue,
 } from "./constants";
-import { PLAN_LIMIT_HINTS, PLAN_LIMIT_INPUT_PROPS, planLimitErrors } from "./planLimits";
+import { PLAN_LIMIT_HINTS, PLAN_LIMIT_INPUT_PROPS, planLimitErrors, planPriceStep } from "./planLimits";
 
 const HUB_NAME = "Products & Pricing";
 const PLANS_PATH = "/super-admin/commercial/plans";
@@ -398,7 +398,7 @@ function DraftModal({ open, onClose, mode, source, sourceLabel, planName, onSubm
           <input id="cv-currency" maxLength={3} value={form.currency} onChange={set("currency")} placeholder="USD" className={`${FORM_CONTROL_CLASS} uppercase`} />
         </Field>
         <Field label="Price" htmlFor="cv-price" hint={PLAN_LIMIT_HINTS.price_amount} error={limitErrors.price_amount}>
-          <input id="cv-price" type="number" {...PLAN_LIMIT_INPUT_PROPS.price_amount} aria-invalid={limitErrors.price_amount ? true : undefined} value={form.price_amount} onChange={set("price_amount")} className={FORM_CONTROL_CLASS} />
+          <input id="cv-price" type="number" {...PLAN_LIMIT_INPUT_PROPS.price_amount} step={planPriceStep(form.currency)} aria-invalid={limitErrors.price_amount ? true : undefined} value={form.price_amount} onChange={set("price_amount")} className={FORM_CONTROL_CLASS} />
         </Field>
         <div className="hidden sm:block" aria-hidden="true" />
         <Field label="Max users" htmlFor="cv-users" hint={PLAN_LIMIT_HINTS.max_users} error={limitErrors.max_users}>

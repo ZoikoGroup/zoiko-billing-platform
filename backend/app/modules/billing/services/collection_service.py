@@ -36,7 +36,7 @@ from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import safe_commit_and_refresh, filter_allowed
 from app.modules.billing.services.customer_service import CustomerService
 from app.modules.billing.services.settings_service import BillingConfigurationService
-from app.modules.billing.utils.currency_utils import money_json, round_money
+from app.modules.billing.utils.currency_utils import money_json, round_money, check_amount_decimals
 from app.modules.billing.utils.date_utils import days_overdue as compute_days_overdue
 from app.services.email_service import send_collections_notice_email
 
@@ -136,7 +136,10 @@ class CollectionService:
 
     def update_case(self, case_id: int, organization_id: int, updated_by: int, **data: Any) -> CollectionsCase:
         data = filter_allowed(data, COLLECTION_ALLOWED_FIELDS)
-        self.repo.get_by_id(case_id, organization_id)
+        case = self.repo.get_by_id(case_id, organization_id)
+        for field, label in (("amount_collected", "Amount collected"), ("total_outstanding", "Total outstanding")):
+            if data.get(field) is not None:                                  # B3: the invoice currency's decimals (422)
+                check_amount_decimals(data[field], self._invoice_currency(case), label)
         updated = self.repo.update(case_id, organization_id, **data)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "CollectionsCase", case_id)
         return updated
@@ -178,6 +181,8 @@ class CollectionService:
         amount_collected: Optional[Decimal] = None,
     ) -> CollectionsCase:
         case = self.repo.get_by_id(case_id, organization_id)
+        if amount_collected is not None:
+            check_amount_decimals(amount_collected, self._invoice_currency(case), "Amount collected")   # B3 (422), before any change
         old_status = case.status.value
         case.status = CollectionsStatus.RESOLVED
         case.resolution = resolution

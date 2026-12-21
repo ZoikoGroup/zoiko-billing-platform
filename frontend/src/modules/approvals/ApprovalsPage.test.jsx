@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -6,10 +6,11 @@ import { MemoryRouter } from "react-router-dom";
 vi.mock("../../service/approvalsService", () => ({
   listApprovals: vi.fn(), approveItem: vi.fn(), rejectItem: vi.fn(),
 }));
-vi.mock("../../context/AuthContext", () => ({ useAuth: () => ({ role: "finance_approver" }) }));
-vi.mock("../../api/client", () => ({ getStoredUser: () => ({ role: "finance_approver" }) }));
+const who = { role: "finance_approver" };
+vi.mock("../../context/AuthContext", () => ({ useAuth: () => ({ role: who.role }) }));
+vi.mock("../../api/client", () => ({ getStoredUser: () => ({ role: who.role }) }));
 
-import ApprovalsPage from "./ApprovalsPage";
+import ApprovalsPage, { introFor } from "./ApprovalsPage";
 import { listApprovals, approveItem, rejectItem } from "../../service/approvalsService";
 
 const item = (over = {}) => ({
@@ -131,5 +132,48 @@ describe("Changed or already decided", () => {
     renderPage();
     await screen.findByText("Credit note CN-1");
     expect(screen.queryByTestId("fallback-banner")).not.toBeInTheDocument();
+  });
+});
+
+describe("ApprovalsPage intro and banner by situation", () => {
+  const BANNER = "Your organization has no Finance Approver";
+  const situation = (mode) => ({ mode, has_finance_approver: mode === "finance_approver", link: "/organization-admin/users", banner: `${BANNER}, so an Org Admin decides these.` });
+  beforeEach(() => { who.role = "org_admin"; });
+  afterAll(() => { who.role = "finance_approver"; });
+
+  it("the three intro texts", () => {
+    expect(introFor("finance_approver")).toBe("A Finance Approver decides these.");
+    expect(introFor("org_admins")).toBe("Your organization has no Finance Approver, so another Org Admin decides (never the person who asked).");
+    expect(introFor("sole_admin")).toBe("You're the only admin: you can approve your own requests after confirming. Add a Finance Approver for a second check.");
+  });
+
+  it("organization has a Finance Approver: that text, and no banner", async () => {
+    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: situation("finance_approver") });
+    renderPage();
+    expect(await screen.findByText("A Finance Approver decides these.")).toBeInTheDocument();
+    expect(screen.queryByTestId("fallback-banner")).toBeNull();
+  });
+
+  it("no Finance Approver and 2+ Org Admins: another Org Admin decides, and the add-Finance-Approver banner shows even with nothing waiting", async () => {
+    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: situation("org_admins") });
+    renderPage();
+    expect(await screen.findByText(/another Org Admin decides \(never the person who asked\)/)).toBeInTheDocument();
+    const banner = screen.getByTestId("fallback-banner");
+    expect(within(banner).getByRole("link", { name: "Add a Finance Approver" })).toHaveAttribute("href", "/organization-admin/users");
+  });
+
+  it("sole Org Admin: may approve their own after confirming, and the banner shows", async () => {
+    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: situation("sole_admin") });
+    renderPage();
+    expect(await screen.findByText(/You're the only admin: you can approve your own requests after confirming/)).toBeInTheDocument();
+    expect(screen.getByTestId("fallback-banner")).toBeInTheDocument();
+  });
+
+  it("the Finance Approver's own intro is unchanged and has no banner", async () => {
+    who.role = "finance_approver";
+    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: situation("org_admins") });
+    renderPage();
+    expect(await screen.findByText(/Everything waiting for your decision/)).toBeInTheDocument();
+    expect(screen.queryByTestId("fallback-banner")).toBeNull();
   });
 });

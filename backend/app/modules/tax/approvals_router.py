@@ -50,6 +50,7 @@ def list_approvals(tab: Optional[str] = Query(None), db: Session = Depends(get_d
     return {"items": approvals_inbox.view_for(shown, viewer, db, organization_id), "counts": approvals_inbox.counts(items),
             "other_tax_approvals": approvals_inbox.other_tax_approvals(db, organization_id),
             "fallback_banner": approval_fallback.banner_for(db, organization_id, viewer, items),
+            "approver_situation": approval_fallback.situation_for(db, organization_id, viewer),
             "tabs": [{"key": t, "label": approvals_inbox.TAB_LABELS[t]} for t in approvals_inbox.TABS]}
 
 

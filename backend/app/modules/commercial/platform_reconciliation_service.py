@@ -58,7 +58,8 @@ class PlatformReconciliationService:
     # Checks
     # ------------------------------------------------------------------
     def _check_invoice_balances(self) -> list[ReconciliationException]:
-        """Check 1: balance_due == total_amount - paid_amount on non-draft invoices."""
+        """Check 1: balance_due == total_amount - paid_amount - written_off_amount on non-draft invoices.
+        (Applied credit notes would be a further term; platform credit notes are not applied to invoices yet.)"""
         exceptions = []
         rows = (
             self.db.query(PlatformInvoice)
@@ -66,7 +67,8 @@ class PlatformReconciliationService:
             .all()
         )
         for inv in rows:
-            expected = (inv.total_amount or Decimal("0")) - (inv.paid_amount or Decimal("0"))
+            expected = ((inv.total_amount or Decimal("0")) - (inv.paid_amount or Decimal("0"))
+                        - (inv.written_off_amount or Decimal("0")))
             if abs(expected - (inv.balance_due or Decimal("0"))) > Decimal("0.005"):
                 exceptions.append(
                     ReconciliationException(
@@ -78,6 +80,7 @@ class PlatformReconciliationService:
                             "currency": inv.currency,
                             "total_amount": str(inv.total_amount),
                             "paid_amount": str(inv.paid_amount),
+                            "written_off_amount": str(inv.written_off_amount or 0),
                             "balance_due": str(inv.balance_due),
                             "expected_balance_due": str(expected),
                         },

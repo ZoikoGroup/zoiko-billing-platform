@@ -38,6 +38,7 @@ from app.modules.commercial.models import (
     PlatformPayment,
     PlatformPaymentAllocation,
 )
+from app.modules.commercial.platform_invoice_service import apply_balance_change
 from app.modules.super_admin.audit_service import PlatformAuditService
 from app.modules.super_admin.models import PlatformAuditAction
 
@@ -89,24 +90,33 @@ class PlatformPaymentService:
         if amount <= 0:
             raise ValueError("Payment amount must be positive")
 
-        # Generate payment number
-        payment_number = self._next_payment_number()
+        # The number is "last + 1", so two requests at once can pick the same one. The unique index refuses the second
+        # insert; it is retried inside a savepoint with the next free number, so no payment is lost.
+        from sqlalchemy.exc import IntegrityError
 
-        payment = PlatformPayment(
-            commercial_account_id=account_id,
-            payment_number=payment_number,
-            transaction_id=transaction_id,
-            status=PlatformPaymentStatus.CLEARED if payment_method in ("manual", "wire_transfer", "ach") else PlatformPaymentStatus.PENDING,
-            amount=amount,
-            currency=currency,
-            payment_method=payment_method,
-            processor_account_identity=ZOIKO_PLATFORM_PROCESSOR_IDENTITY,
-            cleared_at=utc_now_naive() if payment_method in ("manual", "wire_transfer", "ach") else None,
-            notes=notes,
-            created_by=actor_id,
-        )
-        self.db.add(payment)
-        self.db.flush()
+        payment = None
+        for attempt in range(10):
+            payment = PlatformPayment(
+                commercial_account_id=account_id,
+                payment_number=self._next_payment_number(),
+                transaction_id=transaction_id,
+                status=PlatformPaymentStatus.CLEARED if payment_method in ("manual", "wire_transfer", "ach") else PlatformPaymentStatus.PENDING,
+                amount=amount,
+                currency=currency,
+                payment_method=payment_method,
+                processor_account_identity=ZOIKO_PLATFORM_PROCESSOR_IDENTITY,
+                cleared_at=utc_now_naive() if payment_method in ("manual", "wire_transfer", "ach") else None,
+                notes=notes,
+                created_by=actor_id,
+            )
+            try:
+                with self.db.begin_nested():
+                    self.db.add(payment)
+                    self.db.flush()
+                break
+            except IntegrityError as exc:
+                if "payment_number" not in str(exc) or attempt == 9:
+                    raise
 
         self._audit.log_no_commit(
             actor_id=actor_id,
@@ -182,6 +192,11 @@ class PlatformPaymentService:
                 f"Allocation amount {amount} exceeds invoice balance {invoice.balance_due}"
             )
 
+        # Update invoice paid_amount and balance_due FIRST, with one atomic UPDATE whose condition (balance still
+        # >= amount) is part of the statement: a loser of a race writes no allocation row at all.
+        apply_balance_change(self.db, invoice_id, paid_delta=amount, balance_delta=-amount, min_balance=amount,
+                             forbid_statuses=(PlatformInvoiceStatus.VOIDED, PlatformInvoiceStatus.CREDITED))
+        self.db.refresh(invoice)
         allocation = PlatformPaymentAllocation(
             platform_payment_id=payment_id,
             platform_invoice_id=invoice_id,
@@ -189,12 +204,7 @@ class PlatformPaymentService:
         )
         self.db.add(allocation)
         self.db.flush()
-
-        # Update invoice paid_amount, balance_due, and payment status
-        invoice.paid_amount = invoice.paid_amount + amount
-        invoice.balance_due = invoice.total_amount - invoice.paid_amount
         if invoice.balance_due <= Decimal("0"):
-            invoice.balance_due = Decimal("0")
             invoice.paid_at = utc_now_naive()
             invoice.status = PlatformInvoiceStatus.PAID
             invoice.payment_status = PlatformInvoicePaymentStatus.FULL
@@ -248,12 +258,9 @@ class PlatformPaymentService:
         # Reverse the invoice balance update
         invoice = self.db.query(PlatformInvoice).get(invoice_id)
         if invoice:
-            invoice.paid_amount = invoice.paid_amount - amount
-            invoice.balance_due = invoice.total_amount - invoice.paid_amount
-            if invoice.balance_due < Decimal("0"):
-                invoice.balance_due = Decimal("0")
+            apply_balance_change(self.db, invoice_id, paid_delta=-amount, balance_delta=amount, min_paid=amount)
+            self.db.refresh(invoice)
             if invoice.paid_amount <= Decimal("0"):
-                invoice.paid_amount = Decimal("0")
                 invoice.payment_status = PlatformInvoicePaymentStatus.NONE
                 invoice.paid_at = None
                 if invoice.status == PlatformInvoiceStatus.PAID:

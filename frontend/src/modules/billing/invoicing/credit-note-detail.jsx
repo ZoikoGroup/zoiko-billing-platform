@@ -13,7 +13,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { StatusBadge } from "../../../components/billing-shared";
 import { PageHeader, Button, Modal, ActivityTimeline, CommunicationHistory } from "../../../components/billing-ui";
 
-import { currencyStep } from "../../../utils/currency";
+import { amountInputProps, amountDecimalsError } from "../../../utils/currency";
 import MovedDateNote from "../../../components/MovedDateNote";
 const STATUS_OPTIONS = [
   { value: "draft", label: "Waiting for approval", color: "bg-amber-100 text-amber-800" },
@@ -115,6 +115,8 @@ export default function CreditNoteDetailPage() {
     if (!cn) return;
     const amount = Number(applyForm.amount);
     if (!amount || amount <= 0) { setFormError("Amount must be greater than 0"); return; }
+    const decimalsError = amountDecimalsError(applyForm.amount, cn.currency, "Amount");
+    if (decimalsError) { setFormError(decimalsError); return; }
     if (amount > Number(cn.remaining_amount || 0)) {
       setFormError(`Amount cannot exceed the remaining credit balance of ${formatDisplayCurrency(cn.remaining_amount, "—", currency)}`);
       return;
@@ -515,7 +517,7 @@ export default function CreditNoteDetailPage() {
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Amount *</label>
-            <input type="number" min="0" max={cn.remaining_amount || undefined} step={currencyStep(cn.currency)} value={applyForm.amount} onChange={(e) => setApplyForm((p) => ({ ...p, amount: e.target.value }))} className={inputClass} />
+            <input type="number" max={cn.remaining_amount || undefined} {...amountInputProps(cn.currency)} value={applyForm.amount} onChange={(e) => setApplyForm((p) => ({ ...p, amount: e.target.value }))} className={inputClass} />
           </div>
         </div>
       </Modal>

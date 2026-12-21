@@ -354,6 +354,16 @@ const SUPER_ADMIN_ROUTES = [
 // canonical location above.
 // For tests: the /billing routes (every billing role may open them).
 export { BILLING_ROUTES as BILLING_ROUTES_FOR_TEST };
+export { SUPER_ADMIN_ROUTES as SUPER_ADMIN_ROUTES_FOR_TEST };
+// For tests: the organization admin pages that are listed inline in the route table.
+export const ORG_ADMIN_ROUTE_PATHS_FOR_TEST = [
+  "/organization-admin/dashboard", "/organization-admin/organization", "/organization-admin/users", "/organization-admin/privileged-access-log",
+  "/organization-admin/accounting-export", "/organization-admin/stripe-onboarding", "/organization-admin/payout-reconciliation", "/organization-admin/notifications",
+];
+export const WORKSPACE_ROUTE_PATHS_FOR_TEST = [
+  "/billing/workspace/dashboard", "/billing/workspace/organization", "/billing/workspace/subscription", "/billing/workspace/zoiko-subscription",
+  "/billing/workspace/usage", "/billing/workspace/activity", "/billing/workspace/notifications", "/billing/workspace/help",
+];
 
 export const SUPER_ADMIN_LEGACY_REDIRECTS = [
   // R3-7: the Billing "Payments > Stripe Connect" screen was merged into the one Stripe screen in Org Admin.

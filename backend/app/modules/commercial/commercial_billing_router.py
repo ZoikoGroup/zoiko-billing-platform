@@ -636,6 +636,24 @@ def record_payment(
     return payment
 
 
+def _payment_out(db, payments):
+    """Payments as dicts with `unallocated_amount` = amount minus its allocations: what a payment holds that is not
+    yet applied to an invoice (an overpayment, or money received before an invoice existed). Shown in the admin
+    payments list and allocatable to another invoice later."""
+    from sqlalchemy import func
+
+    ids = [p.id for p in payments]
+    allocated = dict(db.query(PlatformPaymentAllocation.platform_payment_id, func.sum(PlatformPaymentAllocation.amount))
+                     .filter(PlatformPaymentAllocation.platform_payment_id.in_(ids))
+                     .group_by(PlatformPaymentAllocation.platform_payment_id).all()) if ids else {}
+    out = []
+    for p in payments:
+        row = {c.name: getattr(p, c.name) for c in p.__table__.columns}
+        row["unallocated_amount"] = (p.amount or 0) - (allocated.get(p.id) or 0)
+        out.append(row)
+    return out
+
+
 @router.get(
     "/payments",
     summary="List platform payments",
@@ -652,7 +670,7 @@ def list_payments(
         query = query.filter(PlatformPayment.commercial_account_id == account_id)
     if status_filter:
         query = query.filter(PlatformPayment.status == status_filter)
-    return query.order_by(PlatformPayment.created_at.desc()).limit(limit).all()
+    return _payment_out(db, query.order_by(PlatformPayment.created_at.desc()).limit(limit).all())
 
 
 @router.post(

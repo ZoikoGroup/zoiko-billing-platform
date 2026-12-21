@@ -22,7 +22,7 @@ from app.modules.billing.repositories.promise_to_pay import PromiseToPayReposito
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import filter_allowed, safe_commit_and_refresh
 from app.modules.billing.services.customer_service import CustomerService
-from app.modules.billing.utils.currency_utils import round_money
+from app.modules.billing.utils.currency_utils import round_money, check_amount_decimals
 
 logger = logging.getLogger("zoiko_billing")
 
@@ -59,6 +59,7 @@ class PromiseToPayService:
                 raise BadRequestException("Invoice does not belong to this customer")
             currency = invoice.currency or currency
         if data.get("promise_amount") is not None:
+            check_amount_decimals(data["promise_amount"], currency, "Promise amount")   # B3: refuse, do not round (422)
             data["promise_amount"] = round_money(data["promise_amount"], currency)   # R2-15: currency's decimals
 
         dunning_case_id = data.get("dunning_case_id")
@@ -97,6 +98,7 @@ class PromiseToPayService:
         if promise.status in _TERMINAL_STATUSES:
             raise BadRequestException(f"Cannot edit a promise in '{promise.status.value}' status")
         if data.get("promise_amount") is not None:
+            check_amount_decimals(data["promise_amount"], self._promise_currency(promise), "Promise amount")   # B3
             data["promise_amount"] = round_money(data["promise_amount"], self._promise_currency(promise))
         updated = self.repo.update(promise_id, organization_id, **data)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "PromiseToPay", promise_id)
