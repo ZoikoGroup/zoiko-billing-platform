@@ -99,6 +99,18 @@ def get_approver(db: Session, organization_id: int, user) -> None:
     raise ForbiddenException(f"This action requires Finance Approver privileges. Your role: {role}")
 
 
+def situation_for(db: Session, organization_id: int, viewer) -> dict:
+    """Who decides the waiting items, for the intro text of the Approvals page (shown whether or not anything waits):
+    finance_approver (the organization has one), org_admins (none, and 2+ Org Admins), sole_admin (none, one Org Admin)."""
+    if has_finance_approver(db, organization_id):
+        mode = "finance_approver"
+    elif active_org_admins(db, organization_id) <= 1:
+        mode = "sole_admin"
+    else:
+        mode = "org_admins"
+    return {"mode": mode, "has_finance_approver": mode == "finance_approver", "link": "/organization-admin/users", "banner": BANNER}
+
+
 def banner_for(db: Session, organization_id: int, viewer, items: list[dict]) -> Optional[dict]:
     if _role(viewer) != "org_admin" or has_finance_approver(db, organization_id):
         return None
