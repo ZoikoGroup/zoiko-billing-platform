@@ -364,7 +364,10 @@ def test_server_script_holds_no_github_expression_so_the_21000_char_limit_cannot
     s = _script(_load(name))
     assert "${{" not in s
     assert len(s) < 21000
-    port_env = _load(name)["jobs"]["deploy"]["steps"][-1 if name == "deploy-staging.yml" else 0]
+    # The step that runs the server script (the first ssh-action step; a port wait may run before it).
+    port_env = [
+        s for s in _load(name)["jobs"]["deploy"]["steps"] if str(s.get("uses", "")).startswith("appleboy/ssh-action")
+    ][0]
     if name == "deploy.yml":
         assert "BACKEND_HEALTH_PORT" in port_env["env"] and "BACKEND_HEALTH_PORT" in port_env["with"]["envs"]
 

@@ -114,7 +114,7 @@ jobs:
             : "${TAX_IDENTIFIER_ENCRYPTION_KEY:?TAX_IDENTIFIER_ENCRYPTION_KEY is not provided by GitHub Actions secrets}"
             : "${TAX_IDENTIFIER_HASH_KEY:?TAX_IDENTIFIER_HASH_KEY is not provided by GitHub Actions secrets}"
 
-            # ── Safe rollback ────────────────────────────────────────────────────────────────────────────────
+            # ── Safe rollback ──────
             # PHASE records how far the backend got. On any failure the EXIT trap decides:
             #  * before the migration committed (sync, .env, pip, key check, alembic): Postgres applies the whole
             #    upgrade in ONE transaction, so the database is unchanged. The files are put back on the previous
@@ -242,7 +242,7 @@ jobs:
             cd backend
             PHASE=env
             echo "Python: $(python --version 2>&1)"
-            # ── Inject Stripe configuration into backend/.env ─────────────────────
+            # ── Inject Stripe configuration into backend/.env ──────
             # backend/.env is gitignored (never committed) and excluded from the
             # Docker image (.dockerignore), but it IS read by the running backend
             # process via pydantic-settings' env_file loader (see app/config.py).
@@ -281,7 +281,7 @@ jobs:
               echo "Plane 2 Stripe credentials written to backend/.env (values redacted)"
             fi
             bash scripts/set_scheduler_flag.sh "$ENV_FILE"; unset ENABLE_RECURRING_BILLING_SCHEDULER
-            # ── Tax identifier keys (P0-2) ────────────────────────────────────────────────────────────────────
+            # ── Tax identifier keys (P0-2) ──────
             # Written from GitHub Actions secrets ONLY (checked present at the top of this script and by the
             # pre-flight job). Never hand-edit these in the VM .env: the next deploy overwrites them from the
             # secrets, and a key that exists only on the VM is lost with the VM.
@@ -311,7 +311,7 @@ jobs:
             unset PLATFORM_STRIPE_SECRET_KEY PLATFORM_STRIPE_PUBLISHABLE_KEY PLATFORM_STRIPE_WEBHOOK_SECRET \
                   STRIPE_SECRET_KEY STRIPE_PUBLISHABLE_KEY STRIPE_WEBHOOK_SECRET STRIPE_CONNECT_CLIENT_ID \
                   TAX_IDENTIFIER_ENCRYPTION_KEY TAX_IDENTIFIER_HASH_KEY
-            # ─────────────────────────────────────────────────────────────────────
+            # ──────
             source venv/bin/activate
             echo "pip: $(pip --version 2>&1)"
             PHASE=pip
@@ -363,7 +363,7 @@ jobs:
             # `ai_knowledge_document.is_public` column exists.
             python -m seed_knowledge
             deactivate
-            # ── Tax reconciliation worker (ZB-TAX-ARCH-001 Phase 4d-0) ─────────────
+            # ── Tax reconciliation worker (ZB-TAX-ARCH-001 Phase 4d-0) ──────
             # Provider reconciliation runs in its own process (systemd unit
             # zoiko-billing-tax-worker); the web app stops scheduling it
             # (TAX_PROVIDER_RECONCILIATION_MODE=worker, written before the
@@ -397,7 +397,7 @@ jobs:
             fi
             echo "systemd unit ${WORKER_UNIT} active: YES"
             PHASE=restarted
-            # ── Post-deploy smoke test ───────────────────────────────────────────────────────────────────────
+            # ── Post-deploy smoke test ──────
             # 1) /ready returns 200 and reports the database on the revision the new code expects;
             # 2) an unauthenticated login call is answered with a 4xx (an unknown user), never a 5xx.
             # A failure marks the deploy failed. Nothing is rolled back (the database is already migrated).
