@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { getApiTelemetry, getConfigurationInventory } from "../../../service/commandCenterService";
 import { api } from "../../../service/api";
 import { useAuth } from "../../../context/AuthContext";
-import { canReadReliabilityTelemetry, canReadConfiguration } from "../../../config/roles";
+import { canReadReliabilityTelemetry, canReadConfiguration, platformRolesOf } from "../../../config/roles";
 
 // R1/R2 status → display mapping. Every status value here must trace to a real
 // backend signal or an honest absence-of-signal declaration — never a fabricated
@@ -30,8 +30,8 @@ function StatusIcon({ status }) {
 export default function ReliabilityLens({ telemetry, jobs }) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const canReadTelemetry = canReadReliabilityTelemetry(user?.platform_role);
-  const canReadConfig = canReadConfiguration(user?.platform_role);
+  const canReadTelemetry = canReadReliabilityTelemetry(platformRolesOf(user));
+  const canReadConfig = canReadConfiguration(platformRolesOf(user));
   // Phase 4 (G-05) — the SLO card reads REAL measured server-side latency
   // and error rates (core/api_metrics.py). No samples since process start =>
   // UNKNOWN; never a fabricated green number.

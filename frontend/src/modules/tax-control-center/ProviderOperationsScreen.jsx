@@ -9,6 +9,7 @@ import {
   getPlatformDuplicates, getPlatformOvercollection, getProviderHealth, listAnomalyRuns, providerHealthAction,
 } from "./taxRegistryService";
 
+import { platformRolesOf } from "../../config/roles";
 /* P9 Provider operations and P10 Findings (Phase 5c PR 2). Aggregate only
  * (ARCH-T13): counts, ages and totals; never an organization, invoice or
  * customer. Suspend and resume need TAX_PUBLISHER and MFA step-up. */
@@ -34,7 +35,7 @@ function ProviderRow({ p, user, onChanged }) {
   const [error, setError] = useState(null);
   const [suspending, setSuspending] = useState(false);
   const stepUp = useStepUp();
-  const approver = canApproveTaxRegistry(user?.platform_role);
+  const approver = canApproveTaxRegistry(platformRolesOf(user));
   const act = async (key, fn) => {
     setBusy(key);
     setError(null);

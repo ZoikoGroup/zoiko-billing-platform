@@ -17,6 +17,7 @@ import {
   useStepUp,
 } from "./shared";
 
+import { platformRolesOf } from "../../config/roles";
 /* P6 Market availability: jurisdiction × tax type × transaction class -> the
  * mode the platform supports, with launch gates 01–07 and their evidence.
  * The G1 rule (gate 05 must PASS for a provider market) and the other gate
@@ -185,8 +186,8 @@ function AvailabilityDetail({ version, user, onChanged, onEdit }) {
   const fallback = approveBlockedReason(user, version);
   const verdict = useApprovalVerdict("market_availability", version, fallback);
   const problems = useMemo(() => gateProblems(version.mode, version.gates || {}), [version]);
-  const canWrite = canWriteTaxRegistry(user?.platform_role);
-  const canApprove = canApproveTaxRegistry(user?.platform_role);
+  const canWrite = canWriteTaxRegistry(platformRolesOf(user));
+  const canApprove = canApproveTaxRegistry(platformRolesOf(user));
   const s = version.status;
 
   const act = async (key, fn) => {
@@ -278,7 +279,7 @@ export default function MarketAvailabilityScreen({ user }) {
   const list = useCursorList(({ cursor }) => listMarketAvailability({ status: status || undefined, cursor }), [status]);
   const [open, setOpen] = useState(null);
   const [form, setForm] = useState(null);
-  const canWrite = canWriteTaxRegistry(user?.platform_role);
+  const canWrite = canWriteTaxRegistry(platformRolesOf(user));
 
   const columns = [
     { key: "id", label: "#" },

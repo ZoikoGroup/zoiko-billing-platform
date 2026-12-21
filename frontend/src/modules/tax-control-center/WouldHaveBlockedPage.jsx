@@ -7,6 +7,7 @@ import { canReadCertification } from "./access";
 import { getWouldHaveBlocked } from "./wouldHaveBlockedService";
 import { InlineError, MUTED, PANEL, STRONG } from "./shared";
 
+import { platformRolesOf } from "../../config/roles";
 /* Would-have-blocked report (Task 3). Read-only. Shows, per flag per day, how many requests an enforce mode
  * would have refused, grouped by reason, with tenant names and counts only. It changes nothing and cannot move a
  * flag; changing a mode stays a platform administrator action on the Certification screen. */
@@ -22,7 +23,7 @@ export default function WouldHaveBlockedPage() {
   const [flag, setFlag] = useState("");
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const allowed = canReadCertification(user?.platform_role);
+  const allowed = canReadCertification(platformRolesOf(user));
   useEffect(() => {
     if (!allowed) return undefined;
     let alive = true;

@@ -5,6 +5,7 @@ import { canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import { getRetroPreview, listRetroAnalyses, runRetroPreview } from "./taxRegistryService";
 import { InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useCursorList } from "./shared";
 
+import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 4: retroactive change analysis, platform side. Aggregates only
  * (no tenant identifiers); amounts are magnitude bands when fewer than three
  * organizations are affected. */
@@ -49,7 +50,7 @@ export function RetroPreviewPanel({ kind, id, user }) {
     finally { setBusy(false); }
   };
   const current = !data.current_problem;
-  const canRun = canWriteTaxRegistry(user?.platform_role) || canApproveTaxRegistry(user?.platform_role);
+  const canRun = canWriteTaxRegistry(platformRolesOf(user)) || canApproveTaxRegistry(platformRolesOf(user));
   return (
     <div className="space-y-2" role="group" aria-label="Retroactive analysis preview">
       <div className="flex flex-wrap items-center justify-between gap-2">

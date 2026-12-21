@@ -6,7 +6,7 @@ import { PageHeader, DataTable, Button, HubTabs, SearchInput, Select } from "../
 import { ErrorState, EmptyState, StatusBadge } from "../../components/billing-shared";
 import { formatDateTime, LIFECYCLE_STATE_BADGES, LifecycleStateBadge } from "./constants";
 import { useAuth } from "../../context/AuthContext";
-import { canReadReliabilityTelemetry } from "../../config/roles";
+import { canReadReliabilityTelemetry, platformRolesOf } from "../../config/roles";
 
 /**
  * Domain C (Tenant Telemetry) — ZB-SA-P3 Phase 3D.
@@ -87,7 +87,7 @@ export default function TenantHealthPage() {
   );
   const isJobHealth = activeTab === "jobs";
   const { user } = useAuth();
-  const canReadTelemetry = canReadReliabilityTelemetry(user?.platform_role);
+  const canReadTelemetry = canReadReliabilityTelemetry(platformRolesOf(user));
   const [overview, setOverview] = useState(null);
   const [jobFeed, setJobFeed] = useState(null); // { jobs, scheduler_enabled } once loaded
   const [loading, setLoading] = useState(true);

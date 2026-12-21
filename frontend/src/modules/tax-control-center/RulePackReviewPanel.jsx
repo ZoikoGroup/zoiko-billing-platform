@@ -6,6 +6,7 @@ import { canApproveTaxRegistry, canReadTaxRegistry } from "./access";
 import { decideFixture, getPackFixtures, getRuleComments, addRuleComment } from "./rulePackReviewService";
 import { ActionBar, InlineError, MUTED, ReasonModal, STRONG, TaxStatusBadge, formatDateTime, useStepUp } from "./shared";
 
+import { platformRolesOf } from "../../config/roles";
 /* Part 1b: review of a draft rule pack inside the app. Comment threads per rule (tax_reviewer and tax_publisher),
  * and per fixture the expected and actual values side by side with Sign / Reject (tax_publisher only, MFA).
  * Shown only while the pack is not yet decided; the backend enforces every rule here and a signature never
@@ -18,13 +19,13 @@ export const IS_AUTHOR = "You drafted this pack; a different person must sign or
 export const MISMATCH = "The code result differs from the expected values, so this cannot be signed. Reject it with a reason.";
 
 export function signBlockedReason(user, pack, fixture) {
-  if (!canApproveTaxRegistry(user?.platform_role)) return NOT_PUBLISHER;
+  if (!canApproveTaxRegistry(platformRolesOf(user))) return NOT_PUBLISHER;
   if (isAuthor(user, pack)) return IS_AUTHOR;
   if (fixture && fixture.matches === false) return MISMATCH;
   return null;
 }
 export function rejectBlockedReason(user, pack) {
-  if (!canApproveTaxRegistry(user?.platform_role)) return NOT_PUBLISHER;
+  if (!canApproveTaxRegistry(platformRolesOf(user))) return NOT_PUBLISHER;
   if (isAuthor(user, pack)) return IS_AUTHOR;
   return null;
 }
@@ -154,7 +155,7 @@ export function RulePackReviewPanel({ pack, user }) {
   const [rejecting, setRejecting] = useState(null);
   const stepUp = useStepUp();
   const reviewable = REVIEWABLE.includes(pack.status);
-  const canRead = canReadTaxRegistry(user?.platform_role);
+  const canRead = canReadTaxRegistry(platformRolesOf(user));
 
   const load = useCallback(async () => {
     try {

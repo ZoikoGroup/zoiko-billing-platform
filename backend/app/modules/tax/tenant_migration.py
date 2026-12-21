@@ -496,7 +496,7 @@ def notify_rolled_back(db: Session, organization_id: int, actor, row, entity, re
                                  exclude_user_ids=[actor.id], body=body, link="/billing/tax/governance/regime",
                                  entity_type="TenantRegimeMigration", entity_id=row.id)
     by_org: dict = {}
-    for uid, org in db.query(User.id, User.organization_id).filter(User.platform_role == PlatformRole.TENANT_TAX_APPROVER,
+    for uid, org in db.query(User.id, User.organization_id).filter(User.holds_platform_role(PlatformRole.TENANT_TAX_APPROVER),
                                                                     User.is_active == True).all():  # noqa: E712
         if org is not None:                      # a bell row needs an organisation; the rest see it on Tenant approvals
             by_org.setdefault(org, []).append(uid)

@@ -9,6 +9,7 @@ import { canChangeCertificationModes } from "./access";
 import { UnmatchedScopesPanel } from "./UnmatchedScopesPanel";
 import { getEnforcementModes, setEnforcementMode } from "./taxComplianceService";
 
+import { platformRolesOf } from "../../config/roles";
 /* Certification modes (R2-14, D-R2-c): the platform administrator's panel for the six capability flags. Each flag is off,
  * audit (records what would have been blocked, never blocks) or enforce (blocks). A change needs a reason and an MFA code
  * and is audited. Moving to enforce is refused (409 CERT_SCOPES_UNMATCHED) while any certification scope has no seller
@@ -116,7 +117,7 @@ export function CertificationModesScreen() {
 export function CertificationModesPage() {
   const user = getStoredUser();
   if (!user) return <Navigate to="/login" replace />;
-  if (!canChangeCertificationModes(user.platform_role)) {
+  if (!canChangeCertificationModes(platformRolesOf(user))) {
     return (
       <div className={`${PANEL} mx-auto max-w-xl text-center`} role="alert">
         <Lock className="mx-auto mb-3 h-8 w-8 text-slate-500" aria-hidden="true" />

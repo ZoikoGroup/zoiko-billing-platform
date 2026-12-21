@@ -6,6 +6,7 @@ import { PageHeader } from "../../components/billing-ui";
 import { getGateEvidence, getReleaseEvidence } from "./releaseEvidenceService";
 import { InlineError, MUTED, PANEL, STRONG } from "./shared";
 
+import { platformRolesOf, hasAnyPlatformRole } from "../../config/roles";
 /* Release evidence (spec 04 §9.2). Read-only. Per scope: which of G1-G8 have evidence attached, who owns the
  * missing ones, and a download of the sealed evidence bundle. People-only fields (tester, independent reviewer,
  * signatures) are never filled by the system; they show as REQUIRED. Every download is audited. */
@@ -21,7 +22,7 @@ function download(name, body) {
 
 export default function ReleaseEvidencePage() {
   const user = getStoredUser();
-  const allowed = ROLES.includes(user?.platform_role);
+  const allowed = hasAnyPlatformRole(platformRolesOf(user), ROLES);
   const [items, setItems] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);

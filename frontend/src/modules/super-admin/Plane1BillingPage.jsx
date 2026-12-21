@@ -18,13 +18,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
-import {
-  canWriteCommercialQuote,
-  canApproveCommercialQuote,
-  canWriteCommercialPayment,
-  canWriteCommercialFinancial,
-  canWriteEvaluationProgram,
-} from "../../config/roles";
+import { canWriteCommercialQuote, canApproveCommercialQuote, canWriteCommercialPayment, canWriteCommercialFinancial, canWriteEvaluationProgram, platformRolesOf } from "../../config/roles";
 import { getSaasCommercialReporting, listCommercialAccounts, listCommercialPlans } from "../../service/commercialService";
 import {
   listCommercialQuotes,
@@ -536,7 +530,7 @@ function orgName(r) {
 
 export default function Plane1BillingPage() {
   const { user } = useAuth();
-  const platformRole = user?.platform_role;
+  const platformRole = platformRolesOf(user);
   const canQuoteWrite = canWriteCommercialQuote(platformRole);
   const canQuoteApprove = canApproveCommercialQuote(platformRole);
   const canPaymentWrite = canWriteCommercialPayment(platformRole);

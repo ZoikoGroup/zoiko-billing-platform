@@ -344,6 +344,7 @@ def list_platform_users(
                 created_at=u.created_at,
                 mfa_enabled=mfa_enabled_by_user_id.get(u.id, False) if u.role == UserRole.SUPER_ADMIN else None,
                 platform_role=(u.platform_role.value if u.platform_role else None) if u.role == UserRole.SUPER_ADMIN else None,
+                platform_roles=sorted(r.value for r in u.platform_roles) if u.role == UserRole.SUPER_ADMIN else [],
                 derived_status=user_admin.derived_status(u),
                 last_login_at=u.last_login_at,
                 subscription_status=sub.status if sub else None,
@@ -642,6 +643,45 @@ def set_platform_role(
 
     prs.assign(db, current_user, target, new_role, gates=data.gates, reason=data.reason, step_up=_step_up)
     return {"message": f"Platform role for {target.email} set to {new_role.value}."}
+
+
+class PlatformRolesBody(BaseModel):
+    """The COMPLETE list of platform roles the user should hold (21 Dec 2026)."""
+    roles: list[str] = Field(..., min_length=1, max_length=12)
+    gates: Optional[list[str]] = None
+    reason: Optional[str] = Field(None, max_length=500)
+    code: Optional[str] = Field(None, min_length=6, max_length=8)
+    recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+
+
+@router.put("/users/{user_id}/platform-roles", response_model=SuccessResponse,
+            summary="Set ALL of a Super Admin's platform roles (several allowed; conflicting pairs are refused)")
+def set_platform_roles(
+    user_id: int,
+    data: PlatformRolesBody,
+    current_user=Depends(require_capability("platform_role.manage")),
+    db: Session = Depends(get_db),
+):
+    from app.core.exceptions import BadRequestException
+    from app.modules.auth.models import PlatformRole
+    from app.modules.super_admin import platform_role_service as prs
+
+    target = _platform_role_target(db, user_id)
+    roles = []
+    for raw in data.roles:
+        try:
+            roles.append(PlatformRole(str(raw).lower()))
+        except ValueError:
+            raise BadRequestException(f"Unknown platform role {raw!r}. Valid values: {[r.value for r in PlatformRole]}")
+
+    def _step_up():
+        from app.modules.tax.registry_router import require_tax_step_up
+        from app.modules.tax.registry_schemas import StepUpRequest
+
+        require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
+
+    out = prs.assign_roles(db, current_user, target, roles, gates=data.gates, reason=data.reason, step_up=_step_up)
+    return {"message": f"Platform roles for {target.email} set to {', '.join(out['platform_roles'])}."}
 
 
 @router.put("/users/{user_id}/reset-password", response_model=SuccessResponse)

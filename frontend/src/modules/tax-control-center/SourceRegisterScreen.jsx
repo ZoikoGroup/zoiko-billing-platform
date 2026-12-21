@@ -11,6 +11,7 @@ import {
   formatDateTime, humanize, useCursorList, usePeopleNames, useReferenceList,
 } from "./shared";
 
+import { platformRolesOf } from "../../config/roles";
 /* P2 Source register: legal source revisions per authority and handoff ref,
  * registration, and evidence capture (upload; the server computes the
  * SHA-256 and records the redistribution permission). Evidence is
@@ -125,7 +126,7 @@ function EvidenceForm({ revision, onDone }) {
 }
 
 export default function SourceRegisterScreen({ user }) {
-  const canWrite = canWriteTaxRegistry(user?.platform_role);
+  const canWrite = canWriteTaxRegistry(platformRolesOf(user));
   const list = useCursorList(({ cursor }) => listSourceRevisions({ cursor }), []);
   const [registering, setRegistering] = useState(false);
   const [open, setOpen] = useState(null);

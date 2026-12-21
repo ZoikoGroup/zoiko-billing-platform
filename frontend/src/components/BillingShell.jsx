@@ -57,7 +57,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import useCapabilities from "../hooks/useCapabilities";
 import { loadGlobalBillingConfig, subscribeBillingConfigInvalidation } from "../service/billingConfigCache";
-import { FINANCE_APPROVER_ALLOWED_PREFIXES, ROLE_LABELS, financeApproverMayOpen } from "../config/roles";
+import { FINANCE_APPROVER_ALLOWED_PREFIXES, ROLE_LABELS, financeApproverMayOpen, platformRolesOf, hasAnyPlatformRole } from "../config/roles";
 import useCockpitStatus from "../hooks/useCockpitStatus";
 import useIsDesktopViewport from "../hooks/useIsDesktopViewport";
 import TopBar from "./TopBar";
@@ -236,14 +236,14 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
         label: "Platform Roles",
         href: "/super-admin/platform-roles",
         icon: ShieldCheck,
-        visibleTo: (user) => user?.platform_role === "platform_administrator",
+        visibleTo: (user) => platformRolesOf(user).includes("platform_administrator"),
       },
       // R2-14 (D-R2-c): tax_certification.mode (platform_administrator); the backend is the authority.
       {
         label: "Certification modes",
         href: "/super-admin/certification-modes",
         icon: BadgeCheck,
-        visibleTo: (user) => user?.platform_role === "platform_administrator",
+        visibleTo: (user) => platformRolesOf(user).includes("platform_administrator"),
       },
       { label: "Support Access (JIT)", href: "/super-admin/support-access", icon: Shield },
       // D6: platform operations; the backend (webhook_inbox.read) is the authority.
@@ -251,29 +251,28 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
         label: "Webhook Inbox",
         href: "/super-admin/webhook-inbox",
         icon: Link2,
-        visibleTo: (user) => user?.platform_role === "reliability_operator",
+        visibleTo: (user) => platformRolesOf(user).includes("reliability_operator"),
       },
       // 15 Dec 2026: governance.read (security, reliability, support operators, auditor); the backend is the authority.
       {
         label: "Role alignment",
         href: "/super-admin/role-alignment",
         icon: UserCheck,
-        visibleTo: (user) => ["security_operator", "reliability_operator", "support_operator", "auditor"]
-          .includes(user?.platform_role),
+        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["security_operator", "reliability_operator", "support_operator", "auditor"]),
       },
       // 17 Dec 2026: rollout.read (platform administrator, release signatory, auditor); the backend is the authority.
       {
         label: "Rollout controls",
         href: "/super-admin/rollout-controls",
         icon: BadgeCheck,
-        visibleTo: (user) => ["platform_administrator", "release_signatory", "auditor"].includes(user?.platform_role),
+        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["platform_administrator", "release_signatory", "auditor"]),
       },
       // Task 12: ops_health.read (reliability_operator, auditor); the backend is the authority.
       {
         label: "Operations health",
         href: "/super-admin/ops-health",
         icon: Activity,
-        visibleTo: (user) => ["reliability_operator", "auditor"].includes(user?.platform_role),
+        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["reliability_operator", "auditor"]),
       },
     ],
   },
@@ -292,40 +291,39 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
     // D6 (renamed from "Tax"): each entry is visible only to its own roles; the
     // backend capabilities remain the authority.
     label: "Tax & Compliance",
-    visibleTo: (user) => ["tax_reviewer", "tax_publisher", "tenant_tax_approver", "release_signatory", "auditor"]
-      .includes(user?.platform_role),
+    visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["tax_reviewer", "tax_publisher", "tenant_tax_approver", "release_signatory", "auditor"]),
     items: [
       {
         label: "Tax Control Center", href: "/super-admin/tax/inbox", icon: Landmark, match: ["/super-admin/tax"],
-        visibleTo: (user) => ["tax_reviewer", "tax_publisher"].includes(user?.platform_role),
+        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["tax_reviewer", "tax_publisher"]),
       },
       {
         label: "Tenant Approvals", href: "/super-admin/tax-approvals", icon: UserCheck,
-        visibleTo: (user) => user?.platform_role === "tenant_tax_approver",
+        visibleTo: (user) => platformRolesOf(user).includes("tenant_tax_approver"),
       },
       {
         label: "Compliance Dashboard", href: "/super-admin/tax-compliance", icon: ClipboardCheck,
-        visibleTo: (user) => ["tenant_tax_approver", "tax_publisher", "auditor"].includes(user?.platform_role),
+        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["tenant_tax_approver", "tax_publisher", "auditor"]),
       },
       {
         label: "Certification & Release", href: "/super-admin/tax-certification", icon: BadgeCheck,
-        visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
+        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["release_signatory", "tax_publisher", "auditor"]),
       },
       {
         label: "Market capabilities", href: "/super-admin/market-capabilities", icon: Globe2,
-        visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
+        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["release_signatory", "tax_publisher", "auditor"]),
       },
       {
         label: "Would have blocked", href: "/super-admin/would-have-blocked", icon: ShieldAlert,
-        visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
+        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["release_signatory", "tax_publisher", "auditor"]),
       },
       {
         label: "Release evidence", href: "/super-admin/release-evidence", icon: BadgeCheck,
-        visibleTo: (user) => ["release_signatory", "auditor"].includes(user?.platform_role),
+        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["release_signatory", "auditor"]),
       },
       {
         label: "Pilot readiness", href: "/super-admin/pilot-readiness", icon: BadgeCheck,
-        visibleTo: (user) => ["release_signatory", "tax_publisher", "auditor"].includes(user?.platform_role),
+        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["release_signatory", "tax_publisher", "auditor"]),
       },
     ],
   },

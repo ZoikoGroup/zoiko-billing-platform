@@ -6,6 +6,7 @@ import { canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import { cancelScheduledActivation, decideActivationCancellation } from "./taxRegistryService";
 import { InlineError, MUTED, ReasonModal, STRONG, formatDateTime, usePeopleNames } from "./shared";
 
+import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 2: scheduled activation. A version can be published now or
  * scheduled at jurisdiction-local legal time; the server converts it to UTC
  * (refusing DST gaps, asking for the offset in DST overlaps). Cancelling a
@@ -113,8 +114,8 @@ export function CancelSchedule({ version, kind, user, stepUp, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const pending = version.pending_cancellation;
-  const publisher = canApproveTaxRegistry(user?.platform_role);
-  const submitter = canWriteTaxRegistry(user?.platform_role) && user?.id === version.maker_user_id;
+  const publisher = canApproveTaxRegistry(platformRolesOf(user));
+  const submitter = canWriteTaxRegistry(platformRolesOf(user)) && user?.id === version.maker_user_id;
   if (version.status !== "SCHEDULED") return null;
 
   // The detail stays open: the version is updated from the cancellation's outcome.

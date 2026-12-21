@@ -17,6 +17,7 @@ import { RollbackControls } from "./RollbackControls";
 import { RetroPreviewPanel } from "./RetroScreens";
 import { RulePackReviewPanel } from "./RulePackReviewPanel";
 
+import { platformRolesOf } from "../../config/roles";
 /* P7 Rule packs: the native packs available in code (their declarations,
  * live source-dependency status), their registry versions, the golden-test
  * report, the TAX_PHASE3B sign-off checklist beside the pack, and the
@@ -157,8 +158,8 @@ function PackDetail({ pack, catalogueEntry, user, onChanged }) {
   const stepUp = useStepUp();
   const fallback = approveBlockedReason(user, pack);
   const verdict = useApprovalVerdict("rule_pack", pack, fallback);
-  const canWrite = canWriteTaxRegistry(user?.platform_role);
-  const canApprove = canApproveTaxRegistry(user?.platform_role);
+  const canWrite = canWriteTaxRegistry(platformRolesOf(user));
+  const canApprove = canApproveTaxRegistry(platformRolesOf(user));
   const s = pack.status;
   const report = pack.golden_test_report;
 
@@ -253,7 +254,7 @@ function PackDetail({ pack, catalogueEntry, user, onChanged }) {
 }
 
 export default function RulePacksScreen({ user }) {
-  const canWrite = canWriteTaxRegistry(user?.platform_role);
+  const canWrite = canWriteTaxRegistry(platformRolesOf(user));
   const list = useCursorList(({ cursor }) => listRulePacks({ cursor }), []);
   const [catalogue, setCatalogue] = useState([]);
   const [catalogueError, setCatalogueError] = useState(null);

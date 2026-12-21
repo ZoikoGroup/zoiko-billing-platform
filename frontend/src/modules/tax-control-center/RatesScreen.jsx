@@ -15,6 +15,7 @@ import {
 import { RegressionPanel } from "./RegressionPanel";
 import { RetroPreviewPanel } from "./RetroScreens";
 
+import { platformRolesOf } from "../../config/roles";
 /* P3 Rates and change review: staged rates through validate, submit,
  * approve (or reject) and publish, with the proposal shown beside the rate
  * it replaces and any ACTIVE version its period overlaps. Approve and
@@ -147,8 +148,8 @@ function RateDetail({ staged, user, onChanged, onEdit }) {
       setBusy(null);
     }
   };
-  const canWrite = canWriteTaxRegistry(user?.platform_role);
-  const canApprove = canApproveTaxRegistry(user?.platform_role);
+  const canWrite = canWriteTaxRegistry(platformRolesOf(user));
+  const canApprove = canApproveTaxRegistry(platformRolesOf(user));
   const s = staged.status;
   const publishReason = approveBlockedReason(user, staged);
 
@@ -233,7 +234,7 @@ export default function RatesScreen({ user }) {
   const list = useCursorList(({ cursor }) => listStagedRates({ status: status || undefined, cursor }), [status]);
   const [open, setOpen] = useState(null);
   const [form, setForm] = useState(null);
-  const canWrite = canWriteTaxRegistry(user?.platform_role);
+  const canWrite = canWriteTaxRegistry(platformRolesOf(user));
 
   const refreshOpen = async () => {
     list.reload();

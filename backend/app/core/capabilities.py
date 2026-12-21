@@ -202,33 +202,42 @@ EXPLICIT_ONLY_CAPABILITIES: frozenset[str] = frozenset({
 })
 
 
+def _held_platform_roles(user) -> frozenset:
+    """Every platform role the user holds: the rows in user_platform_roles plus the single column (an older user has
+    only the column). Empty when unset (nothing granted)."""
+    roles = getattr(user, "platform_roles", None)
+    if roles is None:                       # a stand-in object that only carries the single attribute
+        single = getattr(user, "platform_role", None)
+        return frozenset([single]) if single else frozenset()
+    return frozenset(roles)
+
+
 def _effective_platform_role(user) -> PlatformRole | None:
-    """The user's platform role, or None when unset (NULL grants nothing)."""
+    """The user's primary platform role, or None when unset (NULL grants nothing)."""
     return user.platform_role or None
 
 
 def _describe_role(user) -> str:
-    role = _effective_platform_role(user)
-    return role.value if role is not None else "none assigned"
+    roles = sorted(r.value for r in _held_platform_roles(user))
+    return ", ".join(roles) if roles else "none assigned"
 
 
 def has_capability(user, capability: str) -> bool:
     if capability not in _CAPABILITY_ROLE_MAP:
         raise ValueError(f"Unknown capability: {capability!r}. Add it to _CAPABILITY_ROLE_MAP first.")
-    effective = _effective_platform_role(user)
-    if effective is None:
+    held = _held_platform_roles(user)
+    if not held:
         logger.warning(
             "Super admin %s has no platform_role; denying capability %r. "
             "Assign an explicit platform role.",
             getattr(user, "email", getattr(user, "id", "?")), capability,
         )
         return False
-    if (
-        effective == PlatformRole.PLATFORM_ADMINISTRATOR
-        and capability not in EXPLICIT_ONLY_CAPABILITIES
-    ):
+    # Any held role that grants the capability is enough (roles add up; the conflict matrix keeps the dangerous
+    # pairs from ever being held together).
+    if PlatformRole.PLATFORM_ADMINISTRATOR in held and capability not in EXPLICIT_ONLY_CAPABILITIES:
         return True
-    return effective in _CAPABILITY_ROLE_MAP[capability]
+    return bool(held & _CAPABILITY_ROLE_MAP[capability])
 
 
 _denial_cache: dict[tuple, float] = {}

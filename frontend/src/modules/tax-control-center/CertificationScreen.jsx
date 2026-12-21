@@ -10,6 +10,7 @@ import {
   signCertificationGate, signGrandfather, transitionCertificationScope,
 } from "./taxComplianceService";
 
+import { hasAnyPlatformRole, platformRolesOf } from "../../config/roles";
 /* Certification & Release (P0-10, Doc 03). One record per release scope with
  * the eight gates G1-G8 (evidence, expiry), the six capability flags (all OFF
  * until every gate is signed) and a GO / NO-GO decision. A release signatory
@@ -131,7 +132,7 @@ function GrandfatherPanel({ items, role, hasG8, onSign, busy }) {
               <span className={MUTED}> · Tax Lead {g.publisher_signed ? "signed" : "not signed"} · G8 {g.signatory_signed ? "signed" : "not signed"}</span>
             </span>
             <span className="flex gap-3">
-              {role === TAX_PUBLISHER && !g.publisher_signed && (
+              {hasAnyPlatformRole(role, [TAX_PUBLISHER]) && !g.publisher_signed && (
                 <button type="button" disabled={busy === `gf-${g.id}`} onClick={() => onSign(g, "publisher")}
                         aria-label={`Sign the exception for ${g.scope_title} as Tax Lead`}
                         className="inline-flex min-h-6 items-center font-semibold text-brand-700 underline dark:text-brand-300">Sign as Tax Lead</button>
@@ -198,7 +199,7 @@ export default function CertificationScreen({ user }) {
   const [modes, setModes] = useState([]);
   const [grandfathers, setGrandfathers] = useState([]);
   const stepUp = useStepUp();
-  const canManage = canManageCertification(user?.platform_role);
+  const canManage = canManageCertification(platformRolesOf(user));
 
   const load = useCallback(async () => {
     try {
@@ -262,7 +263,7 @@ export default function CertificationScreen({ user }) {
       <InlineError message={error} />
       {notice && <p role="status" className="mb-3 text-sm font-medium text-emerald-800 dark:text-emerald-200">{notice}</p>}
       <ModesPanel modes={modes} />
-      <GrandfatherPanel items={grandfathers} role={user?.platform_role} hasG8={hasG8} onSign={signException} busy={busy} />
+      <GrandfatherPanel items={grandfathers} role={platformRolesOf(user)} hasG8={hasG8} onSign={signException} busy={busy} />
       {data.items.length === 0 ? (
         <p className={`py-6 text-center text-sm ${MUTED}`}>No release scopes are registered yet.</p>
       ) : (

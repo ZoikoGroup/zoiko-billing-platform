@@ -47,12 +47,7 @@ import MobileWriteBlock from "./MobileWriteBlock";
 import { formatDateTime } from "./constants";
 import { useCommandCenter } from "../../context/CommandCenterContext";
 import { useAuth } from "../../context/AuthContext";
-import {
-  canRequestTenantSupport,
-  canRevokeTenantSupport,
-  canBreakGlass,
-  canReviewBreakGlass,
-} from "../../config/roles";
+import { canRequestTenantSupport, canRevokeTenantSupport, canBreakGlass, canReviewBreakGlass, platformRolesOf } from "../../config/roles";
 
 // How often the page re-checks a request that is waiting on someone else.
 const PENDING_POLL_MS = 10000;
@@ -1301,7 +1296,7 @@ export default function SupportAccessPage() {
   const pageTitle =
     location.pathname === "/super-admin/governance/privileged-sessions" ? "Privileged Sessions" : "Support Access";
 
-  const role = user?.platform_role;
+  const role = platformRolesOf(user);
   const canRequest = canRequestTenantSupport(role);
   const canRevoke = canRevokeTenantSupport(role);
   const canBreakGlassAct = canBreakGlass(role);
@@ -1630,7 +1625,7 @@ export default function SupportAccessPage() {
           <EmptyState
             icon={ShieldAlert}
             title="Your role can't use support access"
-            message={`Support access is available to support operators, security operators, auditors and platform administrators. Your platform role is ${role ? role.replace(/_/g, " ") : "not set"} — ask a platform administrator if you need it.`}
+            message={`Support access is available to support operators, security operators, auditors and platform administrators. Your platform role is ${role.length ? role.join(", ").replace(/_/g, " ") : "not set"} — ask a platform administrator if you need it.`}
           />
         </div>
       ) : (

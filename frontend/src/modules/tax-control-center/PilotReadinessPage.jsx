@@ -7,6 +7,7 @@ import { canReadCertification } from "./access";
 import { getFilingPreview, getPilotReconciliations, getPilotTenants, getReadiness } from "./pilotService";
 import { InlineError, MUTED, PANEL, STRONG } from "./shared";
 
+import { platformRolesOf } from "../../config/roles";
 /* Pilot readiness, UK and Australia (Wave 1). Read-only. Every precondition with its status and owner, the pilot
  * tenant allow-list, the daily reconciliation, and a simulated filing preview. Nothing here approves, activates or
  * files anything. */
@@ -16,7 +17,7 @@ const STATUS_TEXT = { MET: "Met", NOT_MET: "Not met", PEOPLE_REQUIRED: "A person
 
 export default function PilotReadinessPage() {
   const user = getStoredUser();
-  const allowed = canReadCertification(user?.platform_role);
+  const allowed = canReadCertification(platformRolesOf(user));
   const [country, setCountry] = useState("UK");
   const [data, setData] = useState(null);
   const [tenants, setTenants] = useState([]);

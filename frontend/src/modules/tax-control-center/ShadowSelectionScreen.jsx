@@ -9,6 +9,7 @@ import {
   chooseShadowSelection, endShadowSelection, getShadowAggregate, listRulePacks, listShadowSelections,
 } from "./taxRegistryService";
 
+import { platformRolesOf } from "../../config/roles";
 /* Shadow compare, platform side (Phase 7 PR 1): which rule pack (active or
  * draft) shadows use, the tax lead's advisory exit threshold, and the
  * cross-tenant aggregate (counts only, ARCH-T13). */
@@ -71,7 +72,7 @@ export default function ShadowSelectionScreen({ user }) {
   const [error, setError] = useState(null);
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(null);
-  const approver = canApproveTaxRegistry(user?.platform_role);
+  const approver = canApproveTaxRegistry(platformRolesOf(user));
   const load = useCallback(() => {
     Promise.all([listShadowSelections(), getShadowAggregate()])
       .then(([s, a]) => { setItems(s.items || []); setAggregate(a); })

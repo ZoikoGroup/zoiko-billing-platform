@@ -78,7 +78,7 @@ def _names(db: Session, ids, organization_id: Optional[int]) -> dict:
         q.filter(User.organization_id == organization_id)
     out = {}
     for u in q:
-        role = (u.platform_role.name if organization_id is None and u.platform_role is not None
+        role = (", ".join(sorted(r.name for r in u.platform_roles)) if organization_id is None and u.platform_roles
                 else getattr(u.role, "name", str(u.role)))
         out[u.id] = f"{(u.first_name or '').strip()} {(u.last_name or '').strip()}".strip() + f" ({role})"
     return out

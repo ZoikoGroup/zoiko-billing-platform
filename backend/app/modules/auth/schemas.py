@@ -193,6 +193,15 @@ class UserResponse(BaseModel):
     last_login_at: Optional[datetime] = None
     created_at: datetime
     platform_role: Optional[str] = None  # only meaningful for role == super_admin; None means no platform role assigned (grants no capabilities)
+    # Every platform role the user holds (a user may hold several; platform_role above is the primary one).
+    platform_roles: list[str] = []
+
+    @field_validator("platform_roles", mode="before")
+    @classmethod
+    def _roles_as_sorted_values(cls, v):
+        if v is None:
+            return []
+        return sorted(getattr(r, "value", r) for r in v)
     # P14: truthful invite-email outcome — None = no email was attempted
     # (send_invite=False on creation), True/False = the actual SMTP result.
     # Callers must not infer "invitation sent" from a 2xx response alone.
