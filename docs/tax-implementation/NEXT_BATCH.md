@@ -11,11 +11,12 @@ Local-only mode (from 21 December 2026): nothing here is pushed, no pull request
 | B1 | APP-PLATFORM-INVOICE-BALANCES: platform (commercial) invoice and payment balances change with one atomic UPDATE | see git log | none | none (additive, always on) | Done locally; SQLite tests pass; PostgreSQL races wait for CI |
 | B2 | Unique idempotency-key store for finalize | see git log | `e8a1c3d5f7b9` (additive, chained on `b3d5f7a9c1e2`) | none (always on once deployed) | Done locally; SQLite tests pass; PostgreSQL migration run waits for CI |
 | B3 | Remaining money inputs (R3-3): credit-note apply, collections/dunning amounts, plan prices, wizard round-off | see git log | none | none | Done locally; SQLite and vitest tests pass |
+| B4 | Overpayment kept as unallocated credit; write-offs never resurrected (platform, plus the tenant refund path) | `aeea7a4` | none | none (always on) | Done locally; SQLite tests pass; 2 PostgreSQL races wait for CI |
 
 ## B1 details
 - `apply_balance_change()` in `backend/app/modules/commercial/platform_invoice_service.py`: `paid_amount` and `balance_due` are computed in SQL from the values in the database now (same clamps as before: paid never below 0; balance is total minus paid, never below 0; a write-off only lowers the balance). Conditions (status not voided/credited, balance still at least the allocation) are in the statement; 0 rows raises `PlatformInvoiceStateChanged` (a `ValueError`, so existing handlers keep working) and writes nothing.
 - Used by `PlatformInvoiceService.record_payment`, `record_refund`, `record_write_off` and `PlatformPaymentService.allocate`, `deallocate`. `allocate` now changes the balance BEFORE it writes the allocation row, so a race loser leaves no allocation.
-- Behaviour with no collision is unchanged. Pre-existing quirks left alone: a payment can overpay (balance clamps to 0); deallocating to zero leaves status PARTIALLY_PAID; a payment after a write-off recomputes balance as total minus paid (the write-off is lost). These are noted for a decision, not changed.
+- The quirks listed here earlier (overpay clamp, write-off lost after a later payment) are fixed in B4 below. Still left alone: deallocating to zero leaves status PARTIALLY_PAID.
 - Tests: `tests/test_platform_invoice_balances_p6.py` (8, SQLite, pass). `tests/test_platform_balances_race_pg.py` (3 PostgreSQL races, added to the ci.yml race list) skip locally.
 
 ## B2 details (planned migration, listed here as the plan)
@@ -38,7 +39,27 @@ Local-only mode (from 21 December 2026): nothing here is pushed, no pull request
 - **Behaviour change:** an amount with too many decimals is now refused where it used to be rounded silently (credit-note apply, promise to pay, collections, shipping and round-off). Amounts with valid decimals behave as before.
 - **Tests:** `tests/test_money_decimals_b3.py` (27, SQLite), `planLimits.currency.test.js`, `create-invoice-wizard.roundoff.b3.test.jsx` (the wizard wiring is pinned statically; a click-through of the seven steps is a staging check), 2 new cases in `credit-note-detail.test.jsx`.
 
+## B4 details
+**1. Platform overpayment (never lose money)**
+- `PlatformInvoiceService.record_payment` now records a real `PlatformPayment` for the FULL amount, locks the invoice row, allocates only up to the balance, and leaves the excess on the payment as unallocated credit (payment amount minus its allocations). Before, it only added to `paid_amount` and clamped the balance, so the excess vanished and `paid_amount` could exceed the total.
+- The admin payments list (`GET /commercial-billing/payments`) now returns `unallocated_amount` per payment and the Super Admin payments table has an "Unallocated credit" column. The excess can be allocated later to another invoice with the existing Allocate action (it checks the payment's remainder).
+- Callers that already allocated `min(payment, balance)` (Stripe webhook, auto-charge) are unchanged. Allocating more than the balance by hand is still refused. Allocation to a voided or credited invoice is now refused.
+- The credit is per payment. There is no account-level credit balance screen; the sum is `payment.amount - allocations` over the account's cleared payments.
+
+**2. Platform write-offs preserved**
+- `apply_balance_change` is now relative: payment/allocation `paid += x, balance -= x`; refund/deallocation `paid -= x, balance += x`; write-off `balance -= x`. It is never recomputed as total minus paid, so a payment after a write-off can no longer bring the written-off amount back. Conditions live in the UPDATE: balance never below 0, a refund cannot exceed what was paid, a write-off cannot exceed the balance (these used to clamp silently; they are now refused with `PlatformInvoiceStateChanged`, a `ValueError`).
+- Platform credit notes are not applied to invoices anywhere in the code today, so the "applied credits" term of the formula is 0.
+- **Decision needed (migration):** write-offs are not stored, only implied (`implied_written_off()` = total - paid - balance). The platform reconciliation check still asserts `balance = total - paid`, so it flags every written-off invoice as a mismatch (it already did). Fixing it properly needs an additive `platform_invoices.written_off_amount` column (default 0, downgrade drops it) and the check changed to `total - paid - written_off`. Not created: no new migration without your go-ahead.
+- Tests (`tests/test_platform_overpay_writeoff_b4.py`, 12): payment -> write-off -> payment, write-off -> refund, partial write-off, deallocation after a write-off, overpayment kept as credit and allocated later, a payment on a paid invoice kept whole, never below 0, the list shows the unallocated amount.
+
+**3. Tenant (non-platform) billing paths checked**
+- Overpayment: no problem. A tenant payment is recorded in full, `allocate_payment` refuses more than the invoice balance or the payment's remainder, and the rest is the payment's unallocated amount (existing `/payments/unallocated` and `/{id}/unallocated-amount`). `InvoiceService.record_payment` refuses above the balance.
+- Write-off: tenant payment, allocation, deallocation, write-off, reverse write-off and refund on the invoice already change the balance relatively. **One path was wrong and is fixed:** `PaymentService.reverse_allocations_for_refund` (used by the Stripe refund webhook and the refund approval flow) recomputed `balance_due = total - paid`, bringing back a write-off and any applied credit note. It now adds the refunded amount to the balance. `InvoiceRepository.mark_paid` has the same pattern but nothing calls it (dead code, left alone). Draft recalculation and the issue step set the balance from the total, which is right for an invoice with no payments yet.
+- Tests (`tests/test_tenant_overpay_writeoff_b4.py`, 4): overpayment kept and visible, refund after a write-off, partial refund, payment/write-off/payment/refund on the invoice path.
+- Behaviour change: a tenant refund on an invoice that had a write-off or applied credit now leaves the balance lower than before (correct). Without write-offs or credits, nothing changes.
+
 ## Tests waiting for CI (cannot run locally)
+- tests/test_platform_balances_race_pg.py: now 5 races (added: two concurrent overpayments, a payment and a write-off at once)
 - tests/test_finalize_race_pg.py (3 races; now count rows in `invoice_finalize_keys`; run against a database where `alembic upgrade head` ran, or create_all)
 - a real PostgreSQL `alembic upgrade head` then `downgrade -1` then `upgrade head` for `e8a1c3d5f7b9` (the CI migration step covers the upgrade; the downgrade check is a staging step)
 - tests/test_platform_balances_race_pg.py (3 races: two payments, two allocations, two write-offs)
