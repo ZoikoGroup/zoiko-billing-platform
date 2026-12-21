@@ -49,7 +49,7 @@ const matches = (term, ...fields) => {
 function PipelineCard({ item }) {
   const navigate = useNavigate();
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 card-shadow">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-sm font-bold text-slate-800">{item.organization_name}</p>
@@ -201,7 +201,7 @@ export default function LifecycleOnboardingPage() {
 
   if (loading && !data) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8">
+      <div>
         <PageHeader title="Lifecycle & Onboarding" description="Where every organization is in its lifecycle, and what each new one still needs to finish onboarding." icon={Layers} />
         <div className="mt-8 flex items-center justify-center py-12">
           <RefreshCw size={24} className="animate-spin text-brand-500" />
@@ -211,7 +211,7 @@ export default function LifecycleOnboardingPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         title="Lifecycle & Onboarding"
         description="Where every organization is in its lifecycle, what each new one still needs to finish onboarding, who is blocked from signing in, and the latest lifecycle changes. Tenant financial data stays behind privileged access."
@@ -257,7 +257,7 @@ export default function LifecycleOnboardingPage() {
           {/* ── Per-state counts ─────────────────────────────────────── */}
           <section aria-label="Organizations by lifecycle state" className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
             {Object.entries(LIFECYCLE_STATE_BADGES).map(([state, meta]) => (
-              <div key={state} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+              <div key={state} className="rounded-2xl border border-slate-200 bg-white p-4 card-shadow">
                 <StatusBadge status={state} options={[{ value: state, ...meta }]} />
                 <p className="mt-2.5 text-2xl font-extrabold tracking-tight text-slate-900">
                   {data.counts_by_state?.[state] ?? 0}

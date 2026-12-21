@@ -343,12 +343,20 @@ def get_customer_kpi(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    from app.core.aggregate_cache import cached_aggregate
+
     svc = CustomerService(db)
-    return svc.get_kpi_data(
-        organization_id=current_user.organization_id,
-        period=period,
-        date_from=date_from,
-        date_to=date_to,
+    # ~30 aggregate queries; cached per org and dropped on any billing write
+    # (same as the other dashboard aggregates), so it stays current.
+    return cached_aggregate(
+        "customer.get_kpi_data", current_user.organization_id,
+        {"period": period, "date_from": date_from, "date_to": date_to},
+        lambda: svc.get_kpi_data(
+            organization_id=current_user.organization_id,
+            period=period,
+            date_from=date_from,
+            date_to=date_to,
+        ),
     )
 
 
@@ -445,7 +453,7 @@ async def customer_import_preview(
     Step 1 of the customer import wizard:
     - Accepts a CSV or XLSX file.
     - Parses, validates, and detects duplicates (customer_code / email).
-    - Returns a session_id (valid 30 min) + per-row preview.
+    - Returns a session_id (valid 60 min since last use) + per-row preview.
     - No records are written at this stage.
     """
     file_bytes = await file.read()

@@ -254,10 +254,13 @@ export default function CustomerReportsPage() {
           progress={pct(paidCount, invoiceTotal)} to="/billing/invoices?status=paid" tooltip="Paid invoices as a share of paid plus open invoices." />
       </KpiGrid>
 
-      <div className="grid gap-6 lg:grid-cols-5">
-        <Panel title="Customer status" subtitle="Every customer that has not been deleted" className="lg:col-span-2" icon={PieIcon} sectionRef={statusRef}>
+      <div className="grid gap-6 xl:grid-cols-5">
+        <Panel title="Customer status" subtitle="Every customer that has not been deleted" className="xl:col-span-2" icon={PieIcon} sectionRef={statusRef}>
           {statusData.length === 0 ? <Empty icon={Users} title="No customers yet" /> : (
-            <div className="flex flex-col items-center gap-6 sm:flex-row lg:flex-col xl:flex-row">
+            // Side by side only when this card is wide enough for both: the
+            // screen width says nothing about a card that shares its row (BUG-44).
+            <div className="@container">
+            <div className="flex flex-col items-center gap-6 @md:flex-row">
               <div className="relative h-48 w-48 shrink-0">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
@@ -272,7 +275,7 @@ export default function CustomerReportsPage() {
                   <span className="text-[11px] uppercase tracking-wider text-slate-400">customers</span>
                 </div>
               </div>
-              <ul className="w-full space-y-1">
+              <ul className="w-full min-w-0 space-y-1 @md:flex-1">
                 {STATUS_META.map((s) => {
                   const n = Number(byStatus[s.key]) || 0;
                   return (
@@ -280,20 +283,21 @@ export default function CustomerReportsPage() {
                       <Link to={`/billing/customers?status=${s.key}`}
                         className="group flex items-center gap-3 rounded-xl px-3 py-2 transition-colors hover:bg-slate-50">
                         <span className="h-2.5 w-2.5 shrink-0 rounded-full ring-4 ring-transparent transition-all group-hover:ring-slate-100" style={{ background: s.color }} />
-                        <span className="flex-1 text-sm text-slate-700 group-hover:text-slate-900">{s.label}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm text-slate-700 group-hover:text-slate-900">{s.label}</span>
                         <span className="text-sm font-semibold tabular-nums text-slate-900">{n}</span>
-                        <span className="w-12 text-right text-xs tabular-nums text-slate-400">{pct(n, totalCustomers).toFixed(0)}%</span>
-                        <ChevronRight size={14} className="text-slate-300 opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100" />
+                        <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-500">{pct(n, totalCustomers).toFixed(0)}%</span>
+                        <ChevronRight size={14} className="shrink-0 text-slate-300 opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100" />
                       </Link>
                     </li>
                   );
                 })}
               </ul>
             </div>
+            </div>
           )}
         </Panel>
 
-        <Panel title="New customers" subtitle={`Per month, last 12 months · ${newIn12} added`} className="lg:col-span-3" icon={BarChart3} sectionRef={newCustomersRef}>
+        <Panel title="New customers" subtitle={`Per month, last 12 months · ${newIn12} added`} className="xl:col-span-3" icon={BarChart3} sectionRef={newCustomersRef}>
           {newByMonth.length === 0 || newIn12 === 0 ? <Empty icon={Users} title="No new customers in the last 12 months" /> : (
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">

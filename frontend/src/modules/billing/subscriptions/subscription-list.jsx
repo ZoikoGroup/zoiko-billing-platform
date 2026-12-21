@@ -6,7 +6,7 @@ import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
 import { formatDisplayDate, formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
 import { ErrorState, PageSkeleton, DashboardHeader, DashboardStatCard, DASHBOARD_KPI_GRID, Pagination, useConfirmationDialog, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import { useTerminology } from "../utils/TerminologyContext";
-import { useBillingDateRange } from "../utils/DateRangeContext";
+import { useListDateRange, LIST_DATE_RANGE_OPTIONS } from "../utils/DateRangeContext";
 import { useListUrlFilters } from "../utils/useListUrlFilters";
 import ActiveUrlFilterChips from "../utils/ActiveUrlFilterChips";
 import useLatestRequest from "../utils/useLatestRequest";
@@ -65,7 +65,7 @@ export default function SubscriptionListPage() {
   const urlFilters = useListUrlFilters(STATUS_FILTER_OPTIONS.map((o) => o.value));
   const statusFilter = urlFilters.status;
   const setStatusFilter = urlFilters.setStatus;
-  const { range: dateRangeValue, setRange: setDateRangeValue, customStart, customEnd, applyCustomRange, reset: resetDateRange, dateRange } = useBillingDateRange();
+  const { range: dateRangeValue, setRange: setDateRangeValue, customStart, customEnd, applyCustomRange, reset: resetDateRange, dateRange } = useListDateRange();
   const [showFilters, setShowFilters] = useState(() => Boolean(statusFilter));
   const [sortField, setSortField] = useState("created_at");
   const [sortDir, setSortDir] = useState("desc");
@@ -260,6 +260,7 @@ export default function SubscriptionListPage() {
     onExportCSV: handleExportCSV,
     onExportJSON: handleExportJSON,
     dateRange: dateRangeValue,
+    dateRangeOptions: LIST_DATE_RANGE_OPTIONS,
     onDateRangeChange: (v) => { urlFilters.setAllDates(false); setDateRangeValue(v); },
     customStart,
     customEnd,
@@ -287,7 +288,7 @@ export default function SubscriptionListPage() {
           <DashboardStatCard title="Next Billing Amt" value={Number(nextBillingAmount)} currency={reportingCurrency} icon={DollarSign} color="from-brand to-brand-hover" loading={summaryLoading} href="/billing/invoice-schedules" />
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-3xl card-shadow overflow-hidden">
           <div className="p-6 border-b border-slate-100">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3 flex-1 max-sm:basis-full">

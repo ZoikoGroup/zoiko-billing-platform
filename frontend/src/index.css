@@ -2,7 +2,46 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Tailwind 4 draws a `border` with no color in the text color (near black).
+   The app's borders are light grey: any border-* color class still wins. */
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    border-color: var(--color-slate-200, currentColor);
+  }
+  /* Tailwind 4 dropped the hand cursor from buttons; clickable things show it. */
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="tab"], summary, select {
+    cursor: pointer;
+  }
+  button, a, input, select, textarea {
+    transition: color .15s ease, background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
+  }
+  ::selection { background: #bfdbfe; color: #0f172a; }
+}
+
+/* ── Surfaces ─────────────────────────────────────────────────────────────
+   Every white panel in the app is `bg-white` + `border` + a 2xl/3xl radius.
+   Giving that combination its elevation here keeps all pages in step; any
+   shadow-* utility on the element still wins (utilities layer). */
+@layer components {
+  .bg-white.border:is(.rounded-2xl, .rounded-3xl) {
+    box-shadow: var(--surface-shadow);
+  }
+  /* Tables: one header tint, one row hover, figures that line up. */
+  main table thead th { letter-spacing: .05em; }
+  main table tbody tr { transition: background-color .15s ease, box-shadow .15s ease; }
+  main table tbody tr:hover { background-color: #f8fafc; }
+  main table tbody tr.cursor-pointer:hover {
+    background-color: #f5f9ff;
+    box-shadow: inset 3px 0 0 var(--color-brand);
+  }
+  main table td { font-variant-numeric: tabular-nums; }
+}
+
 @theme {
+  /* Slightly tighter corners than Tailwind's defaults (1rem / 1.5rem). */
+  --radius-2xl: 0.875rem;
+  --radius-3xl: 1.125rem;
+
   --color-brand-50: #eff6ff;
   --color-brand-100: #dbeafe;
   --color-brand-200: #bfdbfe;
@@ -39,6 +78,8 @@
    launcher — can sit above the bar instead of on top of its actions. */
 :root {
   --sticky-footer-h: 0px;
+  --surface-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.10);
+  --surface-shadow-hover: 0 2px 4px rgba(15, 23, 42, 0.04), 0 18px 36px -16px rgba(15, 23, 42, 0.20);
 }
 
 /* Phones (below sm) and touch devices (coarse pointer, e.g. tablets): form
@@ -84,11 +125,199 @@
 /* Shared card elevation — replaces the repeated
    shadow-[0_4px_20px_rgba(0,0,0,0.02)] literal across Billing pages. */
 .card-shadow {
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.02);
+  box-shadow: var(--surface-shadow);
+}
+/* Panels that respond to the pointer without being clickable (charts, sections). */
+.surface-hover {
+  transition: box-shadow .25s ease, border-color .25s ease;
+}
+.surface-hover:hover {
+  border-color: #cbd5e1;
+  box-shadow: var(--surface-shadow-hover);
+}
+
+@layer components {
+/* ── KPI cards ────────────────────────────────────────────────────────────
+   One visual language for every KPI card in the platform. The card sets
+   `--kpi` (its accent colour); the look then follows what the number is:
+     kpi-wash   money and other headline figures: soft tint of the accent
+     kpi-edge   plain counts: white with an accent edge
+     kpi-solid  the one figure that leads a page: filled, light text
+   Rates draw a ring (KpiRing) and trends a chart inside the same card.
+   `is-link` cards lift on hover; all cards light up their accent line. */
+.kpi-card {
+  --kpi: #2563eb;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: var(--surface-shadow);
+  transition: transform .22s cubic-bezier(.2, .7, .3, 1), box-shadow .22s ease, border-color .22s ease;
+  animation: kpi-in .38s ease-out backwards;
+}
+.kpi-card:nth-child(2) { animation-delay: 40ms; }
+.kpi-card:nth-child(3) { animation-delay: 80ms; }
+.kpi-card:nth-child(n+4) { animation-delay: 120ms; }
+@keyframes kpi-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+/* Accent line: grows across the top on hover. */
+.kpi-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 2;
+  height: 3px;
+  background: linear-gradient(90deg, var(--kpi), color-mix(in srgb, var(--kpi) 45%, #fff));
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform .35s cubic-bezier(.2, .7, .3, 1);
+  pointer-events: none;
+}
+/* Dotted texture fading in from the top-right corner. */
+.kpi-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: radial-gradient(color-mix(in srgb, var(--kpi) 45%, transparent) 1px, transparent 1.2px);
+  background-size: 12px 12px;
+  -webkit-mask-image: radial-gradient(circle at 100% 0, #000, transparent 48%);
+  mask-image: radial-gradient(circle at 100% 0, #000, transparent 48%);
+  opacity: .3;
+  transition: opacity .25s ease;
+  pointer-events: none;
+}
+.kpi-card:hover {
+  border-color: color-mix(in srgb, var(--kpi) 38%, #e2e8f0);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 14px 28px -14px color-mix(in srgb, var(--kpi) 42%, transparent);
+}
+.kpi-card:hover::before { transform: scaleX(1); }
+.kpi-card:hover::after { opacity: .65; }
+.kpi-card.is-link { cursor: pointer; }
+.kpi-card.is-link:hover { transform: translateY(-3px); }
+.kpi-card.is-link:active { transform: translateY(-1px); }
+.kpi-card.is-link:focus-visible { outline: 2px solid var(--kpi); outline-offset: 2px; }
+.kpi-card.is-active {
+  border-color: var(--kpi);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--kpi) 28%, transparent), 0 14px 28px -16px color-mix(in srgb, var(--kpi) 45%, transparent);
+}
+.kpi-card.is-active::before { transform: scaleX(1); }
+
+.kpi-wash {
+  background: linear-gradient(150deg, color-mix(in srgb, var(--kpi) 10%, #fff) 0%, #fff 62%);
+}
+.kpi-edge::before {
+  inset: 0 auto 0 0;
+  width: 3px;
+  height: auto;
+  background: var(--kpi);
+  transform: scaleY(.42);
+  transform-origin: center;
+  border-radius: 0 3px 3px 0;
+}
+.kpi-edge:hover::before, .kpi-edge.is-active::before { transform: scaleY(1); }
+
+/* Icon tile: tinted at rest, filled while the card is hovered. */
+.kpi-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: .75rem;
+  color: color-mix(in srgb, var(--kpi) 88%, #0f172a);
+  background: color-mix(in srgb, var(--kpi) 13%, #fff);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kpi) 16%, transparent);
+  transition: color .22s ease, background-color .22s ease, transform .22s ease, box-shadow .22s ease;
+}
+.kpi-card:hover .kpi-icon {
+  color: #fff;
+  background: var(--kpi);
+  box-shadow: 0 8px 16px -8px var(--kpi);
+  transform: scale(1.06) rotate(-4deg);
+}
+.kpi-label, .kpi-sub { color: #475569; } /* slate-600: keeps the contrast fix on the tinted tiles */
+.kpi-value { color: #0f172a; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+
+.kpi-solid {
+  border-color: transparent;
+  background:
+    radial-gradient(120% 120% at 100% 0, rgba(96, 165, 250, .55), transparent 52%),
+    linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+  color: #fff;
+  box-shadow: 0 14px 30px -14px rgba(29, 78, 216, .6);
+}
+.kpi-solid::after {
+  background-image: radial-gradient(rgba(255, 255, 255, .55) 1px, transparent 1.2px);
+}
+.kpi-solid::before { background: rgba(255, 255, 255, .7); }
+.kpi-solid:hover { border-color: transparent; box-shadow: 0 22px 40px -16px rgba(29, 78, 216, .75); }
+.kpi-solid .kpi-label, .kpi-solid .kpi-sub { color: #dbeafe; }
+.kpi-solid .kpi-value { color: #fff; }
+.kpi-solid .kpi-icon, .kpi-solid:hover .kpi-icon {
+  color: #fff;
+  background: rgba(255, 255, 255, .18);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25);
+}
+}
+
+/* Phones: two cards per row, so give the words and the figure the room. */
+@media (max-width: 639.98px) {
+  .kpi-icon { width: 1.875rem; height: 1.875rem; border-radius: .625rem; }
+  .kpi-icon svg { width: 1rem; height: 1rem; }
+  .kpi-ring { width: 2.375rem !important; height: 2.375rem !important; }
+  /* Capitals would clip words like "Outstanding" and "Subscriptions". */
+  .kpi-card .kpi-label { letter-spacing: 0; text-transform: none; font-size: 12.5px; }
+}
+
+/* Tiles that don't name an accent take the next calm hue in their row. */
+@layer components {
+  .kpi-card:not([style*="--kpi"]):nth-child(4n+2) { --kpi: #0d9488; }
+  .kpi-card:not([style*="--kpi"]):nth-child(4n+3) { --kpi: #4f46e5; }
+  .kpi-card:not([style*="--kpi"]):nth-child(4n+4) { --kpi: #0284c7; }
+  /* ...unless the figure itself is coloured: then the accent agrees with it. */
+  .kpi-card:not([style*="--kpi"]):has(> .text-emerald-700) { --kpi: #059669; }
+  .kpi-card:not([style*="--kpi"]):has(> :is(.text-amber-600, .text-orange-600)) { --kpi: #d97706; }
+  .kpi-card:not([style*="--kpi"]):has(> .text-red-600) { --kpi: #dc2626; }
+}
+
+/* KPI rows never leave one card alone on the last row: the count decides the
+   columns (5 = 2 + 3, 7 = 4 + 3, 9 = 3 × 3). */
+@media (max-width: 1279.98px) {
+  .kpi-rows > :last-child:nth-child(odd) { grid-column: span 2; }
+}
+@media (min-width: 1280px) {
+  .kpi-rows:has(> :nth-child(3):last-child),
+  .kpi-rows:has(> :nth-child(6):last-child),
+  .kpi-rows:has(> :nth-child(9):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kpi-rows:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-rows:has(> :nth-child(10):last-child) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .kpi-rows:has(> :nth-child(5):last-child) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .kpi-rows:has(> :nth-child(5):last-child) > * { grid-column: span 2; }
+  .kpi-rows:has(> :nth-child(5):last-child) > :nth-child(-n+2) { grid-column: span 3; }
+  .kpi-rows:has(> :nth-child(7):last-child) { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .kpi-rows:has(> :nth-child(7):last-child) > * { grid-column: span 4; }
+  .kpi-rows:has(> :nth-child(7):last-child) > :nth-child(-n+4) { grid-column: span 3; }
+}
+
+/* Page header: a quiet brand glow and dotted corner at the right end. Drawn as
+   backgrounds, not a pseudo-element: the header must not become a stacking
+   context, or its date and export menus would open underneath the cards. */
+.page-hero {
+  background-image:
+    linear-gradient(to right, #fff 55%, rgba(255, 255, 255, .35)),
+    radial-gradient(50% 160% at 100% 0, rgba(37, 99, 235, .16), transparent 70%),
+    radial-gradient(rgba(37, 99, 235, .28) 1px, transparent 1.2px);
+  background-size: auto, auto, 14px 14px;
 }
 
 body {
-  background-color: #f3f4f6;
+  background-color: #f4f6fb;
   color: #111827;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
@@ -421,4 +650,19 @@ body {
 th,
 td {
   position: relative;
+}
+
+/* BUG-69: Edge (and old IE) draws its own "reveal password" eye inside
+   password fields. Our fields have their own show/hide button, so the two
+   eyes sat side by side. Hide the browser's one everywhere. */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
+
+/* BUG-10: a horizontal tab bar scrolls sideways only. With overflow-x:auto
+   the browser also turns on vertical scrolling, so a 1px hover lift or an
+   active underline drew up/down scroll arrows beside the tabs. */
+[role="tablist"].overflow-x-auto:not([aria-orientation="vertical"]) {
+  overflow-y: hidden;
 }

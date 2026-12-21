@@ -101,7 +101,47 @@ class BillingAdminService:
 
     # ── SMTP Testing ──────────────────────────────────────────────────────────
 
+    def _record_smtp_test(self, organization_id: int, recipient: str, sent_at: datetime, result: SmtpTestResponse) -> None:
+        """BUG-26: log the test like every other email, or "Last send" keeps
+        showing the email before it. ``sent_at`` is the instant written in the
+        email itself. Never changes the outcome of the test."""
+        from app.services.email_foundation import CommunicationAuditLogger, SendStatus, TemplateTier
+
+        try:
+            CommunicationAuditLogger.log_attempt(
+                db=self.db, dedupe_key=None, recipient=recipient, organization_id=organization_id,
+                template_id="SMTP-TEST", event_name="billing.smtp_test", tier=TemplateTier.T0,
+                status=SendStatus.SENT if result.success else SendStatus.FAILED,
+                error_message=None if result.success else result.message,
+                sent_at=sent_at,
+                notify_failure=False,  # the person testing is looking at the result
+            )
+        except Exception:  # noqa: BLE001
+            self.db.rollback()
+            logger.exception("SMTP test: could not record the attempt")
+
+    def _sent_at_text(self, organization_id: int, sent_at: datetime) -> str:
+        """The naive-UTC instant in the organization's timezone, with UTC alongside."""
+        from app.modules.billing.utils.org_time import get_zone, org_timezone_name
+
+        name = org_timezone_name(self.db, organization_id)
+        utc = sent_at.replace(tzinfo=timezone.utc)
+
+        def text(moment):
+            return f"{moment:%b} {moment.day}, {moment.year}, {moment:%I:%M %p}".replace(", 0", ", ")
+
+        if name.upper() == "UTC":
+            return f"{text(utc)} UTC"
+        return f"{text(utc.astimezone(get_zone(name)))} ({name}) / {text(utc)} UTC"
+
     def test_smtp_connection(self, organization_id: int, request: SmtpTestRequest) -> SmtpTestResponse:
+        sent_at = utc_now_naive()
+        result = self._run_smtp_test(organization_id, request, sent_at)
+        if not result.connection.message.startswith("Not attempted"):
+            self._record_smtp_test(organization_id, request.recipient_email, sent_at, result)
+        return result
+
+    def _run_smtp_test(self, organization_id: int, request: SmtpTestRequest, sent_at: datetime) -> SmtpTestResponse:
         from app.modules.super_admin.models import PlatformSetting
         from app.config import settings as _settings
 
@@ -210,7 +250,7 @@ class BillingAdminService:
             msg = MIMEText(
                 f"This is a test email from Zoiko Billing.\n\n"
                 f"Organization: {organization_id}\n"
-                f"Timestamp: {utc_now_naive().isoformat()}Z\n\n"
+                f"Sent: {self._sent_at_text(organization_id, sent_at)}\n\n"
                 f"SMTP Configuration Test Results:\n"
                 f"  Host: {smtp_host}:{smtp_port}\n"
                 f"  TLS: {'Enabled' if use_tls else 'Disabled'}\n"

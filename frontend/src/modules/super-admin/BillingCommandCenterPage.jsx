@@ -172,17 +172,15 @@ function SeverityBadge({ level }) {
   return <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${styles}`}>{level}</span>;
 }
 
-function StatCard({ icon: Icon, iconBg, iconColor, label, value, sub, subNode, sparkData, sparkColor }) {
+function StatCard({ icon: Icon, label, value, sub, subNode, sparkData, sparkColor }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
-      <div className="mb-3 flex items-center gap-2">
-        <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${iconBg}`}>
-          <Icon size={16} className={iconColor} />
-        </div>
-        <span className="text-xs font-medium text-slate-500">{label}</span>
+    <div className="kpi-card kpi-wash p-4" style={{ "--kpi": sparkColor }}>
+      <div className="mb-3 flex items-start justify-between gap-2">
+        <span className="kpi-label text-xs font-semibold uppercase leading-snug tracking-wider">{label}</span>
+        <span className="kpi-icon"><Icon size={18} /></span>
       </div>
-      <div className="mb-0.5 text-xl font-bold text-slate-900">{value}</div>
-      <div className="mb-2 text-[11px] text-slate-400">{subNode || sub}</div>
+      <div className="kpi-value mb-0.5 text-2xl font-extrabold">{value}</div>
+      <div className="kpi-sub mb-2 text-[11px]">{subNode || sub}</div>
       <Sparkline data={sparkData} color={sparkColor} />
     </div>
   );
@@ -573,8 +571,6 @@ export default function BillingCommandCenterPage({ embedded = false } = {}) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {!ovReady ? <PulseBlock className="h-36" /> : <StatCard
           icon={FileText}
-          iconBg="bg-brand-50"
-          iconColor="text-brand-600"
           label={`Billed${currencyLabel ? ` (${currencyLabel})` : ""}`}
           value={unknownCurrency ? "UNKNOWN" : money(kpis.display_invoiced_amount)}
           sub={`${(kpis.total_invoices ?? 0).toLocaleString()} invoices issued platform-wide`}
@@ -583,8 +579,6 @@ export default function BillingCommandCenterPage({ embedded = false } = {}) {
         />}
         {!ovReady ? <PulseBlock className="h-36" /> : <StatCard
           icon={CheckCircle2}
-          iconBg="bg-emerald-50"
-          iconColor="text-emerald-600"
           label={`Collected${currencyLabel ? ` (${currencyLabel})` : ""}`}
           value={unknownCurrency ? "UNKNOWN" : money(kpis.display_collected_amount)}
           sub="Paid invoices · allocated to customers"
@@ -593,8 +587,6 @@ export default function BillingCommandCenterPage({ embedded = false } = {}) {
         />}
         {!ovReady ? <PulseBlock className="h-36" /> : <StatCard
           icon={Clock}
-          iconBg="bg-orange-50"
-          iconColor="text-orange-500"
           label={`Outstanding${currencyLabel ? ` (${currencyLabel})` : ""}`}
           value={unknownCurrency ? "UNKNOWN" : money(kpis.display_outstanding_amount)}
           subNode={
@@ -609,8 +601,6 @@ export default function BillingCommandCenterPage({ embedded = false } = {}) {
         />}
         {!ovReady ? <PulseBlock className="h-36" /> : <StatCard
           icon={BarChart3}
-          iconBg="bg-violet-50"
-          iconColor="text-violet-600"
           label={`Collection Rate${currencyLabel ? ` (${currencyLabel})` : ""}`}
           value={
             kpis.display_collection_rate_pct != null

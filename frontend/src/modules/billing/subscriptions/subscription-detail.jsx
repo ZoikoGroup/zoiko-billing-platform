@@ -8,6 +8,7 @@ import { StatusBadge as SharedStatusBadge, Spinner } from "../../../components/b
 import { subscriptionApi, contractApi, customerApi, invoiceApi, paymentApi, auditApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate, extractArray } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
+import InfoRow from "../utils/InfoRow";
 
 function StatusBadge({ status }) {
   const icons = { active: CheckCircle, paused: PauseCircle, past_due: AlertTriangle, cancelled: XCircle, expired: Clock };
@@ -46,25 +47,125 @@ function TabNav({ tabs, active, onChange }) {
   );
 }
 
-function InfoRow({ label, value }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
-      <span className="text-sm text-slate-500">{label}</span>
-      <span className="text-sm font-medium text-slate-800">{value || "—"}</span>
-    </div>
-  );
-}
-
 function KpiCard({ label, value, sub, color, icon: Icon }) {
   return (
-    <div className="bg-white rounded-3xl border border-slate-200 p-5 min-w-0 overflow-hidden">
-      <div className="flex items-center justify-between mb-1">
-        <p className="text-xs font-medium text-slate-500 uppercase tracking-wider truncate">{label}</p>
-        {Icon && <Icon size={16} className="text-slate-300 shrink-0" />}
+    <div className="kpi-card kpi-edge p-5">
+      <div className="flex items-start justify-between gap-2 mb-1">
+        <p className="kpi-label text-xs font-semibold uppercase tracking-wider truncate">{label}</p>
+        {Icon && <span className="kpi-icon"><Icon size={18} /></span>}
       </div>
       <p className={`text-xl font-bold whitespace-nowrap ${color || "text-slate-900"}`} title={typeof value === 'string' ? value : undefined}>{value}</p>
       {sub && <p className="text-xs text-slate-500 mt-0.5 truncate">{sub}</p>}
     </div>
+  );
+}
+
+// Auto Renew follows the organization's setting; anything that overrides it is named.
+function renewalText(sub) {
+  if (sub.auto_renew == null) return { value: "—", why: "" };
+  const why = {
+    organization: "Set by Auto-renewal in Subscription Settings.",
+    cancels_at_period_end: "Overrides Subscription Settings: this subscription cancels at the end of its term.",
+    one_time_plan: "Overrides Subscription Settings: this is a one-time plan.",
+    status: "This subscription has ended.",
+  }[sub.auto_renew_source] || "";
+  return { value: sub.auto_renew ? "Yes" : "No", why };
+}
+
+function GenerateInvoiceDialog({ subscription, singular, customerName, onClose, onOpenInvoice }) {
+  const [preview, setPreview] = useState(null);
+  const [checking, setChecking] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [problem, setProblem] = useState(null); // { reason, latest_invoice }
+
+  useEffect(() => {
+    let live = true;
+    subscriptionApi.invoicePreview(subscription.id)
+      .then((p) => {
+        if (!live) return;
+        setPreview(p);
+        if (p && p.can_generate === false) setProblem(p);
+      })
+      // The check is a convenience: creating the invoice checks again on the server.
+      .catch((err) => console.error("[SubDetail] Failed to load invoice preview:", err))
+      .finally(() => { if (live) setChecking(false); });
+    return () => { live = false; };
+  }, [subscription.id]);
+
+  const blocked = preview?.can_generate === false;
+
+  const create = async () => {
+    setCreating(true);
+    setProblem(null);
+    try {
+      const result = await subscriptionApi.generateInvoice(subscription.id);
+      if (result?.invoice_id) { onOpenInvoice(result.invoice_id); return; }
+      setProblem({ reason: result?.reason || "No invoice was created. Please try again.", latest_invoice: result?.latest_invoice });
+    } catch (err) {
+      setProblem({ reason: err?.detail || err?.message || "Failed to generate invoice" });
+    }
+    setCreating(false);
+  };
+
+  const Row = ({ label, children, strong }) => (
+    <div className="flex justify-between gap-4">
+      <span className="text-sm text-slate-500">{label}</span>
+      <span className={strong ? "font-semibold text-emerald-700" : "text-right font-medium text-slate-800"}>{children}</span>
+    </div>
+  );
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Generate Invoice"
+      description="Create a draft invoice for this subscription."
+      size="md"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={creating}>{blocked ? "Close" : "Cancel"}</Button>
+          {!blocked && (
+            <Button variant="success" disabled={creating || checking} onClick={create}>
+              {creating ? <><Loader2 className="h-4 w-4 animate-spin inline" /> Generating...</> : "Generate Invoice"}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {problem && (
+        <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          <p>{problem.reason}</p>
+          {problem.latest_invoice && (
+            <button type="button" onClick={() => onOpenInvoice(problem.latest_invoice.id)} className="mt-1 font-medium text-brand-600 hover:underline">
+              View invoice {problem.latest_invoice.invoice_number}
+            </button>
+          )}
+        </div>
+      )}
+      {preview?.early && (
+        <p className="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
+          {preview.in_trial ? `The free trial runs until ${formatDisplayDate(subscription.trial_end_date)}. ` : ""}
+          This invoices the first billing period early. It is dated {formatDisplayDate(preview.billing_date)} and will not be billed again.
+        </p>
+      )}
+      <div className="space-y-3 mb-4 p-4 bg-slate-50 rounded-xl">
+        <Row label="Subscription">{subscription.subscription_number}</Row>
+        <Row label="Plan">{subscription.plan_name || `Plan #${subscription.plan_id}`}</Row>
+        <Row label={singular}>{customerName || `ID: ${subscription.customer_id}`}</Row>
+        <Row label={blocked ? "Next Period" : "Billing Period"}>
+          {formatDisplayDate(preview?.period_start || subscription.current_term_start)} — {formatDisplayDate(preview?.period_end || subscription.current_term_end)}
+        </Row>
+        <Row label="Currency">{subscription.currency}</Row>
+        <Row label="Amount" strong>
+          {formatDisplayCurrency(preview?.total ?? subscription.unit_price * (subscription.quantity || 1), subscription.currency)}
+        </Row>
+      </div>
+      {!blocked && (
+        <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+          The amount includes the tax set on the subscription. The invoice number is generated automatically.
+        </p>
+      )}
+    </Modal>
   );
 }
 
@@ -93,7 +194,6 @@ export default function SubscriptionDetailPage() {
   const [changePlanLoading, setChangePlanLoading] = useState(false);
   const [selectedNewPlanId, setSelectedNewPlanId] = useState(null);
   const [showGenerateInvoice, setShowGenerateInvoice] = useState(false);
-  const [generateInvoiceLoading, setGenerateInvoiceLoading] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [showPauseModal, setShowPauseModal] = useState(false);
 
@@ -183,6 +283,8 @@ export default function SubscriptionDetailPage() {
   const isExpired = subscription.status === "expired";
   const isCancelled = subscription.status === "cancelled";
 
+  const renewal = renewalText(subscription);
+
   // Renew is allowed for ACTIVE (proactive early renewal) and EXPIRED (recovery)
   const canRenew = isActive || isExpired;
 
@@ -201,11 +303,11 @@ export default function SubscriptionDetailPage() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <KpiCard label="Plan" value={subscription.plan_name || subscription.plan?.name || "—"} color="text-slate-900" icon={CreditCard} />
         <KpiCard label="Next Billing" value={formatDisplayDate(subscription.next_billing_at)} color="text-slate-900" icon={Calendar} />
-        <KpiCard label="Amount" value={formatDisplayCurrency(subscription.amount ?? subscription.unit_price)} color="text-slate-900" />
+        <KpiCard label="Amount" value={formatDisplayCurrency(subscription.amount ?? subscription.unit_price, subscription.currency)} color="text-slate-900" />
         <KpiCard label="Status" value={<StatusBadge status={subscription.status} />} color="text-slate-900" />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
           <h3 className="text-sm font-semibold text-slate-900 mb-3">Subscription Information</h3>
           <div className="space-y-3">
@@ -221,12 +323,12 @@ export default function SubscriptionDetailPage() {
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
           <h3 className="text-sm font-semibold text-slate-900 mb-3">Financial Summary</h3>
           <div className="space-y-3">
-            <InfoRow label="Monthly Amount" value={formatDisplayCurrency(subscription.amount || subscription.unit_price)} />
+            <InfoRow label="Monthly Amount" value={formatDisplayCurrency(subscription.amount || subscription.unit_price, subscription.currency)} />
             <InfoRow label="Quantity" value={subscription.quantity} />
-            <InfoRow label="Setup Fee" value={subscription.setup_fee > 0 ? formatDisplayCurrency(subscription.setup_fee) : "—"} />
-            <InfoRow label="Total Invoiced" value={formatDisplayCurrency(totalInvoiceValue)} />
-            <InfoRow label="Paid" value={formatDisplayCurrency(paidValue)} />
-            <InfoRow label="Outstanding" value={formatDisplayCurrency(outstandingValue)} />
+            <InfoRow label="Setup Fee" value={subscription.setup_fee > 0 ? formatDisplayCurrency(subscription.setup_fee, subscription.currency) : "—"} />
+            <InfoRow label="Total Invoiced" value={formatDisplayCurrency(totalInvoiceValue, subscription.currency)} />
+            <InfoRow label="Paid" value={formatDisplayCurrency(paidValue, subscription.currency)} />
+            <InfoRow label="Outstanding" value={formatDisplayCurrency(outstandingValue, subscription.currency)} />
           </div>
         </div>
 
@@ -241,13 +343,13 @@ export default function SubscriptionDetailPage() {
             )}
             {isPaused && (
               <div className="flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full bg-amber-500" />*
-                <span className="text-sm text-slate-600">Paused by customer</span>
+                <div className="w-2 h-2 rounded-full bg-amber-500" />
+                <span className="text-sm text-slate-600">Paused by Customer</span>
               </div>
             )}
             {isPastDue && (
               <div className="flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full bg-red-500" />*
+                <div className="w-2 h-2 rounded-full bg-red-500" />
                 <span className="text-sm text-slate-600">Past due - action required</span>
               </div>
             )}
@@ -257,7 +359,7 @@ export default function SubscriptionDetailPage() {
 
       {(isActive || isPaused) && (
         <div className="bg-brand-50 border border-brand-200 rounded-xl p-4 text-sm text-brand-700 flex items-center gap-2">
-          <AlertCircle className="h-4 w-4 flex-shrink-0" />*
+          <AlertCircle className="h-4 w-4 flex-shrink-0" />
           {isActive ? "Subscription is active and will bill on your next billing date." : "Subscription is paused. Resume billing to reactivate."}
         </div>
       )}
@@ -338,7 +440,7 @@ export default function SubscriptionDetailPage() {
             </div>
             <div>
               <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Value</p>
-              <p className="text-lg font-bold text-slate-900 mt-1">{formatDisplayCurrency(contract.total_value ?? contract.value)}</p>
+              <p className="text-lg font-bold text-slate-900 mt-1">{formatDisplayCurrency(contract.total_value ?? contract.value, contract.currency)}</p>
             </div>
             <div>
               <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Start Date</p>
@@ -383,7 +485,7 @@ export default function SubscriptionDetailPage() {
                 <p className="text-sm text-slate-500">Plan ID: {subscription.plan_id}</p>
               </div>
               <div className="text-right">
-                <p className="font-medium text-slate-800">{formatDisplayCurrency(subscription.unit_price || subscription.amount)} per period</p>
+                <p className="font-medium text-slate-800">{formatDisplayCurrency(subscription.unit_price || subscription.amount, subscription.currency)} per period</p>
                 <p className="text-sm text-slate-500">Quantity: {subscription.quantity}</p>
               </div>
             </div>
@@ -391,7 +493,7 @@ export default function SubscriptionDetailPage() {
         )}
         {subscription.setup_fee > 0 && (
           <div className="p-4 bg-slate-50 rounded-lg">
-            <p className="font-medium text-slate-800">Setup Fee: {formatDisplayCurrency(subscription.setup_fee)}</p>
+            <p className="font-medium text-slate-800">Setup Fee: {formatDisplayCurrency(subscription.setup_fee, subscription.currency)}</p>
           </div>
         )}
         {(subscription.discount_percentage || subscription.tax_percentage) && (
@@ -435,36 +537,37 @@ export default function SubscriptionDetailPage() {
   const renderBilling = () => (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Billing Period</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Billing Period</p>
           <p className="text-lg font-bold text-slate-900 mt-1 capitalize">{subscription.plan?.billing_period?.replace(/_/g, " ") || subscription.billing_period?.replace(/_/g, " ")}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Next Billing Date</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Next Billing Date</p>
           <p className="text-lg font-bold text-slate-900 mt-1">{formatDisplayDate(subscription.next_billing_at)}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Current Term</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Current Term</p>
           <p className="text-lg font-bold text-slate-900 mt-1">{formatDisplayDate(subscription.current_term_start)} — {formatDisplayDate(subscription.current_term_end)}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Trial End Date</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Trial End Date</p>
           <p className="text-lg font-bold text-slate-900 mt-1">{formatDisplayDate(subscription.trial_end_date) || "—"}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Next Billing Amount</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Next Billing Amount</p>
           <p className="text-lg font-bold text-slate-900 mt-1 whitespace-nowrap">{formatDisplayCurrency(subscription.amount ?? subscription.unit_price * subscription.quantity, subscription.currency)}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Auto Renew</p>
-          <p className="text-lg font-bold text-slate-900 mt-1">{subscription.auto_renew ? "Yes" : "No"}</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Auto Renew</p>
+          <p className="text-lg font-bold text-slate-900 mt-1">{renewal.value}</p>
+          <p className="text-xs text-slate-500 mt-0.5">{renewal.why}</p>
         </div>
       </div>
 
       {subscription.auto_renew && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-700 flex items-center gap-2">
           <AlertCircle className="h-4 w-4 flex-shrink-0" />
-          This subscription will auto-renew based on contract renewal terms.
+          This subscription renews automatically at the end of each term.
         </div>
       )}
     </div>
@@ -760,15 +863,16 @@ export default function SubscriptionDetailPage() {
           <div className="bg-white rounded-3xl border border-slate-200 p-6">
             <h3 className="text-sm font-semibold text-slate-900 mb-4">Quick Summary</h3>
             <div className="space-y-2 text-sm">
-              <div className="flex justify-between"><span className="text-slate-500">Subscription</span><span className="font-medium text-slate-800">{subscription.subscription_number || `#${id}`}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Plan</span><span className="font-medium text-slate-800">{subscription.plan_name || `Plan #${subscription.plan_id}`}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Next Billing</span><span className="font-medium text-brand-600">{formatDisplayDate(subscription.next_billing_at)}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Amount</span><span className="font-medium text-slate-800">{formatDisplayCurrency(subscription.amount || subscription.unit_price, subscription.currency)}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Invoices</span><span className="font-medium text-slate-800">{totalInvoices} ({paidValue > 0 ? paidValue : "—"} paid)</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Payments</span><span className="font-medium text-slate-800">{totalPaymentAmount > 0 ? formatDisplayCurrency(totalPaymentAmount, subscription.currency) : "—"}</span></div>
+              <div className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Subscription</span><span className="min-w-0 text-right [overflow-wrap:anywhere] font-medium text-slate-800">{subscription.subscription_number || `#${id}`}</span></div>
+              <div className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Plan</span><span className="min-w-0 text-right [overflow-wrap:anywhere] font-medium text-slate-800">{subscription.plan_name || `Plan #${subscription.plan_id}`}</span></div>
+              <div className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Next Billing</span><span className="min-w-0 text-right [overflow-wrap:anywhere] font-medium text-brand-600">{formatDisplayDate(subscription.next_billing_at)}</span></div>
+              <div className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Amount</span><span className="min-w-0 text-right [overflow-wrap:anywhere] font-medium text-slate-800">{formatDisplayCurrency(subscription.amount || subscription.unit_price, subscription.currency)}</span></div>
+              <div className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Invoices</span><span className="min-w-0 text-right [overflow-wrap:anywhere] font-medium text-slate-800">{totalInvoices} ({paidInvoices.length} paid)</span></div>
+              <div className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Payments</span><span className="min-w-0 text-right [overflow-wrap:anywhere] font-medium text-slate-800">{totalPaymentAmount > 0 ? formatDisplayCurrency(totalPaymentAmount, subscription.currency) : "—"}</span></div>
               <div className="flex justify-between text-base font-bold text-slate-800 border-t border-slate-200 pt-2 mt-2">
-                <span>Auto Renew</span><span className="text-emerald-700">{subscription.auto_renew ? "Yes" : "No"}</span>
+                <span>Auto Renew</span><span className={subscription.auto_renew ? "text-emerald-700" : "text-slate-700"}>{renewal.value}</span>
               </div>
+              <p className="text-xs text-slate-500">{renewal.why}</p>
             </div>
           </div>
 
@@ -793,8 +897,8 @@ export default function SubscriptionDetailPage() {
                     }}
                       className={`${btnClass} w-full text-brand-700 bg-brand-50 hover:bg-brand-100`}>                    <CreditCard className="h-4 w-4" /> Change Plan
                     </button>
-                  <button onClick={() => setShowGenerateInvoice(true)} disabled={generateInvoiceLoading}
-                      className={`${btnClass} w-full text-emerald-700 bg-emerald-50 hover:bg-emerald-100`}>                    {generateInvoiceLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+                  <button onClick={() => setShowGenerateInvoice(true)}
+                      className={`${btnClass} w-full text-emerald-700 bg-emerald-50 hover:bg-emerald-100`}>                    <FileText className="h-4 w-4" />
                       Generate Invoice
                     </button>
                 </>
@@ -847,9 +951,9 @@ export default function SubscriptionDetailPage() {
             <h3 className="text-sm font-semibold text-slate-900 mb-3">Subscription Health</h3>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-slate-500">Status</span><StatusBadge status={subscription.status} /></div>
-              <div className="flex justify-between"><span className="text-slate-500">Created</span><span className="font-medium">{formatDisplayDate(subscription.created_at)}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Next Payment</span><span className="font-medium">{formatDisplayDate(subscription.next_billing_at)}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Current Period</span><span className="font-medium">{formatDisplayDate(subscription.current_term_start)} — {formatDisplayDate(subscription.current_term_end)}</span></div>
+              <div className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Created</span><span className="min-w-0 text-right [overflow-wrap:anywhere] font-medium">{formatDisplayDate(subscription.created_at)}</span></div>
+              <div className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Next Payment</span><span className="min-w-0 text-right [overflow-wrap:anywhere] font-medium">{formatDisplayDate(subscription.next_billing_at)}</span></div>
+              <div className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Current Period</span><span className="min-w-0 text-right [overflow-wrap:anywhere] font-medium">{formatDisplayDate(subscription.current_term_start)} — {formatDisplayDate(subscription.current_term_end)}</span></div>
             </div>
           </div>
         </div>
@@ -908,44 +1012,10 @@ export default function SubscriptionDetailPage() {
       )}
 
       {showGenerateInvoice && (
-        <Modal
-          open
+        <GenerateInvoiceDialog subscription={subscription} singular={singular}
+          customerName={customer?.company_name || customer?.name || subscription.customer_name}
           onClose={() => setShowGenerateInvoice(false)}
-          title="Generate Invoice"
-          description="Create an invoice for the current billing period."
-          size="md"
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setShowGenerateInvoice(false)} disabled={generateInvoiceLoading}>Cancel</Button>
-              <Button
-                variant="success"
-                disabled={generateInvoiceLoading} onClick={async () => {
-                  setGenerateInvoiceLoading(true);
-                  try {
-                    const result = await subscriptionApi.generateInvoice(subscription.id);
-                    if (result?.invoice_id) {
-                      setShowGenerateInvoice(false);
-                      navigate(`/billing/invoices/${result.invoice_id}`);
-                    }
-                  } catch (err) {
-                    setError(err?.detail || err?.message || "Failed to generate invoice");
-                  } finally { setGenerateInvoiceLoading(false); }
-                }}>
-                {generateInvoiceLoading ? <Loader2 className="h-4 w-4 animate-spin inline" /> : "Generate Invoice"}
-              </Button>
-            </>
-          }
-        >
-          <div className="space-y-3 mb-4 p-4 bg-slate-50 rounded-xl">
-            <div className="flex justify-between"><span className="text-sm text-slate-500">Subscription</span><span className="font-medium text-slate-800">{subscription.subscription_number}</span></div>
-            <div className="flex justify-between"><span className="text-sm text-slate-500">Plan</span><span className="font-medium text-slate-800">{subscription.plan_name || `Plan #${subscription.plan_id}`}</span></div>
-            <div className="flex justify-between"><span className="text-sm text-slate-500">{singular}</span><span className="font-medium text-slate-800">{customer?.company_name || customer?.name || `ID: ${subscription.customer_id}`}</span></div>
-            <div className="flex justify-between"><span className="text-sm text-slate-500">Billing Period</span><span className="font-medium text-slate-800">{formatDisplayDate(subscription.current_term_start)} — {formatDisplayDate(subscription.current_term_end)}</span></div>
-            <div className="flex justify-between"><span className="text-sm text-slate-500">Currency</span><span className="font-medium text-slate-800">{subscription.currency}</span></div>
-            <div className="flex justify-between"><span className="text-sm text-slate-500">Amount</span><span className="font-semibold text-emerald-700">{formatDisplayCurrency(subscription.unit_price * (subscription.quantity || 1), subscription.currency)}</span></div>
-          </div>
-          <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">Tax will be applied based on customer billing country. Invoice number will be auto-generated.</p>
-        </Modal>
+          onOpenInvoice={(invoiceId) => { setShowGenerateInvoice(false); navigate(`/billing/invoices/${invoiceId}`); }} />
       )}
 
       {showPauseModal && (

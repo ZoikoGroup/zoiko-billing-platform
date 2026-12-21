@@ -560,7 +560,7 @@ export default function BillingHistoryPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.03)] transition-shadow hover:shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
+      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white card-shadow transition-shadow hover:shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
         {toolbar}
         {view === "folders" ? folderGrid : transactions}
       </div>

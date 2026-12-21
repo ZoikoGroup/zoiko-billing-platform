@@ -109,6 +109,9 @@ def update_my_organization(
     if org is None:
         raise NotFoundException("Organization", "id")
     updates = data.model_dump(exclude_unset=True)
+    if (updates.get("email") or "").lower() != (org.email or "").lower():
+        from app.core.email_domain import require_deliverable_email
+        require_deliverable_email(updates.get("email"))
     from app.modules.tax.identifier_crypto import is_masked, mask_or_none
 
     if is_masked(updates.get("tax_no")):
@@ -238,9 +241,17 @@ def get_my_dashboard_insights(
     """Period KPIs, revenue / payment / invoice-status / customer-growth series and recent activity
     for the caller's own organization (canonical metrics + audit trail)."""
     from app.core.dependencies import get_organization_id
+    from app.core.aggregate_cache import cached_aggregate
     from app.modules.organizations.dashboard_insights import build_insights
 
-    return build_insights(db, get_organization_id(current_user), date_from, date_to)
+    org_id = get_organization_id(current_user)
+    # ~15 queries per load of the org admin's landing page. Cached per org and
+    # dropped on any billing write (audit entries included), like the billing
+    # dashboard aggregates; the 30 s TTL bounds anything else (e.g. a renamed user).
+    return cached_aggregate(
+        "org.dashboard_insights", org_id, {"date_from": date_from, "date_to": date_to},
+        lambda: build_insights(db, org_id, date_from, date_to),
+    )
 
 
 @router.get("/me/dashboard-stats", response_model=OrganizationDashboardStats)
@@ -736,8 +747,10 @@ def create_organization(
 ):
     from app.core.code_generation import generate_organization_code
     from app.modules.auth.country_currency import resolve_currency
+    from app.core.email_domain import require_deliverable_email
     from app.modules.organizations.models import Organization
 
+    require_deliverable_email(data.email)
     code = generate_organization_code(data.organization_name, db)
     # ZB-SA-CMD-003 v3.0: currency is ALWAYS derived from the organization's
     # country unless explicitly supplied — and an unmapped country with no

@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  BarChart3, RefreshCw, Users, TrendingUp, Clock, FileText,
-} from "lucide-react"
+  BarChart3, RefreshCw, Users, TrendingUp, Clock, FileText, DollarSign, Wallet, AlertTriangle,
+} from "lucide-react";
 import { collectionApi } from "../../../service/billingService";
-import { formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
+import { formatDisplayCurrency, formatDisplayDate, extractArray } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
 import {
   ErrorState, DashboardHeader, DashboardStatCard, DashboardStatCardSkeleton,
@@ -20,6 +20,7 @@ export default function CollectionsReceivablesPage() {
   const [cases, setCases] = useState([]);
   const [agingData, setAgingData] = useState(null);
   const [queueData, setQueueData] = useState(null);
+  const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -35,11 +36,13 @@ export default function CollectionsReceivablesPage() {
       // refresh and neither Refresh button ever showed its spinner, even
       // though the underlying re-fetch itself worked correctly.
       setRefreshing(true);
-      const [caseData, aging, queue] = await Promise.all([
+      const [caseData, aging, queue, statData] = await Promise.all([
         collectionApi.listCases({ per_page: 50 }),
         collectionApi.getAgingBuckets().catch(() => null),
         collectionApi.getCollectionsQueue().catch(() => undefined),
+        collectionApi.getDashboardStats().catch(() => null),
       ]);
+      setStats(statData);
       setCases(extractArray(caseData));
       // The backend returns aging as a dict (legacy "0_30"/"31_60"/... keys
       // for API consumers that pre-date this report) plus a `buckets` array
@@ -61,23 +64,21 @@ export default function CollectionsReceivablesPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  /* Derived summary metrics. Computed over the fetched window (latest 50
-     cases), so they are indicative of recent activity rather than all-time
-     totals — disclosed in the caption below.
-
-     totalOutstanding/avgDaysOutstanding are derived from activeCases (the
-     same case population "In Collections" counts) using each case's own
-     total_outstanding/days_overdue fields, rather than from a separate,
-     differently-scoped "latest 50 sent invoices" fetch: that older fetch
-     only ever pulled invoices with status=sent (missing partially_paid
-     ones) and didn't filter for overdue/outstanding at all, so a sample
-     dominated by not-yet-due invoices (whose Math.max(0, diff) clamps to 0)
-     silently dragged the average toward 0 regardless of the real caseload's
-     age -- the same "trust the status flag instead of the real data" class
-     of bug DEF-02 fixed on the backend, reproduced here on the frontend. */
-  const totalInCollections = cases.filter((c) => c.status !== "resolved" && c.status !== "closed").length;
-  const resolvedCount = cases.filter((c) => c.status === "resolved").length;
-  const recoveryRate = cases.length > 0 ? Math.round((resolvedCount / cases.length) * 100) : 0;
+  /* BUG-61: every card is an org-wide server total (collections
+     dashboard-stats), so "Collected" here is the same number as the Payments
+     page's "Collected" card that links to this page -- cleared payments, all
+     time -- and Outstanding/Overdue come from the invoices themselves, not
+     from collection cases (which exist only once an overdue invoice has been
+     escalated). Case counts and the recovery rate cover every case, not the
+     latest 50 loaded for the table. */
+  const num = (v) => Number(v) || 0;
+  const openCaseCount = num(stats?.open_count) + num(stats?.in_progress_count) + num(stats?.escalated_count);
+  const resolvedCount = num(stats?.resolved_count);
+  const caseCount = num(stats?.total_count);
+  const recoveryRate = caseCount > 0 ? Math.round((resolvedCount / caseCount) * 100) : null;
+  const overdueCount = num(stats?.overdue_invoice_count);
+  const openInvoiceCount = num(stats?.open_invoice_count);
+  const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 
   const tabs = [
     { key: "overview", label: "Overview" },
@@ -86,10 +87,6 @@ export default function CollectionsReceivablesPage() {
   ];
 
   const activeCases = cases.filter((c) => c.status !== "resolved" && c.status !== "closed");
-  const totalOutstanding = activeCases.reduce((s, c) => s + (Number(c.total_outstanding) || 0), 0);
-  const avgDaysOutstanding = activeCases.length > 0
-    ? Math.round(activeCases.reduce((s, c) => s + (Number(c.days_overdue) || 0), 0) / activeCases.length)
-    : 0;
 
   const caseColumns = [
     {
@@ -126,40 +123,55 @@ export default function CollectionsReceivablesPage() {
     },
   ];
 
+  // The queue lists overdue invoices (invoice_number, balance_due,
+  // due_date, has_open_case/case_id), not cases.
   const queueColumns = [
     {
-      key: "priority",
-      label: "Priority",
+      key: "invoice_number",
+      label: "Invoice",
       render: (item) => (
-        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-          item.priority === "urgent" ? "bg-red-100 text-red-700" :
-          item.priority === "high" ? "bg-orange-100 text-orange-700" :
-          "bg-blue-100 text-blue-700"
-        }`}>
-          {item.priority || "Normal"}
-        </span>
+        <button type="button" onClick={() => navigate(`/billing/invoices/${item.invoice_id}`)}
+          className="font-medium text-slate-900 hover:text-brand-600 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50">
+          {item.invoice_number || `Invoice ${item.invoice_id}`}
+        </button>
       ),
-    },
-    {
-      key: "case_number",
-      label: "Case",
-      render: (item) => <span className="font-medium text-slate-900">{item.case_number || `#${item.id}`}</span>,
     },
     {
       key: "customer_name",
       label: "Customer",
-      render: (item) => <span>{item.customer_name || `#${item.customer_id}`}</span>,
+      render: (item) => <span>{item.customer_name || "—"}</span>,
     },
     {
-      key: "amount",
-      label: "Amount",
+      key: "balance_due",
+      label: "Balance Due",
       align: "right",
-      render: (item) => <span className="font-medium whitespace-nowrap">{formatDisplayCurrency(item.total_outstanding || item.amount, item.currency)}</span>,
+      render: (item) => <span className="font-medium whitespace-nowrap">{formatDisplayCurrency(item.balance_due, item.currency)}</span>,
+    },
+    {
+      key: "due_date",
+      label: "Due Date",
+      render: (item) => <span className="whitespace-nowrap">{formatDisplayDate(item.due_date)}</span>,
     },
     {
       key: "days_overdue",
       label: "Days Overdue",
-      render: (item) => <span>{item.days_overdue || 0}d</span>,
+      align: "right",
+      render: (item) => (
+        <span className={`font-medium ${item.days_overdue > 60 ? "text-red-600" : item.days_overdue > 30 ? "text-amber-600" : "text-slate-700"}`}>
+          {item.days_overdue || 0}d
+        </span>
+      ),
+    },
+    {
+      key: "case",
+      label: "Case",
+      align: "right",
+      render: (item) => (item.has_open_case ? (
+        <button type="button" onClick={() => navigate(`/billing/collections/${item.case_id}`)}
+          className="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-600 transition-colors hover:bg-brand-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50">
+          <FileText className="h-3.5 w-3.5" /> View case
+        </button>
+      ) : <span className="text-xs text-slate-500">No case yet</span>),
     },
   ];
 
@@ -232,18 +244,31 @@ export default function CollectionsReceivablesPage() {
       <div>
         <div className={DASHBOARD_KPI_GRID}>
           {loading ? (
-            Array.from({ length: 3 }).map((_, i) => <DashboardStatCardSkeleton key={i} />)
+            Array.from({ length: 6 }).map((_, i) => <DashboardStatCardSkeleton key={i} />)
           ) : (
             <>
-              <DashboardStatCard title="In Collections" value={totalInCollections.toLocaleString()} subtitle={`${formatDisplayCurrency(totalOutstanding, baseCurrency)} outstanding`} icon={Users} color={DOMAIN_ACCENTS.collections.chip} />
-              <DashboardStatCard title="Recovery Rate" value={`${recoveryRate}%`} subtitle={`${resolvedCount} resolved case${resolvedCount === 1 ? "" : "s"}`} icon={TrendingUp} color="from-emerald-500 to-teal-500" />
-              <DashboardStatCard title="Avg Days Outstanding" value={`${avgDaysOutstanding}d`} icon={Clock} color="from-amber-500 to-orange-500" />
+              <DashboardStatCard featured title="Collected" value={stats ? num(stats.total_collected) : null} currency={baseCurrency}
+                subtitle="Cleared payments, all time" icon={DollarSign} color="from-brand to-brand-hover" href="/billing/payments" />
+              <DashboardStatCard title="Outstanding" value={stats ? num(stats.real_total_outstanding) : null} currency={baseCurrency}
+                subtitle={`${plural(openInvoiceCount, "open invoice")}`} icon={Wallet} color="from-sky-500 to-blue-600"
+                onClick={() => setActiveTab("aging")} />
+              <DashboardStatCard title="Overdue" value={stats ? num(stats.real_overdue_amount) : null} currency={baseCurrency}
+                subtitle={`${plural(overdueCount, "invoice")} past due`} icon={AlertTriangle} color="from-rose-500 to-red-600"
+                onClick={() => setActiveTab("queue")} />
+              <DashboardStatCard title="In Collections" value={stats ? openCaseCount : null}
+                subtitle={`${formatDisplayCurrency(stats?.case_total_outstanding || 0, baseCurrency)} in open cases`} icon={Users}
+                color={DOMAIN_ACCENTS.collections.chip} onClick={() => setActiveTab("overview")} />
+              <DashboardStatCard title="Recovery Rate" value={recoveryRate === null ? "—" : `${recoveryRate}%`}
+                subtitle={caseCount ? `${resolvedCount} of ${plural(caseCount, "case")} resolved` : "No collection cases yet"}
+                icon={TrendingUp} color="from-emerald-500 to-teal-500" />
+              <DashboardStatCard title="Avg Days Overdue" value={stats ? `${num(stats.avg_days_overdue)}d` : null}
+                subtitle={overdueCount ? "Across overdue invoices" : "Nothing overdue"} icon={Clock} color="from-amber-500 to-orange-500" />
             </>
           )}
         </div>
         {!loading && (
           <p className="mt-2 text-xs text-slate-400">
-            Based on the latest {cases.length} collection case{cases.length === 1 ? "" : "s"}.
+            Org-wide totals in {baseCurrency || "your base currency"}. A collection case is opened when an overdue invoice is escalated.
           </p>
         )}
       </div>
@@ -281,7 +306,9 @@ export default function CollectionsReceivablesPage() {
               stickyHeader={false}
               emptyIcon={BarChart3}
               emptyTitle="No active collections cases"
-              emptyMessage="Escalated dunning cases will appear here."
+              emptyMessage={overdueCount
+                ? `${plural(overdueCount, "overdue invoice")} not escalated yet; see the Collections Queue tab.`
+                : "Escalated dunning cases will appear here."}
             />
           )}
 

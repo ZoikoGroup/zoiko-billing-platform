@@ -52,7 +52,7 @@ export default function WorkspaceHeader({ title, subtitle, icon: Icon, actions, 
   const hasOrgName = orgName && orgName !== "—";
 
   return (
-    <div className="mb-6 rounded-3xl border border-slate-200 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.03)] overflow-hidden">
+    <div className="mb-6 rounded-3xl border border-slate-200 bg-white card-shadow overflow-hidden">
       <div className="bg-linear-to-r from-brand/6 via-transparent to-transparent p-6 md:p-8">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-4">

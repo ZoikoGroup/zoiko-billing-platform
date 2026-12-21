@@ -7,7 +7,7 @@ import useCapabilities from "../../../hooks/useCapabilities";
 import { invoiceApi, auditApi, paymentApi, stripeApi, governedTaxApi } from "../../../service/billingService";
 import { isEntitlementLimitError } from "../../../service/api";
 import { SubscriptionLimitReached, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
-import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
+import { formatDisplayCurrency, formatDisplayDate, deductionSign } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
 import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
 import GovernedTaxPanel from "../tax/governed-tax-panel";
@@ -188,39 +188,10 @@ export default function InvoiceDetailPage() {
     setDuplicateError(null);
     setDuplicateLimitError(null);
     try {
-      const today = new Date().toISOString().slice(0, 10);
-      const dueDate = invoice.due_date && invoice.issue_date
-        ? new Date(Date.now() + Math.max(0, new Date(invoice.due_date) - new Date(invoice.issue_date))).toISOString().slice(0, 10)
-        : today;
-      const created = await invoiceApi.create({
-        customer_id: Number(invoice.customer_id),
-        issue_date: today,
-        due_date: dueDate,
-        currency: invoice.currency,
-        notes: invoice.notes || undefined,
-        payment_terms: invoice.payment_terms || "net_30",
-        po_number: invoice.po_number || undefined,
-        discount_percentage: Number(invoice.discount_percentage || 0),
-        shipping_amount: Number(invoice.shipping_amount || 0),
-        round_off: Number(invoice.round_off || 0),
-      });
-      const newId = created.id || created.invoice_id;
-      if (items.length > 0) {
-        await invoiceApi.bulkSetItems(newId, items.map((item, idx) => ({
-          line_number: idx + 1,
-          product_id: item.product_id || undefined,
-          description: item.description || item.name || "Item",
-          quantity: Number(item.quantity || 1),
-          unit_price: Number(item.unit_price || 0),
-          discount_percentage: Number(item.discount_percentage || 0),
-          tax_percentage: Number(item.tax_percentage || 0),
-          total: Number(item.total_price || item.total || 0),
-          is_tax_inclusive: item.is_tax_inclusive === true,
-          pricing_plan_id: item.pricing_plan_id || undefined,
-          price_source: item.price_source || undefined,
-          resolved_price_type: item.resolved_price_type || undefined,
-        })));
-      }
+      // The server copies the invoice and its lines in one step, keeping the
+      // original prices; a failure leaves no half-made draft behind (BUG-12).
+      const created = await invoiceApi.duplicate(Number(id));
+      const newId = created?.id || created?.invoice_id;
       setShowDuplicateModal(false);
       navigate(`/billing/invoices/${newId}`);
     } catch (err) {
@@ -293,7 +264,7 @@ export default function InvoiceDetailPage() {
       setFlashMessage({
         type: "warning",
         text: missingConnect ? `Online payment isn't available yet: ${msg}` : msg,
-        action: missingConnect ? { label: "Connect Stripe", href: "/organization-admin/stripe-onboarding" } : null,
+        action: missingConnect ? { label: "Connect Stripe", href: "/billing/payments/stripe" } : null,
       });
       setActionLoading(null);
     }
@@ -768,11 +739,11 @@ export default function InvoiceDetailPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Discount Amount</span>
-                <span className="font-medium text-red-600">-{formatDisplayCurrency(invoice.discount_amount || 0, "\u2014", currency)}</span>
+                <span className={`font-medium ${Number(invoice.discount_amount || 0) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(invoice.discount_amount || 0)}{formatDisplayCurrency(invoice.discount_amount || 0, "\u2014", currency)}</span>
               </div>
               <div className="border-t border-slate-100 pt-2 flex justify-between">
                 <span className="font-semibold text-slate-700">Total Discount</span>
-                <span className="font-bold text-red-600">-{formatDisplayCurrency(invoice.discount_amount || 0, "\u2014", currency)}</span>
+                <span className={`font-bold ${Number(invoice.discount_amount || 0) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(invoice.discount_amount || 0)}{formatDisplayCurrency(invoice.discount_amount || 0, "\u2014", currency)}</span>
               </div>
             </div>
           </div>

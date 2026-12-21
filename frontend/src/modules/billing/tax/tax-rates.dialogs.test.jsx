@@ -38,6 +38,7 @@ describe("Tax Rates dialogs", () => {
     // Labels aren't tied to inputs; Name is the first text field.
     fireEvent.change(within(dialog).getAllByRole("textbox")[0], { target: { value: "VAT 20" } });
     expect(create).toBeEnabled();
+    fireEvent.change(within(dialog).getByLabelText("Rate (%) *"), { target: { value: "0" } });
     fireEvent.click(create);
 
     await waitFor(() => expect(m.create).toHaveBeenCalledTimes(1));
@@ -56,6 +57,35 @@ describe("Tax Rates dialogs", () => {
     expect(m.update).toHaveBeenCalledWith(7, expect.objectContaining({ name: "GST", code: "GST-STD", rate: 18 }));
     expect(m.create).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Tax Rate" })).toBeNull());
+  });
+
+  it.each([["111111111", /can't be more than 100%/], ["100.01", /can't be more than 100%/], ["-1", /can't be negative/], ["8.1234567", /at most 6 decimal/]])(
+    "BUG-22: rate %s is flagged under the field and not saved", async (typed, message) => {
+      await renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Edit tax rate GST" }));
+      const dialog = await screen.findByRole("dialog", { name: "Edit Tax Rate" });
+      const rate = within(dialog).getByLabelText("Rate (%) *");
+      fireEvent.change(rate, { target: { value: typed } });
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(message);
+      expect(rate).toHaveAttribute("aria-invalid", "true");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Update Tax Rate" }));
+      expect(m.update).not.toHaveBeenCalled();
+
+      fireEvent.change(rate, { target: { value: "100" } });
+      expect(within(dialog).queryByRole("alert")).toBeNull();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Update Tax Rate" }));
+      await waitFor(() => expect(m.update).toHaveBeenCalledWith(7, expect.objectContaining({ rate: 100 })));
+    });
+
+  it("BUG-22: a blank rate is asked for instead of being saved as 0%", async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Add Tax Rate/ }));
+    const dialog = await screen.findByRole("dialog", { name: "New Tax Rate" });
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    fireEvent.change(within(dialog).getAllByRole("textbox")[0], { target: { value: "VAT" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create Tax Rate" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(/Enter a tax rate/);
+    expect(m.create).not.toHaveBeenCalled();
   });
 
   it("Esc closes the tax-rate dialog without saving", async () => {

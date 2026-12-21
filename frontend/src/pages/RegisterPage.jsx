@@ -28,6 +28,8 @@ import useMediaQuery from "../hooks/useMediaQuery";
 import { useUnsavedChangesGuard } from "../components/billing-ui";
 import Footer from "../landing/Footer";
 import { checkEmail, passwordProblem } from "../utils/credential-rules";
+import { phoneInput, phoneProblem } from "../utils/phone-rules";
+import { organizationNameError } from "../utils/text-validation";
 import EmailFieldError from "../components/EmailFieldError";
 import PasswordStrength from "../components/PasswordStrength";
 import {
@@ -36,6 +38,8 @@ import {
   PLAN_CATALOG,
   PLAN_ORDER,
   pricingModelLabels,
+  TRIAL_ITEM_LIMIT,
+  TRIAL_LIMITED_KEYS,
 } from "../modules/billing-admin/zoikoPlanCatalog";
 
 const TRIAL_DAYS = 14;
@@ -148,6 +152,7 @@ export default function RegisterPage() {
   const emailProblem = emailChecked && !google ? checkEmail(form.adminEmail) : null;
   // BUG-19: spaces are flagged as typed, the other rules on submit.
   const [passwordChecked, setPasswordChecked] = useState(false);
+  const [phoneChecked, setPhoneChecked] = useState(false);
   const passwordError = form.password && (passwordChecked || /\s/.test(form.password)) ? passwordProblem(form.password) : null;
 
   // Below lg the order summary sits under the whole form, so the submit
@@ -230,15 +235,20 @@ export default function RegisterPage() {
       : `Start my ${TRIAL_DAYS}-day free trial`;
   }, [submitting, startMode, selectedPlan.price]);
 
+  const orgNameError = organizationNameError("Organization name", form.orgName);
+  const phoneError = phoneProblem(form.phone, { country: form.country });
+  const showPhoneError = Boolean(phoneError) && phoneChecked;
+
   async function handleSubmit(e) {
     e.preventDefault();
     setLocalError(null);
     setEmailChecked(true);
     setPasswordChecked(true);
+    setPhoneChecked(true);
     const badEmail = !google && checkEmail(form.adminEmail);
     const badPassword = form.password && passwordProblem(form.password);
-    if (badEmail || badPassword) {
-      document.getElementById(badEmail ? "adminEmail" : "password")?.focus();
+    if (orgNameError || badEmail || badPassword || phoneError) {
+      document.getElementById(orgNameError ? "orgName" : badEmail ? "adminEmail" : badPassword ? "password" : "phone")?.focus();
       return;
     }
     setSubmitting(true);
@@ -362,7 +372,7 @@ export default function RegisterPage() {
                 </div>
                 <p className="mt-4 text-xs text-slate-500">
                   {startMode === "trial"
-                    ? `Your trial runs ${TRIAL_DAYS} days with Essentials limits. If it ends unpaid, access pauses and your data is kept for a recovery period so you can still upgrade.`
+                    ? `Your trial runs ${TRIAL_DAYS} days with Essentials features and up to ${TRIAL_ITEM_LIMIT} each of customers, invoices, products, quotes and subscriptions. The full plan limits start when you pay. If it ends unpaid, access pauses and your data is kept for a recovery period so you can still upgrade.`
                     : "Your plan activates as soon as your payment is confirmed. Charged monthly in USD; cancel or change plan any time from Zoiko Subscription."}
                 </p>
               </Stepper>
@@ -426,6 +436,9 @@ export default function RegisterPage() {
                               <dt className="text-slate-500">{label}</dt>
                               <dd className="font-semibold text-slate-900">
                                 <Cell planKey={key} metaKey={metaKey} />
+                                {startMode === "trial" && key === "essentials" && TRIAL_LIMITED_KEYS.includes(metaKey) && (
+                                  <span className="block text-right text-xs font-medium text-amber-700">{TRIAL_ITEM_LIMIT} during trial</span>
+                                )}
                               </dd>
                             </div>
                           ))}
@@ -542,7 +555,11 @@ export default function RegisterPage() {
                 <div className="grid gap-5 sm:grid-cols-2">
                   <Field id="orgName" label="Organization name" required>
                     <input id="orgName" type="text" required autoComplete="organization" value={form.orgName}
-                      onChange={(e) => update("orgName", e.target.value)} placeholder="Acme Inc." className={inputCls} />
+                      onChange={(e) => update("orgName", e.target.value)} placeholder="Acme Inc."
+                      aria-invalid={orgNameError ? true : undefined}
+                      aria-describedby={orgNameError ? "orgName-error" : undefined}
+                      className={`${inputCls} ${orgNameError ? "border-red-400" : ""}`} />
+                    {orgNameError && <p id="orgName-error" role="alert" className="mt-1 text-xs font-medium text-red-600">{orgNameError}</p>}
                   </Field>
                   <Field id="industry" label="Industry">
                     <input id="industry" type="text" value={form.industry}
@@ -582,7 +599,11 @@ export default function RegisterPage() {
                   </Field>
                   <Field id="phone" label="Phone number" required>
                     <input id="phone" type="tel" required autoComplete="tel" value={form.phone}
-                      onChange={(e) => update("phone", e.target.value)} placeholder="+1 (555) 123-4567" className={inputCls} />
+                      onChange={phoneInput((e) => update("phone", e.target.value))} onBlur={() => setPhoneChecked(true)}
+                      aria-invalid={showPhoneError ? true : undefined}
+                      aria-describedby={showPhoneError ? "phone-error" : undefined}
+                      placeholder="+1 (555) 123-4567" className={`${inputCls} ${showPhoneError ? "border-red-400" : ""}`} />
+                    {showPhoneError && <p id="phone-error" role="alert" className="mt-1 text-xs font-medium text-red-600">{phoneError}</p>}
                   </Field>
                 </div>
 

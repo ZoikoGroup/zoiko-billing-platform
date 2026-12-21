@@ -169,16 +169,16 @@ export default function TaxConfigurationPage() {
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between mb-6">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 flex-1 min-w-0">
-          <div className="bg-white rounded-3xl border border-slate-200 p-4">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Jurisdictions</p>
+          <div className="kpi-card kpi-edge p-4">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Jurisdictions</p>
             <p className="text-2xl font-bold text-slate-900 mt-1">{jurisdictions.length}</p>
           </div>
-          <div className="bg-white rounded-3xl border border-slate-200 p-4">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Tax Rules</p>
+          <div className="kpi-card kpi-edge p-4">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Tax Rules</p>
             <p className="text-2xl font-bold text-slate-900 mt-1">{jurisdictions.filter((j) => j.tax_rule !== "standard").length + (taxRates.length > 0 ? 1 : 0)}</p>
           </div>
-          <div className="bg-white rounded-3xl border border-slate-200 p-4">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Exemptions</p>
+          <div className="kpi-card kpi-edge p-4">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Exemptions</p>
             <p className="text-2xl font-bold text-slate-900 mt-1">{exemptions.length}</p>
           </div>
         </div>

@@ -39,3 +39,26 @@ def validate_production_secrets(settings, production: bool | None = None) -> Non
         except IdentifierKeyError as exc:
             logger.critical("Tax identifier keys are not usable: %s", exc)
             raise SystemExit("TAX_IDENTIFIER_ENCRYPTION_KEY and TAX_IDENTIFIER_HASH_KEY must be set in production.")
+
+
+def warn_local_urls(settings, production: bool | None = None) -> list:
+    """Name production settings still pointing at localhost (BUG-70).
+
+    Only a warning: Google sign-in falls back to the address the request
+    came in on, but links in emails (FRONTEND_URL) cannot, and Google's
+    console must list the real callback URL."""
+    if production is None:
+        from app.modules.tax.secret_store import is_production
+
+        production = is_production()
+    if not production:
+        return []
+    from urllib.parse import urlsplit
+
+    names = []
+    for name in ("FRONTEND_URL", "GOOGLE_REDIRECT_URI"):
+        value = getattr(settings, name, "") or ""
+        if (urlsplit(value).hostname or "").lower() in {"localhost", "127.0.0.1", "0.0.0.0", "::1"}:
+            names.append(name)
+            logger.warning("%s points at localhost (%s); set it to the public address in the server environment.", name, value)
+    return names

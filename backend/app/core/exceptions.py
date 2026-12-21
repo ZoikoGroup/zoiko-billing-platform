@@ -258,6 +258,20 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
                               headers=dict(getattr(exc, "headers", None) or {}))
 
 
+async def data_error_handler(request: Request, exc: Exception):
+    """The database refused a VALUE (too long, too large, unreadable characters) that no form rule caught first.
+    The request is what has to change, so it is a 422 that says so, not "something went wrong" (BUG-46). Logged as
+    an error because the missing rule should be added."""
+    import logging
+
+    logging.getLogger("zoiko_billing").error(
+        f"Value refused by the database on {request.method} {request.url.path} "
+        f"[request_id={_correlation_id(request)}]: {getattr(exc, 'orig', exc)}")
+    return _envelope_response(
+        request, 422, "VALUE_NOT_STORABLE",
+        "One of the values is too long, too large or contains characters that can't be saved. Please shorten it and try again.")
+
+
 async def generic_exception_handler(request: Request, exc: Exception):
     """Catches any unexpected server error and returns a clean message."""
     import logging

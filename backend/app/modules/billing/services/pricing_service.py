@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import (
@@ -14,7 +15,7 @@ from app.core.exceptions import (
 )
 from app.modules.billing.models import (
     BillingAuditAction, BillingPeriod, PlanTier, PricingModel, PricingPlan, Product,
-    PriceList, PriceListItem, PricingRule, PricingRuleTier,
+    PriceList, PriceListItem, PricingRule, PricingRuleStatus, PricingRuleTier,
     Discount, DiscountStatus, DiscountUsage, CurrencyPricing, TaxPricing,
     TaxGroup, TaxGroupMember,
 )
@@ -248,6 +249,21 @@ PRICE_LIST_ALLOWED = {
 }
 
 
+def _status_filter(model, status: Optional[str], active_only: bool):
+    """(status, active_only, extra conditions) for a list whose rows have both a status
+    and a "deactivated" switch. The badge shows a deactivated row as Inactive whatever
+    its status, so the filter reads it the same way: Inactive finds deactivated rows,
+    and every other status finds only rows that are not deactivated (BUG-49, BUG-50)."""
+    if not status:
+        return None, active_only, None
+    if status.lower() != "inactive":
+        return status, active_only, [model.is_active.isnot(False)]
+    off = model.is_active.is_(False)
+    if model is PricingRule:
+        off = or_(off, model.status == PricingRuleStatus.INACTIVE)
+    return None, False, [off]
+
+
 class PriceListService:
     def __init__(self, db: Session):
         self.db = db
@@ -261,7 +277,7 @@ class PriceListService:
         data = filter_allowed(data, PRICE_LIST_ALLOWED)
         existing = self.repo.get_by_code(organization_id, data.get("code"))
         if existing:
-            raise AlreadyExistsException("PriceList", data.get("code"))
+            raise AlreadyExistsException("Price list", "code")
         # A price list has no customer of its own to derive from -- explicit
         # value > org default, never the PriceList.currency column's own USD
         # default when the client omits it.
@@ -271,12 +287,14 @@ class PriceListService:
         return obj
 
     def update(self, pk: int, organization_id: int, updated_by: int, **data: Any) -> PriceList:
-        data = filter_allowed(data, PRICE_LIST_ALLOWED)
+        # An explicit null clears these two; anywhere else it is ignored.
+        cleared = {k: None for k in ("description", "effective_to") if k in data and data[k] is None}
+        data = {**filter_allowed(data, PRICE_LIST_ALLOWED), **cleared}
         current = self.repo.get_by_id(pk, organization_id)
         if data.get("code") and data["code"] != current.code:
             existing = self.repo.get_by_code(organization_id, data["code"])
             if existing:
-                raise AlreadyExistsException("PriceList", data["code"])
+                raise AlreadyExistsException("Price list", "code")
         updated = self.repo.update(pk, organization_id, **data)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "PriceList", pk, new_values=data)
         return updated
@@ -290,10 +308,11 @@ class PriceListService:
         status: Optional[str] = None, currency: Optional[str] = None,
         search_term: Optional[str] = None, active_only: bool = True,
     ) -> Dict[str, Any]:
+        status, active_only, conditions = _status_filter(PriceList, status, active_only)
         return self.repo.list_paginated(
             organization_id=organization_id, page=page, per_page=per_page,
             sort_by=sort_by, sort_order=sort_order, active_only=active_only,
-            status=status, currency=currency, search_term=search_term,
+            status=status, currency=currency, search_term=search_term, extra_conditions=conditions,
         )
 
     def deactivate(self, pk: int, organization_id: int, updated_by: int) -> PriceList:
@@ -317,6 +336,9 @@ class PriceListService:
         # Adding an item changes the list's effective pricing content — bump the
         # parent PriceList.version so consumers that pinned it are invalidated.
         self.repo._apply(price_list)
+        # An item without its own currency is priced in the list's currency
+        # (the column default is USD, which mispriced every non-USD list).
+        data["currency"] = data.get("currency") or price_list.currency
         item = self.item_repo.create(organization_id, price_list_id=price_list_id, **data)
         self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "PriceListItem", item.id)
         return item
@@ -476,12 +498,13 @@ class PricingRuleService:
         product_id: Optional[int] = None, customer_id: Optional[int] = None,
         search_term: Optional[str] = None, active_only: bool = True,
     ) -> Dict[str, Any]:
+        status, active_only, conditions = _status_filter(PricingRule, status, active_only)
         return self.repo.list_paginated(
             organization_id=organization_id, page=page, per_page=per_page,
             sort_by=sort_by, sort_order=sort_order, active_only=active_only,
             rule_type=rule_type, scope=scope, status=status,
             product_id=product_id, customer_id=customer_id,
-            search_term=search_term,
+            search_term=search_term, extra_conditions=conditions,
         )
 
     def deactivate(self, pk: int, organization_id: int, updated_by: int) -> PricingRule:

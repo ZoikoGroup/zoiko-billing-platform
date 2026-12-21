@@ -21,9 +21,8 @@ const num = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-// Two lines are the same catalogue line only when they point at the same
-// catalogue product (by id, never by name) AND every financially relevant
-// attribute is identical. Manual lines (no product_id) are never auto-merged:
+// Two lines are identical when they point at the same catalogue product (by id,
+// never by name) AND every financially relevant attribute matches. Manual lines (no product_id) are never auto-merged:
 // two free-text lines with the same words are not provably the same item.
 export function canMergeLines(a, b) {
   if (!a?.product_id || !b?.product_id) return false;
@@ -41,13 +40,22 @@ export function canMergeLines(a, b) {
   );
 }
 
-// Appends `incoming` lines to `existing`; a line equal to one already present
-// adds its quantity to that row instead of creating a duplicate row.
+// The row an added product belongs to: an identical one if there is one, else
+// the first row of the same product, or -1.
+function mergeTarget(rows, line) {
+  const identical = rows.findIndex((row) => canMergeLines(row, line));
+  if (identical !== -1 || !line?.product_id) return identical;
+  return rows.findIndex((row) => row.product_id && String(row.product_id) === String(line.product_id));
+}
+
+// Appends `incoming` lines to `existing`. A product is on the invoice once
+// (BUG-31): adding it again raises the quantity of its row, which keeps its own
+// price, discount, tax and description, including any the user edited.
 // Returns a new array; never mutates its inputs.
 export function mergeLineItems(existing, incoming) {
   const result = existing.map((item) => ({ ...item }));
   for (const line of incoming) {
-    const idx = result.findIndex((row) => canMergeLines(row, line));
+    const idx = mergeTarget(result, line);
     if (idx === -1) {
       result.push({ ...line });
     } else {

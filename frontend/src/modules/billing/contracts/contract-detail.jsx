@@ -10,8 +10,9 @@ import HRPage from "../../../components/HRPage";
 import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import { StatusBadge as SharedStatusBadge, Spinner } from "../../../components/billing-shared";
 import { contractApi, customerApi, invoiceApi, subscriptionApi, auditApi } from "../../../service/billingService";
-import { formatDisplayCurrency, formatDisplayDate, extractArray } from "../../../utils/billing-helpers";
+import { formatDisplayCurrency, formatDisplayDate, extractArray, deductionSign } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
+import InfoRow from "../utils/InfoRow";
 
 function StatusBadge({ status }) {
   const icons = { active: Play, pending: Clock, draft: FileTextIcon, expired: Clock, terminated: XCircle, cancelled: Ban };
@@ -46,15 +47,6 @@ function TabNav({ tabs, active, onChange }) {
         );
       })}
     </nav>
-  );
-}
-
-function InfoRow({ label, value }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
-      <span className="text-sm text-slate-500">{label}</span>
-      <span className="text-sm font-medium text-slate-800">{value || "—"}</span>
-    </div>
   );
 }
 
@@ -267,22 +259,22 @@ export default function ContractDetailPage() {
   const renderOverview = () => (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Contract Value</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Contract Value</p>
           <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatDisplayCurrency(contract.total_value ?? contract.value, contract.currency)}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Status</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Status</p>
           <div className="mt-2"><StatusBadge status={contract.status} /></div>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Term</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Term</p>
           <p className="text-2xl font-bold text-slate-900 mt-1">
             {formatDisplayDate(contract.start_date)} — {formatDisplayDate(contract.end_date) || "Ongoing"}
           </p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Billing</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Billing</p>
           <p className="text-2xl font-bold text-slate-900 mt-1 capitalize">{contract.billing_period?.replace(/_/g, " ")}</p>
         </div>
       </div>
@@ -313,11 +305,11 @@ export default function ContractDetailPage() {
             <InfoRow label="Outstanding" value={formatDisplayCurrency(outstandingValue, contract.currency)} />
             <InfoRow label="Invoices" value={`${totalInvoices} total (${outstandingInvoices.length} outstanding)`} />
             {contract.quotation_id && (
-              <div className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
-                <span className="text-sm text-slate-500">From Quotation</span>
+              <div className="flex items-start justify-between gap-4 py-2 border-b border-slate-50 last:border-0">
+                <span className="shrink-0 text-sm text-slate-500">From Quotation</span>
                 <button onClick={() => navigate(`/billing/quotations/${contract.quotation_id}`)}
-                  className="text-sm font-medium text-brand-600 hover:underline">
-                  #{contract.quotation_id} →
+                  className="min-w-0 text-right text-sm font-medium text-brand-600 hover:underline">
+                  {contract.quotation_number || "View quotation"} →
                 </button>
               </div>
             )}
@@ -453,7 +445,7 @@ export default function ContractDetailPage() {
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-slate-500">Discount</span>
-              <span className="font-medium text-red-500">-{formatDisplayCurrency(discAmt, contract.currency)}</span>
+              <span className={`font-medium ${Number(discAmt) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(discAmt)}{formatDisplayCurrency(discAmt, contract.currency)}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-slate-500">Tax</span>
@@ -482,16 +474,16 @@ export default function ContractDetailPage() {
   const renderBilling = () => (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Billing Period</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Billing Period</p>
           <p className="text-2xl font-bold text-slate-900 mt-1 capitalize">{contract.billing_period?.replace(/_/g, " ")}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Billing Day</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Billing Day</p>
           <p className="text-2xl font-bold text-slate-900 mt-1">{contract.billing_day ? `Day ${contract.billing_day}` : "—"}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Next Billing</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Next Billing</p>
           <p className="text-2xl font-bold text-slate-900 mt-1">{contract.next_billing_date ? formatDisplayDate(contract.next_billing_date) : "—"}</p>
         </div>
       </div>

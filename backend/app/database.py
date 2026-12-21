@@ -82,14 +82,22 @@ class TimedQueuePool(QueuePool):
 
     def connect(self):
         start = time.monotonic()
+        connect_failed = False
         try:
             return super().connect()
         except sa_exc.TimeoutError:
             self._warn(time.monotonic() - start, exhausted=True)
             raise
+        except Exception:
+            # Opening a new connection failed (database down / unreachable):
+            # the time went to the connect attempt, not to waiting for a free
+            # pooled connection, so a "pool saturated, raise DB_POOL_SIZE"
+            # warning would point at the wrong fix.
+            connect_failed = True
+            raise
         finally:
             waited = time.monotonic() - start
-            if waited > settings.DB_POOL_WAIT_WARN_SECONDS:
+            if not connect_failed and waited > settings.DB_POOL_WAIT_WARN_SECONDS:
                 self._warn(waited)
 
     def _warn(self, waited: float, exhausted: bool = False) -> None:
@@ -120,6 +128,19 @@ def build_pool_kwargs(dialect_name: str, cfg=None) -> dict:
     }
 
 
+def pg_connect_args(url: str, cfg=None) -> dict:
+    """psycopg connect args: sslmode (default "require", a ?sslmode= in the
+    URL wins) and connect_timeout (DB_CONNECT_TIMEOUT unless the URL sets one,
+    so an unreachable database fails in seconds, not the OS TCP timeout)."""
+    cfg = cfg or settings
+    params = parse_qs(urlparse(url).query)
+    args = {"sslmode": (params.get("sslmode") or [None])[0] or "require"}
+    timeout = int(getattr(cfg, "DB_CONNECT_TIMEOUT", 0) or 0)
+    if "connect_timeout" not in params and timeout > 0:
+        args["connect_timeout"] = timeout
+    return args
+
+
 resolved_database_url = resolve_database_url()
 
 if resolved_database_url.startswith("sqlite"):
@@ -135,11 +156,9 @@ else:
     # value silently overrode a URL's own ?sslmode=disable rather than
     # erroring, which made a plain (no-SSL) Postgres, such as a CI service
     # container, unreachable no matter what the connection string said.
-    _pg_query_params = parse_qs(urlparse(resolved_database_url).query)
-    _pg_sslmode = (_pg_query_params.get("sslmode") or [None])[0] or "require"
     engine = create_engine(
         resolved_database_url,
-        connect_args={"sslmode": _pg_sslmode},
+        connect_args=pg_connect_args(resolved_database_url),
         **build_pool_kwargs("postgresql"),
     )
 
@@ -686,6 +705,11 @@ def verify_critical_columns_present(bind=None) -> None:
     logger.info("Critical-column safety net: all %d tracked column(s) present.", len(CRITICAL_COLUMNS))
 
 
+# True when the engine's pool verifies a connection at checkout (pool_pre_ping),
+# so get_db() need not send its own SELECT 1.
+_PING_ON_CHECKOUT = bool(getattr(getattr(engine, "pool", None), "_pre_ping", False))
+
+
 def get_db():
     """Yield a database session per request.
 
@@ -703,13 +727,21 @@ def get_db():
             db = SessionLocal()
             # Fail fast if the connection itself is down (e.g. DNS), so the
             # retry/503 path triggers here rather than mid-query in a router.
-            db.execute(text("SELECT 1"))
+            # With pool_pre_ping on, checking the connection out already pings
+            # it (and replaces a dead one), so an extra SELECT 1 would be a
+            # second round trip to the database on every request.
+            if _PING_ON_CHECKOUT:
+                db.connection()
+            else:
+                db.execute(text("SELECT 1"))
             break
-        except exc.OperationalError:
+        except exc.OperationalError as err:
             if db is not None:
                 db.close()
                 db = None
-            if attempt == 0:
+            # Retry once for a quick blip (e.g. a DNS hiccup fails instantly);
+            # a connect *timeout* would just wait the whole timeout again.
+            if attempt == 0 and "timeout" not in str(getattr(err, "orig", err)).lower():
                 _time.sleep(0.5)
                 continue
             raise ServiceUnavailableException(

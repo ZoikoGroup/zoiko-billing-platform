@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { pricingApi } from "../../../service/billingService";
-import { formatDisplayCurrency } from "../../../utils/billing-helpers";
+import { formatDisplayCurrency, deductionSign } from "../../../utils/billing-helpers";
 
 const SOURCE_LABELS = {
   pricing_plan: "Pricing plan",
@@ -68,7 +68,7 @@ export default function AppliedPricingSummary({ dateFrom, dateTo, currency }) {
               {data.rule_usage.slice(0, 5).map((r) => (
                 <li key={r.id} className="flex justify-between gap-2">
                   <span className="text-slate-700">{r.code} <span className="text-slate-400">({r.lines} lines)</span></span>
-                  <span>-{money(r.price_reduction)}</span>
+                  <span>{deductionSign(r.price_reduction)}{money(r.price_reduction)}</span>
                 </li>
               ))}
             </ul>

@@ -7,7 +7,7 @@ import {
   Ban, Printer, Download, Mail, X, Receipt, Wallet,
 } from "lucide-react";
 import { creditNoteApi, governedTaxApi } from "../../../service/billingService";
-import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
+import { formatDisplayCurrency, formatDisplayDate, deductionSign } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
 import { useAuth } from "../../../context/AuthContext";
 import { StatusBadge } from "../../../components/billing-shared";
@@ -25,7 +25,7 @@ const STATUS_OPTIONS = [
 ];
 
 const inputClass = "block w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 placeholder:text-slate-500 transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30";
-const cardClass = "rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]";
+const cardClass = "rounded-3xl border border-slate-200 bg-white p-6 card-shadow";
 const labelClass = "text-xs font-medium uppercase tracking-wider text-slate-600";
 
 // Approval is restricted to Finance Approver only (P0-9: Super Admins no longer approve tenant finance actions) by design --
@@ -273,7 +273,7 @@ export default function CreditNoteDetailPage() {
                 </p>
                 {cn.invoice_id && (
                   <button onClick={() => navigate(`/billing/invoices/${cn.invoice_id}`)} className="mt-0.5 text-xs text-brand-600 hover:underline">
-                    Against Invoice #{cn.invoice_id}
+                    Against Invoice {cn.invoice_number}
                   </button>
                 )}
               </div>
@@ -286,7 +286,7 @@ export default function CreditNoteDetailPage() {
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Discount</p>
-                <p className="mt-1 text-lg font-bold text-red-600 whitespace-nowrap">-{formatDisplayCurrency(cn.discount_amount || 0, "—", currency)}</p>
+                <p className={`mt-1 text-lg font-bold ${Number(cn.discount_amount || 0) > 0 ? "text-red-600" : "text-slate-800"} whitespace-nowrap`}>{deductionSign(cn.discount_amount || 0)}{formatDisplayCurrency(cn.discount_amount || 0, "—", currency)}</p>
               </div>
               <div className="rounded-lg bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">Tax</p>
@@ -308,7 +308,7 @@ export default function CreditNoteDetailPage() {
               </div>
             </div>
           </div>
-          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 card-shadow">
             <p className={labelClass}>Quick Actions</p>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <Button size="sm" variant="secondary" icon={Printer} onClick={() => window.print()} className="w-full">Print</Button>
@@ -396,7 +396,7 @@ export default function CreditNoteDetailPage() {
                   <tr key={app.id} className="border-b border-slate-50 last:border-0">
                     <td className="py-2">
                       <button onClick={() => navigate(`/billing/invoices/${app.invoice_id}`)} className="text-brand-600 hover:underline">
-                        #{app.invoice_id}
+                        {app.invoice_number || "View invoice"}
                       </button>
                     </td>
                     <td className="py-2 text-right font-medium">{formatDisplayCurrency(app.amount, "—", currency)}</td>

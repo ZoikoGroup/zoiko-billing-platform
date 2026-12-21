@@ -6,8 +6,8 @@ import { Button, Modal, PageHeader, FormPageBar, FormActionBar, FORM_SECTION_DEN
 import { useConfirmationDialog } from "../../../components/billing-shared";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import { contractApi, productApi, pricingApi, settingsApi } from "../../../service/billingService";
-import { formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
-import { getCurrencySelectOptions, amountInputProps, amountDecimalsError } from "../../../utils/currency";
+import { formatDisplayCurrency, extractArray, deductionSign } from "../../../utils/billing-helpers";
+import { getCurrencySelectOptions, amountInputProps, amountDecimalsError, currencyStep } from "../../../utils/currency";
 
 const BILLING_PERIODS = [
   { value: "monthly", label: "Monthly" },
@@ -744,7 +744,7 @@ export default function ContractEditPage() {
             </div>
             <div className="bg-slate-50 rounded-xl p-4 text-center">
               <p className="text-xs text-slate-500 uppercase tracking-wider">Discount</p>
-              <p className="text-lg font-bold text-red-500 mt-1">-{formatDisplayCurrency(totals.totalDiscount, form.currency)}</p>
+              <p className={`text-lg font-bold ${Number(totals.totalDiscount) > 0 ? "text-red-500" : "text-slate-800"} mt-1`}>{deductionSign(totals.totalDiscount)}{formatDisplayCurrency(totals.totalDiscount, form.currency)}</p>
             </div>
             <div className="bg-slate-50 rounded-xl p-4 text-center">
               <p className="text-xs text-slate-500 uppercase tracking-wider">Tax</p>

@@ -334,7 +334,7 @@ export default function PlanChangesPage({ embedded = false } = {}) {
   const statusLabel = SUBSCRIPTION_CHANGE_STATUS_OPTIONS.find((o) => o.value === statusFilter)?.label;
 
   return (
-    <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+    <div>
       <PageHeader
         embedded={embedded}
         accent="violet"

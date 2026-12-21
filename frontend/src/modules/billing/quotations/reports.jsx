@@ -166,29 +166,29 @@ export default function QuotationReportsPage() {
           {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={fetchQuotations} /> : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Quotations</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Quotations</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{fQuotations.length}</p>
                   <p className="text-xs text-slate-500 mt-1">{sent.length} sent</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Conversion Rate</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Conversion Rate</p>
                   <p className="text-2xl font-bold text-emerald-700 mt-1">{conversionRate.toFixed(1)}%</p>
                   <p className="text-xs text-slate-500 mt-1">{accepted.length + converted.length} won</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Average Value</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Average Value</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(avgValue, displayCurrency)}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Value</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Value</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(totalValue, displayCurrency)}</p>
                   <p className="text-xs text-slate-500 mt-1 whitespace-nowrap">{formatCurrency(acceptedValue + convertedValue, displayCurrency)} won</p>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+                <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-semibold text-slate-900">Status Distribution</h3>
                     <button onClick={() => downloadJSON(statusData, "quotation-status-distribution.json")}
@@ -208,7 +208,7 @@ export default function QuotationReportsPage() {
                     </ResponsiveContainer>
                   )}
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+                <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-semibold text-slate-900">Value by Status</h3>
                     <button onClick={() => downloadJSON(valueByStatus, "quotation-value-by-status.json")}
@@ -233,7 +233,7 @@ export default function QuotationReportsPage() {
               </div>
 
               {monthlyChartData.length > 0 && (
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+                <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-semibold text-slate-900">Monthly Quotations</h3>
                     <button onClick={() => downloadCSV(monthlyChartData.map((d) => [d.month, d.count, d.value.toFixed(2)]), ["Month", "Count", "Value"], "monthly-quotations.csv")}
@@ -268,14 +268,14 @@ export default function QuotationReportsPage() {
             <>
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
                 {statusData.map((s) => (
-                  <div key={s.name} className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-4 text-center">
+                  <div key={s.name} className="bg-white rounded-3xl border border-slate-200 card-shadow p-4 text-center">
                     <div className="w-3 h-3 rounded-full mx-auto mb-1.5" style={{ backgroundColor: s.color }} />
                     <p className="text-lg font-bold text-slate-900">{s.value}</p>
                     <p className="text-xs text-slate-500">{s.name}</p>
                   </div>
                 ))}
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+              <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-sm font-semibold text-slate-900">All Quotations by Status</h3>
                   <button onClick={() => downloadJSON(fQuotations, "all-quotations.json")}
@@ -314,29 +314,29 @@ export default function QuotationReportsPage() {
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Conversion Rate</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Conversion Rate</p>
                   <p className="text-2xl font-bold text-emerald-700 mt-1 whitespace-nowrap">{conversionRate.toFixed(1)}%</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Accepted</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Accepted</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{accepted.length}</p>
                   <p className="text-xs text-slate-500 mt-1 whitespace-nowrap">{formatCurrency(acceptedValue, displayCurrency)}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Converted to Invoice</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Converted to Invoice</p>
                   <p className="text-2xl font-bold text-brand-600 mt-1 whitespace-nowrap">{converted.length}</p>
                   <p className="text-xs text-slate-500 mt-1 whitespace-nowrap">{formatCurrency(convertedValue, displayCurrency)}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Rejected</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Rejected</p>
                   <p className="text-2xl font-bold text-red-600 mt-1">{rejected.length}</p>
                   <p className="text-xs text-slate-500 mt-1">{rejected.length > 0 ? `${((rejected.length / fQuotations.length) * 100).toFixed(1)}% rate` : "—"}</p>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+                <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-semibold text-slate-900">Conversion Funnel</h3>
                     <button onClick={() => downloadJSON(conversionFunnel, "conversion-funnel.json")}
@@ -356,7 +356,7 @@ export default function QuotationReportsPage() {
                     </ResponsiveContainer>
                   )}
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+                <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-semibold text-slate-900">Conversion Overview</h3>
                     <button onClick={() => downloadJSON([{ metric: "Sent", value: sent.length }, { metric: "Accepted", value: accepted.length }, { metric: "Converted", value: converted.length }, { metric: "Rejected", value: rejected.length }], "conversion-overview.json")}
@@ -383,7 +383,7 @@ export default function QuotationReportsPage() {
               </div>
 
               {monthlyChartData.length > 0 && (
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+                <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-semibold text-slate-900">Monthly Accepted vs Total</h3>
                     <button onClick={() => downloadCSV(monthlyChartData.map((d) => [d.month, d.count, d.accepted]), ["Month", "Total", "Accepted"], "monthly-conversion.csv")}
@@ -413,20 +413,20 @@ export default function QuotationReportsPage() {
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Months Tracked</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Months Tracked</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{monthlyChartData.length}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg Monthly Value</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Avg Monthly Value</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatCurrency(totalValue / Math.max(monthlyChartData.length, 1), displayCurrency)}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg Quotations/Month</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Avg Quotations/Month</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{(fQuotations.length / Math.max(monthlyChartData.length, 1)).toFixed(1)}</p>
                 </div>
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+              <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                 <h3 className="text-sm font-semibold text-slate-900 mb-4">Monthly Quotation Value</h3>
                 <ResponsiveContainer width="100%" height={300}>
                   <BarChart data={monthlyChartData}>
@@ -438,7 +438,7 @@ export default function QuotationReportsPage() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+              <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                 <h3 className="text-sm font-semibold text-slate-900 mb-4">Monthly Quotation Count</h3>
                 <ResponsiveContainer width="100%" height={300}>
                   <LineChart data={monthlyChartData}>

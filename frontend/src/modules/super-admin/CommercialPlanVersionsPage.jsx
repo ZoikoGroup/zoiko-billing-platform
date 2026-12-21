@@ -686,7 +686,7 @@ export default function CommercialPlanVersionsPage() {
   // the page (and any open dialog) mounted instead of flashing a spinner.
   if (loading && !loadedOnce.current) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8">
+      <div>
         <PageHeader crumbs={[{ label: HUB_NAME }, { label: "Catalog Versions" }]} title="Catalog Versions" icon={GitBranch} accent="violet" actions={backButton} />
         <div className="mt-6"><Spinner /></div>
       </div>
@@ -695,7 +695,7 @@ export default function CommercialPlanVersionsPage() {
 
   if (error && !plan) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8">
+      <div>
         <PageHeader crumbs={[{ label: HUB_NAME }, { label: "Catalog Versions" }]} title="Catalog Versions" icon={GitBranch} accent="violet" actions={backButton} />
         <div className="mt-6 rounded-3xl border border-slate-200 bg-white">
           <ErrorState message={error} onRetry={() => load()} title="Unable to load catalog versions" />
@@ -705,7 +705,7 @@ export default function CommercialPlanVersionsPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         crumbs={[{ label: HUB_NAME }, { label: "Plans" }, { label: plan?.plan_code || "Plan" }]}
         title={`Catalog Versions — ${plan?.plan_name || plan?.plan_code || ""}`}

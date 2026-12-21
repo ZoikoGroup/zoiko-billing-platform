@@ -1,4 +1,4 @@
-import { formatDisplayCurrency, formatDisplayDate, formatDisplayDateTime } from "../../../utils/billing-helpers";
+import { formatDisplayCurrency, formatDisplayDate, formatDisplayDateTime, deductionSign } from "../../../utils/billing-helpers";
 import React from "react";
 
 // Single source of truth for reading organization branding out of the
@@ -178,7 +178,7 @@ export default function InvoicePDFPreview({
               {(totals.discount || 0) > 0 && showDiscount && (
                 <div className="flex justify-between text-xs">
                   <span className="text-slate-500">Discount</span>
-                  <span className="font-medium text-red-600">-{formatDisplayCurrency(totals.discount, "—", currency)}</span>
+                  <span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount, "—", currency)}</span>
                 </div>
               )}
               {(totals.tax || 0) > 0 && showTaxBreakdown && (

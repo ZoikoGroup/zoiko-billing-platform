@@ -190,7 +190,7 @@ function Section({ title, subtitle, icon: Icon, action, delay = 0, children }) {
 
 function Card({ className = "", children, ...rest }) {
   return (
-    <div className={`rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_4px_24px_rgba(15,23,42,0.04)] ${className}`} {...rest}>
+    <div className={`rounded-3xl border border-slate-200/80 bg-white p-5 card-shadow ${className}`} {...rest}>
       {children}
     </div>
   );
@@ -457,25 +457,19 @@ function SourceUnavailable({ what, message, onRetry, busy = false, className = "
 // ── Billing & operations ─────────────────────────────────────────────────────
 
 function KpiTile({ icon: Icon, tone, label, value, hint, onClick, delay }) {
-  const tones = {
-    brand: "from-brand-500 to-indigo-500",
-    blue: "from-sky-500 to-blue-500",
-    amber: "from-amber-400 to-orange-500",
-    red: "from-rose-500 to-red-500",
-    emerald: "from-emerald-500 to-teal-500",
-  };
+  const tones = { brand: "#2563eb", blue: "#0284c7", amber: "#d97706", red: "#e11d48", emerald: "#059669" };
   return (
     <button
       type="button"
       onClick={onClick}
-      className="pd-rise group rounded-3xl border border-slate-200/80 bg-white p-5 text-left shadow-[0_4px_24px_rgba(15,23,42,0.04)] transition duration-200 hover:-translate-y-1 hover:shadow-[0_14px_30px_-12px_rgba(15,23,42,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
-      style={{ animationDelay: `${delay}ms` }}
+      className="pd-rise kpi-card kpi-wash is-link group p-5 text-left"
+      style={{ animationDelay: `${delay}ms`, "--kpi": tones[tone] || tones.brand }}
     >
-      <span className={`flex h-10 w-10 items-center justify-center rounded-2xl bg-linear-to-br text-white shadow-sm ${tones[tone]}`}>
-        <Icon size={18} />
+      <span className="flex items-start justify-between gap-3">
+        <span className="kpi-label text-xs font-semibold uppercase leading-snug tracking-wider">{label}</span>
+        <span className="kpi-icon"><Icon size={18} /></span>
       </span>
-      <span className="mt-4 block text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</span>
-      <span className="mt-1 block text-2xl font-extrabold text-slate-900"><AnimatedNumber value={value} /></span>
+      <span className="kpi-value mt-1 block text-2xl font-extrabold"><AnimatedNumber value={value} /></span>
       <span className="mt-0.5 flex items-center justify-between text-[11px] text-slate-500">
         <span className="truncate">{hint}</span>
         <ArrowRight size={13} className="shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-brand-500" />

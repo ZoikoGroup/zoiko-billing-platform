@@ -9,10 +9,11 @@ import userEvent from "@testing-library/user-event";
 
 const mockCreate = vi.fn();
 const mockListPlans = vi.fn();
+const mockSubList = vi.fn();
 const mockCustomerList = vi.fn();
 
 vi.mock("../../../service/billingService", () => ({
-  subscriptionApi: { create: (...a) => mockCreate(...a), listPlans: (...a) => mockListPlans(...a) },
+  subscriptionApi: { list: (...a) => mockSubList(...a), create: (...a) => mockCreate(...a), listPlans: (...a) => mockListPlans(...a) },
   contractApi: { get: vi.fn(), list: vi.fn().mockResolvedValue([]) },
   customerApi: { get: vi.fn(), list: (...a) => mockCustomerList(...a) },
 }));
@@ -50,6 +51,7 @@ beforeEach(() => {
   mockCustomerList.mockResolvedValue([{ id: 7, display_name: "Helix Biotech", email: "helix@example.com", currency: "USD" }]);
   mockListPlans.mockResolvedValue([{ id: 3, plan_name: "Growth", billing_period: "monthly", unit_price: 99, is_active: true, currency: "USD" }]);
   mockCreate.mockResolvedValue({ id: 55 });
+  mockSubList.mockResolvedValue({ items: [] });
 });
 
 describe("Subscription create wizard (full-page pattern)", () => {
@@ -109,5 +111,24 @@ describe("Subscription create wizard (full-page pattern)", () => {
     await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
     expect(mockCreate.mock.calls[0][0]).toMatchObject({ customer_id: 7, plan_id: 3, quantity: 1, unit_price: 99 });
     expect(await screen.findByText("Subscription detail")).toBeInTheDocument();
+  });
+
+  it("BUG-58: stops at the plan step when the customer already has that plan", async () => {
+    mockSubList.mockResolvedValue({ items: [
+      { id: 1, plan_id: 3, status: "cancelled", subscription_number: "SUB-00000" },
+      { id: 2, plan_id: 3, status: "active", subscription_number: "SUB-00001" },
+    ] });
+    const user = userEvent.setup();
+    renderWizard();
+    await pickCustomer(user);
+    cont(); cont();
+    fireEvent.click(await screen.findByRole("button", { name: /Growth/ }));
+    cont();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Helix Biotech already has a subscription to the Growth plan (SUB-00001, active)");
+    expect(screen.queryByText(/Review & Create Subscription/)).toBeNull();
+
+    mockSubList.mockResolvedValue({ items: [{ id: 1, plan_id: 3, status: "cancelled", subscription_number: "SUB-00000" }] });
+    cont();
+    expect(await screen.findByText(/Review & Create Subscription/)).toBeInTheDocument();
   });
 });

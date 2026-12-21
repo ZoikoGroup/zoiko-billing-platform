@@ -68,12 +68,10 @@ function IdentityChip({ icon: Icon, label, value }) {
 }
 
 const StatCard = React.memo(({ icon: Icon, color, label, value, subtitle, onClick }) => (
-  <div onClick={onClick} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_4px_20px_rgba(0,0,0,0.02)] cursor-pointer transition-shadow hover:shadow-[0_4px_20px_rgba(0,0,0,0.06)]">
+  <div onClick={onClick} className={`kpi-card p-5 ${typeof value === "number" ? "kpi-edge" : "kpi-wash"} ${onClick ? "is-link" : ""}`} style={{ "--kpi": color }}>
     <div className="flex items-start justify-between gap-2 mb-2">
       <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">{label}</p>
-      <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style={{ background: `${color}15`, color }}>
-        <Icon className="w-[18px] h-[18px]" strokeWidth={2.5} />
-      </div>
+      <span className="kpi-icon"><Icon className="w-[18px] h-[18px]" strokeWidth={2.25} /></span>
     </div>
     <p className="text-2xl font-extrabold tracking-[-0.01em] leading-none text-slate-800">{value}</p>
     {subtitle && <p className="text-[11px] text-slate-500 mt-1">{subtitle}</p>}
@@ -176,7 +174,7 @@ export default function WorkspaceDashboardPage() {
   ];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8" style={{ background: "#ffffff", minHeight: "calc(100vh - 4rem)" }}>
+    <div>
       {error && (
         <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           {error}
@@ -216,7 +214,7 @@ export default function WorkspaceDashboardPage() {
         }
       />
 
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 mb-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 mb-6 card-shadow">
         <div className="flex items-center justify-between gap-4 flex-wrap mb-4">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-linear-to-r from-brand to-brand-hover text-white shadow-sm">
@@ -243,7 +241,7 @@ export default function WorkspaceDashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
           <div className="flex items-center gap-2.5 mb-5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-linear-to-r from-brand to-brand-hover text-white shadow-sm">
               <CreditCard className="w-[18px] h-[18px]" />
@@ -269,7 +267,7 @@ export default function WorkspaceDashboardPage() {
           </button>
         </div>
 
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
           <div className="flex items-center gap-2.5 mb-5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-linear-to-r from-brand to-brand-hover text-white shadow-sm">
               <TrendingUp className="w-[18px] h-[18px]" />
@@ -321,7 +319,7 @@ export default function WorkspaceDashboardPage() {
       </div>
 
       <div className="grid gap-6 xl:grid-cols-3 items-stretch mb-6">
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-bold text-slate-800">Recent Activity</h2>
             <button onClick={() => navigate("/billing/workspace/activity")} className="text-xs font-semibold cursor-pointer text-brand hover:text-brand-hover">
@@ -357,7 +355,7 @@ export default function WorkspaceDashboardPage() {
           )}
         </div>
 
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
           <div className="flex items-center gap-2.5 mb-4">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
               <Megaphone className="w-[18px] h-[18px]" />
@@ -371,7 +369,7 @@ export default function WorkspaceDashboardPage() {
           </div>
         </div>
 
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
           <div className="flex items-center gap-2.5 mb-4">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
               <Bell className="w-[18px] h-[18px]" />
@@ -392,7 +390,7 @@ export default function WorkspaceDashboardPage() {
           View all <ArrowRight className="w-3 h-3" />
         </button>
       </div>
-      <div className="rounded-3xl border border-slate-200 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
+      <div className="rounded-3xl border border-slate-200 bg-white card-shadow overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full" style={{ borderCollapse: "collapse" }}>
             <thead>

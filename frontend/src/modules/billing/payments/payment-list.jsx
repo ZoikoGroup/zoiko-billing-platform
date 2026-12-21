@@ -7,12 +7,12 @@ import useLatestRequest from "../utils/useLatestRequest";
 import { sumInBaseCurrency } from "../../../utils/currency-conversion";
 import { useCurrency } from "../utils/CurrencyContext";
 import { ErrorState, PageSkeleton, SuccessMessage, DashboardHeader, DashboardStatCard, DASHBOARD_KPI_GRID, Pagination, useConfirmationDialog, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
-import { useBillingDateRange } from "../utils/DateRangeContext";
+import { useListDateRange, LIST_DATE_RANGE_OPTIONS } from "../utils/DateRangeContext";
 import ActiveUrlFilterChips from "../utils/ActiveUrlFilterChips";
 import { Button, Modal, Stepper } from "../../../components/billing-ui";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 
-import { amountInputProps, amountDecimalsError } from "../../../utils/currency";
+import { amountInputProps, amountDecimalsError, getCurrencySymbol } from "../../../utils/currency";
 const ITEMS_PER_PAGE = 10;
 
 const STATUS_OPTIONS = [
@@ -63,6 +63,15 @@ function StatusBadge({ status }) {
   return <SharedStatusBadge status={status} icon={icons[status] || Clock} />;
 }
 
+// BUG-64: money fields keep the text the user typed. Turning it into a
+// number on every keystroke made an emptied field snap back to 0, and the
+// next digit then landed after it ("07777"). Leading zeros are dropped and
+// the number is read only when it is used (a negative is still rejected by
+// the step's amount check).
+function amountText(value) {
+  return String(value ?? "").replace(/^(-?)0+(?=\d)/, "$1");
+}
+
 export default function PaymentListPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -92,7 +101,7 @@ export default function PaymentListPage() {
   const allDates = searchParams.get("all_dates") === "1";
   const [statusFilter, setStatusFilter] = useState(urlStatus);
   const [typeFilter, setTypeFilter] = useState("");
-  const { range: dateRangeValue, setRange: setDateRangeValue, customStart, customEnd, applyCustomRange, reset: resetDateRange, dateRange } = useBillingDateRange();
+  const { range: dateRangeValue, setRange: setDateRangeValue, customStart, customEnd, applyCustomRange, reset: resetDateRange, dateRange } = useListDateRange();
   const [showFilters, setShowFilters] = useState(Boolean(urlStatus) || allDates);
   const [sortField, setSortField] = useState("payment_date");
   const [sortDir, setSortDir] = useState("desc");
@@ -111,9 +120,9 @@ export default function PaymentListPage() {
     invoice_id: "", invoice_number: "", invoice_total: 0, invoice_paid: 0, invoice_balance: 0,
     invoice_status: "", invoice_payment_terms: "",
     payment_number: "", payment_date: new Date().toISOString().split("T")[0],
-    amount: 0, currency: "", payment_type: "bank_transfer", payment_method_id: "", payment_method_label: "",
+    amount: "", currency: "", payment_type: "bank_transfer", payment_method_id: "", payment_method_label: "",
     transaction_id: "", reference_number: "", gateway: "", gateway_charge_id: "",
-    exchange_rate: 1, gateway_fee: 0, notes: "",
+    exchange_rate: 1, gateway_fee: "", notes: "",
     allocations: [],
   });
   const [wizardLoading, setWizardLoading] = useState(false);
@@ -255,9 +264,9 @@ export default function PaymentListPage() {
       invoice_id: "", invoice_number: "", invoice_total: 0, invoice_paid: 0, invoice_balance: 0,
       invoice_status: "", invoice_payment_terms: "",
       payment_number: "", payment_date: new Date().toISOString().split("T")[0],
-      amount: 0, currency: "", payment_type: "bank_transfer", payment_method_id: "", payment_method_label: "",
+      amount: "", currency: "", payment_type: "bank_transfer", payment_method_id: "", payment_method_label: "",
       transaction_id: "", reference_number: "", gateway: "", gateway_charge_id: "",
-      exchange_rate: 1, gateway_fee: 0, notes: "", allocations: [],
+      exchange_rate: 1, gateway_fee: "", notes: "", allocations: [],
     });
     setWizardStep(1); setWizardError(null); setWizardSuccess(null); setShowWizard(true);
     setCustomerSearch(""); setCustomerResults([]);
@@ -451,8 +460,8 @@ export default function PaymentListPage() {
   const updateAllocationAmount = (idx, amount) => {
     setWizardData((p) => {
       const allocs = [...p.allocations];
-      if (allocs[idx]) allocs[idx] = { ...allocs[idx], amount: Math.max(0, parseFloat(amount) || 0) };
-      return { ...p, allocations: allocs, amount: allocs.reduce((s, a) => s + a.amount, 0) };
+      if (allocs[idx]) allocs[idx] = { ...allocs[idx], amount: amountText(amount) };
+      return { ...p, allocations: allocs, amount: allocs.reduce((s, a) => s + (parseFloat(a.amount) || 0), 0) };
     });
   };
 
@@ -471,7 +480,7 @@ export default function PaymentListPage() {
   };
 
   const handleCreatePayment = async () => {
-    if (!wizardData.customer_id || wizardData.amount <= 0) return;
+    if (!wizardData.customer_id || !(parseFloat(wizardData.amount) > 0)) return;
     const amountsError = paymentAmountsError();
     if (amountsError) { setWizardError(amountsError); return; }
     setWizardLoading(true); setWizardError(null);
@@ -552,6 +561,7 @@ export default function PaymentListPage() {
     onExportCSV: handleExportCSV,
     onExportJSON: handleExportJSON,
     dateRange: dateRangeValue,
+    dateRangeOptions: LIST_DATE_RANGE_OPTIONS,
     onDateRangeChange: (v) => { dropAllDates(); setDateRangeValue(v); },
     customStart,
     customEnd,
@@ -579,7 +589,7 @@ export default function PaymentListPage() {
           <DashboardStatCard title="Avg/Day" value={avgPerDay} currency={baseCurrency} icon={TrendingUp} color="from-slate-500 to-slate-600" subtitle="Cleared, last 30 days" onClick={() => applyCardFilter("cleared", "last_30_days")} />
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-3xl card-shadow overflow-hidden">
           <div className="p-6 border-b border-slate-100">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3 flex-1 max-sm:basis-full">
@@ -989,12 +999,19 @@ export default function PaymentListPage() {
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="payment-amount-input" className="block text-sm font-medium text-slate-700 mb-1">Amount *</label>
-                  <div className="relative">
-                    <DollarSign size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-                    <input id="payment-amount-input" type="number" {...amountInputProps(wizardData.currency)} value={wizardData.amount}
-                      onChange={(e) => setWizardData((p) => ({ ...p, amount: parseFloat(e.target.value) || 0 }))}
-                      className="w-full pl-9 pr-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                  {/* BUG-63: the prefix is the payment's own currency (the invoice's,
+                      else the customer's, else the org's), never a fixed "$". */}
+                  <label htmlFor="payment-amount-input" className="block text-sm font-medium text-slate-700 mb-1">
+                    Amount{(wizardData.currency || baseCurrency) ? ` (${wizardData.currency || baseCurrency})` : ""} *
+                  </label>
+                  <div className="flex items-center rounded-xl border border-slate-300 bg-white focus-within:ring-2 focus-within:ring-brand/30">
+                    <span className="shrink-0 pl-4 pr-1 text-sm font-medium text-slate-500" data-testid="payment-amount-currency" aria-hidden="true">
+                      {getCurrencySymbol(wizardData.currency || baseCurrency) || wizardData.currency || baseCurrency}
+                    </span>
+                    <input id="payment-amount-input" type="number" {...amountInputProps(wizardData.currency || baseCurrency)}
+                      value={wizardData.amount}
+                      onChange={(e) => setWizardData((p) => ({ ...p, amount: amountText(e.target.value) }))}
+                      className="w-full min-w-0 rounded-xl border-0 bg-transparent py-2.5 pl-1 pr-4 text-sm focus:outline-none focus:ring-0" />
                   </div>
                 </div>
               </div>
@@ -1030,7 +1047,7 @@ export default function PaymentListPage() {
                   <div className="flex items-center gap-3">
                     <div className="flex-1">
                       <label className="block text-xs text-slate-500 mb-1">Allocation Amount</label>
-                      <input type="number" {...amountInputProps(wizardData.currency || baseCurrency)} value={wizardData.allocations[0]?.amount || 0}
+                      <input type="number" {...amountInputProps(wizardData.currency || baseCurrency)} value={wizardData.allocations[0]?.amount ?? ""}
                         onChange={(e) => updateAllocationAmount(0, e.target.value)}
                         className="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                     </div>
@@ -1135,7 +1152,7 @@ export default function PaymentListPage() {
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">Gateway Fee</label>
                   <input type="number" {...amountInputProps(wizardData.currency || baseCurrency)} value={wizardData.gateway_fee}
-                    onChange={(e) => setWizardData((p) => ({ ...p, gateway_fee: parseFloat(e.target.value) || 0 }))}
+                    onChange={(e) => setWizardData((p) => ({ ...p, gateway_fee: amountText(e.target.value) }))}
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 </div>
               </div>
@@ -1190,7 +1207,7 @@ export default function PaymentListPage() {
                       <span className="font-medium text-amber-600">{formatDisplayCurrency(calcRemaining(), wizardData.currency)}</span>
                     </div>
                   )}
-                  {wizardData.gateway_fee > 0 && (
+                  {parseFloat(wizardData.gateway_fee) > 0 && (
                     <div className="flex justify-between text-sm">
                       <span className="text-slate-500">Gateway Fee</span>
                       <span className="font-medium text-slate-800">{formatDisplayCurrency(wizardData.gateway_fee, wizardData.currency)}</span>

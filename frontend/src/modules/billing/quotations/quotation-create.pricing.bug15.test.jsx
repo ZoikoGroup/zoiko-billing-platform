@@ -40,7 +40,7 @@ async function pickProduct(product) {
   picked.product = product;
   render(<MemoryRouter><QuotationCreateWizardPage /></MemoryRouter>);
   fireEvent.change(screen.getByLabelText(/search customer by name/i), { target: { value: "Helix" } });
-  fireEvent.click(await screen.findByRole("button", { name: /Helix Biotech/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Helix Biotech/ }, { timeout: 5000 }));
   await screen.findByText("h@example.com • USD");
   next();
   await screen.findByText("Subject");

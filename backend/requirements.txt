@@ -54,6 +54,8 @@ redis>=5.0.0
 # customer_import_service.py); a security-relevant dependency shouldn't float.
 openpyxl==3.1.5
 email-validator
+# Email domain lookups (app/core/email_domain.py); email-validator also needs it.
+dnspython>=2.6
 apscheduler>=3.10,<4
 certifi>=2024.2.2
 cryptography>=42.0.0

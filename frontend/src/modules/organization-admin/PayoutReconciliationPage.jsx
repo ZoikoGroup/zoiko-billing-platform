@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Scale } from "lucide-react";
+import { Banknote, Scale } from "lucide-react";
 import { listReconciliationMismatches } from "../../service/stripeReconciliationService";
 import { PageHeader } from "../../components/billing-ui";
 import { ErrorState, Spinner, EmptyState } from "../../components/billing-shared";
+import PanelSection from "./PanelSection";
 
 const CODE_TEXT = {
   AMOUNT_MISMATCH: "Amount differs from the Billing payment",
@@ -37,28 +38,27 @@ export default function PayoutReconciliationPage() {
     <div className="space-y-6">
       <PageHeader title="Payout reconciliation" description="Stripe payouts and fees that do not agree with your Billing payments. Nothing is changed or moved automatically." icon={Scale} />
       {data.items.length === 0 ? (
-        <EmptyState title="No mismatches" message="Every reconciled payout agrees with Billing." />
+        <EmptyState icon={Scale} title="No mismatches" message="Every reconciled payout agrees with Billing." />
       ) : (
         <div className="space-y-4">
-          <p role="status" className="text-sm">{data.count} payout{data.count === 1 ? "" : "s"} to review.</p>
+          <p role="status" className="text-sm font-medium text-slate-700">{data.count} payout{data.count === 1 ? "" : "s"} to review.</p>
           {data.items.map((p) => (
-            <section key={p.payout_id} aria-label={`Payout ${p.payout_id}`} className="space-y-2 rounded border p-4">
-              <h2 className="font-mono text-sm font-semibold">{p.payout_id}</h2>
-              <p className="text-sm">Payout {p.payout_amount} {p.currency} ({p.status}); fees {p.fees}; net of transactions {p.net}.</p>
-              <ul className="space-y-1 text-sm">
+            <PanelSection key={p.payout_id} aria-label={`Payout ${p.payout_id}`} title={p.payout_id} titleClassName="font-mono text-slate-800" icon={Banknote}
+              description={`Payout ${p.payout_amount} ${p.currency} (${p.status}); fees ${p.fees}; net of transactions ${p.net}.`}>
+              <ul className="mt-4 divide-y divide-slate-100 border-t border-slate-100 text-sm text-slate-700 *:py-2.5 *:last:pb-0">
                 {p.mismatches.map((m, i) => (
                   <li key={`${m.code}-${m.balance_transaction_id || i}`}>
                     <span className="font-semibold">{CODE_TEXT[m.code] || m.code}</span>
                     {m.billing_amount ? <> (Billing {m.billing_amount}, Stripe {m.stripe_amount})</> : null}
                     {m.billing_fee ? <> (Billing fee {m.billing_fee}, Stripe fee {m.stripe_fee})</> : null}
-                    {m.payment_id ? <> {" "}<Link className="underline" to={`/billing/payments/${m.payment_id}`}>Payment</Link></> : null}
+                    {m.payment_id ? <> {" "}<Link className="font-medium text-brand-700 hover:underline" to={`/billing/payments/${m.payment_id}`}>Payment</Link></> : null}
                     {(m.invoices || []).map((inv) => (
-                      <React.Fragment key={inv.invoice_id}> {" "}<Link className="underline" to={`/billing/invoices/${inv.invoice_id}`}>Invoice {inv.invoice_number}</Link></React.Fragment>
+                      <React.Fragment key={inv.invoice_id}> {" "}<Link className="font-medium text-brand-700 hover:underline" to={`/billing/invoices/${inv.invoice_id}`}>Invoice {inv.invoice_number}</Link></React.Fragment>
                     ))}
                   </li>
                 ))}
               </ul>
-            </section>
+            </PanelSection>
           ))}
         </div>
       )}

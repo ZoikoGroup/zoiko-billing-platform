@@ -120,7 +120,7 @@ async function openWizardAndSelectCustomer() {
 }
 
 function setAmount(value) {
-  fireEvent.change(screen.getByLabelText("Amount *"), { target: { value } });
+  fireEvent.change(screen.getByLabelText(/^Amount/), { target: { value } });
 }
 
 function clickContinue() {
@@ -310,5 +310,30 @@ describe("KPI tiles — Refunded/Outstanding/Revenue/Avg-Day come from the dashb
 
     // No crash, and Avg/Day falls back to 0 rather than a stale/undefined value.
     expect(tileValueTitle("Avg/Day")).toBe("0");
+  });
+});
+
+describe("Record Payment wizard — amount field (BUG-63, BUG-64)", () => {
+  it("shows the customer's currency, not a fixed dollar sign", async () => {
+    mockCustomerSearch.mockResolvedValue([{ ...CUSTOMER, currency: "INR" }]);
+    mockCustomerGet.mockResolvedValue({ ...CUSTOMER, currency: "INR" });
+    renderPage();
+    await openWizardAndSelectCustomer();
+    expect(screen.getByTestId("payment-amount-currency")).toHaveTextContent("₹");
+    expect(screen.getByLabelText("Amount (INR) *")).toBeInTheDocument();
+  });
+
+  it("starts empty, can be cleared, and never keeps a leading zero", async () => {
+    renderPage();
+    await openWizardAndSelectCustomer();
+    const input = screen.getByLabelText(/^Amount/);
+    expect(input).toHaveValue(null);                 // empty, not a stuck 0
+    setAmount("0");
+    setAmount("07777");
+    expect(input).toHaveValue(7777);
+    setAmount("");
+    expect(input).toHaveValue(null);                 // the field can be emptied
+    setAmount("0.5");
+    expect(input).toHaveValue(0.5);                  // a real leading zero still works
   });
 });

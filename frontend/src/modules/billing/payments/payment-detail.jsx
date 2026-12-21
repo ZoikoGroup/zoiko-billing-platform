@@ -9,6 +9,7 @@ import { Button, Modal } from "../../../components/billing-ui";
 import { StatusBadge as SharedStatusBadge, Spinner } from "../../../components/billing-shared";
 import { paymentApi, invoiceApi, customerApi, auditApi, refundApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate, extractArray } from "../../../utils/billing-helpers";
+import InfoRow from "../utils/InfoRow";
 
 import { currencyStep, currencyMin, roundToCurrency } from "../../../utils/currency";
 function StatusBadge({ status }) {
@@ -42,15 +43,6 @@ function TabNav({ tabs, active, onChange }) {
         );
       })}
     </nav>
-  );
-}
-
-function InfoRow({ label, value }) {
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
-      <span className="text-sm text-slate-500">{label}</span>
-      <span className="text-sm font-medium text-slate-800">{value || "—"}</span>
-    </div>
   );
 }
 
@@ -255,20 +247,20 @@ export default function PaymentDetailPage() {
   const renderOverview = () => (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Amount</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Amount</p>
           <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatDisplayCurrency(payment.amount, payment.currency)}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Method</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Method</p>
           <p className="text-2xl font-bold text-slate-900 mt-1 capitalize">{payment.payment_method_type || payment.payment_type?.replace(/_/g, " ") || "—"}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Status</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Status</p>
           <div className="mt-2"><StatusBadge status={payment.status} /></div>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Date</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Date</p>
           <p className="text-2xl font-bold text-slate-900 mt-1">{formatDisplayDate(payment.payment_date || payment.created_at)}</p>
         </div>
       </div>
@@ -365,16 +357,16 @@ export default function PaymentDetailPage() {
     return (
       <div className="space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="bg-white rounded-3xl border border-slate-200 p-5">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Invoice</p>
+          <div className="kpi-card kpi-edge p-5">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Invoice</p>
             <p className="text-lg font-bold text-slate-900 mt-1">{inv.invoice_number}</p>
           </div>
-          <div className="bg-white rounded-3xl border border-slate-200 p-5">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total</p>
+          <div className="kpi-card kpi-edge p-5">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total</p>
             <p className="text-lg font-bold text-slate-900 mt-1 whitespace-nowrap">{formatDisplayCurrency(inv.total_amount || inv.amount, inv.currency)}</p>
           </div>
-          <div className="bg-white rounded-3xl border border-slate-200 p-5">
-            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Status</p>
+          <div className="kpi-card kpi-edge p-5">
+            <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Status</p>
             <div className="mt-2">
               <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium capitalize ${
                 inv.status === "paid" ? "bg-emerald-100 text-emerald-700" : inv.status === "overdue" ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-600"

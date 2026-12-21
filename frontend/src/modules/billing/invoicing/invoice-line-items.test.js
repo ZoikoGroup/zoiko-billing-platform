@@ -52,19 +52,6 @@ describe("mergeLineItems — rows that must stay separate", () => {
   it("different product ids with the same name", () => {
     expect(mergeLineItems([mouse()], [mouse({ product_id: 8 })])).toHaveLength(2);
   });
-  it("same product, different unit price", () => {
-    expect(mergeLineItems([mouse()], [mouse({ unit_price: 300 })])).toHaveLength(2);
-  });
-  it("same product, different tax rate", () => {
-    expect(mergeLineItems([mouse()], [mouse({ tax_percentage: 12 })])).toHaveLength(2);
-  });
-  it("same product, different discount rate", () => {
-    expect(mergeLineItems([mouse()], [mouse({ discount_percentage: 0 })])).toHaveLength(2);
-  });
-  it("same product, different pricing plan or tax mode", () => {
-    expect(mergeLineItems([mouse()], [mouse({ pricing_plan_id: 3 })])).toHaveLength(2);
-    expect(mergeLineItems([mouse()], [mouse({ is_tax_inclusive: true })])).toHaveLength(2);
-  });
   it("never auto-merges manual (no product id) lines, even with identical text", () => {
     const manual = { product_id: null, description: "mouse", quantity: 1, unit_price: 344, discount_percentage: 5, tax_percentage: 18 };
     expect(mergeLineItems([manual], [{ ...manual }])).toHaveLength(2);
@@ -73,6 +60,23 @@ describe("mergeLineItems — rows that must stay separate", () => {
   it("a manual line never merges into a catalogue line of the same description", () => {
     const manual = { product_id: null, description: "mouse", quantity: 1, unit_price: 344, discount_percentage: 5, tax_percentage: 18 };
     expect(mergeLineItems([mouse()], [manual])).toHaveLength(2);
+  });
+});
+
+describe("BUG-31: one row per product", () => {
+  it.each([
+    ["price", { unit_price: 300, price_source: "negotiated" }], ["tax", { tax_percentage: 12 }],
+    ["discount", { discount_percentage: 0 }], ["plan", { pricing_plan_id: 3 }],
+    ["tax mode", { is_tax_inclusive: true }], ["description", { description: "Wireless mouse" }],
+  ])("a row whose %s was edited takes the quantity and keeps its own terms", (_, edited) => {
+    const out = mergeLineItems([mouse(edited)], [mouse({ quantity: 2 })]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ ...edited, quantity: 3 });
+  });
+
+  it("prefers the identical row when the product was duplicated on purpose", () => {
+    const out = mergeLineItems([mouse({ unit_price: 300 }), mouse()], [mouse()]);
+    expect(out.map((r) => r.quantity)).toEqual([1, 2]);
   });
 });
 

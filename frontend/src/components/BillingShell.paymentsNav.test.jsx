@@ -69,7 +69,7 @@ describe("Org Admin sidebar: Payments & Integrations (R3-8)", () => {
     };
     side("billing_admin", "/billing/payments");
     openPayments();
-    expect(screen.getByRole("link", { name: /^Stripe$/ })).toHaveAttribute("href", "/organization-admin/stripe-onboarding");
+    expect(screen.getByRole("link", { name: /^Stripe$/ })).toHaveAttribute("href", "/billing/payments/stripe");
     cleanup();
     side("org_admin", "/billing/payments");
     openPayments();

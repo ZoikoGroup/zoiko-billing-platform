@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, NotFoundException
+from app.core.phone_rules import phone_problem
 from app.modules.billing.models import (
     BillingAuditAction, BillingConfiguration, CurrencyCode,
     CurrencySymbolPosition, CustomerType, DateFormat, DraftBehaviour,
@@ -35,12 +36,7 @@ def validate_email(email: Optional[str]) -> Optional[str]:
 
 
 def validate_phone(phone: Optional[str]) -> Optional[str]:
-    if not phone:
-        return None
-    cleaned = re.sub(r"[\s\-\+\(\)]", "", phone)
-    if not cleaned.isdigit() or len(cleaned) < 7 or len(cleaned) > 15:
-        return "Invalid phone number format"
-    return None
+    return phone_problem(phone)
 
 
 def validate_website(website: Optional[str]) -> Optional[str]:

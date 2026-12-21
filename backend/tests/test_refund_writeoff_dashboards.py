@@ -84,3 +84,21 @@ def test_unallocated_total_is_the_remainder_of_every_payment(db_session):
     assert len(result["items"]) == 1  # the total is not limited to the page
     left = {"UA-1": Decimal("150.00"), "UA-2": Decimal("100.00")}
     assert result["items"][0].unallocated_amount == left[result["items"][0].payment_number]
+
+
+def test_payment_lists_return_the_customer_name(db_session):
+    from app.modules.billing.repositories.payment import PaymentRepository
+    from app.modules.billing.schemas import PaymentResponse, UnallocatedPaymentItem
+    from app.modules.billing.services.payment_service import PaymentService
+
+    org = make_organization(db_session, code="PAYNAME")
+    cust = make_customer(db_session, org.id)
+    cust.display_name = "Northwind Traders"
+    db_session.commit()
+    PaymentService(db_session).record_payment(org.id, cust.id, "PN-1", Decimal("10.00"), date.today(), 1, currency="USD")
+
+    repo = PaymentRepository(db_session)
+    listed = repo.list_paginated(org.id)["items"][0]
+    unallocated = repo.list_unallocated(org.id)["items"][0]
+    assert PaymentResponse.model_validate(listed).customer_name == "Northwind Traders"
+    assert UnallocatedPaymentItem.model_validate(unallocated).customer_name == "Northwind Traders"

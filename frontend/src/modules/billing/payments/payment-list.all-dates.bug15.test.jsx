@@ -55,11 +55,12 @@ describe("BUG-15 payments list ?all_dates=1", () => {
     expect(screen.getByText("All dates (date range not applied)")).toBeInTheDocument();
   });
 
-  it("without the flag the shared date range still applies (unchanged behaviour)", async () => {
+  it("without the flag the list still starts on All Time, whatever a dashboard chose (BUG-67)", async () => {
+    localStorage.setItem("zoiko_billing_date_range", JSON.stringify({ range: "today", customStart: "", customEnd: "" }));
     renderAt("/billing/payments?status=cleared");
     await waitFor(() => expect(mockPaymentList).toHaveBeenCalled());
-    expect(lastParams().date_from).toBeTruthy();
-    expect(lastParams().date_to).toBeTruthy();
+    expect(lastParams().date_from).toBeUndefined();
+    expect(lastParams().date_to).toBeUndefined();
     expect(screen.queryByText("All dates (date range not applied)")).not.toBeInTheDocument();
   });
 
@@ -71,10 +72,11 @@ describe("BUG-15 payments list ?all_dates=1", () => {
     expect(saved === null || !/all/i.test(saved)).toBe(true);
   });
 
-  it("removing the chip restores the date range and keeps the status filter", async () => {
+  it("removing the chip keeps the status filter and the list's own All Time range", async () => {
     renderAt("/billing/payments?status=cleared&all_dates=1");
     fireEvent.click(await screen.findByRole("button", { name: "Remove filter: All dates (date range not applied)" }));
-    await waitFor(() => expect(lastParams().date_from).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("?status=cleared"));
+    expect(lastParams().date_from).toBeUndefined();
     expect(lastParams().status).toBe("cleared");
     expect(screen.getByTestId("location").textContent).toBe("?status=cleared");
   });
@@ -85,7 +87,7 @@ describe("BUG-15 payments list ?all_dates=1", () => {
     // findBy, not getBy: the button renders after the list state settles, which is slow on a loaded CI runner.
     fireEvent.click(await screen.findByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(lastParams().status).toBeUndefined());
-    expect(lastParams().date_from).toBeTruthy();
+    expect(lastParams().date_from).toBeUndefined();         // back to All Time
     expect(screen.getByTestId("location").textContent).toBe("");
   });
 });

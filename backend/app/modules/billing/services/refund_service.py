@@ -50,6 +50,15 @@ from app.services.email_service import send_refund_email
 
 logger = logging.getLogger("zoiko_billing")
 
+def _email_event_id(kind: str, record_id, trigger: str) -> str:
+    """Dedupe scope for a record email: the automatic send happens once per
+    record; every manual resend is its own send."""
+    if trigger == "manual_resend":
+        import uuid
+        return f"{kind}:{record_id}:resend:{uuid.uuid4().hex}"
+    return f"{kind}:{record_id}:{trigger}"
+
+
 REFUND_ALLOWED_FIELDS = {
     "customer_id", "refund_number", "refund_type", "amount",
     "payment_id", "invoice_id", "credit_note_id",
@@ -645,6 +654,11 @@ class RefundService:
                 db=self.db,
                 pdf_bytes=pdf_bytes,
                 pdf_filename=f"{refund.refund_number or f'refund-{refund.id}'}.pdf",
+                # BUG-15: one dedupe key per refund send. Without it the email engine keyed on
+                # template+recipient, so every refund email after the first to a customer
+                # was dropped as a duplicate. The automatic send is idempotent per record;
+                # a manual resend is a new send each time.
+                event_id=_email_event_id("refund", refund.id, trigger),
             )
         except Exception as e:
             logger.warning("Failed to send refund email for refund %d: %s", refund.id, e)

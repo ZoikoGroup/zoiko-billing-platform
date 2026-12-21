@@ -40,7 +40,7 @@ export default function OnlinePaymentBanner({ className = "" }) {
         <strong>Online payment unavailable.</strong> {text}
       </span>
       {readiness.reason !== "platform_key_missing" && (
-        <Link to="/organization-admin/stripe-onboarding" className="font-medium underline hover:text-amber-900">
+        <Link to="/billing/payments/stripe" className="font-medium underline hover:text-amber-900">
           {action}
         </Link>
       )}

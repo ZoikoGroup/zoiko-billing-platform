@@ -268,7 +268,7 @@ function InfoRow({ label, value, className = "" }) {
 
 function SectionCard({ icon: Icon, title, subtitle, children, action, className = "" }) {
   return (
-    <div className={`rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)] ${className}`}>
+    <div className={`rounded-3xl border border-slate-200 bg-white p-6 card-shadow ${className}`}>
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
@@ -408,7 +408,7 @@ export default function OrganizationDetailPage() {
 
   if (loading) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8">
+      <div>
         <PageHeader title="Organization" icon={Building2} />
         <div className="mt-6"><PageSkeleton rows={8} /></div>
       </div>
@@ -417,7 +417,7 @@ export default function OrganizationDetailPage() {
 
   if (error || !overview) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8">
+      <div>
         <PageHeader title="Organization" icon={Building2} />
         <div className="mt-6 rounded-3xl border border-slate-200 bg-white">
           <ErrorState message={error} onRetry={() => load()} title="Unable to load organization" />
@@ -494,7 +494,7 @@ export default function OrganizationDetailPage() {
   ];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         crumbs={[
           { label: "Organizations", href: "/super-admin/organizations" },

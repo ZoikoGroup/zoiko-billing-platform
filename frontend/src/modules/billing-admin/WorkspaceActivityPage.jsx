@@ -134,7 +134,7 @@ export default function WorkspaceActivityPage() {
 
   if (loading) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8" style={{ background: "#ffffff", minHeight: "calc(100vh - 4rem)" }}>
+      <div>
         <Spinner />
       </div>
     );
@@ -142,14 +142,14 @@ export default function WorkspaceActivityPage() {
 
   if (error) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8" style={{ background: "#ffffff", minHeight: "calc(100vh - 4rem)" }}>
+      <div>
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
       </div>
     );
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8" style={{ background: "#ffffff", minHeight: "calc(100vh - 4rem)" }}>
+    <div>
       <WorkspaceHeader
         title="Activity Timeline"
         subtitle="Recent billing activity across your organization"
@@ -191,7 +191,7 @@ export default function WorkspaceActivityPage() {
           <p className="text-[13px] text-slate-500">Activity will appear here as you create invoices, process payments, and manage customers.</p>
         </div>
       ) : (
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
           <div className="space-y-8">
             {grouped.map((group, gi) => (
               <div key={gi}>

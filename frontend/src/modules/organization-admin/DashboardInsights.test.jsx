@@ -113,4 +113,16 @@ describe("DashboardInsights", () => {
     expect(within(feed).getByText("Refund created")).toBeInTheDocument();      // no link: plain text
     expect(within(feed).getByText(/Asha Rao/)).toBeInTheDocument();
   });
+
+  it("BUG-21: on phones the person and time sit below the title, which wraps", async () => {
+    render_();
+    const feed = await screen.findByTestId("activity-feed");
+    const title = await within(feed).findByText("Refund created");
+    expect(title.className).toMatch(/break-words/);
+    expect(title.className).not.toMatch(/(^| )truncate/);          // only from sm up
+    expect(title).toHaveAttribute("title", "Refund created");
+    const meta = within(feed).getByText(/Asha Rao/);
+    expect(meta.parentElement.className.split(" ")).not.toContain("flex");   // side by side only from sm up
+    expect(meta.parentElement.className.split(" ")).toContain("sm:flex");
+  });
 });

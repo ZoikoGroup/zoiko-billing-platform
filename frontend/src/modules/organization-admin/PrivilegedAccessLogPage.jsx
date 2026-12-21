@@ -187,7 +187,7 @@ export default function PrivilegedAccessLogPage() {
   const cfg = action ? modalConfig[action.kind] : null;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         title="Platform Support Access"
         description="Zoiko support can only see your billing data when an administrator of your organisation approves it. Approved access is read-only, time-limited, and can be revoked at any time."
@@ -286,7 +286,7 @@ export default function PrivilegedAccessLogPage() {
           )}
 
           {/* History */}
-          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]" aria-labelledby="history-heading">
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow" aria-labelledby="history-heading">
             <h2 id="history-heading" className="mb-3 text-sm font-bold text-slate-800">History</h2>
             {history.length === 0 ? (
               <EmptyState

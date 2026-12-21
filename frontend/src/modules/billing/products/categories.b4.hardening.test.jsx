@@ -88,3 +88,19 @@ describe("B4 Categories tree", () => {
     expect(await screen.findByText("Licence", {}, { timeout: 5000 })).toBeInTheDocument();
   }, PAGE_TEST_TIMEOUT);
 });
+
+describe("BUG-35 empty Products section", () => {
+  it("the details pane grows with its content instead of cutting the empty state off", async () => {
+    m.productList.mockResolvedValue({ items: [] });
+    renderPage();
+    await screen.findByRole("tree", { name: "Product categories" });
+    fireEvent.click(treeitem("Software"));
+    const message = await screen.findByText("No products in this category");
+    const pane = screen.getByTestId("category-details");
+    expect(pane.className).toMatch(/lg:min-h-\[/);
+    expect(pane.className).not.toMatch(/(^|\s)lg:h-\[/);
+    for (let el = message; el !== pane; el = el.parentElement) {
+      expect(el.className).not.toMatch(/overflow-y-auto/);
+    }
+  }, PAGE_TEST_TIMEOUT);
+});

@@ -295,3 +295,52 @@ describe("WorkspaceZoikoSubscriptionPage", () => {
     expect(await screen.findByText("Free Trial")).toBeInTheDocument();
   });
 });
+
+describe("BUG-32 / BUG-33 plan name and trial limits", () => {
+  const load = (status) => {
+    platformSelfServiceApi.getZoikoSubscription.mockResolvedValue({
+      account: { id: 5, status: "active" },
+      subscription: { id: 50, status, plan_code: "essentials", plan_name: "Essentials", currency: "USD", price_amount: "49.00", billing_interval: "monthly", trial_ends_at: "2099-01-01T00:00:00Z" },
+      invoices: [], payments: [], quotes: [],
+    });
+    platformSelfServiceApi.getWorkspaceUsage.mockResolvedValue({ counters: [] });
+    const cap = status === "trialing" ? 5 : 100;
+    platformSelfServiceApi.getPlanLimits.mockResolvedValue({
+      entitlements: [
+        { key: "billing.customer.max", value: cap, value_type: "integer", current_usage: 2 },
+        { key: "billing.invoice.monthly_limit", value: cap, value_type: "integer", current_usage: 1 },
+        { key: "audit.search_months", value: 3, value_type: "integer" },
+      ],
+      seats: { used: 1, limit: 5 },
+      trial: status === "trialing",
+    });
+    render(<MemoryRouter><WorkspaceZoikoSubscriptionPage /></MemoryRouter>);
+  };
+
+  it("in a trial, Compare Plans shows the trial allowance under the plan's own limit", async () => {
+    load("trialing");
+    const table = await screen.findByTestId("compare-plans");
+    const row = within(table).getByRole("rowheader", { name: "Customers" }).closest("tr");
+    const [essentials, professional] = within(row).getAllByRole("cell");
+    expect(essentials).toHaveTextContent("100");
+    expect(essentials).toHaveTextContent("5 during your trial");
+    expect(professional).not.toHaveTextContent(/trial/);
+    expect(within(table).getByText(/The full Essentials limits start when you activate/)).toBeInTheDocument();
+    // Limits the trial doesn't lower are left alone.
+    expect(within(table).getByRole("rowheader", { name: "Team members" }).closest("tr")).not.toHaveTextContent(/trial/);
+    expect(screen.getByText("Your limits during the free trial")).toBeInTheDocument();
+  });
+
+  it("on a paid plan, no trial note is shown", async () => {
+    load("active");
+    const table = await screen.findByTestId("compare-plans");
+    await screen.findByText("Live limits for your organization");
+    expect(table).not.toHaveTextContent(/trial/i);
+  });
+
+  it("shows the plan name once, without its internal code", async () => {
+    load("active");
+    expect(await screen.findByRole("heading", { level: 2, name: "Essentials" })).toBeInTheDocument();
+    expect(screen.queryByText("essentials")).not.toBeInTheDocument();
+  });
+});

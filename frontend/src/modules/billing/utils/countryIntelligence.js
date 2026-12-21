@@ -1,3 +1,4 @@
+import { phoneProblem } from "../../../utils/phone-rules";
 export const SUPPORTED_COUNTRIES = [
   "India",
   "United States",
@@ -686,12 +687,7 @@ export function validateConfiguration(form) {
     { key: "company_name", label: "Company Name", required: true, validator: (v) => v && v.length >= 2 },
     { key: "billing_email", label: "Billing Email", required: true, validator: (v) => v && /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(v) },
     { key: "support_email", label: "Support Email", required: false, validator: (v) => !v || /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(v) },
-    { key: "billing_phone", label: "Billing Phone", required: false, validator: (v) => {
-        if (!v) return true;
-        const cleaned = v.replace(/[\s\-\+\(\)]/g, "");
-        return /^\d+$/.test(cleaned) && cleaned.length >= 7 && cleaned.length <= 15;
-      }
-    },
+    { key: "billing_phone", label: "Billing Phone", required: false, validator: (v) => !phoneProblem(v) },
     { key: "website", label: "Website", required: false, validator: (v) => !v || /^https?:\/\/([\w\-]+\.)+[\w\-]+(\/[\w\-\.~:/?#\[\]@!$&'\(\)\*\+,;=]*)?$/.test(v) },
     { key: "country", label: "Country", required: true, validator: (v) => v && SUPPORTED_COUNTRIES.includes(v) },
     { key: "default_currency", label: "Default Currency", required: true, validator: (v) => v },

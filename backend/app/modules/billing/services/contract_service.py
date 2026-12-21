@@ -675,7 +675,18 @@ class ContractService:
             if existing:
                 raise AlreadyExistsException("Contract", f"already exists for quotation {quotation_id}")
 
-            contract_number = data.get("contract_number") or f"CON-{quotation.quote_number}"
+            # BUG-14: a converted contract gets the same "CTR-00001" style
+            # number as every other contract (Contract Settings prefix and
+            # format), not "CON-<quote number>". The quote stays linked
+            # through quotation_id.
+            contract_number = (data.get("contract_number") or "").strip()
+            if not contract_number:
+                from app.modules.billing.services.document_sequence import next_formatted_code
+                config = self.config_service.get_configuration(organization_id)
+                contract_number = next_formatted_code(
+                    self.db, organization_id, "contract", config.default_contract_prefix or "CTR-",
+                    config.contract_number_format, lambda code: self.repo.exists(organization_id, contract_number=code),
+                )
             contract_name = data.get("contract_name") or f"Contract from {quotation.quote_number}"
             start_date = data.get("start_date") or date.today()
             end_date = data.get("end_date")
@@ -683,7 +694,7 @@ class ContractService:
             notes = data.get("notes") or quotation.notes
 
             if self.repo.exists(organization_id, contract_number=contract_number):
-                contract_number = f"{contract_number}-{int(date.today().strftime('%Y%m%d'))}"
+                raise AlreadyExistsException("Contract", "contract_number")
 
             contract = self.repo.create_no_commit(
                 organization_id=organization_id,

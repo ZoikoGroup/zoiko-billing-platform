@@ -101,3 +101,107 @@ describe("B4-12 Connect Stripe availability", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /connect stripe/i })).toBeEnabled());
   });
 });
+
+describe("BUG-24 reloading with unsaved organization changes", () => {
+  const reloadAsks = () => {
+    const e = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+
+  it("asks only while there are unsaved changes", async () => {
+    await openEdit();
+    expect(reloadAsks()).toBe(false);
+    fireEvent.change(screen.getByLabelText("City"), { target: { value: "Bangalore" } });
+    expect(reloadAsks()).toBe(true);
+    fireEvent.change(screen.getByLabelText("City"), { target: { value: "" } });
+    expect(reloadAsks()).toBe(false);
+  });
+
+  it("stops asking once the changes are saved", async () => {
+    await openEdit();
+    fireEvent.change(screen.getByLabelText("City"), { target: { value: "Bangalore" } });
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(m.update).toHaveBeenCalledWith({ city: "Bangalore" });
+    await waitFor(() => expect(reloadAsks()).toBe(false));
+  });
+
+  it("stops asking once the changes are discarded", async () => {
+    await openEdit();
+    fireEvent.change(screen.getByLabelText("City"), { target: { value: "Bangalore" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(reloadAsks()).toBe(false));
+  });
+});
+
+describe("BUG-34 Edit Organization sits above the top bar", () => {
+  it("is rendered outside the page's isolated layer, above the top bar's z-50", async () => {
+    const { container } = render(<OrgAdminOrganizationPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /edit organization/i }));
+    const dialog = screen.getByRole("dialog", { name: /edit organization/i });
+    expect(container.contains(dialog)).toBe(false);
+    const root = dialog.closest(".org-dash-portal");
+    expect(root.parentElement).toBe(document.body);
+    const overlay = dialog.closest(".modal-overlay");
+    expect(Number(getComputedStyle(overlay).zIndex)).toBeGreaterThan(50);
+    expect(getComputedStyle(root).isolation).not.toBe("isolate");
+  });
+});
+
+describe("BUG-37 / BUG-38 Edit Organization input rules", () => {
+  it("letters never appear in Phone", async () => {
+    await openEdit();
+    const phone = screen.getByLabelText("Phone");
+    fireEvent.change(phone, { target: { value: "1234567891sssssssss" } });
+    expect(phone).toHaveValue("1234567891");
+  });
+
+  it.each(["Zoiko Test Org QA@@@@###", "Zoiko Test Org QA\u{1F602}\u{1F60A}"])("%s is refused while typing and not saved", async (name) => {
+    await openEdit();
+    const field = screen.getByLabelText("Organization Name");
+    fireEvent.change(field, { target: { value: name } });
+    expect(screen.getByText(/can't contain emojis or symbols/)).toBeInTheDocument();
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    expect(m.update).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "Smith & Co. (UK) Ltd" } });
+    expect(screen.queryByText(/can't contain emojis or symbols/)).not.toBeInTheDocument();
+  });
+
+  it("a name saved before the rule doesn't block other changes", () => {
+    const old = { name: "Old @ Name", city: "Pune" };
+    expect(validateOrgForm({ ...old, city: "Mumbai" }, old)).toEqual({});
+    expect(validateOrgForm({ ...old, name: "New @ Name" }, old).name).toMatch(/emojis or symbols/);
+  });
+});
+
+describe("BUG-39 organization email", () => {
+  const typeEmail = (value) => {
+    const field = screen.getByLabelText("Email");
+    fireEvent.change(field, { target: { value } });
+    fireEvent.blur(field);
+    return field;
+  };
+
+  it.each([["shreyasa@", /valid email address/], ["shreyasa@ggmail.com", /Did you mean shreyasa@gmail\.com/], ["shreyasa@g.com", /not a valid email domain/]])(
+    "%s is refused on leaving the field and not saved", async (value, message) => {
+      await openEdit();
+      const field = typeEmail(value);
+      expect(screen.getByText(message)).toBeInTheDocument();
+      expect(field).toHaveAttribute("aria-invalid", "true");
+      fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+      expect(m.update).not.toHaveBeenCalled();
+    });
+
+  it("a domain the server says takes no mail is shown on the Email field", async () => {
+    const text = "Email addresses at ggg.com can't receive mail. Check the address and try again.";
+    m.update.mockRejectedValueOnce(Object.assign(new Error(text), { status: 400 }));
+    await openEdit();
+    const field = typeEmail("shreyasa@ggg.com");
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    expect(await screen.findByText(text)).toHaveAttribute("id", "org-edit-email-error");
+    expect(field).toHaveValue("shreyasa@ggg.com");
+  });
+});

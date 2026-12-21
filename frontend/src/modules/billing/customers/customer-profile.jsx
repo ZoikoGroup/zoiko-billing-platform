@@ -16,6 +16,7 @@ import { useCurrency } from '../utils/CurrencyContext';
 import { useTerminology } from '../utils/TerminologyContext';
 import { Spinner, ErrorState, EmptyState, StatusBadge as SharedStatusBadge } from '../../../components/billing-shared';
 import { nameFieldError } from "../../../utils/text-validation";
+import { phoneInput, phoneProblem } from "../../../utils/phone-rules";
 
 
 
@@ -161,7 +162,7 @@ function InlineEditField({ label, value, editing, onChange, type = 'text', requi
       <input
         type={type}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={type === 'tel' ? phoneInput((e) => onChange(e.target.value)) : (e) => onChange(e.target.value)}
         required={required}
         aria-label={label}
         aria-invalid={error ? true : undefined}
@@ -273,6 +274,9 @@ export default function CustomerProfilePage() {
   // BUG-14: emoji in a name field shows inline and keeps Save disabled.
   const profileNameErrors = editing ? nameErrorsFor(editForm, PROFILE_NAME_FIELDS) : {};
   const contactNameErrors = nameErrorsFor(contactForm, CONTACT_NAME_FIELDS);
+  const profilePhoneError = editing ? phoneProblem(editForm.phone) : '';
+  const profileMobileError = editing ? phoneProblem(editForm.mobile) : '';
+  const contactPhoneError = phoneProblem(contactForm.phone);
   const [showContactForm, setShowContactForm] = useState(false);
   const [editingContactId, setEditingContactId] = useState(null);
   const [contactSaving, setContactSaving] = useState(false);
@@ -730,7 +734,7 @@ export default function CustomerProfilePage() {
 
   const handleSave = async () => {
     const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const nameError = Object.values(nameErrorsFor(editForm, PROFILE_NAME_FIELDS))[0];
+    const nameError = Object.values(nameErrorsFor(editForm, PROFILE_NAME_FIELDS))[0] || profilePhoneError || profileMobileError;
     if (nameError) {
       setError(nameError);
       return;
@@ -799,7 +803,7 @@ export default function CustomerProfilePage() {
 
   const handleSaveContact = async (e) => {
     e.preventDefault();
-    const contactNameError = Object.values(nameErrorsFor(contactForm, CONTACT_NAME_FIELDS))[0];
+    const contactNameError = Object.values(nameErrorsFor(contactForm, CONTACT_NAME_FIELDS))[0] || contactPhoneError;
     if (contactNameError) {
       setContactFormError(contactNameError);
       return;
@@ -1035,28 +1039,28 @@ export default function CustomerProfilePage() {
 
       {/* Business Dashboard Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Outstanding</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Outstanding</p>
           <p className="text-xl font-bold text-amber-600 mt-1 truncate" title={formatDisplayCurrency(customer?.outstanding_balance || 0, baseCurrency)}>{formatDisplayCurrency(customer?.outstanding_balance || 0, baseCurrency)}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Revenue</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Revenue</p>
           <p className="text-xl font-bold text-emerald-700 mt-1 truncate" title={formatDisplayCurrency(customer?.total_revenue || 0, baseCurrency)}>{formatDisplayCurrency(customer?.total_revenue || 0, baseCurrency)}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Credit Limit</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Credit Limit</p>
           <p className="text-xl font-bold text-slate-800 mt-1 truncate" title={formatDisplayCurrency(customer?.credit_limit || 0, baseCurrency)}>{formatDisplayCurrency(customer?.credit_limit || 0, baseCurrency)}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Credit Balance</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Credit Balance</p>
           <p className="text-xl font-bold text-blue-600 mt-1 truncate" title={formatDisplayCurrency(customer?.credit_balance || 0, baseCurrency)}>{formatDisplayCurrency(customer?.credit_balance || 0, baseCurrency)}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Lifetime Value</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Lifetime Value</p>
           <p className="text-xl font-bold text-brand-600 mt-1 truncate" title={formatDisplayCurrency(customer?.lifetime_value || customer?.total_revenue || 0, baseCurrency)}>{formatDisplayCurrency(customer?.lifetime_value || customer?.total_revenue || 0, baseCurrency)}</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Invoices</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Invoices</p>
           <p className="text-xl font-bold text-slate-800 mt-1 whitespace-nowrap">{customer?.total_invoices || 0}</p>
         </div>
       </div>
@@ -1367,8 +1371,8 @@ export default function CustomerProfilePage() {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 <InlineEditField label="Email" value={editForm.email} editing={editing} onChange={(v) => setEditForm({ ...editForm, email: v })} type="email" />
                 <InlineEditField label="Alternate Email" value={editing ? editForm.alternate_email : (customer?.alternate_email || '—')} editing={editing} onChange={(v) => setEditForm({ ...editForm, alternate_email: v })} type="email" />
-                <InlineEditField label="Phone" value={editForm.phone} editing={editing} onChange={(v) => setEditForm({ ...editForm, phone: v })} />
-                <InlineEditField label="Mobile" value={editing ? editForm.mobile : (customer?.mobile || '—')} editing={editing} onChange={(v) => setEditForm({ ...editForm, mobile: v })} />
+                <InlineEditField label="Phone" value={editForm.phone} editing={editing} onChange={(v) => setEditForm({ ...editForm, phone: v })} type="tel" error={profilePhoneError} />
+                <InlineEditField label="Mobile" value={editing ? editForm.mobile : (customer?.mobile || '—')} editing={editing} onChange={(v) => setEditForm({ ...editForm, mobile: v })} type="tel" error={profileMobileError} />
                 <InlineEditField label="Website" value={editForm.website} editing={editing} onChange={(v) => setEditForm({ ...editForm, website: v })} />
               </div>
             </div>
@@ -1660,8 +1664,10 @@ export default function CustomerProfilePage() {
                 </div>
                 <div>
                   <label htmlFor="contact-phone" className="block text-xs font-medium text-slate-700 mb-1">Phone</label>
-                  <input id="contact-phone" value={contactForm.phone} onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
-                    className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                  <input id="contact-phone" type="tel" value={contactForm.phone} onChange={phoneInput((e) => setContactForm({ ...contactForm, phone: e.target.value }))}
+                    aria-invalid={contactPhoneError ? true : undefined}
+                    className={`block w-full rounded-lg border px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 ${contactPhoneError ? 'border-red-400' : 'border-slate-300'}`} />
+                  {contactPhoneError && <p role="alert" className="mt-1 text-xs font-medium text-red-600">{contactPhoneError}</p>}
                 </div>
                 <div>
                   <label htmlFor="contact-job_title" className="block text-xs font-medium text-slate-700 mb-1">Job Title</label>

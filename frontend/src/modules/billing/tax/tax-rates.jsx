@@ -14,7 +14,7 @@ import {
   PageSkeleton, ErrorState, DashboardHeader, DashboardStatCard, DASHBOARD_KPI_GRID,
   StatusBadge, Pagination, useConfirmationDialog, exportDashboardToCsv, exportDashboardToJson,
 } from "../../../components/billing-shared";
-import { countCoveredJurisdictions, formatTaxRate, TAX_RATE_EXPORT_COLUMNS } from "./tax-helpers";
+import { countCoveredJurisdictions, formatTaxRate, taxRateProblem, TAX_RATE_EXPORT_COLUMNS } from "./tax-helpers";
 
 const ITEMS_PER_PAGE = 10;
 
@@ -109,12 +109,16 @@ export default function TaxRatesPage() {
   const [editRate, setEditRate] = useState(null);
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState(null);
+  const [rateTouched, setRateTouched] = useState(false);
   const [formData, setFormData] = useState({
     name: "", code: "", rate: "", tax_type: "sales_tax", jurisdiction: "",
     is_active: true, is_compound: false, is_recoverable: true,
     country_code: "", currency_code: "", tax_type_label: "", is_default: false, priority: 0,
   });
   const { confirm, ConfirmationDialog } = useConfirmationDialog();
+  // A wrong number is flagged while typing; an empty field only once it was used or on save.
+  const rateProblem = taxRateProblem(formData.rate, { required: rateTouched });
+  useEffect(() => { if (!showForm) setRateTouched(false); }, [showForm]);
 
   useEffect(() => {
     const timer = setTimeout(() => { setDebouncedSearch(search); setCurrentPage(1); }, 400);
@@ -178,11 +182,13 @@ export default function TaxRatesPage() {
   };
 
   const handleSubmit = async () => {
-    setFormLoading(true); setFormError(null);
+    setRateTouched(true); setFormError(null);
+    if (taxRateProblem(formData.rate)) { document.getElementById("tax-rate-value")?.focus(); return; }
+    setFormLoading(true);
     try {
       const payload = {
         ...formData,
-        rate: parseFloat(formData.rate) || 0,
+        rate: Number(formData.rate),
         is_compound: !!formData.is_compound,
         is_recoverable: !!formData.is_recoverable,
       };
@@ -322,7 +328,7 @@ export default function TaxRatesPage() {
         />
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-3xl card-shadow overflow-hidden">
         <div className="p-6 border-b border-slate-100">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3 flex-1 max-sm:basis-full">
@@ -485,9 +491,12 @@ export default function TaxRatesPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Rate (%) *</label>
-                <input type="number" step="0.000001" min="0" max="100" value={formData.rate} onChange={(e) => setFormData((p) => ({ ...p, rate: e.target.value }))}
-                  className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
+                <label htmlFor="tax-rate-value" className="block text-sm font-medium text-slate-700 mb-1">Rate (%) *</label>
+                <input id="tax-rate-value" type="number" step="0.000001" min="0" max="100" value={formData.rate}
+                  onChange={(e) => setFormData((p) => ({ ...p, rate: e.target.value }))} onBlur={() => setRateTouched(true)}
+                  aria-invalid={rateProblem ? "true" : undefined} aria-describedby={rateProblem ? "tax-rate-value-error" : undefined}
+                  className={`w-full px-4 py-2.5 border rounded-xl text-sm focus:outline-none focus:ring-2 ${rateProblem ? "border-red-400 focus:ring-red-200" : "border-slate-300 focus:ring-brand/30"}`} />
+                {rateProblem && <p id="tax-rate-value-error" role="alert" className="mt-1 text-xs text-red-600">{rateProblem}</p>}
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Tax Type</label>

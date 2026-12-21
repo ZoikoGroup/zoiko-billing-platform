@@ -5,6 +5,7 @@ import {
   RotateCcw, Copy, Eye, ChevronDown, Package, Layers,
 } from "lucide-react";
 import { productApi } from "../../../service/billingService";
+import { IMPORT_INTERRUPTED_MESSAGE, isImportSessionExpired, PREVIEW_CHANGED_MESSAGE, sameImportPreview } from "../../../utils/import-session";
 
 // ─── Step metadata ────────────────────────────────────────────────────────────
 const STEPS = [
@@ -188,6 +189,25 @@ export default function ImportWizardModal({ onClose, onImported }) {
 
   // ── Step 2 → 4: Preview (validate + map) ──────────────────────────────────
 
+  const requestPreview = () => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("column_map", JSON.stringify(columnMap));
+    fd.append("duplicate_strategy", duplicateStrategy);
+    fd.append("auto_create_categories", autoCreateCategories ? "true" : "false");
+    return productApi.importPreview(fd);
+  };
+
+  const showPreview = (result) => {
+    setPreview(result);
+    // Auto-initialise per-row actions for duplicates using global strategy
+    const actions = {};
+    (result.rows || []).forEach(row => {
+      if (row.status === "duplicate") actions[row.row_index] = duplicateStrategy === "review" ? "skip" : duplicateStrategy;
+    });
+    setPerRowActions(actions);
+  };
+
   // `advance` controls whether a successful call moves the wizard on to the
   // results step (step 4). It's false for the initial call made right after
   // upload — that call exists purely to read the file's columns for the
@@ -197,19 +217,7 @@ export default function ImportWizardModal({ onClose, onImported }) {
     setLoading(true);
     setError(null);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("column_map", JSON.stringify(columnMap));
-      fd.append("duplicate_strategy", duplicateStrategy);
-      fd.append("auto_create_categories", autoCreateCategories ? "true" : "false");
-      const result = await productApi.importPreview(fd);
-      setPreview(result);
-      // Auto-initialise per-row actions for duplicates using global strategy
-      const actions = {};
-      (result.rows || []).forEach(row => {
-        if (row.status === "duplicate") actions[row.row_index] = duplicateStrategy === "review" ? "skip" : duplicateStrategy;
-      });
-      setPerRowActions(actions);
+      showPreview(await requestPreview());
       if (advance) setStep(4);
     } catch (e) {
       setError(e.message || "Preview failed. Please check your file and try again.");
@@ -245,15 +253,33 @@ export default function ImportWizardModal({ onClose, onImported }) {
 
     try {
       let offset = 0;
+      let sessionId = preview.session_id;
       let isComplete = false;
       while (!isComplete) {
-        const batch = await productApi.importConfirm({
-          session_id: preview.session_id,
+        const sendBatch = () => productApi.importConfirm({
+          session_id: sessionId,
           duplicate_strategy: duplicateStrategy,
           per_row_actions: perRowActions,
           offset,
           batch_size: CONFIRM_BATCH_SIZE,
         });
+        let batch;
+        try {
+          batch = await sendBatch();
+        } catch (e) {
+          if (!isImportSessionExpired(e)) throw e;
+          if (offset > 0) throw new Error(IMPORT_INTERRUPTED_MESSAGE(offset, preview.total));
+          // Nothing was imported yet: preview the same file again and carry on.
+          const fresh = await requestPreview();
+          if (!sameImportPreview(preview, fresh)) {
+            showPreview(fresh);
+            setError(PREVIEW_CHANGED_MESSAGE);
+            return;
+          }
+          setPreview(fresh); // same rows, so the user's per-row choices still apply
+          sessionId = fresh.session_id;
+          batch = await sendBatch();
+        }
         accumulated.imported += batch.imported;
         accumulated.skipped += batch.skipped;
         accumulated.failed += batch.failed;

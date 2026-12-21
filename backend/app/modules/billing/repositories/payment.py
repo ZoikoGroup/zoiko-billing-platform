@@ -3,8 +3,11 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import case, func
+from sqlalchemy.orm import joinedload
 
 from app.modules.billing.models import (
+    BillingCustomer,
+    Invoice,
     Payment,
     PaymentAllocation,
     PaymentAttempt,
@@ -155,8 +158,17 @@ class PaymentRepository(BaseRepository[Payment]):
         search_fields: Optional[List[str]] = None,
         date_from: Optional[str] = None,
         date_to: Optional[str] = None,
+        subscription_id: Optional[int] = None,
         **filters: Any,
     ) -> Dict[str, Any]:
+        if subscription_id:
+            # Payments applied to this subscription's invoices.
+            filters["extra_conditions"] = [Payment.id.in_(
+                self.db.query(PaymentAllocation.payment_id)
+                .join(Invoice, Invoice.id == PaymentAllocation.invoice_id)
+                .filter(PaymentAllocation.organization_id == organization_id,
+                        Invoice.subscription_id == subscription_id)
+            )]
         if customer_id:
             filters["customer_id"] = customer_id
         if status:
@@ -164,7 +176,7 @@ class PaymentRepository(BaseRepository[Payment]):
         if payment_type:
             filters["payment_type"] = payment_type
         filters.pop("search_fields", None)
-        return super().list_paginated(
+        result = super().list_paginated(
             organization_id=organization_id,
             page=page,
             per_page=per_page,
@@ -178,6 +190,19 @@ class PaymentRepository(BaseRepository[Payment]):
             date_to=date_to,
             **filters,
         )
+        self._load_customers(result["items"])
+        return result
+
+    def _load_customers(self, payments: List[Payment]) -> None:
+        """Load the customers of these payments in one query, so showing
+        each payment's customer_name does not cost a query per row."""
+        ids = {p.customer_id for p in payments}
+        if not ids:
+            return
+        customers = self.db.query(BillingCustomer).filter(BillingCustomer.id.in_(ids)).all()
+        for payment in payments:
+            payment.customer  # read while `customers` keeps them in the session
+        del customers
 
     def get_total_collected(
         self,
@@ -459,7 +484,7 @@ class PaymentRepository(BaseRepository[Payment]):
         total_unallocated = query.with_entities(
             sa_func.coalesce(sa_func.sum(remainder * rate_case(Payment.currency, currency_rates)), 0)
         ).order_by(None).scalar()
-        rows = query.with_entities(Payment, remainder).offset((page - 1) * per_page).limit(per_page).all()
+        rows = query.with_entities(Payment, remainder).options(joinedload(Payment.customer)).offset((page - 1) * per_page).limit(per_page).all()
         items = []
         for payment, left in rows:
             payment.unallocated_amount = Decimal(str(left))

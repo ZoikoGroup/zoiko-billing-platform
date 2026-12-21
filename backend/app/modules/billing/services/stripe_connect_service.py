@@ -265,10 +265,16 @@ def resolve_connected_account(db: Session, organization_id: int) -> StripeConnec
             "onboarding before processing payments."
         )
     if row.status != IntegrationConnectionStatus.ACTIVE:
+        # BUG-8: plain words for the person reading it, not "(status=...)".
+        reason = {
+            "onboarding_incomplete": "Stripe setup isn't finished yet",
+            "action_required": "Stripe needs more information from you",
+            "restricted": "Stripe has restricted this account",
+            "disabled": "this Stripe account is disabled",
+        }.get(row.status.value, "the Stripe connection is not ready")
         raise BadRequestException(
-            f"Stripe connection is not active for this organization "
-            f"(status={row.status.value}). Payments are blocked until the "
-            f"connection is active."
+            f"Stripe connection is not active for this organization: {reason}. "
+            "Online payments start working once it is active."
         )
     if not row.charges_enabled:
         raise BadRequestException(

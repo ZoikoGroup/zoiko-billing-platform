@@ -222,7 +222,7 @@ export default function InvoiceReportsPage() {
 
   return (
     <HRPage title="Invoice Reports" subtitle="Invoice analytics and reporting">
-      <div className="rounded-3xl bg-white border border-slate-200 p-4 md:p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)] mb-6">
+      <div className="rounded-3xl bg-white border border-slate-200 p-4 md:p-6 card-shadow mb-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           {renderTabNav()}
           <div className="flex flex-wrap items-center gap-2">
@@ -259,20 +259,20 @@ export default function InvoiceReportsPage() {
           {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={fetchInvoices} /> : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Invoices Issued</p>
+                <div className="min-w-0 kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Invoices Issued</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{dashboardStats?.total_invoices ?? 0}</p>
                 </div>
-                <div className="min-w-0 bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Billed</p>
+                <div className="min-w-0 kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Billed</p>
                   <KpiAmount className="text-slate-900" value={formatCurrency(totalAmount, baseCurrency)} />
                 </div>
-                <div className="min-w-0 bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Outstanding</p>
+                <div className="min-w-0 kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Outstanding</p>
                   <KpiAmount className="text-amber-600" value={formatCurrency(totalOutstanding, baseCurrency)} />
                 </div>
-                <div className="min-w-0 bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Credit Notes</p>
+                <div className="min-w-0 kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Credit Notes</p>
                   {cnError ? (
                     <div role="alert" className="mt-1">
                       <p className="text-sm font-medium text-red-700">Couldn't load credit notes</p>
@@ -288,7 +288,7 @@ export default function InvoiceReportsPage() {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+                <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-semibold text-slate-900">Invoice Status Distribution</h3>
                     <button onClick={() => downloadJSON(statusData, "invoice-status-distribution.json")}
@@ -324,7 +324,7 @@ export default function InvoiceReportsPage() {
                     </ResponsiveContainer>
                   )}
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+                <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-semibold text-slate-900">Credit Note Status</h3>
                     <button onClick={() => downloadJSON(cnStatusData, "credit-note-status-distribution.json")}
@@ -345,7 +345,7 @@ export default function InvoiceReportsPage() {
               </div>
 
               {monthlyChartData.length > 0 && (
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+                <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-semibold text-slate-900">Monthly Invoice Amount</h3>
                     <button onClick={() => downloadCSV(monthlyChartData.map((d) => [d.month, d.total, d.paid, d.count]), ["Month", "Total", "Paid", "Count"], "monthly-invoice-data.csv")}
@@ -375,7 +375,7 @@ export default function InvoiceReportsPage() {
       {activeTab === "status" && (
         <div className="space-y-6">
           {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={fetchInvoices} /> : fInvoices.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-8">
+            <div className="flex flex-col items-center justify-center py-12 text-center bg-white rounded-3xl border border-slate-200 card-shadow p-8">
               <Receipt className="h-10 w-10 text-slate-300 mb-3" />
               <p className="text-slate-800 text-base font-bold mb-1">No invoices found</p>
               <p className="text-slate-500 text-xs font-normal max-w-xs leading-relaxed mb-4">There are no invoices for the selected period.</p>
@@ -388,14 +388,14 @@ export default function InvoiceReportsPage() {
               <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
                 {statusData.map((s) => (
                   <button key={s.name} onClick={() => navigate(`/billing/invoices?status=${s.name.toLowerCase().replace(/\s+/g, "_")}`)}
-                    className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-4 text-center transition-colors hover:border-brand-200 hover:bg-brand-50/40">
+                    className="bg-white rounded-3xl border border-slate-200 card-shadow p-4 text-center transition-colors hover:border-brand-200 hover:bg-brand-50/40">
                     <div className="w-3 h-3 rounded-full mx-auto mb-1.5" style={{ backgroundColor: s.color }} />
                     <p className="text-lg font-bold text-slate-900">{s.value}</p>
                     <p className="text-xs text-slate-500">{s.name}</p>
                   </button>
                 ))}
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+              <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-sm font-semibold text-slate-900">Invoices by Status</h3>
                   <button onClick={() => downloadJSON(statusData, "invoices-by-status.json")}
@@ -413,7 +413,7 @@ export default function InvoiceReportsPage() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+              <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                 <h3 className="text-sm font-semibold text-slate-900 mb-4">Invoice List by Status</h3>
                 <DataTable
                   stickyHeader={false}
@@ -453,14 +453,14 @@ export default function InvoiceReportsPage() {
             <>
               <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                 {agingBuckets.map((b) => (
-                  <div key={b.name} className="min-w-0 bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
+                  <div key={b.name} className="min-w-0 bg-white rounded-3xl border border-slate-200 card-shadow p-5">
                     <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">{b.name}</p>
                     <KpiAmount style={{ color: b.color }} value={formatCurrency(b.value, baseCurrency)} />
                     <p className="text-xs text-slate-500 mt-1">{b.count} invoices</p>
                   </div>
                 ))}
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+              <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-sm font-semibold text-slate-900">Aging Analysis</h3>
                   <button onClick={() => downloadCSV(agingBuckets.map((b) => [b.name, b.value, b.color]), ["Bucket", "Amount", "Color"], "aging-analysis.csv")}
@@ -478,7 +478,7 @@ export default function InvoiceReportsPage() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+              <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                 <h3 className="text-sm font-semibold text-slate-900 mb-4">Overdue Invoices</h3>
                 <DataTable
                   stickyHeader={false}
@@ -509,20 +509,20 @@ export default function InvoiceReportsPage() {
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Months Tracked</p>
+                <div className="min-w-0 kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Months Tracked</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{monthlyChartData.length}</p>
                 </div>
-                <div className="min-w-0 bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg Monthly</p>
+                <div className="min-w-0 kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Avg Monthly</p>
                   <KpiAmount className="text-slate-900" value={formatCurrency(totalAmount / Math.max(monthlyChartData.length, 1), baseCurrency)} />
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Collection Rate</p>
+                <div className="min-w-0 kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Collection Rate</p>
                   <p className="text-2xl font-bold text-emerald-700 mt-1">{totalAmount ? `${((totalPaid / totalAmount) * 100).toFixed(1)}%` : "—"}</p>
                 </div>
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+              <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-sm font-semibold text-slate-900">Monthly Trends</h3>
                   <div className="flex items-center gap-2">
@@ -542,7 +542,7 @@ export default function InvoiceReportsPage() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+              <div className="bg-white rounded-3xl border border-slate-200 card-shadow p-6">
                 <h3 className="text-sm font-semibold text-slate-900 mb-4">Monthly Invoice Count</h3>
                 <ResponsiveContainer width="100%" height={300}>
                   <LineChart data={monthlyChartData}>

@@ -319,7 +319,7 @@ def get_subscription_reporting(
 
 @router.post("/process-billing", response_model=dict)
 def process_billing(
-    billing_date: str,
+    billing_date: date,
     organization_id: Optional[int] = Query(None, alias="organization_id"),
     current_user=Depends(get_current_billing_admin),
     db: Session = Depends(get_db),
@@ -348,7 +348,21 @@ def get_subscription(
     current_user=Depends(get_current_user),
 ):
     svc = SubscriptionService(db)
-    return svc.get_subscription(sub_id=subscription_id, organization_id=current_user.organization_id)
+    sub = svc.get_subscription(sub_id=subscription_id, organization_id=current_user.organization_id)
+    sub.auto_renew, sub.auto_renew_source = svc.renewal_info(sub)
+    return sub
+
+
+@router.get("/{subscription_id}/invoice-preview", response_model=dict)
+def preview_subscription_invoice(
+    subscription_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """What Generate Invoice would create now, or why it cannot. Writes nothing."""
+    svc = SubscriptionService(db)
+    sub = svc.get_subscription(sub_id=subscription_id, organization_id=current_user.organization_id)
+    return svc.manual_invoice_preview(sub)
 
 
 @router.put("/{subscription_id}", response_model=SubscriptionResponse)
@@ -497,23 +511,5 @@ def generate_subscription_invoice(
     from app.modules.billing.services.subscription_service import SubscriptionService
     service = SubscriptionService(db)
 
-    # Due-date guard for manual generation: only allow if subscription is currently due
-    sub = service.repo.get_by_id(sub_id, resolved_org)
-    if not sub:
-        from app.core.exceptions import NotFoundException
-        raise NotFoundException("Subscription", sub_id)
-
-    if sub.status != BillingSubscriptionStatus.ACTIVE:
-        from app.core.exceptions import BadRequestException
-        raise BadRequestException(f"Cannot generate invoice for {sub.status.value} subscription")
-
-    today = date.today()
-    if sub.next_billing_at and sub.next_billing_at > today:
-        # Subscription is not yet due for billing
-        return {
-            "skipped": True,
-            "reason": f"Subscription is not due for billing until {sub.next_billing_at}",
-            "next_billing_at": sub.next_billing_at.isoformat()
-        }
-
-    return service.generate_invoice(sub_id, resolved_org, current_user.id)
+    # Whether an invoice may be created now is decided inside, under the row lock.
+    return service.generate_invoice(sub_id, resolved_org, current_user.id, manual=True)

@@ -20,6 +20,7 @@ const mockSubCancel = vi.fn();
 const mockSubActivate = vi.fn();
 const mockSubRenew = vi.fn();
 const mockSubGenerateInvoice = vi.fn();
+const mockSubInvoicePreview = vi.fn();
 
 const mockCustomerGet = vi.fn();
 const mockContractGet = vi.fn();
@@ -40,6 +41,7 @@ vi.mock("../../../service/billingService", () => ({
     cancel: (...args) => mockSubCancel(...args),
     activate: (...args) => mockSubActivate(...args),
     renew: (...args) => mockSubRenew(...args),
+    invoicePreview: (...args) => mockSubInvoicePreview(...args),
     generateInvoice: (...args) => mockSubGenerateInvoice(...args),
   },
   contractApi: { get: (...args) => mockContractGet(...args) },
@@ -84,6 +86,7 @@ function makeSubscription(overrides = {}) {
 function renderDetailPage(subscriptionOverrides = {}) {
   mockSubGet.mockResolvedValue(makeSubscription(subscriptionOverrides));
   mockSubListEvents.mockResolvedValue([]);
+  mockSubInvoicePreview.mockResolvedValue({ can_generate: true, period_start: "2026-12-10", period_end: "2027-01-10", billing_date: "2026-12-10", total: "100.00" });
   mockSubListPlans.mockResolvedValue([CURRENT_PLAN, NEW_PLAN]);
   mockInvoiceList.mockResolvedValue([]);
   mockPaymentList.mockResolvedValue([]);
@@ -127,6 +130,22 @@ describe("SubscriptionDetailPage — mount", () => {
     expect(mockSubListEvents).toHaveBeenCalledTimes(1);
     expect(mockSubListEvents.mock.calls[0][0]).toBe(SUB_ID);
   });
+});
+
+it("BUG-56: long values are right-aligned with a gap from the label, and amounts carry the currency", async () => {
+  await loadDetailPage({ customer_name: "Apex Technologies Pvt Ltd", currency: "INR" });
+  const value = screen.getByText("Apex Technologies Pvt Ltd");
+  expect(value).toHaveClass("text-right");
+  expect(value.parentElement).toHaveClass("gap-4", "items-start");
+  expect(screen.getByText("Monthly Amount").parentElement).toHaveTextContent("₹100.00");
+  expect(screen.queryByText("*")).toBeNull();
+});
+
+it.each([["paused", "Paused by Customer"], ["past_due", "Past due - action required"]])("BUG-57: no stray asterisk when %s", async (status, text) => {
+  renderDetailPage({ status });
+  const label = await screen.findByText(text);
+  expect(label.parentElement.textContent).toBe(text);
+  expect(document.body.textContent).not.toContain("*");
 });
 
 describe("Plan change — happy path", () => {
@@ -228,10 +247,55 @@ describe("Action dialogs (shared Modal)", () => {
   it("Generate Invoice calls generateInvoice(subscription.id), closes and navigates to the invoice", async () => {
     mockSubGenerateInvoice.mockResolvedValue({ invoice_id: 900 });
     const dialog = await openDialog(/generate invoice/i, "Generate Invoice");
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: /^generate invoice$/i })).toBeEnabled());
     fireEvent.click(within(dialog).getByRole("button", { name: /^generate invoice$/i }));
     await waitFor(() => expect(mockSubGenerateInvoice).toHaveBeenCalledWith(42));
     await gone("Generate Invoice");
     expect(mockNavigate).toHaveBeenCalledWith("/billing/invoices/900");
+  });
+
+  it("BUG-55: a trial subscription says it is invoiced early and for which period", async () => {
+    await loadDetailPage({ trial_end_date: "2026-12-17" });
+    mockSubInvoicePreview.mockResolvedValue({ can_generate: true, early: true, in_trial: true, billing_date: "2026-12-17", period_start: "2026-12-17", period_end: "2027-01-17", total: "200.00" });
+    fireEvent.click(screen.getByRole("button", { name: /generate invoice/i }));
+    const dialog = await screen.findByRole("dialog", { name: "Generate Invoice" });
+    expect(await within(dialog).findByText(/invoices the first billing period early/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Dec 17, 2026 — Jan 17, 2027/)).toBeInTheDocument();
+  });
+
+  it("BUG-55: when nothing can be invoiced the dialog says why and links the existing invoice", async () => {
+    await loadDetailPage();
+    mockSubInvoicePreview.mockResolvedValue({ can_generate: false, reason: "The current billing period is already invoiced.", latest_invoice: { id: 77, invoice_number: "INV-77" } });
+    fireEvent.click(screen.getByRole("button", { name: /generate invoice/i }));
+    const dialog = await screen.findByRole("dialog", { name: "Generate Invoice" });
+    expect(await within(dialog).findByText(/already invoiced/i)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /^generate invoice$/i })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: /view invoice INV-77/i }));
+    expect(mockNavigate).toHaveBeenCalledWith("/billing/invoices/77");
+  });
+
+  it.each([
+    ["a skipped answer", () => mockSubGenerateInvoice.mockResolvedValue({ skipped: true, reason: "Not due yet." }), /not due yet/i],
+    ["an error", () => mockSubGenerateInvoice.mockRejectedValue({ message: "Server said no" }), /server said no/i],
+  ])("BUG-55: %s is shown inside the dialog", async (_name, arrange, text) => {
+    await loadDetailPage();
+    arrange();
+    fireEvent.click(screen.getByRole("button", { name: /generate invoice/i }));
+    const dialog = await screen.findByRole("dialog", { name: "Generate Invoice" });
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: /^generate invoice$/i })).toBeEnabled());
+    fireEvent.click(within(dialog).getByRole("button", { name: /^generate invoice$/i }));
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ auto_renew: true, auto_renew_source: "organization" }, "Yes", /Set by Auto-renewal/],
+    [{ auto_renew: false, auto_renew_source: "organization" }, "No", /Set by Auto-renewal/],
+    [{ auto_renew: false, auto_renew_source: "cancels_at_period_end" }, "No", /Overrides Subscription Settings/],
+  ])("BUG-54: auto renew %o", async (over, value, why) => {
+    await loadDetailPage(over);
+    expect(screen.getByText("Auto Renew").parentElement).toHaveTextContent(value);
+    expect(screen.getByText(why)).toBeInTheDocument();
   });
 
   it("Pause Subscription calls pause(id) and closes", async () => {

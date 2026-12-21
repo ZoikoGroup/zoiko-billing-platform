@@ -474,6 +474,8 @@ export const subscriptionApi = {
   getReporting: (params = {}) => api.get(buildUrl(ENDPOINTS.SUBSCRIPTION_REPORTING, params)),
   processBilling: (billingDate) =>
     api.post(`${ENDPOINTS.SUBSCRIPTION_PROCESS_BILLING}?billing_date=${billingDate}`),
+  invoicePreview: (subId) =>
+    api.get(ENDPOINTS.SUBSCRIPTION_INVOICE_PREVIEW(subId)),
   generateInvoice: (subId) =>
     api.post(ENDPOINTS.SUBSCRIPTION_GENERATE_INVOICE(subId)),
 };
@@ -514,6 +516,8 @@ export const invoiceApi = {
     api.post(buildUrl(ENDPOINTS.INVOICE_VOID(id), { reason })),
   recalculate: (id) => api.post(ENDPOINTS.INVOICE_RECALCULATE(id)),
   listItems: (id) => api.get(ENDPOINTS.INVOICE_ITEMS(id)),
+  // One server call copies the invoice and its lines into a new draft (BUG-12).
+  duplicate: (id) => api.post(ENDPOINTS.INVOICE_DUPLICATE(id)),
   addItem: (id, data) => api.post(ENDPOINTS.INVOICE_ITEMS(id), data),
   // The next invoice number as the backend would render it (not reserved); accepts unsaved form values.
   numberingPreview: (params) => api.get(buildUrl(ENDPOINTS.INVOICE_NUMBERING_PREVIEW, params)),

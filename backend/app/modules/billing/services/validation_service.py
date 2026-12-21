@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
+from app.core.phone_rules import phone_problem
 from app.modules.billing.models import (
     BillingConfiguration,
     ExchangeRateProvider,
@@ -245,9 +246,9 @@ class BillingValidationService:
         # Billing phone
         billing_phone = (data.get("billing_phone") or "").strip()
         if billing_phone:
-            cleaned = re.sub(r"[\s\-\(\)]", "", billing_phone)
-            if not cleaned.isdigit() or len(cleaned) < 7 or len(cleaned) > 15:
-                warnings.append(ValidationItem("billing_phone", "Phone number format may be invalid.", "warning", "INVALID_PHONE"))
+            problem = phone_problem(billing_phone)
+            if problem:
+                warnings.append(ValidationItem("billing_phone", problem, "warning", "INVALID_PHONE"))
             else:
                 passed.append(ValidationItem("billing_phone", "Billing phone is valid.", "passed"))
 

@@ -69,6 +69,18 @@ describe("SidebarFooter", () => {
     expect(within(footer).getByRole("button", { name: "Sign out" })).toHaveTextContent("");
   });
 
+  it("BUG-27: on phones the user and Sign out share a row and the repeated logos are hidden", () => {
+    setRole("org_admin");
+    renderAt(<SidebarContent role="org_admin" onNavigate={vi.fn()} />);
+    const footer = screen.getByTestId("sidebar-footer");
+    const signOut = within(footer).getByRole("button", { name: "Sign out" });
+    expect(signOut.parentElement).toHaveClass("max-lg:flex");
+    expect(signOut.parentElement).toContainElement(within(footer).getByText("Asha Rao"));
+    expect(within(footer).getByAltText("Zoiko Billing")).toHaveClass("max-lg:hidden");
+    const top = screen.getAllByAltText("Zoiko Billing").find((img) => !footer.contains(img));
+    expect(top.closest("a")).toHaveClass("hidden", "lg:inline-flex");
+  });
+
   it("Sign out logs out and goes to the login page", () => {
     setRole("billing_admin");
     renderAt(<SidebarFooter onNavigate={vi.fn()} />);

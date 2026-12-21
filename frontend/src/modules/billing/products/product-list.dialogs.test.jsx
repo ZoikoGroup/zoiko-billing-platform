@@ -47,9 +47,16 @@ describe("Product List dialogs", () => {
     fireEvent.change(fieldIn(dialog, "Product Name *"), { target: { value: "Gizmo" } });
     fireEvent.change(fieldIn(dialog, "SKU / Code"), { target: { value: "GZ-1" } });
     expect(create).toBeEnabled();
+    // BUG-47: a price is needed first, and a typed 0 is explained by the field.
+    fireEvent.click(create);
+    expect(within(dialog).getByText("Price must be greater than 0.")).toBeInTheDocument();
+    fireEvent.change(fieldIn(dialog, "Default Price *"), { target: { value: "0" } });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Price must be greater than 0.");
+    expect(m.create).not.toHaveBeenCalled();
+    fireEvent.change(fieldIn(dialog, "Default Price *"), { target: { value: "12.5" } });
     fireEvent.click(create);
     await waitFor(() => expect(m.create).toHaveBeenCalledTimes(1));
-    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ name: "Gizmo", code: "GZ-1", default_price: 0 }));
+    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ name: "Gizmo", code: "GZ-1", default_price: 12.5 }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 

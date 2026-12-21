@@ -223,18 +223,18 @@ export default function RetainersPage() {
   return (
     <HRPage title="Retainers" subtitle="Manage retainer products">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Retainers</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Retainers</p>
           <p className="text-2xl font-bold text-slate-900 mt-1">{retainers.length}</p>
           <p className="text-xs text-slate-500 mt-1">{activeRetainers} active</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Value</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Value</p>
           <p className="text-2xl font-bold text-slate-900 mt-1">{formatDisplayCurrency(totalValue, defaultCurrency)}</p>
           <p className="text-xs text-slate-500 mt-1">Sum of unit prices</p>
         </div>
-        <div className="bg-white rounded-3xl border border-slate-200 p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg Price</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Avg Price</p>
           <p className="text-2xl font-bold text-slate-900 mt-1">{retainers.length ? formatDisplayCurrency(totalValue / retainers.length, defaultCurrency) : "—"}</p>
           <p className="text-xs text-slate-500 mt-1">Per retainer product</p>
         </div>

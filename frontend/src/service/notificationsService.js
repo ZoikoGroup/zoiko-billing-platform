@@ -18,5 +18,6 @@ export const notificationsApi = {
   // Overdue invoices, expiring contracts, 30+ day aging: counts + top rows.
   // Briefly cached and served stale-while-revalidate, so revisiting the page is instant.
   attention: () => api.get("/api/notifications/attention", { cacheTtl: 30000, staleWhileRevalidate: true }),
-  emailDeliveryStatus: () => api.get("/api/notifications/email-delivery-status", { cacheTtl: 60000, staleWhileRevalidate: true }),
+  // Not cached: "Last send" must include an email sent a moment ago (BUG-26).
+  emailDeliveryStatus: () => api.get("/api/notifications/email-delivery-status"),
 };

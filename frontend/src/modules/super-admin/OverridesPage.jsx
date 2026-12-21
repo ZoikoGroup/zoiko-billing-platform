@@ -626,7 +626,7 @@ export default function OverridesPage({ embedded = false } = {}) {
   const toggleStatus = (status) => setStatusFilter((prev) => (prev === status ? "" : status));
 
   return (
-    <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+    <div>
       <PageHeader
         embedded={embedded}
         accent="violet"

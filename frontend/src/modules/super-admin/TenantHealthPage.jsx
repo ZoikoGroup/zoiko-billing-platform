@@ -58,7 +58,7 @@ const formatServerDateTime = (value) => formatDateTime(parseServerDate(value));
 
 function KpiCard({ label, value, tone = "text-slate-900" }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+    <div className="kpi-card kpi-edge p-5" style={{ "--kpi": /red/.test(tone) ? "#dc2626" : /amber/.test(tone) ? "#d97706" : /emerald/.test(tone) ? "#059669" : "#475569" }}>
       <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">{label}</p>
       <p className={`mt-1 text-2xl font-extrabold ${tone}`}>{value}</p>
     </div>
@@ -195,7 +195,7 @@ export default function TenantHealthPage() {
       <KpiCard label="Open Incidents" value={summary.open_incident_total} tone={summary.open_incident_total > 0 ? "text-red-600" : "text-emerald-700"} />
       <KpiCard label="Jobs With Failures (24h)" value={summary.jobs_with_failures_24h} tone={summary.jobs_with_failures_24h > 0 ? "text-red-600" : "text-slate-900"} />
       <KpiCard label="Jobs Not Fresh" value={summary.jobs_not_fresh} tone={summary.jobs_not_fresh > 0 ? "text-amber-600" : "text-slate-900"} />
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 card-shadow">
         <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-slate-600">Organizations by Lifecycle</p>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           {Object.entries(LIFECYCLE_STATE_BADGES).map(([state, meta]) => (
@@ -259,7 +259,7 @@ export default function TenantHealthPage() {
 
   const jobs = jobFeed?.jobs || [];
   const jobHealthSection = (
-    <section aria-label="Background job health" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+    <section aria-label="Background job health" className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
       <p className="mb-1 text-sm font-bold text-slate-700">Background Job Health</p>
       {jobsError && !jobFeed ? (
         <ErrorState message={jobsError} onRetry={() => load()} title="Unable to load background jobs" />
@@ -315,7 +315,7 @@ export default function TenantHealthPage() {
   if (jobFeed) metaParts.push(`${jobs.length} background job${jobs.length === 1 ? "" : "s"} tracked`);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         title="Tenant Health"
         description="Operational health across every tenant — lifecycle states, user counts, open incidents and background job runs. Counts and states only: never money amounts, never a made-up health score."

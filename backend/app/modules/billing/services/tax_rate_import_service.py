@@ -10,7 +10,7 @@ Supports:
     country, effective-date ordering)
   - Duplicate detection scoped to current organization, keyed by `code`
     (matches the DB's uq_tax_rates_org_code unique constraint)
-  - Preview with short-lived TTL cache (30 min, powered by cachetools)
+  - Preview with short-lived session (60 min since last use, shared by every worker)
   - Transactional confirm with partial-success result reporting, reusing
     TaxService.create_tax_rate/update_tax_rate so the is_default-per-currency
     uniqueness fix and audit logging apply per row exactly as they do for a
@@ -30,13 +30,16 @@ from app.core.time_utils import utc_now_naive
 import csv
 import io
 import logging
-import uuid
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from cachetools import TTLCache
 from sqlalchemy.orm import Session
 
+from app.modules.billing.services.import_session_store import (
+    delete_import_session,
+    load_import_session,
+    save_import_session,
+)
 from app.modules.billing.services.import_rows import is_comment_row
 from app.modules.billing.models import BillingAuditAction, TaxApplicability, TaxType
 from app.modules.billing.repositories.tax import TaxRateRepository
@@ -132,12 +135,6 @@ MAX_IMPORT_ROWS = 20_000
 
 VALID_TAX_TYPES = {t.value for t in TaxType}
 VALID_APPLIES_TO = {a.value for a in TaxApplicability}
-
-# ---------------------------------------------------------------------------
-# Global TTL Cache — keyed by (session_id, organization_id)
-# ---------------------------------------------------------------------------
-
-_PREVIEW_CACHE: TTLCache = TTLCache(maxsize=512, ttl=1800)  # 30-minute TTL
 
 
 def _row_result(
@@ -391,14 +388,11 @@ class TaxRateImportService:
                 processed.append(_row_result(row_num, raw_row, "valid", mapped=mapped))
                 counts["valid"] += 1
 
-        session_id = str(uuid.uuid4())
-        expires_at = utc_now_naive().isoformat() + "Z+1800s"
-
-        _PREVIEW_CACHE[(session_id, organization_id)] = {
+        session_id, expires_at = save_import_session(self.db, "tax_rate", organization_id, {
             "rows": processed,
             "duplicate_strategy": duplicate_strategy,
             "organization_id": organization_id,
-        }
+        })
 
         return {
             "session_id": session_id,
@@ -426,8 +420,7 @@ class TaxRateImportService:
         offset: int = 0,
         batch_size: Optional[int] = None,
     ) -> Dict[str, Any]:
-        cache_key = (session_id, organization_id)
-        cached = _PREVIEW_CACHE.get(cache_key)
+        cached = load_import_session(self.db, "tax_rate", organization_id, session_id)
         if not cached:
             raise ValueError(
                 "Import session has expired or is invalid. "
@@ -500,7 +493,7 @@ class TaxRateImportService:
                 failed.append({"row": row_idx, "error": row_error_message(exc, row_idx, "Tax rate")})
 
         if is_complete:
-            _PREVIEW_CACHE.pop(cache_key, None)
+            delete_import_session(self.db, session_id)
 
         self.audit.log(
             organization_id, user_id,

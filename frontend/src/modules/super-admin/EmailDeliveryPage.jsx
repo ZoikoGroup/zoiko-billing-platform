@@ -73,7 +73,7 @@ function VolumeStatCard({ title, stats }) {
   const highFailure = stats?.failure_rate_pct != null && stats.failure_rate_pct > 10;
   const total = stats?.total_attempts || 0;
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+    <div className="kpi-card kpi-wash p-5" style={{ "--kpi": problems === 0 ? "#059669" : highFailure ? "#dc2626" : "#d97706" }}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
         {stats && (
@@ -409,7 +409,7 @@ export default function EmailDeliveryPage() {
   const updatedAt = parseServerDate(overview?.generated_at);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         title="Email Delivery"
         description="Is the platform's email going out? See how many emails were sent recently, which ones didn't go out and why, and resend them where possible."

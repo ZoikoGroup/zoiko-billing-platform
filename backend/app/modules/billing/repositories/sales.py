@@ -2,6 +2,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import case, func
+from sqlalchemy.orm import joinedload
 
 from app.modules.billing.models import (
     Contract,
@@ -14,6 +15,10 @@ from app.modules.billing.repositories.base import BaseRepository
 class QuotationRepository(BaseRepository[Quotation]):
     def __init__(self, db):
         super().__init__(db, Quotation)
+
+    def _apply_eager_loads(self, query):
+        # QuotationResponse shows the customer name and invoice number per row.
+        return query.options(joinedload(Quotation.customer), joinedload(Quotation.converted_invoice))
 
     def get_by_number(self, organization_id: int, number: str) -> Optional[Quotation]:
         return self.get_first(organization_id, quote_number=number)
@@ -185,6 +190,10 @@ class QuotationItemRepository(BaseRepository[QuotationItem]):
 class ContractRepository(BaseRepository[Contract]):
     def __init__(self, db):
         super().__init__(db, Contract)
+
+    def _apply_eager_loads(self, query):
+        # ContractResponse shows the customer name and quotation number per row.
+        return query.options(joinedload(Contract.customer), joinedload(Contract.quotation))
 
     def get_by_number(self, organization_id: int, number: str) -> Optional[Contract]:
         return self.get_first(organization_id, contract_number=number)

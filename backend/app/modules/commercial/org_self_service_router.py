@@ -406,9 +406,10 @@ def get_org_plan_limits(
     `current_usage` is the live count for limits the platform can measure
     (customers, invoices this month, currencies), and `seats` is users in
     use against the plan's max_users. Both are counted on every request, so
-    the page always matches what the next gated write will see."""
+    the page always matches what the next gated write will see. `trial` is
+    true while the free-trial allowances, not the plan's limits, apply."""
     from app.modules.commercial.entitlement_catalog_spec import ENTITLEMENT_CATALOG_SPEC
-    from app.modules.commercial.entitlement_enforcement import USAGE_COUNTERS, count_seats, seat_limit
+    from app.modules.commercial.entitlement_enforcement import USAGE_COUNTERS, count_seats, is_trialing, seat_limit
     from app.modules.commercial.entitlement_resolver import resolve_entitlement
 
     if not current_user.organization_id:
@@ -446,7 +447,12 @@ def get_org_plan_limits(
     except Exception:  # noqa: BLE001 - fail-open read (§14)
         _logger.exception("plan-limits: seat count failed for organization %s", org_id)
         seats = None
-    return {"entitlements": entitlements, "seats": seats}
+    try:
+        trial = is_trialing(db, org_id)
+    except Exception:  # noqa: BLE001 - fail-open read (§14)
+        _logger.exception("plan-limits: trial check failed for organization %s", org_id)
+        trial = False
+    return {"entitlements": entitlements, "seats": seats, "trial": trial}
 
 
 @router.post("/start-trial", summary="Start the free Essentials trial for an org that has no subscription yet")

@@ -223,6 +223,8 @@ class CommunicationAuditLogger:
         suppression_reason: Optional[SuppressionReason] = None,
         error_message: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
+        sent_at: Optional[datetime] = None,
+        notify_failure: bool = True,
     ) -> CommunicationAuditLog:
         """Records a durable audit log for every send attempt (sent, suppressed, failed, duplicate, superseded)."""
         log_entry = CommunicationAuditLog(
@@ -238,12 +240,12 @@ class CommunicationAuditLogger:
             suppression_reason=suppression_reason.value if hasattr(suppression_reason, "value") and suppression_reason else None,
             error_message=error_message,
             metadata_json=json.dumps(metadata) if metadata else None,
-            sent_at=utc_now_naive(),
+            sent_at=sent_at or utc_now_naive(),
         )
         db.add(log_entry)
         db.commit()
         db.refresh(log_entry)
-        if log_entry.status == SendStatus.FAILED.value and organization_id:
+        if log_entry.status == SendStatus.FAILED.value and organization_id and notify_failure:
             # Tell the organization's admins in the bell (deduplicated).
             try:
                 from app.modules.notifications.in_app import notify_email_failed

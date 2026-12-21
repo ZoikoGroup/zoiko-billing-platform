@@ -109,7 +109,7 @@ export default function WorkspaceSubscriptionPage() {
 
   if (loading) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8" style={{ background: "#ffffff", minHeight: "calc(100vh - 4rem)" }}>
+      <div>
         <Spinner />
       </div>
     );
@@ -117,7 +117,7 @@ export default function WorkspaceSubscriptionPage() {
 
   if (error) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8" style={{ background: "#ffffff", minHeight: "calc(100vh - 4rem)" }}>
+      <div>
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
       </div>
     );
@@ -130,7 +130,7 @@ export default function WorkspaceSubscriptionPage() {
   const currencyBreakdown = Array.isArray(reporting?.currency_breakdown) ? reporting.currency_breakdown : [];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8" style={{ background: "#ffffff", minHeight: "calc(100vh - 4rem)" }}>
+    <div>
       <WorkspaceHeader
         title="Customer Subscriptions"
         subtitle="Your customers' active plans and subscription overview — not your own Zoiko Billing subscription"
@@ -149,7 +149,7 @@ export default function WorkspaceSubscriptionPage() {
       />
 
       {!primarySub && activeCount === 0 ? (
-        <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+        <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center card-shadow">
           <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-4">
             <Repeat className="w-8 h-8 text-slate-500" />
           </div>
@@ -167,7 +167,7 @@ export default function WorkspaceSubscriptionPage() {
       ) : (
         <>
           {primarySub && (
-            <div className="rounded-3xl border border-slate-200 bg-white mb-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
+            <div className="rounded-3xl border border-slate-200 bg-white mb-6 card-shadow overflow-hidden">
               <div className="grid lg:grid-cols-3">
                 <div className="lg:col-span-2 p-6">
                   <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
@@ -208,7 +208,7 @@ export default function WorkspaceSubscriptionPage() {
           )}
 
           {currencyBreakdown.length > 0 && (
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 mb-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 mb-6 card-shadow">
               <div className="flex items-center gap-2.5 mb-4">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-linear-to-r from-brand to-brand-hover text-white shadow-sm">
                   <Coins className="w-4 h-4" />
@@ -232,7 +232,7 @@ export default function WorkspaceSubscriptionPage() {
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-            <div className="rounded-3xl border border-slate-200 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
+            <div className="rounded-3xl border border-slate-200 bg-white card-shadow overflow-hidden">
               <div className="flex items-center justify-between px-6 pt-6 pb-4">
                 <h3 className="text-lg font-bold text-slate-800">Recent Invoices</h3>
                 <button onClick={() => navigate("/billing/invoices")} className="text-[12px] font-semibold cursor-pointer flex items-center gap-1 text-brand hover:text-brand-hover">
@@ -271,7 +271,7 @@ export default function WorkspaceSubscriptionPage() {
               )}
             </div>
 
-            <div className="rounded-3xl border border-slate-200 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
+            <div className="rounded-3xl border border-slate-200 bg-white card-shadow overflow-hidden">
               <div className="flex items-center justify-between px-6 pt-6 pb-4">
                 <h3 className="text-lg font-bold text-slate-800">Recent Payments</h3>
                 <button onClick={() => navigate("/billing/payments")} className="text-[12px] font-semibold cursor-pointer flex items-center gap-1 text-brand hover:text-brand-hover">
@@ -307,7 +307,7 @@ export default function WorkspaceSubscriptionPage() {
             </div>
           </div>
 
-          <div className="rounded-3xl border border-slate-200 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden mb-6">
+          <div className="rounded-3xl border border-slate-200 bg-white card-shadow overflow-hidden mb-6">
             <div className="flex items-center justify-between px-6 pt-6 pb-4">
               <h3 className="text-lg font-bold text-slate-800">Active Subscriptions</h3>
               <span className="text-xs text-slate-500">{activeSubs.length} total</span>
@@ -332,7 +332,7 @@ export default function WorkspaceSubscriptionPage() {
             )}
           </div>
 
-          <div className="rounded-3xl border border-slate-200 bg-white p-6 mb-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 mb-6 card-shadow">
             <div className="flex items-center gap-2.5 mb-4">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-linear-to-r from-brand to-brand-hover text-white shadow-sm">
                 <Layers className="w-4 h-4" />
@@ -362,7 +362,7 @@ export default function WorkspaceSubscriptionPage() {
             </p>
           </div>
 
-          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
             <h3 className="text-lg font-bold text-slate-800 mb-4">Billing Configuration</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8">
               <Field label="Default Currency" value={formatCurrencyChip(config)} />

@@ -306,7 +306,7 @@ export default function UsageBillingPage() {
       )}
 
       {/* ── Meter Config Table ── */}
-      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden transition-shadow duration-200 hover:shadow-md hover:shadow-slate-200/60">
+      <div className="bg-white border border-slate-200 rounded-3xl card-shadow overflow-hidden transition-shadow duration-200 hover:shadow-md hover:shadow-slate-200/60">
         <div className="px-6 py-4 border-b border-slate-100 bg-gradient-to-b from-slate-50/80 to-white">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">

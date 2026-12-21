@@ -28,6 +28,8 @@ from app.modules.billing.models import (
     PromiseToPayStatus,
 )
 from app.modules.billing.utils.validators import (
+    MAX_PRODUCT_PRICE,
+    product_price_problem,
     LEGACY_SCHEMA_CURRENCY_CODES, MAX_MONEY_AMOUNT,
     validate_code_optional, validate_code_required, validate_country_code_format,
     validate_currency_format,
@@ -504,6 +506,11 @@ class CustomerContactCreate(BaseModel):
     def validate_email(cls, v: Optional[str]) -> Optional[str]:
         return validate_email_format(v)
 
+    @field_validator("phone", "mobile", mode="before")
+    @classmethod
+    def validate_phone(cls, v: Optional[str]) -> Optional[str]:
+        return validate_phone_format(v)
+
 
 class CustomerContactUpdate(BaseModel):
     salutation: Optional[str] = None
@@ -527,6 +534,11 @@ class CustomerContactUpdate(BaseModel):
     @classmethod
     def validate_email(cls, v: Optional[str]) -> Optional[str]:
         return validate_email_format(v)
+
+    @field_validator("phone", "mobile", mode="before")
+    @classmethod
+    def validate_phone(cls, v: Optional[str]) -> Optional[str]:
+        return validate_phone_format(v)
 
 
 class CustomerContactResponse(BaseModel):
@@ -626,63 +638,105 @@ def validate_product_name(value):
     return name
 
 
+# A cleared text box arrives as "". For these it means "not given": an empty SKU
+# asks for an automatic one, an empty cost price has no price (BUG-46).
+_PRODUCT_BLANKABLE = {
+    "code", "category_id", "unit_label", "currency", "original_price", "cost_price", "tax_percentage",
+    "tax_category_id", "country", "gst_vat_group", "image_url", "brand", "default_discount", "invoice_description",
+}
+
+
+def _drop_blank_text(data):
+    if not isinstance(data, dict):
+        return data
+    return {k: v for k, v in data.items()
+            if not (k in _PRODUCT_BLANKABLE and isinstance(v, str) and not v.strip())}
+
+
 class ProductCreate(BaseModel):
-    category_id: Optional[int] = None
+    category_id: Optional[int] = Field(None, ge=1, le=2147483647)
     name: str = Field(..., min_length=1, max_length=255)
     # Optional: left blank, the server assigns one from Product Settings
     # (numbering prefix + format) unless Require SKU is on.
     code: Optional[str] = Field(None, min_length=1, max_length=50)
     description: Optional[str] = None
     product_type: ProductType = ProductType.SERVICE
-    unit_label: Optional[str] = None
+    unit_label: Optional[str] = Field(None, max_length=50)
     currency: Optional[str] = None
-    default_price: Decimal = Field(Decimal("0"), ge=0)
-    original_price: Decimal = Field(Decimal("0"), ge=0)
-    cost_price: Decimal = Field(Decimal("0"), ge=0)
-    tax_percentage: Decimal = Field(Decimal("0"), ge=0)
-    tax_category_id: Optional[int] = None
-    country: Optional[str] = None
-    gst_vat_group: Optional[str] = None
+    default_price: Decimal = Field(Decimal("0"), ge=0, le=MAX_PRODUCT_PRICE)
+    original_price: Decimal = Field(Decimal("0"), ge=0, le=MAX_PRODUCT_PRICE)
+    cost_price: Decimal = Field(Decimal("0"), ge=0, le=MAX_PRODUCT_PRICE)
+    tax_percentage: Decimal = Field(Decimal("0"), ge=0, le=100)
+    tax_category_id: Optional[int] = Field(None, ge=1, le=2147483647)
+    country: Optional[str] = Field(None, max_length=100)
+    gst_vat_group: Optional[str] = Field(None, max_length=50)
     tax_inclusive: bool = False
     is_subscribable: bool = False
     is_usage_billable: bool = False
     is_active: bool = True
-    image_url: Optional[str] = None
-    brand: Optional[str] = None
+    image_url: Optional[str] = Field(None, max_length=2048)
+    brand: Optional[str] = Field(None, max_length=255)
     billing_frequency: BillingFrequency = BillingFrequency.ONE_TIME
     default_discount: Decimal = Field(Decimal("0"), ge=0, le=100)
     invoice_description: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_is_not_given(cls, data):
+        return _drop_blank_text(data)
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _validate_currency(cls, v):
+        return validate_currency_format(v)
 
     @field_validator("name")
     @classmethod
     def _validate_name(cls, v):
         return validate_product_name(v)
 
+    @model_validator(mode="after")
+    def _validate_price(self):
+        problem = product_price_problem(self.product_type, self.default_price)
+        if problem:
+            raise ValueError(problem)
+        return self
+
 
 class ProductUpdate(BaseModel):
-    category_id: Optional[int] = None
+    category_id: Optional[int] = Field(None, ge=1, le=2147483647)
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     code: Optional[str] = Field(None, min_length=1, max_length=50)
     description: Optional[str] = None
     product_type: Optional[ProductType] = None
-    unit_label: Optional[str] = None
+    unit_label: Optional[str] = Field(None, max_length=50)
     currency: Optional[str] = None
-    default_price: Optional[Decimal] = Field(None, ge=0)
-    original_price: Optional[Decimal] = Field(None, ge=0)
-    cost_price: Optional[Decimal] = Field(None, ge=0)
-    tax_percentage: Optional[Decimal] = Field(None, ge=0)
-    tax_category_id: Optional[int] = None
-    country: Optional[str] = None
-    gst_vat_group: Optional[str] = None
+    default_price: Optional[Decimal] = Field(None, ge=0, le=MAX_PRODUCT_PRICE)
+    original_price: Optional[Decimal] = Field(None, ge=0, le=MAX_PRODUCT_PRICE)
+    cost_price: Optional[Decimal] = Field(None, ge=0, le=MAX_PRODUCT_PRICE)
+    tax_percentage: Optional[Decimal] = Field(None, ge=0, le=100)
+    tax_category_id: Optional[int] = Field(None, ge=1, le=2147483647)
+    country: Optional[str] = Field(None, max_length=100)
+    gst_vat_group: Optional[str] = Field(None, max_length=50)
     tax_inclusive: Optional[bool] = None
     is_subscribable: Optional[bool] = None
     is_usage_billable: Optional[bool] = None
     is_active: Optional[bool] = None
-    image_url: Optional[str] = None
-    brand: Optional[str] = None
+    image_url: Optional[str] = Field(None, max_length=2048)
+    brand: Optional[str] = Field(None, max_length=255)
     billing_frequency: Optional[BillingFrequency] = None
     default_discount: Optional[Decimal] = Field(None, ge=0, le=100)
     invoice_description: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_is_not_given(cls, data):
+        return _drop_blank_text(data)
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _validate_currency(cls, v):
+        return validate_currency_format(v)
 
     @field_validator("name")
     @classmethod
@@ -1854,7 +1908,9 @@ class ContractResponse(BaseModel):
     id: int
     organization_id: int
     customer_id: int
+    customer_name: Optional[str] = None
     quotation_id: Optional[int] = None
+    quotation_number: Optional[str] = None
     contract_number: str
     contract_name: str
     status: ContractStatus
@@ -1918,7 +1974,7 @@ class ContractItemCreate(BaseModel):
     quantity: Decimal = Decimal("1")
     unit_price: Decimal = Field(..., ge=0)
     discount_percentage: Decimal = Decimal("0")
-    tax_percentage: Decimal = Decimal("0")
+    tax_percentage: Decimal = Field(Decimal("0"), ge=0, le=100)
     is_tax_inclusive: bool = False
     pricing_plan_id: Optional[int] = None
     price_source: Optional[str] = None
@@ -2017,6 +2073,9 @@ class QuotationResponse(BaseModel):
     accepted_at: Optional[datetime]
     rejected_reason: Optional[str]
     converted_to_invoice_id: Optional[int]
+    # Display names, so pages show the real invoice number and customer instead of database ids.
+    converted_to_invoice_number: Optional[str] = None
+    customer_name: Optional[str] = None
     converted_to_subscription_id: Optional[int]
     notes: Optional[str]
     terms: Optional[str]
@@ -2281,7 +2340,7 @@ class SubscriptionCreate(BaseModel):
     setup_fee: Decimal = Decimal("0")
     discount_percentage: Decimal = Decimal("0")
     discount_amount: Decimal = Decimal("0")
-    tax_percentage: Decimal = Decimal("0")
+    tax_percentage: Decimal = Field(Decimal("0"), ge=0, le=100)
     start_date: date
     current_term_start: date
     current_term_end: date
@@ -2294,7 +2353,7 @@ class SubscriptionUpdate(BaseModel):
     unit_price: Optional[Decimal] = None
     discount_percentage: Optional[Decimal] = None
     discount_amount: Optional[Decimal] = None
-    tax_percentage: Optional[Decimal] = None
+    tax_percentage: Optional[Decimal] = Field(None, ge=0, le=100)
     current_term_start: Optional[date] = None
     current_term_end: Optional[date] = None
     trial_end_date: Optional[date] = None
@@ -2346,6 +2405,12 @@ class SubscriptionResponse(BaseModel):
     # detail views can render the plan and customer without a per-row lookup.
     plan_name: Optional[str] = None
     customer_name: Optional[str] = None
+    # Whether the subscription renews at the end of its term, and why. There
+    # is no per-subscription switch: it follows the organization's
+    # Auto-renewal setting unless the plan or a cancellation overrides it.
+    # Filled by GET /subscriptions/{id}; None where it was not worked out.
+    auto_renew: Optional[bool] = None
+    auto_renew_source: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -2838,6 +2903,7 @@ class PaymentResponse(BaseModel):
     id: int
     organization_id: int
     customer_id: int
+    customer_name: Optional[str] = None
     payment_number: str
     transaction_id: Optional[str]
     payment_method_id: Optional[int]
@@ -2900,6 +2966,7 @@ class UnallocatedPaymentItem(BaseModel):
     id: int
     payment_number: str
     customer_id: int
+    customer_name: Optional[str] = None
     amount: Decimal
     currency: str
     payment_date: date
@@ -2991,6 +3058,7 @@ class CreditNoteResponse(BaseModel):
     customer_name: Optional[str] = None
     customer_email: Optional[str] = None
     invoice_id: Optional[int]
+    invoice_number: Optional[str] = None
     credit_note_number: str
     credit_note_type: CreditNoteType
     reason: Optional[str]
@@ -3024,6 +3092,7 @@ class CreditNoteApplicationResponse(BaseModel):
     id: int
     credit_note_id: int
     invoice_id: int
+    invoice_number: Optional[str] = None
     amount: Decimal
     created_by: Optional[int]
     created_at: Optional[datetime]
@@ -3766,7 +3835,10 @@ class PromiseToPayResponse(BaseModel):
     id: int
     organization_id: int
     customer_id: int
+    customer_name: Optional[str] = None
     invoice_id: Optional[int] = None
+    invoice_number: Optional[str] = None
+    currency: Optional[str] = None
     dunning_case_id: Optional[int] = None
     collections_case_id: Optional[int] = None
     promise_amount: Decimal

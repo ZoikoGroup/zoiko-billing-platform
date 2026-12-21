@@ -23,14 +23,16 @@ import { SUBSCRIPTION_PAGE } from "../../../components/useSubscriptionLock";
 import { useCustomerLimit, CustomerLimitBanner, customerLimitError } from "./customer-limit";
 import CustomerFormDialog from "./customer-form-dialog";
 import { nameFieldError } from "../../../utils/text-validation";
+import { phoneProblem } from "../../../utils/phone-rules";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import { useDropUrlParam } from "../utils/useListUrlFilters";
 import ActiveUrlFilterChips from "../utils/ActiveUrlFilterChips";
 import { KpiGrid, KpiCard } from "../utils/KpiGrid";
 
 // BUG-14: the form shows these inline and disables Save; this is the backstop.
-const customerNameError = (c) =>
-  nameFieldError("Company name", c?.company_name) || nameFieldError("Display name", c?.display_name);
+const customerFieldError = (c) =>
+  nameFieldError("Company name", c?.company_name) || nameFieldError("Display name", c?.display_name)
+  || phoneProblem(c?.phone);
 
 const ITEMS_PER_PAGE = 15;
 
@@ -600,7 +602,7 @@ export default function CustomerListPage() {
     setFormError(null);
     setLimitError(null);
     if (!newCustomer.company_name?.trim()) { setFormError("Company name is required"); setFormLoading(false); return; }
-    const newNameError = customerNameError(newCustomer);
+    const newNameError = customerFieldError(newCustomer);
     if (newNameError) { setFormError(newNameError); setFormLoading(false); return; }
     if (!newCustomer.email?.trim()) { setFormError("Email is required"); setFormLoading(false); return; }
     const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -661,7 +663,7 @@ export default function CustomerListPage() {
     setFormLoading(true);
     setFormError(null);
     if (!editCustomer.company_name?.trim()) { setFormError("Company name is required"); setFormLoading(false); return; }
-    const editNameError = customerNameError(editCustomer);
+    const editNameError = customerFieldError(editCustomer);
     if (editNameError) { setFormError(editNameError); setFormLoading(false); return; }
     const missingRequired = requiredFieldError(editCustomer, { isEdit: true });
     if (missingRequired) { setFormError(missingRequired); setFormLoading(false); return; }
@@ -863,7 +865,15 @@ export default function CustomerListPage() {
   };
   const newByMonth = Array.isArray(kpi.new_customers_by_month) ? kpi.new_customers_by_month.slice(-6).map((m) => Number(m.count) || 0) : [];
   const pluralLower = plural.toLowerCase();
-  const statusCount = (key) => (key === "" ? kpiTotal : key === "active" ? kpi.active_customers : key === "inactive" ? kpi.inactive_customers : kpi.customers_by_status?.[key]);
+  // BUG-3: each tab and card counts exactly the status it lists. "Inactive"
+  // used to be total minus active, so a suspended customer was counted under
+  // Inactive as well as Suspended, and the Inactive tab then listed nobody.
+  const byStatus = kpi.customers_by_status;
+  const countOf = (key) => (byStatus ? Number(byStatus[key]) || 0
+    : key === "active" ? Number(kpi.active_customers) || 0 : key === "inactive" ? Number(kpi.inactive_customers) || 0 : 0);
+  const statusCount = (key) => (key === "" ? kpiTotal : countOf(key));
+  const activeCount = countOf("active");
+  const inactiveCount = countOf("inactive");
 
   const renderEmpty = () => {
     const filtered = Boolean(search || hasActiveFilters);
@@ -901,12 +911,12 @@ export default function CustomerListPage() {
             hint={`${Number(kpi.new_this_month) || 0} joined this month`}
             onClick={() => { chooseStatus(""); setCurrentPage(1); }} active={statusFilter === "" && !overCreditLimit}
             ariaLabel={`Show total ${pluralLower}`} />
-          <KpiCard label="Active" value={(Number(kpi.active_customers) || 0).toLocaleString()} icon={UserCheck} tone="emerald"
-            progress={share(kpi.active_customers)} hint={`${share(kpi.active_customers)}% of all ${pluralLower}`}
+          <KpiCard label="Active" value={activeCount.toLocaleString()} icon={UserCheck} tone="emerald"
+            progress={share(activeCount)} hint={`${share(activeCount)}% of all ${pluralLower}`}
             onClick={() => { chooseStatus("active"); setCurrentPage(1); }} active={statusFilter === "active"}
             ariaLabel={`Show active ${pluralLower}`} />
-          <KpiCard label="Inactive" value={(Number(kpi.inactive_customers) || 0).toLocaleString()} icon={UserX} tone="slate"
-            progress={share(kpi.inactive_customers)} hint={`${share(kpi.inactive_customers)}% of all ${pluralLower}`}
+          <KpiCard label="Inactive" value={inactiveCount.toLocaleString()} icon={UserX} tone="slate"
+            progress={share(inactiveCount)} hint={`${share(inactiveCount)}% of all ${pluralLower}`}
             onClick={() => { chooseStatus("inactive"); setCurrentPage(1); }} active={statusFilter === "inactive"}
             ariaLabel={`Show inactive ${pluralLower}`} />
           <KpiCard label="Over credit limit" value={(Number(kpi.customers_over_credit_limit) || 0).toLocaleString()} icon={Target}
@@ -973,7 +983,7 @@ export default function CustomerListPage() {
         </div>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.03)] overflow-hidden transition-shadow hover:shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
+      <div className="bg-white border border-slate-200 rounded-3xl card-shadow overflow-hidden transition-shadow hover:shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
         <div className="p-6 max-sm:p-4 border-b border-slate-100 bg-gradient-to-b from-slate-50/60 to-white">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3 flex-1 max-sm:basis-full">

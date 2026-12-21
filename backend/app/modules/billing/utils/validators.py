@@ -19,6 +19,7 @@ import re
 from decimal import Decimal
 from typing import Optional, Set
 
+from app.core.phone_rules import validate_phone
 from app.modules.billing.utils.currency_utils import VALID_CURRENCY_CODES
 
 # Currency codes accepted by the Customer/PriceList/PriceListItem/PricingRule/
@@ -62,10 +63,7 @@ def validate_email_format(v: Optional[str]) -> Optional[str]:
 def validate_phone_format(v: Optional[str]) -> Optional[str]:
     if v is None or v.strip() == "":
         return None
-    cleaned = re.sub(r"[\s\-\(\)]", "", v)
-    if not re.match(r"^[\+]?\d{7,15}$", cleaned):
-        raise ValueError("Invalid phone format")
-    return cleaned
+    return re.sub(r"[\s\-().]", "", validate_phone(v))
 
 
 def validate_website_format(v: Optional[str]) -> Optional[str]:
@@ -196,3 +194,19 @@ def validate_name_no_emoji(v: Optional[str], label: str) -> Optional[str]:
     if isinstance(v, str) and contains_emoji(v):
         raise ValueError(f"{label} can't contain emojis")
     return v
+
+
+# Products sold through a plan or a meter may leave the catalog price at 0: the
+# plan or the meter's rate is what the customer pays. Everything else needs one.
+PLAN_PRICED_PRODUCT_TYPES = {"subscription", "usage"}
+MAX_PRODUCT_PRICE = Decimal("999999999999.99")
+
+
+def product_price_problem(product_type, price) -> Optional[str]:
+    """Why this catalog price can't be saved, or None (BUG-47)."""
+    kind = getattr(product_type, "value", product_type) or "service"
+    if str(kind).lower() in PLAN_PRICED_PRODUCT_TYPES:
+        return None
+    if price is None or Decimal(str(price)) <= 0:
+        return "Price must be greater than 0."
+    return None

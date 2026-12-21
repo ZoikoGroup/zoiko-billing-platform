@@ -69,7 +69,7 @@ import useSubscriptionLock, { SUBSCRIPTION_PAGE } from "./useSubscriptionLock";
 import { PageHeaderAccentContext } from "./billing-ui";
 import { displayNameOf, initialsOf, labelOf } from "../utils/userIdentity";
 
-const NAV_SECTIONS = [
+export const NAV_SECTIONS = [
   {
     label: "Overview",
     icon: LayoutDashboard,
@@ -162,8 +162,8 @@ const NAV_SECTIONS = [
       { label: "Create Invoice", href: "/billing/invoices/create", icon: Plus },
       { label: "Invoice List", href: "/billing/invoices", icon: CreditCard },
       { label: "Invoice Schedule", href: "/billing/invoice-schedules", icon: Calendar },
-      { label: "Credit Notes", href: "/billing/credit-notes", icon: ClipboardCheck },
       { label: "Credit Note Dashboard", href: "/billing/credit-notes/dashboard", icon: LayoutDashboard },
+      { label: "Credit Notes", href: "/billing/credit-notes", icon: ClipboardCheck },
       { label: "Debit Notes", href: "/billing/debit-notes", icon: ClipboardCheck },
       { label: "Reports", href: "/billing/invoicing/reports", icon: FileText },
       { label: "Settings", href: "/billing/invoices/settings", icon: SlidersHorizontal },
@@ -173,22 +173,22 @@ const NAV_SECTIONS = [
     label: "Payments",
     icon: Receipt,
     children: [
-      { label: "Payment List", href: "/billing/payments", icon: Receipt },
       { label: "Payment Dashboard", href: "/billing/payments/dashboard", icon: LayoutDashboard },
+      { label: "Payment List", href: "/billing/payments", icon: Receipt },
       // R3 follow-up 3: org_admin reaches the merged Stripe screen from the Payments & Integrations footer group;
       // billing_admin has no footer group, so the same screen is listed here for that role only.
-      { label: "Stripe", href: "/organization-admin/stripe-onboarding", icon: Link2, billingAdminOnly: true },
+      { label: "Stripe", href: "/billing/payments/stripe", icon: Link2, billingAdminOnly: true },
+      { label: "Collections Dashboard", href: "/billing/collections/dashboard", icon: LayoutDashboard },
       { label: "Receivables & Collections", href: "/billing/collections-receivables", icon: WalletCards },
       { label: "Credits", href: "/billing/credits", icon: CircleDollarSign },
-      { label: "Refunds", href: "/billing/refunds", icon: Undo2 },
       { label: "Refund Dashboard", href: "/billing/refunds/dashboard", icon: LayoutDashboard },
-      { label: "Write-offs", href: "/billing/write-offs", icon: ScrollText },
+      { label: "Refunds", href: "/billing/refunds", icon: Undo2 },
       { label: "Write-off Dashboard", href: "/billing/write-offs/dashboard", icon: LayoutDashboard },
+      { label: "Write-offs", href: "/billing/write-offs", icon: ScrollText },
       { label: "Disputes", href: "/billing/disputes", icon: ShieldAlert, notForAuditor: true },
       { label: "Dunning", href: "/billing/dunning", icon: ClipboardList },
       { label: "Dunning Levels", href: "/billing/dunning/levels", icon: Layers },
       { label: "Promise to Pay", href: "/billing/promise-to-pay", icon: HandCoins },
-      { label: "Collections Dashboard", href: "/billing/collections/dashboard", icon: LayoutDashboard },
       { label: "Reports", href: "/billing/payments/reports", icon: FileText },
       { label: "Settings", href: "/billing/payments/settings", icon: SlidersHorizontal },
     ],
@@ -474,14 +474,16 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
           aria-expanded={expanded}
           /* The panel is unmounted while collapsed; only reference it when it exists. */
           aria-controls={expanded ? sectionPanelId(item.label) : undefined}
-          className={`group flex w-full items-center justify-between gap-3 rounded-[14px] border px-4 py-3 text-left text-sm transition duration-200 ${
+          className={`group flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition duration-200 ${
             active
-              ? "border-brand/40 bg-gradient-to-r from-brand-700 via-brand-600 to-brand-500 text-white shadow-[0_18px_40px_rgba(37,99,235,0.35)]"
-              : "border-white/10 bg-white/5 text-[#CBD5E1] hover:border-white/20 hover:bg-white/10"
+              ? "border-white/10 bg-white/10 text-white"
+              : "border-transparent text-[#CBD5E1] hover:bg-white/[0.07] hover:text-white"
           }`}
         >
           <span className="inline-flex items-center gap-3">
-            <item.icon className={`h-4 w-4 transition duration-200 ${active ? "text-white" : "text-[#94A3B8]"}`} />
+            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition duration-200 ${active ? "bg-linear-to-br from-brand-500 to-brand-700 text-white shadow-[0_6px_14px_-4px_rgba(37,99,235,0.8)]" : "bg-white/[0.06] text-[#94A3B8] group-hover:bg-white/10 group-hover:text-white"}`}>
+              <item.icon className="h-4 w-4" />
+            </span>
             <span>{item.label}</span>
           </span>
           <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${expanded ? "rotate-180 text-white" : "text-[#94A3B8]"}`} />
@@ -505,12 +507,12 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
       onClick={onNavigate}
       {...prefetchHandlers(item.href)}
       className={`group flex items-center gap-3 text-sm transition duration-200 ${
-        sectionStyle ? "rounded-[14px] border px-4 py-3" : "rounded-[12px] border px-4 py-2"
+        sectionStyle ? "rounded-xl border px-3.5 py-2.5 font-medium" : "rounded-lg border px-3 py-2"
       } ${
         selfActive
-          ? "border-brand/40 bg-gradient-to-r from-brand-700 via-brand-600 to-brand-500 text-white shadow-[0_18px_40px_rgba(37,99,235,0.35)]"
+          ? "border-brand/40 bg-gradient-to-r from-brand-700 to-brand-500 font-semibold text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,0.7)]"
           : sectionStyle
-            ? "border-white/10 bg-white/5 text-[#CBD5E1] hover:border-white/20 hover:bg-white/10"
+            ? "border-transparent text-[#CBD5E1] hover:bg-white/[0.07] hover:text-white"
             : "border-transparent text-[#94A3B8] hover:border-white/10 hover:bg-white/5 hover:text-white"
       }`}
     >
@@ -661,7 +663,9 @@ export { displayNameOf };
 // Pinned footer for every role's sidebar (Organization Admin, Billing Admin,
 // Super Admin): user card (initials, full name, role), Sign out and
 // "Powered by Zoiko Billing". The navigation above it scrolls; this never
-// does. Collapsed: icons only (avatar and the sign-out icon).
+// does. Collapsed: icons only (avatar and the sign-out icon). Below lg the user
+// and Sign out share one row and the logo is left to the top bar, so the menu
+// keeps the height of a phone screen (BUG-27).
 export function SidebarFooter({ collapsed = false, onNavigate }) {
   const { user, role, logout } = useAuth();
   const navigate = useNavigate();
@@ -675,8 +679,9 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
   };
 
   return (
-    <div data-testid="sidebar-footer" className="shrink-0 border-t border-white/10 pt-4">
-      <div className={`flex items-center gap-3 rounded-xl px-1 py-1.5 ${collapsed ? "justify-center" : ""}`}
+    <div data-testid="sidebar-footer" className="shrink-0 border-t border-white/10 pt-4 max-lg:pt-2">
+      <div className={collapsed ? undefined : "max-lg:flex max-lg:items-center max-lg:gap-1"}>
+      <div className={`flex items-center gap-3 rounded-xl px-1 py-1.5 ${collapsed ? "justify-center" : "max-lg:min-w-0 max-lg:flex-1 max-lg:gap-2 max-lg:px-0"}`}
         title={collapsed ? `${name}${roleLabel ? ` — ${roleLabel}` : ""}` : undefined}>
         <div aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-500/20 text-sm font-bold text-brand-300">
           {initialsOf(user)}
@@ -695,17 +700,18 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
         title={collapsed ? "Sign out" : undefined}
         aria-label="Sign out"
         className={`mt-2 flex w-full items-center gap-3 rounded-xl bg-white/5 py-2.5 text-sm text-[#CBD5E1] transition-colors hover:bg-white/10 hover:text-white ${
-          collapsed ? "justify-center px-2" : "px-3"
+          collapsed ? "justify-center px-2" : "px-3 max-lg:mt-0 max-lg:min-h-10 max-lg:w-auto max-lg:shrink-0 max-lg:gap-1.5 max-lg:px-2 max-lg:py-2 max-lg:text-xs"
         }`}
       >
-        <LogOut className="h-[18px] w-[18px] shrink-0" />
+        <LogOut className={`h-[18px] w-[18px] shrink-0 ${collapsed ? "" : "max-lg:h-4 max-lg:w-4"}`} />
         {collapsed ? null : <span>Sign out</span>}
       </button>
+      </div>
 
       {/* Same logo asset as the top-left brand; collapsed: the logo alone. */}
-      <div data-testid="sidebar-powered-by" className="mt-4 flex flex-col items-center gap-1">
+      <div data-testid="sidebar-powered-by" className="mt-4 flex flex-col items-center gap-1 max-lg:mt-1.5">
         <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40"
-          className={collapsed ? "h-6 w-auto" : "h-8 w-auto"} />
+          className={collapsed ? "h-6 w-auto" : "h-8 w-auto max-lg:hidden"} />
         {collapsed ? null : (
           <p className="text-center text-[10px] font-medium uppercase tracking-[0.2em] text-[#64748B]">Powered by Zoiko Billing</p>
         )}
@@ -767,8 +773,8 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
   if (locked) {
     return (
       <div className="flex h-full min-h-0 flex-col" data-testid="locked-sidebar">
-        <div className="mb-6 flex shrink-0 flex-col gap-2">
-          <span className="inline-flex w-fit items-center rounded-xl bg-white px-4 py-2.5 shadow-sm">
+        <div className="mb-6 flex shrink-0 flex-col gap-2 max-lg:mb-3">
+          <span className="hidden w-fit items-center rounded-xl bg-white px-4 py-2.5 shadow-sm lg:inline-flex">
             <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40" className="h-10 w-auto" />
           </span>
           {ROLE_LABELS[role] ? (
@@ -793,12 +799,13 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="mb-6 flex shrink-0 items-center justify-between gap-3">
+      <div className="mb-6 flex shrink-0 items-center justify-between gap-3 max-lg:mb-3">
         <div className="flex flex-col gap-2">
+          {/* Below lg the top bar, with the same logo, sits right above the drawer (BUG-27). */}
           <Link
             to={role === "org_admin" ? "/organization-admin/dashboard" : showWorkspace ? "/billing/workspace/dashboard" : "/billing"}
             onClick={onNavigate}
-            className="inline-flex w-fit items-center rounded-xl bg-white px-4 py-2.5 shadow-sm"
+            className="hidden w-fit items-center rounded-xl bg-white px-4 py-2.5 shadow-sm lg:inline-flex"
           >
             <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40" className="h-10 w-auto" />
           </Link>
@@ -818,9 +825,9 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
         </button>
       </div>
 
-      <nav aria-label="Main navigation" className="sidebar-nav flex-1 min-h-0 space-y-3 overflow-y-auto overscroll-contain pb-4 pr-1">
+      <nav aria-label="Main navigation" className="sidebar-nav flex-1 min-h-0 space-y-3 max-lg:space-y-2 overflow-y-auto overscroll-contain pb-4 pr-1">
         {showOrgNav && visibleTop.length > 0 ? (
-          <div className="mb-6 space-y-3 border-b border-white/10 pb-6">
+          <div className="mb-6 space-y-3 border-b border-white/10 pb-6 max-lg:mb-3 max-lg:space-y-2 max-lg:pb-3">
             {visibleTop.map((item) => (
               <MenuItem
                 key={item.label}
@@ -882,7 +889,7 @@ export function SidebarContent({ onNavigate, role, locked = false }) {
         ))}
 
         {visibleFooter.length > 0 ? (
-          <div className="mt-10 space-y-3 border-t border-white/10 pt-6">
+          <div className="mt-10 space-y-3 border-t border-white/10 pt-6 max-lg:mt-4 max-lg:space-y-2 max-lg:pt-4">
             {visibleFooter.map((item) => (
               <MenuItem
                 key={item.label}
@@ -914,13 +921,13 @@ function SuperAdminSidebarContent({ onNavigate, cockpit, collapsed, onToggleColl
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className={`mb-4 flex shrink-0 items-center gap-3 ${collapsed ? "justify-center" : "justify-between"}`}>
+      <div className={`mb-4 flex shrink-0 items-center gap-3 max-lg:mb-3 ${collapsed ? "justify-center" : "justify-between"}`}>
         {collapsed ? null : (
           <div className="flex flex-col gap-2">
             <Link
               to="/super-admin/dashboard"
               onClick={onNavigate}
-              className="inline-flex w-fit items-center rounded-xl bg-white px-4 py-2.5 shadow-sm"
+              className="hidden w-fit items-center rounded-xl bg-white px-4 py-2.5 shadow-sm lg:inline-flex"
             >
               <img src="/zoiko-billing-logo-sm.png" alt="Zoiko Billing" width="112" height="40" className="h-10 w-auto" />
             </Link>
@@ -1046,6 +1053,19 @@ export function ContentSkeleton() {
 export default function BillingShell({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  // The assistant's chunk (~220 KB with its markdown renderer) loads the first
+  // time it is opened, not on every page load. It stays mounted after that so
+  // closing and reopening keeps the conversation.
+  const [assistantMounted, setAssistantMounted] = useState(false);
+  useEffect(() => { if (assistantOpen) setAssistantMounted(true); }, [assistantOpen]);
+  useEffect(() => {
+    // Warm the chunk once the page has settled, so the first open is instant
+    // without competing with the page's own code and data.
+    const ric = typeof window !== "undefined" && window.requestIdleCallback;
+    const warm = () => { import("../modules/ai-assistant/AssistantPanel").catch(() => {}); };
+    const t = setTimeout(() => (ric ? ric(warm, { timeout: 5000 }) : warm()), 6000);
+    return () => clearTimeout(t);
+  }, []);
   const { role } = useAuth();
   const { pathname: shellPath } = useLocation();
   const lock = useSubscriptionLock(role);
@@ -1093,7 +1113,7 @@ export default function BillingShell({ children }) {
   return (
     // h-dvh, not h-screen: on mobile browsers 100vh is taller than the visible
     // area (it ignores the collapsing toolbar), which hid the bottom of <main>.
-    <div className="h-dvh overflow-hidden bg-[#F8F7F4]">
+    <div className="h-dvh overflow-hidden bg-[#f4f6fb]">
       <div
         className={`fixed inset-0 z-30 bg-slate-950/40 transition-opacity lg:hidden ${
           sidebarOpen ? "opacity-100" : "pointer-events-none opacity-0"
@@ -1116,7 +1136,7 @@ export default function BillingShell({ children }) {
         <aside
           ref={asideRef}
           inert={!isDesktopNav && !sidebarOpen ? true : undefined}
-          className={`fixed top-0 bottom-0 left-0 z-40 overflow-hidden border-r border-white/10 bg-gradient-to-b from-[#0B1220] via-[#101B33] to-[#0A0F1F] px-4 py-6 shadow-[0_24px_80px_rgba(2,6,23,0.45)] transition-[width,transform] lg:translate-x-0 ${
+          className={`fixed top-0 bottom-0 left-0 z-40 overflow-hidden border-r border-white/10 bg-gradient-to-b from-[#0B1220] via-[#101B33] to-[#0A0F1F] px-4 py-6 max-lg:py-3 shadow-[4px_0_24px_-8px_rgba(2,6,23,0.35)] transition-[width,transform] lg:translate-x-0 ${
             sidebarCollapsed ? "w-[76px]" : "w-72"
           } ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
         >
@@ -1156,12 +1176,19 @@ export default function BillingShell({ children }) {
             <NoAccessNotice />
             <PageHeaderAccentContext.Provider value={isSuperAdmin ? "navy" : null}>
               <Suspense fallback={<ContentSkeleton />}>
-                {lock.checking ? (
-                  <ContentSkeleton />
-                ) : lock.locked && shellPath !== SUBSCRIPTION_PAGE ? (
+                {lock.locked && shellPath !== SUBSCRIPTION_PAGE ? (
                   <Navigate to={SUBSCRIPTION_PAGE} replace />
                 ) : (
-                  children
+                  <>
+                    {lock.checking && <ContentSkeleton />}
+                    {/* The page mounts (hidden) while the subscription check
+                        runs, so its code and data load in parallel instead of
+                        waiting for the check first. A locked account is
+                        redirected before anything is shown. */}
+                    <div data-testid="shell-page" style={{ display: lock.checking ? "none" : "contents" }}>
+                      {children}
+                    </div>
+                  </>
                 )}
               </Suspense>
             </PageHeaderAccentContext.Provider>
@@ -1169,12 +1196,14 @@ export default function BillingShell({ children }) {
         </main>
 
         {/* AI Assistant panel — flex child on desktop, full-screen sheet on mobile */}
-        <Suspense fallback={null}>
-          <AssistantPanel
-            isOpen={assistantOpen}
-            onClose={() => setAssistantOpen(false)}
-          />
-        </Suspense>
+        {assistantMounted && (
+          <Suspense fallback={null}>
+            <AssistantPanel
+              isOpen={assistantOpen}
+              onClose={() => setAssistantOpen(false)}
+            />
+          </Suspense>
+        )}
       </div>
 
       {/* The AI Assistant launcher lives in the TopBar at every width

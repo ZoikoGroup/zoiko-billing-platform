@@ -388,8 +388,8 @@ export default function CategoriesPage() {
       </KpiGrid>
 
       <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6">
-        {/* ── Left: Category Tree ── */}
-        <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden flex flex-col lg:h-[calc(100vh-240px)] transition-shadow duration-300 hover:shadow-[0_10px_40px_rgba(15,23,42,0.06)]">
+        {/* ── Left: Category Tree ── as tall as the details pane; a long tree scrolls inside it. */}
+        <div className="bg-white border border-slate-200 rounded-3xl card-shadow overflow-hidden flex flex-col lg:h-0 lg:min-h-full transition-shadow duration-300 hover:shadow-[0_10px_40px_rgba(15,23,42,0.06)]">
           <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-b from-slate-50/70 to-white">
             <div className="flex items-center gap-2">
               <Boxes className="h-4 w-4 text-brand" />
@@ -433,8 +433,9 @@ export default function CategoriesPage() {
           </div>
         </div>
 
-        {/* ── Right: Details Pane ── */}
-        <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden flex flex-col lg:h-[calc(100vh-240px)] transition-shadow duration-300 hover:shadow-[0_10px_40px_rgba(15,23,42,0.06)]">
+        {/* ── Right: Details Pane ── min-height, not height: the pane grows with its
+            content, so the Products section is never squeezed and cut off (BUG-35). */}
+        <div data-testid="category-details" className="min-w-0 bg-white border border-slate-200 rounded-3xl card-shadow overflow-hidden flex flex-col lg:min-h-[calc(100vh-240px)] transition-shadow duration-300 hover:shadow-[0_10px_40px_rgba(15,23,42,0.06)]">
           {!selected ? (
             <div className="flex-1 flex items-center justify-center p-10">
               <div className="text-center">
@@ -497,13 +498,13 @@ export default function CategoriesPage() {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto">
+              <div className="flex flex-1 flex-col">
                 {loadingProducts ? (
-                  <div className="flex items-center justify-center py-10"><Spinner /></div>
+                  <div className="flex flex-1 items-center justify-center py-10"><Spinner /></div>
                 ) : productsError ? (
                   <div className="px-6 py-8"><ErrorState message={productsError} onRetry={() => fetchProducts(selected)} /></div>
                 ) : selectedProducts.length === 0 ? (
-                  <div className="px-6 py-12">
+                  <div className="flex flex-1 flex-col p-6 *:flex-1">
                     {/* Totals include nested categories; say so instead of implying the category is empty. */}
                     {productCountFor(selected) > 0 ? (
                       <EmptyState icon={Package} title="No products directly in this category"
@@ -514,7 +515,7 @@ export default function CategoriesPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto lg:max-h-[60vh] lg:overflow-y-auto">
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="bg-slate-50/60 border-b border-slate-100">

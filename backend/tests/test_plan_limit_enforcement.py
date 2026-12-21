@@ -336,3 +336,50 @@ def test_boolean_gate_message_never_shows_the_raw_key(db_session):
         EntitlementEnforcementService(db_session).assert_boolean(organization_id=org.id, key="collections.dunning")
     assert "collections.dunning" not in str(exc_info.value.detail)
     assert "Dunning & collections" in str(exc_info.value.detail)
+
+
+# ── BUG-32: the trial allowance is named as the trial's ─────────────────────
+
+
+def _trial_org(db, code, limit=100):
+    from app.modules.commercial.enums import CommercialSubscriptionStatus
+
+    plan, _ = _plan_with_entitlement(
+        db, f"{code}PKG", "billing.customer.max", limit, value_type=EntitlementValueType.INTEGER,
+    )
+    org, _, sub = _org_with_active_subscription(db, f"{code}ORG", plan)
+    sub.status = CommercialSubscriptionStatus.TRIALING
+    db.commit()
+    return org, sub
+
+
+def test_trial_import_message_and_plan_limits_name_the_trial(db_session):
+    from app.core import cache_service
+    from app.modules.commercial.entitlement_enforcement import customer_capacity
+    from app.modules.commercial.enums import CommercialSubscriptionStatus
+    from app.modules.commercial.org_self_service_router import get_org_plan_limits
+
+    org, sub = _trial_org(db_session, "TRL32")
+    remaining, message = customer_capacity(db_session, org.id)
+    assert remaining == 5
+    assert "Your trial allows up to 5 customers" in message
+    assert get_org_plan_limits(db=db_session, current_user=_fake_user(org.id))["trial"] is True
+
+    # Paying lifts the cap to the plan's advertised limit.
+    sub.status = CommercialSubscriptionStatus.ACTIVE
+    db_session.commit()
+    cache_service.invalidate_entitlement_caches(org.id)
+    remaining, message = customer_capacity(db_session, org.id)
+    assert remaining == 100
+    assert "plan allows up to 100 customers" in message
+    assert get_org_plan_limits(db=db_session, current_user=_fake_user(org.id))["trial"] is False
+
+
+def test_limit_error_says_whether_the_trial_allowance_was_hit(db_session):
+    org, _ = _trial_org(db_session, "TRL33")
+    with pytest.raises(EntitlementLimitExceededException) as exc_info:
+        EntitlementEnforcementService(db_session).assert_within_limit(
+            organization_id=org.id, key="billing.customer.max", current_count=5, entity="customer",
+        )
+    assert exc_info.value.extra["trial"] is True
+    assert exc_info.value.extra["limit"] == 5

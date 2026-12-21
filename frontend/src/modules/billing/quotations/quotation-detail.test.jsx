@@ -63,6 +63,17 @@ describe("QuotationDetailPage", () => {
     await waitFor(() => expect(screen.getByText("QUO-0001")).toBeInTheDocument());
   });
 
+  it("BUG-52: shows the invoice's real number, never its database id", async () => {
+    quoteApi.get.mockResolvedValue({ ...ACCEPTED_QUOTE, status: "converted", customer_name: "Apex Technologies",
+      converted_to_invoice_id: 108, converted_to_invoice_number: "INV-2026-00017" });
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "View Invoice INV-2026-00017" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/billing/invoices/108");
+    expect(screen.getByRole("button", { name: "INV-2026-00017 →" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apex Technologies" })).toBeInTheDocument();
+    expect(screen.queryByText(/#108/)).toBeNull();
+  });
+
   it("has no accessibility violations once loaded (axe-core)", async () => {
     const { container } = renderDetail();
     await waitFor(() => expect(screen.getByText("QUO-0001")).toBeInTheDocument());

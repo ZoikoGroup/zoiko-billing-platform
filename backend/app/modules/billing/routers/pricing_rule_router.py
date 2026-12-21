@@ -79,7 +79,7 @@ def deactivate_pricing_rule(pk: int, db: Session = Depends(get_db), current_user
 @router.post("/{pk}/activate", response_model=PricingRuleResponse, summary="Reactivate a pricing rule", dependencies=[Depends(get_current_billing_admin)])
 def activate_pricing_rule(pk: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     svc = PricingRuleService(db)
-    return svc.update(pk, organization_id=current_user.organization_id, updated_by=current_user.id, is_active=True)
+    return svc.update(pk, organization_id=current_user.organization_id, updated_by=current_user.id, is_active=True, status="active")  # only status=active rules are applied to prices
 
 
 @router.post("/{pk}/tiers", response_model=PricingRuleTierResponse, status_code=status.HTTP_201_CREATED, summary="Add tier to pricing rule", dependencies=[Depends(get_current_billing_admin)])

@@ -134,7 +134,7 @@ def test_receipt_email_passes_the_template_contract(db_session):
 
     captured = {}
 
-    def fake_send(email, template, context, db=None, organization_id=None):
+    def fake_send(email, template, context, db=None, organization_id=None, **kwargs):
         captured.update(context)
         return True
 

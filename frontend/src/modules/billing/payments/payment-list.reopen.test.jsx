@@ -138,7 +138,7 @@ describe("Record Payment wizard — opened via ?create=1", () => {
     fireEvent.click(await within(dialog).findByText("Acme Corp", {}, { timeout: 2000 }));
     await waitFor(() => expect(m.listMethods).toHaveBeenCalledWith(42));
 
-    fireEvent.change(within(dialog).getByLabelText("Amount *"), { target: { value: "500" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Amount/), { target: { value: "500" } });
     const cont = () => fireEvent.click(within(dialog).getByRole("button", { name: /^continue$/i }));
     cont(); await within(dialog).findByText("Payment Allocation");
     cont(); await within(dialog).findByText("Review Payment");

@@ -282,7 +282,7 @@ export default function PlanEntitlementsPage({ embedded = false } = {}) {
   const statusText = selectedVersion ? String(selectedVersion.status || "").replace(/_/g, " ") : "";
 
   return (
-    <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+    <div>
       <PageHeader
         embedded={embedded}
         accent="violet"

@@ -258,6 +258,31 @@ TRIAL_ITEM_LIMIT_KEYS = frozenset({
 })
 
 
+def _definition_for(db: Session, key: str):
+    """The EntitlementDefinition for key, from a per-session map of the whole
+    catalog (one query per request instead of one per key: a page such as
+    Plan Limits resolves 20+ keys). A key added later in the session, or a
+    definition deleted since, falls back to a direct query."""
+    from sqlalchemy import inspect as _inspect
+
+    cache = db.info.get("_entitlement_definitions")
+    if cache is None:
+        cache = {d.key: d for d in db.query(EntitlementDefinition).all()}
+        db.info["_entitlement_definitions"] = cache
+    definition = cache.get(key)
+    if definition is not None:
+        state = _inspect(definition)
+        if state.deleted or state.detached or state.was_deleted:
+            definition = None
+    if definition is None:
+        definition = db.query(EntitlementDefinition).filter(EntitlementDefinition.key == key).first()
+        if definition is not None:
+            cache[key] = definition
+        else:
+            cache.pop(key, None)
+    return definition
+
+
 def resolve_entitlement(db: Session, organization_id: int, key: str) -> ResolvedEntitlement:
     """Run the 7-level precedence chain for (organization_id, key) and
     return the first level that resolves. L7 always resolves, so this never
@@ -278,9 +303,7 @@ def resolve_entitlement(db: Session, organization_id: int, key: str) -> Resolved
 
     cache_entry = cache_service.cache_get(f"ent:resolved:{organization_id}:{key}")
     if cache_entry is not None:
-        definition = (
-            db.query(EntitlementDefinition).filter(EntitlementDefinition.key == key).first()
-        )
+        definition = _definition_for(db, key)
         if definition is None:
             raise EntitlementKeyNotFoundError(f"No EntitlementDefinition for key {key!r}.")
         cached_value = cache_entry.get("value")
@@ -301,9 +324,7 @@ def resolve_entitlement(db: Session, organization_id: int, key: str) -> Resolved
             definition=definition,
         )
 
-    definition = (
-        db.query(EntitlementDefinition).filter(EntitlementDefinition.key == key).first()
-    )
+    definition = _definition_for(db, key)
     if definition is None:
         raise EntitlementKeyNotFoundError(f"No EntitlementDefinition for key {key!r}.")
 

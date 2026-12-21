@@ -250,7 +250,7 @@ export default function UsageDiagnosticsPage({ embedded = false, onOpenKey } = {
   ];
 
   return (
-    <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+    <div>
       <PageHeader
         embedded={embedded}
         accent="violet"

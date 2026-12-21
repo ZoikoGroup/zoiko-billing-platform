@@ -9,6 +9,7 @@ import { formatDisplayDate, extractArray } from "../../../utils/billing-helpers"
 import { useCurrency } from "../utils/CurrencyContext";
 import { amountInputProps, unitRateInputProps, amountDecimalsError, unitRateDecimalsError } from "../../../utils/currency";
 import useLatestRequest from "../utils/useLatestRequest";
+import TierRow, { BLANK_TIER_ROW, tierErrors, tierReady } from "../pricing/tier-row";
 import { Spinner, ErrorState, useConfirmationDialog, Pagination, ProductSelector, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 
 const ITEMS_PER_PAGE = 10;
@@ -110,7 +111,7 @@ export default function ProductPricingPlansPage() {
   const [showTierModal, setShowTierModal] = useState(false);
   const [tierPlanId, setTierPlanId] = useState(null);
   const [tiers, setTiers] = useState([]);
-  const [tierFormData, setTierFormData] = useState({ from: "", to: "", price: "", flat_fee: "" });
+  const [tierFormData, setTierFormData] = useState(BLANK_TIER_ROW);
   const [tierFormLoading, setTierFormLoading] = useState(false);
   const [tierError, setTierError] = useState(null);
 
@@ -191,28 +192,24 @@ export default function ProductPricingPlansPage() {
   const openTierModal = async (planId) => {
     setTierPlanId(planId);
     setTiers([]);
-    setTierFormData({ from: "", to: "", price: "", flat_fee: "" });
+    setTierFormData(BLANK_TIER_ROW);
     setTierError(null);
     setShowTierModal(true);
     await fetchTiers(planId);
   };
 
   const addTier = async () => {
-    if (!tierPlanId || !tierFormData.from || !tierFormData.price) return;
-    // R3-3: the tier price is a rate (4 decimals); the flat fee is money in the plan's currency.
-    const tierAmountError = unitRateDecimalsError(tierFormData.price, "Tier price")
-      || amountDecimalsError(tierFormData.flat_fee, getPlanCurrency(plans.find((p) => p.id === tierPlanId)), "Tier flat fee");
-    if (tierAmountError) { setTierError(tierAmountError); return; }
+    if (!tierPlanId || !tierReady(tierFormData, tierErrors(tierFormData, tierCurrency, existingTiers))) return;
     setTierFormLoading(true);
     setTierError(null);
     try {
       await pricingApi.addTier(tierPlanId, {
         from_quantity: parseInt(tierFormData.from, 10),
         to_quantity: tierFormData.to ? parseInt(tierFormData.to, 10) : null,
-        unit_price: parseFloat(tierFormData.price) || null,
+        unit_price: Number(tierFormData.price),
         flat_fee: tierFormData.flat_fee ? parseFloat(tierFormData.flat_fee) : 0,
       });
-      setTierFormData({ from: "", to: "", price: "", flat_fee: "" });
+      setTierFormData(BLANK_TIER_ROW);
       await fetchTiers(tierPlanId);
     } catch (err) {
       setTierError(err?.message || "Failed to add tier");
@@ -314,6 +311,8 @@ export default function ProductPricingPlansPage() {
 
   const productCurrencyById = new Map(products.map((p) => [String(p.id), p.currency || baseCurrency]));
   const getPlanCurrency = (plan) => productCurrencyById.get(String(plan?.product_id)) || baseCurrency;
+  const tierCurrency = getPlanCurrency(plans.find((p) => p.id === tierPlanId));
+  const existingTiers = tiers.map((t) => ({ from: t.from_quantity, to: t.to_quantity }));
 
   if (loading) {
     return (
@@ -435,7 +434,7 @@ export default function ProductPricingPlansPage() {
         </>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden transition-shadow duration-200 hover:shadow-md hover:shadow-slate-200/60">
+      <div className="bg-white border border-slate-200 rounded-3xl card-shadow overflow-hidden transition-shadow duration-200 hover:shadow-md hover:shadow-slate-200/60">
         <div className="p-6 border-b border-slate-100 bg-gradient-to-b from-slate-50/80 to-white">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3 flex-1 max-sm:basis-full">
@@ -694,20 +693,7 @@ export default function ProductPricingPlansPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2 mb-4 sm:grid-cols-5">
-            <input type="number" placeholder="From" value={tierFormData.from} onChange={(e) => setTierFormData((p) => ({ ...p, from: e.target.value }))}
-              className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-            <input type="number" placeholder="To" value={tierFormData.to} onChange={(e) => setTierFormData((p) => ({ ...p, to: e.target.value }))}
-              className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-            <input type="number" {...unitRateInputProps()} placeholder="Price" value={tierFormData.price} onChange={(e) => setTierFormData((p) => ({ ...p, price: e.target.value }))}
-              className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-            <input type="number" {...amountInputProps(getPlanCurrency(plans.find((p) => p.id === tierPlanId)))} placeholder="Flat fee" value={tierFormData.flat_fee} onChange={(e) => setTierFormData((p) => ({ ...p, flat_fee: e.target.value }))}
-              className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
-            <button onClick={addTier} disabled={tierFormLoading || !tierFormData.from || !tierFormData.price}
-              className="col-span-2 px-3 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 disabled:opacity-50 max-sm:min-h-11 sm:col-span-1">
-              {tierFormLoading ? "..." : "Add"}
-            </button>
-          </div>
+          <TierRow value={tierFormData} onChange={setTierFormData} onAdd={addTier} currency={tierCurrency} existing={existingTiers} busy={tierFormLoading} />
 
           {tiers.length === 0 ? (
             <p className="text-sm text-slate-500 text-center py-4">No tiers configured yet</p>

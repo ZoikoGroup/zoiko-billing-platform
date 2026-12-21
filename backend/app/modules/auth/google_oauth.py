@@ -18,7 +18,7 @@ import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, Request
@@ -105,8 +105,54 @@ def read_signup_ticket(ticket: str) -> Optional[dict]:
     return {"email": payload["email"], "name": payload.get("name") or ""}
 
 
-def _login_redirect(**params: str) -> RedirectResponse:
-    base = settings.FRONTEND_URL.rstrip("/") + "/login"
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+_CALLBACK_PATH = "/api/auth/google/callback"
+
+
+def _is_local(url: str) -> bool:
+    try:
+        return (urlsplit(url).hostname or "").lower() in _LOCAL_HOSTS
+    except ValueError:
+        return True
+
+
+def _public_origin(request: Request) -> Optional[str]:
+    """scheme://host the browser used to reach us, behind the proxy too."""
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    if not host or (urlsplit(f"//{host}").hostname or "").lower() in _LOCAL_HOSTS:
+        return None
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+    return f"{proto}://{host}"
+
+
+def _redirect_uri(request: Request) -> str:
+    """Where Google sends the user back (BUG-70).
+
+    GOOGLE_REDIRECT_URI ships as a localhost default for development. A
+    deployment that never overrode it sent every Google sign-in to
+    http://localhost (ERR_CONNECTION_REFUSED). When it still points at
+    localhost but the request came in on a real address, the callback on
+    that same address is used. The sign-in start and the callback both run
+    this, so the token exchange repeats the exact URI Google saw. Google
+    accepts only URIs registered for the client, so a forged Host header
+    cannot redirect anywhere else."""
+    configured = settings.GOOGLE_REDIRECT_URI
+    if configured and not _is_local(configured):
+        return configured
+    origin = _public_origin(request)
+    return f"{origin}{_CALLBACK_PATH}" if origin else configured
+
+
+def _frontend_url(request: Request) -> str:
+    """The SPA to return to; same localhost fallback as _redirect_uri."""
+    configured = settings.FRONTEND_URL.rstrip("/")
+    if configured and not _is_local(configured):
+        return configured
+    return _public_origin(request) or configured
+
+
+def _login_redirect(request: Request, **params: str) -> RedirectResponse:
+    base = _frontend_url(request) + "/login"
     return RedirectResponse(f"{base}?{urlencode(params)}", status_code=302)
 
 
@@ -114,10 +160,10 @@ def _login_redirect(**params: str) -> RedirectResponse:
 @limiter.limit("20/minute")
 def google_login(request: Request):
     if not _enabled():
-        return _login_redirect(google_error="not_configured")
+        return _login_redirect(request, google_error="not_configured")
     query = urlencode({
         "client_id": settings.GOOGLE_CLIENT_ID,
-        "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+        "redirect_uri": _redirect_uri(request),
         "response_type": "code",
         "scope": "openid email profile",
         "state": _make_state(),
@@ -136,11 +182,11 @@ def google_callback(
     db: Session = Depends(get_db),
 ):
     if not _enabled():
-        return _login_redirect(google_error="not_configured")
+        return _login_redirect(request, google_error="not_configured")
     if error or not code:
-        return _login_redirect(google_error="cancelled")
+        return _login_redirect(request, google_error="cancelled")
     if not _state_valid(state):
-        return _login_redirect(google_error="invalid_state")
+        return _login_redirect(request, google_error="invalid_state")
 
     try:
         with httpx.Client(timeout=10) as client:
@@ -148,33 +194,33 @@ def google_callback(
                 "code": code,
                 "client_id": settings.GOOGLE_CLIENT_ID,
                 "client_secret": settings.GOOGLE_CLIENT_SECRET,
-                "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+                "redirect_uri": _redirect_uri(request),
                 "grant_type": "authorization_code",
             })
             if token_res.status_code != 200:
                 logger.warning("Google token exchange failed: %s", token_res.status_code)
-                return _login_redirect(google_error="exchange_failed")
+                return _login_redirect(request, google_error="exchange_failed")
             info_res = client.get(
                 _USERINFO_URL,
                 headers={"Authorization": f"Bearer {token_res.json().get('access_token', '')}"},
             )
             if info_res.status_code != 200:
-                return _login_redirect(google_error="exchange_failed")
+                return _login_redirect(request, google_error="exchange_failed")
             info = info_res.json()
     except (httpx.HTTPError, ValueError):
         logger.exception("Google sign-in network failure")
-        return _login_redirect(google_error="exchange_failed")
+        return _login_redirect(request, google_error="exchange_failed")
 
     email = (info.get("email") or "").strip()
     if not email or info.get("email_verified") is not True:
-        return _login_redirect(google_error="unverified_email")
+        return _login_redirect(request, google_error="unverified_email")
 
     try:
         data = service.login_user_via_google(db, email)
     except UnauthorizedException as exc:
         msg = str(getattr(exc, "message", "") or "").lower()
         if "suspended" in msg or "deactivated" in msg:
-            return _login_redirect(google_error="inactive")
+            return _login_redirect(request, google_error="inactive")
         # No account yet: never create one here. Send the verified identity to
         # registration; the account is created (and logged in) only once the
         # registration form is completed.
@@ -184,10 +230,10 @@ def google_callback(
             "name": info.get("name") or "",
         })
         return RedirectResponse(
-            f"{settings.FRONTEND_URL.rstrip('/')}/register#{fragment}", status_code=302,
+            f"{_frontend_url(request)}/register#{fragment}", status_code=302,
         )
     except BadRequestException:
-        return _login_redirect(google_error="exchange_failed")
+        return _login_redirect(request, google_error="exchange_failed")
 
     user_json = UserResponse.model_validate(data["user"]).model_dump_json()
     fragment = urlencode({
@@ -195,5 +241,5 @@ def google_callback(
         "refresh_token": data["refresh_token"],
         "user": user_json,
     })
-    base = settings.FRONTEND_URL.rstrip("/") + "/login"
+    base = _frontend_url(request) + "/login"
     return RedirectResponse(f"{base}#{fragment}", status_code=302)

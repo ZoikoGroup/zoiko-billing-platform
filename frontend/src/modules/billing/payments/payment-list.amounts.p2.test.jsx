@@ -51,11 +51,11 @@ const open = async (currency, { withInvoice = false } = {}) => {
     </MemoryRouter>,
   );
   const dialog = await screen.findByRole("dialog", { name: "Record Payment" }, { timeout: 4000 });
-  await waitFor(() => expect(within(dialog).getByLabelText("Amount *")).toHaveAttribute("step"));
+  await waitFor(() => expect(within(dialog).getByLabelText(/^Amount(?: \([A-Z]{3}\))? \*$/)).toHaveAttribute("step"));
   await waitFor(() => expect(within(dialog).getAllByText(/Acme Corp/).length).toBeGreaterThan(0));
   return dialog;
 };
-const amountBox = (d) => within(d).getByLabelText("Amount *");
+const amountBox = (d) => within(d).getByLabelText(/^Amount(?: \([A-Z]{3}\))? \*$/);
 const boxAfter = (d, label) => within(d).getByText(label).parentElement.querySelector("input");
 const type = (el, v) => fireEvent.change(el, { target: { value: v } });
 const next = (d) => fireEvent.click(within(d).getByRole("button", { name: /^continue$/i }));
@@ -83,7 +83,7 @@ describe.each([
     type(amountBox(d), fine);
     next(d);
     await waitFor(() => expect(within(d).queryByText(/(must be a whole number|can have at most)/)).toBeNull());
-    expect(within(d).queryByLabelText("Amount *")).toBeNull();      // moved past step 1
+    expect(within(d).queryByLabelText(/^Amount(?: \([A-Z]{3}\))? \*$/)).toBeNull();      // moved past step 1
   });
 
   it("uses the currency step on the allocation amount and refuses too many decimals", async () => {
@@ -103,7 +103,7 @@ describe.each([
     const d = await open(currency);
     type(amountBox(d), fine);
     next(d);
-    await waitFor(() => expect(within(d).queryByLabelText("Amount *")).toBeNull());
+    await waitFor(() => expect(within(d).queryByLabelText(/^Amount(?: \([A-Z]{3}\))? \*$/)).toBeNull());
     next(d);                                                           // step 2 -> 3
     const fee = await waitFor(() => boxAfter(d, "Gateway Fee") || (() => { throw new Error("no fee"); })());
     expect(fee).toHaveAttribute("step", step);

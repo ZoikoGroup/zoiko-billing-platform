@@ -331,3 +331,21 @@ describe("PlanChangePanel without a subscription", () => {
     expect(note).toHaveTextContent("Your organization currency (INR) applies to the invoices you send your customers");
   });
 });
+
+describe("BUG-71 plan grid", () => {
+  it("uses three columns for two plans plus Enterprise, leaving no empty fourth column", async () => {
+    platformSelfServiceApi.getAvailablePlans.mockResolvedValue({ plans: PLANS.plans.slice(1) });
+    renderPanel();
+    const grid = await screen.findByTestId("plan-cards-grid");
+    expect(grid.children).toHaveLength(3);
+    expect(grid.className).toContain("lg:grid-cols-3");
+    expect(grid.className).not.toContain("grid-cols-4");
+  });
+
+  it("keeps four columns when there are four cards", async () => {
+    renderPanel();
+    const grid = await screen.findByTestId("plan-cards-grid");
+    expect(grid.children).toHaveLength(4);
+    expect(grid.className).toContain("xl:grid-cols-4");
+  });
+});

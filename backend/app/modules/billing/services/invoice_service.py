@@ -841,6 +841,77 @@ class InvoiceService:
         rows = BillingMetrics(self.db, organization_id).billed_by_customer(start, end, limit=limit)
         return [{**r, "total_amount": r["revenue"]} for r in rows]
 
+    # Line fields copied as-is by duplicate_invoice: the copy keeps the source
+    # invoice's prices instead of re-pricing every product line.
+    _DUPLICATE_LINE_FIELDS = (
+        "product_id", "item_type", "description", "quantity", "unit_price", "discount_percentage",
+        "tax_percentage", "tax_rate_id", "is_tax_inclusive", "sort_order", "original_currency",
+        "original_amount", "exchange_rate", "pricing_plan_id", "price_source", "pricing_details",
+        "base_price", "resolved_price", "resolved_price_type",
+    )
+
+    def duplicate_invoice(self, invoice_id: int, organization_id: int, created_by: int) -> Invoice:
+        """Copy an invoice (any status) into a new draft dated today, in one
+        server call (BUG-12).
+
+        The page used to do this in two requests: create an empty draft, then
+        re-send every line through the item endpoint, which re-priced product
+        lines through the pricing engine. A line the engine could no longer
+        price (archived product, changed plan, no price in that currency) made
+        the second request fail with a server error and left an empty draft
+        behind. Here the lines keep the source invoice's own prices, and if
+        copying fails the new draft is removed, so the user is never left with
+        a half-made copy."""
+        from app.modules.billing.utils.org_time import org_today
+
+        src = self.repo.get_by_id(invoice_id, organization_id)
+        src_items = self.item_repo.list_by_invoice(organization_id, invoice_id)
+        today = org_today(self.db, organization_id)
+        term_days = None
+        if src.issue_date and src.due_date:
+            term_days = max(0, (src.due_date - src.issue_date).days)
+
+        def _value(v):
+            return getattr(v, "value", v)
+
+        header = {
+            "issue_date": today,
+            "due_date": today + timedelta(days=term_days) if term_days is not None else None,
+            "currency": src.currency,
+            "notes": src.notes,
+            "payment_terms": _value(src.payment_terms),
+            "po_number": src.po_number,
+            "discount_percentage": src.discount_percentage,
+            "shipping_amount": src.shipping_amount,
+            "round_off": src.round_off,
+            "seller_entity_id": src.seller_entity_id,
+        }
+        header = {k: v for k, v in header.items() if v is not None}
+        copy = self.create_invoice(
+            organization_id=organization_id, created_by=created_by, customer_id=src.customer_id,
+            invoice_number=None, _skip_recalculate=True, **header,
+        )
+        try:
+            currency = copy.currency or src.currency
+            for idx, item in enumerate(sorted(src_items, key=lambda i: (i.line_number or 0, i.id))):
+                data = {f: _value(getattr(item, f, None)) for f in self._DUPLICATE_LINE_FIELDS}
+                data = {k: v for k, v in data.items() if v is not None}
+                data.setdefault("description", "Item")
+                data = self._calculate_populate_item_financials_or_use(data, currency)
+                data["line_number"] = idx + 1
+                self.item_repo.create_no_commit(organization_id, invoice_id=copy.id, **data)
+            self.recalculate_invoice(copy.id, organization_id)   # commits the lines
+        except Exception:
+            self.db.rollback()
+            try:
+                self.repo.bulk_delete([copy.id], organization_id)
+            except Exception:   # pragma: no cover - best effort cleanup
+                logger.exception("Could not remove the incomplete copy %s of invoice %s", copy.id, invoice_id)
+            raise
+        self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "Invoice", copy.id,
+                       new_values={"duplicated_from": invoice_id, "source_invoice_number": src.invoice_number})
+        return self.get_invoice(copy.id, organization_id)
+
     def bulk_delete_invoices(self, organization_id: int, ids: List[int], updated_by: int) -> int:
         count = self.repo.bulk_delete(ids, organization_id)
         self.audit.log(organization_id, updated_by, BillingAuditAction.DELETE, "Invoice", None, new_values={"deleted_ids": ids})

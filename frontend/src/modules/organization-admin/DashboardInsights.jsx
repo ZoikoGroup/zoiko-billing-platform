@@ -314,19 +314,22 @@ export default function DashboardInsights() {
             {(showAllActivity ? data.activity : data.activity.slice(0, ACTIVITY_PREVIEW)).map((e) => {
               const tone = entityTone(e.entity_type);
               return (
-                <li key={e.id} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition hover:bg-slate-50">
+                <li key={e.id} className="flex items-start gap-3 rounded-xl px-3 py-2.5 text-sm transition hover:bg-slate-50 sm:items-center">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold uppercase" style={{ background: tone.soft, color: tone.ink }} aria-hidden="true">
                     {String(e.entity_type || "•").slice(0, 2)}
                   </span>
-                  <div className="min-w-0 flex-1">
-                    {e.href ? (
-                      <button type="button" onClick={() => navigate(e.href)} className="truncate text-left font-semibold hover:underline" style={{ color: "#1D4ED8" }}>{e.title}</button>
-                    ) : <span className="truncate font-semibold" style={{ color: INK }}>{e.title}</span>}
-                    {e.entity_type && <p className="text-[11px]" style={{ color: INK_FAINT }}>{e.entity_type}</p>}
+                  {/* Phones: who and when go on their own line under the title. From sm up they sit on the right. */}
+                  <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+                    <div className="min-w-0 sm:flex-1">
+                      {e.href ? (
+                        <button type="button" onClick={() => navigate(e.href)} title={e.title} className="block max-w-full break-words text-left font-semibold hover:underline sm:truncate" style={{ color: "#1D4ED8" }}>{e.title}</button>
+                      ) : <span title={e.title} className="block break-words font-semibold sm:truncate" style={{ color: INK }}>{e.title}</span>}
+                      {e.entity_type && <p className="text-[11px]" style={{ color: INK_FAINT }}>{e.entity_type}</p>}
+                    </div>
+                    <p className="mt-0.5 break-words text-[11px] sm:mt-0 sm:max-w-[45%] sm:shrink-0 sm:text-right" style={{ color: INK_FAINT }}>
+                      {e.actor ? `${e.actor} · ` : ""}<time dateTime={e.at} className="whitespace-nowrap">{timeAgo(e.at)}</time>
+                    </p>
                   </div>
-                  <span className="shrink-0 text-right text-[11px]" style={{ color: INK_FAINT }}>
-                    {e.actor ? `${e.actor} · ` : ""}<time dateTime={e.at}>{timeAgo(e.at)}</time>
-                  </span>
                 </li>
               );
             })}

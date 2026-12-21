@@ -8,6 +8,9 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.core.credential_rules import validate_public_email
+from app.core.organization_name import validate_organization_name
+from app.core.phone_rules import validate_phone
 from app.modules.commercial.enums import BillingClassification, BillingSource
 
 
@@ -34,6 +37,21 @@ class OrganizationBase(BaseModel):
     timezone: str = "UTC"
     fiscal_year_start: Optional[str] = "01-01"
     fiscal_year_end: Optional[str] = "12-31"
+
+    @field_validator("organization_name", "display_name", "legal_name")
+    @classmethod
+    def _check_names(cls, v: Optional[str], info) -> Optional[str]:
+        return validate_organization_name(v, info.field_name.replace("_", " ").capitalize())
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, v: Optional[str]) -> Optional[str]:
+        return validate_public_email(v) if v else v
+
+    @field_validator("phone")
+    @classmethod
+    def _check_phone(cls, v: Optional[str]) -> Optional[str]:
+        return validate_phone(v)
 
     @field_validator("currency")
     @classmethod
@@ -69,6 +87,21 @@ class OrganizationUpdate(BaseModel):
     fiscal_year_start: Optional[str] = None
     fiscal_year_end: Optional[str] = None
     require_tenant_approval_for_support_access: Optional[bool] = None
+
+    @field_validator("organization_name", "display_name", "legal_name")
+    @classmethod
+    def _check_names(cls, v: Optional[str], info) -> Optional[str]:
+        return validate_organization_name(v, info.field_name.replace("_", " ").capitalize())
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, v: Optional[str]) -> Optional[str]:
+        return validate_public_email(v) if v else v
+
+    @field_validator("phone")
+    @classmethod
+    def _check_phone(cls, v: Optional[str]) -> Optional[str]:
+        return validate_phone(v)
 
     @field_validator("currency")
     @classmethod

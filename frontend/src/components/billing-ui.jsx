@@ -110,9 +110,9 @@ function resolveAccent(accent) {
 
 const BUTTON_VARIANTS = {
   primary:
-    "bg-linear-to-r from-brand to-brand-hover text-white shadow-sm hover:shadow-lg border-transparent",
+    "bg-linear-to-b from-brand-500 to-brand-700 text-white border border-brand-700/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(29,78,216,0.35)] hover:from-brand-600 hover:to-brand-800 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_20px_-8px_rgba(37,99,235,0.6)]",
   secondary:
-    "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300",
+    "bg-white border border-slate-200 text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.05)] hover:border-brand-300 hover:bg-brand-50/50 hover:text-brand-700",
   ghost: "bg-transparent border-transparent text-slate-600 hover:bg-slate-100",
   danger: "bg-red-50 border border-red-200 text-red-700 hover:bg-red-100",
   // Irreversible actions (permanent delete): the solid red of ConfirmDialog's
@@ -145,7 +145,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${
+      className={`inline-flex items-center justify-center font-semibold transition-all duration-150 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${
         BUTTON_VARIANTS[variant] || BUTTON_VARIANTS.secondary
       } ${BUTTON_SIZES[size] || BUTTON_SIZES.md} ${className}`}
       {...rest}
@@ -350,7 +350,7 @@ export function PageHeader({
   const tone = resolveAccent(effectiveAccent);
   const isNavy = effectiveAccent === "navy";
   return (
-    <div className={`rounded-3xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_28px_-8px_rgba(15,23,42,0.08)] sm:p-6 md:p-8 ${isNavy ? `border-white/10 ${NAVY_SURFACE}` : "border-slate-200 bg-white"} ${className}`}>
+    <div className={`rounded-3xl border p-4 card-shadow sm:p-6 ${isNavy ? `border-white/10 ${NAVY_SURFACE}` : "page-hero border-slate-200 bg-white"} ${className}`}>
       {crumbs.length > 0 && (
         <nav aria-label="Breadcrumb" className={`mb-1 flex items-center gap-1.5 text-xs font-medium sm:mb-3 ${isNavy ? "text-white/70" : "text-slate-500"}`}>
           {crumbs.map((crumb, idx) => {
@@ -429,7 +429,7 @@ export function HubTabs({ tabs, active, onChange, label, accent = "brand", class
   return (
     <div
       ref={listRef}
-      className={`flex max-w-full snap-x gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-slate-50/60 p-1 md:inline-flex md:snap-none md:flex-wrap md:overflow-visible ${className}`}
+      className={`flex max-w-full snap-x gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1 card-shadow md:inline-flex md:snap-none md:flex-wrap md:overflow-visible ${className}`}
       role="tablist"
       aria-label={label}
     >
@@ -446,7 +446,7 @@ export function HubTabs({ tabs, active, onChange, label, accent = "brand", class
             className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 md:min-h-0 md:whitespace-normal ${
               selected
                 ? `${tone.tabActive} shadow-sm`
-                : "border-transparent bg-transparent text-slate-500 hover:bg-white hover:text-slate-700"
+                : "border-transparent bg-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-800"
             }`}
           >
             {Icon && <Icon size={15} />}
@@ -488,21 +488,21 @@ export const TabBar = HubTabs;
 
 const SECTION_CARD_VARIANTS = {
   // p-4 on phones (team feedback T5: heavy padding wasted width); unchanged from sm up.
-  hero: "rounded-3xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_32px_-12px_rgba(15,23,42,0.10)] sm:p-6 md:p-8",
-  standard: "rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6",
+  hero: "rounded-3xl border border-slate-200 bg-white p-4 card-shadow sm:p-6 md:p-7",
+  standard: "rounded-2xl border border-slate-200 bg-white p-4 card-shadow surface-hover sm:p-6",
   quiet: "rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 p-4 sm:p-5",
 };
 
 const SECTION_CARD_TITLE_CLASSES = {
   hero: "text-lg font-bold text-slate-900",
-  standard: "text-sm font-semibold text-slate-800",
+  standard: "text-[15px] font-bold text-slate-900",
   quiet: "text-sm font-semibold text-slate-600",
 };
 
 const SECTION_CARD_ICON_CLASSES = {
   // hero's icon chip carries the hub accent (resolved below); standard and
   // quiet stay neutral so only the hero section pulls the eye toward color.
-  standard: "bg-slate-100 text-slate-500",
+  standard: "bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-100",
   quiet: "bg-transparent text-slate-400",
 };
 
@@ -561,7 +561,7 @@ export function SectionCard({
  * StatGroup — sectioned KPI panels
  * ------------------------------------------------------------------ */
 
-export function StatGroup({ title, icon: Icon, children, gridClass = "grid gap-5 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4" }) {
+export function StatGroup({ title, icon: Icon, children, gridClass = "kpi-rows grid gap-3 grid-cols-2 sm:gap-4 xl:grid-cols-4" }) {
   return (
     <section aria-label={title} className="space-y-3">
       <div className="flex items-center gap-2 px-1">
@@ -817,6 +817,8 @@ export function DataTable({
   emptyMessage = "No records match your current filters.",
   emptyIcon: EmptyIcon = Inbox,
   emptyAction,
+  // Optional accessible name for the table (visually hidden).
+  caption,
   minWidth = 720,
   mobile = "auto",
   stickyHeader = true,
@@ -914,6 +916,7 @@ export function DataTable({
             style={minWidth ? { "--dt-min-w": `${minWidth}px` } : undefined}
             aria-busy={loading}
           >
+            {caption && <caption className="sr-only">{caption}</caption>}
             <thead className={stickyHeader ? "sticky top-0 z-10" : ""}>
               <tr className="border-b border-slate-200 bg-slate-50/95 backdrop-blur text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {onSelectionChange && (
@@ -1004,7 +1007,7 @@ export function DataTable({
                           }
                         } : undefined}
                         className={`border-b border-slate-100 last:border-0 transition-colors ${
-                          onRowClick ? "cursor-pointer hover:bg-slate-50/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/50" : "hover:bg-slate-50/40"
+                          onRowClick ? "cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/50" : ""
                         } ${striped && idx % 2 === 1 ? "bg-slate-50/40" : ""} ${selected ? "bg-brand-50/50" : ""}`}
                       >
                         {onSelectionChange && (
@@ -1684,7 +1687,7 @@ export function Select({ value, onChange, options = [], placeholder = "All", cla
       >
         {placeholder && <option value="">{placeholder}</option>}
         {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
+          <option key={opt.value} value={opt.value} disabled={opt.disabled}>
             {opt.label}
           </option>
         ))}
