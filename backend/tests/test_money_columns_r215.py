@@ -172,9 +172,11 @@ def test_dunning_fee_and_case_amount(db_session, currency, total, flat):
 
 
 # -- collections --------------------------------------------------------------
-@pytest.mark.parametrize("currency,total,coll,exp", [("JPY", "1000", "100.4", "100"), ("GBP", "100.00", "10.005", "10.01"),
-                                                      ("KWD", "100.000", "10.0004", "10.000")])
-def test_collections_case_amounts(db_session, currency, total, coll, exp):
+# Next batch B3: an amount with more decimals than the currency allows is REFUSED (422), no longer silently rounded; an amount
+# within the currency's decimals is stored exactly.
+@pytest.mark.parametrize("currency,total,coll,exp,too_many", [("JPY", "1000", "100", "100", "100.4"), ("GBP", "100.00", "10.01", "10.01", "10.005"),
+                                                              ("KWD", "100.000", "10.000", "10.000", "10.0004")])
+def test_collections_case_amounts(db_session, currency, total, coll, exp, too_many):
     org, cust, _ = _org(db_session, currency, "CO")
     inv = make_invoice(db_session, org.id, cust.id, status=InvoiceStatus.OVERDUE, total_amount=total,
                        currency=currency, invoice_number=f"CO-{currency}")
@@ -183,6 +185,10 @@ def test_collections_case_amounts(db_session, currency, total, coll, exp):
     svc = CollectionService(db_session)
     case = svc.open_case(org.id, cust.id, inv.id, f"CC-{currency}", 1)
     assert case.total_outstanding == Decimal(total)
+    with pytest.raises(ZoikoException) as refused:
+        svc.resolve_case(case.id, org.id, "paid", 1, amount_collected=Decimal(too_many))
+    assert refused.value.status_code == 422
+    db_session.rollback()
     case = svc.resolve_case(case.id, org.id, "paid", 1, amount_collected=Decimal(coll))
     db_session.expire_all()
     assert case.amount_collected == Decimal(exp)
@@ -190,10 +196,16 @@ def test_collections_case_amounts(db_session, currency, total, coll, exp):
     assert summary["total_overdue"] == float(Decimal(total))
 
 
-def test_promise_to_pay_amount_rounded_by_currency(db_session):
+def test_promise_to_pay_amount_follows_currency_decimals(db_session):
+    """B3: JPY has no decimals, so 500.6 is refused (422) and 501 is stored as is."""
     from app.modules.billing.services.promise_to_pay_service import PromiseToPayService
     org, cust, _ = _org(db_session, "JPY", "PP")
-    p = PromiseToPayService(db_session).create_promise(org.id, 1, cust.id, promise_amount=Decimal("500.6"),
+    with pytest.raises(ZoikoException) as refused:
+        PromiseToPayService(db_session).create_promise(org.id, 1, cust.id, promise_amount=Decimal("500.6"),
+                                                       promise_date=TODAY + timedelta(days=3))
+    assert refused.value.status_code == 422
+    db_session.rollback()
+    p = PromiseToPayService(db_session).create_promise(org.id, 1, cust.id, promise_amount=Decimal("501"),
                                                        promise_date=TODAY + timedelta(days=3))
     db_session.expire_all()
     assert p.promise_amount == Decimal("501")
