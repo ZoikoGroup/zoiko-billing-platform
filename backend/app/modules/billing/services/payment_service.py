@@ -383,7 +383,10 @@ class PaymentService:
             if invoice is None:
                 continue
             invoice.paid_amount = Decimal(str(invoice.paid_amount or 0)) - take
-            invoice.balance_due = Decimal(str(invoice.total_amount or 0)) - invoice.paid_amount
+            # B4: reopen the balance by what was refunded, NOT total - paid: that would bring back any write-off or
+            # applied credit note (neither is a PaymentAllocation), exactly what _apply_payment_to_invoice and
+            # deallocation already avoid.
+            invoice.balance_due = Decimal(str(invoice.balance_due or 0)) + take
             if invoice.paid_amount <= 0:
                 invoice.status = InvoiceStatus.REFUNDED
             elif invoice.balance_due > 0:
