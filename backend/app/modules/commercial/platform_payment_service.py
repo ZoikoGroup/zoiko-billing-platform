@@ -90,24 +90,33 @@ class PlatformPaymentService:
         if amount <= 0:
             raise ValueError("Payment amount must be positive")
 
-        # Generate payment number
-        payment_number = self._next_payment_number()
+        # The number is "last + 1", so two requests at once can pick the same one. The unique index refuses the second
+        # insert; it is retried inside a savepoint with the next free number, so no payment is lost.
+        from sqlalchemy.exc import IntegrityError
 
-        payment = PlatformPayment(
-            commercial_account_id=account_id,
-            payment_number=payment_number,
-            transaction_id=transaction_id,
-            status=PlatformPaymentStatus.CLEARED if payment_method in ("manual", "wire_transfer", "ach") else PlatformPaymentStatus.PENDING,
-            amount=amount,
-            currency=currency,
-            payment_method=payment_method,
-            processor_account_identity=ZOIKO_PLATFORM_PROCESSOR_IDENTITY,
-            cleared_at=utc_now_naive() if payment_method in ("manual", "wire_transfer", "ach") else None,
-            notes=notes,
-            created_by=actor_id,
-        )
-        self.db.add(payment)
-        self.db.flush()
+        payment = None
+        for attempt in range(10):
+            payment = PlatformPayment(
+                commercial_account_id=account_id,
+                payment_number=self._next_payment_number(),
+                transaction_id=transaction_id,
+                status=PlatformPaymentStatus.CLEARED if payment_method in ("manual", "wire_transfer", "ach") else PlatformPaymentStatus.PENDING,
+                amount=amount,
+                currency=currency,
+                payment_method=payment_method,
+                processor_account_identity=ZOIKO_PLATFORM_PROCESSOR_IDENTITY,
+                cleared_at=utc_now_naive() if payment_method in ("manual", "wire_transfer", "ach") else None,
+                notes=notes,
+                created_by=actor_id,
+            )
+            try:
+                with self.db.begin_nested():
+                    self.db.add(payment)
+                    self.db.flush()
+                break
+            except IntegrityError as exc:
+                if "payment_number" not in str(exc) or attempt == 9:
+                    raise
 
         self._audit.log_no_commit(
             actor_id=actor_id,
