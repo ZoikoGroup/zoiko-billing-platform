@@ -1,6 +1,6 @@
-# Zoiko Billing — next major tasks (updated 18 December 2026)
+# Zoiko Billing — next major tasks (updated 21 December 2026)
 
-> **Status 18 Dec 2026:** the status table below is current as of 18 Dec; full detail is in STATUS_2026-12-18.md. PR #194 (tax/p0-gaps) is open; nothing is merged or live.
+> **Status 21 Dec 2026:** the status table below is current as of 21 Dec (task rows carry their 18 Dec status); full detail is in STATUS_2026-12-18.md (update of 21 Dec). PR #194 (tax/p0-gaps, head `bae5442`, CI green, merges cleanly, one Alembic head) is open; nothing is merged or live. The 18 Dec work (finalize, void/edit/balance writes, decimals, FX fallback, debit note email, overage fields, Tax Lead review) is part of PR #194, not a later release. Production has had no successful deploy since 8 Dec; Deploy Staging has never run.
 >
 > **Status 9 Dec 2026:** Tools for the release evidence bundle (spec 04 §9.2) and UK/AU pilot readiness are built (Parts B and C of the 9 Dec prompt; see PILOT_RUNBOOK_UK_AU.md). The people inputs they need (gate signatures, pilot tenants, verified registrations, box-mapping confirmation) are still open.
 

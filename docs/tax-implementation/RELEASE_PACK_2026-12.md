@@ -2,7 +2,7 @@
 
 Written for: the person who opens, reviews and merges the pull request, and the people who run the staging rehearsal and watch the production deploy.
 
-Status: **prepared in December 2026. Nothing was opened, merged or deployed by writing this.** Facts below come from `git diff origin/main...tax/p0-gaps` (main at `d9b0ad4`, branch head `3a4de5f`, 51 commits ahead, merge base `d9b0ad4`) and from the code and tests on the branch. CI on `3a4de5f` is green (backend-gate 1/4 to 4/4, backend-tests, backend-checks, ai-assistant-tests, frontend-tests). Where something is a proposal and not a fact, it says so.
+Status: **prepared in December 2026. Nothing was opened, merged or deployed by writing this.** Facts below come from `git diff origin/main...tax/p0-gaps` (main at `d9b0ad4`, branch head `bae5442` plus the docs commit that carries this text, 91 commits ahead of main, merge base `d9b0ad4`; the 35 commits of 18 December after `ba1390e` are included, see section 10) and from the code and tests on the branch. CI on `bae5442` is green (backend-gate 1/4 to 4/4, backend-tests, backend-checks, ai-assistant-tests, frontend-tests). Where something is a proposal and not a fact, it says so.
 
 This pack replaces ROUND3_RELEASE_PACK.md for the next release. Round 3 was merged and deployed as PR #183 and its 22-item check list is carried forward in section 5; its three migrations and its "what is included" list are already on main and are not repeated.
 
@@ -45,7 +45,7 @@ This pack replaces ROUND3_RELEASE_PACK.md for the next release. Round 3 was merg
 - `GET /billing/disputes` and `/billing/disputes/{id}` and the screens `/billing/disputes` and `/billing/disputes/:id`: provider dispute ID, status, amount, linked payment and invoice, evidence due date, outcome; the fee shows "Not recorded" (the webhook does not store it). Org Admin and Finance Approver view; Billing Admin reads; no write route; no Stripe code changed; another tenant's id answers 404. **No new migration and no flag.**
 
 ### Documentation and tooling
-- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (293 records: 205 TESTED, 86 BLOCKED, 2 OPEN (APP-OVERAGE-RATE-DROPPED, APP-PLATFORM-INVOICE-BALANCES, both next release), none IN_PROGRESS; counted from the CSV on 18 Dec), development seed scripts (local only; they are not run by any workflow).
+- Role, Finance Approver, rollout and legacy phase-out guides, close-out register (293 records: 205 TESTED, 86 BLOCKED, 2 OPEN (APP-OVERAGE-RATE-DROPPED, APP-PLATFORM-INVOICE-BALANCES, both open and not blocking the merge), none IN_PROGRESS; counted from the CSV on 18 Dec), development seed scripts (local only; they are not run by any workflow).
 
 ## 2. Migrations not on main, in order
 Main's only head is `a7d3e9b1c5f2` (support email on billing configuration). The branch adds six migrations in one chain and **one head**:
@@ -100,7 +100,15 @@ With the flags off and the environment unset, tax results, document numbers, app
 | **Rollout controls read at runtime** | Operations | Flags are read from the database with a 10 second cache; if the tables or a row are missing the environment and code default (off) apply |
 | **Disputes screen** | Org Admin, Finance Approver, Billing Admin | New read-only menu entry Payments > Disputes (hidden from the auditor); no data is changed |
 | **Super Admin screens** | Platform staff | Rollout controls and the role alignment report are new; the Zoiko migration card appears on Tenant approvals only when a migration exists |
-| **Exchange-rate failure no longer stops a document** | Billing Admin, Org Admin | Creating a credit note, refund, write-off or invoice line in a currency other than the base currency uses the live rate; if the rate service is down or slower than 5 seconds it uses the last saved rate for that pair (any age) and records its source and date in the audit entry; with no saved rate it answers a clear error (code FX_RATE_UNAVAILABLE, "Exchange rate for X->Y is unavailable. Try again later or add a rate in Settings.") instead of a server error. Tax amounts of governed documents are unchanged (they come from the original invoice snapshot). Decided 18 Dec 2026 |
+| **Exchange-rate failure no longer stops a document (18 Dec)** | Billing Admin, Org Admin | Creating a credit note, refund, write-off or invoice line in a currency other than the base currency uses the live rate; if the rate service is down or slower than 5 seconds it uses the last saved rate for that pair (any age) and records its source and date in the audit entry; with no saved rate it answers a clear error (code FX_RATE_UNAVAILABLE, "Exchange rate for X->Y is unavailable. Try again later or add a rate in Settings.") instead of a server error. Tax amounts of governed documents are unchanged (they come from the original invoice snapshot). Decided 18 Dec 2026 |
+| **Finalize twice / two tabs (18 Dec)** | Billing Admin, Org Admin | Finalizing an invoice that another request just finalized no longer issues a second document: the second request waits for the first and gets the first result back (same Idempotency-Key) or a clear 409 (ALREADY_FINALIZED). The screen reloads and says "This invoice was just finalized."; the Finalize button is disabled while a request runs. Finalize and commit also accept an optional quote_id (409 QUOTE_CONFLICT if it differs) and the 200 carries operation_id. No tax amount or number format changes. |
+| **Void, edit and balances under concurrency (18 Dec)** | Billing Admin, Org Admin | Voiding or editing an invoice that another request finalized, voided or changed meanwhile answers 409 INVOICE_STATE_CHANGED and writes nothing (before: a stale read could overwrite an issued invoice). Payments, credit-note applications, refunds and write-offs change the balance with one atomic update, so two at once can no longer drive it negative or lose one (the loser gets a clear message). Same result as before when nothing collides. |
+| **Amounts with too many decimals refused (18 Dec)** | Everyone entering money | Payment amount, gateway fee, allocation amount and the flat penalty with more decimals than the currency allows (JPY 0, KWD 3) are refused with a clear 422 message; the screens already stop it before the call. Amount fields in contracts, quotations, subscriptions, customers, settings and payment forms follow the currency step. Existing stored amounts are not changed. |
+| **Overage fields hidden (18 Dec)** | Billing Admin, Org Admin | The Overage Rate and Included Hours inputs are gone from contract create, quotation create and the invoice wizard, because the API never saved them. Nothing that was saved is lost. Open question for Product (APP-OVERAGE-RATE-DROPPED). |
+| **Debit note email (18 Dec)** | Org Admin, Billing Admin | New action to email an ISSUED debit note with the PDF attached, on the credit-note rules (own organization, valid customer email, audit entry). With SMTP off it answers 200 with email_delivery false, like credit notes. Nothing is sent unless someone presses it. |
+| **Tax Lead review in the app (18 Dec)** | tax_reviewer, tax_publisher (platform staff on the Rule packs screen) | A review panel on Rule packs: comments per rule and fixture sign / reject. Viewing is read-only; commenting needs tax_reviewer and signing needs tax_publisher with MFA, never the pack drafter. Records go to the platform audit log; no tax rule or result changes. Not visible to tenants. |
+| **Server start-up variable GUNICORN_PRELOAD (18 Dec)** | Operations | Off by default (behaviour as before). Only if set does the server build the routes before the workers fork. Not used in the release. |
+| **Internal refactors and tests (18 Dec)** | Nobody | datetime.utcnow() replaced by an equal helper (same value, 318 uses); tests block live exchange-rate calls. No behaviour change. |
 
 ## 4. New environment variables and secrets (names only)
 - New settings in `backend/app/config.py`, all with safe defaults and none a secret: `ROLE_ALIGNMENT_MODE`, `ROLE_ALIGNMENT_MODES` (JSON), `TENANT_PERIOD_CLOSE`, `APPROVAL_THRESHOLD_MODE`, `TENANT_REGIME_MIGRATION`.
@@ -150,9 +158,16 @@ New for this release
 32. The assistant, asked to issue an invoice and confirmed, creates a DRAFT.
 33. Registrations show a country and state; one that could not be derived appears on the review list.
 34. **Disputes:** an Org Admin, a Finance Approver and a Billing Admin open Payments > Disputes (list and detail, read only, fee "Not recorded"); an auditor does not see the entry; another tenant's dispute id opens as not found.
+35. **Finalize twice, two tabs:** open the same DRAFT invoice in two tabs, press Finalize in both at once. One document is issued (one number, one history entry); the other tab reloads and shows "This invoice was just finalized." or Finalizing then the finished invoice. No 5xx in the backend log.
+36. **Void while editing:** with the invoice open for edit in tab A, void or finalize it in tab B, then save in tab A. Tab A is refused with INVOICE_STATE_CHANGED and nothing changed; an issued invoice is never turned into a cancelled one by the stale tab.
+37. **Too many decimals:** record a payment of 10.5 in a JPY invoice and 10.1234 in a KWD invoice (API or screen). Both are refused with a clear message naming the currency's decimals; 10 JPY and 10.123 KWD are accepted.
+38. **FX failure:** with the rate service unreachable (staging: block it), create a credit note in a non-base currency that has a saved rate: it succeeds and the audit entry names the saved rate and its date. For a pair with no saved rate the answer is a clear 4xx FX_RATE_UNAVAILABLE, not a 500.
+39. **Debit note email:** as Org Admin, email an ISSUED debit note: the customer address gets the PDF (SMTP on staging) or the answer is 200 with email_delivery false (SMTP off); a user without the role gets 403; another organization's debit note gets 404.
+40. **Overage fields hidden:** contract create, quotation create and the invoice wizard show no Overage Rate or Included Hours inputs.
+41. **Tax Lead in-app review (view only for everyone else):** on Rule packs a tax_reviewer can comment, a tax_publisher (with MFA) can sign or reject a fixture, any other role cannot; the audit log shows the entries; no tax rule or result changed.
 
 ### Pass and fail criteria
-- **Pass:** deploy and smoke succeed; items 1 to 34 pass; no 5xx in the backend log during the checks; no flag mode changed; `alembic current` is `b3d5f7a9c1e2`; on a staging copy, downgrading the six new migrations and upgrading back succeeds (staging only); the migration-graph test and CI are green.
+- **Pass:** deploy and smoke succeed; items 1 to 41 pass; no 5xx in the backend log during the checks; no flag mode changed; `alembic current` is `b3d5f7a9c1e2`; on a staging copy, downgrading the six new migrations and upgrading back succeeds (staging only); the migration-graph test and CI are green.
 - **Fail (stop, do not merge):** any item fails; any new 5xx; a secret or full tax ID in a log or screenshot; a flag mode other than section 3; a cross-tenant leak (item 22); a document number, tax line or approval requirement different from main for a tenant with no flags set (item 30).
 
 ## 6. Production plan
@@ -209,6 +224,7 @@ The method is in FA_FLAGS_SUPER_ADMIN.md: off, then audit (nothing blocked, read
 - ZoikoSuite, Billing side only: outbox recording from issuing code, worker job through a refusing transport, Exceptions section with MFA redrive; draft `proj/2` allocation effects behind its own flag. Nothing is sent.
 - P0 fix: permanent deletion of a customer with billing documents is refused. Assistant: needs a billing role, never issues an invoice, never executes credit notes, refunds or allocations.
 - UX: walkthrough findings UX-001 to UX-025 fixed (confirmations, "Not determined", contrast, labels, layout).
+- 18 December additions (no migration, no flag): finalize issues once under concurrency (quote_id, Idempotency-Key, operation id); void, edit and balance writes are conditional and atomic (409 INVOICE_STATE_CHANGED); money with too many decimals refused; exchange-rate failure falls back to the saved rate or FX_RATE_UNAVAILABLE; debit note email; overage inputs hidden; Tax Lead review panel on Rule packs; `GUNICORN_PRELOAD` switch (off).
 
 ## Migrations (additive; no downgrade in production)
 `a1c3e5b7d9f1`, `b2d4f6a8c0e2`, `c4e6a8b0d2f4`, `d6f8a0c2e4b6`, `a2c4e6f8b0d3`, `b3d5f7a9c1e2` (head). One Alembic head, chained on main's `a7d3e9b1c5f2`.
@@ -217,12 +233,13 @@ The method is in FA_FLAGS_SUPER_ADMIN.md: off, then audit (nothing blocked, read
 All off by default; the five new environment settings stay unset. No new secret. One server variable is added and also stays unset: `GUNICORN_PRELOAD` (see the flags table).
 
 ## Changes without a flag
-Customer-delete guard; assistant permission checks; Finance Approver read access and menu; Org Admin fallback for tenants without a Finance Approver; approvals inbox and notices; UX wording and fixes; country and state on registrations; two scheduler jobs that do nothing while their flags are off. Details and user impact: RELEASE_PACK_2026-12.md section 3.
+Customer-delete guard; assistant permission checks; Finance Approver read access and menu; Org Admin fallback for tenants without a Finance Approver; approvals inbox and notices; UX wording and fixes; country and state on registrations; two scheduler jobs that do nothing while their flags are off. **Added on 18 December (all included in this PR, no migration):** finalize twice / two tabs answered once; void and edit refused with 409 when the invoice changed meanwhile; balance updates made atomic; money with too many decimals for the currency refused (422); exchange-rate failure uses the saved rate or a clear 4xx; debit note email; overage fields hidden; Tax Lead in-app review on Rule packs. Details and user impact: RELEASE_PACK_2026-12.md sections 3 and 10.
 
 ## Test plan
 - [ ] CI green (backend-gate 1/4 to 4/4, backend-tests, backend-checks, ai-assistant-tests, frontend-tests)
 - [ ] Deploy Staging of this branch with seed_rehearsal; smoke test reports `b3d5f7a9c1e2`
-- [ ] The 34-item rehearsal list in RELEASE_PACK_2026-12.md section 5 passes
+- [ ] Items 35 to 41 (finalize twice, void while editing, JPY/KWD decimals, FX fallback, debit note email, overage fields hidden, Tax Lead review) pass on staging
+- [ ] The 41-item rehearsal list in RELEASE_PACK_2026-12.md section 5 passes (items 35 to 41 are the 18 December changes)
 - [ ] Staging used its own tax identifier keys
 - [ ] No flag mode changed during the rehearsal
 - [ ] Production: backup taken, named watcher, first-hour checks recorded; rollback is code only
@@ -239,9 +256,9 @@ No flag switched on, no real ZoikoSuite delivery (refusing transport), no agreed
 - Suite team: allocation projection `proj/2` is drafted behind its own flag (off) and is BLOCKED on the Suite team (ZS-INT-ALLOCATION-PROJ2 is BLOCKED in the register, not OPEN).
 - Release owner: PR #194 (tax/p0-gaps into main) is open, clean and CI green; it is not merged. The last five main deploys failed at the SSH deploy step and staging has never run (STATUS_2026-12-18.md).
 
-## 10. Next release (NOT in the scope of PR #194)
+## 10. Changes of 18 December 2026 (included in PR #194)
 
-Work done after the release scope was frozen. Nothing here is counted in sections 1 to 9, none of it is needed for the 2026 December release, and everything that changes behaviour is off or additive. Each item is a separate commit.
+Work done on 18 December after the scope above was written. **It is on tax/p0-gaps, and the pull request merges the whole branch, so all of it is included in PR #194.** It adds no migration (the six migrations in section 2 are unchanged and `b3d5f7a9c1e2` is still the single head). None of it sits behind a rollout flag except the Gunicorn preload variable (default off); the user impact of each item is in the table below and in section 3. Each item is a separate commit.
 
 | Item | What | Migration | Flag / default | Register row |
 |---|---|---|---|---|
