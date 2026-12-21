@@ -367,7 +367,7 @@ export default function InvoicingPage() {
         <OnlinePaymentBanner />
 
         {recentInvoices.length > 0 && (
-          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 card-shadow">
             <div className="mb-2 flex items-center justify-between">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Recently Created</p>
               <button onClick={handleViewAllRecent} className="text-xs font-medium text-brand-600 hover:text-brand-hover" aria-label="View all invoices">View all</button>
@@ -384,7 +384,7 @@ export default function InvoicingPage() {
           </div>
         )}
 
-      <div ref={tableSectionRef} className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
+      <div ref={tableSectionRef} className="bg-white border border-slate-200 rounded-3xl card-shadow overflow-hidden">
         <div className="p-6 border-b border-slate-100">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3 flex-1 max-sm:basis-full">

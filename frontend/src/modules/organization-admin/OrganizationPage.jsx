@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { getOrganizationDetails, updateOrganizationDetails } from "../../service/orgAdminService";
 import { stripeConnectApi } from "../../service/billingService";
 import {
@@ -10,6 +11,10 @@ import { KPI_TONES, KpiCard } from "./KpiCard";
 import { useAuth } from "../../context/AuthContext";
 import { ROLES } from "../../config/roles";
 import { formatDisplayDate } from "../../utils/billing-helpers";
+import { phoneInput, phoneProblem } from "../../utils/phone-rules";
+import { checkEmail } from "../../utils/credential-rules";
+import { organizationNameError } from "../../utils/text-validation";
+import { useUnsavedChangesGuard } from "../../components/billing-ui";
 import EmailDeliveryStatusCard from "../../components/notifications/EmailDeliveryStatusCard";
 import {
   INDUSTRIES, OTHER_OPTION, COUNTRIES, statesFor, currencyOptions, timezoneGroups, timezoneLabel,
@@ -22,7 +27,7 @@ const styles = `
   @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&display=swap');
 
   .org-dash{
-    --bg:#F8FAFC;
+    --bg:transparent;
     --glass: rgba(255,255,255,0.85);
     --glass-solid:#FFFFFF;
     --glass-border: #E5E7EB;
@@ -49,12 +54,15 @@ const styles = `
     isolation:isolate;
   }
   .org-dash *{ box-sizing:border-box; }
+  /* Dialog root, rendered into <body>: keeps the .org-dash styles and colours
+     but none of the page's own box or stacking context. */
+  .org-dash.org-dash-portal{ position:static; min-height:0; background:none; overflow:visible; isolation:auto; }
 
   .org-dash .orb{ position:absolute; border-radius:50%; filter:blur(100px); z-index:0; pointer-events:none; }
   .org-dash .orb-1{ width:560px; height:560px; top:-220px; right:-160px; background:radial-gradient(circle, rgba(37,99,235,0.08), transparent 70%); }
   .org-dash .orb-2{ width:480px; height:480px; bottom:-200px; left:-160px; background:radial-gradient(circle, rgba(37,99,235,0.06), transparent 70%); }
 
-  .org-dash .page{ position:relative; z-index:2; max-width:1180px; margin:0 auto; padding:44px 32px 90px; }
+  .org-dash .page{ position:relative; z-index:2; margin:0 auto; padding:4px 0 24px; }
 
   @keyframes org-rise{ from{ opacity:0; transform:translateY(14px);} to{ opacity:1; transform:translateY(0);} }
   .org-dash .rise{ animation:org-rise .6s cubic-bezier(.2,.7,.3,1) both; }
@@ -238,7 +246,7 @@ const styles = `
   .org-dash .row .value.faint{ color:var(--ink-faint); font-weight:500; }
 
   .org-dash .modal-overlay{
-    position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center;
+    position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center;
     background:rgba(15,23,42,0.45); padding:16px;
   }
   .org-dash .modal{
@@ -473,7 +481,7 @@ export function expectedFiscalYearEnd(start) {
 
 // Must stay at module scope: a component declared inside the page body is a new
 // type on every render, so React remounts the input and focus is lost per keystroke.
-const EditField = ({ id, label, value, onChange, textarea, mono, error, warn, maxLength, type = "text", hint, placeholder, autoFocus, required, inputMode, autoComplete }) => {
+const EditField = ({ id, label, value, onChange, onBlur, textarea, mono, error, warn, maxLength, type = "text", hint, placeholder, autoFocus, required, inputMode, autoComplete }) => {
   const Tag = textarea ? "textarea" : "input";
   const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(" ") || undefined;
   return (
@@ -483,7 +491,8 @@ const EditField = ({ id, label, value, onChange, textarea, mono, error, warn, ma
         id={id}
         type={textarea ? undefined : type}
         value={value || ""}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={type === "tel" ? phoneInput((e) => onChange(e.target.value)) : (e) => onChange(e.target.value)}
+        onBlur={onBlur}
         rows={textarea ? 3 : undefined}
         maxLength={maxLength}
         placeholder={placeholder}
@@ -645,22 +654,38 @@ export function orgFormChanges(form, original) {
 }
 
 // Mirrors the backend OrganizationUpdate rules (organizations/schemas.py).
-export function validateOrgForm(form) {
+/** Name problems shown while typing. A name saved before this rule stays valid until it is changed. */
+function orgNameProblems(form, original) {
+  const check = (key, label) => ((form[key] || "").trim() === (original?.[key] || "").trim() ? "" : organizationNameError(label, form[key]));
+  return { name: check("name", "Organization name"), legal_name: check("legal_name", "Legal name") };
+}
+
+/** Why this email can't be saved, or "". Covers the format, misspelled providers and impossible domains. */
+function orgEmailProblem(form, original) {
+  const email = (form.email || "").trim();
+  if (!email || email === (original?.email || "").trim()) return "";
+  const problem = checkEmail(email);
+  if (!problem) return "";
+  return problem.suggestion ? `${problem.message} Did you mean ${problem.suggestion}?` : problem.message;
+}
+
+export function validateOrgForm(form, original = null) {
   const errors = {};
+  const names = orgNameProblems(form, original);
   const val = (k) => (form[k] || "").trim();
   const name = val("name");
   if (!name) errors.name = "Organization name is required.";
   else if (name.length > 200) errors.name = "Organization name must be 200 characters or fewer.";
+  else if (names.name) errors.name = names.name;
+  if (names.legal_name) errors.legal_name = names.legal_name;
   const max = { legal_name: 255, city: 100, state: 100, country: 100, postal_code: 20, website: 500 };
   for (const [k, n] of Object.entries(max)) if (val(k).length > n) errors[k] = `Must be ${n} characters or fewer.`;
   const currency = val("currency");
   if (currency && !/^[A-Za-z]{3}$/.test(currency)) errors.currency = "Use a 3-letter currency code, e.g. USD.";
-  const email = val("email");
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = "Enter a valid email address.";
-  const phone = val("phone");
-  if (phone && (!/^[+\d\s().-]+$/.test(phone) || phone.replace(/\D/g, "").length < 6 || phone.replace(/\D/g, "").length > 15)) {
-    errors.phone = "Enter a valid phone number, e.g. +91 98765 43210.";
-  }
+  const email = orgEmailProblem(form, original);
+  if (email) errors.email = email;
+  const phone = phoneProblem(form.phone, { country: val("country") });
+  if (phone) errors.phone = phone;
   const website = val("website");
   if (website && !/^(https?:\/\/)?[^\s/$.?#]+\.[^\s]{2,}$/i.test(website)) errors.website = "Enter a valid website, e.g. https://example.com.";
   for (const k of ["fiscal_year_start", "fiscal_year_end"]) {
@@ -671,8 +696,7 @@ export function validateOrgForm(form) {
 }
 
 const StatTile = ({ glowColor, label, value, sub, valueColor }) => (
-  <div className="glass stat-tile">
-    <div className="glow" style={{ background: glowColor }} />
+  <div className="kpi-card kpi-edge stat-tile" style={{ "--kpi": glowColor }}>
     <p className="stat-label">{label}</p>
     <p className="stat-value" style={valueColor ? { color: valueColor } : undefined}>{value}</p>
     <p className="stat-sub">{sub}</p>
@@ -851,7 +875,10 @@ export default function OrgAdminOrganizationPage() {
     () => (showEdit && org ? orgFormChanges(editForm, orgToForm(org)) : {}),
     [showEdit, editForm, org],
   );
+  const nameProblems = showEdit && org ? orgNameProblems(editForm, orgToForm(org)) : {};
   const dirty = Object.keys(pendingChanges).length > 0;
+  // BUG-24: reloading, closing the tab or following a link asks first.
+  useUnsavedChangesGuard(dirty, "You have unsaved organization changes. Leave this page and discard them?");
 
   // Cancel discards edits; focus returns to the button that opened the dialog.
   const closeEdit = useCallback(() => {
@@ -886,11 +913,17 @@ export default function OrgAdminOrganizationPage() {
     setConfirmDiscard(false);
   };
 
+  // Checked when the user leaves the field, not after every letter.
+  const checkEmailField = () => {
+    const email = orgEmailProblem(editForm, orgToForm(org));
+    if (email) setFormErrors((e) => ({ ...e, email }));
+  };
+
   const setCountry = (country) => {
     const { form, notes } = applyCountryChange(editForm, country);
     setEditForm(form);
     setCountryNote(notes.length ? `${notes.join(" · ")} to match ${country}.` : null);
-    setFormErrors((e) => ({ ...e, country: undefined, state: undefined, currency: undefined }));
+    setFormErrors((e) => ({ ...e, country: undefined, state: undefined, currency: undefined, phone: undefined }));
     setConfirmDiscard(false);
   };
 
@@ -921,7 +954,7 @@ export default function OrgAdminOrganizationPage() {
   const handleSave = async (e) => {
     e?.preventDefault?.();
     if (saving) return; // no duplicate submissions
-    const errors = validateOrgForm(editForm);
+    const errors = validateOrgForm(editForm, orgToForm(org));
     setFormErrors(errors);
     if (Object.keys(errors).length) return;
     const changes = orgFormChanges(editForm, orgToForm(org));
@@ -938,7 +971,11 @@ export default function OrgAdminOrganizationPage() {
     } catch (err) {
       // Keep the dialog open with the user's input; the page still shows the
       // last saved values.
-      setSaveError(err?.message || "The organization could not be updated. Please try again.");
+      // A refused email (e.g. its domain takes no mail) is shown on its field.
+      if (changes.email && err?.status === 400 && /^email addresses at /i.test(err.message || "")) {
+        setFormErrors((e) => ({ ...e, email: err.message }));
+        document.getElementById("org-edit-email")?.focus();
+      } else setSaveError(err?.message || "The organization could not be updated. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -1293,7 +1330,10 @@ export default function OrgAdminOrganizationPage() {
         </div>
       )}
 
-      {showEdit && (
+      {/* In <body>, not in the page: .org-dash isolates its stacking context, so
+          a dialog inside it always sat under the fixed top bar (BUG-34). */}
+      {showEdit && createPortal(
+        <div className="org-dash org-dash-portal">
         <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
           <form className="glass modal" role="dialog" aria-modal="true" aria-labelledby="org-edit-title" aria-describedby="org-edit-sub" onSubmit={handleSave} noValidate>
             <div className="modal-head">
@@ -1322,8 +1362,8 @@ export default function OrgAdminOrganizationPage() {
               <section className="form-section" aria-labelledby="org-sec-identity">
                 <h3 className="form-section-title" id="org-sec-identity">Identity</h3>
                 <div className="form-grid">
-                  <EditField id="org-edit-name" label="Organization Name" value={editForm.name} onChange={setField("name")} error={formErrors.name} maxLength={200} required autoFocus autoComplete="organization" />
-                  <EditField id="org-edit-legal_name" label="Legal Name" value={editForm.legal_name} onChange={setField("legal_name")} error={formErrors.legal_name} maxLength={255} />
+                  <EditField id="org-edit-name" label="Organization Name" value={editForm.name} onChange={setField("name")} error={formErrors.name || nameProblems.name} maxLength={200} required autoFocus autoComplete="organization" />
+                  <EditField id="org-edit-legal_name" label="Legal Name" value={editForm.legal_name} onChange={setField("legal_name")} error={formErrors.legal_name || nameProblems.legal_name} maxLength={255} />
                 </div>
                 <IndustryField value={editForm.industry} onChange={setField("industry")} custom={industryCustom} setCustom={setIndustryCustom} />
               </section>
@@ -1331,7 +1371,7 @@ export default function OrgAdminOrganizationPage() {
               <section className="form-section" aria-labelledby="org-sec-contact">
                 <h3 className="form-section-title" id="org-sec-contact">Contact</h3>
                 <div className="form-grid-3">
-                  <EditField id="org-edit-email" label="Email" type="email" value={editForm.email} onChange={setField("email")} error={formErrors.email} autoComplete="email" />
+                  <EditField id="org-edit-email" label="Email" type="email" value={editForm.email} onChange={setField("email")} onBlur={checkEmailField} error={formErrors.email} autoComplete="email" />
                   <EditField id="org-edit-phone" label="Phone" type="tel" value={editForm.phone} onChange={setField("phone")} error={formErrors.phone} autoComplete="tel" placeholder="+1 555 010 0000" maxLength={30} />
                   <EditField id="org-edit-website" label="Website" type="url" value={editForm.website} onChange={setField("website")} error={formErrors.website} maxLength={500} placeholder="https://" />
                 </div>
@@ -1420,6 +1460,8 @@ export default function OrgAdminOrganizationPage() {
             </div>
           </form>
         </div>
+        </div>,
+        document.body
       )}
     </div>
   );

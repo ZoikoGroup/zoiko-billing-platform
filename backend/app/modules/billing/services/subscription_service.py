@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.exceptions import (
     AlreadyExistsException,
     BadRequestException,
+    ConflictException,
     NotFoundException,
 )
 from app.modules.billing.models import (
@@ -300,6 +301,10 @@ class SubscriptionService:
         plan = self.plan_repo.get_by_id(plan_id, organization_id)
         if not plan.is_active:
             raise BadRequestException("Subscription plan is not active")
+        self._refuse_duplicate(
+            organization_id, customer_id, plan, product_id=data.get("product_id"),
+            contract_id=data.get("contract_id"), start_date=data.get("start_date"),
+        )
         subscription_number = self._apply_subscription_settings(
             organization_id, customer_id, plan, subscription_number, data,
         )
@@ -391,6 +396,44 @@ class SubscriptionService:
         self._log_event(organization_id, sub.id, "created", None, {"subscription_number": subscription_number, "plan_id": plan_id, "currency": data["currency"]}, created_by=created_by)
         self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "Subscription", sub.id)
         return sub
+
+    def _refuse_duplicate(
+        self, organization_id: int, customer_id: int, plan, product_id: Optional[int] = None,
+        contract_id: Optional[int] = None, start_date: Optional[date] = None, ignore_id: Optional[int] = None,
+    ) -> None:
+        """One running subscription per customer and plan (BUG-58).
+
+        Not duplicates: subscriptions for two different products, ones that
+        belong to two different contracts (separate agreements), and one that
+        starts only after the existing one has cancelled at its term end."""
+        # Two requests at once for the same customer wait for each other here.
+        self.customer_service.repo.get_by_id_for_update(customer_id, organization_id)
+        query = self.db.query(Subscription).filter(
+            Subscription.organization_id == organization_id,
+            Subscription.customer_id == customer_id,
+            Subscription.plan_id == plan.id,
+            Subscription.status.in_([
+                BillingSubscriptionStatus.ACTIVE, BillingSubscriptionStatus.PAUSED, BillingSubscriptionStatus.PAST_DUE,
+            ]),
+        )
+        if ignore_id:
+            query = query.filter(Subscription.id != ignore_id)
+        for other in query.order_by(Subscription.id).all():
+            if product_id and other.product_id and product_id != other.product_id:
+                continue
+            if contract_id and other.contract_id and contract_id != other.contract_id:
+                continue
+            if other.cancel_at_period_end and start_date and other.current_term_end and start_date >= other.current_term_end:
+                continue
+            name = self.customer_service.get_customer(customer_id, organization_id)
+            name = name.display_name or name.company_name or "This customer"
+            status = other.status.value.replace("_", " ")
+            raise ConflictException(
+                f"{name} already has a subscription to the {plan.plan_name} plan ({other.subscription_number}, {status}). "
+                "Change its quantity, choose another plan, or cancel it first.",
+                error_code="DUPLICATE_SUBSCRIPTION",
+                extra={"subscription_id": other.id, "subscription_number": other.subscription_number},
+            )
 
     def update_subscription(self, sub_id: int, organization_id: int, updated_by: int, **data: Any) -> Subscription:
         data = filter_allowed(data, SUB_ALLOWED_FIELDS)
@@ -710,6 +753,10 @@ class SubscriptionService:
         new_plan = self.plan_repo.get_by_id(new_plan_id, organization_id)
         if not new_plan.is_active:
             raise BadRequestException("Target plan is not active")
+        self._refuse_duplicate(
+            organization_id, sub.customer_id, new_plan, product_id=sub.product_id,
+            contract_id=sub.contract_id, ignore_id=sub.id,
+        )
         old_plan_id = sub.plan_id
         old_unit_price = sub.unit_price
         sub.plan_id = new_plan_id
@@ -759,6 +806,11 @@ class SubscriptionService:
         if sub.status not in (BillingSubscriptionStatus.ACTIVE, BillingSubscriptionStatus.EXPIRED):
             raise BadRequestException("Subscription cannot be renewed")
         plan = sub.plan
+        if sub.status == BillingSubscriptionStatus.EXPIRED:
+            self._refuse_duplicate(
+                organization_id, sub.customer_id, plan, product_id=sub.product_id,
+                contract_id=sub.contract_id, ignore_id=sub.id,
+            )
         previous_next_billing = sub.next_billing_at
         sub.current_term_start = sub.current_term_end or date.today()
         sub.current_term_end = self._compute_next_billing_date(sub.current_term_start, plan.billing_period, organization_id)
@@ -837,6 +889,81 @@ class SubscriptionService:
             return {"skipped": True, "reason": "Term ended and auto-renewal is off", "subscription_id": sub.id}
         return None
 
+    def renewal_info(self, sub: Subscription) -> tuple:
+        """(renews?, source) -- the same rules _end_term_if_not_renewing and
+        compute_next_billing apply at the end of a term. source is one of
+        organization, cancels_at_period_end, one_time_plan, status."""
+        if sub.status in (BillingSubscriptionStatus.CANCELLED, BillingSubscriptionStatus.EXPIRED):
+            return False, "status"
+        if sub.cancel_at_period_end:
+            return False, "cancels_at_period_end"
+        if sub.plan and sub.plan.billing_period == BillingPeriod.ONE_TIME:
+            return False, "one_time_plan"
+        on = self._subscription_settings(sub.organization_id).get("enable_auto_renewal", True) is not False
+        return on, "organization"
+
+    def _manual_block_reason(self, sub: Subscription, today: Optional[date] = None) -> Optional[str]:
+        """Why an admin cannot generate an invoice now; None when they can.
+
+        A subscription that was never billed (for example, still in its
+        trial) can be invoiced early, once, for its first billing period.
+        After that each period is invoiced when it starts, so repeated clicks
+        never bill future periods."""
+        today = today or date.today()
+        if sub.status != BillingSubscriptionStatus.ACTIVE:
+            return f"Only an active subscription can be invoiced. This one is {sub.status.value.replace('_', ' ')}."
+        if sub.contract and sub.contract.status in CONTRACT_BLOCKED_STATUSES:
+            return f"The linked contract is {sub.contract.status.value}, so this subscription cannot be invoiced."
+        if sub.cancel_at_period_end:
+            return "This subscription is set to cancel at the end of its term, so no further invoice is created."
+        if not sub.last_billed_at:
+            return None
+        if sub.plan and sub.plan.billing_period == BillingPeriod.ONE_TIME:
+            return "This one-time subscription has already been invoiced."
+        if self._subscription_settings(sub.organization_id).get("enable_auto_renewal", True) is False:
+            return "Auto-renewal is off in Subscription Settings, so this subscription ends after the term already invoiced."
+        if sub.next_billing_at and sub.next_billing_at > today:
+            return (f"The current billing period is already invoiced. The next invoice can be generated on "
+                    f"{sub.next_billing_at.strftime('%d %b %Y').lstrip('0')}.")
+        return None
+
+    def _latest_invoice(self, sub: Subscription) -> Optional[Dict[str, Any]]:
+        inv = (
+            self.db.query(Invoice)
+            .filter(Invoice.organization_id == sub.organization_id, Invoice.subscription_id == sub.id,
+                    Invoice.deleted_at.is_(None))
+            .order_by(Invoice.id.desc())
+            .first()
+        )
+        return {"id": inv.id, "invoice_number": inv.invoice_number} if inv else None
+
+    def manual_invoice_preview(self, sub: Subscription) -> Dict[str, Any]:
+        reason = self._manual_block_reason(sub)
+        today = date.today()
+        return {
+            **self.billing_preview(sub, today, max_backdated_periods=None),
+            "can_generate": reason is None,
+            "reason": reason,
+            "early": bool(reason is None and sub.next_billing_at and sub.next_billing_at > today),
+            "in_trial": bool(sub.trial_end_date and sub.trial_end_date > today),
+            "latest_invoice": self._latest_invoice(sub) if reason else None,
+        }
+
+    def _term_price(self, sub: Subscription, organization_id: int) -> tuple:
+        """(unit price, note) for the period about to be billed. With
+        calendar-month alignment the first term is a short one (start date to
+        the 1st) and is billed for the days it covers, not a full period."""
+        price = Decimal(str(sub.unit_price or 0))
+        if sub.last_billed_at is None and plan_for_term_is_aligned(self, sub, organization_id):
+            _b = sub.next_billing_at or date.today()
+            _p = sub.plan.billing_period if sub.plan else BillingPeriod.MONTHLY
+            _short = (self._compute_next_billing_date(_b, _p, organization_id) - _b).days
+            _full = (self._anniversary_end(_b, _p) - _b).days
+            if 0 < _short < _full:
+                price = (price * Decimal(_short) / Decimal(_full)).quantize(Decimal("0.0001"))
+                return price, f" (pro rata {_short}/{_full} days to align billing to the 1st)"
+        return price, ""
+
     def backdated_periods(self, sub: Subscription, today: Optional[date] = None) -> int:
         """How many billing periods, starting at next_billing_at, have already
         ENDED (end <= today) -- i.e. how far back an automatic run would bill.
@@ -875,7 +1002,7 @@ class SubscriptionService:
         else:
             action = "invoice"
         calc = CalculationService.calculate_line_item(
-            quantity=Decimal(str(sub.quantity or 1)), unit_price=Decimal(str(sub.unit_price or 0)),
+            quantity=Decimal(str(sub.quantity or 1)), unit_price=self._term_price(sub, sub.organization_id)[0],
             discount_percentage=Decimal(str(sub.discount_percentage or 0)),
             tax_percentage=Decimal(str(sub.tax_percentage or 0)),
             is_tax_inclusive=getattr(sub, "is_tax_inclusive", False) or False,
@@ -893,7 +1020,7 @@ class SubscriptionService:
         }
 
     def generate_invoice(self, sub_id: int, organization_id: int, created_by: int,
-                         max_backdated_periods: Optional[int] = None) -> dict:
+                         max_backdated_periods: Optional[int] = None, manual: bool = False) -> dict:
         """
         Generate an invoice for a subscription that is due for billing.
 
@@ -934,6 +1061,14 @@ class SubscriptionService:
                 raise BadRequestException(
                     f"Cannot generate invoice: linked contract is {contract.status.value}"
                 )
+
+        # An admin pressing Generate Invoice: refuse with a reason and change
+        # nothing. Checked under the lock so a double click cannot bill twice.
+        if manual:
+            reason = self._manual_block_reason(sub)
+            if reason:
+                return {"skipped": True, "reason": reason, "next_billing_at": sub.next_billing_at,
+                        "latest_invoice": self._latest_invoice(sub)}
 
         ended = self._end_term_if_not_renewing(sub, organization_id)
         if ended is not None:
@@ -999,18 +1134,7 @@ class SubscriptionService:
 
         # Calculate line item amounts using CalculationService
         qty = Decimal(str(sub.quantity or 1))
-        price = Decimal(str(sub.unit_price or 0))
-        # Calendar-month alignment: the first term is a short one (start date to the 1st) and is billed
-        # for the days it covers, not a full period.
-        partial_note = ""
-        if sub.last_billed_at is None and plan_for_term_is_aligned(self, sub, organization_id):
-            _b = sub.next_billing_at or date.today()
-            _p = sub.plan.billing_period if sub.plan else BillingPeriod.MONTHLY
-            _short = (self._compute_next_billing_date(_b, _p, organization_id) - _b).days
-            _full = (self._anniversary_end(_b, _p) - _b).days
-            if 0 < _short < _full:
-                price = (price * Decimal(_short) / Decimal(_full)).quantize(Decimal("0.0001"))
-                partial_note = f" (pro rata {_short}/{_full} days to align billing to the 1st)"
+        price, partial_note = self._term_price(sub, organization_id)
         disc_pct = Decimal(str(sub.discount_percentage or 0))
         tax_pct = Decimal(str(sub.tax_percentage or 0))
         is_tax_inclusive = getattr(sub, 'is_tax_inclusive', False) or False

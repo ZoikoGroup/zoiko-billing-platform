@@ -232,6 +232,7 @@ async function executeRequest(path, { method = "GET", body, headers = {}, auth =
       if (data && typeof data.current_usage === "number") extra.currentUsage = data.current_usage;
       if (data && typeof data.limit === "number") extra.limit = data.limit;
       if (data && typeof data.remaining === "number") extra.remaining = data.remaining;
+      if (data?.trial === true) extra.trial = true;
       if (data && typeof data.plan_name === "string") extra.planName = data.plan_name;
     } catch {
       detail = res.status >= 500 ? GENERIC_SERVER_ERROR : res.statusText;

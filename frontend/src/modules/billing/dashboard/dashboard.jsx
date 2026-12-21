@@ -50,7 +50,7 @@ class WidgetErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]" role="region">
+        <div className="bg-white border border-slate-200 rounded-3xl p-6 card-shadow" role="region">
           <div className="flex flex-col items-center justify-center h-48 text-center">
             <AlertCircle className="h-8 w-8 text-slate-300 mb-2" />
             <p className="text-slate-600 text-sm font-medium">{this.props.title || "This section"} couldn't be displayed</p>
@@ -742,7 +742,7 @@ export default function ZoikoBillingModule() {
 
   if (initialPending) {
     return (
-      <div className="bg-transparent text-slate-800 p-6 font-sans min-h-screen">
+      <div className="text-slate-800">
         <div className="mb-6">
           <PageHeader
             crumbs={[{ label: "Billing", href: "/billing" }, { label: "Dashboard" }]}
@@ -758,7 +758,7 @@ export default function ZoikoBillingModule() {
 
   if (error && !d.full && !d.kpis) {
     return (
-      <div className="bg-transparent text-slate-800 p-6 font-sans min-h-screen">
+      <div className="text-slate-800">
         <div className="mb-6">
           <PageHeader
             crumbs={[{ label: "Billing", href: "/billing" }, { label: "Dashboard" }]}
@@ -782,7 +782,7 @@ export default function ZoikoBillingModule() {
   const insightsReady = !!(r.full && r.invoices && r.payments && r.activeSubscriptions);
 
   return (
-    <div className="bg-transparent text-slate-800 p-6 font-sans min-h-screen">
+    <div className="text-slate-800">
       <style>{`@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .no-print { display: none !important; } }`}</style>
 
       <div className="mb-6">
@@ -1103,7 +1103,7 @@ export default function ZoikoBillingModule() {
             {r.invoices && r.customers ? (
 <WidgetErrorBoundary title="Recent Invoices">
               <ChartCard title="Recent Invoices" action={<button onClick={() => navigate("/billing/invoices")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--color-brand)] transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
-                <DataTable columns={invoiceColumns} data={d.invoices.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/invoices/${row.id}`)} emptyTitle="No invoices yet" emptyMessage={null} emptyIcon={FileText} />
+                <DataTable columns={invoiceColumns} minWidth={0} data={d.invoices.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/invoices/${row.id}`)} emptyTitle="No invoices yet" emptyMessage={null} emptyIcon={FileText} />
               </ChartCard>
             </WidgetErrorBoundary>
             ) : <SkeletonTable />}
@@ -1111,7 +1111,7 @@ export default function ZoikoBillingModule() {
             {r.payments && r.customers ? (
 <WidgetErrorBoundary title="Recent Payments">
               <ChartCard title="Recent Payments" action={<button onClick={() => navigate("/billing/payments")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--color-brand)] transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
-                <DataTable columns={paymentColumns} data={d.payments.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/payments/${row.id}`)} emptyTitle="No payments yet" emptyMessage={null} emptyIcon={Receipt} />
+                <DataTable columns={paymentColumns} minWidth={0} data={d.payments.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/payments/${row.id}`)} emptyTitle="No payments yet" emptyMessage={null} emptyIcon={Receipt} />
               </ChartCard>
             </WidgetErrorBoundary>
             ) : <SkeletonTable />}
@@ -1121,7 +1121,7 @@ export default function ZoikoBillingModule() {
             {r.customers ? (
 <WidgetErrorBoundary title="Recent Customers">
               <ChartCard title="Recent Customers" action={<button onClick={() => navigate("/billing/customers")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--color-brand)] transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
-                <DataTable columns={customerColumns} data={d.customers.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/customers/${row.id}`)} emptyTitle="No customers yet" emptyMessage={null} emptyIcon={Users} />
+                <DataTable columns={customerColumns} minWidth={0} data={d.customers.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/customers/${row.id}`)} emptyTitle="No customers yet" emptyMessage={null} emptyIcon={Users} />
               </ChartCard>
             </WidgetErrorBoundary>
             ) : <SkeletonTable />}
@@ -1129,7 +1129,7 @@ export default function ZoikoBillingModule() {
             {r.expiringContracts && r.customers ? (
 <WidgetErrorBoundary title="Upcoming Renewals">
               <ChartCard title="Upcoming Renewals" action={<button onClick={() => navigate("/billing/contracts")} className="group/va inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--color-brand)] transition-colors hover:bg-brand-50 hover:text-[var(--color-brand-700)]">View all <ChevronRight size={14} className="transition-transform group-hover/va:translate-x-0.5" /></button>}>
-                <DataTable columns={renewalColumns} data={d.expiringContracts.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/contracts/${row.id}`)} emptyTitle="No upcoming renewals" emptyMessage={null} emptyIcon={Clock} />
+                <DataTable columns={renewalColumns} minWidth={0} data={d.expiringContracts.slice(0, 5)} onRowClick={(row) => row?.id && navigate(`/billing/contracts/${row.id}`)} emptyTitle="No upcoming renewals" emptyMessage={null} emptyIcon={Clock} />
               </ChartCard>
             </WidgetErrorBoundary>
             ) : <SkeletonTable />}

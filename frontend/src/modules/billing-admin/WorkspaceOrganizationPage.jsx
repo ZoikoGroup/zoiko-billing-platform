@@ -19,7 +19,7 @@ function Field({ label, value }) {
 
 function Card({ title, icon: Icon, children }) {
   return (
-    <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+    <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
       <div className="flex items-center gap-2.5 mb-5 pb-4 border-b border-slate-100">
         <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-linear-to-r from-brand to-brand-hover text-white shadow-sm">
           <Icon className="w-4 h-4" />
@@ -33,7 +33,7 @@ function Card({ title, icon: Icon, children }) {
 
 function StatTile({ label, value, sub }) {
   return (
-    <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 text-center">
+    <div className="kpi-card kpi-edge p-4">
       <p className="text-2xl font-bold text-slate-800">{value}</p>
       <p className="text-[11px] font-medium text-slate-500 mt-1">{label}</p>
       {sub && <p className="text-[10px] text-slate-500 mt-0.5">{sub}</p>}
@@ -82,7 +82,7 @@ export default function WorkspaceOrganizationPage() {
 
   if (loading) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8" style={{ background: "#ffffff", minHeight: "calc(100vh - 4rem)" }}>
+      <div>
         <div className="flex items-center justify-center py-20">
           <Loader2 className="w-6 h-6 animate-spin text-brand" />
         </div>
@@ -92,7 +92,7 @@ export default function WorkspaceOrganizationPage() {
 
   if (error) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8" style={{ background: "#ffffff", minHeight: "calc(100vh - 4rem)" }}>
+      <div>
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
       </div>
     );
@@ -108,7 +108,7 @@ export default function WorkspaceOrganizationPage() {
   const billingAdmins = org?.billing_admins ?? 0;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8" style={{ background: "#ffffff", minHeight: "calc(100vh - 4rem)" }}>
+    <div>
       <WorkspaceHeader
         title="Organization Profile"
         subtitle="Read-only billing administration view"
@@ -116,7 +116,7 @@ export default function WorkspaceOrganizationPage() {
         organization={org || config}
       />
 
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 mb-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 mb-6 card-shadow">
         <div className="flex items-center gap-4 mb-4">
           <div className="w-14 h-14 rounded-2xl bg-linear-to-br from-brand to-brand-hover flex items-center justify-center text-white shrink-0">
             <Building2 className="w-6 h-6" />

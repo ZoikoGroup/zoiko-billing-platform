@@ -111,20 +111,20 @@ function Section({ title, subtitle, icon: Icon, delay = 0, children }) {
 
 function Card({ className = "", children, ...rest }) {
   return (
-    <div className={`rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_4px_24px_rgba(15,23,42,0.04)] ${className}`} {...rest}>
+    <div className={`rounded-3xl border border-slate-200/80 bg-white p-5 card-shadow ${className}`} {...rest}>
       {children}
     </div>
   );
 }
 
 const TONES = {
-  brand: "from-brand-500 to-indigo-500",
-  blue: "from-sky-500 to-blue-500",
-  amber: "from-amber-400 to-orange-500",
-  red: "from-rose-500 to-red-500",
-  emerald: "from-emerald-500 to-teal-500",
+  brand: "#2563eb",
+  blue: "#0284c7",
+  amber: "#d97706",
+  red: "#e11d48",
+  emerald: "#059669",
   // Neutral: "no signal" must not borrow the green of a healthy one.
-  slate: "from-slate-400 to-slate-500",
+  slate: "#475569",
 };
 
 function KpiTile({ icon: Icon, tone = "brand", label, value, hint, onClick, delay }) {
@@ -133,14 +133,14 @@ function KpiTile({ icon: Icon, tone = "brand", label, value, hint, onClick, dela
       type="button"
       onClick={onClick}
       aria-label={`${label}: ${value}. ${hint}`}
-      className={`pd-rise group rounded-3xl border border-slate-200/80 bg-white p-5 text-left shadow-[0_4px_24px_rgba(15,23,42,0.04)] transition duration-200 hover:-translate-y-1 hover:shadow-[0_14px_30px_-12px_rgba(15,23,42,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40`}
-      style={{ animationDelay: `${delay}ms` }}
+      className="pd-rise kpi-card kpi-wash is-link group p-5 text-left"
+      style={{ animationDelay: `${delay}ms`, "--kpi": TONES[tone] || TONES.slate }}
     >
-      <span className={`flex h-10 w-10 items-center justify-center rounded-2xl bg-linear-to-br text-white shadow-sm ${TONES[tone] || TONES.slate}`}>
-        <Icon size={18} />
+      <span className="flex items-start justify-between gap-3">
+        <span className="kpi-label text-xs font-semibold uppercase leading-snug tracking-wider">{label}</span>
+        <span className="kpi-icon"><Icon size={18} /></span>
       </span>
-      <span className="mt-4 block text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</span>
-      <span className="mt-1 block text-2xl font-extrabold text-slate-900">{value}</span>
+      <span className="kpi-value mt-1 block text-2xl font-extrabold">{value}</span>
       <span className="mt-0.5 flex items-center justify-between text-[11px] text-slate-500">
         <span className="truncate">{hint}</span>
         <ArrowRight size={13} className="shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-brand-500" />
@@ -272,7 +272,7 @@ export default function CommandCenterHubPage() {
   }
 
   return (
-    <div className="min-w-0 max-w-full overflow-x-hidden bg-[#F8FAFC] p-4 text-slate-900 sm:p-6 lg:p-8">
+    <div className="min-w-0 max-w-full overflow-x-clip text-slate-900">
       <style>{DASHBOARD_STYLES}</style>
 
       {activeTab === "readiness" ? (
@@ -450,7 +450,7 @@ export default function CommandCenterHubPage() {
                 <Link
                   key={lens.lensKey}
                   to={lens.href}
-                  className="pd-rise group block rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_4px_24px_rgba(15,23,42,0.04)] transition duration-200 hover:-translate-y-1 hover:border-brand-200 hover:shadow-[0_14px_30px_-12px_rgba(79,70,229,0.35)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                  className="pd-rise group block rounded-3xl border border-slate-200/80 bg-white p-5 card-shadow transition duration-200 hover:-translate-y-1 hover:border-brand-200 hover:shadow-[0_14px_30px_-12px_rgba(79,70,229,0.35)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
                   style={{ animationDelay: `${320 + index * 40}ms` }}
                 >
                   <div className="flex items-center justify-between mb-4">

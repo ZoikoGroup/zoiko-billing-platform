@@ -8,7 +8,7 @@ Supports:
   - Column auto-detection and user-defined mapping
   - Validation of all customer fields (org-scoped, no cross-tenant leakage)
   - Duplicate detection scoped to current organization (customer_code / email)
-  - Preview with short-lived TTL cache (30 min, powered by cachetools)
+  - Preview with short-lived session (60 min since last use, shared by every worker)
   - Transactional confirm with partial-success result reporting
   - Template generation (CSV + XLSX) with accepted-values annotations
   - Full audit logging for every import operation
@@ -21,13 +21,16 @@ import io
 import json
 import logging
 import re
-import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from cachetools import TTLCache
 from sqlalchemy.orm import Session
 
+from app.modules.billing.services.import_session_store import (
+    delete_import_session,
+    load_import_session,
+    save_import_session,
+)
 from app.modules.billing.services.import_rows import is_comment_row
 from app.modules.billing.models import BillingAuditAction, BillingCustomer
 from app.modules.billing.schemas import CUSTOMER_PAYMENT_TERMS
@@ -158,14 +161,6 @@ VALID_STATUSES = {"active", "inactive", "suspended", "closed"}
 VALID_PAYMENT_TERMS = set(CUSTOMER_PAYMENT_TERMS)
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-
-# ---------------------------------------------------------------------------
-# Global TTL Cache — keyed by (session_id, organization_id)
-# Expires after 30 minutes automatically
-# ---------------------------------------------------------------------------
-
-_PREVIEW_CACHE: TTLCache = TTLCache(maxsize=512, ttl=1800)  # 30-minute TTL
-
 
 # ---------------------------------------------------------------------------
 # Result data classes (plain dicts; Pydantic schemas are in schemas.py)
@@ -417,7 +412,7 @@ class CustomerImportService:
     ) -> Dict[str, Any]:
         """
         Validate all rows, detect duplicates, build preview summary.
-        Caches the parsed+validated rows under a session_id (30 min TTL).
+        Caches the parsed+validated rows under a session_id (60 min since last use).
         """
         _check_file_size(file_bytes)
         headers, raw_rows = _detect_and_parse(file_bytes, filename)
@@ -524,16 +519,12 @@ class CustomerImportService:
                 processed.append(_row_result(row_num, raw_row, "valid", mapped=mapped))
                 counts["valid"] += 1
 
-        session_id = str(uuid.uuid4())
-        expires_at = datetime.utcnow().isoformat() + "Z+1800s"
-
-        _PREVIEW_CACHE[(session_id, organization_id)] = {
+        session_id, expires_at = save_import_session(self.db, "customer", organization_id, {
             "rows": processed,
-            "raw_rows": raw_rows,
             "column_map": effective_map,
             "duplicate_strategy": duplicate_strategy,
             "organization_id": organization_id,
-        }
+        })
 
         return {
             "session_id": session_id,
@@ -576,8 +567,7 @@ class CustomerImportService:
         the final slice completes, and the response reports whether more
         batches remain so the caller can show real progress.
         """
-        cache_key = (session_id, organization_id)
-        cached = _PREVIEW_CACHE.get(cache_key)
+        cached = load_import_session(self.db, "customer", organization_id, session_id)
         if not cached:
             raise ValueError(
                 "Import session has expired or is invalid. "
@@ -669,7 +659,7 @@ class CustomerImportService:
 
         # Only evict the cache once the final batch has been processed
         if is_complete:
-            _PREVIEW_CACHE.pop(cache_key, None)
+            delete_import_session(self.db, session_id)
 
         try:
             self.audit.log(

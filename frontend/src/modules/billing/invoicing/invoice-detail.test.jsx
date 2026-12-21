@@ -17,6 +17,7 @@ vi.mock("../../../service/billingService", () => ({
     getTimeline: vi.fn(() => Promise.resolve({ entries: [] })),
     listCommunications: vi.fn(() => Promise.resolve([])),
     create: vi.fn(),
+    duplicate: vi.fn(),
     bulkSetItems: vi.fn(() => Promise.resolve({})),
   },
   auditApi: {
@@ -58,7 +59,7 @@ beforeEach(() => {
 
 describe("InvoiceDetailPage — Duplicate Invoice", () => {
   it("shows the Subscription Limit Reached panel (not silence, not the raw key) when the monthly invoice limit is reached", async () => {
-    invoiceApi.create.mockRejectedValue(Object.assign(new Error("'billing.invoice.monthly_limit' limit (1000) exceeded."), {
+    invoiceApi.duplicate.mockRejectedValue(Object.assign(new Error("'billing.invoice.monthly_limit' limit (1000) exceeded."), {
       status: 403,
       code: "SUBSCRIPTION_LIMIT_REACHED",
       entity: "invoice",
@@ -80,7 +81,7 @@ describe("InvoiceDetailPage — Duplicate Invoice", () => {
   });
 
   it("shows a plain error banner (not the limit panel) for a non-entitlement duplicate failure, and stays open", async () => {
-    invoiceApi.create.mockRejectedValue(new Error("Network error"));
+    invoiceApi.duplicate.mockRejectedValue(new Error("Network error"));
 
     const dialog = await openDuplicateModal();
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate Invoice" }));
@@ -90,11 +91,16 @@ describe("InvoiceDetailPage — Duplicate Invoice", () => {
   });
 
   it("duplicates successfully and navigates to the new invoice", async () => {
-    invoiceApi.create.mockResolvedValue({ id: 8 });
+    invoiceApi.duplicate.mockResolvedValue({ id: 8 });
 
     const dialog = await openDuplicateModal();
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate Invoice" }));
 
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/billing/invoices/8"));
+    // BUG-12: one server call copies the invoice and its lines; the page no
+    // longer creates an empty draft and re-sends the lines itself.
+    expect(invoiceApi.duplicate).toHaveBeenCalledWith(7);
+    expect(invoiceApi.create).not.toHaveBeenCalled();
+    expect(invoiceApi.bulkSetItems).not.toHaveBeenCalled();
   });
 });

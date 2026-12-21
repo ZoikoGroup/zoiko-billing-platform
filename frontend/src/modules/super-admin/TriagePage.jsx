@@ -544,7 +544,7 @@ export default function TriagePage({ showReprocessing, embedded = false } = {}) 
   const refreshing = loading || jobsLoading;
 
   return (
-    <div className={embedded ? "space-y-6" : "space-y-6 p-4 sm:p-6 lg:p-8"}>
+    <div className="space-y-6">
       {embedded ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-slate-500">
@@ -577,7 +577,7 @@ export default function TriagePage({ showReprocessing, embedded = false } = {}) 
             { label: "SLA breaches", value: counts?.sla_breaches ?? 0, tone: (counts?.sla_breaches ?? 0) > 0 ? "text-rose-700" : "text-slate-800" },
             { label: "Breakers paused", value: engagedBreakers.length, tone: engagedBreakers.length > 0 ? "text-amber-700" : "text-slate-800" },
           ].map((stat) => (
-            <div key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-4">
+            <div key={stat.label} className="kpi-card kpi-edge p-4" style={{ "--kpi": /rose/.test(stat.tone) ? "#e11d48" : /amber/.test(stat.tone) ? "#d97706" : /emerald/.test(stat.tone) ? "#059669" : "#475569" }}>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{stat.label}</p>
               <p className={`mt-1 text-2xl font-extrabold ${stat.tone}`}>{stat.value}</p>
             </div>

@@ -53,7 +53,7 @@ class CreditNoteRepository(BaseRepository[CreditNote]):
         # are hybrid properties that lazy-load CreditNote.customer per row.
         # Eager-load so a page of credit notes doesn't trigger N+1 queries.
         from sqlalchemy.orm import joinedload
-        return query.options(joinedload(CreditNote.customer))
+        return query.options(joinedload(CreditNote.customer), joinedload(CreditNote.invoice))
 
     def get_by_number(self, organization_id: int, number: str) -> Optional[CreditNote]:
         return self.get_first(organization_id, credit_note_number=number)
@@ -276,7 +276,8 @@ class CreditNoteApplicationRepository(BaseRepository[CreditNoteApplication]):
         super().__init__(db, CreditNoteApplication)
 
     def list_by_credit_note(self, organization_id: int, credit_note_id: int) -> List[CreditNoteApplication]:
-        query = self.db.query(CreditNoteApplication).filter(
+        from sqlalchemy.orm import joinedload
+        query = self.db.query(CreditNoteApplication).options(joinedload(CreditNoteApplication.invoice)).filter(
             CreditNoteApplication.credit_note_id == credit_note_id,
         )
         query = self._org_filter(query, organization_id)

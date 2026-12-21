@@ -46,6 +46,19 @@ def run_once() -> dict:
         db.close()
 
 
+def _scheduled_run() -> Optional[dict]:
+    """The interval job: run_once(), but an unreachable database is one
+    warning line, not a full traceback every interval."""
+    from sqlalchemy.exc import OperationalError
+
+    try:
+        return run_once()
+    except OperationalError as exc:
+        logger.warning("Tax provider reconciliation skipped: database unreachable (%s).",
+                       str(getattr(exc, "orig", exc)).strip().splitlines()[0] if str(exc) else exc)
+        return None
+
+
 def start() -> None:
     global _scheduler
     if not settings.TAX_PROVIDER_RECONCILIATION_ENABLED:
@@ -59,7 +72,7 @@ def start() -> None:
     if _scheduler is not None:
         return
     _scheduler = BackgroundScheduler(timezone="UTC")
-    _scheduler.add_job(run_once, "interval", seconds=settings.TAX_PROVIDER_RECONCILIATION_INTERVAL_SECONDS,
+    _scheduler.add_job(_scheduled_run, "interval", seconds=settings.TAX_PROVIDER_RECONCILIATION_INTERVAL_SECONDS,
                        id=JOB_ID, max_instances=1, coalesce=True, replace_existing=True)
     _scheduler.start()
     logger.info("Tax provider reconciliation started (every %ss).", settings.TAX_PROVIDER_RECONCILIATION_INTERVAL_SECONDS)

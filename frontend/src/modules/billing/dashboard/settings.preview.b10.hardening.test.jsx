@@ -82,3 +82,13 @@ describe("B10-A template previews", () => {
     expect(m.preview).not.toHaveBeenCalled();
   });
 });
+
+describe("BUG-40 format preview", () => {
+  it("shows the same value as an amount and as a number", async () => {
+    render(<MemoryRouter><BillingSettingsPage /></MemoryRouter>);
+    const preview = await screen.findByLabelText("How your settings look");
+    const digits = (label) => within(preview).getByText(label).nextElementSibling.textContent.replace(/\D/g, "");
+    expect(digits("Amount")).toBe("12345678");
+    expect(digits("Number")).toBe("12345678");
+  });
+});

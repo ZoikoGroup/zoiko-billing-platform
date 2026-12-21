@@ -215,7 +215,7 @@ export default function ConfigurationGovernancePage({ embedded = false } = {}) {
   const matchCount = Object.values(grouped).reduce((sum, list) => sum + list.length, 0);
 
   return (
-    <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+    <div>
       {embedded ? (
         // Embedded as a tab of the Audit & Evidence hub: the hub renders the
         // tab-aware PageHeader itself, so this page suppresses its own (which

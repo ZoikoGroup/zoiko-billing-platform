@@ -6,9 +6,12 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.config import step_up_required
+from app.core.credential_rules import validate_public_email
+from app.core.person_name import validate_person_name
+from app.core.phone_rules import validate_phone
 from app.modules.auth.models import UserRole
 from app.modules.commercial.plan_limits import PlanMaxStorageGb, PlanMaxUsers, PlanPrice
 
@@ -165,6 +168,21 @@ class SuperAdminUserInviteRequest(BaseModel):
     phone: str = Field("", max_length=50)
     role: UserRole  # must be a TENANT role (org_admin/billing_admin/...) — validated in the service
     send_invite: bool = True
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def _check_name(cls, v: str, info) -> str:
+        return validate_person_name(v, "First name" if info.field_name == "first_name" else "Last name")
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, v: str) -> str:
+        return validate_public_email(v)
+
+    @field_validator("phone")
+    @classmethod
+    def _check_phone(cls, v: str) -> str:
+        return validate_phone(v)
 
 
 class UserRoleChangeRequest(BaseModel):

@@ -46,7 +46,7 @@ export default function EmailDeliveryStatusCard() {
               {last ? (
                 <>
                   {last.status === "SENT" ? "Delivered" : last.status === "SUPPRESSED" ? "Suppressed" : "Failed"}
-                  {" · "}{formatDisplayDateTime(last.at)}
+                  {" · "}{formatDisplayDateTime(last.at, { zone: true })}
                   {failed && last.reason && <span className="block text-xs">{last.reason}</span>}
                 </>
               ) : "No emails sent yet"}

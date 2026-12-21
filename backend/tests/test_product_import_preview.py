@@ -133,3 +133,19 @@ def test_reimport_restores_soft_deleted_product(db_session, service, org):
     assert revived.deleted_at is None
     assert revived.is_active is True
     assert revived.code == "SVC-WEB-001"
+
+
+def test_bug47_typed_zero_price_is_an_error_and_overwrite_keeps_the_price(db_session, service, org):
+    from app.modules.billing.models import Product
+
+    zero = b"Name *,SKU / Code *,Type *,Unit Price\nMonitor,M-1,good,0\nPlan,P-1,subscription,0\n"
+    res = _preview(service, org, zero, "p.csv")
+    assert [r["status"] for r in res["rows"]] == ["invalid", "valid"]
+    assert "greater than 0" in res["rows"][0]["errors"][0]
+
+    db_session.add(Product(organization_id=org.id, name="Svc", code="SVC-1", default_price="80.00", currency="USD"))
+    db_session.commit()
+    res = _preview(service, org, CSV_BYTES, "p.csv")
+    out = service.confirm_import(res["session_id"], org.id, 1, duplicate_strategy="overwrite")
+    assert out["failed"] == 0, out
+    assert float(db_session.query(Product).filter_by(code="SVC-1").one().default_price) == 80

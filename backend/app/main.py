@@ -39,6 +39,7 @@ from app.core.exceptions import (
     ZoikoException,
     zoiko_exception_handler,
     generic_exception_handler,
+    data_error_handler,
     validation_exception_handler,
     http_exception_handler,
 )
@@ -101,6 +102,8 @@ warnings.filterwarnings(
 async def lifespan(app: FastAPI):
     from app.core.startup_guards import validate_production_secrets
     validate_production_secrets(settings)
+    from app.core.startup_guards import warn_local_urls
+    warn_local_urls(settings)
     if not settings.DEBUG:
         mfa_key = (settings.MFA_ENCRYPTION_KEY or "").strip()
         if not mfa_key:
@@ -127,15 +130,24 @@ async def lifespan(app: FastAPI):
             "Redis cache backend unavailable; using in-process fallback "
             "(set REDIS_URL to enable a shared cache)."
         )
+    db_unreachable = False
     try:
         initialize_database()
     except Exception as exc:
+        from sqlalchemy.exc import OperationalError
+
+        db_unreachable = isinstance(exc, OperationalError)
         logger.warning(
             "Database initialization failed (%s). "
             "The backend will start but API endpoints requiring the database "
             "will return 503 until the database becomes reachable.",
             exc,
         )
+        if db_unreachable:
+            logger.warning(
+                "Database unreachable: skipping the startup column, rule-pack and scheduler checks "
+                "(each would wait for its own connection timeout). Restart once the database is back."
+            )
     # Deliberately OUTSIDE the try/except above: a database that's
     # reachable but missing a column running code depends on is not a
     # transient condition like the connectivity/not-yet-migrated cases
@@ -143,17 +155,21 @@ async def lifespan(app: FastAPI):
     # Raises SystemExit (uncaught here, same as the BILLING_SECRET_KEY/
     # MFA_ENCRYPTION_KEY checks above) rather than starting in a state that
     # will throw confusing errors on first use of that column.
-    verify_critical_columns_present()
+    if not db_unreachable:
+        verify_critical_columns_present()
     # ZB-TAX-ARCH-001 Phase 4d-0: refuse an unsafe provider secret store.
     from app.modules.tax.secret_store import verify_secret_store_at_startup
     verify_secret_store_at_startup()
     # ZB-TAX-ARCH-001 Phase 8: alert (P1) if pack code drifted from its
     # approved hash. Never stops the app; the engine fails closed per pack.
     from app.modules.tax.rule_pack_integrity import verify_rule_packs_at_startup
-    verify_rule_packs_at_startup()
+    if not db_unreachable:
+        verify_rule_packs_at_startup()
     from app.core.worker_safety import warn_if_multiworker_without_redis
     warn_if_multiworker_without_redis(settings)
-    if settings.ENABLE_RECURRING_BILLING_SCHEDULER:
+    if settings.ENABLE_RECURRING_BILLING_SCHEDULER and db_unreachable:
+        logger.warning("Recurring billing scheduler not started: the database was unreachable at startup.")
+    elif settings.ENABLE_RECURRING_BILLING_SCHEDULER:
         from app.core.scheduler import start_scheduler
         start_scheduler()
     else:
@@ -193,6 +209,9 @@ from starlette.exceptions import HTTPException as _StarletteHTTPException
 
 app.add_exception_handler(_RVE, validation_exception_handler)
 app.add_exception_handler(_StarletteHTTPException, http_exception_handler)
+from sqlalchemy.exc import DataError as _DataError
+
+app.add_exception_handler(_DataError, data_error_handler)
 app.add_exception_handler(Exception, generic_exception_handler)
 
 

@@ -203,6 +203,10 @@ class BaseRepository(Generic[ModelType]):
         for field, value in filters.items():
             if value is not None:
                 query = self._apply_filter(query, field, value)
+        # Same eager loads as list_paginated: without them every row's
+        # customer / plan / quotation was lazy-loaded one query at a time
+        # (e.g. /contracts/active and /subscriptions/active ran 2 queries per row).
+        query = self._apply_eager_loads(query)
         return query.all()
 
     # ── Paginated List —───────────────────────────────────────────────────────

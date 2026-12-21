@@ -214,3 +214,15 @@ describe("BUG-05 import result stays visible", () => {
     await waitFor(() => expect(screen.queryByText("Import Complete!")).not.toBeInTheDocument());
   });
 });
+
+describe("BUG-32 the limit is named as the trial's during a free trial", () => {
+  it("banner and limit panel say free trial, not plan", async () => {
+    m.planLimits.mockResolvedValue({ ...limits(5, 5), trial: true });
+    await renderPage();
+    const banner = await screen.findByTestId("customer-limit-banner");
+    expect(banner).toHaveTextContent("You've reached your free trial's limit of 5 customers.");
+    expect(banner).toHaveTextContent("Activate a paid plan to add more customers.");
+    fireEvent.click(screen.getByRole("button", { name: /new customer/i }));
+    expect(await screen.findByText(/Your free trial allows a maximum of 5 customers/)).toBeInTheDocument();
+  });
+});

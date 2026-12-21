@@ -44,9 +44,14 @@ function todayIsoDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function StatusBadge({ status }) {
-  return <SharedStatusBadge status={status} />;
+// A deactivated rule shows as Inactive whatever its stored status; the server's
+// status filter reads it the same way.
+function StatusBadge({ item }) {
+  return <SharedStatusBadge status={item.is_active === false ? "inactive" : item.status} />;
 }
+
+// Already switched on (a scheduled rule starts by itself on its date).
+const isRunning = (item) => item.is_active && (item.status === "active" || item.status === "scheduled");
 
 const EMPTY_FORM = {
   name: "", code: "", description: "", rule_type: "percentage_discount", scope: "global",
@@ -257,7 +262,7 @@ function DetailModal({ show, onClose, item }) {
           <div><span className="text-slate-500">Scope:</span> <span className="ml-2 capitalize">{item.scope}</span></div>
           <div><span className="text-slate-500">Value:</span> <span className="ml-2">{item.value_type === "percentage" ? `${item.value}%` : `$${item.value}`}</span></div>
           <div><span className="text-slate-500">Priority:</span> <span className="ml-2">{item.priority}</span></div>
-          <div><span className="text-slate-500">Status:</span> <span className="ml-2"><StatusBadge status={item.status} /></span></div>
+          <div><span className="text-slate-500">Status:</span> <span className="ml-2"><StatusBadge item={item} /></span></div>
           <div><span className="text-slate-500">Usage:</span> <span className="ml-2">{item.usage_count ?? 0}{item.usage_limit ? ` / ${item.usage_limit}` : ""}</span></div>
           <div><span className="text-slate-500">Effective:</span> <span className="ml-2">{formatDisplayDate(item.effective_from)}{item.effective_to ? ` — ${formatDisplayDate(item.effective_to)}` : ""}</span></div>
           <div><span className="text-slate-500">Stackable:</span> <span className="ml-2">{item.stackable ? "Yes" : "No"}</span></div>
@@ -348,8 +353,8 @@ export default function PricingRulesPage() {
               <option value="expired">Expired</option>
               <option value="scheduled">Scheduled</option>
             </select>
-            {/* active_only=false: deactivated rules are listed ALONGSIDE active
-                ones (it never meant "only inactive" -- use Status for that). */}
+            {/* Deactivated rules listed ALONGSIDE the others; Status = Inactive
+                lists only them, with or without this box. */}
             <label className="flex items-center gap-2 text-sm text-slate-600 px-1" title="Also list deactivated rules">
               <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
               Include deactivated
@@ -378,11 +383,11 @@ export default function PricingRulesPage() {
                 { key: "type", label: "Type", render: (item) => <span className="text-sm capitalize">{item.rule_type?.replace("_", " ")}</span> },
                 { key: "scope", label: "Scope", render: (item) => <span className="text-sm capitalize">{item.scope}</span> },
                 { key: "priority", label: "Priority", align: "center", render: (item) => <span className="text-sm">{item.priority}</span> },
-                { key: "status", label: "Status", render: (item) => <><StatusBadge status={item.status} /></> },
+                { key: "status", label: "Status", render: (item) => <><StatusBadge item={item} /></> },
                 { key: "effective", label: "Effective", render: (item) => <span className="text-sm">{formatDisplayDate(item.effective_from)}{item.effective_to ? ` — ${formatDisplayDate(item.effective_to)}` : ""}</span> },
                 { key: "actions", label: "Actions", align: "right", mobileRole: "actions", render: (item) => <><button onClick={() => setViewItem(item)} className="text-brand-600 hover:text-brand-700 text-sm mr-3">View</button>
                       <button onClick={() => { setEditRule(item); setShowForm(true); }} className="text-blue-600 hover:text-blue-800 text-sm mr-3"><Pencil size={14} className="inline" /> Edit</button>
-                      {item.is_active ? (
+                      {isRunning(item) ? (
                         <button onClick={async () => { try { await pricingRuleApi.deactivate(item.id); fetchData(); } catch (e) { setError(e.message); } }} className="text-red-500 hover:text-red-700 text-sm">Deactivate</button>
                       ) : (
                         <button onClick={async () => { try { await pricingRuleApi.activate(item.id); fetchData(); } catch (e) { setError(e.message); } }} className="text-green-600 hover:text-green-800 text-sm">Activate</button>

@@ -348,6 +348,11 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 5
     DB_POOL_TIMEOUT: float = 10.0
+    # Seconds to wait for a new database connection before giving up. Without
+    # it libpq waits on the OS TCP timeout (~2 minutes on Windows), so an
+    # unreachable database stalled startup for minutes and every request for
+    # 2+ minutes before its 503. A connect_timeout in the URL takes precedence.
+    DB_CONNECT_TIMEOUT: int = 10
     DB_POOL_RECYCLE: int = 1800
     DB_POOL_PRE_PING: bool = True
     DB_POOL_WAIT_WARN_SECONDS: float = 1.0

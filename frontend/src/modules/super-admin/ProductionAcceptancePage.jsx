@@ -280,7 +280,7 @@ export default function ProductionAcceptancePage({ embedded = false } = {}) {
   const headline = describeHeadline({ counts, attention });
 
   return (
-    <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+    <div>
       {!embedded && (
         <PageHeader
           title="Production Readiness"

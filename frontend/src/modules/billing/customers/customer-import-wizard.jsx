@@ -5,6 +5,7 @@ import {
   RotateCcw, Copy, Eye, ChevronDown, Users,
 } from "lucide-react";
 import { customerApi } from "../../../service/billingService";
+import { IMPORT_INTERRUPTED_MESSAGE, isImportSessionExpired, PREVIEW_CHANGED_MESSAGE, sameImportPreview } from "../../../utils/import-session";
 import { SubscriptionLimitReached } from "../../../components/billing-shared";
 
 // A failed row the backend refused because the plan's customer cap was hit
@@ -209,6 +210,24 @@ export default function CustomerImportWizard({ onClose, onImported, customerLimi
 
   // ── Step 2 → 4: Preview (validate + map) ──────────────────────────────────
 
+  const requestPreview = () => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("column_map", JSON.stringify(columnMap));
+    fd.append("duplicate_strategy", duplicateStrategy);
+    return customerApi.importPreview(fd);
+  };
+
+  const showPreview = (result) => {
+    setPreview(result);
+    // Auto-initialise per-row actions for duplicates using global strategy
+    const actions = {};
+    (result.rows || []).forEach(row => {
+      if (row.status === "duplicate") actions[row.row_index] = duplicateStrategy === "review" ? "skip" : duplicateStrategy;
+    });
+    setPerRowActions(actions);
+  };
+
   // `advance` controls whether a successful call moves the wizard on to the
   // results step (step 4). It's false for the initial call made right after
   // upload — that call exists purely to read the file's columns for the
@@ -218,18 +237,7 @@ export default function CustomerImportWizard({ onClose, onImported, customerLimi
     setLoading(true);
     setError(null);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("column_map", JSON.stringify(columnMap));
-      fd.append("duplicate_strategy", duplicateStrategy);
-      const result = await customerApi.importPreview(fd);
-      setPreview(result);
-      // Auto-initialise per-row actions for duplicates using global strategy
-      const actions = {};
-      (result.rows || []).forEach(row => {
-        if (row.status === "duplicate") actions[row.row_index] = duplicateStrategy === "review" ? "skip" : duplicateStrategy;
-      });
-      setPerRowActions(actions);
+      showPreview(await requestPreview());
       if (advance) setStep(4);
     } catch (e) {
       setError(e.message || "Preview failed. Please check your file and try again.");
@@ -258,15 +266,33 @@ export default function CustomerImportWizard({ onClose, onImported, customerLimi
 
     try {
       let offset = 0;
+      let sessionId = preview.session_id;
       let isComplete = false;
       while (!isComplete) {
-        const batch = await customerApi.importConfirm({
-          session_id: preview.session_id,
+        const sendBatch = () => customerApi.importConfirm({
+          session_id: sessionId,
           duplicate_strategy: duplicateStrategy,
           per_row_actions: perRowActions,
           offset,
           batch_size: CONFIRM_BATCH_SIZE,
         });
+        let batch;
+        try {
+          batch = await sendBatch();
+        } catch (e) {
+          if (!isImportSessionExpired(e)) throw e;
+          if (offset > 0) throw new Error(IMPORT_INTERRUPTED_MESSAGE(offset, preview.total));
+          // Nothing was imported yet: preview the same file again and carry on.
+          const fresh = await requestPreview();
+          if (!sameImportPreview(preview, fresh)) {
+            showPreview(fresh);
+            setError(PREVIEW_CHANGED_MESSAGE);
+            return;
+          }
+          setPreview(fresh); // same rows, so the user's per-row choices still apply
+          sessionId = fresh.session_id;
+          batch = await sendBatch();
+        }
         accumulated.imported += batch.imported;
         accumulated.skipped += batch.skipped;
         accumulated.failed += batch.failed;
@@ -516,11 +542,11 @@ export default function CustomerImportWizard({ onClose, onImported, customerLimi
           <div role="alert" data-testid="import-limit-warning" className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-800">
             <AlertTriangle size={14} className="flex-shrink-0 mt-0.5" />
             <span>
-              Your plan allows {customerLimit.limit} {(terminology?.plural || "customers").toLowerCase()} and you have {customerLimit.used}
+              Your {customerLimit.trial ? "free trial" : "plan"} allows {customerLimit.limit} {(terminology?.plural || "customers").toLowerCase()} and you have {customerLimit.used}
               {customerLimit.remaining > 0
                 ? `, so only the first ${customerLimit.remaining} new ${customerLimit.remaining === 1 ? "row" : "rows"} will be imported. The rest will fail.`
                 : ", so no new rows can be imported."}
-              {" "}Upgrade your plan to add more.
+              {" "}{customerLimit.trial ? "Activate a paid plan" : "Upgrade your plan"} to add more.
             </span>
           </div>
         )}
@@ -624,14 +650,14 @@ export default function CustomerImportWizard({ onClose, onImported, customerLimi
               error={{
                 code: "SUBSCRIPTION_LIMIT_REACHED",
                 entity: "customer",
-                ...(customerLimit ? { limit: customerLimit.limit, currentUsage: customerLimit.used } : {}),
+                ...(customerLimit ? { limit: customerLimit.limit, currentUsage: customerLimit.used, trial: customerLimit.trial } : {}),
               }}
               terminology={terminology}
               onPrimaryAction={onViewSubscription}
               primaryActionLabel="Upgrade plan"
             />
             <p className="mt-2 text-xs text-amber-800">
-              {limitFailures.length} {limitFailures.length === 1 ? "row was" : "rows were"} not imported because your plan's limit was reached.
+              {limitFailures.length} {limitFailures.length === 1 ? "row was" : "rows were"} not imported because your {customerLimit?.trial ? "free trial's" : "plan's"} limit was reached.
             </p>
           </div>
         )}

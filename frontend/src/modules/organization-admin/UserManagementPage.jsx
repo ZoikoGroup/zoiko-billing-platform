@@ -30,6 +30,10 @@ import {
   Filter,
 } from "lucide-react";
 import { formatRelativeTime } from "../../utils/billing-helpers";
+import { phoneInput, phoneProblem, PHONE_HINT } from "../../utils/phone-rules";
+import { personNameError } from "../../utils/text-validation";
+import { checkEmail } from "../../utils/credential-rules";
+import EmailFieldError from "../../components/EmailFieldError";
 
 const INK = "#0F172A";
 const INK_SOFT = "#374151";
@@ -88,12 +92,10 @@ function initials(first, last) {
 
 const EMPTY_FORM = { first_name: "", last_name: "", email: "", phone: "", role: ROLES.BILLING_ADMIN, send_invite: true };
 
-function SummaryCard({ icon: Icon, label, value, color, bg }) {
+function SummaryCard({ icon: Icon, label, value, color }) {
   return (
-    <div className="rounded-xl border p-4 flex items-center gap-3" style={{ background: "#fff", borderColor: LINE }}>
-      <div className="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: bg }}>
-        <Icon className="w-5 h-5" style={{ color }} />
-      </div>
+    <div className="kpi-card kpi-edge p-4 flex items-center gap-3" style={{ "--kpi": color }}>
+      <span className="kpi-icon"><Icon className="w-5 h-5" /></span>
       <div>
         <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: INK_FAINT }}>{label}</p>
         <p className="text-xl font-bold tracking-tight leading-none mt-0.5" style={{ color: INK }}>{value}</p>
@@ -138,6 +140,7 @@ export default function OrgAdminUserManagementPage() {
 
   const [showInvite, setShowInvite] = useState(false);
   const [inviteForm, setInviteForm] = useState(EMPTY_FORM);
+  const [emailChecked, setEmailChecked] = useState(false);
   const [editUser, setEditUser] = useState(null);
   const [editForm, setEditForm] = useState({});
   const [confirmAction, setConfirmAction] = useState(null);
@@ -194,21 +197,46 @@ export default function OrgAdminUserManagementPage() {
 
   const showToast = (msg, type = "success") => setToast({ msg, type });
 
+  // BUG-23: shown under the phone field; a number with a problem is not saved.
+  const invitePhoneError = phoneProblem(inviteForm?.phone);
+  // BUG-28: names as they are typed; an already saved name is only checked once changed.
+  const inviteNameErrors = {
+    first_name: personNameError("First name", inviteForm?.first_name),
+    last_name: personNameError("Last name", inviteForm?.last_name),
+  };
+  const editNameErrors = {
+    first_name: editForm?.first_name !== editUser?.first_name ? personNameError("First name", editForm?.first_name) : "",
+    last_name: editForm?.last_name !== editUser?.last_name ? personNameError("Last name", editForm?.last_name) : "",
+  };
+  // BUG-30: checked once the field is left or the form is sent, not mid-typing.
+  const inviteEmailProblem = emailChecked && inviteForm?.email?.trim() ? checkEmail(inviteForm.email) : null;
+  const editPhoneError = phoneProblem(editForm?.phone);
+
   const openInvite = () => {
     setInviteForm(EMPTY_FORM);
+    setEmailChecked(false);
     setFormError(null);
     setShowInvite(true);
   };
 
   const submitInvite = async () => {
     setFormError(null);
-    if (!inviteForm.first_name || !inviteForm.last_name || !inviteForm.email) {
+    setEmailChecked(true);
+    if (!inviteForm.first_name.trim() || !inviteForm.last_name.trim() || !inviteForm.email.trim()) {
       setFormError("First name, last name, and email are required.");
+      return;
+    }
+    const badField = inviteNameErrors.first_name ? "invite-user-first_name"
+      : inviteNameErrors.last_name ? "invite-user-last_name"
+      : checkEmail(inviteForm.email) ? "invite-user-email"
+      : invitePhoneError ? "invite-user-phone" : null;
+    if (badField) {
+      document.getElementById(badField)?.focus();
       return;
     }
     setSubmitting(true);
     try {
-      const created = await inviteUser(inviteForm);
+      const created = await inviteUser({ ...inviteForm, email: inviteForm.email.trim() });
       setShowInvite(false);
       // P14 fix: the backend now reports the real SMTP outcome
       // (invite_email_sent) instead of the create call always implying
@@ -246,9 +274,18 @@ export default function OrgAdminUserManagementPage() {
 
   const submitEdit = async () => {
     setFormError(null);
+    const badField = editNameErrors.first_name ? "edit-user-first_name"
+      : editNameErrors.last_name ? "edit-user-last_name"
+      : editPhoneError ? "edit-user-phone" : null;
+    if (badField) {
+      document.getElementById(badField)?.focus();
+      return;
+    }
+    // Only what changed, so an older name the rule would refuse doesn't block other edits.
+    const changes = Object.fromEntries(Object.entries(editForm).filter(([k, v]) => v !== (editUser[k] ?? "")));
     setSubmitting(true);
     try {
-      await updateUser(editUser.id, editForm);
+      await updateUser(editUser.id, changes);
       setEditUser(null);
       showToast("User updated successfully.");
       fetchUsers(search, page * PAGE_SIZE);
@@ -354,10 +391,10 @@ export default function OrgAdminUserManagementPage() {
           </>
         ) : (
           <>
-            <SummaryCard icon={Users} label="Total" value={summary.total} color={PRIMARY} bg="#EFF6FF" />
-            <SummaryCard icon={CheckCircle} label="Active" value={summary.active} color={SUCCESS} bg="#D1FAE5" />
-            <SummaryCard icon={Mail} label="Invited" value={summary.invited} color="#7C3AED" bg="#EDE9FE" />
-            <SummaryCard icon={Ban} label="Deactivated" value={summary.suspended} color={DANGER} bg="#FEF2F2" />
+            <SummaryCard icon={Users} label="Total" value={summary.total} color={PRIMARY} />
+            <SummaryCard icon={CheckCircle} label="Active" value={summary.active} color={SUCCESS} />
+            <SummaryCard icon={Mail} label="Invited" value={summary.invited} color="#7C3AED" />
+            <SummaryCard icon={Ban} label="Deactivated" value={summary.suspended} color={DANGER} />
           </>
         )}
       </div>
@@ -616,43 +653,65 @@ export default function OrgAdminUserManagementPage() {
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>First name *</label>
+                  <label htmlFor="invite-user-first_name" className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>First name *</label>
                   <input
+                    id="invite-user-first_name"
                     value={inviteForm.first_name}
                     onChange={(e) => setInviteForm({ ...inviteForm, first_name: e.target.value })}
+                    maxLength={120}
+                    aria-invalid={inviteNameErrors.first_name ? true : undefined}
+                    aria-describedby={inviteNameErrors.first_name ? "invite-user-first_name-error" : undefined}
                     className="w-full text-sm px-3 py-2.5 rounded-lg border outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                    style={{ borderColor: LINE, color: INK }}
+                    style={{ borderColor: inviteNameErrors.first_name ? DANGER : LINE, color: INK }}
                   />
+                  {inviteNameErrors.first_name && <p id="invite-user-first_name-error" role="alert" className="mt-1 text-xs" style={{ color: DANGER }}>{inviteNameErrors.first_name}</p>}
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Last name *</label>
+                  <label htmlFor="invite-user-last_name" className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Last name *</label>
                   <input
+                    id="invite-user-last_name"
                     value={inviteForm.last_name}
                     onChange={(e) => setInviteForm({ ...inviteForm, last_name: e.target.value })}
+                    maxLength={120}
+                    aria-invalid={inviteNameErrors.last_name ? true : undefined}
+                    aria-describedby={inviteNameErrors.last_name ? "invite-user-last_name-error" : undefined}
                     className="w-full text-sm px-3 py-2.5 rounded-lg border outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                    style={{ borderColor: LINE, color: INK }}
+                    style={{ borderColor: inviteNameErrors.last_name ? DANGER : LINE, color: INK }}
                   />
+                  {inviteNameErrors.last_name && <p id="invite-user-last_name-error" role="alert" className="mt-1 text-xs" style={{ color: DANGER }}>{inviteNameErrors.last_name}</p>}
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Email *</label>
+                <label htmlFor="invite-user-email" className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Email *</label>
                 <input
+                  id="invite-user-email"
                   type="email"
                   value={inviteForm.email}
                   onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
+                  onBlur={() => setEmailChecked(true)}
+                  aria-invalid={inviteEmailProblem ? true : undefined}
+                  aria-describedby={inviteEmailProblem ? "invite-user-email-error" : undefined}
                   className="w-full text-sm px-3 py-2.5 rounded-lg border outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                  style={{ borderColor: LINE, color: INK }}
+                  style={{ borderColor: inviteEmailProblem ? DANGER : LINE, color: INK }}
                 />
+                <EmailFieldError id="invite-user-email-error" problem={inviteEmailProblem} onUse={(email) => setInviteForm({ ...inviteForm, email })} />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Phone (optional)</label>
+                  <label htmlFor="invite-user-phone" className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Phone (optional)</label>
                   <input
+                    id="invite-user-phone"
+                    type="tel"
                     value={inviteForm.phone}
-                    onChange={(e) => setInviteForm({ ...inviteForm, phone: e.target.value })}
+                    onChange={phoneInput((e) => setInviteForm({ ...inviteForm, phone: e.target.value }))}
+                    aria-invalid={invitePhoneError ? true : undefined}
+                    aria-describedby="invite-user-phone-note"
                     className="w-full text-sm px-3 py-2.5 rounded-lg border outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                    style={{ borderColor: LINE, color: INK }}
+                    style={{ borderColor: invitePhoneError ? DANGER : LINE, color: INK }}
                   />
+                  <p id="invite-user-phone-note" role={invitePhoneError ? "alert" : undefined} className="mt-1 text-xs" style={{ color: invitePhoneError ? DANGER : INK_FAINT }}>
+                    {invitePhoneError || PHONE_HINT}
+                  </p>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Role</label>
@@ -717,32 +776,49 @@ export default function OrgAdminUserManagementPage() {
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>First name</label>
+                  <label htmlFor="edit-user-first_name" className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>First name</label>
                   <input
+                    id="edit-user-first_name"
                     value={editForm.first_name}
                     onChange={(e) => setEditForm({ ...editForm, first_name: e.target.value })}
+                    maxLength={120}
+                    aria-invalid={editNameErrors.first_name ? true : undefined}
+                    aria-describedby={editNameErrors.first_name ? "edit-user-first_name-error" : undefined}
                     className="w-full text-sm px-3 py-2.5 rounded-lg border outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                    style={{ borderColor: LINE, color: INK }}
+                    style={{ borderColor: editNameErrors.first_name ? DANGER : LINE, color: INK }}
                   />
+                  {editNameErrors.first_name && <p id="edit-user-first_name-error" role="alert" className="mt-1 text-xs" style={{ color: DANGER }}>{editNameErrors.first_name}</p>}
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Last name</label>
+                  <label htmlFor="edit-user-last_name" className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Last name</label>
                   <input
+                    id="edit-user-last_name"
                     value={editForm.last_name}
                     onChange={(e) => setEditForm({ ...editForm, last_name: e.target.value })}
+                    maxLength={120}
+                    aria-invalid={editNameErrors.last_name ? true : undefined}
+                    aria-describedby={editNameErrors.last_name ? "edit-user-last_name-error" : undefined}
                     className="w-full text-sm px-3 py-2.5 rounded-lg border outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                    style={{ borderColor: LINE, color: INK }}
+                    style={{ borderColor: editNameErrors.last_name ? DANGER : LINE, color: INK }}
                   />
+                  {editNameErrors.last_name && <p id="edit-user-last_name-error" role="alert" className="mt-1 text-xs" style={{ color: DANGER }}>{editNameErrors.last_name}</p>}
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Phone</label>
+                <label htmlFor="edit-user-phone" className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Phone</label>
                 <input
+                  id="edit-user-phone"
+                  type="tel"
                   value={editForm.phone}
-                  onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                  onChange={phoneInput((e) => setEditForm({ ...editForm, phone: e.target.value }))}
+                  aria-invalid={editPhoneError ? true : undefined}
+                  aria-describedby="edit-user-phone-note"
                   className="w-full text-sm px-3 py-2.5 rounded-lg border outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                  style={{ borderColor: LINE, color: INK }}
+                  style={{ borderColor: editPhoneError ? DANGER : LINE, color: INK }}
                 />
+                <p id="edit-user-phone-note" role={editPhoneError ? "alert" : undefined} className="mt-1 text-xs" style={{ color: editPhoneError ? DANGER : INK_FAINT }}>
+                  {editPhoneError || PHONE_HINT}
+                </p>
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Role</label>

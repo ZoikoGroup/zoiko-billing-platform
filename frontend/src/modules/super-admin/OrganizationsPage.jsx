@@ -7,6 +7,10 @@ import {
   listOrganizations,
 } from "../../service/commercialService";
 import { getCurrencyInfo } from "../../utils/currency";
+import { phoneInput, phoneProblem, PHONE_HINT } from "../../utils/phone-rules";
+import { checkEmail } from "../../utils/credential-rules";
+import EmailFieldError from "../../components/EmailFieldError";
+import { organizationNameError } from "../../utils/text-validation";
 import { PageHeader, DataTable, SearchInput, Modal, Field, Button } from "../../components/billing-ui";
 import { Pagination, ErrorState, Spinner, SuccessMessage } from "../../components/billing-shared";
 import {
@@ -89,6 +93,7 @@ function CreateOrganizationModal({ open, onClose, onCreated }) {
   const [form, setForm] = useState(EMPTY_ORG_FORM);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [emailChecked, setEmailChecked] = useState(false);
   const countryDefaults = useCountryDefaults(open);
 
   // Reset to a blank form each time the modal is (re-)opened, so a prior
@@ -110,9 +115,19 @@ function CreateOrganizationModal({ open, onClose, onCreated }) {
     setForm((f) => ({ ...f, country, currency: match?.currency || f.currency }));
   }
 
+  const badEmail = form.email.trim() ? checkEmail(form.email) : null;
+  const emailProblem = emailChecked ? badEmail : null;
+  const nameError = organizationNameError("Organization name", form.organization_name);
+  const phoneError = phoneProblem(form.phone, { country: form.country });
+
   async function handleSubmit(e) {
     e.preventDefault();
     if (busy) return;
+    setEmailChecked(true);
+    if (nameError || badEmail || phoneError) {
+      document.getElementById(nameError ? "new-org-name" : badEmail ? "new-org-email" : "new-org-phone")?.focus();
+      return;
+    }
     if (!form.organization_name.trim()) {
       setError("Enter the organization's name.");
       return;
@@ -141,10 +156,11 @@ function CreateOrganizationModal({ open, onClose, onCreated }) {
       }
     >
       <form id="create-organization-form" onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
-        <Field label="Name" htmlFor="new-org-name" required className="sm:col-span-2">
+        <Field label="Name" htmlFor="new-org-name" required error={nameError} className="sm:col-span-2">
           <input
             id="new-org-name"
             required
+            aria-invalid={nameError ? true : undefined}
             value={form.organization_name}
             onChange={set("organization_name")}
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
@@ -163,9 +179,13 @@ function CreateOrganizationModal({ open, onClose, onCreated }) {
             id="new-org-email"
             type="email"
             value={form.email}
-            onChange={set("email")}
+            onChange={(e) => { set("email")(e); setEmailChecked(false); }}
+            onBlur={() => setEmailChecked(true)}
+            aria-invalid={emailProblem ? true : undefined}
+            aria-describedby={emailProblem ? "new-org-email-error" : undefined}
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
           />
+          <EmailFieldError id="new-org-email-error" problem={emailProblem} onUse={(email) => setForm((f) => ({ ...f, email }))} />
         </Field>
         <Field label="Address" htmlFor="new-org-address" className="sm:col-span-2">
           <input
@@ -175,11 +195,13 @@ function CreateOrganizationModal({ open, onClose, onCreated }) {
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
           />
         </Field>
-        <Field label="Phone" htmlFor="new-org-phone">
+        <Field label="Phone" htmlFor="new-org-phone" error={phoneError} hint={PHONE_HINT}>
           <input
             id="new-org-phone"
+            type="tel"
+            aria-invalid={phoneError ? true : undefined}
             value={form.phone}
-            onChange={set("phone")}
+            onChange={phoneInput(set("phone"))}
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
           />
         </Field>
@@ -339,8 +361,8 @@ function AccountStatusOverview({ counts, selected, onSelect }) {
             type="button"
             aria-pressed={active}
             onClick={() => onSelect(tile.key)}
-            className={`rounded-2xl border p-3.5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
-              active ? "border-brand-500 bg-brand-50 shadow-sm" : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm"
+            className={`kpi-card kpi-edge is-link p-3.5 text-left ${
+              active ? "is-active" : ""
             } ${empty && !active ? "opacity-60" : ""}`}
           >
             <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -640,7 +662,7 @@ export default function OrganizationsPage() {
   const fleetTotal = statusCounts ? Object.values(statusCounts).reduce((a, b) => a + b, 0) : null;
 
   return (
-    <div className="min-w-0 max-w-full space-y-8 overflow-x-hidden bg-[#0B1F4B]/3 py-8 sm:py-12 px-6 sm:px-8">
+    <div className="min-w-0 max-w-full space-y-6 overflow-x-clip">
       <PageHeader
         title="Organizations"
         description="Every tenant on the platform — account status, plan, trial time and users. Select a row to open the organization. Financial records stay behind privileged access."

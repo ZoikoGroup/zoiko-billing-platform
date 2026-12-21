@@ -84,7 +84,7 @@ export default function WorkspaceUsagePage() {
 
   if (loading) {
     return (
-      <div className="min-h-[calc(100vh-4rem)] bg-[#F8FAFC] flex items-center justify-center">
+      <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center">
         <div className="w-8 h-8 border-2 border-slate-200 border-t-[#1A56DB] rounded-full animate-spin" />
       </div>
     );
@@ -92,8 +92,8 @@ export default function WorkspaceUsagePage() {
 
   if (error) {
     return (
-      <div className="min-h-[calc(100vh-4rem)] bg-[#F8FAFC]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="min-h-[calc(100vh-4rem)]">
+        <div className="mx-auto w-full">
           <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
         </div>
       </div>
@@ -103,8 +103,8 @@ export default function WorkspaceUsagePage() {
   const { subscription, plan_code, plan_name, counters = [] } = data || {};
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-[#F8FAFC] text-[#1E293B]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="min-h-[calc(100vh-4rem)] text-[#1E293B]">
+      <div className="mx-auto w-full space-y-6">
         <div className="bg-[#1A56DB]/10 rounded-2xl p-6 border border-[#1A56DB]/20 shadow-xs">
           <div className="flex items-center gap-4 flex-wrap">
             <div className="w-14 h-14 rounded-2xl bg-[#1A56DB]/15 text-[#1A56DB] flex items-center justify-center shrink-0">
@@ -115,7 +115,8 @@ export default function WorkspaceUsagePage() {
                 Your organization's usage
               </span>
               <h1 className="text-2xl font-bold text-[#0B192C] mt-0.5 truncate">
-                {plan_name || "Plan"} {plan_code ? <span className="font-mono text-sm text-slate-400">({plan_code})</span> : null}
+                {/* BUG-9: the plan's name only, never its code "(business)". */}
+                {plan_name || (plan_code ? plan_code.replace(/[_-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()) : "Plan")}
               </h1>
               <p className="text-sm text-slate-500 mt-1 flex items-center gap-1.5">
                 <TrendingUp className="w-4 h-4 text-slate-400" />
@@ -129,9 +130,9 @@ export default function WorkspaceUsagePage() {
         <div className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs leading-5 text-blue-800 flex items-start gap-2">
           <Info className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            Only entitlement keys that route through the platform's usage metering ever produce a row here — a key with
-            no row simply hasn't been exercised, not necessarily unused. Limits are resolved live against your plan;
-            an unresolved limit is shown as unknown rather than guessed.
+            A feature appears here once your team has used something that counts toward a plan limit, so a missing
+            feature has simply not been used yet. Limits come from your current plan; if a limit can't be read right
+            now it shows as unknown rather than a guess.
           </span>
         </div>
 

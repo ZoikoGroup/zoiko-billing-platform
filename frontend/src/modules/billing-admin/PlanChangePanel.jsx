@@ -190,6 +190,13 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
 
   const plansFailed = !plansLoading && !(plans && plans.length > 0);
   const cards = [...(plansFailed ? CATALOG_CARDS : plans || []), ...(plansLoading ? [] : [ENTERPRISE_CARD])];
+  // BUG-71: as many columns as there are cards (2 paid plans + Enterprise
+  // left a blank fourth column). Full class names so Tailwind keeps them.
+  const planGridCols = {
+    1: "grid grid-cols-1 gap-4",
+    2: "grid grid-cols-1 gap-4 sm:grid-cols-2",
+    3: "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3",
+  }[cards.length] || "grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4";
 
   const isScheduled = pendingChange?.status === "scheduled";
   const isAwaitingPayment = pendingChange?.status === "pending";
@@ -309,7 +316,7 @@ export default function PlanChangePanel({ subscription, pendingChange, onChanged
               </span>
             </p>
           )}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className={planGridCols} data-testid="plan-cards-grid">
             {cards.map((plan) => {
               const key = catalogKeyFor(plan.plan_code);
               const cat = key ? PLAN_CATALOG[key] : null;

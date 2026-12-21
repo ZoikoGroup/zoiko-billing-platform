@@ -55,7 +55,7 @@ function StatusPill({ status }) {
 
 function Panel({ id, title, description, action, icon: Icon, children, className = "" }) {
   return (
-    <section id={id} className={`group/panel min-w-0 scroll-mt-24 rounded-3xl border border-slate-200 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.02)] transition-all duration-200 hover:border-slate-300 hover:shadow-[0_10px_30px_rgba(15,23,42,0.06)] ${className}`}>
+    <section id={id} className={`group/panel min-w-0 scroll-mt-24 rounded-3xl border border-slate-200 bg-white card-shadow transition-all duration-200 hover:border-slate-300 hover:shadow-[0_10px_30px_rgba(15,23,42,0.06)] ${className}`}>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
         <div className="flex min-w-0 items-start gap-3">
           {Icon && (
@@ -552,7 +552,7 @@ export default function ReportsPage() {
   const renderers = { revenue: renderRevenue, invoice: renderInvoices, payment: renderPayments, tax: renderTax, subscription: renderSubscriptions };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+    <div className="space-y-6">
       <DashboardHeader {...headerProps} />
 
       {loading ? (

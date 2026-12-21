@@ -8,7 +8,7 @@ Supports:
   - Column auto-detection and user-defined mapping
   - Validation of all product fields (with org-scoped category/tax lookups)
   - Duplicate detection scoped to current organization
-  - Preview with short-lived TTL cache (30 min, powered by cachetools)
+  - Preview with short-lived session (60 min since last use, shared by every worker)
   - Transactional confirm with partial-success result reporting
   - Auto-create missing categories (configurable)
   - Template generation (CSV + XLSX) with accepted-values annotations
@@ -22,14 +22,18 @@ import csv
 import io
 import logging
 import re
-import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from cachetools import TTLCache
 from sqlalchemy.orm import Session
 
+from app.modules.billing.services.import_session_store import (
+    delete_import_session,
+    load_import_session,
+    save_import_session,
+)
 from app.modules.billing.services.import_rows import is_comment_row
+from app.modules.billing.utils.validators import product_price_problem
 from app.modules.billing.models import BillingAuditAction, Product, ProductCategory
 from app.modules.billing.repositories.catalog import (
     ProductCategoryRepository,
@@ -153,14 +157,6 @@ VALID_STATUSES = {"active", "inactive"}
 # validation — rejects, while rejecting NPR, which the rest of the app
 # accepts). Now imported as an alias of the same canonical set every other
 # billing service validates against.
-
-# ---------------------------------------------------------------------------
-# Global TTL Cache — keyed by (session_id, organization_id)
-# Expires after 30 minutes automatically
-# ---------------------------------------------------------------------------
-
-_PREVIEW_CACHE: TTLCache = TTLCache(maxsize=512, ttl=1800)  # 30-minute TTL
-
 
 # ---------------------------------------------------------------------------
 # Result data classes (plain dicts; Pydantic schemas are in schemas.py)
@@ -396,7 +392,7 @@ class ProductImportService:
     ) -> Dict[str, Any]:
         """
         Validate all rows, detect duplicates, build preview summary.
-        Caches the parsed+validated rows under a session_id (30 min TTL).
+        Caches the parsed+validated rows under a session_id (60 min since last use).
 
         Returns:
           session_id: opaque token for confirm step
@@ -489,18 +485,13 @@ class ProductImportService:
                 processed.append(_row_result(row_num, raw_row, "valid", mapped=mapped))
                 counts["valid"] += 1
 
-        session_id = str(uuid.uuid4())
-        expires_at = datetime.utcnow().isoformat() + "Z+1800s"
-
-        # Cache: store (rows, duplicate_strategy, auto_create_categories, organization_id)
-        _PREVIEW_CACHE[(session_id, organization_id)] = {
+        session_id, expires_at = save_import_session(self.db, "product", organization_id, {
             "rows": processed,
-            "raw_rows": raw_rows,
             "column_map": effective_map,
             "duplicate_strategy": duplicate_strategy,
             "auto_create_categories": auto_create_categories,
             "organization_id": organization_id,
-        }
+        })
 
         return {
             "session_id": session_id,
@@ -552,8 +543,7 @@ class ProductImportService:
 
         Returns: ImportSummaryResult dict (plus total_rows/next_offset/is_complete).
         """
-        cache_key = (session_id, organization_id)
-        cached = _PREVIEW_CACHE.get(cache_key)
+        cached = load_import_session(self.db, "product", organization_id, session_id)
         if not cached:
             raise ValueError(
                 "Import session has expired or is invalid. "
@@ -634,7 +624,7 @@ class ProductImportService:
         # Only evict the cache once the final batch has been processed — an
         # in-progress multi-batch import still needs the remaining rows.
         if is_complete:
-            _PREVIEW_CACHE.pop(cache_key, None)
+            delete_import_session(self.db, session_id)
 
         # Audit: batch completed (the final batch's log line effectively
         # summarizes that batch, not the whole import — each batch is its own
@@ -1027,6 +1017,7 @@ class ProductImportService:
             mapped["currency"] = org_currency
 
         # --- Numeric fields ---
+        price_given = str(mapped.get("default_price") if mapped.get("default_price") is not None else "").strip() != ""
         for field_name, display_name in [
             ("default_price", "Unit Price"),
             ("default_discount", "Default Discount"),
@@ -1041,7 +1032,9 @@ class ProductImportService:
                 else:
                     if field_name == "default_discount" and not (0 <= numeric <= 100):
                         errors.append(f"Default Discount must be between 0 and 100. Got: {numeric}")
-                    elif field_name in ("default_price", "original_price", "tax_percentage") and numeric < 0:
+                    elif field_name == "tax_percentage" and not (0 <= numeric <= 100):
+                        errors.append(f"Tax Rate must be between 0 and 100. Got: {numeric}")
+                    elif field_name in ("default_price", "original_price") and numeric < 0:
                         errors.append(f"'{display_name}' cannot be negative. Got: {numeric}")
                     else:
                         mapped[field_name] = numeric
@@ -1050,6 +1043,11 @@ class ProductImportService:
                     mapped[field_name] = 0.0
                 else:
                     mapped.pop(field_name, None)
+        # A file may leave the price out (it is added later), but a typed 0 is a mistake (BUG-47).
+        if price_given and not any("Unit Price" in e for e in errors):
+            price_problem = product_price_problem(mapped.get("product_type"), mapped.get("default_price"))
+            if price_problem:
+                errors.append(f"Unit Price: {price_problem}")
 
         # --- Status ---
         status_raw = (mapped.get("status") or "").strip()
@@ -1159,7 +1157,9 @@ class ProductImportService:
             product_id=product_id,
             organization_id=organization_id,
             updated_by=user_id,
-            **{k: v for k, v in mapped.items() if k not in {"name", "code"}},
+            # No price in the file: keep the product's own instead of resetting it to 0.
+            **{k: v for k, v in mapped.items()
+               if k not in {"name", "code"} and not (k == "default_price" and not v)},
         )
 
     def _make_unique_code_and_name(

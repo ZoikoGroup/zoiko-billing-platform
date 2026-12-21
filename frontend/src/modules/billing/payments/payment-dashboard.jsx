@@ -357,7 +357,7 @@ export default function PaymentDashboardPage() {
       <ActionCenter items={paymentActionItems} />
 
       <div className={DASHBOARD_KPI_GRID}>
-        <StatCard title="Total Collected" value={Number(kpis.totalCollected)} currency={baseCurrency} icon={Wallet} color={CARD_GRADIENTS[0]} href="/billing/payments" sparkline={monthlyTrend.map((m) => m.amount)} />
+        <StatCard featured title="Total Collected" value={Number(kpis.totalCollected)} currency={baseCurrency} icon={Wallet} color={CARD_GRADIENTS[0]} href="/billing/payments" sparkline={monthlyTrend.map((m) => m.amount)} />
         <StatCard title="Total Payments" value={kpis.totalCount.toLocaleString()} icon={CreditCard} color={CARD_GRADIENTS[1]} href="/billing/payments" />
         <StatCard title="Pending" value={kpis.pendingCount.toLocaleString()} icon={Clock} color={CARD_GRADIENTS[2]} subtitle={formatDisplayCurrency(kpis.pendingAmount, baseCurrency)} href="/billing/payments?status=pending" />
         <StatCard title="Failed" value={kpis.failedCount.toLocaleString()} icon={XCircle} color={CARD_GRADIENTS[3]} href="/billing/payments?status=failed" />

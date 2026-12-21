@@ -318,7 +318,7 @@ export default function InvoiceDashboard() {
       {/* Headline financials \u2014 mirrors the Revenue / Outstanding / Paid / Overdue
           set required across every Billing dashboard. */}
       <div className={DASHBOARD_KPI_GRID}>
-        <EnterpriseStatCard title="Revenue" value={Number(kpis.totalRevenue)} currency={baseCurrency} icon={DollarSign} color={CARD_GRADIENTS[0]} href="/billing/invoicing/reports" sparkline={d.revenueTrend.map((r) => r.revenue ?? 0)} />
+        <EnterpriseStatCard featured title="Revenue" value={Number(kpis.totalRevenue)} currency={baseCurrency} icon={DollarSign} color={CARD_GRADIENTS[0]} href="/billing/invoicing/reports" sparkline={d.revenueTrend.map((r) => r.revenue ?? 0)} />
         <EnterpriseStatCard title="Outstanding" value={Number(kpis.outstandingAmount)} currency={baseCurrency} icon={Wallet} color={CARD_GRADIENTS[4]} href="/billing/invoices" />
         <EnterpriseStatCard title="Paid" value={Number(kpis.collectedAmount)} currency={baseCurrency} icon={CheckCircle} color={CARD_GRADIENTS[1]} href="/billing/invoices?status=paid" />
         <EnterpriseStatCard title="Overdue" value={Number(kpis.overdueAmount)} currency={baseCurrency} icon={AlertCircle} color={CARD_GRADIENTS[4]} href="/billing/invoices?status=overdue" />
@@ -479,7 +479,7 @@ export default function InvoiceDashboard() {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-slate-700 truncate">{act.action}</p>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Invoice #{act.invoice_id} &middot; {act.created_at ? formatDisplayDate(act.created_at) : "—"}
+                      Invoice {act.invoice_number || "—"} &middot; {act.created_at ? formatDisplayDate(act.created_at) : "—"}
                     </p>
                   </div>
                 </div>

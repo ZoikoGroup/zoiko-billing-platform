@@ -84,6 +84,12 @@ export const PLAN_CATALOG = {
 // (payment providers beyond Stripe, legal entities, API keys and request
 // limits, webhooks, sandboxes, SSO, proration, automated reconciliation);
 // those stay off the plan pages until they exist.
+// What a free trial allows for each of these, whatever the plan's own limit is.
+// Mirrors TRIAL_ITEM_LIMIT / TRIAL_ITEM_LIMIT_KEYS in the backend's
+// entitlement_resolver.py (customers, invoices, currencies).
+export const TRIAL_ITEM_LIMIT = 5;
+export const TRIAL_LIMITED_KEYS = ["billing.customer.max", "billing.invoice.monthly_limit", "currency.enabled.max"];
+
 export const LIMIT_META = [
   { key: "users", label: "Team Members / Seats", unit: "users", hint: "Users who can sign in, including pending invites." },
   { key: "billing.customer.max", label: "Customers", unit: "customers", hint: "Billing customers in this workspace." },

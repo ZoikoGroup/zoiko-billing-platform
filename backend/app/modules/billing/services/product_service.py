@@ -13,6 +13,7 @@ from app.modules.billing.repositories.catalog import (
 )
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import filter_allowed
+from app.modules.billing.utils.validators import product_price_problem
 
 PRODUCT_ALLOWED_FIELDS = {
     "name", "code", "description", "category_id",
@@ -183,6 +184,11 @@ class ProductService:
             existing = self.repo.get_by_name(organization_id, data["name"])
             if existing and existing.id != product_id:
                 raise AlreadyExistsException("Product", "name")
+        if "default_price" in data or "product_type" in data:
+            problem = product_price_problem(
+                data.get("product_type", product.product_type), data.get("default_price", product.default_price))
+            if problem:
+                raise BadRequestException(problem)
         if data.get("category_id") and data["category_id"] != product.category_id:
             self.cat_repo.get_by_id(data["category_id"], organization_id)
         updated = self.repo.update(product_id, organization_id, **data)

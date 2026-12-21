@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import StripeOnboardingPage from "./StripeOnboardingPage";
 import PayoutReconciliationPage from "./PayoutReconciliationPage";
@@ -102,15 +102,17 @@ describe("StripeOnboardingPage: the one merged Stripe screen (R3-7)", () => {
     svc.getOnboardingStatus.mockResolvedValueOnce({ state: "COMPLETE", ...base, charges_enabled: true, payouts_enabled: true })
       .mockResolvedValueOnce({ state: "DISCONNECTED", ...base });
     stripeConnectApi.disconnect.mockResolvedValue({});
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     render(<StripeOnboardingPage />);
     const btn = await screen.findByRole("button", { name: "Disconnect Stripe account" });
     fireEvent.click(btn);
+    // The app's own confirmation window, not the browser's (BUG-36).
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(stripeConnectApi.disconnect).not.toHaveBeenCalled();
     fireEvent.click(btn);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Disconnect" }));
     await waitFor(() => expect(stripeConnectApi.disconnect).toHaveBeenCalledTimes(1));
     expect(await screen.findByRole("heading", { name: "Disconnected" })).toBeInTheDocument();
-    confirm.mockRestore();
   });
 });
 

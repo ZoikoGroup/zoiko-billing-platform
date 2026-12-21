@@ -1714,7 +1714,7 @@ export default function Plane1BillingPage() {
   const invoiceHasItems = (invoiceDetail?.items?.length || 0) > 0;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         title="Platform Billing"
         description="Zoiko's own billing of organizations: quotes, invoices, payments and trial programs. Every figure comes from real records — nothing here is estimated."
@@ -1821,7 +1821,7 @@ export default function Plane1BillingPage() {
           </h2>
 
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-            <HubTabs tabs={tabs} active={activeTab} onChange={setActiveTab} label="Platform billing sections" className="" />
+            <HubTabs tabs={tabs} active={activeTab} onChange={setActiveTab} label="Platform billing sections" />
             {tabAction && (
               <div className="text-right">
                 <Button variant="primary" size="sm" icon={Plus} onClick={tabAction.onClick} disabled={!tabAction.allowed}>

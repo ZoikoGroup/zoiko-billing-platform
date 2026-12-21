@@ -731,7 +731,7 @@ class Product(Base):
     is_subscribable   = Column(Boolean, default=False)
     is_usage_billable = Column(Boolean, default=False)
     is_active         = Column(Boolean, default=True)
-    image_url         = Column(String(500), nullable=True)
+    image_url         = Column(String(2048), nullable=True)
     brand             = Column(String(255), nullable=True)
     billing_frequency = Column(CaseInsensitiveEnum(BillingFrequency), default=BillingFrequency.ONE_TIME, nullable=False)
     default_discount  = Column(Numeric(5, 2), default=0)
@@ -1302,6 +1302,14 @@ class Contract(Base):
         UniqueConstraint("organization_id", "contract_number", name="uq_contracts_org_number"),
     )
 
+    @property
+    def customer_name(self):
+        return (self.customer.display_name or self.customer.company_name) if self.customer else None
+
+    @property
+    def quotation_number(self):
+        return self.quotation.quote_number if self.quotation else None
+
     def __repr__(self):
         return f"<Contract id={self.id} number={self.contract_number} status={self.status}>"
 
@@ -1313,7 +1321,7 @@ class ContractItem(Base):
     organization_id     = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
     contract_id         = Column(Integer, ForeignKey("contracts.id", ondelete="CASCADE"), nullable=False, index=True)
     line_number         = Column(Integer, nullable=False)
-    product_id          = Column(Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
+    product_id          = Column(Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True)
     description         = Column(String(1000), nullable=False)
     quantity            = Column(Numeric(12, 2), nullable=False, default=1)
     unit_price          = Column(Numeric(16, 4), nullable=False)
@@ -1411,10 +1419,20 @@ class Quotation(Base):
 
     customer                  = relationship("BillingCustomer", back_populates="quotations")
     items                     = relationship("QuotationItem", back_populates="quotation")
+    # Read-only: the invoice this quotation became, for showing its real number.
+    converted_invoice         = relationship("Invoice", foreign_keys=[converted_to_invoice_id], viewonly=True)
 
     __table_args__ = (
         UniqueConstraint("organization_id", "quote_number", name="uq_quotations_org_number"),
     )
+
+    @property
+    def customer_name(self):
+        return (self.customer.display_name or self.customer.company_name) if self.customer else None
+
+    @property
+    def converted_to_invoice_number(self):
+        return self.converted_invoice.invoice_number if self.converted_invoice else None
 
     def __repr__(self):
         return f"<Quotation id={self.id} number={self.quote_number} status={self.status}>"
@@ -1450,7 +1468,7 @@ class QuotationItem(Base):
     organization_id     = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
     quotation_id        = Column(Integer, ForeignKey("quotations.id", ondelete="CASCADE"), nullable=False, index=True)
     line_number         = Column(Integer, nullable=False)
-    product_id          = Column(Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
+    product_id          = Column(Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True)
     description         = Column(String(1000), nullable=False)
     quantity            = Column(Numeric(12, 2), nullable=False, default=1)
     unit_price          = Column(Numeric(16, 4), nullable=False)
@@ -1544,7 +1562,7 @@ class Subscription(Base):
     organization_id     = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
     customer_id         = Column(Integer, ForeignKey("billing_customers.id", ondelete="RESTRICT"), nullable=False, index=True)
     plan_id             = Column(Integer, ForeignKey("subscription_plans.id", ondelete="CASCADE"), nullable=False, index=True)
-    contract_id         = Column(Integer, ForeignKey("contracts.id", ondelete="SET NULL"), nullable=True)
+    contract_id         = Column(Integer, ForeignKey("contracts.id", ondelete="SET NULL"), nullable=True, index=True)
     product_id          = Column(Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True)
     pricing_plan_id     = Column(Integer, ForeignKey("pricing_plans.id", ondelete="SET NULL"), nullable=True, index=True)
     subscription_number = Column(String(50), nullable=False)
@@ -1650,9 +1668,9 @@ class Invoice(Base):
     id                  = Column(Integer, primary_key=True, index=True)
     organization_id     = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
     customer_id         = Column(Integer, ForeignKey("billing_customers.id", ondelete="RESTRICT"), nullable=False, index=True)
-    subscription_id     = Column(Integer, ForeignKey("subscriptions.id", ondelete="SET NULL"), nullable=True)
-    quotation_id        = Column(Integer, ForeignKey("quotations.id", ondelete="SET NULL"), nullable=True)
-    contract_id         = Column(Integer, ForeignKey("contracts.id", ondelete="SET NULL"), nullable=True)
+    subscription_id     = Column(Integer, ForeignKey("subscriptions.id", ondelete="SET NULL"), nullable=True, index=True)
+    quotation_id        = Column(Integer, ForeignKey("quotations.id", ondelete="SET NULL"), nullable=True, index=True)
+    contract_id         = Column(Integer, ForeignKey("contracts.id", ondelete="SET NULL"), nullable=True, index=True)
     # ZB-TAX-ARCH-001 §02/§07: the issuing seller legal entity. Tax
     # registrations and obligations belong to this entity, not the tenant.
     # Nullable only for rows created before Phase 0; the migration backfills
@@ -1850,7 +1868,7 @@ class InvoiceItem(Base):
     organization_id     = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
     invoice_id          = Column(Integer, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
     line_number         = Column(Integer, nullable=False)
-    product_id          = Column(Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
+    product_id          = Column(Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True)
     item_type           = Column(CaseInsensitiveEnum(InvoiceItemType), default=InvoiceItemType.PRODUCT, nullable=False)
     description         = Column(String(1000), nullable=False)
     quantity            = Column(Numeric(12, 2), nullable=False, default=1)
@@ -2018,7 +2036,7 @@ class Payment(Base):
     customer_id         = Column(Integer, ForeignKey("billing_customers.id", ondelete="RESTRICT"), nullable=False, index=True)
     payment_number      = Column(String(50), nullable=False)
     transaction_id      = Column(String(255), nullable=True)
-    payment_method_id   = Column(Integer, ForeignKey("payment_methods.id", ondelete="SET NULL"), nullable=True)
+    payment_method_id   = Column(Integer, ForeignKey("payment_methods.id", ondelete="SET NULL"), nullable=True, index=True)
     payment_type        = Column(CaseInsensitiveEnum(PaymentType), nullable=False, index=True)
     status              = Column(CaseInsensitiveEnum(PaymentStatus), default=PaymentStatus.PENDING, nullable=False, index=True)
     amount              = Column(Money(15, 3), nullable=False)
@@ -2053,6 +2071,10 @@ class Payment(Base):
         UniqueConstraint("organization_id", "transaction_id", name="uq_payments_org_transaction"),
         CheckConstraint("amount > 0", name="ck_payments_amount"),
     )
+
+    @property
+    def customer_name(self):
+        return (self.customer.display_name or self.customer.company_name) if self.customer else None
 
     def __repr__(self):
         return f"<Payment id={self.id} number={self.payment_number} status={self.status}>"
@@ -2120,7 +2142,7 @@ class CreditNote(Base):
     id                  = Column(Integer, primary_key=True, index=True)
     organization_id     = Column(Integer, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True)
     customer_id         = Column(Integer, ForeignKey("billing_customers.id", ondelete="RESTRICT"), nullable=False, index=True)
-    invoice_id          = Column(Integer, ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True)
+    invoice_id          = Column(Integer, ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True, index=True)
     credit_note_number  = Column(String(50), nullable=False)
     credit_note_type    = Column(CaseInsensitiveEnum(CreditNoteType), nullable=False)
     reason              = Column(Text, nullable=True)
@@ -2147,6 +2169,11 @@ class CreditNote(Base):
     customer            = relationship("BillingCustomer", back_populates="credit_notes", foreign_keys=[customer_id])
     invoice             = relationship("Invoice", foreign_keys=[invoice_id])
     applications        = relationship("CreditNoteApplication", back_populates="credit_note")
+
+    @property
+    def invoice_number(self):
+        return self.invoice.invoice_number if self.invoice else None
+
     status_history       = relationship("CreditNoteStatusHistory", back_populates="credit_note")
     communications       = relationship("CreditNoteCommunication", back_populates="credit_note")
 
@@ -2269,6 +2296,10 @@ class CreditNoteApplication(Base):
 
     credit_note     = relationship("CreditNote", back_populates="applications")
     invoice         = relationship("Invoice", back_populates="credit_note_applications")
+
+    @property
+    def invoice_number(self):
+        return self.invoice.invoice_number if self.invoice else None
 
     def __repr__(self):
         return f"<CreditNoteApplication id={self.id} cn={self.credit_note_id} inv={self.invoice_id}>"
@@ -2808,6 +2839,22 @@ class PromiseToPay(Base):
     __table_args__ = (
         CheckConstraint("promise_amount > 0", name="ck_promise_to_pay_amount"),
     )
+
+    # BUG-65: the promise list shows who promised, against which invoice,
+    # in which currency -- not "#202".
+    @property
+    def customer_name(self):
+        return (self.customer.display_name or self.customer.company_name) if self.customer else None
+
+    @property
+    def invoice_number(self):
+        return self.invoice.invoice_number if self.invoice else None
+
+    @property
+    def currency(self):
+        if self.invoice and self.invoice.currency:
+            return self.invoice.currency
+        return self.customer.currency if self.customer else None
 
     def __repr__(self):
         return f"<PromiseToPay id={self.id} amount={self.promise_amount} status={self.status}>"
@@ -3494,6 +3541,18 @@ class StripeEvent(Base):
 
     def __repr__(self):
         return f"<StripeEvent id={self.id} event={self.event_id} type={self.event_type}>"
+
+
+class ImportSession(Base):
+    """A previewed customer/product/tax-rate import waiting to be confirmed (see services/import_session_store.py)."""
+    __tablename__ = "import_sessions"
+
+    id              = Column(String(36), primary_key=True)
+    kind            = Column(String(20), nullable=False)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    payload         = Column(Text, nullable=False)
+    created_at      = Column(DateTime, server_default=func.now())
+    expires_at      = Column(DateTime, nullable=False, index=True)
 
 
 class StripeOAuthState(Base):

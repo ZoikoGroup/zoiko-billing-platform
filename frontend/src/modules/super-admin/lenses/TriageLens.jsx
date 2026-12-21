@@ -32,7 +32,7 @@ export default function TriageLens({ triageData, onRefresh }) {
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       {/* T1: Live Incidents */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2">
             <span className={`flex h-2.5 w-2.5 rounded-full ${!hasData ? "bg-slate-300" : incidents.length > 0 ? "bg-rose-500 animate-pulse" : "bg-emerald-500"}`} />
@@ -82,7 +82,7 @@ export default function TriageLens({ triageData, onRefresh }) {
       </div>
 
       {/* T2: Processing Pipeline */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">T2 · Processing Pipeline</h3>
           <span className="text-xs font-medium text-slate-600">
@@ -128,7 +128,7 @@ export default function TriageLens({ triageData, onRefresh }) {
       </div>
 
       {/* T3: Safety Controls (Circuit Breakers) */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">T3 · Safety Controls</h3>
           <button
@@ -164,7 +164,7 @@ export default function TriageLens({ triageData, onRefresh }) {
       </div>
 
       {/* T4: Critical Event Stream */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">T4 · Critical Event Stream</h3>
           <button

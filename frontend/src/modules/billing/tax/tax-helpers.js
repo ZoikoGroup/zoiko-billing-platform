@@ -47,6 +47,19 @@ export const TAX_RATE_EXPORT_COLUMNS = [
   { key: "updated_at", label: "Updated", value: (r) => csvDate(r?.updated_at) },
 ];
 
+// What is wrong with a typed tax percentage, in words, or null when it is fine
+// (BUG-22). Same limits as the server: 0 to 100, stored with 6 decimals.
+export function taxRateProblem(value, { required = true } = {}) {
+  const text = String(value ?? "").trim();
+  if (!text) return required ? "Enter a tax rate. Use 0 for a zero-rated or exempt tax." : null;
+  const n = Number(text);
+  if (!Number.isFinite(n)) return "Enter the tax rate as a number, for example 18.";
+  if (n < 0) return "Tax rate can't be negative.";
+  if (n > 100) return "Tax rate can't be more than 100%.";
+  if (/\.\d{7,}$/.test(text)) return "Tax rate can have at most 6 decimal places.";
+  return null;
+}
+
 // Format a tax rate percentage for display without losing legal precision
 // (ZB-TAX-ARCH-001 §07). Rates are stored at up to 6 decimal places, so a
 // fixed toFixed(2) would show New York City's 8.875% as "8.88". Shows at least

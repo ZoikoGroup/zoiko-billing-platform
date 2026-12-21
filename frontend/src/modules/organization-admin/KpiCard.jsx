@@ -24,29 +24,14 @@ export function KpiCard({ label, value, supporting, icon: Icon, tone = KPI_TONES
     <Tag
       type={onClick ? "button" : undefined}
       onClick={onClick}
-      className={`group relative flex w-full flex-col overflow-hidden rounded-2xl border bg-white text-left transition-all duration-200 ${
-        onClick ? "cursor-pointer hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2" : ""
-      } ${compact ? "p-4" : "p-5"}`}
-      style={{
-        borderColor: LINE,
-        background: `linear-gradient(160deg, ${tone.soft} 0%, #FFFFFF 55%)`,
-        boxShadow: "0 1px 2px rgba(15,23,42,0.04)",
-        "--tw-ring-color": tone.from,
-        "--kpi-glow": tone.glow,
-      }}
-      onMouseEnter={onClick ? (e) => { e.currentTarget.style.boxShadow = `0 14px 30px -14px ${tone.glow}, 0 1px 2px rgba(15,23,42,0.04)`; e.currentTarget.style.borderColor = tone.to; } : undefined}
-      onMouseLeave={onClick ? (e) => { e.currentTarget.style.boxShadow = "0 1px 2px rgba(15,23,42,0.04)"; e.currentTarget.style.borderColor = LINE; } : undefined}
+      className={`kpi-card group flex w-full flex-col text-left ${progress == null && compact ? "kpi-edge" : "kpi-wash"} ${onClick ? "is-link" : ""} ${compact ? "p-4" : "p-5"}`}
+      style={{ "--kpi": tone.from }}
     >
-      <span className="absolute inset-x-0 top-0 h-1" style={{ background: `linear-gradient(90deg, ${tone.from}, ${tone.to})` }} aria-hidden="true" />
-
       <div className={`flex items-start justify-between ${compact ? "mb-3" : "mb-4"}`}>
         {Icon && (
-          <div
-            className={`flex items-center justify-center text-white shadow-sm ${compact ? "h-9 w-9 rounded-lg" : "h-11 w-11 rounded-xl"}`}
-            style={{ background: `linear-gradient(135deg, ${tone.from}, ${tone.to})`, boxShadow: `0 6px 14px -6px ${tone.glow}` }}
-          >
+          <span className="kpi-icon">
             <Icon className={compact ? "h-4 w-4" : "h-5 w-5"} strokeWidth={2.25} />
-          </div>
+          </span>
         )}
         <div className="flex items-center gap-2">
           {badge && (

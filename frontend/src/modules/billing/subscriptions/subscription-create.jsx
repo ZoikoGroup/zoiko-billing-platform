@@ -217,10 +217,33 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
     return null;
   };
 
-  const handleNext = () => {
+  // Warn at the plan step instead of after the whole form. The server makes
+  // the same check (and the final decision) when the subscription is created.
+  const findDuplicate = async () => {
+    try {
+      const data = await subscriptionApi.list({ customer_id: wizardData.customer_id, plan_id: wizardData.plan_id, per_page: 100 });
+      return extractArray(data).find((s) =>
+        ["active", "paused", "past_due"].includes(s.status)
+        && Number(s.plan_id) === Number(wizardData.plan_id)
+        && !(wizardData.contract_id && s.contract_id && Number(s.contract_id) !== Number(wizardData.contract_id))
+        && !(s.cancel_at_period_end && wizardData.start_date >= s.current_term_end));
+    } catch { return null; }
+  };
+
+  const handleNext = async () => {
     const err = validateStep(step);
     if (err) { setError(err); return; }
     setError(null);
+    if (step === 3) {
+      setLoading(true);
+      const existing = await findDuplicate();
+      setLoading(false);
+      if (existing) {
+        setError(`${wizardData.customer_name || singular} already has a subscription to the ${wizardData.plan_name} plan `
+          + `(${existing.subscription_number}, ${existing.status.replace("_", " ")}). Choose another plan, or change or cancel that subscription first.`);
+        return;
+      }
+    }
     setStep((s) => Math.min(4, s + 1));
   };
 
@@ -306,7 +329,7 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
         />
       </div>
 
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 card-shadow">
         <Stepper
           steps={WIZARD_STEPS.map((s) => ({ key: s.id, label: s.id === 1 ? `${singular} / Source` : s.label }))}
           current={step - 1}
@@ -315,8 +338,8 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
-          <AlertCircle size={16} />{error}
+        <div role="alert" className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          <AlertCircle size={16} className="shrink-0" />{error}
         </div>
       )}
 
@@ -480,7 +503,7 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
                   <p className="text-lg font-bold text-slate-900 mt-1">{formatDisplayDate(wizardData.contract_start_date)} — {formatDisplayDate(wizardData.contract_end_date) || "Ongoing"}</p>
                 </div>
                 <div className="bg-white rounded-lg border border-slate-200 p-4">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Auto Renew</p>
+                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Contract Auto Renew</p>
                   <p className="text-lg font-bold text-slate-900 mt-1">{wizardData.contract_auto_renew ? "Yes" : "No"}</p>
                 </div>
               </div>
@@ -505,7 +528,7 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
               {wizardData.contract_auto_renew && wizardData.contract_renewal_term && (
                 <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg">
                   <p className="text-sm font-medium text-emerald-800">Contract Auto-Renew Enabled</p>
-                  <p className="text-xs text-emerald-700 mt-1">Subscription will auto-renew every {wizardData.contract_renewal_term} days per contract terms.</p>
+                  <p className="text-xs text-emerald-700 mt-1">The contract renews every {wizardData.contract_renewal_term} days. The subscription itself follows Auto-renewal in Subscription Settings.</p>
                 </div>
               )}
             </div>
@@ -704,7 +727,7 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
           <Button variant="secondary" onClick={requestLeave} className="max-sm:hidden">Cancel</Button>
           {step < 4 ? (
             <Button variant="primary" onClick={handleNext}
-              disabled={
+              disabled={loading || 
                 (step === 1 && (!creationMode || (creationMode === "contract" && !wizardData.contract_id) || (creationMode === "direct" && !wizardData.customer_id))) ||
                 (step === 3 && (!wizardData.plan_id || planLoading))
               }

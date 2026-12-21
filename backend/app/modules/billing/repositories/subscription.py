@@ -114,7 +114,10 @@ class SubscriptionRepository(BaseRepository[Subscription]):
         rows = {row[0]: row[1] for row in query.all()}
         return {s.value: rows.get(s.value, 0) for s in BillingSubscriptionStatus}
 
-    def list_due_for_billing(self, organization_id: int, billing_date: str) -> List[Subscription]:
+    def list_due_for_billing(self, organization_id: int, billing_date) -> List[Subscription]:
+        # Postgres will not compare a DATE column with text.
+        if isinstance(billing_date, str):
+            billing_date = _date.fromisoformat(billing_date)
         # Eligibility guard: a subscription linked to a CANCELLED/TERMINATED
         # contract must never be selected for billing, even if its own
         # status is still ACTIVE (contract and subscription lifecycles are

@@ -436,7 +436,7 @@ export default function CreditNotesPage() {
           }
         />
 
-        <div className="bg-white border border-slate-200 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-3xl card-shadow overflow-hidden">
           <div className="p-6 border-b border-slate-100">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3 flex-1 max-sm:basis-full">
@@ -685,7 +685,7 @@ export default function CreditNotesPage() {
                 <tbody>
                   {applications.map((app) => (
                     <tr key={app.id} className="border-b border-slate-50">
-                      <td className="py-2 px-2 text-slate-700 font-medium">{app.invoice_id ? `#${app.invoice_id}` : "—"}</td>
+                      <td className="py-2 px-2 text-slate-700 font-medium">{app.invoice_number || "—"}</td>
                       <td className="py-2 px-2 text-right text-slate-700">{formatDisplayCurrency(app.amount, selectedCN?.currency)}</td>
                       <td className="py-2 px-2 text-right text-slate-500">{formatDisplayDate(app.created_at)}</td>
                     </tr>

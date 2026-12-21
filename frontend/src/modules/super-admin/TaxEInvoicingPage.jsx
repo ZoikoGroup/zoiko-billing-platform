@@ -111,14 +111,14 @@ export default function TaxEInvoicingPage({ embedded = false, refreshSignal = 0 
 
   if (!live.hasLoaded) {
     return (
-      <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+      <div>
         <Spinner />
       </div>
     );
   }
 
   return (
-    <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+    <div>
       {!embedded && (
         <PageHeader
           title="Tax"

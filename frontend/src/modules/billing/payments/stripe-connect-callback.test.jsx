@@ -24,7 +24,7 @@ function renderAt(url) {
       <Routes>
         <Route path="/billing/payments/stripe-connect/callback" element={<StripeConnectCallbackPage />} />
         <Route path="/organization-admin/organization" element={<p>ORG PAGE</p>} />
-        <Route path="/organization-admin/stripe-onboarding" element={<p>ONBOARDING PAGE</p>} />
+        <Route path="/billing/payments/stripe" element={<p>ONBOARDING PAGE</p>} />
       </Routes>
     </MemoryRouter>
   );

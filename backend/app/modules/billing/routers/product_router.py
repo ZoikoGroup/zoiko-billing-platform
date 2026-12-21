@@ -191,7 +191,7 @@ async def import_preview(
     Step 1 of the import wizard:
     - Accepts a CSV or XLSX file.
     - Parses, validates, and detects duplicates.
-    - Returns a session_id (valid 30 min) + per-row preview.
+    - Returns a session_id (valid 60 min since last use) + per-row preview.
     - No records are written at this stage.
     """
     file_bytes = await file.read()

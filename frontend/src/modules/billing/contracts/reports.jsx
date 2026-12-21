@@ -182,21 +182,21 @@ export default function ContractReportsPage() {
           {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={fetchContracts} /> : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Contracts</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Contracts</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{fContracts.length}</p>
                   <p className="text-xs text-slate-500 mt-1">{active.length} active</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Value</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Value</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatDisplayCurrency(totalValue, defaultCurrency)}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Active Value</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Active Value</p>
                   <p className="text-2xl font-bold text-emerald-700 mt-1 whitespace-nowrap">{formatDisplayCurrency(activeValue, defaultCurrency)}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Auto-Renewal</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Auto-Renewal</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{autoRenew}</p>
                   <p className="text-xs text-slate-500 mt-1">{fContracts.length ? `${((autoRenew / fContracts.length) * 100).toFixed(0)}% of contracts` : "—"}</p>
                 </div>
@@ -315,16 +315,16 @@ export default function ContractReportsPage() {
           {loadingExpiring ? <Spinner /> : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Expiring (90d)</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Expiring (90d)</p>
                   <p className="text-2xl font-bold text-amber-600 mt-1">{expiring.length}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Expiring Value</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Expiring Value</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatDisplayCurrency(expiring.reduce((s, c) => s + parseFloat(c.value || c.total_value || 0), 0), defaultCurrency)}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Auto-Renewal</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Auto-Renewal</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{expiring.filter((c) => c.auto_renew).length}</p>
                   <p className="text-xs text-slate-500 mt-1">Will auto-renew</p>
                 </div>
@@ -366,16 +366,16 @@ export default function ContractReportsPage() {
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Months Tracked</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Months Tracked</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{monthlyChartData.length}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg Monthly Value</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Avg Monthly Value</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatDisplayCurrency(totalValue / Math.max(monthlyChartData.length, 1), defaultCurrency)}</p>
                 </div>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5">
-                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Avg Contracts/Month</p>
+                <div className="kpi-card kpi-edge p-5">
+                  <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Avg Contracts/Month</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{(fContracts.length / Math.max(monthlyChartData.length, 1)).toFixed(1)}</p>
                 </div>
               </div>

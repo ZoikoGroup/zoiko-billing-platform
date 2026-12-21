@@ -1189,7 +1189,7 @@ export default function AuditLogsPage() {
       : null;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         title={activeTabMeta.title}
         description={activeTabMeta.description}

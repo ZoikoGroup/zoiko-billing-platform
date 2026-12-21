@@ -58,7 +58,7 @@ export default function InvoiceEnginePage({ embedded = false, refreshSignal = 0 
 
   if (!live.hasLoaded) {
     return (
-      <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+      <div>
         <Spinner />
       </div>
     );
@@ -73,7 +73,7 @@ export default function InvoiceEnginePage({ embedded = false, refreshSignal = 0 
   const hasInvoices = orderedBuckets.some((b) => b.count > 0);
 
   return (
-    <div className={embedded ? "" : "p-4 sm:p-6 lg:p-8"}>
+    <div>
       {!embedded && (
         <PageHeader
           title="Invoice Engine"

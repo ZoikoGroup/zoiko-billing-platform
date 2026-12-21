@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { publicPlatformInvoiceApi } from "../service/platformPublicService";
-import { formatDisplayDate } from "../utils/billing-helpers";
+import { formatDisplayDate, deductionSign } from "../utils/billing-helpers";
 
 function fmtCcy(v, currency) {
   const num = Number(v ?? 0);
@@ -236,14 +236,14 @@ export default function PublicPlatformInvoicePage() {
           <div className="pinv-fin-rows">
             <div className="pinv-fin-row"><span>Subtotal</span><span className="pinv-mono">{fmtCcy(invoice.subtotal, currency)}</span></div>
             {Number(invoice.discount_amount) > 0 && (
-              <div className="pinv-fin-row"><span>Discount</span><span className="pinv-mono">-{fmtCcy(invoice.discount_amount, currency)}</span></div>
+              <div className="pinv-fin-row"><span>Discount</span><span className="pinv-mono">{deductionSign(invoice.discount_amount)}{fmtCcy(invoice.discount_amount, currency)}</span></div>
             )}
             {Number(invoice.tax_amount) > 0 && (
               <div className="pinv-fin-row"><span>Tax</span><span className="pinv-mono">{fmtCcy(invoice.tax_amount, currency)}</span></div>
             )}
             <div className="pinv-fin-row pinv-fin-row--total"><span>Total</span><span className="pinv-mono">{fmtCcy(invoice.total_amount, currency)}</span></div>
             {Number(invoice.paid_amount) > 0 && (
-              <div className="pinv-fin-row"><span>Paid</span><span className="pinv-mono">-{fmtCcy(invoice.paid_amount, currency)}</span></div>
+              <div className="pinv-fin-row"><span>Paid</span><span className="pinv-mono">{deductionSign(invoice.paid_amount)}{fmtCcy(invoice.paid_amount, currency)}</span></div>
             )}
             <div className="pinv-fin-row pinv-fin-row--due"><span>Balance due</span><span className="pinv-mono">{fmtCcy(invoice.balance_due, currency)}</span></div>
           </div>

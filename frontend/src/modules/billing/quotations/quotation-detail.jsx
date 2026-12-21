@@ -7,10 +7,11 @@ import HRPage from "../../../components/HRPage";
 import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import { quoteApi, customerApi, contractApi } from "../../../service/billingService";
 import { loadGlobalBillingConfig } from "../../../service/billingConfigCache";
-import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
+import { formatDisplayCurrency, formatDisplayDate, deductionSign } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
 import { useTerminology } from "../utils/TerminologyContext";
 import { StatusBadge as SharedStatusBadge, Spinner } from "../../../components/billing-shared";
+import InfoRow from "../utils/InfoRow";
 
 function StatusBadge({ status }) {
   return <SharedStatusBadge status={status} />;
@@ -74,6 +75,7 @@ export default function QuotationDetailPage() {
     contract_name: "",
   });
   const [convertedContractId, setConvertedContractId] = useState(null);
+  const [convertedContractNumber, setConvertedContractNumber] = useState("");
 
   const [showCancelModal, setShowCancelModal] = useState(false);
 
@@ -102,6 +104,7 @@ export default function QuotationDetailPage() {
         const contractsList = Array.isArray(contractsRes) ? contractsRes : contractsRes?.items || [];
         if (contractsList.length > 0) {
           setConvertedContractId(contractsList[0].id);
+          setConvertedContractNumber(contractsList[0].contract_number || "");
         }
       } catch (e) {
         console.error("[QuoteDetail] Failed to fetch linked contracts:", e);
@@ -199,6 +202,7 @@ export default function QuotationDetailPage() {
       });
       setShowConvertContractModal(false);
       setConvertedContractId(contract.id);
+      setConvertedContractNumber(contract.contract_number || "");
       await fetchQuote({ silent: true });
       setTimeout(() => navigate(`/billing/contracts/${contract.id}`), 1200);
     } catch (err) {
@@ -244,47 +248,40 @@ export default function QuotationDetailPage() {
   const btnClass = "inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg transition-colors disabled:opacity-50";
   const isActing = (a) => actionLoading === a;
 
-  const InfoRow = ({ label, value }) => (
-    <div className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
-      <span className="text-sm text-slate-500">{label}</span>
-      <span className="text-sm font-medium text-slate-800">{value || "—"}</span>
-    </div>
-  );
-
   const renderOverview = () => (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Status</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Status</p>
           <div className="mt-2"><StatusBadge status={quote.status} /></div>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Amount</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Total Amount</p>
           <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatDisplayCurrency(quote.total_amount, quote.currency)}</p>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Valid Until</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Valid Until</p>
           <p className="text-2xl font-bold text-slate-900 mt-1">{formatDisplayDate(quote.valid_until)}</p>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-5">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Items</p>
+        <div className="kpi-card kpi-edge p-5">
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">Items</p>
           <p className="text-2xl font-bold text-slate-900 mt-1">{items.length}</p>
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+      <div className="bg-white rounded-2xl border border-slate-200 card-shadow p-6">
         <h2 className="text-sm font-semibold text-slate-900 mb-4">Quotation Information</h2>
         <div className="grid grid-cols-2 gap-x-8">
           <InfoRow label="Quote Number" value={quote.quote_number} />
           <InfoRow label="Version" value={`v${quote.quote_version || 1}`} />
-          <div className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
-            <span className="text-sm text-slate-500">{singular}</span>
+          <div className="flex items-start justify-between gap-4 py-2 border-b border-slate-50 last:border-0">
+            <span className="shrink-0 text-sm text-slate-500">{singular}</span>
             {quote.customer_id ? (
-              <button onClick={() => navigate(`/billing/customers/${quote.customer_id}`)} className="text-sm font-medium text-brand-600 hover:underline">
-                {quote.customer_name || `Customer #${quote.customer_id}`}
+              <button onClick={() => navigate(`/billing/customers/${quote.customer_id}`)} className="min-w-0 text-right text-sm font-medium text-brand-600 hover:underline">
+                {quote.customer_name || customer?.display_name || customer?.company_name || `View ${singular.toLowerCase()}`}
               </button>
             ) : (
-              <span className="text-sm font-medium text-slate-800">{quote.customer_name || "—"}</span>
+              <span className="min-w-0 text-right text-sm font-medium text-slate-800">{quote.customer_name || "—"}</span>
             )}
           </div>
           <InfoRow label="Currency" value={quote.currency || orgDefaultCurrency} />
@@ -296,18 +293,18 @@ export default function QuotationDetailPage() {
           <InfoRow label="Total" value={formatDisplayCurrency(quote.total_amount, quote.currency)} />
           {quote.accepted_at && <InfoRow label="Accepted At" value={formatDisplayDate(quote.accepted_at)} />}
           {quote.converted_to_invoice_id && (
-            <div className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
-              <span className="text-sm text-slate-500">Converted to Invoice</span>
-              <button onClick={() => navigate(`/billing/invoices/${quote.converted_to_invoice_id}`)} className="text-sm font-medium text-brand-600 hover:underline">
-                #{quote.converted_to_invoice_id} →
+            <div className="flex items-start justify-between gap-4 py-2 border-b border-slate-50 last:border-0">
+              <span className="shrink-0 text-sm text-slate-500">Converted to Invoice</span>
+              <button onClick={() => navigate(`/billing/invoices/${quote.converted_to_invoice_id}`)} className="min-w-0 text-right text-sm font-medium text-brand-600 hover:underline">
+                {quote.converted_to_invoice_number || "View invoice"} →
               </button>
             </div>
           )}
           {convertedContractId && (
-            <div className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
-              <span className="text-sm text-slate-500">Converted to Contract</span>
-              <button onClick={() => navigate(`/billing/contracts/${convertedContractId}`)} className="text-sm font-medium text-brand-600 hover:underline">
-                #{convertedContractId} →
+            <div className="flex items-start justify-between gap-4 py-2 border-b border-slate-50 last:border-0">
+              <span className="shrink-0 text-sm text-slate-500">Converted to Contract</span>
+              <button onClick={() => navigate(`/billing/contracts/${convertedContractId}`)} className="min-w-0 text-right text-sm font-medium text-brand-600 hover:underline">
+                {convertedContractNumber || "View contract"} →
               </button>
             </div>
           )}
@@ -330,7 +327,7 @@ export default function QuotationDetailPage() {
   );
 
   const renderCustomer = () => (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+    <div className="bg-white rounded-2xl border border-slate-200 card-shadow p-6">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><User size={16} className="text-brand-500" /> {singular} Details</h2>
         {quote.customer_id && (
@@ -388,7 +385,7 @@ export default function QuotationDetailPage() {
   );
 
   const renderProducts = () => (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+    <div className="bg-white rounded-2xl border border-slate-200 card-shadow p-6">
       <h2 className="text-sm font-semibold text-slate-900 mb-4 flex items-center gap-2"><Package size={16} className="text-brand-500" /> Line Items ({items.length})</h2>
       {items.length === 0 ? (
         <div className="text-center py-8 text-slate-500">
@@ -421,7 +418,7 @@ export default function QuotationDetailPage() {
     const discAmt = parseFloat(quote.discount_amount || 0);
     return (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+        <div className="bg-white rounded-2xl border border-slate-200 card-shadow p-6">
           <h2 className="text-sm font-semibold text-slate-900 mb-4 flex items-center gap-2"><CreditCard size={16} className="text-brand-500" /> Pricing Summary</h2>
           <div className="space-y-3">
             <div className="flex justify-between text-sm">
@@ -430,7 +427,7 @@ export default function QuotationDetailPage() {
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-slate-500">Discount</span>
-              <span className="font-medium text-red-500">-{formatDisplayCurrency(discAmt, quote.currency)}</span>
+              <span className={`font-medium ${Number(discAmt) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(discAmt)}{formatDisplayCurrency(discAmt, quote.currency)}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-slate-500">Tax</span>
@@ -442,7 +439,7 @@ export default function QuotationDetailPage() {
             </div>
           </div>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+        <div className="bg-white rounded-2xl border border-slate-200 card-shadow p-6">
           <h2 className="text-sm font-semibold text-slate-900 mb-4 flex items-center gap-2"><Hash size={16} className="text-brand-500" /> Details</h2>
           <div className="space-y-3">
           <InfoRow label="Currency" value={quote.currency || orgDefaultCurrency} />
@@ -458,7 +455,7 @@ export default function QuotationDetailPage() {
   };
 
   const renderTimeline = () => (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+    <div className="bg-white rounded-2xl border border-slate-200 card-shadow p-6">
       <h2 className="text-sm font-semibold text-slate-900 mb-4 flex items-center gap-2"><Clock size={16} className="text-brand-500" /> Timeline</h2>
       <div className="space-y-4">
         <TimelineEvent icon={FileSignature} label="Created" date={quote.created_at} color="bg-brand-500" />
@@ -487,13 +484,13 @@ export default function QuotationDetailPage() {
   const renderNotes = () => (
     <div className="space-y-6">
       {quote.notes && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+        <div className="bg-white rounded-2xl border border-slate-200 card-shadow p-6">
           <h2 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-2"><FileEdit size={16} className="text-brand-500" /> Notes</h2>
           <p className="text-sm text-slate-700 whitespace-pre-wrap">{quote.notes}</p>
         </div>
       )}
       {quote.terms && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+        <div className="bg-white rounded-2xl border border-slate-200 card-shadow p-6">
           <h2 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-2"><FileText size={16} className="text-brand-500" /> Terms & Conditions</h2>
           <p className="text-sm text-slate-700 whitespace-pre-wrap">{quote.terms}</p>
         </div>
@@ -508,7 +505,7 @@ export default function QuotationDetailPage() {
   );
 
   const renderActivity = () => (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+    <div className="bg-white rounded-2xl border border-slate-200 card-shadow p-6">
       <h2 className="text-sm font-semibold text-slate-900 mb-4 flex items-center gap-2"><Activity size={16} className="text-brand-500" /> Recent Activity</h2>
       <div className="space-y-3">
         <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-lg">
@@ -613,7 +610,7 @@ export default function QuotationDetailPage() {
         </div>
 
         <div className="space-y-6">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+          <div className="bg-white rounded-2xl border border-slate-200 card-shadow p-6">
             <h2 className="text-sm font-semibold text-slate-900 mb-4">Actions</h2>
             <div className="space-y-3">
               {quote.status === "draft" && (
@@ -668,7 +665,7 @@ export default function QuotationDetailPage() {
               {convertedContractId && (
                 <button onClick={() => navigate(`/billing/contracts/${convertedContractId}`)}
                   className={`${btnClass} w-full text-blue-700 bg-blue-50 hover:bg-blue-100`}>
-                  <FileText className="h-4 w-4" /> View Contract #{convertedContractId}
+                  <FileText className="h-4 w-4" /> View Contract {convertedContractNumber}
                 </button>
               )}
 
@@ -682,7 +679,7 @@ export default function QuotationDetailPage() {
               {quote.converted_to_invoice_id && (
                 <button onClick={() => navigate(`/billing/invoices/${quote.converted_to_invoice_id}`)}
                   className={`${btnClass} w-full text-brand-700 bg-brand-50 hover:bg-brand-100`}>
-                  <DollarSign className="h-4 w-4" /> View Invoice #{quote.converted_to_invoice_id}
+                  <DollarSign className="h-4 w-4" /> View Invoice {quote.converted_to_invoice_number}
                 </button>
               )}
 
@@ -703,7 +700,7 @@ export default function QuotationDetailPage() {
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.02)] p-6">
+          <div className="bg-white rounded-2xl border border-slate-200 card-shadow p-6">
             <h2 className="text-sm font-semibold text-slate-900 mb-3">Quick Summary</h2>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-slate-500">Subtotal</span><span className="font-medium">{formatDisplayCurrency(quote.subtotal, quote.currency)}</span></div>

@@ -378,6 +378,31 @@ def update_invoice(
     )
 
 
+@router.post("/{invoice_id}/duplicate", status_code=status.HTTP_201_CREATED, response_model=InvoiceResponse)
+def duplicate_invoice(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+    _admin=Depends(get_current_billing_admin),
+    _revenue_gate=Depends(require_new_revenue_generation_allowed("billing")),
+):
+    """Copy an invoice and its lines into a new draft dated today (BUG-12)."""
+    from app.modules.commercial.entitlement_enforcement import count_invoices_this_month
+
+    svc = InvoiceService(db)
+    # Ownership first: another tenant's (or a missing) invoice is a 404 before
+    # any limit check runs.
+    svc.repo.get_by_id(invoice_id, current_user.organization_id)
+    EntitlementEnforcementService(db).assert_within_limit(
+        organization_id=current_user.organization_id,
+        key="billing.invoice.monthly_limit",
+        current_count=count_invoices_this_month(db, current_user.organization_id),
+        actor_id=current_user.id,
+        entity="invoice",
+    )
+    return svc.duplicate_invoice(invoice_id, current_user.organization_id, current_user.id)
+
+
 @router.post("/{invoice_id}/complete-save", response_model=InvoiceResponse)
 def complete_save(
     invoice_id: int,

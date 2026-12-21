@@ -135,15 +135,29 @@ export function formatDisplayDate(d) {
   return date ? date.toLocaleDateString("en-US", DATE_FORMAT) : "\u2014";
 }
 
+// The server stores instants as naive UTC ("2026-12-11T03:38:00", no
+// offset). A browser reads such a string as ITS OWN local time, so a 9:08 AM
+// send in India showed as 3:38 AM (BUG-4/BUG-26). Where a time of day is
+// shown, a date-time without an offset is therefore read as UTC. Date-only
+// output (formatDisplayDate) is left alone: there a stored midnight means a
+// calendar day.
+const NAIVE_DATETIME_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
+
+function parseInstant(d) {
+  if (typeof d === "string" && NAIVE_DATETIME_RE.test(d.trim())) return parseDisplayDate(`${d.trim().replace(" ", "T")}Z`);
+  return parseDisplayDate(d);
+}
+
 /** "Oct 1, 2026, 3:45 PM"; "\u2014" for empty / invalid. */
-export function formatDisplayDateTime(d) {
-  const date = parseDisplayDate(d);
-  return date ? date.toLocaleString("en-US", { ...DATE_FORMAT, hour: "numeric", minute: "2-digit" }) : "\u2014";
+export function formatDisplayDateTime(d, { zone = false } = {}) {
+  const date = parseInstant(d);
+  // zone: names the timezone, for a time people compare with one shown elsewhere.
+  return date ? date.toLocaleString("en-US", { ...DATE_FORMAT, hour: "numeric", minute: "2-digit", ...(zone && { timeZoneName: "short" }) }) : "\u2014";
 }
 
 /** "just now", "5 min ago", "3 hr ago", "2 days ago"; older than a week (or future) -> the date. */
 export function formatRelativeTime(d, now = Date.now()) {
-  const date = parseDisplayDate(d);
+  const date = parseInstant(d);
   if (!date) return "\u2014";
   const sec = Math.round((now - date.getTime()) / 1000);
   if (sec < 0) return formatDisplayDate(date);
@@ -182,4 +196,12 @@ export function downloadJSON(data, filename) {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/**
+ * "-" for a deduction (discount, amount paid) that is above zero, else "".
+ * A zero discount is shown as "₹0.00", not "-₹0.00" (BUG-62).
+ */
+export function deductionSign(amount) {
+  return Number(amount) > 0 ? "-" : "";
 }

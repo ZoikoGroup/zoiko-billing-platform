@@ -759,7 +759,7 @@ export default function PlansPage() {
   const filtered = Boolean(search.trim() || statusFilter);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div>
       <PageHeader
         crumbs={[{ label: HUB_NAME }, { label: activeMeta.label }]}
         title={activeMeta.label}
