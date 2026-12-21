@@ -108,6 +108,7 @@ With the flags off and the environment unset, tax results, document numbers, app
 | **Debit note email (18 Dec)** | Org Admin, Billing Admin | New action to email an ISSUED debit note with the PDF attached, on the credit-note rules (own organization, valid customer email, audit entry). With SMTP off it answers 200 with email_delivery false, like credit notes. Nothing is sent unless someone presses it. |
 | **Tax Lead review in the app (18 Dec)** | tax_reviewer, tax_publisher (platform staff on the Rule packs screen) | A review panel on Rule packs: comments per rule and fixture sign / reject. Viewing is read-only; commenting needs tax_reviewer and signing needs tax_publisher with MFA, never the pack drafter. Records go to the platform audit log; no tax rule or result changes. Not visible to tenants. |
 | **Server start-up variable GUNICORN_PRELOAD (18 Dec)** | Operations | Off by default (behaviour as before). Only if set does the server build the routes before the workers fork. Not used in the release. |
+| **Refund after a write-off or credit note (21 Dec, money fix)** | Billing Admin, Org Admin, Finance Approver | A refund (Stripe refund webhook or the refund approval flow) reopens the invoice balance by the refunded amount only. Before, it recomputed the balance as total minus paid, which brought back an amount that had been written off or credited. An invoice with no write-off or credit note behaves exactly as before. |
 | **Internal refactors and tests (18 Dec)** | Nobody | datetime.utcnow() replaced by an equal helper (same value, 318 uses); tests block live exchange-rate calls. No behaviour change. |
 
 ## 4. New environment variables and secrets (names only)
@@ -165,9 +166,10 @@ New for this release
 39. **Debit note email:** as Org Admin, email an ISSUED debit note: the customer address gets the PDF (SMTP on staging) or the answer is 200 with email_delivery false (SMTP off); a user without the role gets 403; another organization's debit note gets 404.
 40. **Overage fields hidden:** contract create, quotation create and the invoice wizard show no Overage Rate or Included Hours inputs.
 41. **Tax Lead in-app review (view only for everyone else):** on Rule packs a tax_reviewer can comment, a tax_publisher (with MFA) can sign or reject a fixture, any other role cannot; the audit log shows the entries; no tax rule or result changed.
+42. **Refund after a write-off:** on a SENT invoice of 100, record and allocate a payment of 30, write off 20 (balance 50), then complete a refund of 30. The invoice shows paid 0 and balance 80 (not 100), status Refunded; the write-off audit entry still stands. Repeat with a partial refund of 10: paid 20, balance 60.
 
 ### Pass and fail criteria
-- **Pass:** deploy and smoke succeed; items 1 to 41 pass; no 5xx in the backend log during the checks; no flag mode changed; `alembic current` is `b3d5f7a9c1e2`; on a staging copy, downgrading the six new migrations and upgrading back succeeds (staging only); the migration-graph test and CI are green.
+- **Pass:** deploy and smoke succeed; items 1 to 42 pass; no 5xx in the backend log during the checks; no flag mode changed; `alembic current` is `b3d5f7a9c1e2`; on a staging copy, downgrading the six new migrations and upgrading back succeeds (staging only); the migration-graph test and CI are green.
 - **Fail (stop, do not merge):** any item fails; any new 5xx; a secret or full tax ID in a log or screenshot; a flag mode other than section 3; a cross-tenant leak (item 22); a document number, tax line or approval requirement different from main for a tenant with no flags set (item 30).
 
 ## 6. Production plan
@@ -224,7 +226,7 @@ The method is in FA_FLAGS_SUPER_ADMIN.md: off, then audit (nothing blocked, read
 - ZoikoSuite, Billing side only: outbox recording from issuing code, worker job through a refusing transport, Exceptions section with MFA redrive; draft `proj/2` allocation effects behind its own flag. Nothing is sent.
 - P0 fix: permanent deletion of a customer with billing documents is refused. Assistant: needs a billing role, never issues an invoice, never executes credit notes, refunds or allocations.
 - UX: walkthrough findings UX-001 to UX-025 fixed (confirmations, "Not determined", contrast, labels, layout).
-- 18 December additions (no migration, no flag): finalize issues once under concurrency (quote_id, Idempotency-Key, operation id); void, edit and balance writes are conditional and atomic (409 INVOICE_STATE_CHANGED); money with too many decimals refused; exchange-rate failure falls back to the saved rate or FX_RATE_UNAVAILABLE; debit note email; overage inputs hidden; Tax Lead review panel on Rule packs; `GUNICORN_PRELOAD` switch (off).
+- 18 December additions (no migration, no flag): finalize issues once under concurrency (quote_id, Idempotency-Key, operation id); void, edit and balance writes are conditional and atomic (409 INVOICE_STATE_CHANGED); money with too many decimals refused; exchange-rate failure falls back to the saved rate or FX_RATE_UNAVAILABLE; debit note email; overage inputs hidden; Tax Lead review panel on Rule packs; a refund no longer restores a written-off or credited amount (21 Dec); `GUNICORN_PRELOAD` switch (off).
 
 ## Migrations (additive; no downgrade in production)
 `a1c3e5b7d9f1`, `b2d4f6a8c0e2`, `c4e6a8b0d2f4`, `d6f8a0c2e4b6`, `a2c4e6f8b0d3`, `b3d5f7a9c1e2` (head). One Alembic head, chained on main's `a7d3e9b1c5f2`.
@@ -238,8 +240,8 @@ Customer-delete guard; assistant permission checks; Finance Approver read access
 ## Test plan
 - [ ] CI green (backend-gate 1/4 to 4/4, backend-tests, backend-checks, ai-assistant-tests, frontend-tests)
 - [ ] Deploy Staging of this branch with seed_rehearsal; smoke test reports `b3d5f7a9c1e2`
-- [ ] Items 35 to 41 (finalize twice, void while editing, JPY/KWD decimals, FX fallback, debit note email, overage fields hidden, Tax Lead review) pass on staging
-- [ ] The 41-item rehearsal list in RELEASE_PACK_2026-12.md section 5 passes (items 35 to 41 are the 18 December changes)
+- [ ] Items 35 to 42 (finalize twice, void while editing, JPY/KWD decimals, FX fallback, debit note email, overage fields hidden, Tax Lead review, refund after a write-off) pass on staging
+- [ ] The 42-item rehearsal list in RELEASE_PACK_2026-12.md section 5 passes (items 35 to 42 are the 18 and 21 December changes)
 - [ ] Staging used its own tax identifier keys
 - [ ] No flag mode changed during the rehearsal
 - [ ] Production: backup taken, named watcher, first-hour checks recorded; rollback is code only
