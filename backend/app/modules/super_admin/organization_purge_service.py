@@ -60,7 +60,7 @@ _ORG_COLUMN = "organization_id"
 # Max SELECTs combined into one UNION ALL round trip.
 _UNION_CHUNK = 80
 
-_Pk = Tuple[int, ...]
+_Pk = Tuple[object, ...]  # int for most tables; str for e.g. import_sessions
 
 # The platform's own commercial organization (see chatbot/context/ai_context.py,
 # which creates it on demand for Super Admin conversations). Never purgeable.
@@ -83,6 +83,13 @@ class PurgeResult:
 
 def _pk_columns(table):
     return list(table.primary_key.columns)
+
+
+def _pk_type_key(column) -> str:
+    """Group key for primary-key columns that PostgreSQL can UNION together
+    (Integer/BigInteger share one affinity; String/Text another)."""
+    affinity = getattr(column.type, "_type_affinity", None) or type(column.type)
+    return affinity.__name__
 
 
 def _pk_predicate(table, rows: Iterable[_Pk]):
@@ -252,13 +259,22 @@ class OrganizationPurgeService:
 
             Round trips dominate on a remote database (hundreds of per-edge
             queries took >1 min), so edges are combined into chunks.
+
+            ``selects`` holds ``(pk column, select)`` pairs. PostgreSQL refuses a
+            UNION whose branches mix key types ("UNION types integer and
+            character varying cannot be matched", e.g. import_sessions has a
+            String(36) id), so each key type is unioned separately.
             """
+            by_type: Dict[str, list] = {}
+            for pk_col, stmt in selects:
+                by_type.setdefault(_pk_type_key(pk_col), []).append(stmt)
             found: Dict[str, Set[_Pk]] = {}
-            for i in range(0, len(selects), _UNION_CHUNK):
-                chunk = selects[i : i + _UNION_CHUNK]
-                stmt = chunk[0] if len(chunk) == 1 else union_all(*chunk)
-                for table_name, pk in self.db.execute(stmt).all():
-                    found.setdefault(table_name, set()).add((pk,))
+            for group in by_type.values():
+                for i in range(0, len(group), _UNION_CHUNK):
+                    chunk = group[i : i + _UNION_CHUNK]
+                    stmt = chunk[0] if len(chunk) == 1 else union_all(*chunk)
+                    for table_name, pk in self.db.execute(stmt).all():
+                        found.setdefault(table_name, set()).add((pk,))
             return found
 
         def absorb(found: Dict[str, Set[_Pk]]) -> Dict[str, Set[_Pk]]:
@@ -282,8 +298,11 @@ class OrganizationPurgeService:
             if len(cols) != 1:
                 continue
             seeds.append(
-                select(literal(table_name).label("t"), cols[0].label("pk")).where(
-                    table.columns[_ORG_COLUMN] == org_id
+                (
+                    cols[0],
+                    select(literal(table_name).label("t"), cols[0].label("pk")).where(
+                        table.columns[_ORG_COLUMN] == org_id
+                    ),
                 )
             )
         for table_name, pks in absorb(run_batched(seeds)).items():
@@ -303,8 +322,11 @@ class OrganizationPurgeService:
                         continue
                     referenced = select(parent.columns[parent_col]).where(parent_predicate)
                     selects.append(
-                        select(literal(child_name).label("t"), cols[0].label("pk")).where(
-                            child.columns[child_col].in_(referenced)
+                        (
+                            cols[0],
+                            select(literal(child_name).label("t"), cols[0].label("pk")).where(
+                                child.columns[child_col].in_(referenced)
+                            ),
                         )
                     )
             frontier = absorb(run_batched(selects))
