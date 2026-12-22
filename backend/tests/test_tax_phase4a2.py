@@ -162,8 +162,17 @@ def test_production_credentials_wait_for_the_managed_secret_store(w):
 
 
 def test_credentials_need_a_dedicated_key(w, monkeypatch):
+    import os
+
     from app.config import settings
 
+    if not settings.MFA_ENCRYPTION_KEY:
+        # The second half reuses the MFA key as the "same key" that must be refused, so it needs one. CI always sets it
+        # (a missing key there is a broken workflow and must fail, never skip); a laptop without a local key skips.
+        if os.environ.get("CI"):
+            pytest.fail("MFA_ENCRYPTION_KEY is empty in CI: the workflow must set it (see .github/workflows/ci.yml).")
+        pytest.skip("MFA_ENCRYPTION_KEY is empty on this machine; set any Fernet key in your environment to run this test "
+                    "(CI runs it).")
     monkeypatch.setattr(settings, "TAX_PROVIDER_ENCRYPTION_KEY", "")
     with pytest.raises(BadRequestException, match="not set"):
         conns(w).set_credentials(w["org"].id, w["maker"].id, w["connection"].id, "another-credential-1111")

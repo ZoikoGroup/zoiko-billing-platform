@@ -124,7 +124,10 @@ class TestStripeConnect:
     def test_get_status_reports_connect_configured(self, db):
         # B4-12: the UI needs to know Connect is unavailable before the click.
         _org(db, org_id=1)
-        with patch("app.modules.billing.services.stripe_connect_service.settings") as s:
+        # resolve_stripe_setting() self-heals an empty value from a developer's local .env; switch that off so the test
+        # sees exactly the settings it sets (CI has no .env, a laptop with Connect configured does).
+        with patch("app.modules.billing.services.stripe_connect_service.settings") as s, \
+                patch("app.modules.billing.services.stripe_connect_service._adopt_plane2_stripe_settings"):
             s.STRIPE_CONNECT_CLIENT_ID = ""; s.STRIPE_SECRET_KEY = "sk_test_x"
             assert StripeConnectService(db).get_status_dict(1)["connect_configured"] is False
             s.STRIPE_CONNECT_CLIENT_ID = "ca_test_x"
@@ -158,7 +161,8 @@ class TestStripeConnect:
     def test_onboarding_url_raises_without_client_id(self, db):
         from app.core.exceptions import BadRequestException
         _org(db, org_id=1)
-        with patch("app.modules.billing.services.stripe_connect_service.settings") as s:
+        with patch("app.modules.billing.services.stripe_connect_service.settings") as s, \
+                patch("app.modules.billing.services.stripe_connect_service._adopt_plane2_stripe_settings"):   # no .env self-heal
             s.STRIPE_CONNECT_CLIENT_ID = ""; s.STRIPE_SECRET_KEY = "sk_test_x"
             with pytest.raises(BadRequestException, match="not available yet") as exc:
                 StripeConnectService(db).get_onboarding_url(1, "https://example.com/cb")

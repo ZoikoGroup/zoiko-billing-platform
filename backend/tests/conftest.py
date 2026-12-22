@@ -130,6 +130,50 @@ def pytest_configure(config):
         "markers",
         "live_fx: the test may call the live exchange-rate provider (open.er-api.com). No test uses this today.",
     )
+    _build_openapi_on_a_big_stack()
+
+
+def _build_openapi_on_a_big_stack():
+    """T3 (22 Dec 2026): the IDOR and route-coverage sweeps call app.openapi(), which builds the schema of every route and
+    model recursively. On Windows the main thread has a small native stack (1 MB) and a very large app can overflow it
+    ("stack overflow" crash, no Python traceback). The first build now runs on a worker thread with a big stack; FastAPI
+    caches the result, so every later call is the plain cached read. Tests only: no product code changes."""
+    import threading
+
+    from fastapi import FastAPI
+
+    original = FastAPI.openapi
+    if getattr(original, "_big_stack", False):
+        return
+
+    def openapi(self):
+        if self.openapi_schema is not None:
+            return self.openapi_schema
+        box = {}
+
+        def run():
+            try:
+                box["value"] = original(self)
+            except BaseException as exc:             # noqa: BLE001 - re-raised on the calling thread
+                box["error"] = exc
+
+        previous = threading.stack_size()
+        try:
+            threading.stack_size(256 * 1024 * 1024)
+        except (ValueError, RuntimeError):
+            return original(self)                    # this platform refuses a custom size: behave as before
+        try:
+            worker = threading.Thread(target=run, name="openapi-build")
+            worker.start()
+            worker.join()
+        finally:
+            threading.stack_size(previous)
+        if "error" in box:
+            raise box["error"]
+        return box["value"]
+
+    openapi._big_stack = True
+    FastAPI.openapi = openapi
 
 
 @pytest.fixture(autouse=True)
