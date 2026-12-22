@@ -142,6 +142,8 @@ function lineItemFieldErrors(item) {
   const errors = {};
   const qty = Number(item.quantity);
   if (isBlank(item.quantity) || Number.isNaN(qty) || qty <= 0) errors.quantity = "Quantity must be greater than 0";
+  // Fractions are priced exactly (2.5 hours); a line stores two decimals, so more would be rounded silently.
+  else if (/\.\d{3,}/.test(String(item.quantity))) errors.quantity = "Quantity can have at most 2 decimal places";
   const price = Number(item.unit_price);
   if (!isBlank(item.unit_price) && Number.isNaN(price)) errors.unit_price = "Enter a valid unit price";
   else if (price < 0) errors.unit_price = "Unit price can't be negative";
@@ -1568,7 +1570,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">Quantity</label>
-                    <input type="number" min="0" step="1" value={item.quantity}
+                    <input type="number" min="0" step="0.01" value={item.quantity}
                       onChange={(e) => updateLineItem(idx, "quantity", e.target.value)}
                       aria-label={`Quantity for item ${idx + 1}`}
                       aria-invalid={lineItemFieldErrors(item).quantity ? true : undefined}

@@ -37,5 +37,5 @@ def test_split_is_balanced():
 
 def test_cli_prints_one_shard(capsys):
     assert ci_shard.main(["2", "8", "--root", str(ROOT), "--exclude", str(ROOT / "ai_assistant")]) == 0
-    lines = capsys.readouterr().out.split()
+    lines = capsys.readouterr().out.splitlines()   # one path per line (a checkout path may contain spaces)
     assert lines and all(line.endswith(".py") for line in lines)

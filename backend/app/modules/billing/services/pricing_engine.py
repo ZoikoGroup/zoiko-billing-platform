@@ -226,6 +226,10 @@ class PricingEngine:
 
         places = self._price_places(organization_id)
         unit = max(price, Decimal("0")).quantize(places)
+        if not per_unit and currency:
+            # A lump-sum or graduated price is the LINE TOTAL (after any currency conversion): minor units, half up.
+            from app.modules.billing.utils.currency_utils import round_money
+            unit = round_money(max(price, Decimal("0")), currency)
         details["unit_price"] = float(unit)
         details["price_source"] = source
         return PricedLine(

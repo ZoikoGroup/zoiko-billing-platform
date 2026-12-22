@@ -32,6 +32,9 @@ from app.modules.billing.models import (
     PriceSource, PricingModel, PricingPlan, PlanTier, Product, ResolvedPriceType,
 )
 from app.modules.billing.services.settings_service import BillingConfigurationService
+from app.modules.billing.utils.currency_utils import round_money
+
+QUANTITY_PLACES = 4                      # the most decimals a priced quantity may have (2.5 hours, 0.0001 units)
 
 logger = logging.getLogger("zoiko_billing")
 
@@ -47,6 +50,20 @@ class PriceResolution:
     pricing_model: Optional[str] = None
     tier_info: Optional[dict] = field(default=None)
     resolved_price_type: str = ResolvedPriceType.UNIT.value
+
+
+def _as_quantity(value) -> Decimal:
+    """A priced quantity as an exact Decimal. Up to QUANTITY_PLACES decimals; more is refused (the API answers 422 before
+    it gets here, this guards direct callers). Never truncated."""
+    qty = Decimal(str(value))
+    if qty != qty.quantize(Decimal(1).scaleb(-QUANTITY_PLACES)):
+        raise BadRequestException(f"Quantity can have at most {QUANTITY_PLACES} decimal places.")
+    return qty
+
+
+def _plain(qty: Decimal):
+    """JSON-friendly: a whole quantity stays an int (as before), a fraction becomes a float."""
+    return int(qty) if qty == qty.to_integral_value() else float(qty)
 
 
 class PriceResolver:
@@ -222,7 +239,7 @@ class PriceResolver:
         if not tiers:
             unit_price = Decimal(str(plan.unit_price or 0))
             if quantity is not None and quantity > 0 and plan_flat_fee > 0:
-                resolved_price = unit_price * Decimal(str(quantity)) + plan_flat_fee
+                resolved_price = round_money(unit_price * _as_quantity(quantity) + plan_flat_fee, currency)
                 return PriceResolution(
                     base_price=base_price,
                     resolved_price=resolved_price,
@@ -274,7 +291,7 @@ class PriceResolver:
                 },
             )
 
-        qty = int(quantity)
+        qty = _as_quantity(quantity)
 
         if pricing_model in (PricingModel.VOLUME.value, PricingModel.TIERED.value):
             matching_tier = self._find_tier(tiers, qty)
@@ -295,12 +312,13 @@ class PriceResolver:
                 if not in_range:
                     tier_info["out_of_range"] = True
                     tier_info["message"] = (
-                        f"Quantity {qty} exceeds defined tier range. "
+                        f"Quantity {_plain(qty)} exceeds defined tier range. "
                         f"Using highest tier price."
                     )
                 if total_flat_fee > 0:
                     tier_info["plan_flat_fee"] = float(plan_flat_fee)
-                    resolved_price = Decimal(str(matching_tier.unit_price)) * Decimal(qty) + total_flat_fee
+                    # A lump sum is a line total: rounded to the currency's minor units, half up.
+                    resolved_price = round_money(Decimal(str(matching_tier.unit_price)) * qty + total_flat_fee, currency)
                     return PriceResolution(
                         base_price=base_price,
                         resolved_price=resolved_price,
@@ -335,7 +353,7 @@ class PriceResolver:
                 if tier_end is None:
                     tier_qty = remaining
                 else:
-                    tier_qty = min(remaining, tier_end - tier_start + 1)
+                    tier_qty = min(remaining, Decimal(tier_end - tier_start + 1))
                 if tier.unit_price is not None:
                     tier_flat_fee = Decimal(str(tier.flat_fee or 0))
                     total += tier_qty * Decimal(str(tier.unit_price)) + tier_flat_fee
@@ -343,11 +361,11 @@ class PriceResolver:
                         "from": tier.from_quantity,
                         "to": tier.to_quantity,
                         "unit_price": float(tier.unit_price),
-                        "quantity_in_tier": tier_qty,
+                        "quantity_in_tier": _plain(tier_qty),
                         "flat_fee": float(tier_flat_fee),
                     })
                 remaining -= tier_qty
-            total += plan_flat_fee
+            total = round_money(total + plan_flat_fee, currency)     # the line total, in minor units, half up
             return PriceResolution(
                 base_price=base_price,
                 resolved_price=total,
@@ -381,27 +399,27 @@ class PriceResolver:
         )
 
     @staticmethod
-    def _find_tier(tiers: list, quantity: int) -> Optional[PlanTier]:
+    def _find_tier(tiers: list, quantity: Decimal) -> Optional[PlanTier]:
         """Find the matching tier for a given quantity (volume pricing).
 
+        A tier "from 11 to 20" covers every quantity above 10 up to and including 20, so 10.5 belongs to it and
+        2.5 belongs to a first tier "from 1" (whole numbers resolve exactly as before).
         Returns the first tier whose range includes the quantity.
         If no tier matches (quantity exceeds all defined ranges),
         returns the last tier as a fallback — standard volume pricing behavior.
         """
         for tier in tiers:
             to_qty = tier.to_quantity
-            if to_qty is None or tier.from_quantity <= quantity <= to_qty:
+            if tier.from_quantity - 1 < quantity and (to_qty is None or quantity <= to_qty):
                 return tier
         return tiers[-1] if tiers else None
 
     @staticmethod
-    def _is_quantity_in_range(tiers: list, quantity: int) -> bool:
+    def _is_quantity_in_range(tiers: list, quantity: Decimal) -> bool:
         """Check if quantity falls within any defined tier range."""
         for tier in tiers:
             to_qty = tier.to_quantity
-            if to_qty is None:
-                return True
-            if tier.from_quantity <= quantity <= to_qty:
+            if tier.from_quantity - 1 < quantity and (to_qty is None or quantity <= to_qty):
                 return True
         return False
 

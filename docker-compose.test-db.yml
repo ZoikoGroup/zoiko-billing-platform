@@ -1,0 +1,23 @@
+# A throwaway PostgreSQL for the *_pg.py race and trigger tests (T3, 22 Dec 2026). Not the development stack
+# (docker-compose.yml): different container, volume and port, so both can run side by side. Nothing here is a real secret.
+#
+#   scripts/test_pg.sh up      (or scripts\test_pg.ps1 up)   start it and wait until it is ready
+#   scripts/test_pg.sh run                                    apply migrations and run the PG-only tests like CI does
+#   scripts/test_pg.sh down                                   stop it and delete its data
+services:
+  test-db:
+    image: postgres:16
+    container_name: zoiko-billing-test-db
+    environment:
+      POSTGRES_USER: ci
+      POSTGRES_PASSWORD: ci
+      POSTGRES_DB: ci
+    ports:
+      - "127.0.0.1:55432:5432"        # localhost only; 55432 so it never collides with a local Postgres on 5432
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ci -d ci"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    tmpfs:
+      - /var/lib/postgresql/data      # in memory: fast, and gone when the container stops

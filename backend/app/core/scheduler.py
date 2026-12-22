@@ -362,6 +362,12 @@ def get_job_definitions() -> list[tuple[str, int, str, str]]:
             "Security & Anomaly Detection (AUD-03, GOV-08)",
         ),
         (
+            "app.modules.tax.ops_baseline:run_ops_baseline_job",
+            60,
+            "ops_baseline_job",
+            "Operations Baseline Recorder and Alerts (off unless the Rollout controls flag is on)",
+        ),
+        (
             "app.modules.notifications.tasks:run_notification_retention_job",
             24 * 60,
             "notification_retention_job",

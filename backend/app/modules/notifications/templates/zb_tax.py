@@ -48,7 +48,23 @@ def render_zb_tax_002(context: dict):
     return subject, html
 
 
+def render_zb_tax_003(context: dict):
+    """T4: an operations alert crossed its threshold. Counts, ages and market codes only; no tenant or customer data."""
+    subject = "Operations alert: a health metric crossed its threshold"
+    lines = "".join(f"<li style=\"margin:0 0 6px 0;\">{escape(str(x))}</li>" for x in context["alert_lines"])
+    body = (
+        f"<p style=\"margin:0 0 16px 0;\">Hello {escape(str(context['recipient_first_name']))},</p>"
+        f"<p style=\"margin:0 0 16px 0;\">These operations health metrics crossed their alert threshold:</p>"
+        f"<ul style=\"margin:0 0 16px 0;padding-left:20px;\">{lines}</ul>"
+        f"<p style=\"margin:0;\">You get one notice when a metric starts firing, not one per check.</p>"
+    )
+    html = render_t0_shell(eyebrow="Operations", heading="Operations alert", body_html=body,
+                           cta_label="Open operations health", cta_url=context.get("health_url", "#"))
+    return subject, html
+
+
 RENDERERS = {
+    "ZB-TAX-003": render_zb_tax_003,
     "ZB-TAX-001": render_zb_tax_001,
     "ZB-TAX-002": render_zb_tax_002,
 }

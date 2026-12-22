@@ -121,6 +121,8 @@ def _build_registry() -> dict:
                                               kind="zoikosuite", modes=ONOFF, default="off")
     reg["zoikosuite.allocation_effects"] = dict(label="DRAFT: record receipt allocation effects (projection proj/2, not agreed with the Suite team)",
                                                 kind="zoikosuite", modes=ONOFF, default="off")
+    reg["ops_baseline.alerts"] = dict(label="Record the daily operations baseline and email threshold alerts to reliability operators",
+                                      kind="operations", modes=ONOFF, default="off")
     reg["tenant_regime_migration"] = dict(label="Tenant move from legacy to governed tax (readiness, dry run, switch)",
                                           kind="tax_migration", modes=ONOFF, default="off")
     return reg

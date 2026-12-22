@@ -106,3 +106,6 @@ frontend/tests/.local-credentials.json
 ci_log*.txt
 *_ci_log*.txt
 ci-logs/
+
+# local test runs (scripts/test_local.*, scripts/test_pg.*)
+/test-results/

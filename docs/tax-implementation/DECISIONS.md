@@ -25,9 +25,19 @@ One Zoiko user may hold several platform roles (see D-2026-12-21-3). The product
 - A move to enforce (rollout controls) still needs a second, different platform administrator. It is compared by user, so holding more roles never lets one person be both.
 - Per-item maker is not the checker stays: nobody approves or publishes their own item, whatever roles they hold.
 - Kept as before: no self-assignment of `tenant_tax_approver`, `tax_publisher`, `release_signatory`; a fresh MFA step-up to grant or remove them; the last-holder guard; the G1 to G8 gate list (cleared when the signatory role is removed); one audit entry per change with the old and new role lists.
-- Storage: new link table `user_platform_roles` (migration `a9d3f5b7c1e4`, additive, downgrade drops only the table). The existing `users.platform_role` column stays as the primary role and as the fallback: a user with no link rows holds exactly that role, so no existing user changes and nothing is backfilled.
+- Storage: new link table `user_platform_roles` (migration `a9d3f5b7c1e4`, additive, downgrade drops only the table) and a data-only backfill (migration `b4e6a8c0d2f5`, 22 Dec, task T1) that copies each user's single role into the table (`assigned_by` empty marks a backfilled row; its downgrade removes only those). The existing `users.platform_role` column stays untouched as the primary role and as the fallback for reads. What a user holds is the union of both, so no existing user gains or loses anything.
 - API: `PUT /api/super-admin/users/{id}/platform-roles` with the complete list; the single-role `PUT .../platform-role` still works and replaces every role with that one. User responses carry `platform_roles` (all) and `platform_role` (primary).
 
 ## D-2026-12-21-4: Finance Approver fallback is APPROVED
 
 When a tenant has no Finance Approver: another Org Admin who is not the maker decides money items, held actions and held registrations. A sole Org Admin may approve their own item after an explicit confirmation, and the audit row says `SINGLE_USER_SELF_APPROVED`. Built and tested already (register row ROLE-FA-FALLBACK, `test_fa_fallback.py`); this records the decision as APPROVED by the product owner. The Approvals page shows the matching text for each situation.
+
+# Decisions (22 December 2026)
+
+## D-2026-12-22-1: overage billing is not built; use graduated pricing
+
+Overage billing (usage records, allowances, retainer balances) is a future feature, only on customer demand. Use graduated pricing for "N included, then X per unit": first tier at 0 (or a flat fee), the next tier at the extra rate. The Overage Rate and Included Hours inputs stay removed; nothing was ever stored for them. Delivered with this decision: graduated and volume pricing price decimal quantities exactly (max 4 decimals, 422 beyond), each line total rounded half up to the currency's minor units. Register row APP-OVERAGE-RATE-DROPPED is closed. Evidence: OVERAGE_RATE_TRACE.md, `tests/test_graduated_decimal_quantity.py`.
+
+## D-2026-12-22-2: operations alerts come from a measured baseline, accepted by a person
+
+Source: TEAM_TASKS T4 (product owner instruction). The operations health thresholds were provisional. The recorder (hourly job, behind the Rollout controls flag `ops_baseline.alerts`, OFF by default) stores each scope's worst value per day for 14 days. The Super Admin view proposes `p95 x factor` (default 1.5, allowed 1.1 to 10; at least 7 measured days needed). A proposal is never applied by itself: the platform administrator chooses rows, gives a reason and confirms with MFA; the server recomputes the numbers and writes an audit entry. Accepted thresholds apply only while the flag is on. When a metric starts firing, one email goes to each active reliability operator; it is not repeated while the metric keeps firing, and a new one goes out only after it cleared and fired again. Bell notifications are not used because Zoiko users have no organization. Engineering reaches TESTED only; the numbers become trustworthy after 14 days on a real workload.

@@ -177,6 +177,8 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     # auditor can read them. Not explicit-only, so the platform administrator holds both.
     "rollout.read": {PlatformRole.RELEASE_SIGNATORY, PlatformRole.AUDITOR},
     "rollout.manage": set(),
+    # T4 (22 Dec 2026): accept thresholds proposed from the operations baseline. Platform administrator (implicit), MFA, audited.
+    "ops_health.accept_thresholds": set(),
 }
 
 CAPABILITIES = set(_CAPABILITY_ROLE_MAP.keys())
