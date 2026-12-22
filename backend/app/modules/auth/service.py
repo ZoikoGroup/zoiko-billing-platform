@@ -164,7 +164,8 @@ def complete_action_token(db: Session, raw_token: str, purpose, new_password: st
         raise BadRequestException("This account has been deactivated. Contact your administrator.")
 
     user.hashed_password = hash_password(new_password)
-    if user.role != UserRole.SUPER_ADMIN:
+    from app.modules.super_admin.staff_invite_models import is_invited_staff
+    if user.role != UserRole.SUPER_ADMIN or not is_invited_staff(db, user.id):
         user.is_verified = True
     # Zoiko staff (super_admin) stay is_verified=False after setting a password, by design (22 Dec 2026): the flag turns
     # True only when they complete MFA enrolment (mfa_service.verify_enrollment), and until then no Super Admin page works.

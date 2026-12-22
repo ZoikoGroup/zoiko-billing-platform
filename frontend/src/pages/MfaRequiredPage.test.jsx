@@ -17,7 +17,7 @@ const page = () => render(
   </MemoryRouter>);
 
 describe("first sign-in MFA for invited Zoiko staff", () => {
-  beforeEach(() => { vi.clearAllMocks(); current.saved = null; current.user = { id: 5, role: "super_admin", is_verified: false }; });
+  beforeEach(() => { vi.clearAllMocks(); current.saved = null; current.user = { id: 5, role: "super_admin", is_verified: false, mfa_enrolment_required: true }; });
   afterEach(cleanup);
 
   it("enrols, shows the recovery codes once, then continues as verified", async () => {
@@ -57,6 +57,24 @@ describe("first sign-in MFA for invited Zoiko staff", () => {
       </MemoryRouter>);
     expect(screen.queryByText("users page")).toBeNull();
     expect(screen.getByText("mfa page")).toBeInTheDocument();
+  });
+
+  it("an existing super admin without MFA (not invited) is not redirected: prompted, never locked out", () => {
+    current.user = { id: 1, role: "super_admin", is_verified: false, mfa_enrolment_required: false };
+    render(
+      <MemoryRouter initialEntries={["/super-admin/users"]}>
+        <Routes>
+          <Route element={<ProtectedRoute />}><Route path="/super-admin/users" element={<p>users page</p>} /></Route>
+          <Route path="/auth/mfa-required" element={<p>mfa page</p>} />
+        </Routes>
+      </MemoryRouter>);
+    expect(screen.getByText("users page")).toBeInTheDocument();
+  });
+
+  it("an existing super admin without MFA can still open the MFA setup page", () => {
+    current.user = { id: 1, role: "super_admin", is_verified: false, mfa_enrolment_required: false };
+    page();
+    expect(screen.getByRole("button", { name: "Start setup" })).toBeInTheDocument();
   });
 
   it("a verified staff member is not redirected", () => {

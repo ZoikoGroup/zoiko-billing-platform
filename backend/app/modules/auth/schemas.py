@@ -190,6 +190,7 @@ class UserResponse(BaseModel):
     phone: Optional[str] = None
     is_active: bool
     is_verified: bool = False
+    mfa_enrolment_required: bool = False   # invited Zoiko staff only: must enrol MFA before any page works
     last_login_at: Optional[datetime] = None
     created_at: datetime
     platform_role: Optional[str] = None  # only meaningful for role == super_admin; None means no platform role assigned (grants no capabilities)

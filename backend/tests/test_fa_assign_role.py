@@ -14,6 +14,7 @@ from app.modules.auth.router import ROLE_DESCRIPTIONS, approver_status, deactiva
 from app.modules.auth.schemas import UserUpdateRequest
 from app.modules.commercial.entitlement_enforcement import EntitlementEnforcementService
 from app.modules.super_admin.models import PlatformAuditLog
+from app.modules.tax import finance_approvals  # noqa: F401  registers finance_approval_requests so the file runs alone
 from tests.conftest import make_organization
 from tests.test_org_user_management import _make_user
 

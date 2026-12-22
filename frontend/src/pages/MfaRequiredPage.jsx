@@ -23,7 +23,7 @@ export default function MfaRequiredPage() {
     setBusy(true); setError(null);
     try { await fn(); } catch (err) { setError(err?.detail || err?.message || "That did not work."); } finally { setBusy(false); }
   };
-  const finish = () => { setStoredUser({ ...user, is_verified: true }); navigate(ROLE_DEFAULT_REDIRECT[user.role] || "/dashboard", { replace: true }); };
+  const finish = () => { setStoredUser({ ...user, is_verified: true, mfa_enrolment_required: false }); navigate(ROLE_DEFAULT_REDIRECT[user.role] || "/dashboard", { replace: true }); };
 
   return (
     <main className="mx-auto mt-16 max-w-lg space-y-4 rounded-xl border border-slate-200 bg-white p-6">

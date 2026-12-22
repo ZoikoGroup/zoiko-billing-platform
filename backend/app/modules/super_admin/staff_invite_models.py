@@ -6,6 +6,12 @@ from app.database import Base
 PENDING, APPROVED, REJECTED, WITHDRAWN, EXPIRED = "pending", "approved", "rejected", "withdrawn", "expired"
 
 
+def is_invited_staff(db, user_id) -> bool:
+    """True when this account was created by an approved staff invite. Only those accounts are held at the MFA set-up page;
+    super admins that existed before the invite feature are asked to enrol but never locked out."""
+    return db.query(PlatformStaffInvite.id).filter(PlatformStaffInvite.user_id == user_id).first() is not None
+
+
 class PlatformStaffInvite(Base):
     __tablename__ = "platform_staff_invites"
 

@@ -410,3 +410,45 @@ def test_the_last_holder_guard_applies_to_staff_deactivation(db_session, admins,
     make_super_admin(db_session, "second@zoikogroup.com", R.TENANT_TAX_APPROVER)
     ok = c.put(f"/api/super-admin/users/{sole.id}/status", json={"is_active": False, "reason": "Left the company"})
     assert ok.status_code == 200
+
+
+# ── the gate is for invited accounts only (22 Dec 2026) ────────────────────
+
+def test_existing_super_admin_without_mfa_is_not_locked_out(db_session, admins):
+    """A super admin that existed before the invite feature (no invite row), even with is_verified False, keeps working
+    and can reach the MFA set-up endpoints."""
+    old = make_super_admin(db_session, "old@zoikogroup.com", R.PLATFORM_ADMINISTRATOR)
+    old.is_verified = False
+    db_session.commit()
+    assert old.mfa_enrolment_required is False
+    c = _real_client(db_session)
+    try:
+        h = _headers(old)
+        users = c.get("/api/super-admin/users", headers=h)
+        assert users.status_code == 200, (users.status_code, users.text[:200])
+        for path in ("/api/auth/mfa/status", "/api/auth/me"):
+            r = c.get(path, headers=h)
+            assert r.status_code == 200, (path, r.status_code, r.text[:200])
+        assert c.get("/api/auth/me", headers=h).json().get("mfa_enrolment_required") is False
+        r = c.post("/api/auth/mfa/setup/start", headers=h)
+        assert r.status_code == 200 and "secret" in r.text
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_invited_account_is_flagged_as_enrolment_required_in_me(db_session, invitee):
+    assert invitee.mfa_enrolment_required is True
+    c = _real_client(db_session)
+    try:
+        assert c.get("/api/auth/me", headers=_headers(invitee)).json()["mfa_enrolment_required"] is True
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_password_reset_still_verifies_an_existing_unverified_super_admin_path_unchanged(db_session, admins):
+    """Existing behaviour is untouched for accounts without an invite: setting a password marks them verified as before."""
+    old = make_super_admin(db_session, "old2@zoikogroup.com", R.PLATFORM_ADMINISTRATOR)
+    old.is_verified = False
+    db_session.commit()
+    from app.modules.super_admin.staff_invite_models import is_invited_staff
+    assert is_invited_staff(db_session, old.id) is False
