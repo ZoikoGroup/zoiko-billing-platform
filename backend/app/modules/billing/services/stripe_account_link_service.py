@@ -359,11 +359,15 @@ class StripeAccountLinkService:
     def mismatches(self, organization_id: int, limit: int = 200) -> Dict:
         """Payouts in MISMATCH, organization scoped, ids/amounts/codes only. An item that names a Billing
         payment carries the invoices that payment was allocated to (same organization)."""
-        from app.modules.billing.models import Invoice, PaymentAllocation
-
         rows = (self.db.query(StripePayoutRecon).filter(StripePayoutRecon.organization_id == organization_id,
                                                         StripePayoutRecon.state == "MISMATCH")
                 .order_by(StripePayoutRecon.id.desc()).limit(limit).all())
+        items = self._mismatch_items(organization_id, rows)
+        return {"count": len(items), "items": items}
+
+    def _mismatch_items(self, organization_id: int, rows: list) -> List[dict]:
+        from app.modules.billing.models import Invoice, PaymentAllocation
+
         pay_ids = {m.get("payment_id") for r in rows for m in (r.mismatches or []) if m.get("payment_id")}
         inv_by_pay: Dict[int, list] = defaultdict(list)
         if pay_ids:
@@ -383,7 +387,63 @@ class StripeAccountLinkService:
             items.append({"payout_id": r.payout_id, "currency": r.currency, "payout_amount": str(r.payout_amount),
                           "status": r.payout_status, "net": str(r.net_amount), "fees": str(r.fee_amount),
                           "reconciled_at": r.reconciled_at.isoformat() if r.reconciled_at else None, "mismatches": ms})
-        return {"count": len(items), "items": items}
+        return items
+
+    # ── the reconciliation screen (read-only, no Stripe call) ──────────────
+
+    def overview(self, organization_id: int, date_from: Optional[datetime] = None, date_to: Optional[datetime] = None,
+                 limit: int = 200, env: Optional[IntegrationEnvironment] = None) -> Dict:
+        """What the Payout reconciliation screen shows, from rows already stored. It never says "no mismatches" when
+        nothing was checked: `state` is NOT_CONNECTED, NO_PAYOUTS (connected, and no card payment yet that could be paid
+        out), NOT_RUN (payments exist, reconciliation has not stored a payout), ALL_MATCH or MISMATCHES.
+        The date filter applies to the payout's arrival date (reconciliation time when Stripe gave none)."""
+        from sqlalchemy import func
+
+        from app.modules.billing.models import Payment
+
+        env = env or _resolve_environment()
+        acct = (self.db.query(StripeConnectedAccount).filter(StripeConnectedAccount.organization_id == organization_id,
+                                                             StripeConnectedAccount.environment == env).first())
+        connected = acct is not None and acct.status != IntegrationConnectionStatus.DISCONNECTED
+        base = self.db.query(StripePayoutRecon).filter(StripePayoutRecon.organization_id == organization_id)
+        stamp = func.coalesce(StripePayoutRecon.arrival_date, StripePayoutRecon.reconciled_at)
+        q = base
+        if date_from is not None:
+            q = q.filter(stamp >= date_from)
+        if date_to is not None:
+            q = q.filter(stamp <= date_to)
+        rows = q.order_by(stamp.desc(), StripePayoutRecon.id.desc()).limit(limit).all()
+        last = base.with_entities(func.max(StripePayoutRecon.reconciled_at)).scalar()
+        total_ever = base.count()
+
+        detail = {p["payout_id"]: p for p in self._mismatch_items(organization_id, [r for r in rows if r.state == "MISMATCH"])}
+        payouts = []
+        for r in rows:
+            payouts.append({
+                "payout_id": r.payout_id, "date": (r.arrival_date or r.reconciled_at).isoformat() if (r.arrival_date or r.reconciled_at) else None,
+                "currency": r.currency, "amount": str(r.payout_amount), "fees": str(r.fee_amount),
+                "expected": str(r.net_amount), "actual": str(r.payout_amount),
+                "difference": str(Decimal(str(r.payout_amount)) - Decimal(str(r.net_amount))),
+                "payout_status": r.payout_status, "state": r.state, "transactions": r.txn_count,
+                "reconciled_at": r.reconciled_at.isoformat() if r.reconciled_at else None,
+                "mismatches": detail.get(r.payout_id, {}).get("mismatches", [])})
+        mismatch_count = sum(1 for r in rows if r.state == "MISMATCH")
+        dated = [r.arrival_date or r.reconciled_at for r in rows if (r.arrival_date or r.reconciled_at)]
+
+        if not connected:
+            state = "NOT_CONNECTED"
+        elif total_ever == 0:
+            paid_any = (self.db.query(Payment.id).filter(
+                Payment.organization_id == organization_id,
+                (Payment.gateway_charge_id.isnot(None)) | (Payment.stripe_payment_intent_id.isnot(None))).first()) is not None
+            state = "NOT_RUN" if paid_any else "NO_PAYOUTS"
+        elif not rows:
+            state = "NONE_IN_RANGE"
+        else:
+            state = "MISMATCHES" if mismatch_count else "ALL_MATCH"
+        return {"state": state, "connected": connected, "checked": len(rows), "mismatch_count": mismatch_count,
+                "last_checked_at": last.isoformat() if last else None,
+                "checked_up_to": max(dated).isoformat() if dated else None, "payouts": payouts}
 
     # ── reads ──────────────────────────────────────────────────────────────
 

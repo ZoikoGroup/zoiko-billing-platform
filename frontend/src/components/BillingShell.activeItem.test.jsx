@@ -227,3 +227,33 @@ describe("super admin sidebar: exactly one correct item is current for every rol
     }
   });
 });
+
+describe("Tax sidebar section (23 Dec 2026)", () => {
+  const tax = NAV_SECTIONS.find((s) => s.label === "Tax");
+
+  it("has the agreed items in order, with labels short enough not to be cut off", () => {
+    expect(tax.children.map((c) => c.label)).toEqual([
+      "Tax overview", "Manual tax rates", "Manual tax settings", "Governed tax", "Exceptions", "Reports", "Settings"]);
+    tax.children.forEach((c) => expect(c.label.length, c.label).toBeLessThanOrEqual(22));
+    expect(tax.children.some((c) => /legacy/i.test(c.label))).toBe(false);
+  });
+
+  it("keeps every old address: the same links as before the rename", () => {
+    expect(tax.children.map((c) => c.href)).toEqual([
+      "/billing/tax/dashboard", "/billing/tax", "/billing/tax/configuration", "/billing/tax/governance/overview",
+      "/billing/tax/exceptions", "/billing/tax/reports", "/billing/tax/settings"]);
+  });
+
+  it("only the manual items depend on the legacy regime", () => {
+    expect(tax.children.filter((c) => c.legacyTaxOnly).map((c) => c.label)).toEqual(["Manual tax rates", "Manual tax settings"]);
+  });
+
+  it("exactly one item is current on every tax route, including the governed tabs", () => {
+    const routes = ["/billing/tax", "/billing/tax/dashboard", "/billing/tax/configuration", "/billing/tax/exceptions", "/billing/tax/reports",
+      "/billing/tax/settings", "/billing/tax/governance/overview", "/billing/tax/governance/reports", "/billing/tax/governance/activations",
+      "/billing/tax/governance/regime", "/billing/tax/unknown-future-page"];
+    const expected = ["Manual tax rates", "Tax overview", "Manual tax settings", "Exceptions", "Reports", "Settings", "Governed tax", "Governed tax",
+      "Governed tax", "Governed tax", "Tax overview"];
+    routes.forEach((r, i) => expect(pickCurrent(tax.children, r).item.label, r).toBe(expected[i]));
+  });
+});

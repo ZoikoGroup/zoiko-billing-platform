@@ -24,7 +24,7 @@ const m = vi.hoisted(() => ({
   user: { id: 1, platform_role: "platform_administrator", role: "org_admin" },
   auth: { role: "billing_admin" },
   platform: { listPlatformUsers: vi.fn(), getPlatformRole: vi.fn(), setPlatformRoles: vi.fn() },
-  stripe: { getOnboardingStatus: vi.fn(), startAccountLink: vi.fn(), completeAccountLinkReturn: vi.fn(), listReconciliationMismatches: vi.fn() },
+  stripe: { getOnboardingStatus: vi.fn(), startAccountLink: vi.fn(), completeAccountLinkReturn: vi.fn(), listReconciliationMismatches: vi.fn(), getReconciliationOverview: vi.fn() },
   tcc: Object.fromEntries([
     "listTenantApprovals", "decideTenantProposal", "getComplianceDashboard", "listCertificationScopes", "createCertificationScope",
     "signCertificationGate", "transitionCertificationScope", "setCertificationFlag", "getEnforcementModes", "listGrandfathers", "signGrandfather",
@@ -53,6 +53,7 @@ vi.mock("../../service/stripeReconciliationService", () => ({
   getOnboardingStatus: (...a) => m.stripe.getOnboardingStatus(...a), startAccountLink: (...a) => m.stripe.startAccountLink(...a),
   completeAccountLinkReturn: (...a) => m.stripe.completeAccountLinkReturn(...a),
   listReconciliationMismatches: (...a) => m.stripe.listReconciliationMismatches(...a),
+  getReconciliationOverview: (...a) => m.stripe.getReconciliationOverview(...a),
 }));
 vi.mock("../tax-governance/common", () => ({
   useLegalEntities: () => ({ entities: [{ id: 7, legal_name: "Acme Ltd", entity_code: "MAIN" }], error: null }),
@@ -154,12 +155,30 @@ describe("axe scan of the Round 2 screens (WCAG 2.2 A/AA rules jsdom can evaluat
     await expectNoViolations(container);
   });
 
-  it("Payout reconciliation (mismatches)", async () => {
-    m.stripe.listReconciliationMismatches.mockResolvedValue({ count: 1, items: [{ payout_id: "po_9", currency: "GBP", payout_amount: "49.00", status: "paid", net: "51.00", fees: "0.00",
-      mismatches: [{ code: "AMOUNT_MISMATCH", payment_id: 5, billing_amount: "50.00", stripe_amount: "51.00", invoices: [{ invoice_id: 3, invoice_number: "INV-3" }] }] }] });
+  const payout = (over = {}) => ({ payout_id: "po_9", date: "2026-12-10T00:00:00", currency: "GBP", amount: "49.00", fees: "0.30", expected: "51.00", actual: "49.00",
+    difference: "-2.00", payout_status: "paid", state: "MISMATCH", transactions: 2, reconciled_at: "2026-12-11T09:30:00",
+    mismatches: [{ code: "AMOUNT_MISMATCH", payment_id: 5, billing_amount: "50.00", stripe_amount: "51.00", invoices: [{ invoice_id: 3, invoice_number: "INV-3" }] }], ...over });
+
+  it("Payout reconciliation (mismatch table with the detail open)", async () => {
+    m.stripe.getReconciliationOverview.mockResolvedValue({ state: "MISMATCHES", connected: true, checked: 1, mismatch_count: 1,
+      last_checked_at: "2026-12-11T09:30:00", checked_up_to: "2026-12-10T00:00:00", payouts: [payout()] });
     const { container } = wrap(<PayoutReconciliationPage />);
-    await screen.findByText("po_9");
+    fireEvent.click(await screen.findByRole("button", { name: /Mismatch/ }));
+    await screen.findByTestId("detail-po_9");
     await expectNoViolations(container);
+  });
+
+  it("Payout reconciliation (not connected, and all match)", async () => {
+    m.stripe.getReconciliationOverview.mockResolvedValue({ state: "NOT_CONNECTED", connected: false, checked: 0, mismatch_count: 0, last_checked_at: null, checked_up_to: null, payouts: [] });
+    const a = wrap(<PayoutReconciliationPage />);
+    await screen.findByText("Stripe isn't connected.", { exact: false });
+    await expectNoViolations(a.container);
+    a.unmount();
+    m.stripe.getReconciliationOverview.mockResolvedValue({ state: "ALL_MATCH", connected: true, checked: 1, mismatch_count: 0, last_checked_at: "2026-12-11T09:30:00",
+      checked_up_to: "2026-12-10T00:00:00", payouts: [payout({ state: "MATCHED", mismatches: [], expected: "49.00", difference: "0.00" })] });
+    const b = wrap(<PayoutReconciliationPage />);
+    await screen.findByText(/all match/);
+    await expectNoViolations(b.container);
   });
 
   it("Tenant Approvals including a legal basis", async () => {

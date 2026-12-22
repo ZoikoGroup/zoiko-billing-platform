@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import TaxSetupStatus from "../../tax-governance/TaxSetupStatus";
 import {
   Receipt, DollarSign, Landmark, FileText, Globe, CheckCircle, TrendingUp, AlertTriangle, Settings,
 } from "lucide-react";
@@ -245,8 +246,8 @@ export default function TaxDashboardPage() {
   }, [summary, taxRates, monthlyTax, dateRange]);
 
   const headerProps = {
-    title: "Tax Dashboard",
-    subtitle: "Tax collection, GST / VAT breakdown, and jurisdiction analytics",
+    title: "Tax overview",
+    subtitle: "Tax status, setup steps, collection, GST / VAT breakdown and jurisdiction analytics",
     icon: Receipt,
     iconGradient: "from-amber-500 to-orange-600",
     crumbs: [{ label: "Billing", href: "/billing" }, { label: "Tax" }],
@@ -289,6 +290,8 @@ export default function TaxDashboardPage() {
   return (
     <div className="space-y-8">
       <DashboardHeader {...headerProps} />
+
+      <TaxSetupStatus />
 
       <BusinessInsights items={insightItems} />
 

@@ -6,7 +6,7 @@ Roles — tenant: **OA** Org Admin, **BA** Billing Admin, **FA** Finance Approve
 
 ## 1. Tax governance hub (tenant) — `/billing/tax/governance/:section`
 
-Component `frontend/src/modules/tax-governance/TaxGovernancePage.jsx`; menu: Tax > Tax Governance (the sections are tabs). API prefix `/api/v1/tax` (`governanceService.js`).
+Component `frontend/src/modules/tax-governance/TaxGovernancePage.jsx`; menu: Tax > Governed tax (the sections are tabs). API prefix `/api/v1/tax` (`governanceService.js`).
 
 | Section (tab) | Route suffix | Component | Who | What it is for | Main API |
 |---|---|---|---|---|---|

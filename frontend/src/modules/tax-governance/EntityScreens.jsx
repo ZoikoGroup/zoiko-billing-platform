@@ -9,6 +9,7 @@ import {
 import { LocationFields } from "./GeoFields";
 import MigrationPanel from "./MigrationPanel";
 import { regimeIs } from "./regime";
+import { SetupStepper, useSetupProgress } from "./SetupStepper";
 import { locationProblems, plainFieldErrors } from "../../utils/geo";
 import {
   DecisionBar, SectionTitle, TenantEvidenceExport, isOrgAdmin, useLegalEntities, useTenantNames,
@@ -55,48 +56,63 @@ export function entityTitle(e) {
   return `${name}${country ? ` (${country.toUpperCase()})` : ""}`;
 }
 
+/** "<legal name or 'Primary entity'> (default)". An incomplete entity never shows its placeholder ("NA") as a name. */
+export function entityHeading(e) {
+  if (!entityIncomplete(e)) return `${entityTitle(e)}${e.is_default ? " (default)" : ""}`;
+  const name = String(e?.legal_name ?? "").trim();
+  const real = name && !PLACEHOLDER_NAMES.has(name.toLowerCase());
+  return `${real ? name : (e.is_default ? "Primary entity" : (e.entity_code || "Seller entity"))}${e.is_default ? " (default)" : ""}`;
+}
+
 export function OverviewScreen() {
   const { entities, error } = useLegalEntities();
   const eligibility = useEligibility(entities);
+  const progress = useSetupProgress(entities);
   const anyLegacy = entities.some((e) => regimeIs(e.tax_regime, "LEGACY_MANUAL"));
   return (
     <section className={PANEL} aria-labelledby="t1-title">
       <SectionTitle id="t1-title" title="Overview">
-        Each seller entity's tax regime and what still blocks governed issuing.
+        Each seller entity's tax regime and the steps left to turn governed tax on.
       </SectionTitle>
       <InlineError message={error} />
       {anyLegacy && <div className="mb-4"><LegacyNotice /></div>}
       <ul className="space-y-3">
         {entities.map((e) => {
           const el = eligibility[e.id];
+          const incomplete = entityIncomplete(e);
+          const name = entityHeading(e);
           return (
             <li key={e.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className={`font-semibold ${STRONG}`}>
-                  {entityIncomplete(e) ? (
-                    <>
-                      {e.entity_code}{" "}
-                      <Link to="/billing/tax/governance/entities" className="text-sm font-semibold text-blue-700 underline">Complete this entity</Link>
-                    </>
-                  ) : entityTitle(e)}
-                  {e.is_default ? " (default)" : ""}
+                <span className={`flex flex-wrap items-center gap-2 font-semibold ${STRONG}`}>
+                  <span>{name}</span>
+                  {incomplete ? (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">Details missing</span>
+                  ) : null}
                 </span>
-                <TaxStatusBadge status={e.tax_regime} />
+                <span className="flex flex-wrap items-center gap-2">
+                  {incomplete ? (
+                    <Link to="/billing/tax/governance/entities" className="rounded-lg border border-blue-700 px-3 py-1 text-sm font-semibold text-blue-800 hover:bg-blue-50">
+                      Complete details
+                    </Link>
+                  ) : null}
+                  <TaxStatusBadge status={e.tax_regime} />
+                </span>
               </div>
-              {el == null ? (
-                <p className={`mt-1 text-sm ${MUTED}`}>Checking readiness…</p>
-              ) : el.would_qualify ? (
+              {el?.would_qualify && regimeIs(e.tax_regime, "LEGACY_MANUAL") ? (
                 <p className="mt-1 text-sm text-emerald-800 dark:text-emerald-200">
                   Ready for governed issuing: {el.effective_activations.length} activation(s) in effect.
                 </p>
-              ) : (
-                <div className="mt-1">
-                  <p className={`text-sm font-semibold ${STRONG}`}>What blocks governed issuing:</p>
-                  <ul className="mt-1 list-disc pl-5 text-sm text-amber-900 dark:text-amber-200">
+              ) : null}
+              <SetupStepper entity={e} incomplete={incomplete} progress={progress[e.id]} name={name} />
+              {el && !el.would_qualify && el.unmet_conditions?.length ? (
+                <details className="mt-2 text-sm">
+                  <summary className={`cursor-pointer font-semibold ${STRONG}`}>Technical reasons governed issuing is not on yet</summary>
+                  <ul className="mt-1 list-disc pl-5 text-amber-900 dark:text-amber-200">
                     {el.unmet_conditions.map((c) => <li key={c}>{c}</li>)}
                   </ul>
-                </div>
-              )}
+                </details>
+              ) : null}
             </li>
           );
         })}

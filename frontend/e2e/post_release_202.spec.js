@@ -305,13 +305,13 @@ const SECTION_KEYS = ["overview", "entities", "registrations", "classification",
   "transactions", "failed-calculations", "remediation", "reports", "liabilities", "rule-history", "india-evidence", "shadow", "retro",
   "approvals", "activations", "regime"];
 
-test("TG1 header text; an entity named NA shows Complete this entity with a working link", async ({ browser }) => {
+test("TG1 header text; an entity named NA shows Details missing and Complete details with a working link", async ({ browser }) => {
   const us = await as(browser, US_ADMIN);
   await us.page.goto("/billing/tax/governance/overview");
   await expect(us.page.getByText("Tax activations are approved by Zoiko. Other proposals are approved by your Finance Approver, or, if you have none, by another Org Admin")).toBeVisible();
-  await expect(us.page.getByText("Complete this entity")).toBeVisible();
+  await expect(us.page.getByText("Details missing")).toBeVisible();
   await shot(us.page, "TG1-1-complete-this-entity");
-  await us.page.getByRole("link", { name: "Complete this entity" }).click();
+  await us.page.getByRole("link", { name: "Complete details" }).click();
   await expect(us.page).toHaveURL(/\/billing\/tax\/governance\/entities/);
   await expect(us.page.getByRole("heading", { name: /Legal entities/ }).first()).toBeVisible();
   await shot(us.page, "TG1-2-entities-screen");
@@ -354,13 +354,13 @@ test("TG3 the Finance Approver queue route redirects to Approvals; every route l
   for (const key of SECTION_KEYS.filter((k) => k !== "approvals")) {
     await gov.page.goto(`/billing/tax/governance/${key}`);
     await expect(gov.page, `route ${key} stays`).toHaveURL(new RegExp(`/billing/tax/governance/${key}$`));
-    await expect(gov.page.getByRole("heading", { name: "Tax governance" }).first()).toBeVisible();
+    await expect(gov.page.getByRole("heading", { name: "Tax governance" }).first(), `heading on ${key} (url ${gov.page.url()})`).toBeVisible();
     const current = gov.page.locator("aside [data-nav-current='true']");
     await expect(current, `sidebar items highlighted on ${key}`).toHaveCount(1).catch(async (e) => {
       notes.push(`TG3: route ${key}: ${await current.count()} sidebar items marked current (expected 1)`);
       throw e;
     });
-    await expect(current).toContainText("Tax Governance");
+    await expect(current).toContainText("Governed tax");
   }
   await gov.page.goto("/billing/approvals");
   await expect(gov.page.locator("aside [data-nav-current='true']")).toHaveCount(1);
@@ -551,7 +551,7 @@ const AXE_PAGES = [
   ["Approvals (sole admin)", SOLE, "/billing/approvals", /Approvals/],
   ["Approvals (two admins)", TWO_A, "/billing/approvals", /Approvals/],
   ["Approvals (with FA)", WITH_FA, "/billing/approvals", /Approvals/],
-  ["Tax governance overview (NA entity)", US_ADMIN, "/billing/tax/governance/overview", /Complete this entity/],
+  ["Tax governance overview (NA entity)", US_ADMIN, "/billing/tax/governance/overview", /Details missing/],
   ["Tax governance overview (legacy)", IN_ADMIN, "/billing/tax/governance/overview", /Tax governance/],
   ["Tax governance overview (governed)", WITH_FA, "/billing/tax/governance/overview", /Tax governance/],
   ["Accounting export (IN)", IN_ADMIN, "/organization-admin/accounting-export", /Accounting export/],

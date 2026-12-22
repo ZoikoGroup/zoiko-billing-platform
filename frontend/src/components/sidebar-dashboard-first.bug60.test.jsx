@@ -18,7 +18,7 @@ const order = (label) => NAV_SECTIONS.find((s) => s.label === label).children.ma
 
 describe("sidebar order (BUG-60)", () => {
   it.each(NAV_SECTIONS.map((s) => [s.label, s]))("%s starts with its dashboard", (_label, section) => {
-    expect(section.children[0].label).toMatch(/Dashboard$/);
+    expect(section.children[0].label).toMatch(/(Dashboard|Tax overview)$/);
   });
 
   it.each([

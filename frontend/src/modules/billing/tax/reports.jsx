@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Download, RefreshCw, DollarSign, TrendingUp, PieChart as PieChartIcon, BarChart3, Globe } from "lucide-react";
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import HRPage from "../../../components/HRPage";
@@ -163,6 +163,11 @@ export default function TaxReportsPage() {
 
   return (
     <HRPage title="Tax Reports" subtitle="Tax analytics and reporting">
+
+      <p className="mb-4 text-sm text-slate-700" data-testid="governed-reports-link">
+        Reports for governed tax (liabilities, rule history, India evidence, overcollection, shadow compare):{" "}
+        <Link to="/billing/tax/governance/reports" className="font-semibold text-blue-800 underline underline-offset-2">Open governed tax reports</Link>.
+      </p>
 
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         {renderTabNav()}
