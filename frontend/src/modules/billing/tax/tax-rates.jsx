@@ -240,7 +240,7 @@ export default function TaxRatesPage() {
   });
 
   const headerProps = {
-    title: "Legacy tax (manual)",
+    title: "Manual tax rates",
     subtitle: "Manually entered tax rates, jurisdictions and default rates. Invoices of a seller entity on the governed regime do not use them.",
     icon: Receipt,
     iconGradient: "from-amber-500 to-orange-600",

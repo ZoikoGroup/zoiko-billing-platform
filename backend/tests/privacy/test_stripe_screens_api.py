@@ -14,7 +14,7 @@ from app.core.dependencies import get_current_user
 from app.database import Base, get_db
 from app.modules.auth.models import User, UserRole
 from app.modules.billing.models import (
-    IntegrationConnectionStatus, IntegrationEnvironment, PaymentAllocation, StripeConnectedAccount,
+    IntegrationConnectionStatus, IntegrationEnvironment, Payment, PaymentAllocation, StripeConnectedAccount,
 )
 from app.modules.billing.routers.stripe_account_link_router import get_account_client, router
 from app.modules.billing.stripe_reconciliation_models import StripePayoutRecon
@@ -141,3 +141,69 @@ def test_only_billing_admins_reach_these_routes(world):
     world["app"].dependency_overrides[get_current_user] = lambda: cust
     assert world["api"].get("/stripe/connect/reconciliation/mismatches").status_code == 403
     assert world["api"].post("/stripe/connect/account-link/status").status_code == 403
+
+
+# ── the overview: never "no mismatches" when nothing was checked (23 Dec 2026) ───────────────────────────────
+OVERVIEW = "/stripe/connect/reconciliation/overview"
+
+
+def test_overview_says_not_connected_without_a_stripe_account(world):
+    world["db"].query(StripeConnectedAccount).filter_by(organization_id=world["A"]["org"].id).delete()
+    world["db"].commit()
+    body = world["api"].get(OVERVIEW).json()
+    assert body["state"] == "NOT_CONNECTED" and body["connected"] is False
+
+
+def test_overview_connected_with_a_payment_but_no_stored_payout_is_not_run(world):
+    world["db"].query(StripePayoutRecon).filter_by(organization_id=world["A"]["org"].id).delete()
+    world["db"].query(Payment).filter_by(organization_id=world["A"]["org"].id).update({"gateway_charge_id": "ch_1"})
+    world["db"].commit()
+    assert world["api"].get(OVERVIEW).json()["state"] == "NOT_RUN"
+
+
+def test_overview_connected_with_no_card_payment_is_no_payouts_yet(world):
+    world["db"].query(StripePayoutRecon).filter_by(organization_id=world["A"]["org"].id).delete()
+    world["db"].query(Payment).filter_by(organization_id=world["A"]["org"].id).update({"gateway_charge_id": None, "stripe_payment_intent_id": None})
+    world["db"].commit()
+    assert world["api"].get(OVERVIEW).json()["state"] == "NO_PAYOUTS"
+
+
+def test_overview_lists_payouts_with_expected_vs_actual_and_the_mismatch_detail(world):
+    body = world["api"].get(OVERVIEW).json()
+    assert body["state"] == "MISMATCHES" and body["checked"] == 2 and body["mismatch_count"] == 1
+    assert body["last_checked_at"] and body["checked_up_to"]
+    bad = next(p for p in body["payouts"] if p["payout_id"] == "po_A")
+    assert (bad["expected"], bad["actual"], bad["difference"], bad["fees"]) == ("51.0000", "49.0000", "-2.0000", "0.0000") or \
+        (Decimal(bad["expected"]), Decimal(bad["actual"]), Decimal(bad["difference"])) == (Decimal("51"), Decimal("49"), Decimal("-2"))
+    assert bad["mismatches"][0]["invoices"] == [{"invoice_id": world["A"]["invoice"].id, "invoice_number": "INV-A-1"}]
+    good = next(p for p in body["payouts"] if p["payout_id"] == "po_ok_A")
+    assert good["state"] == "MATCHED" and good["mismatches"] == []
+
+
+def test_overview_all_match_when_every_checked_payout_agrees(world):
+    world["db"].query(StripePayoutRecon).filter_by(organization_id=world["A"]["org"].id, state="MISMATCH").delete()
+    world["db"].commit()
+    body = world["api"].get(OVERVIEW).json()
+    assert body["state"] == "ALL_MATCH" and body["checked"] == 1 and body["mismatch_count"] == 0
+
+
+def test_overview_date_filter_and_an_empty_range_is_not_all_match(world):
+    body = world["api"].get(OVERVIEW, params={"from": "2099-01-01T00:00:00", "to": "2099-12-31T00:00:00"}).json()
+    assert body["state"] == "NONE_IN_RANGE" and body["payouts"] == []
+    assert world["api"].get(OVERVIEW, params={"from": "2000-01-01T00:00:00"}).json()["checked"] == 2
+
+
+def test_overview_is_tenant_scoped_and_read_only(world):
+    as_user(world, "B")
+    text = world["api"].get(OVERVIEW).text
+    assert "po_B" in text and "po_A" not in text and "po_ok_A" not in text and "INV-A-1" not in text and "acct_A" not in text
+    assert world["api"].post(OVERVIEW).status_code == 405
+
+
+def test_overview_is_refused_for_other_roles(world):
+    cust = User(email="x@r25.example", hashed_password="x", role=UserRole.AUDITOR, organization_id=world["A"]["org"].id,
+                first_name="B", last_name="X", is_active=True, is_verified=True)
+    world["db"].add(cust)
+    world["db"].commit()
+    world["app"].dependency_overrides[get_current_user] = lambda: cust
+    assert world["api"].get(OVERVIEW).status_code == 403

@@ -6,9 +6,10 @@ POST /stripe/connect/account-link/return   the return page calls this with its o
 POST /stripe/connect/reconciliation/run    reconcile Stripe payouts and fees against Billing payments
 GET  /stripe/connect/reconciliation        payouts with counts, amounts and flagged mismatches
 """
+from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -62,6 +63,14 @@ def account_link_status(db: Session = Depends(get_db), org: int = Depends(get_or
 def get_reconciliation_mismatches(db: Session = Depends(get_db), org: int = Depends(get_organization_id)):
     """R2-5: payouts with differences only; ids, amounts and codes; never moves money."""
     return StripeAccountLinkService(db).mismatches(org)
+
+
+@router.get("/reconciliation/overview", dependencies=[Depends(org_admin_or_finance("payout_reconciliation.manage"))])
+def get_reconciliation_overview(date_from: Optional[datetime] = Query(None, alias="from"),
+                                date_to: Optional[datetime] = Query(None, alias="to"),
+                                db: Session = Depends(get_db), org: int = Depends(get_organization_id)):
+    """The screen's one read: a state that is honest about what was checked, plus the payouts table. Read-only, own tenant."""
+    return StripeAccountLinkService(db).overview(org, date_from, date_to)
 
 
 @router.post("/reconciliation/run", dependencies=[Depends(org_admin_or_finance("payout_reconciliation.manage"))])

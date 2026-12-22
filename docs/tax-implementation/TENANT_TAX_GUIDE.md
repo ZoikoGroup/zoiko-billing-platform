@@ -45,25 +45,27 @@ A market can only be activated if Zoiko has made it available. If the market you
 
 ## Screens
 
-Most tax set-up lives under **Tax > Tax Governance** in the left-hand menu (path `/billing/tax/governance/overview`). The sections are tabs along the top of that page.
+The left-hand **Tax** menu reads: Tax overview (status and the five setup steps), Manual tax rates and Manual tax settings (only while an entity still uses manual tax), Governed tax, Exceptions, Reports and Settings. Every old address still works. Tax > Reports is the one place for tax reports; Governed tax > Reports links to it.
+
+Most tax set-up lives under **Tax > Governed tax** in the left-hand menu (path `/billing/tax/governance/overview`). The sections are tabs along the top of that page.
 
 ### Legal entities
 
-- Screen: Tax > Tax Governance > **Legal entities** (`/billing/tax/governance/entities`).
+- Screen: Tax > Governed tax > **Legal entities** (`/billing/tax/governance/entities`).
 - A legal entity is the company that issues your invoices and answers to the tax authority. If you have more than one, add each one.
 - Enter its legal name, country and primary tax number. The tax number is stored securely and shown masked (only the last characters are visible).
 - Invoices are issued by one seller entity; pick the right one when you create an invoice.
 
 ### Registrations
 
-- Screen: Tax > Tax Governance > **Registrations** (`/billing/tax/governance/registrations`).
+- Screen: Tax > Governed tax > **Registrations** (`/billing/tax/governance/registrations`).
 - A registration is a tax number your entity holds in a country or region (for example a UK VAT number), with a start date and, where it applies, an end date.
 - Enter the number exactly as issued. For India GST the GSTIN is checked as you type; a number that fails the check cannot be used for India GST invoices, so correct it and record it again.
 - Where you charge tax without a registration, you can record a legal basis instead, with the reason and validity dates. A legal basis is approved by Zoiko in the same way as an activation.
 
 ### Activations
 
-- Screen: Tax > Tax Governance > **Activations** (`/billing/tax/governance/activations`).
+- Screen: Tax > Governed tax > **Activations** (`/billing/tax/governance/activations`).
 - An activation says: this entity charges tax in this market for this kind of sale (for example business services). Propose it, then it waits for Zoiko's approval.
 - Status "Waiting for Zoiko tax approval" means the proposal is with Zoiko. A rejected proposal comes back with the reason; fix it and propose again.
 
@@ -75,20 +77,20 @@ Most tax set-up lives under **Tax > Tax Governance** in the left-hand menu (path
 
 ### Regime switch
 
-- Screen: Tax > Tax Governance > **Regime** (`/billing/tax/governance/regime`).
+- Screen: Tax > Governed tax > **Regime** (`/billing/tax/governance/regime`).
 - Each seller entity is either on the older manual tax setup or on governed tax. Switching an entity to governed tax is a proposal (Org Admin). When Zoiko approves, new invoices from that entity are taxed automatically from the approved markets.
 - The screen shows whether the entity qualifies yet. If it does not, it tells you what is missing.
 - Invoices already issued are never changed by a switch.
 
 ### Product classification
 
-- Screen: Tax > Tax Governance > **Product classification** (`/billing/tax/governance/classification`).
+- Screen: Tax > Governed tax > **Product classification** (`/billing/tax/governance/classification`).
 - Give each product or service a tax class so the right treatment applies. For India, add the HSN or SAC code (services: 6-digit SAC starting 99; goods: 4, 6 or 8-digit HSN).
 - Changing a classification makes any open quote stale: the invoice is recalculated before it can be issued.
 
 ### Customer tax evidence
 
-- Screen: Tax > Tax Governance > **Customer tax evidence** (`/billing/tax/governance/customers`).
+- Screen: Tax > Governed tax > **Customer tax evidence** (`/billing/tax/governance/customers`).
 - For each customer record the tax address, the buyer's tax ID (for example a VAT number or GSTIN) and any exemption certificate with its expiry date.
 - Tax IDs are stored securely and shown masked.
 - A certificate that has expired blocks issuing until you replace it. A buyer tax ID that is missing or could not be verified is never treated as a reason to charge 0%.
@@ -98,8 +100,8 @@ Most tax set-up lives under **Tax > Tax Governance** in the left-hand menu (path
 - Screen: Tax > **Exceptions** (`/billing/tax/exceptions`).
 - This lists draft invoices that cannot be issued yet, why, and who can resolve it (for example "customer address missing" or "no active market for this entity").
 - Fix the cause, return to the invoice and issue it. If nothing is blocked the page says so.
-- Other helpful screens in the same menu group: Tax > **Review items** (inside Tax Governance) for items waiting for a person, and Tax > **Reports** for your own tax totals.
-- Three more reports sit in Tax Governance for organization admins and finance approvers: **Tax liabilities** (tax collected by seller, tax authority, currency and period, less credit notes; it is a liability owed to the authority, not revenue; pick a range of up to ten years and use Export CSV, which is recorded in the audit log, and note the evidence seal printed under the table), **Rule history** (the rate versions your issued documents actually used, with their valid dates) and **Failed calculations** (calculations that could not complete, grouped by reason, with the owner, severity and next action). Every figure comes from the system; nothing is recalculated on screen.
+- Other helpful screens in the same menu group: Tax > **Review items** (inside Governed tax) for items waiting for a person, and Tax > **Reports** for your own tax totals.
+- Three more reports sit in Governed tax for organization admins and finance approvers: **Tax liabilities** (tax collected by seller, tax authority, currency and period, less credit notes; it is a liability owed to the authority, not revenue; pick a range of up to ten years and use Export CSV, which is recorded in the audit log, and note the evidence seal printed under the table), **Rule history** (the rate versions your issued documents actually used, with their valid dates) and **Failed calculations** (calculations that could not complete, grouped by reason, with the owner, severity and next action). Every figure comes from the system; nothing is recalculated on screen.
 - **India evidence** (organization admins and finance approvers): record the LUT/bond for a seller entity, the foreign-currency receipt for an invoice, and the SEZ authorisation or OIDAR buyer status for a customer. On **Customer tax evidence**, an Indian customer also shows **Buyer is an SEZ unit: Yes / No**. Answering **Yes** holds invoices to that buyer with the reason INDIA_SEZ_RULES_NOT_APPROVED until the Zoiko Tax Lead approves the SEZ rules; answering **No** later releases them. Export supplies (a buyer or place of supply outside India) and online services from a foreign seller to an Indian consumer are held the same way. Recording evidence does not calculate or change any tax; every entry is kept in the audit log. If you do not tell the system a buyer is a SEZ unit it cannot know, so answer the question for every Indian business customer.
 
 ### Issuing invoices and credit notes

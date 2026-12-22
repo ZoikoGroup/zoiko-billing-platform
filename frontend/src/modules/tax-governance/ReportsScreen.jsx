@@ -134,6 +134,11 @@ function Hub() {
 
   return (
     <section className={`${PANEL} space-y-4`} aria-labelledby="t10-title">
+      <p className={`mb-3 text-sm ${MUTED}`} data-testid="tax-reports-link">
+        Collected tax charts and totals by country live in{" "}
+        <Link to="/billing/tax/reports" className="font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300">Tax reports</Link>
+        {" "}(sidebar: Tax &gt; Reports). This page holds the governed-tax reports.
+      </p>
       <SectionTitle id="t10-title" title="Reports">
         Every tax report for your organization. Read-only: no invoice is changed here.
       </SectionTitle>
