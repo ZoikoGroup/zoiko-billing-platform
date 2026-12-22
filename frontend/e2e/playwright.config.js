@@ -8,7 +8,7 @@ const WEB = process.env.E2E_BASE_URL || "http://127.0.0.1:5183";
 
 export default defineConfig({
   testDir: fileURLToPath(new URL(".", import.meta.url)),
-  testMatch: /.*\.e2e\.js$/,
+  testMatch: /.*\.(e2e|spec)\.js$/,
   outputDir: fileURLToPath(new URL("../test-results/e2e", import.meta.url)),
   fullyParallel: false,
   workers: 1,

@@ -8,6 +8,7 @@ database, so the normal dev servers (`:8001` backend, `:5173` vite) are never to
 |---|---|
 | `tax-flows.e2e.js` | 1. Org Admin adds a legal entity and a registration and sees the activation request; 2. Tenant Tax Approver decision with a REAL MFA step-up; 3. Billing Admin issues a governed invoice and a governed credit note; 4. an invoice blocked by a missing fact appears in Exceptions |
 | `a11y.e2e.js` | axe-core (WCAG 2.0/2.1/2.2 A and AA tags) on every Round 2 and Round 3 screen, in a real browser (colour contrast and target size ARE measured). serious/critical fail the run; minor/moderate are printed as `AXE [...]` lines |
+| `post_release_202.spec.js` | 22 Dec 2026 post-release checks of PR #202 (29 checks, screenshots in `docs/ux/screenshots/release-202/`); needs `post_release_fixture.py` and `e2e_server.py` (both run by `reset-backend.sh`), `verify_export_zip.py` checks the downloaded ZIP. Restart the backend before each run |
 | `helpers.js` | API login (one per account, cached), TOTP generator, axe injection from `node_modules/axe-core/axe.min.js` |
 | `governed_fixture.py` | local fixture, see "What the fixture does" |
 | `reset-backend.sh` | fresh SQLite file + seed + fixture + backend on `:8011` |

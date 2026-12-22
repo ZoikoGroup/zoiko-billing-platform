@@ -57,6 +57,19 @@ afterEach(() => {
 });
 
 describe("service/api.js — authenticated requests", () => {
+  it("responseType: \"blob\" returns the bytes as a Blob (a ZIP is never read as text)", async () => {
+    setSession({ accessToken: "tok-1", refreshToken: "ref-1", user: { id: 1 } });
+    const zip = new Blob([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0xff, 0xfe])], { type: "application/zip" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true, status: 200, headers: { get: () => "application/zip" },
+      blob: () => Promise.resolve(zip), text: () => Promise.reject(new Error("must not be read as text")),
+    }));
+
+    const out = await api.post("/billing/accounting-export/v2/download", { period_start: "2026-01-01" }, { responseType: "blob" });
+
+    expect(out).toBe(zip);
+  });
+
   it("attaches the bearer token from storage on an authenticated request", async () => {
     setSession({ accessToken: "tok-1", refreshToken: "ref-1", user: { id: 1 } });
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { ok: true }));

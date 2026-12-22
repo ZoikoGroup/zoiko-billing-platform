@@ -19,4 +19,6 @@ $PY -m scripts.seed_local_demo | tail -3
 $PY -m scripts.seed_entitlement_definitions | tail -1      # the role-change screens read these (security.custom_roles)
 $PY ../frontend/e2e/governed_fixture.py            # governed entity + draft invoices for scenarios 3 and 4 (see the file)
 $PY ../frontend/e2e/fa_fallback_fixture.py            # no-Finance-Approver organizations for the fallback journeys
-exec $PY -m uvicorn app.main:app --host 127.0.0.1 --port "${E2E_API_PORT:-8011}"
+$PY ../frontend/e2e/post_release_fixture.py          # platform admins B and C, a legacy Super Admin without MFA, IN and US orgs
+export E2E_INVITE_LOG="${E2E_INVITE_LOG:-${DB}.invites.log}"; rm -f "$E2E_INVITE_LOG"   # invitation links, read by post_release_202.spec.js
+exec $PY ../frontend/e2e/e2e_server.py

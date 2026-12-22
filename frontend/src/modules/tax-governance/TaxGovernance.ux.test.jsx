@@ -64,6 +64,12 @@ describe("Tax governance header and tabs", () => {
     expect(await screen.findByRole("link", { name: "Provider connections" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Failed calculations" })).toBeInTheDocument();
   });
+
+  it("the API sends the regime as the enum value (\"governed\"): governed-only tabs show for it too", async () => {
+    svc.listLegalEntities.mockResolvedValue({ items: [ent({ tax_regime: "governed" })], next_cursor: null });
+    mount("overview");
+    expect(await screen.findByRole("link", { name: "Provider connections" })).toBeInTheDocument();
+  });
 });
 
 describe("Overview seller entity title", () => {

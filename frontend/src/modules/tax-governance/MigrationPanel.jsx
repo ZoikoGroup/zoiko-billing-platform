@@ -6,6 +6,7 @@ import { InlineError, MUTED, STRONG, TaxStatusBadge } from "../tax-control-cente
 import {
   cancelMigration, decideMigration, getMigrationReadiness, listMigrations, requestMigration, rollBackMigration, runMigrationDryRun,
 } from "./governanceService";
+import { regimeIs } from "./regime";
 
 // Legacy -> governed tax for one seller (17 Dec 2026). Lives on the Regime screen; hidden until the rollout flag is on for the
 // organization (the server answers 403 otherwise). Readiness, a dry run that saves nothing, a request with an effective date,
@@ -49,7 +50,7 @@ export default function MigrationPanel({ entity, user }) {
   };
 
   if (state.loading || !state.enabled) return null;
-  if (entity.tax_regime === "GOVERNED" && items.length === 0) return null;
+  if (regimeIs(entity.tax_regime, "GOVERNED") && items.length === 0) return null;
   const open = items.some((m) => ["REQUESTED", "APPROVED", "CONFIRMED"].includes(m.status));
   return (
     <section className="mt-6 rounded-xl border border-slate-200 p-4" aria-labelledby={`${id}-t`} data-testid="migration-panel">
@@ -58,7 +59,7 @@ export default function MigrationPanel({ entity, user }) {
       <InlineError message={error} />
       {notice && <p role="status" className="mt-2 text-sm font-medium text-emerald-900">{notice}</p>}
 
-      {entity.tax_regime !== "GOVERNED" && ready && (
+      {!regimeIs(entity.tax_regime, "GOVERNED") && ready && (
         <>
           <ul className="mt-3 space-y-2" aria-label="Readiness checklist">
             {ready.items.map((i) => (

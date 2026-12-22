@@ -143,7 +143,7 @@ async function ensureFreshAccessToken() {
  * attempts a single silent refresh on a 401 response, and enforces a
  * per-request timeout so a hung backend never freezes the UI.
  */
-async function executeRequest(path, { method = "GET", body, headers = {}, auth = true, retry = true, params, timeout = 30000, signal } = {}) {
+async function executeRequest(path, { method = "GET", body, headers = {}, auth = true, retry = true, params, timeout = 30000, signal, responseType } = {}) {
   if (signal?.aborted) throw createAbortError();
   if (auth) {
     await ensureFreshAccessToken();
@@ -195,7 +195,7 @@ async function executeRequest(path, { method = "GET", body, headers = {}, auth =
     const refreshResult = await tryRefreshToken();
     if (signal?.aborted) throw createAbortError();
     if (refreshResult.ok) {
-      return executeRequest(path, { method, body, headers, auth, retry: false, timeout, signal });
+      return executeRequest(path, { method, body, headers, auth, retry: false, timeout, signal, responseType });
     }
     if (refreshResult.invalidSession) {
       clearSession();
@@ -243,6 +243,9 @@ async function executeRequest(path, { method = "GET", body, headers = {}, auth =
   }
 
   if (res.status === 204) return null;
+
+  // A file download (a ZIP): the body is bytes, never text. responseType: "blob" returns the Blob as it came.
+  if (responseType === "blob") return res.blob();
 
   const contentType = res.headers.get("content-type") || "";
   if (contentType.includes("application/json")) return res.json();
