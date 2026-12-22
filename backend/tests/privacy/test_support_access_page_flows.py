@@ -183,9 +183,10 @@ def _real_auth_client(db_session):
     from app.database import get_db
     from app.main import app
 
-    from app.core.dependencies import get_current_user
+    from app.core.dependencies import get_current_user, get_current_user_for_enrolment
 
     app.dependency_overrides.pop(get_current_user, None)
+    app.dependency_overrides.pop(get_current_user_for_enrolment, None)   # /api/auth/me uses this one
     app.dependency_overrides[get_db] = lambda: db_session
     return TestClient(app, raise_server_exceptions=False)
 
