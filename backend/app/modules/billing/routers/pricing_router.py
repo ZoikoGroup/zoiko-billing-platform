@@ -248,7 +248,7 @@ def applied_summary(
 )
 def applicable_plans(
     product_id: int = Query(...),
-    quantity: Decimal = Query(Decimal("1"), gt=0),
+    quantity: Decimal = Query(Decimal("1"), gt=0, decimal_places=4),
     currency: Optional[str] = Query(None, max_length=3),
     customer_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),

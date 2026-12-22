@@ -91,3 +91,44 @@ Method: search of `backend/app`, `backend/alembic/versions` and `frontend/src` f
 - Interim fix: commit `43ae631`; guard test `frontend/src/modules/billing/overage-fields-hidden.test.jsx`.
 - Searches (exact word `overage`, `included_hours`, `overage_rate`): no hit in `backend/app` or `backend/alembic/versions`; no hit in non-test frontend source.
 - Code read: `billing/models.py` (Product, PricingPlan, PlanTier, ContractItem, QuotationItem, InvoiceItem, CreditNote), `services/price_resolver.py` (tiers), `services/subscription_service.py` (`generate_invoice`), `tasks/recurring_billing.py`, `services/contract_service.py` (`generate_invoice_from_contract`, `renew_contract`), `routers/contract_router.py` (`billing.usage_metering` gate), `commercial/usage_metering_service.py` and `commercial/models.py` (Plane 1 counters), `commercial/plan_change_compatibility.py`, `services/credit_note_service.py`, `services/pdf_service.py`.
+
+## 10. What the "Usage Billing" page (/billing/usage-billing) actually does (added 22 Dec)
+
+Source: `frontend/src/modules/billing/products/usage-billing.jsx`. It is a **product catalogue view with a metering vocabulary**. It records and bills no usage.
+
+| What the page says or offers | What really happens |
+| --- | --- |
+| Title "Usage Billing", subtitle "Metered billing products and usage-based revenue" | Lists products of type `usage` or flagged `is_usage_billable`. Nothing is metered and no usage-based revenue is computed here. |
+| **Create Meter** | Creates an ordinary Product: `product_type = usage`, `is_usage_billable = true`, `unit_label`, `default_price`. Nothing else is created. |
+| **Meter Type** (Sum, Max, Unique count, Last value) | Not stored as a meter type. It is encoded into the product's `billing_frequency` (Sum = usage_based, Max = monthly, Unique = quarterly, Last = one_time) and decoded back for display. Choosing "Max" really sets the product's billing frequency to monthly. No aggregation of any kind runs. |
+| **Test API Event / Send Event**, "Simulate a usage event", a result with status **accepted** and a downloadable event log | Runs entirely in the browser: it makes up an event id and multiplies quantity by the product's default price. No request is sent, nothing is stored, the figure is not an invoice amount. "accepted" is invented. |
+| "Usage events will stop billing" (deactivate), card hints "Meters whose usage events are billed", "Usage is not billed" | There are no usage events and nothing bills them. Deactivating hides the product from the usage list and from new lines; that is all. |
+| **Export meter log** (`usage-meters.csv`) | A CSV of the product list (name, code, type, unit, price, status). It is not a log of usage. |
+| "Included in recurring subscription invoices" (the subscribable filter) | The product's `is_subscribable` flag. A subscription bills its plan price times its integer quantity; no usage is added. |
+| Products and Reports pages: "Billed by metered usage", "can record usage" | Same: no recording exists. |
+
+Real effects of the Usage product type, for completeness: contract items on a `usage` product need the plan entitlement `billing.usage_metering`; plan-change compatibility counts active contracts with usage products; the item is billed like any line (quantity times unit price, typed by the user).
+
+**Does it mislead users? Yes.** A customer reading "Send Event: accepted", "usage events are billed" and "Export meter log" will reasonably believe usage is collected and invoiced. It is not. The page is useful as a way to keep a catalogue of per-unit products (hours, units) that are billed by typing the quantity on an invoice or contract line, which is exactly the Option 0 use.
+
+**Proposed label and help-text changes (not made; the page stays):**
+
+| Where | Today | Proposed |
+| --- | --- | --- |
+| Page title and sidebar | Usage Billing | Per-unit products |
+| Subtitle | Metered billing products and usage-based revenue | Products priced per unit (hours, units). You enter the quantity on the invoice or contract line. Usage is not collected automatically. |
+| Create Meter (button, dialog) | Create Meter | New per-unit product |
+| Meter Type | Sum / Max / Unique count / Last value | Replace with "Billing frequency" (usage_based, monthly, quarterly, one_time), the field it really sets |
+| Test API Event dialog, button, result | Test API Event / Send Event / accepted | Rename "Price preview" with the button "Calculate". Result shows quantity times unit price with the note "Preview only. Nothing is recorded or billed." Remove "accepted", the event id and the downloadable log. |
+| Active / Inactive card hints | Meters whose usage events are billed / Usage is not billed | Products available for new lines / Hidden from new lines |
+| Deactivate confirmation | Usage events will stop billing | This product will no longer be offered on new lines. Existing documents are unchanged. |
+| Export | Meter log | Export products |
+| Help text (new, top of page) | none | "Want 'N included, then X per unit'? Use a graduated pricing plan: first tier at 0 (or a flat fee), next tier at the extra rate. Decimal quantities such as 2.5 hours are priced exactly." |
+
+Effort for the proposed text changes: about half a day including updating the tests that read these strings. The page and its route are kept.
+
+## 11. Closed on 22 Dec 2026 (decision: (b) plus Option 0, not (a))
+
+- Register row APP-OVERAGE-RATE-DROPPED is closed (see DECISIONS.md D-2026-12-22-1). Overage billing is a future feature, built only on customer demand.
+- Option 0 delivered: graduated and volume pricing now accept decimal quantities (up to 4 decimals; 422 beyond), use Decimal maths with no `int()` truncation, resolve tier boundaries for fractions, and round each line total half up to the currency's minor units. Whole-number results are unchanged. Tests: `tests/test_graduated_decimal_quantity.py` (22).
+- A line stores two decimals (`quantity Numeric(12,2)`), so the invoice wizard now accepts quantities with up to 2 decimals and refuses more with a message. Storing 3 to 4 decimals needs a migration to widen the quantity columns; that is not done (see the T2 report).

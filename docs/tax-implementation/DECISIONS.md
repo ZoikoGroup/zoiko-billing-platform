@@ -31,3 +31,9 @@ One Zoiko user may hold several platform roles (see D-2026-12-21-3). The product
 ## D-2026-12-21-4: Finance Approver fallback is APPROVED
 
 When a tenant has no Finance Approver: another Org Admin who is not the maker decides money items, held actions and held registrations. A sole Org Admin may approve their own item after an explicit confirmation, and the audit row says `SINGLE_USER_SELF_APPROVED`. Built and tested already (register row ROLE-FA-FALLBACK, `test_fa_fallback.py`); this records the decision as APPROVED by the product owner. The Approvals page shows the matching text for each situation.
+
+# Decisions (22 December 2026)
+
+## D-2026-12-22-1: overage billing is not built; use graduated pricing
+
+Overage billing (usage records, allowances, retainer balances) is a future feature, only on customer demand. Use graduated pricing for "N included, then X per unit": first tier at 0 (or a flat fee), the next tier at the extra rate. The Overage Rate and Included Hours inputs stay removed; nothing was ever stored for them. Delivered with this decision: graduated and volume pricing price decimal quantities exactly (max 4 decimals, 422 beyond), each line total rounded half up to the currency's minor units. Register row APP-OVERAGE-RATE-DROPPED is closed. Evidence: OVERAGE_RATE_TRACE.md, `tests/test_graduated_decimal_quantity.py`.
