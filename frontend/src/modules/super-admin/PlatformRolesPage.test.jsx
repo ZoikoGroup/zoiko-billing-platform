@@ -169,6 +169,30 @@ describe("PlatformRolesPage (R2-1)", () => {
     expect(screen.getByRole("button", { name: "Save platform roles" })).toBeDisabled();       // nothing changed, nothing to save
   });
 
+  it("owner bootstrap: the owner may give themselves a non-tax role after the question, never a tax role", async () => {
+    svc.getPlatformRole.mockResolvedValue({ gates: [], pending_tenant_proposals: 0, other_active_tenant_tax_approvers: 0, owner_bootstrap_available: true });
+    await open("admin@x.test");
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /Security Operator/ })).not.toBeDisabled());
+    expect(screen.getByRole("checkbox", { name: /Tax Reviewer/ })).toBeDisabled();             // tax roles stay locked for the owner too
+    expect(screen.getByRole("checkbox", { name: /Release Signatory/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Security Operator/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
+    expect(screen.getByTestId("owner-self-approval-question")).toHaveTextContent("You are the only Platform Administrator. Approve this yourself?");
+    expect(svc.setPlatformRoles).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Reason \(kept in the audit log\)/, { selector: "#owner-reason" }), { target: { value: "Covering security for now" } });
+    fireEvent.click(screen.getByRole("button", { name: "Yes, approve it myself" }));
+    await waitFor(() => expect(svc.setPlatformRoles).toHaveBeenCalled());
+    const [id, roles, body] = svc.setPlatformRoles.mock.calls[0];
+    expect(id).toBe(1);
+    expect(roles).toEqual(expect.arrayContaining(["platform_administrator", "security_operator"]));
+    expect(body).toMatchObject({ owner_self_approve: true, reason: "Covering security for now" });
+  });
+
+  it("without the owner flag the same role stays locked for yourself", async () => {
+    await open("admin@x.test");
+    expect(screen.getByRole("checkbox", { name: /Security Operator/ })).toBeDisabled();
+  });
+
   it("offers the same roles for another person", async () => {
     await open("sig@x.test");
     expect(screen.getByRole("checkbox", { name: /Tax Reviewer/ })).not.toBeDisabled();

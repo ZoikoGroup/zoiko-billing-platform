@@ -24,6 +24,7 @@ class ApproveBody(BaseModel):
     reason: Optional[str] = Field(None, max_length=500)
     code: Optional[str] = Field(None, min_length=6, max_length=8)
     recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+    owner_self_approve: bool = False                      # the owner bootstrap confirmation (owner_bootstrap.py)
 
 
 class RejectBody(BaseModel):
@@ -31,12 +32,14 @@ class RejectBody(BaseModel):
 
 
 @router.get("/config")
-def config(_u=Depends(require_capability("platform_staff.manage"))):
+def config(db: Session = Depends(get_db), _u=Depends(require_capability("platform_staff.manage"))):
     from app.modules.super_admin import platform_role_service as prs
     from app.modules.auth.models import PlatformRole
 
     return {"allowed_domains": svc.allowed_domains(), "roles": [r.value for r in PlatformRole],
-            "conflicts": prs.conflict_matrix(), "expiry_days": svc.settings.PLATFORM_STAFF_INVITE_EXPIRY_DAYS}
+            "conflicts": prs.conflict_matrix(), "expiry_days": svc.settings.PLATFORM_STAFF_INVITE_EXPIRY_DAYS,
+            # true only for the configured owner while they are the sole active Platform Administrator (the email is never sent)
+            "owner_bootstrap_available": svc.ob.applies(db, _u)}
 
 
 @router.get("")
@@ -60,7 +63,7 @@ def approve_invite(invite_id: int, data: ApproveBody, db: Session = Depends(get_
 
         require_tax_step_up(db, user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
 
-    return svc.approve(db, user, invite_id, step_up=_step_up, reason=data.reason)
+    return svc.approve(db, user, invite_id, step_up=_step_up, reason=data.reason, owner_self_approve=data.owner_self_approve)
 
 
 @router.post("/{invite_id}/reject")

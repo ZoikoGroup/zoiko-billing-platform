@@ -50,3 +50,15 @@ Product owner decision (22 Dec 2026). A priced quantity has at most 2 decimal pl
 ## D-2026-12-22-4: Zoiko staff are invited with maker-checker, never self-registered
 
 A Platform Administrator requests, a different Platform Administrator approves with MFA, then the account is created and the invite sent. The invitee must enrol MFA on first sign-in before any Super Admin page works; is_verified is set only after that (password set/reset does not verify staff). The domain allow-list is configuration (PLATFORM_STAFF_EMAIL_DOMAINS); exact domain match, no sub-domains. No change to existing staff or tenants.
+
+## D-2026-12-22-5: Owner bootstrap (22 Dec 2026)
+
+A new setting, `PLATFORM_OWNER_EMAIL`, names ONE person (the owner) who can bootstrap the Zoiko staff approvals while they are the only Platform Administrator. It is read from the server environment only, never editable in the UI, and an empty value (the default) turns the feature off. The owner is the active super admin whose email matches it (case-insensitive).
+
+When it applies (all three must hold): the requester is the owner, the owner is an active Platform Administrator, and the owner is the ONLY active Platform Administrator. Then the owner may approve their own Zoiko staff invitation, and may make their own NON-tax platform-role change (Platform Administrator, Security Operator). Each one needs: the confirmation "You are the only Platform Administrator. Approve this yourself?", a written reason, and MFA. The audit log records `OWNER_BOOTSTRAP_SELF_APPROVED` with the reason (in the audit metadata; no new enum, no migration), and the invitations table shows "Owner self-approved (sole admin)".
+
+As soon as a second Platform Administrator is active the normal two-person rule applies again, to the owner too; deactivating that second administrator re-enables the bootstrap, reactivating them disables it again.
+
+Never bypassed, even for the owner: tax roles (tax_reviewer, tax_publisher, tenant_tax_approver, release_signatory) can never be self-granted; the tax_reviewer + tax_publisher conflict; MFA; per-item maker is not checker for tax and certification actions.
+
+Turn it off: empty `PLATFORM_OWNER_EMAIL` and restart. Change the owner: set it to the new person's company email and restart (server environment only). Once a second administrator exists, it is safe to empty it.

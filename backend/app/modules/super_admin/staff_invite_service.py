@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.exceptions import BadRequestException, ConflictException, ForbiddenException, NotFoundException
 from app.modules.auth.models import PlatformRole, SecurityActionPurpose, User, UserRole
+from app.modules.super_admin import owner_bootstrap as ob
 from app.modules.super_admin import platform_role_service as prs
 from app.modules.super_admin.staff_invite_models import APPROVED, EXPIRED, PENDING, REJECTED, WITHDRAWN, PlatformStaffInvite
 
@@ -93,7 +94,8 @@ def view(invite: PlatformStaffInvite) -> dict:
             "roles": list(invite.roles), "reason": invite.reason, "status": invite.status,
             "requested_by": invite.requested_by, "requested_at": invite.requested_at.isoformat() if invite.requested_at else None,
             "decided_by": invite.decided_by, "decided_at": invite.decided_at.isoformat() if invite.decided_at else None,
-            "decision_reason": invite.decision_reason, "user_id": invite.user_id, "email_sent": invite.email_sent}
+            "decision_reason": invite.decision_reason, "user_id": invite.user_id, "email_sent": invite.email_sent,
+            "owner_self_approved": invite.status == APPROVED and invite.decided_by is not None and invite.decided_by == invite.requested_by}
 
 
 def _expired(invite: PlatformStaffInvite) -> bool:
@@ -142,12 +144,18 @@ def request_invite(db: Session, actor: User, *, email: str, first_name: str, las
 
 # ── 2. approve (a different administrator, MFA) ──────────────────────────────────────────────────────────────
 def approve(db: Session, actor: User, invite_id: int, *, step_up: Callable[[], None], reason: Optional[str] = None,
-            send: Optional[Callable] = None) -> dict:
+            send: Optional[Callable] = None, owner_self_approve: bool = False) -> dict:
     invite = _get(db, invite_id)
     if invite.status != PENDING:
         raise ConflictException(f"This invitation is already {invite.status}.")
+    bootstrap = False
     if invite.requested_by == actor.id:
-        raise ForbiddenException("You cannot approve your own invitation. Another platform administrator must approve it.")
+        if not ob.applies(db, actor):                 # the normal rule: another administrator approves
+            raise ForbiddenException("You cannot approve your own invitation. Another platform administrator must approve it.")
+        if not owner_self_approve:
+            raise ob.OwnerConfirmationRequired()
+        reason = _reason(reason, "Approving your own invitation")
+        bootstrap = True
     if _expired(invite):
         invite.status, invite.decided_at = EXPIRED, _now()
         db.commit()
@@ -176,7 +184,10 @@ def approve(db: Session, actor: User, invite_id: int, *, step_up: Callable[[], N
     invite.decision_reason = (reason or "").strip() or None
     invite.user_id = user.id
     _audit(db, actor, PlatformAuditAction.UPDATE, invite, event="staff_invite_approved", reason=invite.decision_reason or invite.reason,
-           extra={"new_user_id": user.id, "step_up": True})
+           extra={"new_user_id": user.id, "step_up": True, "owner_bootstrap": bootstrap})
+    if bootstrap:
+        _audit(db, actor, PlatformAuditAction.UPDATE, invite, event=ob.EVENT, reason=reason,
+               extra={"new_user_id": user.id, "step_up": True, "sole_platform_administrator": True})
     _audit(db, actor, PlatformAuditAction.CREATE, invite, event="staff_account_created", reason=invite.reason,
            entity_type="User", entity_id=user.id, extra={"roles": list(invite.roles), "is_verified": False})
     # grants the full role set (links + conflict check + audit) and commits invite, user, token and audit rows together

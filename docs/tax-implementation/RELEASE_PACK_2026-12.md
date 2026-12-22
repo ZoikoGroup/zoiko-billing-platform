@@ -114,7 +114,8 @@ With the flags off and the environment unset, tax results, document numbers, app
 ## 4. New environment variables and secrets (names only)
 - New settings in `backend/app/config.py`, all with safe defaults and none a secret: `ROLE_ALIGNMENT_MODE`, `ROLE_ALIGNMENT_MODES` (JSON), `TENANT_PERIOD_CLOSE`, `APPROVAL_THRESHOLD_MODE`, `TENANT_REGIME_MIGRATION`.
 - No new secret. No new `os.getenv` or `os.environ` name was added in application code. `ZOIKOSUITE_OUTBOX_RECORDING` is already on main. No new GitHub secret or workflow change (`.github` is not in the diff). The ZoikoSuite transport has no destination or credential, by design.
-- Nothing needs to be set for the release; leave all five unset.
+- `PLATFORM_OWNER_EMAIL` (22 Dec, not a secret; a company email, server environment only): names the owner who may bootstrap staff approvals while the sole Platform Administrator (decision D-2026-12-22-5). Default empty = feature off. Set it only if the product owner wants the bootstrap; empty it once a second administrator exists.
+- Nothing needs to be set for the release; leave all five tax settings unset.
 
 ## 5. Staging rehearsal checklist
 Run before any production step, on staging only, with staging's own tax identifier keys (ROUND3_RELEASE_PACK.md section 4a still applies) and the seeded rehearsal tenant and users (STAGING_REHEARSAL.md has the workflow steps and the result table). Record each item as pass or fail with a screenshot path. A person runs it; Claude does not.

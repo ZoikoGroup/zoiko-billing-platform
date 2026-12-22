@@ -11,6 +11,7 @@ import {
   setStaffActive, withdrawStaffInvite,
 } from "../../service/staffInviteService";
 import { useStepUp } from "../tax-control-center/shared";
+import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
 
 /* Zoiko staff (22 Dec 2026): invite a colleague as a Super Admin (maker-checker) and deactivate staff accounts.
  * A Platform Administrator asks; a DIFFERENT Platform Administrator approves with an authenticator code; only then is the
@@ -30,6 +31,7 @@ export default function PlatformStaffPage() {
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({ first_name: "", last_name: "", email: "", roles: [], reason: "" });
   const [busy, setBusy] = useState(false);
+  const [ownerFor, setOwnerFor] = useState(null);                      // the invitation the owner is approving themselves
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -67,6 +69,10 @@ export default function PlatformStaffPage() {
     const out = await stepUp.run((factor) => approveStaffInvite(inv.id, { ...factor }));
     if (out) setNotice(out.email_sent ? "Approved. The invitation email was sent." : "Approved, but the email could not be sent. Use Resend.");
   });
+  const approveAsOwner = (inv, reason) => { setOwnerFor(null); run(async () => {
+    const out = await stepUp.run((factor) => approveStaffInvite(inv.id, { ...factor, owner_self_approve: true, reason }));
+    if (out) setNotice(out.email_sent ? "Approved (owner self-approval). The invitation email was sent." : "Approved (owner self-approval), but the email could not be sent. Use Resend.");
+  }); };
   const reject = (inv) => {
     const reason = window.prompt("Why are you rejecting this invitation? (required)");
     if (reason && reason.trim().length >= 5) run(() => rejectStaffInvite(inv.id, reason.trim()), "Invitation rejected.");
@@ -122,7 +128,7 @@ export default function PlatformStaffPage() {
                   <tr key={i.id} className="border-t border-slate-100">
                     <td className="p-3">{i.first_name} {i.last_name}<br /><span className="text-xs text-slate-500">{i.email}</span></td>
                     <td className="p-3">{i.roles.map((r) => PLATFORM_ROLE_LABELS[r] || r).join(", ")}</td>
-                    <td className="p-3">{STATUS_LABEL[i.status] || i.status}</td>
+                    <td className="p-3">{i.owner_self_approved ? "Owner self-approved (sole admin)" : (STATUS_LABEL[i.status] || i.status)}</td>
                     <td className="space-x-2 p-3">
                       {i.status === "pending" && i.requested_by !== me.id && (
                         <>
@@ -132,7 +138,9 @@ export default function PlatformStaffPage() {
                       )}
                       {i.status === "pending" && i.requested_by === me.id && (
                         <>
-                          <span className="text-xs text-slate-500">Another administrator must approve.</span>
+                          {config?.owner_bootstrap_available
+                            ? <Button size="sm" disabled={busy} onClick={() => setOwnerFor(i)}>Approve it myself</Button>
+                            : <span className="text-xs text-slate-500">Another administrator must approve.</span>}
                           <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(() => withdrawStaffInvite(i.id), "Invitation withdrawn.")}>Withdraw</Button>
                         </>
                       )}
@@ -167,6 +175,8 @@ export default function PlatformStaffPage() {
           </section>
         </>
       )}
+      <OwnerSelfApprovalDialog open={Boolean(ownerFor)} busy={busy} what={ownerFor ? `Invitation for ${ownerFor.email}` : ""}
+        onCancel={() => setOwnerFor(null)} onConfirm={(reason) => approveAsOwner(ownerFor, reason)} />
       {stepUp.modal}
     </div>
   );

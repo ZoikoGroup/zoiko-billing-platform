@@ -6,11 +6,12 @@ import { getStoredUser } from "../../api/client";
 import { PageHeader, Button } from "../../components/billing-ui";
 import { ErrorState, Spinner } from "../../components/billing-shared";
 import {
-  PLATFORM_ROLE_DESCRIPTIONS, PLATFORM_ROLE_LABELS, RELEASE_GATES, SELF_ASSIGN_REFUSED_ROLES, SENSITIVE_PLATFORM_ROLES, canManagePlatformRoles,
+  PLATFORM_ROLE_DESCRIPTIONS, PLATFORM_ROLE_LABELS, RELEASE_GATES, SELF_ASSIGN_REFUSED_ROLES, SENSITIVE_PLATFORM_ROLES, TAX_PLATFORM_ROLES, canManagePlatformRoles,
   conflictingRolesOf, platformRolesOf,
 } from "../../config/roles";
 import { getPlatformRole, listPlatformUsers, setPlatformRoles } from "../../service/platformRoleService";
 import { useStepUp } from "../tax-control-center/shared";
+import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
 
 /* Platform Roles (R2-1): a platform administrator sets a Super Admin's platform
  * role. Every PlatformRole value is listed with a plain-language description.
@@ -65,9 +66,13 @@ function RoleEditor({ target, onSaved, onClose }) {
   const held = heldOf(target);
   const changedRoles = [...roles.filter((r) => !held.includes(r)), ...held.filter((r) => !roles.includes(r))];
   const needsMfa = changedRoles.some((r) => SENSITIVE_PLATFORM_ROLES.includes(r));
-  const addedSensitive = roles.filter((r) => !held.includes(r) && SELF_ASSIGN_REFUSED_ROLES.includes(r));
+  // Owner bootstrap: the owner, while the only Platform Administrator, may give themselves a NON-tax role after a confirmation.
+  const ownerMay = isSelf && info?.owner_bootstrap_available === true;
+  const refusedForSelf = (r) => SELF_ASSIGN_REFUSED_ROLES.includes(r) && !(ownerMay && !TAX_PLATFORM_ROLES.includes(r));
+  const addedSensitive = roles.filter((r) => !held.includes(r) && refusedForSelf(r));
   const selfBlocked = isSelf && addedSensitive.length > 0;
-  const selfLocked = (r) => isSelf && !held.includes(r) && SELF_ASSIGN_REFUSED_ROLES.includes(r);      // not offered: you cannot give it to yourself
+  const selfLocked = (r) => isSelf && !held.includes(r) && refusedForSelf(r);      // not offered: you cannot give it to yourself
+  const ownerNeeded = ownerMay && roles.some((r) => !held.includes(r) && SELF_ASSIGN_REFUSED_ROLES.includes(r));
   const conflicts = conflictingRolesOf(roles, info?.role_conflicts?.map((c) => ({ roles: c.roles, reason: c.reason })));
   const signatory = roles.includes("release_signatory");
   const unchanged = changedRoles.length === 0
@@ -77,10 +82,12 @@ function RoleEditor({ target, onSaved, onClose }) {
 
   const toggleGate = (g) => setGates((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g]));
 
-  const save = async () => {
+  const [ownerOpen, setOwnerOpen] = useState(false);
+  const save = async (owner) => {
+    setOwnerOpen(false);
     setBusy(true); setError(null); setDone(null);
     try {
-      const body = { reason: reason.trim() || undefined };
+      const body = { reason: (owner?.reason || reason).trim() || undefined, ...(owner ? { owner_self_approve: true } : {}) };
       if (signatory) body.gates = gates;
       const result = await stepUp.run((factor) => setPlatformRoles(target.id, roles, { ...body, ...factor }));
       if (result) {
@@ -183,7 +190,7 @@ function RoleEditor({ target, onSaved, onClose }) {
       ) : null}
       {needsMfa ? <p className="text-xs text-slate-500">Changing a tax role needs a fresh MFA code; you will be asked on save.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" onClick={save} disabled={busy || roles.length === 0 || unchanged || selfBlocked}>
+        <Button variant="primary" onClick={() => (ownerNeeded ? setOwnerOpen(true) : save())} disabled={busy || roles.length === 0 || unchanged || selfBlocked}>
           {busy ? "Saving" : "Save platform roles"}
         </Button>
         {/* Discards any unsaved selection; after a save there is nothing to discard. */}
@@ -191,6 +198,8 @@ function RoleEditor({ target, onSaved, onClose }) {
           {done ? "Close" : "Cancel"}
         </Button>
       </div>
+      <OwnerSelfApprovalDialog open={ownerOpen} busy={busy} what={`Your own platform roles: ${roles.map((r) => PLATFORM_ROLE_LABELS[r] || r).join(", ")}`}
+        onCancel={() => setOwnerOpen(false)} onConfirm={(why) => save({ reason: why })} />
       {stepUp.modal}
     </section>
   );

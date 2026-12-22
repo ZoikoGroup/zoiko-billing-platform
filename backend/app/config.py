@@ -139,6 +139,9 @@ class Settings(BaseSettings):
     # Invite Zoiko staff (22 Dec 2026): only these company domains may be invited as platform staff (comma separated).
     PLATFORM_STAFF_EMAIL_DOMAINS: str = "zoikogroup.com,zoikobilling.com"
     PLATFORM_STAFF_INVITE_EXPIRY_DAYS: int = 7
+    # Owner bootstrap (22 Dec 2026): the email of the platform owner. Server environment only, never editable in the UI.
+    # Empty (the default) = the feature is off. See docs/tax-implementation/DECISIONS.md D-2026-12-22-5.
+    PLATFORM_OWNER_EMAIL: str = ""
     # ZB-TAX-ARCH-001 Phase 5d: tenant tax approvals (connection mode change,
     # regime switch, provider activation, provider void) need a fresh factor
     # from the tenant approver. Independent of TAX_REGISTRY_STEP_UP_REQUIRED:

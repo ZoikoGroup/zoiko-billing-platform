@@ -67,6 +67,36 @@ describe("Zoiko staff page", () => {
     await waitFor(() => expect(svc.requestStaffInvite).toHaveBeenCalledWith({ first_name: "Cy", last_name: "Dee", email: "cy@zoikogroup.com", roles: ["auditor"], reason: "Joins the audit team" }));
   });
 
+  it("owner bootstrap: only when the server says so, asks the question, needs a reason, then MFA, and is labelled", async () => {
+    svc.getStaffInviteConfig.mockResolvedValue({ ...CONFIG, owner_bootstrap_available: true });
+    svc.approveStaffInvite.mockResolvedValue({ email_sent: true });
+    mount();
+    await screen.findByText("bo@zoikogroup.com");
+    fireEvent.click(screen.getByRole("button", { name: "Approve it myself" }));               // only on my own request (id 11)
+    expect(screen.getByTestId("owner-self-approval-question")).toHaveTextContent("You are the only Platform Administrator. Approve this yourself?");
+    const yes = screen.getByRole("button", { name: "Yes, approve it myself" });
+    expect(yes).toBeDisabled();                                                                 // a reason is required
+    expect(svc.approveStaffInvite).not.toHaveBeenCalled();
+    fireEvent.change(document.getElementById("owner-reason"), { target: { value: "Bootstrapping the first colleague" } });
+    fireEvent.click(yes);
+    await waitFor(() => expect(svc.approveStaffInvite).toHaveBeenCalledWith(11, { code: "123456", owner_self_approve: true, reason: "Bootstrapping the first colleague" }));
+  });
+
+  it("without the owner flag there is no self-approval button", async () => {
+    mount();
+    await screen.findByText("bo@zoikogroup.com");
+    expect(screen.queryByRole("button", { name: "Approve it myself" })).toBeNull();
+    expect(screen.getByText("Another administrator must approve.")).toBeInTheDocument();
+  });
+
+  it("shows an owner self-approved invitation as such", async () => {
+    svc.listStaffInvites.mockResolvedValue({ invites: [
+      { id: 12, first_name: "Cy", last_name: "Dee", email: "cy@zoikogroup.com", roles: ["auditor"], status: "approved", requested_by: 1, decided_by: 1, owner_self_approved: true },
+    ] });
+    mount();
+    expect(await screen.findByText("Owner self-approved (sole admin)")).toBeInTheDocument();
+  });
+
   it("offers approval only on someone else's request, and goes through the MFA step", async () => {
     svc.approveStaffInvite.mockResolvedValue({ email_sent: true });
     mount();
