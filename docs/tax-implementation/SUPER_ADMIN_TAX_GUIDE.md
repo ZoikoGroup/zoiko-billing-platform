@@ -132,3 +132,25 @@ Accounts (domain `zoikolocal.com`): one for each of `platform_administrator`, `t
 | Read certification register | release_signatory, tax_publisher, auditor | no |
 | Read and replay the webhook inbox | reliability_operator | no |
 | Read the role alignment report | auditor, security_operator, reliability_operator, support_operator | no |
+
+## Owner bootstrap (22 Dec 2026)
+
+A new setting, `PLATFORM_OWNER_EMAIL`, names ONE person (the owner) who can bootstrap the Zoiko staff approvals while they are the only Platform Administrator. It is read from the server environment only, never editable in the UI, and an empty value (the default) turns the feature off. The owner is the active super admin whose email matches it (case-insensitive).
+
+When it applies (all three must hold): the requester is the owner, the owner is an active Platform Administrator, and the owner is the ONLY active Platform Administrator. Then the owner may approve their own Zoiko staff invitation, and may make their own NON-tax platform-role change (Platform Administrator, Security Operator). Each one needs: the confirmation "You are the only Platform Administrator. Approve this yourself?", a written reason, and MFA. The audit log records `OWNER_BOOTSTRAP_SELF_APPROVED` with the reason (in the audit metadata; no new enum, no migration), and the invitations table shows "Owner self-approved (sole admin)".
+
+As soon as a second Platform Administrator is active the normal two-person rule applies again, to the owner too; deactivating that second administrator re-enables the bootstrap, reactivating them disables it again.
+
+Never bypassed, even for the owner: tax roles (tax_reviewer, tax_publisher, tenant_tax_approver, release_signatory) can never be self-granted; the tax_reviewer + tax_publisher conflict; MFA; per-item maker is not checker for tax and certification actions.
+
+Turn it off: empty `PLATFORM_OWNER_EMAIL` and restart. Change the owner: set it to the new person's company email and restart (server environment only). Once a second administrator exists, it is safe to empty it.
+
+## Zoiko staff sign-in and forgot password (22 Dec 2026)
+
+Zoiko staff sign in at **/super-admin/login** (link "Zoiko staff sign-in" in the footer of the customer sign-in page). The customer page no longer opens staff accounts, and a staff session that opens /login is sent to the staff page with a short notice.
+
+- If you have a customer account with the same email, it keeps its own password and its own sign-in page; the staff password is separate. Changing one never changes the other.
+- Forgot your staff password: use "Forgot your staff password?" on the staff page. The link resets only the staff account.
+- MFA is unchanged: a newly invited staff member still enrols an authenticator before any staff page works.
+- Inviting someone who already has a customer account is allowed; inviting an email that already has a staff account shows "This email already belongs to a Zoiko staff account." under the email field.
+- Support Operator can no longer be given to yourself (another Platform Administrator assigns it; the owner bootstrap may, see above).

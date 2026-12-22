@@ -18,6 +18,7 @@ import BillingSettingsErrorBoundary from "./modules/billing/dashboard/BillingSet
 const RegisterPage = lazyRoute(() => import("./pages/RegisterPage"));
 const RegistrationSuccessPage = lazyRoute(() => import("./pages/RegistrationSuccessPage"));
 const ForgotPasswordPage = lazyRoute(() => import("./pages/ForgotPasswordPage"));
+const StaffLoginPage = lazyRoute(() => import("./pages/StaffLoginPage"));
 const AcceptInvitePage = lazyRoute(() => import("./pages/AcceptInvitePage"));
 const ResetPasswordPage = lazyRoute(() => import("./pages/ResetPasswordPage"));
 const PublicEstimatePage = lazyRoute(() => import("./pages/PublicEstimatePage"));
@@ -542,6 +543,8 @@ export default function App() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/register/success" element={<RegistrationSuccessPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/super-admin/login" element={<StaffLoginPage />} />
+        <Route path="/super-admin/forgot-password" element={<ForgotPasswordPage staff />} />
         <Route path="/auth/accept-invite" element={<AcceptInvitePage />} />
         <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
         <Route path="/estimate/:token" element={<PublicEstimatePage />} />

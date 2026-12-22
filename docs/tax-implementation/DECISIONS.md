@@ -50,3 +50,26 @@ Product owner decision (22 Dec 2026). A priced quantity has at most 2 decimal pl
 ## D-2026-12-22-4: Zoiko staff are invited with maker-checker, never self-registered
 
 A Platform Administrator requests, a different Platform Administrator approves with MFA, then the account is created and the invite sent. The invitee must enrol MFA on first sign-in before any Super Admin page works; is_verified is set only after that (password set/reset does not verify staff). The domain allow-list is configuration (PLATFORM_STAFF_EMAIL_DOMAINS); exact domain match, no sub-domains. No change to existing staff or tenants.
+
+## D-2026-12-22-5: Owner bootstrap (22 Dec 2026)
+
+A new setting, `PLATFORM_OWNER_EMAIL`, names ONE person (the owner) who can bootstrap the Zoiko staff approvals while they are the only Platform Administrator. It is read from the server environment only, never editable in the UI, and an empty value (the default) turns the feature off. The owner is the active super admin whose email matches it (case-insensitive).
+
+When it applies (all three must hold): the requester is the owner, the owner is an active Platform Administrator, and the owner is the ONLY active Platform Administrator. Then the owner may approve their own Zoiko staff invitation, and may make their own NON-tax platform-role change (Platform Administrator, Security Operator). Each one needs: the confirmation "You are the only Platform Administrator. Approve this yourself?", a written reason, and MFA. The audit log records `OWNER_BOOTSTRAP_SELF_APPROVED` with the reason (in the audit metadata; no new enum, no migration), and the invitations table shows "Owner self-approved (sole admin)".
+
+As soon as a second Platform Administrator is active the normal two-person rule applies again, to the owner too; deactivating that second administrator re-enables the bootstrap, reactivating them disables it again.
+
+Never bypassed, even for the owner: tax roles (tax_reviewer, tax_publisher, tenant_tax_approver, release_signatory) can never be self-granted; the tax_reviewer + tax_publisher conflict; MFA; per-item maker is not checker for tax and certification actions.
+
+Turn it off: empty `PLATFORM_OWNER_EMAIL` and restart. Change the owner: set it to the new person's company email and restart (server environment only). Once a second administrator exists, it is safe to empty it.
+
+## D-2026-12-22-6: support_operator is sensitive; Zoiko staff have a separate identity and sign-in (22 Dec 2026)
+
+**support_operator is a sensitive role for self-assignment.** Nobody can give themselves Support Operator (refused on the server, audited as a refusal). Another Platform Administrator can still assign it. The owner bootstrap (D-2026-12-22-5, sole Platform Administrator) may self-grant it because it is not a tax role. The test that pinned the old behaviour now uses Auditor as the "still allowed" example.
+
+**Separate staff identity.** One email may have ONE customer (tenant) account AND ONE Zoiko staff account (role super_admin), each with its own password, lockout counter, MFA and reset links. Uniqueness is case-insensitive inside each group (migration e7b3d9f1a4c8, additive and reversible: it refuses to upgrade if two accounts of one kind already collide, and refuses to downgrade if an email has both kinds). Stored emails are lower-case.
+- `/login` and `/api/auth/login` open customer accounts only. `/super-admin/login` and `/api/auth/staff/login` open staff accounts only (MFA rules as before). Tokens carry `account_type` (staff or tenant); a token on the wrong side is refused. Google sign-in is customer-only. Support-access (JIT) temporary logins are customer accounts and are unchanged.
+- Password-reset and invite links name one account id; resetting one never touches the other. Staff forgot-password is `/super-admin/forgot-password`.
+- A staff invite is allowed for an email that has a customer account, and refused only if the email already has a staff account (inline message "This email already belongs to a Zoiko staff account.").
+- Staff routes that are open to a Super Admin acting across organizations (for example support views) still accept the staff token; only routes that need the signed-in person's own customer organization refuse it.
+- The audit rows for staff invitations record `actor_account_type: staff`, and the approval row records whether a customer account shares the email.

@@ -48,7 +48,9 @@ const ROLE_PATH_RULES = {
 export default function ProtectedRoute() {
   const location = useLocation();
   if (!getAccessToken()) {
-    return <Navigate to="/login" replace state={{ from: location }} />;
+    // Zoiko staff pages have their own sign-in (22 Dec 2026).
+    const staffArea = location.pathname.startsWith("/super-admin");
+    return <Navigate to={staffArea ? "/super-admin/login" : "/login"} replace state={{ from: location }} />;
   }
   const user = getStoredUser();
   const role = user?.role;

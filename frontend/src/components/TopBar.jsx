@@ -109,8 +109,9 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
 
   const handleSignOut = () => {
     setIsDropdownOpen(false);
+    const home = user?.role === "super_admin" ? "/super-admin/login" : "/login";   // staff sign in on their own page
     logout();
-    navigate("/login", { replace: true });
+    navigate(home, { replace: true });
   };
 
   return (

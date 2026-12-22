@@ -11,11 +11,14 @@ import {
   setStaffActive, withdrawStaffInvite,
 } from "../../service/staffInviteService";
 import { useStepUp } from "../tax-control-center/shared";
+import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
 
 /* Zoiko staff (22 Dec 2026): invite a colleague as a Super Admin (maker-checker) and deactivate staff accounts.
  * A Platform Administrator asks; a DIFFERENT Platform Administrator approves with an authenticator code; only then is the
  * account created and the email sent. The new person must set up MFA on first sign-in before any page works. */
 const errText = (err, fallback) => err?.detail || err?.message || fallback;
+// The server refuses an invite for an email that already has a Zoiko STAFF account (a customer account with that email is fine).
+export const STAFF_EMAIL_TAKEN = "This email already belongs to a Zoiko staff account.";
 const STATUS_LABEL = { pending: "Waiting for approval", approved: "Approved", rejected: "Rejected", withdrawn: "Withdrawn", expired: "Expired" };
 
 export default function PlatformStaffPage() {
@@ -30,6 +33,8 @@ export default function PlatformStaffPage() {
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({ first_name: "", last_name: "", email: "", roles: [], reason: "" });
   const [busy, setBusy] = useState(false);
+  const [emailError, setEmailError] = useState(null);                  // shown under the email field, the form stays as typed
+  const [ownerFor, setOwnerFor] = useState(null);                      // the invitation the owner is approving themselves
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -56,17 +61,28 @@ export default function PlatformStaffPage() {
     try { await fn(); if (okText) setNotice(okText); await load(); } catch (err) { setError(errText(err, "That did not work.")); } finally { setBusy(false); }
   };
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    run(async () => {
+    setEmailError(null);
+    setBusy(true); setError(null); setNotice(null);
+    try {
       await requestStaffInvite({ ...form, email: form.email.trim(), reason: form.reason.trim() });
       setForm({ first_name: "", last_name: "", email: "", roles: [], reason: "" });
-    }, "Invitation requested. Another Platform Administrator must approve it before the email is sent.");
+      setNotice("Invitation requested. Another Platform Administrator must approve it before the email is sent.");
+      await load();
+    } catch (err) {
+      if (err?.code === "STAFF_EMAIL_EXISTS") setEmailError(STAFF_EMAIL_TAKEN);      // inline, no full-page error, nothing typed is lost
+      else setError(errText(err, "That did not work."));
+    } finally { setBusy(false); }
   };
   const approve = (inv) => run(async () => {
     const out = await stepUp.run((factor) => approveStaffInvite(inv.id, { ...factor }));
     if (out) setNotice(out.email_sent ? "Approved. The invitation email was sent." : "Approved, but the email could not be sent. Use Resend.");
   });
+  const approveAsOwner = (inv, reason) => { setOwnerFor(null); run(async () => {
+    const out = await stepUp.run((factor) => approveStaffInvite(inv.id, { ...factor, owner_self_approve: true, reason }));
+    if (out) setNotice(out.email_sent ? "Approved (owner self-approval). The invitation email was sent." : "Approved (owner self-approval), but the email could not be sent. Use Resend.");
+  }); };
   const reject = (inv) => {
     const reason = window.prompt("Why are you rejecting this invitation? (required)");
     if (reason && reason.trim().length >= 5) run(() => rejectStaffInvite(inv.id, reason.trim()), "Invitation rejected.");
@@ -93,7 +109,10 @@ export default function PlatformStaffPage() {
               <label className="text-xs text-slate-700">Last name
                 <input className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm" value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} required /></label>
               <label className="text-xs text-slate-700 md:col-span-2">Company email
-                <input type="email" className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
+                <input type="email" id="staff-invite-email" className={`mt-1 w-full rounded border px-2 py-1 text-sm ${emailError ? "border-red-600" : "border-slate-300"}`} value={form.email}
+                  aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? "staff-invite-email-error" : undefined}
+                  onChange={(e) => { setForm({ ...form, email: e.target.value }); setEmailError(null); }} required />
+                {emailError ? <span id="staff-invite-email-error" role="alert" className="mt-1 block text-xs font-medium text-red-700">{emailError}</span> : null}</label>
               <fieldset className="md:col-span-2">
                 <legend className="text-xs text-slate-700">Platform roles to grant</legend>
                 <div className="mt-1 flex flex-wrap gap-3">
@@ -122,7 +141,7 @@ export default function PlatformStaffPage() {
                   <tr key={i.id} className="border-t border-slate-100">
                     <td className="p-3">{i.first_name} {i.last_name}<br /><span className="text-xs text-slate-500">{i.email}</span></td>
                     <td className="p-3">{i.roles.map((r) => PLATFORM_ROLE_LABELS[r] || r).join(", ")}</td>
-                    <td className="p-3">{STATUS_LABEL[i.status] || i.status}</td>
+                    <td className="p-3">{i.owner_self_approved ? "Owner self-approved (sole admin)" : (STATUS_LABEL[i.status] || i.status)}</td>
                     <td className="space-x-2 p-3">
                       {i.status === "pending" && i.requested_by !== me.id && (
                         <>
@@ -132,7 +151,9 @@ export default function PlatformStaffPage() {
                       )}
                       {i.status === "pending" && i.requested_by === me.id && (
                         <>
-                          <span className="text-xs text-slate-500">Another administrator must approve.</span>
+                          {config?.owner_bootstrap_available
+                            ? <Button size="sm" disabled={busy} onClick={() => setOwnerFor(i)}>Approve it myself</Button>
+                            : <span className="text-xs text-slate-500">Another administrator must approve.</span>}
                           <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(() => withdrawStaffInvite(i.id), "Invitation withdrawn.")}>Withdraw</Button>
                         </>
                       )}
@@ -167,6 +188,8 @@ export default function PlatformStaffPage() {
           </section>
         </>
       )}
+      <OwnerSelfApprovalDialog open={Boolean(ownerFor)} busy={busy} what={ownerFor ? `Invitation for ${ownerFor.email}` : ""}
+        onCancel={() => setOwnerFor(null)} onConfirm={(reason) => approveAsOwner(ownerFor, reason)} />
       {stepUp.modal}
     </div>
   );

@@ -67,6 +67,56 @@ describe("Zoiko staff page", () => {
     await waitFor(() => expect(svc.requestStaffInvite).toHaveBeenCalledWith({ first_name: "Cy", last_name: "Dee", email: "cy@zoikogroup.com", roles: ["auditor"], reason: "Joins the audit team" }));
   });
 
+  it("owner bootstrap: only when the server says so, asks the question, needs a reason, then MFA, and is labelled", async () => {
+    svc.getStaffInviteConfig.mockResolvedValue({ ...CONFIG, owner_bootstrap_available: true });
+    svc.approveStaffInvite.mockResolvedValue({ email_sent: true });
+    mount();
+    await screen.findByText("bo@zoikogroup.com");
+    fireEvent.click(screen.getByRole("button", { name: "Approve it myself" }));               // only on my own request (id 11)
+    expect(screen.getByTestId("owner-self-approval-question")).toHaveTextContent("You are the only Platform Administrator. Approve this yourself?");
+    const yes = screen.getByRole("button", { name: "Yes, approve it myself" });
+    expect(yes).toBeDisabled();                                                                 // a reason is required
+    expect(svc.approveStaffInvite).not.toHaveBeenCalled();
+    fireEvent.change(document.getElementById("owner-reason"), { target: { value: "Bootstrapping the first colleague" } });
+    fireEvent.click(yes);
+    await waitFor(() => expect(svc.approveStaffInvite).toHaveBeenCalledWith(11, { code: "123456", owner_self_approve: true, reason: "Bootstrapping the first colleague" }));
+  });
+
+  it("an email that already belongs to a staff account is shown under the email field, and the form is kept", async () => {
+    svc.requestStaffInvite.mockRejectedValue({ status: 409, code: "STAFF_EMAIL_EXISTS", message: "Something else" });
+    mount();
+    await screen.findByText("Invite Zoiko staff", { selector: "h2" });
+    fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Cy" } });
+    fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Dee" } });
+    fireEvent.change(screen.getByLabelText(/Company email/), { target: { value: "Cy@Zoikogroup.com" } });
+    fireEvent.click(screen.getByLabelText(L.auditor));
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Joins the audit team" } });
+    fireEvent.click(screen.getByRole("button", { name: "Request invitation" }));
+    const inline = await screen.findByText("This email already belongs to a Zoiko staff account.");
+    expect(inline).toHaveAttribute("id", "staff-invite-email-error");
+    expect(screen.getByLabelText(/Company email/)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/Company email/)).toHaveValue("Cy@Zoikogroup.com");           // nothing typed is lost
+    expect(screen.getByLabelText("First name")).toHaveValue("Cy");
+    expect(screen.queryByText("Try again")).toBeNull();                                          // no full-page error state
+    fireEvent.change(screen.getByLabelText(/Company email/), { target: { value: "cy2@zoikogroup.com" } });
+    expect(screen.queryByText("This email already belongs to a Zoiko staff account.")).toBeNull();   // cleared when edited
+  });
+
+  it("without the owner flag there is no self-approval button", async () => {
+    mount();
+    await screen.findByText("bo@zoikogroup.com");
+    expect(screen.queryByRole("button", { name: "Approve it myself" })).toBeNull();
+    expect(screen.getByText("Another administrator must approve.")).toBeInTheDocument();
+  });
+
+  it("shows an owner self-approved invitation as such", async () => {
+    svc.listStaffInvites.mockResolvedValue({ invites: [
+      { id: 12, first_name: "Cy", last_name: "Dee", email: "cy@zoikogroup.com", roles: ["auditor"], status: "approved", requested_by: 1, decided_by: 1, owner_self_approved: true },
+    ] });
+    mount();
+    expect(await screen.findByText("Owner self-approved (sole admin)")).toBeInTheDocument();
+  });
+
   it("offers approval only on someone else's request, and goes through the MFA step", async () => {
     svc.approveStaffInvite.mockResolvedValue({ email_sent: true });
     mount();

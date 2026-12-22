@@ -114,7 +114,14 @@ With the flags off and the environment unset, tax results, document numbers, app
 ## 4. New environment variables and secrets (names only)
 - New settings in `backend/app/config.py`, all with safe defaults and none a secret: `ROLE_ALIGNMENT_MODE`, `ROLE_ALIGNMENT_MODES` (JSON), `TENANT_PERIOD_CLOSE`, `APPROVAL_THRESHOLD_MODE`, `TENANT_REGIME_MIGRATION`.
 - No new secret. No new `os.getenv` or `os.environ` name was added in application code. `ZOIKOSUITE_OUTBOX_RECORDING` is already on main. No new GitHub secret or workflow change (`.github` is not in the diff). The ZoikoSuite transport has no destination or credential, by design.
-- Nothing needs to be set for the release; leave all five unset.
+- `PLATFORM_OWNER_EMAIL` (22 Dec, not a secret; a company email, server environment only): names the owner who may bootstrap staff approvals while the sole Platform Administrator (decision D-2026-12-22-5). Default empty = feature off. Set it only if the product owner wants the bootstrap; empty it once a second administrator exists.
+- Nothing needs to be set for the release; leave all five tax settings unset.
+
+### 4a. New staff sign-in (22 Dec 2026): tell staff BEFORE deploy
+- New login URL for Zoiko staff: **/super-admin/login** (and `/api/auth/staff/login`). The customer sign-in no longer opens staff accounts; staff who use /login see "Invalid email or password".
+- Staff sessions that started before the deploy keep working until they expire (they carry no account side, and the role in the token still ties them to the staff account); after that, and after any sign-out, staff sign in on the new page. New tokens carry `account_type`.
+- Migration `e7b3d9f1a4c8` runs first. It REFUSES if two accounts of the same kind share an email once case is ignored: check `SELECT lower(email), count(*) FROM users GROUP BY 1, (role = 'SUPER_ADMIN') HAVING count(*) > 1` on staging and production before the deploy.
+- No new setting. Customers are unaffected.
 
 ## 5. Staging rehearsal checklist
 Run before any production step, on staging only, with staging's own tax identifier keys (ROUND3_RELEASE_PACK.md section 4a still applies) and the seeded rehearsal tenant and users (STAGING_REHEARSAL.md has the workflow steps and the result table). Record each item as pass or fail with a screenshot path. A person runs it; Claude does not.

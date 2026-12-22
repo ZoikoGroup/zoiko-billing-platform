@@ -119,7 +119,7 @@ class UserAdminService:
             raise ForbiddenException(f"Role 'super_admin' cannot create users with role '{role.value}'.")
 
         email = (email or "").strip().lower()
-        existing = self.db.query(User).filter(func.lower(User.email) == email).first()
+        existing = self.db.query(User).filter(func.lower(User.email) == email, User.role != UserRole.SUPER_ADMIN).first()
         if existing:
             raise AlreadyExistsException("User", "email")
 
@@ -143,7 +143,7 @@ class UserAdminService:
             from app.modules.auth import service as auth_service
 
             raw_token, _ = auth_service._issue_action_token(
-                self.db, user.email, org.id, SecurityActionPurpose.INVITE
+                self.db, user.email, org.id, SecurityActionPurpose.INVITE, user_id=user.id
             )
             invite_link = auth_service._action_link(SecurityActionPurpose.INVITE, raw_token)
             invite_email_sent = auth_service._send_invite_email(self.db, user, actor, invite_link)
@@ -200,10 +200,10 @@ class UserAdminService:
         from app.modules.auth import service as auth_service
 
         invalidated = auth_service._invalidate_pending_action_tokens(
-            self.db, user.email, SecurityActionPurpose.INVITE
+            self.db, user.email, SecurityActionPurpose.INVITE, user_id=user.id
         )
         raw_token, _ = auth_service._issue_action_token(
-            self.db, user.email, user.organization_id, SecurityActionPurpose.INVITE
+            self.db, user.email, user.organization_id, SecurityActionPurpose.INVITE, user_id=user.id
         )
         invite_link = auth_service._action_link(SecurityActionPurpose.INVITE, raw_token)
         email_sent = auth_service._send_invite_email(self.db, user, actor, invite_link)

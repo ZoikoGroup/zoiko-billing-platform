@@ -128,6 +128,13 @@ def _authenticate(token: str, db: Session):
     if jwt_role != _role_value(user):
         raise UnauthorizedException("Your role changed. Please log in again.")
 
+    # The token says which side it was issued for (22 Dec 2026): "staff" tokens come only from the staff sign-in and "tenant"
+    # tokens only from the tenant sign-in. A token whose side differs from the account it names is refused. (Tokens issued
+    # before this change carry no side; the role check above already ties them to the right kind of account.)
+    jwt_side = payload.get("account_type")
+    if jwt_side is not None and jwt_side != ("staff" if _role_value(user) == ROLE_SUPER_ADMIN else "tenant"):
+        raise UnauthorizedException("This sign-in is for a different kind of account. Please sign in again.")
+
     jwt_org_id = payload.get("organization_id")
     if jwt_org_id != user.organization_id:
         raise UnauthorizedException("Your organization assignment changed. Please log in again.")
@@ -295,7 +302,8 @@ def get_organization_id(current_user=Depends(get_current_user)) -> int:
     role = _role_value(current_user)
     if role == ROLE_SUPER_ADMIN:
         raise ForbiddenException(
-            "Super Admin must use get_super_admin_organization_id() to explicitly select an organization."
+            "A Zoiko staff session cannot use a tenant account's pages. Use the tenant sign-in for that account, "
+            "or select an organization explicitly (get_super_admin_organization_id)."
         )
     if current_user.organization_id is None:
         raise ForbiddenException("User is not associated with any organization.")

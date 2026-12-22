@@ -289,7 +289,7 @@ export default function UsageBillingPage() {
 
       {baseProducts.length > 0 && (
         <div className="mb-6 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by billing frequency">
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500"><Layers size={14} /> Billing frequency</span>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600"><Layers size={14} /> Billing frequency</span>
           {typeCounts.map((t) => {
             const on = typeFilter === t.label;
             return (

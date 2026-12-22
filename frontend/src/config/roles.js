@@ -208,6 +208,9 @@ export function conflictingRolesOf(selected, conflicts = PLATFORM_ROLE_CONFLICTS
 }
 
 export const SENSITIVE_PLATFORM_ROLES = ["tenant_tax_approver", "tax_publisher", "release_signatory"];
+// Roles nobody may give to themselves (the server refuses it: platform_role_service.SELF_ASSIGN_REFUSED). Wider than the MFA list above.
+export const TAX_PLATFORM_ROLES = ["tax_reviewer", "tax_publisher", "tenant_tax_approver", "release_signatory"];   // never self-granted, not even by the owner
+export const SELF_ASSIGN_REFUSED_ROLES = [...SENSITIVE_PLATFORM_ROLES, "tax_reviewer", "platform_administrator", "security_operator", "support_operator"];
 
 export const RELEASE_GATES = [
   ["G1", "Legal"], ["G2", "Finance"], ["G3", "Tax Lead"], ["G4", "Engineering + QA"],

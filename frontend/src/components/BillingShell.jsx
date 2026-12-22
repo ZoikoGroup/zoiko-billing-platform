@@ -2,7 +2,7 @@ import NoAccessNotice from "./NoAccessNotice";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { prefetchHandlers } from "../routePrefetch";
 import useApprovalCounts from "../hooks/useApprovalCounts";
-import { Link, NavLink, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import {
   X,
   ChevronDown,
@@ -545,10 +545,10 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
   }
 
   return (
-    <NavLink
+    <Link
       to={item.href ?? "/billing"}
-      end
       data-nav-current={selfActive ? "true" : undefined}
+      aria-current={selfActive ? "page" : undefined}
       onClick={onNavigate}
       {...prefetchHandlers(item.href)}
       className={`group flex items-center gap-3 text-sm transition duration-200 ${
@@ -569,7 +569,7 @@ function MenuItem({ item, pathname, search, onNavigate, expanded, onToggle, sect
           {badgeCount > 99 ? "99+" : badgeCount}
         </span>
       ) : null}
-    </NavLink>
+    </Link>
   );
 }
 
@@ -587,10 +587,10 @@ function FlatSectionLabel({ label }) {
 
 function FlatNavItem({ href, icon: Icon, label, active, onNavigate, collapsed }) {
   return (
-    <NavLink
+    <Link
       to={href}
-      end
       data-nav-current={active ? "true" : undefined}
+      aria-current={active ? "page" : undefined}
       onClick={onNavigate}
       {...prefetchHandlers(href)}
       title={collapsed ? label : undefined}
@@ -606,7 +606,7 @@ function FlatNavItem({ href, icon: Icon, label, active, onNavigate, collapsed })
       {collapsed ? null : (
         <span className={`truncate ${active ? "font-semibold text-white" : ""}`}>{label}</span>
       )}
-    </NavLink>
+    </Link>
   );
 }
 
@@ -635,10 +635,10 @@ function CockpitBadge({ variant, value }) {
 
 function CockpitLink({ to, icon: Icon, label, badge, badgeVariant, active, onNavigate, collapsed }) {
   return (
-    <NavLink
+    <Link
       to={to}
-      end
       data-nav-current={active ? "true" : undefined}
+      aria-current={active ? "page" : undefined}
       onClick={onNavigate}
       {...prefetchHandlers(to)}
       title={collapsed ? label : undefined}
@@ -655,7 +655,7 @@ function CockpitLink({ to, icon: Icon, label, badge, badgeVariant, active, onNav
         {collapsed ? null : <span className={`truncate ${active ? "font-semibold text-white" : ""}`}>{label}</span>}
       </span>
       {!collapsed && badgeVariant ? <CockpitBadge variant={badgeVariant} value={badge} /> : null}
-    </NavLink>
+    </Link>
   );
 }
 
@@ -719,8 +719,9 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
 
   const handleSignOut = () => {
     onNavigate?.();
+    const home = user?.role === "super_admin" ? "/super-admin/login" : "/login";   // staff sign in on their own page
     logout();
-    navigate("/login", { replace: true });
+    navigate(home, { replace: true });
   };
 
   return (

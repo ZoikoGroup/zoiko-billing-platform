@@ -24,12 +24,14 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy import func, text
+from sqlalchemy.orm import relationship, validates
 
 from app.core.db_types import CaseInsensitiveEnum
 
@@ -82,8 +84,17 @@ class PlatformRole(str, enum.Enum):
 class User(Base):
     __tablename__ = "users"
 
+    # Two accounts may share one email: ONE Zoiko staff account (role super_admin) and ONE tenant account (any other role).
+    # Uniqueness is case-insensitive inside each group (22 Dec 2026, migration e7b3d9f1a4c8). Emails are stored lower-case.
+    __table_args__ = (
+        Index("uq_users_staff_email_lower", func.lower(text("email")), unique=True,
+              postgresql_where=text("role = 'SUPER_ADMIN'"), sqlite_where=text("role = 'SUPER_ADMIN'")),
+        Index("uq_users_tenant_email_lower", func.lower(text("email")), unique=True,
+              postgresql_where=text("role <> 'SUPER_ADMIN'"), sqlite_where=text("role <> 'SUPER_ADMIN'")),
+    )
+
     id = Column(Integer, primary_key=True, index=True)
-    email = Column(String(200), unique=True, index=True, nullable=False)
+    email = Column(String(200), index=True, nullable=False)
     hashed_password = Column(String(255), nullable=False)
 
     role = Column(Enum(UserRole), nullable=False, default=UserRole.BILLING_ADMIN)
@@ -107,6 +118,15 @@ class User(Base):
 
     is_active = Column(Boolean, default=True, nullable=False)
     is_verified = Column(Boolean, default=False, nullable=False)
+
+    @validates("email")
+    def _normalise_email(self, _key, value):
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @property
+    def account_type(self) -> str:
+        """"staff" for a Zoiko staff account (role super_admin), otherwise "tenant"."""
+        return "staff" if getattr(self.role, "value", self.role) == "super_admin" else "tenant"
 
     @property
     def mfa_enrolment_required(self) -> bool:
@@ -204,6 +224,9 @@ class SecurityActionToken(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String(200), index=True, nullable=False)
+    # The one account (id) this link belongs to. A link for the tenant account never opens the staff account that shares its
+    # email, and vice versa. NULL only on links issued before 22 Dec 2026.
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
     organization_id = Column(
         Integer,
         ForeignKey("organizations.id", ondelete="CASCADE"),

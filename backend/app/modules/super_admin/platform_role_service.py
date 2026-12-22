@@ -33,9 +33,18 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, ForbiddenException
 from app.modules.auth.models import PlatformRole, User, UserRole
+from app.modules.super_admin import owner_bootstrap as ob
 
 SENSITIVE_ROLES = frozenset({
     PlatformRole.TENANT_TAX_APPROVER, PlatformRole.TAX_PUBLISHER, PlatformRole.RELEASE_SIGNATORY,
+})
+
+# Roles nobody may give to THEMSELVES (23 Dec 2026). The step-up set above stays as it was; this set is wider on purpose: every
+# tax role and every role that can change who else holds a role, see customer data or act as support. A person may still remove
+# roles from themselves, and may keep one they already hold.
+SELF_ASSIGN_REFUSED = SENSITIVE_ROLES | frozenset({
+    PlatformRole.TAX_REVIEWER, PlatformRole.PLATFORM_ADMINISTRATOR, PlatformRole.SECURITY_OPERATOR,
+    PlatformRole.SUPPORT_OPERATOR,   # 22 Dec 2026: support access is sensitive too
 })
 
 
@@ -182,13 +191,14 @@ def describe(db: Session, target: User) -> dict:
 
 
 def assign(db: Session, actor: User, target: User, new_role: PlatformRole, *, gates: Optional[list] = None,
-           reason: Optional[str] = None, step_up=None) -> dict:
+           reason: Optional[str] = None, step_up=None, owner_self_approve: bool = False) -> dict:
     """Single-role call (kept for the existing endpoint): the user ends up with exactly this one role."""
-    return assign_roles(db, actor, target, [new_role], gates=gates, reason=reason, step_up=step_up)
+    return assign_roles(db, actor, target, [new_role], gates=gates, reason=reason, step_up=step_up,
+                        owner_self_approve=owner_self_approve)
 
 
 def assign_roles(db: Session, actor: User, target: User, new_roles: list, *, gates: Optional[list] = None,
-                 reason: Optional[str] = None, step_up=None) -> dict:
+                 reason: Optional[str] = None, step_up=None, owner_self_approve: bool = False) -> dict:
     """Set the COMPLETE list of platform roles the target holds. `step_up` is a zero-argument callable that
     verifies a fresh MFA factor (it commits the session, so it runs after validation and before any change)."""
     from app.modules.tax.certification_models import ReleaseGate, TaxReleaseSignatoryGate
@@ -207,6 +217,7 @@ def assign_roles(db: Session, actor: User, target: User, new_roles: list, *, gat
     old_primary = target.platform_role
     added, removed = new_set - old_set, old_set - new_set
     touches_sensitive = bool((added | removed) & SENSITIVE_ROLES)
+    owner_bootstrap = False
 
     bad = conflicts_in(new_set)
     if bad:
@@ -217,14 +228,38 @@ def assign_roles(db: Session, actor: User, target: User, new_roles: list, *, gat
         for g in gates:
             if str(g).upper() not in ReleaseGate.__members__:
                 raise BadRequestException(f"Unknown gate {g!r}; use G1 to G8.")
-    if target.id == actor.id and (added & SENSITIVE_ROLES):
-        mine = sorted(r.value for r in added & SENSITIVE_ROLES)
-        raise ForbiddenException(
-            f"You cannot assign the {', '.join(mine)} role to yourself. Another platform administrator must do it.")
+    if target.id == actor.id:
+        # An account with no platform role at all is a full Platform Administrator (see PlatformRole), so that role is not "new" for it.
+        already = old_set or {PlatformRole.PLATFORM_ADMINISTRATOR}
+        blocked = (new_set - already) & SELF_ASSIGN_REFUSED
+        # Owner bootstrap (22 Dec 2026): the owner, while the only active Platform Administrator, may give themselves a NON-tax
+        # role from the refused list after an explicit confirmation, a reason and MFA. Tax roles are never self-granted.
+        if blocked and not (blocked & ob.TAX_ROLES) and ob.applies(db, actor):
+            if not owner_self_approve:
+                raise ob.OwnerConfirmationRequired()
+            if step_up is None:
+                raise ForbiddenException("Owner self-approval needs an MFA check.")
+            if len((reason or "").strip()) < 5:
+                raise BadRequestException("Give a reason (at least 5 characters) for approving your own role change.")
+            owner_bootstrap = True
+            blocked = set()
+        if blocked:
+            mine = sorted(r.value for r in blocked)
+            message = (f"You cannot give yourself the {', '.join(mine)} role. Another platform administrator must assign it to you.")
+            PlatformAuditService(db).log_no_commit(
+                actor_id=actor.id, actor_role=actor.platform_role.value if actor.platform_role else "super_admin",
+                action=PlatformAuditAction.REJECT, entity_type="User", entity_id=target.id,
+                old_values={"platform_roles": sorted(r.value for r in old_set)},
+                new_values={"platform_roles": sorted(r.value for r in new_set)},
+                metadata={"kind": "platform_role_self_assignment_refused", "actor_user_id": actor.id, "target_user_id": target.id,
+                          "refused": mine, "requested": sorted(r.value for r in new_set)},
+                reason=reason)
+            db.commit()                                   # the refusal itself is on the record
+            raise ForbiddenException(message)
     if removed:
         guard_last_holder(db, target, losing=removed)
 
-    if touches_sensitive and step_up is not None:
+    if (touches_sensitive or owner_bootstrap) and step_up is not None:
         step_up()
 
     had_signatory = PlatformRole.RELEASE_SIGNATORY in old_set
@@ -258,7 +293,8 @@ def assign_roles(db: Session, actor: User, target: User, new_roles: list, *, gat
         metadata={"kind": "platform_role_change", "actor_user_id": actor.id, "target_user_id": target.id,
                   "old_roles": sorted(r.value for r in old_set), "new_roles": sorted(r.value for r in new_set),
                   "added": sorted(r.value for r in added), "removed": sorted(r.value for r in removed),
-                  "step_up": bool(touches_sensitive and step_up is not None)},
+                  "step_up": bool((touches_sensitive or owner_bootstrap) and step_up is not None),
+                  **({"event": ob.EVENT, "owner_bootstrap": True, "sole_platform_administrator": True} if owner_bootstrap else {})},
         reason=reason)
     if gates is not None:
         cs.set_signatory_gates(db, actor, target, new_gates)     # commits roles, audit and gates together

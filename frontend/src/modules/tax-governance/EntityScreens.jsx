@@ -8,6 +8,7 @@ import {
 } from "../tax-control-center/shared";
 import { LocationFields } from "./GeoFields";
 import MigrationPanel from "./MigrationPanel";
+import { regimeIs } from "./regime";
 import { locationProblems, plainFieldErrors } from "../../utils/geo";
 import {
   DecisionBar, SectionTitle, TenantEvidenceExport, isOrgAdmin, useLegalEntities, useTenantNames,
@@ -57,7 +58,7 @@ export function entityTitle(e) {
 export function OverviewScreen() {
   const { entities, error } = useLegalEntities();
   const eligibility = useEligibility(entities);
-  const anyLegacy = entities.some((e) => e.tax_regime === "LEGACY_MANUAL");
+  const anyLegacy = entities.some((e) => regimeIs(e.tax_regime, "LEGACY_MANUAL"));
   return (
     <section className={PANEL} aria-labelledby="t1-title">
       <SectionTitle id="t1-title" title="Overview">
@@ -218,7 +219,7 @@ function RegimeProposeModal({ open, entity, eligibility, onClose, onDone }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const target = entity?.tax_regime === "GOVERNED" ? "LEGACY_MANUAL" : "GOVERNED";
+  const target = regimeIs(entity?.tax_regime, "GOVERNED") ? "LEGACY_MANUAL" : "GOVERNED";
   useEffect(() => { if (open) { setReason(""); setError(null); } }, [open]);
   const submit = async () => {
     setBusy(true);
@@ -296,7 +297,7 @@ export function RegimeScreen({ user }) {
             <div className="mt-3">
               <Button variant="primary" size="sm" disabled={open} onClick={() => setProposing(true)}
                       aria-describedby={open ? "t5-open" : undefined}>
-                {entity.tax_regime === "GOVERNED" ? "Propose switch to legacy manual" : "Propose switch to governed"}
+                {regimeIs(entity.tax_regime, "GOVERNED") ? "Propose switch to legacy manual" : "Propose switch to governed"}
               </Button>
               {open && <p id="t5-open" className={`mt-1 text-xs ${MUTED}`}>A regime change is already awaiting a decision.</p>}
             </div>

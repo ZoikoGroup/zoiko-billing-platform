@@ -354,7 +354,7 @@ export default function ProductPricingPlansPage() {
         <>
 
           <div className="mb-6 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by pricing model">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500"><Layers size={14} /> Pricing model</span>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600"><Layers size={14} /> Pricing model</span>
             {PLAN_TYPE_OPTIONS.map((o) => {
               const on = typeFilter === o.value;
               return (

@@ -576,6 +576,7 @@ class PlatformRoleChangeBody(BaseModel):
     reason: Optional[str] = Field(None, max_length=500)
     code: Optional[str] = Field(None, min_length=6, max_length=8)
     recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+    owner_self_approve: bool = False                      # owner bootstrap confirmation (owner_bootstrap.py)
 
 
 def _platform_role_target(db: Session, user_id: int) -> User:
@@ -597,7 +598,11 @@ def get_platform_role(
 ):
     from app.modules.super_admin import platform_role_service as prs
 
-    return prs.describe(db, _platform_role_target(db, user_id))
+    from app.modules.super_admin import owner_bootstrap as ob
+
+    out = prs.describe(db, _platform_role_target(db, user_id))
+    out["owner_bootstrap_available"] = ob.applies(db, current_user)       # never the owner email itself
+    return out
 
 
 @router.put("/users/{user_id}/platform-role", response_model=SuccessResponse)
@@ -641,7 +646,8 @@ def set_platform_role(
 
         require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
 
-    prs.assign(db, current_user, target, new_role, gates=data.gates, reason=data.reason, step_up=_step_up)
+    prs.assign(db, current_user, target, new_role, gates=data.gates, reason=data.reason, step_up=_step_up,
+               owner_self_approve=data.owner_self_approve)
     return {"message": f"Platform role for {target.email} set to {new_role.value}."}
 
 
@@ -652,6 +658,7 @@ class PlatformRolesBody(BaseModel):
     reason: Optional[str] = Field(None, max_length=500)
     code: Optional[str] = Field(None, min_length=6, max_length=8)
     recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+    owner_self_approve: bool = False
 
 
 @router.put("/users/{user_id}/platform-roles", response_model=SuccessResponse,
@@ -680,7 +687,8 @@ def set_platform_roles(
 
         require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
 
-    out = prs.assign_roles(db, current_user, target, roles, gates=data.gates, reason=data.reason, step_up=_step_up)
+    out = prs.assign_roles(db, current_user, target, roles, gates=data.gates, reason=data.reason, step_up=_step_up,
+                           owner_self_approve=data.owner_self_approve)
     return {"message": f"Platform roles for {target.email} set to {', '.join(out['platform_roles'])}."}
 
 
@@ -700,7 +708,7 @@ def admin_reset_password(
         raise NotFoundException("User", "id")
 
     raw_token, _ = auth_service._issue_action_token(
-        db, user.email, user.organization_id, SecurityActionPurpose.RESET
+        db, user.email, user.organization_id, SecurityActionPurpose.RESET, user_id=user.id
     )
     link = auth_service._action_link(SecurityActionPurpose.RESET, raw_token)
     auth_service._send_reset_email(db, user, link)

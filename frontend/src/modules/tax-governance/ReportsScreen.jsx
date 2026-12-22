@@ -123,7 +123,7 @@ function Hub() {
   const batches = useCard(() => fetchAllPages(listRemediationBatches));
   const retro = useCard(() => listRetroAnalyses());
 
-  const regimes = new Set((entities.data || []).map((e) => e.tax_regime));
+  const regimes = new Set((entities.data || []).map((e) => String(e.tax_regime ?? "").toUpperCase()));
   const known = Boolean(entities.data);
   const governed = regimes.has("GOVERNED");
   const legacy = regimes.has("LEGACY_MANUAL") || (known && regimes.size === 0);

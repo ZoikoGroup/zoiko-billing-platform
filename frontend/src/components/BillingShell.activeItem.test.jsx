@@ -110,7 +110,13 @@ const SUPER_ADMIN_EXPECTED = {
 const WORKSPACE_EXPECTED = Object.fromEntries(WORKSPACE_ROUTE_PATHS_FOR_TEST.map((p) => [p, p]));
 const accepted = (v) => (Array.isArray(v) ? v : [v]);
 
-const currentHrefs = (container) => [...container.querySelectorAll('[data-nav-current="true"]')].map((el) => el.getAttribute("href"));
+// The highlighted item and the item a screen reader is told is current are the same one, on every route (aria-current="page").
+const currentHrefs = (container) => {
+  const hrefs = (sel) => [...container.querySelectorAll(sel)].map((el) => el.getAttribute("href"));
+  const highlighted = hrefs('[data-nav-current="true"]');
+  expect(hrefs('[aria-current="page"]'), "aria-current marks exactly the highlighted item").toEqual(highlighted);
+  return highlighted;
+};
 const side = (role, path) => {
   const { container } = render(<MemoryRouter initialEntries={[path]}><SidebarContent role={role} onNavigate={() => {}} /></MemoryRouter>);
   const found = currentHrefs(container);

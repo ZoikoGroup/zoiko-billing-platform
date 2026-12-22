@@ -11,6 +11,7 @@ import { getStoredUser } from "../../api/client";
 import { PageHeader } from "../../components/billing-ui";
 import { MUTED, PANEL, STRONG } from "../tax-control-center/shared";
 import { canReadTenantTax, useLegalEntities } from "./common";
+import { regimeIs } from "./regime";
 import { EntitiesScreen, OverviewScreen, RegimeScreen } from "./EntityScreens";
 import { ActivationsScreen, ObligationsScreen } from "./ObligationScreens";
 import ApprovalsQueueScreen from "./ApprovalsQueueScreen";
@@ -83,7 +84,7 @@ function GovernanceShell({ user }) {
   const { section } = useParams();
   const location = useLocation();
   const { entities } = useLegalEntities();
-  const usesGoverned = entities.some((e) => e.tax_regime === "GOVERNED");
+  const usesGoverned = entities.some((e) => regimeIs(e.tax_regime, "GOVERNED"));
   const visible = GOVERNANCE_SECTIONS.filter((s) => !s.visibleTo || s.visibleTo(user?.role));
   const current = visible.find((s) => s.key === section);
   if (!current) return <Navigate to="/billing/tax/governance/overview" replace state={GOVERNANCE_SECTIONS.some((s) => s.key === section) ? { noAccess: location.pathname } : undefined} />;
