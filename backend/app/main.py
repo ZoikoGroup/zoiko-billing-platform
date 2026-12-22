@@ -315,6 +315,8 @@ from app.modules.tax.provider_status_router import router as tax_provider_status
 app.include_router(tax_provider_status_router)
 from app.modules.tax.ops_health_router import router as tax_ops_health_router  # noqa: E402  Task 12
 app.include_router(tax_ops_health_router)
+from app.modules.super_admin.staff_invite_router import router as staff_invite_router  # noqa: E402  Invite Zoiko staff
+app.include_router(staff_invite_router)
 from app.modules.super_admin.reconciliation_period_router import router as recon_period_router  # noqa: E402  Task 12
 app.include_router(recon_period_router)
 from app.modules.super_admin.role_alignment_router import router as role_alignment_router  # noqa: E402  15 Dec role alignment

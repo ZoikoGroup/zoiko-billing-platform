@@ -250,6 +250,13 @@ def verify_enrollment(
         entity_type="SuperAdminMFA",
         entity_id=row.id,
     )
+    if user.role == UserRole.SUPER_ADMIN and not user.is_verified:
+        # Invited Zoiko staff are verified only now, by completing MFA enrolment (22 Dec 2026).
+        user.is_verified = True
+        MfaAudit(db, user).log_no_commit(
+            action=PlatformAuditAction.UPDATE, entity_type="User", entity_id=user.id,
+            metadata={"event": "staff_verified_after_mfa_enrolment"},
+        )
     db.commit()
     db.refresh(user)
 

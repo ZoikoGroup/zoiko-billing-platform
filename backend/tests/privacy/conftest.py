@@ -65,7 +65,7 @@ def pytest_sessionfinish(session, exitstatus):
 
 from app.database import Base
 
-from app.core.dependencies import get_current_user
+from app.core.dependencies import get_current_user, get_current_user_for_enrolment
 from app.database import get_db
 from app.main import app
 from app.modules.auth.models import PlatformRole, User, UserRole
@@ -141,11 +141,13 @@ def client_for(db_session):
     def _make(user):
         app.dependency_overrides[get_db] = lambda: db_session
         app.dependency_overrides[get_current_user] = lambda: user
+        app.dependency_overrides[get_current_user_for_enrolment] = lambda: user      # /auth/me and the MFA setup endpoints
         return TestClient(app, raise_server_exceptions=False)
 
     yield _make
     app.dependency_overrides.pop(get_db, None)
     app.dependency_overrides.pop(get_current_user, None)
+    app.dependency_overrides.pop(get_current_user_for_enrolment, None)
 
 
 @pytest.fixture()

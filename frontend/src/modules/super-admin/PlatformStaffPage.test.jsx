@@ -1,0 +1,92 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { current, svc, run } = vi.hoisted(() => ({
+  current: { user: { id: 1, role: "super_admin", platform_role: "platform_administrator" } },
+  svc: {
+    getStaffInviteConfig: vi.fn(), listStaffInvites: vi.fn(), requestStaffInvite: vi.fn(), approveStaffInvite: vi.fn(),
+    rejectStaffInvite: vi.fn(), withdrawStaffInvite: vi.fn(), resendStaffInvite: vi.fn(), setStaffActive: vi.fn(), listPlatformUsers: vi.fn(),
+  },
+  run: vi.fn(),
+}));
+vi.mock("../../api/client", async (importOriginal) => ({ ...(await importOriginal()), getStoredUser: () => current.user }));
+vi.mock("../../service/staffInviteService", () => svc);
+vi.mock("../../service/platformRoleService", () => ({ listPlatformUsers: (...a) => svc.listPlatformUsers(...a) }));
+vi.mock("../tax-control-center/shared", () => ({ useStepUp: () => ({ run, modal: null }) }));
+
+import PlatformStaffPage from "./PlatformStaffPage";
+import { PLATFORM_ROLE_LABELS as L } from "../../config/roles";
+
+const CONFIG = { allowed_domains: ["zoikogroup.com"], roles: ["auditor", "tax_reviewer", "tax_publisher"],
+  conflicts: [{ roles: ["tax_publisher", "tax_reviewer"], reason: "A reviewer proposes and a publisher approves; never the same person." }] };
+const mount = () => render(<MemoryRouter><PlatformStaffPage /></MemoryRouter>);
+
+describe("Zoiko staff page", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    svc.getStaffInviteConfig.mockResolvedValue(CONFIG);
+    svc.listStaffInvites.mockResolvedValue({ invites: [
+      { id: 10, first_name: "Asha", last_name: "Rao", email: "asha@zoikogroup.com", roles: ["auditor"], status: "pending", requested_by: 2 },
+      { id: 11, first_name: "Bo", last_name: "Li", email: "bo@zoikogroup.com", roles: ["auditor"], status: "pending", requested_by: 1 },
+    ] });
+    svc.listPlatformUsers.mockResolvedValue({ users: [
+      { id: 1, email: "me@zoikogroup.com", role: "super_admin", is_active: true, is_verified: true },
+      { id: 5, email: "new@zoikogroup.com", role: "super_admin", is_active: true, is_verified: false },
+    ] });
+    run.mockImplementation((fn) => fn({ code: "123456" }));
+  });
+  afterEach(cleanup);
+
+  it("only a platform administrator sees it", () => {
+    current.user = { id: 1, role: "super_admin", platform_role: "auditor" };
+    mount();
+    expect(screen.getByRole("alert")).toHaveTextContent("Only a Platform Administrator");
+    expect(svc.getStaffInviteConfig).not.toHaveBeenCalled();
+    current.user = { id: 1, role: "super_admin", platform_role: "platform_administrator" };
+  });
+
+  it("shows the allowed domains and blocks conflicting roles with the reason", async () => {
+    mount();
+    expect(await screen.findByText(/Company email only: @zoikogroup\.com/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(L.tax_reviewer)); fireEvent.click(screen.getByLabelText(L.tax_publisher));
+    expect(screen.getByRole("alert")).toHaveTextContent("never the same person");
+    expect(screen.getByRole("button", { name: "Request invitation" })).toBeDisabled();
+  });
+
+  it("requests an invitation", async () => {
+    svc.requestStaffInvite.mockResolvedValue({ id: 12 });
+    mount();
+    await screen.findByText("Invite Zoiko staff", { selector: "h2" });
+    fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Cy" } });
+    fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Dee" } });
+    fireEvent.change(screen.getByLabelText("Company email"), { target: { value: "cy@zoikogroup.com" } });
+    fireEvent.click(screen.getByLabelText(L.auditor));
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Joins the audit team" } });
+    fireEvent.click(screen.getByRole("button", { name: "Request invitation" }));
+    await waitFor(() => expect(svc.requestStaffInvite).toHaveBeenCalledWith({ first_name: "Cy", last_name: "Dee", email: "cy@zoikogroup.com", roles: ["auditor"], reason: "Joins the audit team" }));
+  });
+
+  it("offers approval only on someone else's request, and goes through the MFA step", async () => {
+    svc.approveStaffInvite.mockResolvedValue({ email_sent: true });
+    mount();
+    await screen.findByText("asha@zoikogroup.com");
+    expect(screen.getAllByRole("button", { name: "Approve with MFA" })).toHaveLength(1);           // not on my own request (id 11)
+    expect(screen.getByText("Another administrator must approve.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Approve with MFA" }));
+    await waitFor(() => expect(svc.approveStaffInvite).toHaveBeenCalledWith(10, { code: "123456" }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/invitation email was sent/)).toBeInTheDocument();
+  });
+
+  it("deactivation asks for a reason and cannot target yourself", async () => {
+    svc.setStaffActive.mockResolvedValue({});
+    vi.spyOn(window, "prompt").mockReturnValue("Left the company");
+    mount();
+    await screen.findByText("new@zoikogroup.com");
+    expect(screen.queryByLabelText("Deactivate me@zoikogroup.com")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Deactivate new@zoikogroup.com"));
+    await waitFor(() => expect(svc.setStaffActive).toHaveBeenCalledWith(5, false, "Left the company"));
+    expect(screen.getByText("Invited (MFA not set up yet)")).toBeInTheDocument();
+  });
+});

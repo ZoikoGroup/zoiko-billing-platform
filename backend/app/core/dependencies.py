@@ -27,7 +27,7 @@ from app.database import get_db
 from app.core import auth_cache  # noqa: F401  (registers the invalidation listeners)
 from app.core.cache_service import ORG_GATE_KEY, cache_delete, cache_get, cache_set
 from app.core.security import decode_access_token
-from app.core.exceptions import ForbiddenException, UnauthorizedException
+from app.core.exceptions import ForbiddenException, UnauthorizedException, ZoikoException
 
 # Tokens are issued by this platform only (see core/security.py).
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
@@ -66,10 +66,30 @@ def _role_value(user) -> str:
     return role.value if hasattr(role, "value") else str(role)
 
 
+def get_current_user_for_enrolment(
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+):
+    """Authenticated and active, but WITHOUT the first-login MFA gate. Only the MFA enrolment endpoints and /auth/me use this,
+    so a newly invited Zoiko staff member can enrol; everything else uses get_current_user."""
+    return _authenticate(token, db)
+
+
 def get_current_user(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ):
+    """Any authenticated, active user. Returns the User ORM row. Zoiko staff who have not yet enrolled in MFA (invited
+    staff stay is_verified=False until they do) get 403 MFA_ENROLMENT_REQUIRED on every endpoint that uses this."""
+    user = _authenticate(token, db)
+    if _role_value(user) == ROLE_SUPER_ADMIN and not user.is_verified:
+        raise ZoikoException(
+            status_code=403, error_code="MFA_ENROLMENT_REQUIRED",
+            message="Set up MFA first: new Zoiko staff must enrol an authenticator before using any page.")
+    return user
+
+
+def _authenticate(token: str, db: Session):
     """Any authenticated, active user. Returns the User ORM row."""
     payload = decode_access_token(token)
     if payload is None:

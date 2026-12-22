@@ -136,6 +136,9 @@ class Settings(BaseSettings):
     # MFA_STEP_UP_ENABLED retirement above (the dev-only MFA_STEP_UP_BYPASS
     # still applies). Turning this off is a deliberate, reviewable decision.
     TAX_REGISTRY_STEP_UP_REQUIRED: bool = True
+    # Invite Zoiko staff (22 Dec 2026): only these company domains may be invited as platform staff (comma separated).
+    PLATFORM_STAFF_EMAIL_DOMAINS: str = "zoikogroup.com,zoikobilling.com"
+    PLATFORM_STAFF_INVITE_EXPIRY_DAYS: int = 7
     # ZB-TAX-ARCH-001 Phase 5d: tenant tax approvals (connection mode change,
     # regime switch, provider activation, provider void) need a fresh factor
     # from the tenant approver. Independent of TAX_REGISTRY_STEP_UP_REQUIRED:

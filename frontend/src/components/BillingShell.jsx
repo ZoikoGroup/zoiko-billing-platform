@@ -231,6 +231,13 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
       { label: "Organizations", href: "/super-admin/organizations", icon: Building2, match: ["/super-admin/platform/lifecycle"] },
       { label: "Plan Management", href: "/super-admin/plan-management", icon: Repeat },
       { label: "Users", href: "/super-admin/users", icon: UserCog },
+      // 22 Dec 2026: invite Zoiko staff (maker-checker) and deactivate staff; the backend is the authority.
+      {
+        label: "Zoiko staff",
+        href: "/super-admin/zoiko-staff",
+        icon: UserCog,
+        visibleTo: (user) => platformRolesOf(user).includes("platform_administrator"),
+      },
       // R2-1: platform_role.manage (platform_administrator); the backend is the authority.
       {
         label: "Platform Roles",
