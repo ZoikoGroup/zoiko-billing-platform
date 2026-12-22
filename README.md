@@ -150,7 +150,7 @@ non-local database). The accounts have no MFA yet: enrol in the app before a ste
 
 Memory-safe shard scripts for the backend and frontend, plus a Docker Compose PostgreSQL for the `*_pg.py` race tests:
 `scripts/test_local.sh backend|frontend|all` (or `scripts\test_local.ps1`), `scripts/test_pg.sh up|run|down`.
-See [docs/LOCAL_TESTING.md](docs/LOCAL_TESTING.md).
+See [docs/tax-implementation/LOCAL_TESTING.md](docs/LOCAL_TESTING.md).
 
 ## Running with Docker
 
