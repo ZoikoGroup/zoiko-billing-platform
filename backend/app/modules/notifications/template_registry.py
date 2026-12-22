@@ -3876,6 +3876,24 @@ TEMPLATE_REGISTRY: Dict[str, TemplateMeta] = {
         active=True,
         owner_hook="tax/retro_service.py:_tell_tenant",
     ),
+    # T4 (22 Dec 2026): an operations health metric crossed its threshold. Sent to reliability operators.
+    "ZB-TAX-003": TemplateMeta(
+        template_id="ZB-TAX-003",
+        tier=NotificationTier.T0,
+        trigger_event_name="ops.alert_firing",
+        title="Operations alert",
+        subject="Operations alert: a health metric crossed its threshold",
+        preheader="An operations health metric crossed its threshold.",
+        body_template="Hello {{recipient_first_name}}, these operations metrics crossed their threshold: {{alert_lines}}",
+        primary_action_label="Open operations health",
+        sender_identity="Zoiko Billing Tax",
+        control_rule="T0 operational notice; counts, ages and market codes only",
+        required_variables=("recipient_first_name", "alert_lines"),
+        sender_identity_kind="platform",
+        control_rule_flags=_T0_MANDATORY_FLAGS,
+        active=True,
+        owner_hook="tax/ops_baseline.py:deliver_alerts",
+    ),
 }
 
 #: event_name -> [template_id, ...]. Built from TEMPLATE_REGISTRY.

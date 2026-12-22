@@ -246,8 +246,10 @@ def collect(db: Session, now: Callable = _now) -> dict:
         if code == "IN":                                  # IRP is India only
             m["irp"] = einv
 
+    from app.modules.tax import ops_baseline            # T4: thresholds a person accepted (only while the flag is on)
+
     for code, s in scopes.items():
-        t = thresholds_for(code)
+        t = ops_baseline.apply_accepted(db, code, thresholds_for(code))
         s["thresholds"] = t
         alerts = []
         mm = s["metrics"]
