@@ -87,7 +87,7 @@ describe("overview (T1) and legacy tenants", () => {
   it("shows the regime, what blocks issuing, and that a legacy tenant is unchanged", async () => {
     renderAt("overview");
     expect(await screen.findByText(/invoices keep using your Tax Rates settings exactly as today/)).toBeInTheDocument();
-    expect(screen.getByText("Legacy manual")).toBeInTheDocument();
+    expect(screen.getByTestId("regime-pill")).toHaveTextContent("Manual tax");
     expect(await screen.findByText("no approved activation in a calculating mode is in effect")).toBeInTheDocument();
     WRITES.forEach((k) => expect(svc[k]).not.toHaveBeenCalled());            // viewing changes nothing
   });

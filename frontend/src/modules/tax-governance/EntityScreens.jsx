@@ -1,15 +1,16 @@
 import { useEffect, useId, useState } from "react";
-import { AlertTriangle, Plus } from "lucide-react";
+import { AlertTriangle, Building2, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
+import { Button, EmptyState, Field, Skeleton, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import {
   DefinitionList, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, useCursorList,
 } from "../tax-control-center/shared";
 import { LocationFields } from "./GeoFields";
 import MigrationPanel from "./MigrationPanel";
 import { regimeIs } from "./regime";
-import { SetupStepper, useSetupProgress } from "./SetupStepper";
+import { AttentionColumn, CompanyCard, KpiStrip } from "./OverviewParts";
+import { useSetupProgress } from "./SetupStepper";
 import { locationProblems, plainFieldErrors } from "../../utils/geo";
 import {
   DecisionBar, SectionTitle, TenantEvidenceExport, isOrgAdmin, useLegalEntities, useTenantNames,
@@ -64,60 +65,46 @@ export function entityHeading(e) {
   return `${real ? name : (e.is_default ? "Primary entity" : (e.entity_code || "Seller entity"))}${e.is_default ? " (default)" : ""}`;
 }
 
-export function OverviewScreen() {
-  const { entities, error } = useLegalEntities();
+export function OverviewScreen({ user, onHowItWorks }) {
+  const { entities, error, loading } = useLegalEntities();
   const eligibility = useEligibility(entities);
   const progress = useSetupProgress(entities);
   const anyLegacy = entities.some((e) => regimeIs(e.tax_regime, "LEGACY_MANUAL"));
+  const missingCount = entities.filter(entityIncomplete).length;
   return (
-    <section className={PANEL} aria-labelledby="t1-title">
-      <SectionTitle id="t1-title" title="Overview">
-        Each seller entity's tax regime and the steps left to turn governed tax on.
-      </SectionTitle>
+    <div className="space-y-6" aria-labelledby="t1-title" role="region">
+      <h2 id="t1-title" className="sr-only">Overview</h2>
+      <KpiStrip entities={entities} entitiesLoading={loading} user={user} />
       <InlineError message={error} />
-      {anyLegacy && <div className="mb-4"><LegacyNotice /></div>}
-      <ul className="space-y-3">
-        {entities.map((e) => {
-          const el = eligibility[e.id];
-          const incomplete = entityIncomplete(e);
-          const name = entityHeading(e);
-          return (
-            <li key={e.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className={`flex flex-wrap items-center gap-2 font-semibold ${STRONG}`}>
-                  <span>{name}</span>
-                  {incomplete ? (
-                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">Details missing</span>
-                  ) : null}
-                </span>
-                <span className="flex flex-wrap items-center gap-2">
-                  {incomplete ? (
-                    <Link to="/billing/tax/governance/entities" className="rounded-lg border border-blue-700 px-3 py-1 text-sm font-semibold text-blue-800 hover:bg-blue-50">
-                      Complete details
-                    </Link>
-                  ) : null}
-                  <TaxStatusBadge status={e.tax_regime} />
-                </span>
-              </div>
-              {el?.would_qualify && regimeIs(e.tax_regime, "LEGACY_MANUAL") ? (
-                <p className="mt-1 text-sm text-emerald-800 dark:text-emerald-200">
-                  Ready for governed issuing: {el.effective_activations.length} activation(s) in effect.
-                </p>
-              ) : null}
-              <SetupStepper entity={e} incomplete={incomplete} progress={progress[e.id]} name={name} />
-              {el && !el.would_qualify && el.unmet_conditions?.length ? (
-                <details className="mt-2 text-sm">
-                  <summary className={`cursor-pointer font-semibold ${STRONG}`}>Technical reasons governed issuing is not on yet</summary>
-                  <ul className="mt-1 list-disc pl-5 text-amber-900 dark:text-amber-200">
-                    {el.unmet_conditions.map((c) => <li key={c}>{c}</li>)}
-                  </ul>
-                </details>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <section aria-labelledby="companies-title" className="min-w-0 space-y-4">
+          <div>
+            <h3 id="companies-title" className="text-[17px] font-semibold text-slate-900 dark:text-slate-50">Your companies</h3>
+            <p className="text-[13px] text-slate-600 dark:text-slate-300">Each company's tax regime and the steps left to turn governed tax on.</p>
+          </div>
+          {loading && entities.length === 0 ? (
+            <div role="status" aria-label="Loading companies" className="space-y-3"><Skeleton className="h-44 w-full rounded-2xl" /><Skeleton className="h-44 w-full rounded-2xl" /></div>
+          ) : entities.length === 0 && !error ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900">
+              <EmptyState icon={Building2} title="No companies yet"
+                action={<Link to="/billing/tax/governance/entities" className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800">Add a company</Link>}>
+                Add the company that issues your invoices to start setting up tax.
+              </EmptyState>
+            </div>
+          ) : (
+            <>
+              {anyLegacy && <LegacyNotice />}
+              <ul className="space-y-4">
+                {entities.map((e) => (
+                  <CompanyCard key={e.id} entity={e} name={entityHeading(e)} incomplete={entityIncomplete(e)} progress={progress[e.id]} eligibility={eligibility[e.id]} />
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+        <aside aria-label="Tax overview side panel"><AttentionColumn missingCount={missingCount} user={user} onHowItWorks={onHowItWorks} /></aside>
+      </div>
+    </div>
   );
 }
 

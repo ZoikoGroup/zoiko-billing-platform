@@ -85,3 +85,23 @@ describe("SetupStepper", () => {
     expect(screen.getByText("Checking setup…")).toBeInTheDocument();
   });
 });
+
+describe("SetupStepper variants", () => {
+  const entity = { id: 1, tax_regime: "LEGACY_MANUAL" };
+  const progress = { registrations: [{ status: "ACTIVE" }], activations: [], changes: [] };
+  it("horizontal and vertical render the compact track with the same steps; the default list is unchanged", () => {
+    const { rerender } = render(<MemoryRouter><SetupStepper entity={entity} incomplete={false} progress={progress} name="Acme" variant="horizontal" /></MemoryRouter>);
+    expect(screen.getByRole("list", { name: "Setup steps for Acme" })).toBeInTheDocument();
+    expect(screen.getByText("Your turn")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    rerender(<MemoryRouter><SetupStepper entity={entity} incomplete={false} progress={progress} name="Acme" variant="vertical" /></MemoryRouter>);
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    rerender(<MemoryRouter><SetupStepper entity={entity} incomplete={false} progress={progress} name="Acme" /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: "Request activation" })).toBeInTheDocument();
+  });
+  it("setupSteps adds who acts and marks the current step", () => {
+    const steps = setupSteps(entity, { incomplete: false, progress });
+    expect(steps.map((x) => x.actor)).toEqual(["You", "You", "You", "Zoiko", "You, then Zoiko"]);
+    expect(steps.filter((x) => x.current).map((x) => x.n)).toEqual([3]);
+  });
+});

@@ -16,7 +16,7 @@ const SCREENS = [
   ["Stripe (merged)", "org-admin@zoikolocal.com", "/organization-admin/stripe-onboarding", /Stripe/i],
   ["Payout Reconciliation", "org-admin@zoikolocal.com", "/organization-admin/payout-reconciliation", /Payout reconciliation/i],
   ["Accounting Export", "org-admin@zoikolocal.com", "/organization-admin/accounting-export", /Accounting export/i],
-  ["Tax Governance: overview", "org-admin@zoikolocal.com", "/billing/tax/governance/overview", /Tax governance/i],
+  ["Tax Governance: overview", "org-admin@zoikolocal.com", "/billing/tax/governance/overview", /Tax overview/i],
   ["Tax Governance: legal entities", "org-admin@zoikolocal.com", "/billing/tax/governance/entities", /Legal entities/i],
   ["Tax Governance: registrations", "org-admin@zoikolocal.com", "/billing/tax/governance/registrations", /Registrations and legal bases/i],
   ["Tax Governance: activations", "org-admin@zoikolocal.com", "/billing/tax/governance/activations", /Activations/i],

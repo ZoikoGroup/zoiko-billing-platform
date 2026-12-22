@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, Circle, Clock } from "lucide-react";
 
+import { StepTrack } from "../../components/saas-ui";
 import { regimeIs } from "./regime";
 import { listActivations, listRegimeChanges, listRegistrations } from "./governanceService";
 
@@ -11,6 +12,9 @@ import { listActivations, listRegimeChanges, listRegistrations } from "./governa
 const DEAD = new Set(["WITHDRAWN", "REJECTED", "EXPIRED", "SUPERSEDED", "REVOKED", "CANCELLED", "CANCELED"]);
 const live = (rows) => (rows || []).filter((r) => !DEAD.has(String(r.status || "").toUpperCase()));
 const BASE = "/billing/tax/governance";
+
+// Who acts on each step, in one or two words (for the compact step track).
+const ACTOR = ["You", "You", "You", "Zoiko", "You, then Zoiko"];
 
 export const STEP_LABELS = ["Complete entity", "Add tax registration", "Request activation", "Zoiko approves", "Governed tax on"];
 
@@ -41,12 +45,13 @@ export function setupSteps(entity, { incomplete, progress }) {
   if (next === -1) next = steps.length;
   return steps.map((s, i) => {
     const n = i + 1;
-    if (s.done === true) return { n, label: s.label, state: "done", who: s.who, hint: s.hint };
-    if (s.done === null) return { n, label: s.label, state: "unknown", who: s.who, hint: "Couldn't check this yet." };
+    const actor = ACTOR[i];
+    if (s.done === true) return { n, label: s.label, state: "done", who: s.who, actor, hint: s.hint };
+    if (s.done === null) return { n, label: s.label, state: "unknown", who: s.who, actor, hint: "Couldn't check this yet." };
     const isNext = i === next;
     // Waiting = the next move is someone else's: Zoiko approving an activation, or Zoiko approving a regime switch.
     const waiting = isNext && ((i === 3 && acts && acts.length > 0) || (i === 4 && regimePending));
-    return { n, label: s.label, state: waiting ? "waiting" : "todo", who: s.who, hint: s.hint,
+    return { n, label: s.label, state: waiting ? "waiting" : "todo", who: s.who, actor, hint: s.hint, current: isNext,
       ...(isNext ? { to: s.to, action: i === 4 && regimePending ? "See the request" : s.action } : {}) };
   });
 }
@@ -73,9 +78,21 @@ export function useSetupProgress(entities) {
   return byId;
 }
 
-export function SetupStepper({ entity, incomplete, progress, name }) {
+/** The compact track state: the first step that is not done and not unknown is "next" (your turn) unless it is waiting for Zoiko. */
+export function trackSteps(steps) {
+  return steps.map((s) => ({ ...s, state: s.current && s.state === "todo" ? "next" : s.state }));
+}
+
+export function SetupStepper({ entity, incomplete, progress, name, variant = "list" }) {
   if (!progress) return <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">Checking setup…</p>;
   const steps = setupSteps(entity, { incomplete, progress });
+  if (variant === "horizontal" || variant === "vertical") {
+    return (
+      <div data-testid={`stepper-${entity.id}`}>
+        <StepTrack steps={trackSteps(steps)} orientation={variant} label={`Setup steps for ${name}`} />
+      </div>
+    );
+  }
   const doneCount = steps.filter((s) => s.state === "done").length;
   const nextStep = steps.find((s) => s.state !== "done");
   return (
