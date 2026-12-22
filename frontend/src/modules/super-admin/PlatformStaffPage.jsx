@@ -17,6 +17,8 @@ import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
  * A Platform Administrator asks; a DIFFERENT Platform Administrator approves with an authenticator code; only then is the
  * account created and the email sent. The new person must set up MFA on first sign-in before any page works. */
 const errText = (err, fallback) => err?.detail || err?.message || fallback;
+// The server refuses an invite for an email that already has a Zoiko STAFF account (a customer account with that email is fine).
+export const STAFF_EMAIL_TAKEN = "This email already belongs to a Zoiko staff account.";
 const STATUS_LABEL = { pending: "Waiting for approval", approved: "Approved", rejected: "Rejected", withdrawn: "Withdrawn", expired: "Expired" };
 
 export default function PlatformStaffPage() {
@@ -31,6 +33,7 @@ export default function PlatformStaffPage() {
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({ first_name: "", last_name: "", email: "", roles: [], reason: "" });
   const [busy, setBusy] = useState(false);
+  const [emailError, setEmailError] = useState(null);                  // shown under the email field, the form stays as typed
   const [ownerFor, setOwnerFor] = useState(null);                      // the invitation the owner is approving themselves
 
   const load = useCallback(async () => {
@@ -58,12 +61,19 @@ export default function PlatformStaffPage() {
     try { await fn(); if (okText) setNotice(okText); await load(); } catch (err) { setError(errText(err, "That did not work.")); } finally { setBusy(false); }
   };
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    run(async () => {
+    setEmailError(null);
+    setBusy(true); setError(null); setNotice(null);
+    try {
       await requestStaffInvite({ ...form, email: form.email.trim(), reason: form.reason.trim() });
       setForm({ first_name: "", last_name: "", email: "", roles: [], reason: "" });
-    }, "Invitation requested. Another Platform Administrator must approve it before the email is sent.");
+      setNotice("Invitation requested. Another Platform Administrator must approve it before the email is sent.");
+      await load();
+    } catch (err) {
+      if (err?.code === "STAFF_EMAIL_EXISTS") setEmailError(STAFF_EMAIL_TAKEN);      // inline, no full-page error, nothing typed is lost
+      else setError(errText(err, "That did not work."));
+    } finally { setBusy(false); }
   };
   const approve = (inv) => run(async () => {
     const out = await stepUp.run((factor) => approveStaffInvite(inv.id, { ...factor }));
@@ -99,7 +109,10 @@ export default function PlatformStaffPage() {
               <label className="text-xs text-slate-700">Last name
                 <input className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm" value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} required /></label>
               <label className="text-xs text-slate-700 md:col-span-2">Company email
-                <input type="email" className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
+                <input type="email" id="staff-invite-email" className={`mt-1 w-full rounded border px-2 py-1 text-sm ${emailError ? "border-red-600" : "border-slate-300"}`} value={form.email}
+                  aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? "staff-invite-email-error" : undefined}
+                  onChange={(e) => { setForm({ ...form, email: e.target.value }); setEmailError(null); }} required />
+                {emailError ? <span id="staff-invite-email-error" role="alert" className="mt-1 block text-xs font-medium text-red-700">{emailError}</span> : null}</label>
               <fieldset className="md:col-span-2">
                 <legend className="text-xs text-slate-700">Platform roles to grant</legend>
                 <div className="mt-1 flex flex-wrap gap-3">

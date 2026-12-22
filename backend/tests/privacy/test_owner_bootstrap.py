@@ -173,6 +173,12 @@ def test_owner_sole_admin_changes_own_non_tax_roles_after_confirmation_mfa_and_r
     assert ob.EVENT in _events(db_session)
 
 
+def test_the_owner_may_self_grant_support_operator_because_it_is_not_a_tax_role(db_session, owner):
+    prs.assign_roles(db_session, owner, owner, [R.PLATFORM_ADMINISTRATOR, R.SUPPORT_OPERATOR], reason="Covering support for now",
+                     step_up=lambda: None, owner_self_approve=True)
+    assert R.SUPPORT_OPERATOR in owner.platform_roles
+
+
 def test_the_owner_role_change_needs_the_confirmation_a_reason_and_an_mfa_check(db_session, owner):
     roles = [R.PLATFORM_ADMINISTRATOR, R.SECURITY_OPERATOR]
     with pytest.raises(ZoikoException) as e:

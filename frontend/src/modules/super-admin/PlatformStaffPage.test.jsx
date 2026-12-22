@@ -82,6 +82,26 @@ describe("Zoiko staff page", () => {
     await waitFor(() => expect(svc.approveStaffInvite).toHaveBeenCalledWith(11, { code: "123456", owner_self_approve: true, reason: "Bootstrapping the first colleague" }));
   });
 
+  it("an email that already belongs to a staff account is shown under the email field, and the form is kept", async () => {
+    svc.requestStaffInvite.mockRejectedValue({ status: 409, code: "STAFF_EMAIL_EXISTS", message: "Something else" });
+    mount();
+    await screen.findByText("Invite Zoiko staff", { selector: "h2" });
+    fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Cy" } });
+    fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Dee" } });
+    fireEvent.change(screen.getByLabelText(/Company email/), { target: { value: "Cy@Zoikogroup.com" } });
+    fireEvent.click(screen.getByLabelText(L.auditor));
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Joins the audit team" } });
+    fireEvent.click(screen.getByRole("button", { name: "Request invitation" }));
+    const inline = await screen.findByText("This email already belongs to a Zoiko staff account.");
+    expect(inline).toHaveAttribute("id", "staff-invite-email-error");
+    expect(screen.getByLabelText(/Company email/)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/Company email/)).toHaveValue("Cy@Zoikogroup.com");           // nothing typed is lost
+    expect(screen.getByLabelText("First name")).toHaveValue("Cy");
+    expect(screen.queryByText("Try again")).toBeNull();                                          // no full-page error state
+    fireEvent.change(screen.getByLabelText(/Company email/), { target: { value: "cy2@zoikogroup.com" } });
+    expect(screen.queryByText("This email already belongs to a Zoiko staff account.")).toBeNull();   // cleared when edited
+  });
+
   it("without the owner flag there is no self-approval button", async () => {
     mount();
     await screen.findByText("bo@zoikogroup.com");

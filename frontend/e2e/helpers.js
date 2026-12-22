@@ -14,11 +14,16 @@ if (!/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(WEB)) {
 const sessions = new Map();                     // one login per account per run: the API rate-limits repeated logins
 export async function loginAs(context, email) {
   if (!sessions.has(email)) {
+    // Zoiko staff accounts sign in at /api/auth/staff/login (22 Dec 2026), customers at /api/auth/login. Try the customer
+    // endpoint first and fall back to the staff one on a 401, so every existing spec keeps working.
     let res;
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      res = await context.request.post(`${WEB}/api/auth/login`, { data: { email, password: PASSWORD } });
-      if (res.status() !== 429) break;
-      await new Promise((r) => setTimeout(r, 15_000));
+    for (const path of ["/api/auth/login", "/api/auth/staff/login"]) {
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        res = await context.request.post(`${WEB}${path}`, { data: { email, password: PASSWORD } });
+        if (res.status() !== 429) break;
+        await new Promise((r) => setTimeout(r, 15_000));
+      }
+      if (res.status() !== 401) break;
     }
     if (!res.ok()) throw new Error(`login failed for ${email}: ${res.status()}`);
     sessions.set(email, await res.json());

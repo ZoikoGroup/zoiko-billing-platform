@@ -44,6 +44,7 @@ SENSITIVE_ROLES = frozenset({
 # roles from themselves, and may keep one they already hold.
 SELF_ASSIGN_REFUSED = SENSITIVE_ROLES | frozenset({
     PlatformRole.TAX_REVIEWER, PlatformRole.PLATFORM_ADMINISTRATOR, PlatformRole.SECURITY_OPERATOR,
+    PlatformRole.SUPPORT_OPERATOR,   # 22 Dec 2026: support access is sensitive too
 })
 
 

@@ -144,3 +144,13 @@ As soon as a second Platform Administrator is active the normal two-person rule 
 Never bypassed, even for the owner: tax roles (tax_reviewer, tax_publisher, tenant_tax_approver, release_signatory) can never be self-granted; the tax_reviewer + tax_publisher conflict; MFA; per-item maker is not checker for tax and certification actions.
 
 Turn it off: empty `PLATFORM_OWNER_EMAIL` and restart. Change the owner: set it to the new person's company email and restart (server environment only). Once a second administrator exists, it is safe to empty it.
+
+## Zoiko staff sign-in and forgot password (22 Dec 2026)
+
+Zoiko staff sign in at **/super-admin/login** (link "Zoiko staff sign-in" in the footer of the customer sign-in page). The customer page no longer opens staff accounts, and a staff session that opens /login is sent to the staff page with a short notice.
+
+- If you have a customer account with the same email, it keeps its own password and its own sign-in page; the staff password is separate. Changing one never changes the other.
+- Forgot your staff password: use "Forgot your staff password?" on the staff page. The link resets only the staff account.
+- MFA is unchanged: a newly invited staff member still enrols an authenticator before any staff page works.
+- Inviting someone who already has a customer account is allowed; inviting an email that already has a staff account shows "This email already belongs to a Zoiko staff account." under the email field.
+- Support Operator can no longer be given to yourself (another Platform Administrator assigns it; the owner bootstrap may, see above).

@@ -62,3 +62,14 @@ As soon as a second Platform Administrator is active the normal two-person rule 
 Never bypassed, even for the owner: tax roles (tax_reviewer, tax_publisher, tenant_tax_approver, release_signatory) can never be self-granted; the tax_reviewer + tax_publisher conflict; MFA; per-item maker is not checker for tax and certification actions.
 
 Turn it off: empty `PLATFORM_OWNER_EMAIL` and restart. Change the owner: set it to the new person's company email and restart (server environment only). Once a second administrator exists, it is safe to empty it.
+
+## D-2026-12-22-6: support_operator is sensitive; Zoiko staff have a separate identity and sign-in (22 Dec 2026)
+
+**support_operator is a sensitive role for self-assignment.** Nobody can give themselves Support Operator (refused on the server, audited as a refusal). Another Platform Administrator can still assign it. The owner bootstrap (D-2026-12-22-5, sole Platform Administrator) may self-grant it because it is not a tax role. The test that pinned the old behaviour now uses Auditor as the "still allowed" example.
+
+**Separate staff identity.** One email may have ONE customer (tenant) account AND ONE Zoiko staff account (role super_admin), each with its own password, lockout counter, MFA and reset links. Uniqueness is case-insensitive inside each group (migration e7b3d9f1a4c8, additive and reversible: it refuses to upgrade if two accounts of one kind already collide, and refuses to downgrade if an email has both kinds). Stored emails are lower-case.
+- `/login` and `/api/auth/login` open customer accounts only. `/super-admin/login` and `/api/auth/staff/login` open staff accounts only (MFA rules as before). Tokens carry `account_type` (staff or tenant); a token on the wrong side is refused. Google sign-in is customer-only. Support-access (JIT) temporary logins are customer accounts and are unchanged.
+- Password-reset and invite links name one account id; resetting one never touches the other. Staff forgot-password is `/super-admin/forgot-password`.
+- A staff invite is allowed for an email that has a customer account, and refused only if the email already has a staff account (inline message "This email already belongs to a Zoiko staff account.").
+- Staff routes that are open to a Super Admin acting across organizations (for example support views) still accept the staff token; only routes that need the signed-in person's own customer organization refuse it.
+- The audit rows for staff invitations record `actor_account_type: staff`, and the approval row records whether a customer account shares the email.

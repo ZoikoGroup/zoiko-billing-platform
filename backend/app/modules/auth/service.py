@@ -73,11 +73,12 @@ def _action_link(purpose: SecurityActionPurpose, raw_token: str) -> str:
     return f"{base}/auth/{path}?token={raw_token}"
 
 
-def _issue_action_token(db: Session, email: str, organization_id, purpose) -> tuple[str, datetime]:
+def _issue_action_token(db: Session, email: str, organization_id, purpose, user_id=None) -> tuple[str, datetime]:
     raw_token = secrets.token_urlsafe(32)
     expires_at = utc_now_naive() + timedelta(hours=TOKEN_TTL_HOURS)
     db.add(SecurityActionToken(
         email=email,
+        user_id=user_id,
         organization_id=organization_id,
         purpose=purpose,
         token_hash=_token_hash(raw_token),
@@ -101,14 +102,14 @@ def _consume_action_token(db: Session, raw_token: str, purpose) -> Optional[dict
               AND purpose = :purpose
               AND used_at IS NULL
               AND expires_at > :now
-            RETURNING email, organization_id
+            RETURNING email, organization_id, user_id
             """
         ),
         {"hash": _token_hash(raw_token), "purpose": purpose.name, "now": utc_now_naive()},
     ).fetchone()
     if row is None:
         return None
-    return {"email": row[0], "organization_id": row[1]}
+    return {"email": row[0], "organization_id": row[1], "user_id": row[2]}
 
 
 def validate_action_token(db: Session, raw_token: str, purpose) -> Optional[dict]:
@@ -127,7 +128,7 @@ def validate_action_token(db: Session, raw_token: str, purpose) -> Optional[dict
         text(
             """
             SELECT email, organization_id, used_at, purpose,
-                   CASE WHEN expires_at > :now THEN 1 ELSE 0 END AS unexpired
+                   CASE WHEN expires_at > :now THEN 1 ELSE 0 END AS unexpired, user_id
             FROM security_action_tokens WHERE token_hash = :hash
             """
         ),
@@ -135,10 +136,20 @@ def validate_action_token(db: Session, raw_token: str, purpose) -> Optional[dict
     ).fetchone()
     if row is None:
         return None
-    email, organization_id, used_at, purpose_stored, unexpired = row
+    email, organization_id, used_at, purpose_stored, unexpired, user_id = row
     if used_at is not None or purpose_stored != purpose.name or not unexpired:
         return None
-    return {"token": raw_token, "email": email, "organization_id": organization_id}
+    return {"token": raw_token, "email": email, "organization_id": organization_id, "user_id": user_id}
+
+
+def _account_for_action_token(db: Session, consumed: dict):
+    """The ONE account a link belongs to (22 Dec 2026). A link names an account id; a Zoiko staff account and a tenant account
+    may share an email, so the email alone never decides. A link issued before that change has no id: it is honoured only while
+    the email still identifies exactly one account."""
+    if consumed.get("user_id") is not None:
+        return db.query(User).filter(User.id == consumed["user_id"]).first()
+    matches = db.query(User).filter(func.lower(User.email) == func.lower(consumed["email"])).all()
+    return matches[0] if len(matches) == 1 else None
 
 
 def complete_action_token(db: Session, raw_token: str, purpose, new_password: str) -> dict:
@@ -146,7 +157,7 @@ def complete_action_token(db: Session, raw_token: str, purpose, new_password: st
     if consumed is None:
         raise BadRequestException(INVALID_TOKEN_MESSAGE)
 
-    user = db.query(User).filter(func.lower(User.email) == func.lower(consumed["email"])).first()
+    user = _account_for_action_token(db, consumed)
     if user is None:
         raise BadRequestException(INVALID_TOKEN_MESSAGE)
 
@@ -174,7 +185,7 @@ def complete_action_token(db: Session, raw_token: str, purpose, new_password: st
     return {"message": "Password set successfully. You can now sign in."}
 
 
-def _invalidate_pending_action_tokens(db: Session, email: str, purpose) -> int:
+def _invalidate_pending_action_tokens(db: Session, email: str, purpose, user_id=None) -> int:
     """Marks every currently-unused, unexpired token of this purpose for
     this email as consumed, so a resend supersedes rather than merely
     supplements the previous invitation. Reuses the existing
@@ -190,15 +201,18 @@ def _invalidate_pending_action_tokens(db: Session, email: str, purpose) -> int:
     metadata only)."""
     from sqlalchemy import text
 
+    # With a user_id only THAT account's links (plus legacy links that have no id) are superseded: a staff resend never cancels the
+    # tenant account's pending link that shares the email, and vice versa.
+    where = "email = :email" if user_id is None else "(user_id = :uid OR (user_id IS NULL AND email = :email))"
     result = db.execute(
         text(
-            """
+            f"""
             UPDATE security_action_tokens
             SET used_at = CURRENT_TIMESTAMP
-            WHERE email = :email AND purpose = :purpose AND used_at IS NULL
+            WHERE {where} AND purpose = :purpose AND used_at IS NULL
             """
         ),
-        {"email": email, "purpose": purpose.name},
+        {"email": email, "purpose": purpose.name, "uid": user_id},
     )
     db.flush()
     return result.rowcount or 0
@@ -225,11 +239,30 @@ def _access_token_lifetime(user, now: Optional[datetime] = None) -> Optional[tim
     default = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     return max(timedelta(seconds=1), min(default, expires_at - (now or utc_now_naive())))
 
+def _account_by_email(db: Session, email: str, account_type: str):
+    """The ONE account of this kind for an email. "staff" = Zoiko staff (role super_admin); "tenant" = every other role.
+    A staff account and a tenant account may share an email, so every sign-in and reset names the kind it wants."""
+    q = db.query(User).filter(func.lower(User.email) == (email or "").strip().lower())
+    q = q.filter(User.role == UserRole.SUPER_ADMIN) if account_type == "staff" else q.filter(User.role != UserRole.SUPER_ADMIN)
+    return q.first()
+
+
+def _token_claims(user) -> dict:
+    return {
+        "sub": user.email,
+        "role": user.role.value,
+        "user_id": user.id,
+        "organization_id": user.organization_id,
+        "account_type": user.account_type,      # "staff" or "tenant": the API refuses a token on the wrong side
+    }
+
+
 def login_user(
-    db: Session, email: str, password: str, background_tasks: Optional["BackgroundTasks"] = None
+    db: Session, email: str, password: str, background_tasks: Optional["BackgroundTasks"] = None,
+    account_type: str = "tenant",
 ) -> dict:
     try:
-        user = db.query(User).filter(func.lower(User.email) == email.lower()).first()
+        user = _account_by_email(db, email, account_type)
     except sa_exc.OperationalError:
         logger.error("Database connection failed during login for %s", email)
         raise BadRequestException("The database is temporarily unavailable. Please try again in a moment.")
@@ -282,12 +315,7 @@ def login_user(
     user.last_login_at = now
     db.commit()
 
-    token_payload = {
-        "sub": user.email,
-        "role": user.role.value,
-        "user_id": user.id,
-        "organization_id": user.organization_id,
-    }
+    token_payload = _token_claims(user)
 
     # ZB-SA-CMD-003 v3.0 master directive: normal Super Admin login is a
     # plain password check — NO login-time MFA challenge/enrollment gate.
@@ -311,7 +339,7 @@ def login_user_via_google(db: Session, email: str) -> dict:
     """Issue a session for a Google-verified email. Never creates accounts:
     the email must already belong to an active user (and active org)."""
     try:
-        user = db.query(User).filter(func.lower(User.email) == email.lower()).first()
+        user = _account_by_email(db, email, "tenant")             # Google sign-in is for tenant accounts; staff use the staff login
     except sa_exc.OperationalError:
         logger.error("Database connection failed during Google login")
         raise BadRequestException("The database is temporarily unavailable. Please try again in a moment.")
@@ -329,12 +357,7 @@ def login_user_via_google(db: Session, email: str) -> dict:
     user.last_login_at = utc_now_naive()
     db.commit()
 
-    token_payload = {
-        "sub": user.email,
-        "role": user.role.value,
-        "user_id": user.id,
-        "organization_id": user.organization_id,
-    }
+    token_payload = _token_claims(user)
     logger.info("User %s (%s) logged in via Google", user.email, user.role.value)
     return {
         "access_token": create_access_token(data=token_payload, expires_delta=_access_token_lifetime(user)),
@@ -359,18 +382,16 @@ def refresh_user_token(db: Session, refresh_token: str) -> dict:
     if user is None or not user.is_active:
         raise UnauthorizedException("User not found or inactive.")
     _ensure_temporary_access_live(user)
+    claimed = payload.get("account_type")
+    if claimed is not None and claimed != user.account_type:
+        raise UnauthorizedException("Invalid or expired refresh token.")
 
     if user.organization_id:
         org = db.query(Organization).filter(Organization.id == user.organization_id).first()
         if org is not None and not org.is_active:
             raise UnauthorizedException("Your organization has been suspended.")
 
-    new_access = create_access_token(data={
-        "sub": user.email,
-        "role": user.role.value,
-        "user_id": user.id,
-        "organization_id": user.organization_id,
-    }, expires_delta=_access_token_lifetime(user))
+    new_access = create_access_token(data=_token_claims(user), expires_delta=_access_token_lifetime(user))
     return {
         "access_token": new_access,
         "refresh_token": refresh_token,
@@ -466,7 +487,7 @@ def register_enterprise(
         if not data.password:
             data.password = secrets.token_urlsafe(32)  # unusable; user can reset later
 
-    existing = db.query(User).filter(func.lower(User.email) == data.email.lower()).first()
+    existing = _account_by_email(db, data.email, "tenant")        # a Zoiko staff account with this email does not block a tenant sign-up
     if existing:
         raise AlreadyExistsException("User", "email")
 
@@ -726,12 +747,7 @@ def register_enterprise(
         else:
             send_quote_email_with_session(db, initial_quote_id)
 
-    token_payload = {
-        "sub": admin.email,
-        "role": admin.role.value,
-        "user_id": admin.id,
-        "organization_id": admin.organization_id,
-    }
+    token_payload = _token_claims(admin)
     return {
         "access_token": create_access_token(data=token_payload),
         "refresh_token": create_refresh_token(data=token_payload),
@@ -745,11 +761,11 @@ def register_enterprise(
 # ── Password flows ──────────────────────────────────────────────────────────
 
 def request_password_reset(
-    db: Session, email: str, background_tasks: Optional["BackgroundTasks"] = None
+    db: Session, email: str, background_tasks: Optional["BackgroundTasks"] = None, account_type: str = "tenant"
 ) -> dict:
-    user = db.query(User).filter(func.lower(User.email) == email.lower()).first()
+    user = _account_by_email(db, email, account_type)
     if user is not None and user.is_active:
-        raw_token, _ = _issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.RESET)
+        raw_token, _ = _issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.RESET, user_id=user.id)
         link = _action_link(SecurityActionPurpose.RESET, raw_token)
         db.commit()
         _send_reset_email(db, user, link, background_tasks=background_tasks)
@@ -789,7 +805,7 @@ def invite_user(db: Session, actor, data) -> User:
     if actor.organization_id is None:
         raise ForbiddenException("Super Admin must create users via the super-admin API.")
 
-    existing = db.query(User).filter(func.lower(User.email) == data.email.lower()).first()
+    existing = _account_by_email(db, data.email, "tenant")
     if existing:
         raise AlreadyExistsException("User", "email")
 
@@ -814,7 +830,7 @@ def invite_user(db: Session, actor, data) -> User:
     # the real outcome instead of always claiming "invitation sent."
     invite_email_sent = None
     if data.send_invite:
-        raw_token, _ = _issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.INVITE)
+        raw_token, _ = _issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.INVITE, user_id=user.id)
         link = _action_link(SecurityActionPurpose.INVITE, raw_token)
         invite_email_sent = _send_invite_email(db, user, actor, link)
 

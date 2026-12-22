@@ -708,7 +708,7 @@ def admin_reset_password(
         raise NotFoundException("User", "id")
 
     raw_token, _ = auth_service._issue_action_token(
-        db, user.email, user.organization_id, SecurityActionPurpose.RESET
+        db, user.email, user.organization_id, SecurityActionPurpose.RESET, user_id=user.id
     )
     link = auth_service._action_link(SecurityActionPurpose.RESET, raw_token)
     auth_service._send_reset_email(db, user, link)

@@ -7,7 +7,8 @@ import Footer from "../landing/Footer";
 import { checkEmail } from "../utils/credential-rules";
 import EmailFieldError from "../components/EmailFieldError";
 
-export default function ForgotPasswordPage() {
+// `staff` (22 Dec 2026): the Zoiko staff version asks for a reset of the STAFF account only.
+export default function ForgotPasswordPage({ staff = false }) {
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -24,7 +25,7 @@ export default function ForgotPasswordPage() {
     if (checkEmail(email)) return;
     setSubmitting(true);
     try {
-      await apiFetch("/api/auth/forgot-password", {
+      await apiFetch(staff ? "/api/auth/staff/forgot-password" : "/api/auth/forgot-password", {
         method: "POST",
         body: { email: email.trim() },
       });
@@ -63,10 +64,12 @@ export default function ForgotPasswordPage() {
           {!sent ? (
             <>
               <h1 style={{ fontSize: "24px", fontWeight: "800", color: "#0F172A", margin: "0 0 8px 0", letterSpacing: "-0.5px" }}>
-                Forgot your password?
+                {staff ? "Forgot your Zoiko staff password?" : "Forgot your password?"}
               </h1>
               <p style={{ fontSize: "14px", color: "#6B7280", lineHeight: "1.6", margin: "0 0 28px 0" }}>
-                Enter the email address for your account and we'll send you a secure link to reset your password.
+                {staff
+                  ? "Enter your Zoiko work email and we'll send a secure link to reset your staff password. It does not change any customer account that uses the same email."
+                  : "Enter the email address for your account and we'll send you a secure link to reset your password."}
               </p>
 
               {error && (
@@ -136,7 +139,7 @@ export default function ForgotPasswordPage() {
           )}
 
           <div style={{ textAlign: "center", marginTop: "24px" }}>
-            <Link to="/login"
+            <Link to={staff ? "/super-admin/login" : "/login"}
               style={{
                 display: "inline-flex", alignItems: "center", gap: "6px",
                 fontSize: "13px", color: "#374151", textDecoration: "none", fontWeight: "500",

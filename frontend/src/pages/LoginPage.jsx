@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Loader2, Eye, EyeOff, AlertCircle, ChevronRight, Building2 } from "lucide-react";
 import { apiFetch, setSession } from "../api/client";
+import { getStoredUser } from "../service/sessionStorage";
 import { ROLE_DEFAULT_REDIRECT, VALID_ROLES } from "../config/roles";
 import { apiUrl } from "../config/apiBase";
 import { useAuth } from "../context/AuthContext";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const MESSAGES = {
+export const MESSAGES = {
   invalidEmail: "Enter a valid email address.",
   missingPassword: "Enter your password.",
   invalidCredentials: "Invalid email or password.",
@@ -21,7 +22,7 @@ const MESSAGES = {
 // Only an actual authentication rejection (401/403 from the login endpoint)
 // produces "Invalid email or password." — server outages, rate limiting,
 // malformed responses and network failures each get their own honest copy.
-function messageForAuthError(err) {
+export function messageForAuthError(err) {
   if (!err || err.network || err.status === 0) return MESSAGES.networkError;
   const status = err.status;
   if (status === 401 || status === 403) {
@@ -142,7 +143,17 @@ function useFitToHeight(containerRef, contentRef) {
 // Survives the Google redirect round-trip so "Remember me" applies there too.
 const REMEMBER_FLAG_KEY = "zoiko_login_remember";
 
+export const STAFF_REDIRECT_NOTICE = "Zoiko staff now sign in on this page. Customers sign in on the regular page.";
+
 export default function LoginPage() {
+  // A Zoiko staff session opening the customer sign-in is sent to the staff sign-in (22 Dec 2026).
+  if (getStoredUser()?.role === "super_admin") {
+    return <Navigate to="/super-admin/login" replace state={{ notice: STAFF_REDIRECT_NOTICE }} />;
+  }
+  return <CustomerLoginPage />;
+}
+
+function CustomerLoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { login } = useAuth();
@@ -483,6 +494,10 @@ export default function LoginPage() {
                     {item}
                   </li>
                 ))}
+                <li className="flex items-center gap-2">
+                  <span aria-hidden="true">•</span>
+                  <Link to="/super-admin/login" className="font-semibold text-sky-700 hover:underline">Zoiko staff sign-in</Link>
+                </li>
               </ul>
               <p>© {new Date().getFullYear()} Zoiko Tech Inc.</p>
             </footer>

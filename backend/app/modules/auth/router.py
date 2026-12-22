@@ -128,6 +128,14 @@ def login(request: Request, data: LoginRequest, background_tasks: BackgroundTask
     return service.login_user(db, data.email, data.password, background_tasks=background_tasks)
 
 
+@router.post("/staff/login", response_model=TokenResponse, summary="Zoiko staff sign-in (staff accounts only)")
+@limiter.limit("10/minute")
+def staff_login(request: Request, data: LoginRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    """Authenticates ONLY the Zoiko staff account (role super_admin) for this email. The same email may also have a tenant
+    account; that one signs in at /auth/login and its password does not open this one. Lockout counters are per account."""
+    return service.login_user(db, data.email, data.password, background_tasks=background_tasks, account_type="staff")
+
+
 # ── Super Admin MFA (step-up factor management) ─────────────────────────────
 # ZB-SA-CMD-003 v3.0: MFA is NOT part of login. These endpoints let an
 # already-authenticated Super Admin manage the TOTP factor that
@@ -306,6 +314,12 @@ def change_password(
 @limiter.limit("5/minute")
 def forgot_password(request: Request, data: ForgotPasswordRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     return service.request_password_reset(db, data.email, background_tasks=background_tasks)
+
+
+@router.post("/staff/forgot-password", response_model=SuccessResponse, summary="Request a password reset for a Zoiko staff account")
+@limiter.limit("5/minute")
+def staff_forgot_password(request: Request, data: ForgotPasswordRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    return service.request_password_reset(db, data.email, background_tasks=background_tasks, account_type="staff")
 
 
 @router.get("/accept-invite", response_class=HTMLResponse, summary="Account-setup form from invite link", include_in_schema=False)
@@ -696,8 +710,8 @@ def resend_invite(
     # single UPDATE — see _invalidate_pending_action_tokens's docstring for
     # why this doesn't need distributed locking for the rare
     # concurrent-double-click case.
-    invalidated = service._invalidate_pending_action_tokens(db, user.email, SecurityActionPurpose.INVITE)
-    raw_token, _ = service._issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.INVITE)
+    invalidated = service._invalidate_pending_action_tokens(db, user.email, SecurityActionPurpose.INVITE, user_id=user.id)
+    raw_token, _ = service._issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.INVITE, user_id=user.id)
     link = service._action_link(SecurityActionPurpose.INVITE, raw_token)
     email_sent = service._send_invite_email(db, user, current_user, link)
 

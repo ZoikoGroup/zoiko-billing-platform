@@ -280,11 +280,11 @@ def test_the_account_has_no_usable_password_until_the_invitee_sets_one(db_sessio
     svc.approve(db_session, admins[1], _request(db_session, admins[0])["id"], step_up=lambda: None)
     for guess in ("x", "password", ""):
         with pytest.raises(UnauthorizedException):
-            auth_service.login_user(db_session, "asha@zoikogroup.com", guess)
+            auth_service.login_user(db_session, "asha@zoikogroup.com", guess, account_type="staff")
 
 
 def test_no_super_admin_page_works_until_mfa_is_enrolled_then_all_do(db_session, invitee):
-    login = auth_service.login_user(db_session, "asha@zoikogroup.com", "A-strong-passw0rd!")      # sign-in itself works
+    login = auth_service.login_user(db_session, "asha@zoikogroup.com", "A-strong-passw0rd!", account_type="staff")      # sign-in itself works
     assert login["access_token"]
     c = _real_client(db_session)
     try:
@@ -388,7 +388,7 @@ def test_staff_can_be_deactivated_with_a_required_reason_and_login_then_fails(db
     ok = c.put(f"/api/super-admin/users/{invitee.id}/status", json={"is_active": False, "reason": "Left the company"})
     assert ok.status_code == 200
     with pytest.raises(UnauthorizedException):
-        auth_service.login_user(db_session, "asha@zoikogroup.com", "A-strong-passw0rd!")
+        auth_service.login_user(db_session, "asha@zoikogroup.com", "A-strong-passw0rd!", account_type="staff")
     rows = [a for a in _audit(db_session, "User") if a.entity_id == invitee.id and a.reason == "Left the company"]
     assert rows and rows[0].actor_id == admins[0].id
 

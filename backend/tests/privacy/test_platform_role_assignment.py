@@ -78,8 +78,16 @@ def test_self_assignment_of_tax_roles_is_refused(db_session, client_for, people,
     assert put(client_for(people["admin"]), people["admin2"].id, role).status_code == 200  # another admin may
 
 
-def test_self_change_of_other_roles_is_unchanged(db_session, client_for, people):
-    assert put(client_for(people["admin"]), people["admin"].id, "support_operator").status_code == 200
+def test_self_change_of_non_sensitive_roles_is_unchanged(db_session, client_for, people):
+    # support_operator used to be pinned here as self-assignable. It is now a sensitive role (22 Dec 2026, product decision:
+    # support staff see customer data), so the "unchanged" example is a role that is still not sensitive.
+    assert put(client_for(people["admin"]), people["admin"].id, "auditor").status_code == 200
+
+
+def test_support_operator_is_sensitive_for_self_assignment_but_not_for_others(db_session, client_for, people):
+    r = put(client_for(people["admin"]), people["admin"].id, "support_operator")
+    assert r.status_code == 403 and "yourself" in r.text
+    assert put(client_for(people["admin"]), people["admin2"].id, "support_operator").status_code == 200   # another admin may
 
 
 # ── last approver protection ────────────────────────────────────────────
@@ -203,7 +211,7 @@ def refusals(db):
     return [a for a in audit(db) if (a.metadata_ or {}).get("kind") == "platform_role_self_assignment_refused"]
 
 
-@pytest.mark.parametrize("role", ["tax_reviewer", "tax_publisher", "tenant_tax_approver", "release_signatory", "security_operator"])
+@pytest.mark.parametrize("role", ["tax_reviewer", "tax_publisher", "tenant_tax_approver", "release_signatory", "security_operator", "support_operator"])
 def test_self_assignment_is_refused_on_the_single_role_endpoint(db_session, client_for, people, role):
     r = put(client_for(people["admin"]), people["admin"].id, role)
     assert r.status_code == 403 and f"cannot give yourself the {role} role" in r.text
@@ -211,7 +219,7 @@ def test_self_assignment_is_refused_on_the_single_role_endpoint(db_session, clie
     assert people["admin"].platform_role == PlatformRole.PLATFORM_ADMINISTRATOR
 
 
-@pytest.mark.parametrize("role", ["tax_reviewer", "tax_publisher", "tenant_tax_approver", "release_signatory", "security_operator"])
+@pytest.mark.parametrize("role", ["tax_reviewer", "tax_publisher", "tenant_tax_approver", "release_signatory", "security_operator", "support_operator"])
 def test_self_assignment_is_refused_on_the_roles_list_endpoint(db_session, client_for, people, role):
     # the exact production case: the person saves their FULL list, which now includes a new sensitive role
     r = put_many(client_for(people["admin"]), people["admin"].id, ["platform_administrator", role])

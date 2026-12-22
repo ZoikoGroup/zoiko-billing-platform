@@ -141,7 +141,7 @@ test("SI1 Admin A requests an invite; A cannot approve it; Admin B approves with
   await expect(page.getByRole("heading", { name: "Account created successfully" })).toBeVisible();
   await shot(page, "SI1-5b-password-set");
 
-  const login = await ctx.request.post(`${API}/api/auth/login`, { data: { email: state.email, password: "Nia-Newhire#2026x" } });
+  const login = await ctx.request.post(`${API}/api/auth/staff/login`, { data: { email: state.email, password: "Nia-Newhire#2026x" } });
   expect(login.status()).toBe(200);
   const session = await login.json();
   expect(session.user.is_verified).toBe(false);
@@ -236,7 +236,7 @@ test("SI4 deactivate with a reason; the last-holder guard refuses; a deactivated
   const row = a.page.getByRole("region", { name: "Zoiko staff accounts" }).getByRole("row").filter({ hasText: state.email });
   await expect(row).toContainText("Deactivated");
   await shot(a.page, "SI4-2-deactivated");
-  const login = await a.ctx.request.post(`${API}/api/auth/login`, { data: { email: state.email, password: "Nia-Newhire#2026x" } });
+  const login = await a.ctx.request.post(`${API}/api/auth/staff/login`, { data: { email: state.email, password: "Nia-Newhire#2026x" } });
   expect([400, 401, 403]).toContain(login.status());
   await a.ctx.close();
 });

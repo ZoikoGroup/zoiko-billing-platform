@@ -639,7 +639,9 @@ def commit_invoice(db, invoice_id: int, current_user, expected_revision: Optiona
         return _finalize_answer(svc, invoice_id, current_user, expected_revision, True)
     except (ConflictException, OperationalError) as exc:
         db.rollback()
-        lost = (exc.error_code == "ALREADY_FINALIZED") if isinstance(exc, ConflictException) else _is_lock_loss(exc)
+        # INVOICE_STATE_CHANGED is the same loss seen from the guarded UPDATE (the winner moved the invoice out of DRAFT between our
+        # read and our write); with a key in play it is answered like ALREADY_FINALIZED: wait, then replay the key's first result.
+        lost = (exc.error_code in ("ALREADY_FINALIZED", "INVOICE_STATE_CHANGED")) if isinstance(exc, ConflictException) else _is_lock_loss(exc)
         if not lost:
             raise
         # Lost the race: PostgreSQL may also pick this request as the deadlock victim while both recalculate the same

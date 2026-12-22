@@ -86,7 +86,8 @@ def _audit(db: Session, actor, action, invite, *, event: str, reason: Optional[s
         actor_id=actor.id, actor_role="platform_administrator", action=action, entity_type=entity_type,
         entity_id=entity_id if entity_id is not None else invite.id,
         new_values={"status": invite.status, "email": invite.email, "roles": list(invite.roles)},
-        metadata={"event": event, "invite_id": invite.id, "requested_by": invite.requested_by, **(extra or {})}, reason=reason)
+        metadata={"event": event, "invite_id": invite.id, "requested_by": invite.requested_by,
+                  "actor_account_type": "staff", **(extra or {})}, reason=reason)
 
 
 def view(invite: PlatformStaffInvite) -> dict:
@@ -100,6 +101,15 @@ def view(invite: PlatformStaffInvite) -> dict:
 
 def _expired(invite: PlatformStaffInvite) -> bool:
     return _aware(invite.requested_at) + timedelta(days=settings.PLATFORM_STAFF_INVITE_EXPIRY_DAYS) <= _now()
+
+
+STAFF_EMAIL_TAKEN = "This email already belongs to a Zoiko staff account."
+
+
+def _staff_account_exists(db: Session, email: str) -> bool:
+    """Only a STAFF account blocks an invite. The same email may already have a tenant account: staff identity is separate
+    (22 Dec 2026), so that person gets a second, staff-only account with its own password."""
+    return db.query(User).filter(func.lower(User.email) == email, User.role == UserRole.SUPER_ADMIN).first() is not None
 
 
 def _get(db: Session, invite_id: int) -> PlatformStaffInvite:
@@ -127,8 +137,8 @@ def request_invite(db: Session, actor: User, *, email: str, first_name: str, las
     reason = _reason(reason)
     if email == (actor.email or "").lower():
         raise ForbiddenException("You cannot invite yourself.")
-    if db.query(User).filter(func.lower(User.email) == email).first() is not None:
-        raise ConflictException("An account with this email already exists.")
+    if _staff_account_exists(db, email):
+        raise ConflictException(STAFF_EMAIL_TAKEN, error_code="STAFF_EMAIL_EXISTS", extra={"field": "email"})
     if db.query(PlatformStaffInvite).filter(PlatformStaffInvite.email == email, PlatformStaffInvite.status == PENDING).first():
         raise ConflictException("An invitation for this email is already waiting for approval.")
     invite = PlatformStaffInvite(email=email, first_name=first, last_name=last, roles=[r.value for r in ordered], reason=reason,
@@ -162,8 +172,8 @@ def approve(db: Session, actor: User, invite_id: int, *, step_up: Callable[[], N
         raise ConflictException("This invitation expired. Ask for a new one.")
     email = _clean_email(invite.email)                           # the allow-list may have changed since the request
     ordered = _parse_roles(invite.roles)
-    if db.query(User).filter(func.lower(User.email) == email).first() is not None:
-        raise ConflictException("An account with this email already exists.")
+    if _staff_account_exists(db, email):
+        raise ConflictException(STAFF_EMAIL_TAKEN, error_code="STAFF_EMAIL_EXISTS", extra={"field": "email"})
 
     step_up()                                                      # a fresh MFA factor (it commits the session): before any write
     invite = _get(db, invite_id)
@@ -179,12 +189,13 @@ def approve(db: Session, actor: User, invite_id: int, *, step_up: Callable[[], N
                 first_name=invite.first_name, last_name=invite.last_name, phone="", is_active=True, is_verified=False)
     db.add(user)
     db.flush()
-    raw_token, _ = auth_service._issue_action_token(db, email, None, SecurityActionPurpose.INVITE)
+    raw_token, _ = auth_service._issue_action_token(db, email, None, SecurityActionPurpose.INVITE, user_id=user.id)
     invite.status, invite.decided_by, invite.decided_at = APPROVED, actor.id, _now()
     invite.decision_reason = (reason or "").strip() or None
     invite.user_id = user.id
     _audit(db, actor, PlatformAuditAction.UPDATE, invite, event="staff_invite_approved", reason=invite.decision_reason or invite.reason,
-           extra={"new_user_id": user.id, "step_up": True, "owner_bootstrap": bootstrap})
+           extra={"new_user_id": user.id, "step_up": True, "owner_bootstrap": bootstrap, "account_type": "staff",
+                  "tenant_account_with_same_email": db.query(User).filter(func.lower(User.email) == email, User.role != UserRole.SUPER_ADMIN).first() is not None})
     if bootstrap:
         _audit(db, actor, PlatformAuditAction.UPDATE, invite, event=ob.EVENT, reason=reason,
                extra={"new_user_id": user.id, "step_up": True, "sole_platform_administrator": True})
@@ -243,8 +254,8 @@ def resend(db: Session, actor: User, invite_id: int, send: Optional[Callable] = 
         raise ConflictException("This person has already finished setting up their account.")
     from app.modules.auth import service as auth_service
 
-    auth_service._invalidate_pending_action_tokens(db, user.email, SecurityActionPurpose.INVITE)
-    raw, _ = auth_service._issue_action_token(db, user.email, None, SecurityActionPurpose.INVITE)
+    auth_service._invalidate_pending_action_tokens(db, user.email, SecurityActionPurpose.INVITE, user_id=user.id)
+    raw, _ = auth_service._issue_action_token(db, user.email, None, SecurityActionPurpose.INVITE, user_id=user.id)
     db.commit()
     sent = bool((send or auth_service._send_invite_email)(db, user, actor, auth_service._action_link(SecurityActionPurpose.INVITE, raw)))
     invite.email_sent = sent

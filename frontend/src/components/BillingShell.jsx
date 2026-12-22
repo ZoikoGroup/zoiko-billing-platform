@@ -719,8 +719,9 @@ export function SidebarFooter({ collapsed = false, onNavigate }) {
 
   const handleSignOut = () => {
     onNavigate?.();
+    const home = user?.role === "super_admin" ? "/super-admin/login" : "/login";   // staff sign in on their own page
     logout();
-    navigate("/login", { replace: true });
+    navigate(home, { replace: true });
   };
 
   return (

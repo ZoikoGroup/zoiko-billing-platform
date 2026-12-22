@@ -66,6 +66,14 @@ def main():
                                          timezone="UTC", is_default=True, is_active=True, created_by=1))
                 db.commit()
         print(f"post-release fixture: {tag} -> organization {org.id}")
+    # One email, two accounts (22 Dec 2026): a customer Org Admin and a Zoiko staff Auditor with DIFFERENT passwords.
+    dual = "dual@zoikolocal.com"
+    org = db.query(Organization).filter(Organization.organization_name == ORGS["pr202-in"][0]).first()
+    if db.query(User).filter(User.email == dual).count() == 0:
+        db.add(User(email=dual, hashed_password=hash_password(LOCAL_DEMO_PASSWORD), first_name="Dual", last_name="Tenant",
+                    role=UserRole.ORG_ADMIN, organization_id=org.id, is_active=True, is_verified=True))
+        db.add(User(email=dual, hashed_password=hash_password("Staff#Dual2026x"), first_name="Dual", last_name="Staff",
+                    role=UserRole.SUPER_ADMIN, platform_role=PlatformRole.AUDITOR, organization_id=None, is_active=True, is_verified=True))
     db.commit()
 
 

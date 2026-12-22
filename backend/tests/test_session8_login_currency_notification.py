@@ -119,7 +119,8 @@ def _register(db, email, country, currency=None, org_name="Acme Corp"):
 def test_super_admin_password_login_yields_tokens_directly(db_session):
     user = _user(db_session, "root@s8.example", UserRole.SUPER_ADMIN)
 
-    result = login_user(db_session, user.email, "pw")
+    # Zoiko staff sign in through the staff login (22 Dec 2026), not the tenant login.
+    result = login_user(db_session, user.email, "pw", account_type="staff")
 
     assert result["access_token"] and result["refresh_token"]
     assert result["user"].id == user.id
@@ -133,11 +134,11 @@ def test_normal_login_does_not_invoke_mfa_even_without_enrollment(db_session):
     user = _user(db_session, "plain@s8.example", UserRole.SUPER_ADMIN)
     assert db_session.query(SuperAdminMFA).filter_by(user_id=user.id).first() is None
 
-    result = login_user(db_session, user.email, "pw")
+    result = login_user(db_session, user.email, "pw", account_type="staff")
 
     assert result["access_token"]
     claims = decode_access_token(result["access_token"])
-    assert claims["role"] == "super_admin" and claims["user_id"] == user.id
+    assert claims["role"] == "super_admin" and claims["user_id"] == user.id and claims["account_type"] == "staff"
 
 
 def test_invalid_credentials_rejected_for_every_role(db_session):
