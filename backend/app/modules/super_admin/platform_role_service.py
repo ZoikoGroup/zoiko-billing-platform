@@ -38,6 +38,13 @@ SENSITIVE_ROLES = frozenset({
     PlatformRole.TENANT_TAX_APPROVER, PlatformRole.TAX_PUBLISHER, PlatformRole.RELEASE_SIGNATORY,
 })
 
+# Roles nobody may give to THEMSELVES (23 Dec 2026). The step-up set above stays as it was; this set is wider on purpose: every
+# tax role and every role that can change who else holds a role, see customer data or act as support. A person may still remove
+# roles from themselves, and may keep one they already hold.
+SELF_ASSIGN_REFUSED = SENSITIVE_ROLES | frozenset({
+    PlatformRole.TAX_REVIEWER, PlatformRole.PLATFORM_ADMINISTRATOR, PlatformRole.SECURITY_OPERATOR,
+})
+
 
 # Pairs of platform roles one user may NOT hold together, with the reason shown on the Platform Roles screen.
 ROLE_CONFLICTS = {
@@ -217,10 +224,23 @@ def assign_roles(db: Session, actor: User, target: User, new_roles: list, *, gat
         for g in gates:
             if str(g).upper() not in ReleaseGate.__members__:
                 raise BadRequestException(f"Unknown gate {g!r}; use G1 to G8.")
-    if target.id == actor.id and (added & SENSITIVE_ROLES):
-        mine = sorted(r.value for r in added & SENSITIVE_ROLES)
-        raise ForbiddenException(
-            f"You cannot assign the {', '.join(mine)} role to yourself. Another platform administrator must do it.")
+    if target.id == actor.id:
+        # An account with no platform role at all is a full Platform Administrator (see PlatformRole), so that role is not "new" for it.
+        already = old_set or {PlatformRole.PLATFORM_ADMINISTRATOR}
+        blocked = (new_set - already) & SELF_ASSIGN_REFUSED
+        if blocked:
+            mine = sorted(r.value for r in blocked)
+            message = (f"You cannot give yourself the {', '.join(mine)} role. Another platform administrator must assign it to you.")
+            PlatformAuditService(db).log_no_commit(
+                actor_id=actor.id, actor_role=actor.platform_role.value if actor.platform_role else "super_admin",
+                action=PlatformAuditAction.REJECT, entity_type="User", entity_id=target.id,
+                old_values={"platform_roles": sorted(r.value for r in old_set)},
+                new_values={"platform_roles": sorted(r.value for r in new_set)},
+                metadata={"kind": "platform_role_self_assignment_refused", "actor_user_id": actor.id, "target_user_id": target.id,
+                          "refused": mine, "requested": sorted(r.value for r in new_set)},
+                reason=reason)
+            db.commit()                                   # the refusal itself is on the record
+            raise ForbiddenException(message)
     if removed:
         guard_last_holder(db, target, losing=removed)
 

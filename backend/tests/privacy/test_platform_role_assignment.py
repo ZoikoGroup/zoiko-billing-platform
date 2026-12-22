@@ -152,10 +152,11 @@ def test_full_audit_entry_actor_target_old_new_role_and_gates(db_session, client
     assert removal.new_values == {"platform_role": "auditor", "gates": []}
 
 
-def test_a_refused_change_writes_no_audit_row(db_session, client_for, people):
-    before = len(audit(db_session))
+def test_a_refused_change_writes_no_role_change_row_only_the_refusal(db_session, client_for, people):
     put(client_for(people["admin"]), people["admin"].id, "tax_publisher")
-    assert len(audit(db_session)) == before
+    kinds = [(a.metadata_ or {}).get("kind") for a in audit(db_session)]
+    assert "platform_role_change" not in kinds                      # nothing was changed
+    assert kinds.count("platform_role_self_assignment_refused") == 1  # the refusal itself is recorded (23 Dec 2026)
 
 
 # ── MFA step-up ─────────────────────────────────────────────────────────
@@ -185,3 +186,85 @@ def test_a_valid_code_lets_the_change_through(db_session, client_for, people, mo
     monkeypatch.setattr(mfa, "refuse_new_factor_for_tax", lambda *a, **k: None)
     r = put(client_for(people["admin"]), people["target"].id, "tenant_tax_approver", {"code": "123456"})
     assert r.status_code == 200, r.text
+
+
+# -- 23 Dec 2026: a Platform Administrator saved their OWN roles including Tax Reviewer on production -------------------
+# Cause: the self-assignment guard only listed tenant_tax_approver, tax_publisher and release_signatory, so tax_reviewer (and
+# platform_administrator, security_operator) passed. Both endpoints end in the same service call, so both are covered below.
+
+URL_MANY = "/api/super-admin/users/{}/platform-roles"
+
+
+def put_many(client, uid, roles, body=None):
+    return client.put(URL_MANY.format(uid), json={"roles": roles, **(body or {})})
+
+
+def refusals(db):
+    return [a for a in audit(db) if (a.metadata_ or {}).get("kind") == "platform_role_self_assignment_refused"]
+
+
+@pytest.mark.parametrize("role", ["tax_reviewer", "tax_publisher", "tenant_tax_approver", "release_signatory", "security_operator"])
+def test_self_assignment_is_refused_on_the_single_role_endpoint(db_session, client_for, people, role):
+    r = put(client_for(people["admin"]), people["admin"].id, role)
+    assert r.status_code == 403 and f"cannot give yourself the {role} role" in r.text
+    db_session.refresh(people["admin"])
+    assert people["admin"].platform_role == PlatformRole.PLATFORM_ADMINISTRATOR
+
+
+@pytest.mark.parametrize("role", ["tax_reviewer", "tax_publisher", "tenant_tax_approver", "release_signatory", "security_operator"])
+def test_self_assignment_is_refused_on_the_roles_list_endpoint(db_session, client_for, people, role):
+    # the exact production case: the person saves their FULL list, which now includes a new sensitive role
+    r = put_many(client_for(people["admin"]), people["admin"].id, ["platform_administrator", role])
+    assert r.status_code == 403 and f"cannot give yourself the {role} role" in r.text
+    db_session.refresh(people["admin"])
+    assert people["admin"].platform_roles == frozenset({PlatformRole.PLATFORM_ADMINISTRATOR})
+
+
+def test_the_whole_list_is_refused_when_one_role_in_it_is_sensitive(db_session, client_for, people):
+    r = put_many(client_for(people["admin"]), people["admin"].id, ["platform_administrator", "auditor", "tax_reviewer"])
+    assert r.status_code == 403
+    db_session.refresh(people["admin"])
+    assert PlatformRole.AUDITOR not in people["admin"].platform_roles          # nothing partial was saved
+
+
+def test_platform_administrator_cannot_be_self_granted(db_session, people):
+    # service level: a lower role cannot reach the endpoint at all (platform_role.manage), but the rule must not depend on that
+    from app.core.exceptions import ForbiddenException
+    from app.modules.super_admin import platform_role_service as prs
+
+    with pytest.raises(ForbiddenException, match="platform_administrator"):
+        prs.assign_roles(db_session, people["auditor"], people["auditor"], [PlatformRole.AUDITOR, PlatformRole.PLATFORM_ADMINISTRATOR])
+
+
+def test_keeping_a_role_you_already_hold_and_adding_a_plain_one_still_works(db_session, client_for, people):
+    c = client_for(people["admin"])
+    assert put_many(c, people["admin"].id, ["platform_administrator", "auditor"]).status_code == 200      # keeps admin, adds auditor
+    assert put_many(c, people["admin"].id, ["platform_administrator"]).status_code == 200                 # removes auditor again
+
+
+def test_an_account_with_no_platform_role_is_an_administrator_and_may_save_that_role(db_session):
+    from app.modules.super_admin import platform_role_service as prs
+
+    legacy = make_super_admin(db_session, "legacy@r21.example", None)
+    prs.assign_roles(db_session, legacy, legacy, [PlatformRole.PLATFORM_ADMINISTRATOR, PlatformRole.AUDITOR])   # not "new" for it
+    assert legacy.platform_roles == frozenset({PlatformRole.PLATFORM_ADMINISTRATOR, PlatformRole.AUDITOR})
+
+
+@pytest.mark.parametrize("role", ["tax_reviewer", "security_operator"])
+def test_assigning_the_same_roles_to_another_user_still_works(db_session, client_for, people, role):
+    c = client_for(people["admin"])
+    assert put(c, people["target"].id, role).status_code == 200
+    assert put_many(c, people["admin2"].id, ["platform_administrator", role]).status_code == 200
+    db_session.refresh(people["admin2"])
+    assert PlatformRole(role) in people["admin2"].platform_roles
+
+
+def test_a_refused_self_assignment_is_in_the_audit_log(db_session, client_for, people):
+    assert refusals(db_session) == []
+    put_many(client_for(people["admin"]), people["admin"].id, ["platform_administrator", "tax_reviewer"])
+    put(client_for(people["admin"]), people["admin"].id, "tax_reviewer")
+    rows = refusals(db_session)
+    assert len(rows) == 2
+    meta = rows[0].metadata_
+    assert rows[0].action == PlatformAuditAction.REJECT and rows[0].actor_id == people["admin"].id
+    assert meta["refused"] == ["tax_reviewer"] and meta["actor_user_id"] == meta["target_user_id"] == people["admin"].id

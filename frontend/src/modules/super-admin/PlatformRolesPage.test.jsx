@@ -157,11 +157,21 @@ describe("PlatformRolesPage (R2-1)", () => {
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
-  it("blocks assigning a tax role to yourself before calling the server", async () => {
+  it("does not offer a tax, security or administrator role you do not hold to yourself", async () => {
     await open("admin@x.test");
-    fireEvent.click(screen.getByRole("checkbox", { name: /Tenant Tax Approver/ }));
-    expect(screen.getByRole("button", { name: "Save platform roles" })).toBeDisabled();
-    expect(screen.getByText(/cannot assign a tax or release role to yourself/)).toBeInTheDocument();
+    for (const name of [/Tenant Tax Approver/, /Tax Reviewer/, /Tax Publisher/, /Release Signatory/, /Security Operator/]) {
+      const box = screen.getByRole("checkbox", { name });
+      expect(box).toBeDisabled();
+      expect(box, String(name)).not.toBeChecked();
+    }
+    expect(screen.getAllByText(/cannot give yourself this role/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("checkbox", { name: /Auditor/ })).not.toBeDisabled();            // a plain role is still offered
+    expect(screen.getByRole("button", { name: "Save platform roles" })).toBeDisabled();       // nothing changed, nothing to save
+  });
+
+  it("offers the same roles for another person", async () => {
+    await open("sig@x.test");
+    expect(screen.getByRole("checkbox", { name: /Tax Reviewer/ })).not.toBeDisabled();
   });
 
   it("shows the backend's refusal (last approver) in an alert", async () => {

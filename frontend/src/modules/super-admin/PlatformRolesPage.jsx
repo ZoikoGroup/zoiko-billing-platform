@@ -6,7 +6,7 @@ import { getStoredUser } from "../../api/client";
 import { PageHeader, Button } from "../../components/billing-ui";
 import { ErrorState, Spinner } from "../../components/billing-shared";
 import {
-  PLATFORM_ROLE_DESCRIPTIONS, PLATFORM_ROLE_LABELS, RELEASE_GATES, SENSITIVE_PLATFORM_ROLES, canManagePlatformRoles,
+  PLATFORM_ROLE_DESCRIPTIONS, PLATFORM_ROLE_LABELS, RELEASE_GATES, SELF_ASSIGN_REFUSED_ROLES, SENSITIVE_PLATFORM_ROLES, canManagePlatformRoles,
   conflictingRolesOf, platformRolesOf,
 } from "../../config/roles";
 import { getPlatformRole, listPlatformUsers, setPlatformRoles } from "../../service/platformRoleService";
@@ -65,8 +65,9 @@ function RoleEditor({ target, onSaved, onClose }) {
   const held = heldOf(target);
   const changedRoles = [...roles.filter((r) => !held.includes(r)), ...held.filter((r) => !roles.includes(r))];
   const needsMfa = changedRoles.some((r) => SENSITIVE_PLATFORM_ROLES.includes(r));
-  const addedSensitive = roles.filter((r) => !held.includes(r) && SENSITIVE_PLATFORM_ROLES.includes(r));
+  const addedSensitive = roles.filter((r) => !held.includes(r) && SELF_ASSIGN_REFUSED_ROLES.includes(r));
   const selfBlocked = isSelf && addedSensitive.length > 0;
+  const selfLocked = (r) => isSelf && !held.includes(r) && SELF_ASSIGN_REFUSED_ROLES.includes(r);      // not offered: you cannot give it to yourself
   const conflicts = conflictingRolesOf(roles, info?.role_conflicts?.map((c) => ({ roles: c.roles, reason: c.reason })));
   const signatory = roles.includes("release_signatory");
   const unchanged = changedRoles.length === 0
@@ -136,9 +137,9 @@ function RoleEditor({ target, onSaved, onClose }) {
             return (
               <label key={r} className={`flex min-h-11 items-start gap-3 rounded-lg border border-slate-200 p-3 ${clash ? "cursor-not-allowed bg-slate-50 opacity-80" : "cursor-pointer"}`}>
                 <input type="checkbox" name="platform-role" value={r} checked={roles.includes(r)}
-                       disabled={Boolean(clash) && !roles.includes(r)}
+                       disabled={(Boolean(clash) && !roles.includes(r)) || selfLocked(r)}
                        onChange={() => toggleRole(r)} className="mt-1"
-                       aria-describedby={clash ? `conflict-${r}` : undefined} />
+                       aria-describedby={clash ? `conflict-${r}` : selfLocked(r) ? `self-${r}` : undefined} />
                 <span>
                   <span className="block text-sm font-semibold text-slate-900">{PLATFORM_ROLE_LABELS[r]}</span>
                   <span className="block text-sm text-slate-600">{PLATFORM_ROLE_DESCRIPTIONS[r]}</span>
@@ -146,6 +147,9 @@ function RoleEditor({ target, onSaved, onClose }) {
                     <span id={`conflict-${r}`} className="mt-1 block text-xs text-amber-800">
                       Not available with {PLATFORM_ROLE_LABELS[clash.with]}. {clash.reason}
                     </span>
+                  ) : null}
+                  {selfLocked(r) ? (
+                    <span id={`self-${r}`} className="mt-1 block text-xs text-amber-800">You cannot give yourself this role. Another platform administrator must assign it.</span>
                   ) : null}
                 </span>
               </label>
@@ -175,7 +179,7 @@ function RoleEditor({ target, onSaved, onClose }) {
                value={reason} onChange={(e) => setReason(e.target.value)} />
       </div>
       {selfBlocked ? (
-        <p className="text-sm text-amber-800">You cannot assign a tax or release role to yourself; another platform administrator must do it.</p>
+        <p className="text-sm text-amber-800">You cannot give yourself a tax, release, security or administrator role; another platform administrator must do it.</p>
       ) : null}
       {needsMfa ? <p className="text-xs text-slate-500">Changing a tax role needs a fresh MFA code; you will be asked on save.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
