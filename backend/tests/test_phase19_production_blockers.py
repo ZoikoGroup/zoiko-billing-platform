@@ -442,6 +442,10 @@ def test_production_startup_rejects_all_shipped_secret_placeholders(monkeypatch,
 
     monkeypatch.setattr(main.settings, "DEBUG", False)
     monkeypatch.setattr(main.settings, "BILLING_SECRET_KEY", placeholder)
+    # Production on purpose: the guard only fires in production, and a developer machine (or scripts/test_local.*) runs with
+    # ENVIRONMENT=development. CI sets neither, which is production by default.
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.delenv("APP_ENV", raising=False)
 
     async def enter_lifespan():
         manager = main.lifespan(main.app)
