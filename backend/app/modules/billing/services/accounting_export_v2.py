@@ -87,14 +87,14 @@ class ExportV2:
         self.db = db
 
     def build(self, organization_id: int, user_id: Optional[int], start: date, end: date,
-              ip_address: Optional[str] = None, now: Optional[datetime] = None) -> dict:
+              ip_address: Optional[str] = None, now: Optional[datetime] = None, seller_entity_id: Optional[int] = None) -> dict:
         """Returns {"nothing_to_export", "export_id", "manifest", "files": {name: bytes}}. Audit-logged."""
         svc = AccountingExportService(self.db)
         svc._validate_period(start, end)
         svc._require_reporting_certification(organization_id, "file_json")
         now = now or datetime.now(timezone.utc)
         end_exclusive = end + timedelta(days=1)
-        cands = svc._candidates(organization_id, start, end)
+        cands = svc._candidates(organization_id, start, end, seller_entity_id)
 
         documents: List[dict] = []
         lines: List[dict] = []
@@ -167,7 +167,7 @@ class ExportV2:
         manifest = {
             "schema_version": SCHEMA_VERSION, "export_id": export_id, "organization_id": organization_id,
             "scope": "issued documents, cleared payments and payment allocations",
-            "seller": "ALL_SELLERS_OF_ORGANIZATION",
+            "seller": "ALL_SELLERS_OF_ORGANIZATION" if seller_entity_id is None else f"SELLER_ENTITY:{seller_entity_id}",
             "period": {"start": _utc(start), "end_exclusive": _utc(end_exclusive), "interval": "[start, end_exclusive)"},
             "as_of": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "posted_to_zoikosuite": False,
@@ -183,7 +183,8 @@ class ExportV2:
 
         BillingAuditService(self.db).log(
             organization_id, user_id, BillingAuditAction.EXPORT, "AccountingExportV2", None,
-            new_values={"export_id": export_id, "period_start": start, "period_end": end,
+            new_values={"export_id": export_id, "format": "csv_json_package", "file": f"{export_id}.zip",
+                        "seller_entity_id": seller_entity_id, "period_start": start, "period_end": end,
                         "documents": len(documents), "manifest_sha256": _sha(files["manifest.json"])},
             ip_address=ip_address)
         return {"nothing_to_export": not documents and not allocations, "export_id": export_id, "manifest": manifest,

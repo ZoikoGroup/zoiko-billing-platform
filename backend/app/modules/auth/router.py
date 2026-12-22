@@ -19,7 +19,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.core.dependencies import get_current_org_admin, get_current_user
+from app.core.dependencies import get_current_org_admin, get_current_user, get_current_user_for_enrolment
 from app.core.exceptions import BadRequestException
 from app.core.rate_limiter import limit_route, limiter
 from app.database import get_db
@@ -143,7 +143,7 @@ def login(request: Request, data: LoginRequest, background_tasks: BackgroundTask
 def mfa_setup_start(
     request: Request,
     regenerate: bool = False,
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_user_for_enrolment),
     db: Session = Depends(get_db),
 ):
     from app.modules.auth import mfa_service
@@ -163,7 +163,7 @@ def mfa_setup_verify(
     request: Request,
     data: MFASetupVerifyRequest,
     background_tasks: BackgroundTasks,
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_user_for_enrolment),
     db: Session = Depends(get_db),
 ):
     from app.modules.auth import mfa_service
@@ -177,7 +177,7 @@ def mfa_setup_verify(
     "/mfa/status", response_model=MFAStatusResponse,
     summary="Whether the caller is enrolled in MFA, and which controls ask for a factor",
 )
-def mfa_status(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
+def mfa_status(current_user=Depends(get_current_user_for_enrolment), db: Session = Depends(get_db)):
     from app.modules.auth import mfa_service
 
     _require_mfa_user(current_user)
@@ -271,12 +271,12 @@ def refresh_token(request: Request, data: RefreshRequest, db: Session = Depends(
 
 
 @router.get("/me", response_model=UserResponse, summary="Get current logged-in user")
-def get_me(current_user=Depends(get_current_user)):
+def get_me(current_user=Depends(get_current_user_for_enrolment)):
     return current_user
 
 
 @router.post("/logout", response_model=SuccessResponse, summary="Logout")
-def logout(current_user=Depends(get_current_user), request: Request = None, db: Session = Depends(get_db)):
+def logout(current_user=Depends(get_current_user_for_enrolment), request: Request = None, db: Session = Depends(get_db)):
     logger.info("User %s logged out", current_user.email)
     # ZB-SEC-PRIV-001 (IAM-06): If super admin with an active grant, exit it on logout
     if current_user.role == UserRole.SUPER_ADMIN:
@@ -472,18 +472,26 @@ def approver_status(current_user=Depends(get_current_org_admin), db: Session = D
     """Role descriptions for the picker, and the warning shown when the organization has only one admin and no Finance
     Approver (its approvals then go to Zoiko's platform approver). Counts active users of this organization only."""
     from app.core.dependencies import ROLE_CREATION_RULES, get_organization_id
+    from app.modules.tax import approval_fallback
 
     org_id = get_organization_id(current_user)
     active = db.query(User).filter(User.organization_id == org_id, User.is_active == True)  # noqa: E712
     admins = active.filter(User.role == UserRole.ORG_ADMIN).count()
     approvers = active.filter(User.role == UserRole.FINANCE_APPROVER).count()
     warn = admins <= 1 and approvers == 0
+    # One source of truth for every "who approves my changes" message (User Management, Approvals, Tax governance).
+    if approvers > 0:
+        situation, message = "finance_approver", None
+    elif admins <= 1:
+        situation, message = "sole_admin", approval_fallback.MESSAGES["sole_admin"]
+    else:
+        situation, message = "org_admins", approval_fallback.MESSAGES["org_admins"]
     return {
         "roles": [{"role": r, "description": ROLE_DESCRIPTIONS[r]}
                   for r in ["org_admin", *ROLE_CREATION_RULES[current_user.role.value]]],
         "assignable_roles": list(ROLE_CREATION_RULES[current_user.role.value]),   # what this user may give to someone
         "active_org_admins": admins, "active_finance_approvers": approvers, "warn_no_finance_approver": warn,
-        "message": "Approvals will go to Zoiko until you add a Finance Approver." if warn else None,
+        "approval_situation": situation, "message": message,
     }
 
 

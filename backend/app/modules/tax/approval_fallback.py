@@ -20,6 +20,16 @@ from app.core.exceptions import ConflictException, ForbiddenException
 SELF_APPROVED = "SINGLE_USER_SELF_APPROVED"
 CONFIRM_QUESTION = "You are the only admin. Approve your own entry?"
 FALLBACK_TYPES = ("credit_note", "refund", "write_off", "debit_note", "tax_adjustment", "export_setup", "registration", "regime_migration")
+MESSAGES = {
+    "sole_admin": ("You're the only admin: you approve your own credit notes, refunds, write-offs, debit notes and tax adjustments "
+                   "after confirming. Tax activations are approved by Zoiko. Period close needs a Finance Approver. "
+                   "Add a Finance Approver for a second check."),
+    "org_admins": ("You have no Finance Approver: another Org Admin (never the requester) approves your credit notes, refunds, "
+                        "write-offs, debit notes and tax adjustments. Tax activations are approved by Zoiko. Period close needs "
+                        "a Finance Approver. Add a Finance Approver for a dedicated second check."),
+}
+
+
 BANNER = ("Your organization has no Finance Approver, so an Org Admin decides these. "
           "Add a Finance Approver (Users > Invite User) so a second person always checks.")
 
@@ -108,7 +118,8 @@ def situation_for(db: Session, organization_id: int, viewer) -> dict:
         mode = "sole_admin"
     else:
         mode = "org_admins"
-    return {"mode": mode, "has_finance_approver": mode == "finance_approver", "link": "/organization-admin/users", "banner": BANNER}
+    return {"mode": mode, "has_finance_approver": mode == "finance_approver", "link": "/organization-admin/users",
+            "banner": MESSAGES.get(mode), "message": MESSAGES.get(mode)}
 
 
 def banner_for(db: Session, organization_id: int, viewer, items: list[dict]) -> Optional[dict]:

@@ -14,6 +14,7 @@ from app.modules.auth.router import ROLE_DESCRIPTIONS, approver_status, deactiva
 from app.modules.auth.schemas import UserUpdateRequest
 from app.modules.commercial.entitlement_enforcement import EntitlementEnforcementService
 from app.modules.super_admin.models import PlatformAuditLog
+from app.modules.tax import finance_approvals  # noqa: F401  registers finance_approval_requests so the file runs alone
 from tests.conftest import make_organization
 from tests.test_org_user_management import _make_user
 
@@ -107,7 +108,8 @@ def test_warns_when_there_is_one_admin_and_no_finance_approver(db_session, org_a
     admin = _make_user(db_session, org_a, UserRole.ORG_ADMIN, "admin@faa.com")
     body = approver_status(current_user=admin, db=db_session)
     assert body["warn_no_finance_approver"] is True
-    assert body["message"] == "Approvals will go to Zoiko until you add a Finance Approver."
+    assert body["approval_situation"] == "sole_admin"
+    assert body["message"].startswith("You're the only admin: you approve your own credit notes")
     assert (body["active_org_admins"], body["active_finance_approvers"]) == (1, 0)
 
 
@@ -117,7 +119,12 @@ def test_no_warning_once_there_is_a_finance_approver_or_several_admins(db_sessio
     assert approver_status(current_user=admin, db=db_session)["warn_no_finance_approver"] is False
     two = _make_user(db_session, org_b, UserRole.ORG_ADMIN, "one@fab.com")
     _make_user(db_session, org_b, UserRole.ORG_ADMIN, "two@fab.com")
-    assert approver_status(current_user=two, db=db_session)["warn_no_finance_approver"] is False
+    body = approver_status(current_user=two, db=db_session)
+    assert body["warn_no_finance_approver"] is False
+    # 2+ admins and no Finance Approver: another Org Admin approves (never the requester); the message says so
+    assert body["approval_situation"] == "org_admins" and "another Org Admin (never the requester) approves" in body["message"]
+    fa_body = approver_status(current_user=admin, db=db_session)
+    assert fa_body["approval_situation"] == "finance_approver" and fa_body["message"] is None
 
 
 def test_an_inactive_or_foreign_finance_approver_does_not_count(db_session, org_a, org_b):
@@ -185,3 +192,21 @@ def test_the_server_lists_exactly_the_roles_the_org_admin_may_assign(db_session,
     body = approver_status(current_user=admin, db=db_session)
     assert body["assignable_roles"] == ["billing_admin", "finance_approver", "auditor"]
     assert "org_admin" not in body["assignable_roles"] and "super_admin" not in body["assignable_roles"]
+
+
+def test_users_page_and_approvals_page_get_the_same_text(db_session, org_a, org_b):
+    """One source of truth: /users/approver-status and the Approvals page situation carry the same message."""
+    from app.modules.tax import approval_fallback
+
+    sole = _make_user(db_session, org_a, UserRole.ORG_ADMIN, "sole@faa.com")
+    a = approver_status(current_user=sole, db=db_session)
+    b = approval_fallback.situation_for(db_session, org_a.id, sole)
+    assert b["mode"] == a["approval_situation"] == "sole_admin" and b["message"] == a["message"]
+    assert "Tax activations are approved by Zoiko" in a["message"] and "Period close needs a Finance Approver" in a["message"]
+    first = _make_user(db_session, org_b, UserRole.ORG_ADMIN, "one@fab.com")
+    _make_user(db_session, org_b, UserRole.ORG_ADMIN, "two@fab.com")
+    a2, b2 = approver_status(current_user=first, db=db_session), approval_fallback.situation_for(db_session, org_b.id, first)
+    assert b2["mode"] == a2["approval_situation"] == "org_admins" and b2["message"] == a2["message"]
+    _make_user(db_session, org_b, UserRole.FINANCE_APPROVER, "fa@fab.com")
+    a3, b3 = approver_status(current_user=first, db=db_session), approval_fallback.situation_for(db_session, org_b.id, first)
+    assert a3["message"] is None and b3["message"] is None and a3["approval_situation"] == b3["mode"] == "finance_approver"

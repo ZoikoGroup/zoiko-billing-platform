@@ -41,3 +41,12 @@ Overage billing (usage records, allowances, retainer balances) is a future featu
 ## D-2026-12-22-2: operations alerts come from a measured baseline, accepted by a person
 
 Source: TEAM_TASKS T4 (product owner instruction). The operations health thresholds were provisional. The recorder (hourly job, behind the Rollout controls flag `ops_baseline.alerts`, OFF by default) stores each scope's worst value per day for 14 days. The Super Admin view proposes `p95 x factor` (default 1.5, allowed 1.1 to 10; at least 7 measured days needed). A proposal is never applied by itself: the platform administrator chooses rows, gives a reason and confirms with MFA; the server recomputes the numbers and writes an audit entry. Accepted thresholds apply only while the flag is on. When a metric starts firing, one email goes to each active reliability operator; it is not repeated while the metric keeps firing, and a new one goes out only after it cleared and fired again. Bell notifications are not used because Zoiko users have no organization. Engineering reaches TESTED only; the numbers become trustworthy after 14 days on a real workload.
+
+
+## D-2026-12-22-3: quantities have at most 2 decimal places; Usage Billing wording corrected
+
+Product owner decision (22 Dec 2026). A priced quantity has at most 2 decimal places everywhere: the API answers 422 beyond 2 (`/pricing/applicable`, the price-resolve request), the pricing service refuses it, and the invoice wizard uses step 0.01. This matches a stored line (`Numeric(12,2)`), so no migration is needed. Tiered pricing keeps Decimal maths and half-up rounding in the currency's minor units. This replaces the 4-decimal limit of D-2026-12-22-1. The Usage Billing page is relabelled "Per-unit products" (wording only, OVERAGE_RATE_TRACE.md section 10): no behaviour changed; the "Test API Event" simulator became a "Price preview" that shows quantity x unit price and says nothing is recorded or billed.
+
+## D-2026-12-22-4: Zoiko staff are invited with maker-checker, never self-registered
+
+A Platform Administrator requests, a different Platform Administrator approves with MFA, then the account is created and the invite sent. The invitee must enrol MFA on first sign-in before any Super Admin page works; is_verified is set only after that (password set/reset does not verify staff). The domain allow-list is configuration (PLATFORM_STAFF_EMAIL_DOMAINS); exact domain match, no sub-domains. No change to existing staff or tenants.

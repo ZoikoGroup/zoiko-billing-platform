@@ -1000,7 +1000,7 @@ class PriceResolveRequest(BaseModel):
     product_id: int
     pricing_plan_id: Optional[int] = None
     # Decimal quantities are priced exactly (2.5 hours); more than 4 decimals is a 422.
-    quantity: Optional[Decimal] = Field(None, decimal_places=4)
+    quantity: Optional[Decimal] = Field(None, decimal_places=2)
     # Pricing engine context (live preview = what the saved line will get).
     customer_id: Optional[int] = None
     currency: Optional[str] = Field(None, max_length=3)

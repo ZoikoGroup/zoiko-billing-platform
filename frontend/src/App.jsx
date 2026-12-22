@@ -173,6 +173,8 @@ const WouldHaveBlockedPage = lazyRoute(() => import("./modules/tax-control-cente
 const PilotReadinessPage = lazyRoute(() => import("./modules/tax-control-center/PilotReadinessPage"));
 const ReleaseEvidencePage = lazyRoute(() => import("./modules/tax-control-center/ReleaseEvidencePage"));
 const PlatformRolesPage = lazyRoute(() => import("./modules/super-admin/PlatformRolesPage"));
+const PlatformStaffPage = lazyRoute(() => import("./modules/super-admin/PlatformStaffPage"));
+const MfaRequiredPage = lazyRoute(() => import("./pages/MfaRequiredPage"));
 const TenantApprovalsPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.TenantApprovalsPage })));
 const ComplianceDashboardPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.ComplianceDashboardPage })));
 const CertificationModesPage = lazyRoute(() => import("./modules/tax-control-center/CertificationModesScreen"));
@@ -330,6 +332,7 @@ const SUPER_ADMIN_ROUTES = [
   { path: "/super-admin/role-alignment", element: <RoleAlignmentPage /> },
   { path: "/super-admin/rollout-controls", element: <RolloutControlsPage /> },
   { path: "/super-admin/platform-roles", element: <PlatformRolesPage /> },
+  { path: "/super-admin/zoiko-staff", element: <PlatformStaffPage /> },
   { path: "/super-admin/tax-approvals", element: <TenantApprovalsPage /> },
   { path: "/super-admin/tax-compliance", element: <ComplianceDashboardPage /> },
   { path: "/super-admin/tax-certification", element: <CertificationPage /> },
@@ -548,6 +551,7 @@ export default function App() {
         <Route path="/platform-invoice/:token/success" element={<PaymentSuccessPage />} />
         <Route path="/platform-invoice/:token/checkout" element={<PlatformCheckoutPage />} />
         <Route element={<ProtectedRoute />}>
+          <Route path="/auth/mfa-required" element={<MfaRequiredPage />} />
           {SUPER_ADMIN_LEGACY_REDIRECTS.map(({ from, to }) => (
             <Route key={from} path={from} element={<LegacyRedirect to={to} />} />
           ))}

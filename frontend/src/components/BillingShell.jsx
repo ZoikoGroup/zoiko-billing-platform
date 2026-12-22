@@ -99,7 +99,7 @@ export const NAV_SECTIONS = [
       { label: "Dashboard", href: "/billing/products/dashboard", icon: LayoutDashboard },
       { label: "Product List", href: "/billing/products", icon: Package },
       { label: "Categories", href: "/billing/products/categories", icon: Tags },
-      { label: "Usage Billing", href: "/billing/usage-billing", icon: TrendingUp },
+      { label: "Per-unit products", href: "/billing/usage-billing", icon: TrendingUp },
       { label: "Product Pricing Plans", href: "/billing/products/pricing-plans", icon: CreditCard },
       { label: "Reports", href: "/billing/products/reports", icon: FileText },
       { label: "Settings", href: "/billing/products/settings", icon: SlidersHorizontal },
@@ -231,6 +231,13 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
       { label: "Organizations", href: "/super-admin/organizations", icon: Building2, match: ["/super-admin/platform/lifecycle"] },
       { label: "Plan Management", href: "/super-admin/plan-management", icon: Repeat },
       { label: "Users", href: "/super-admin/users", icon: UserCog },
+      // 22 Dec 2026: invite Zoiko staff (maker-checker) and deactivate staff; the backend is the authority.
+      {
+        label: "Zoiko staff",
+        href: "/super-admin/zoiko-staff",
+        icon: UserCog,
+        visibleTo: (user) => platformRolesOf(user).includes("platform_administrator"),
+      },
       // R2-1: platform_role.manage (platform_administrator); the backend is the authority.
       {
         label: "Platform Roles",
@@ -1121,7 +1128,7 @@ export default function BillingShell({ children }) {
     const t = setTimeout(() => (ric ? ric(warm, { timeout: 5000 }) : warm()), 6000);
     return () => clearTimeout(t);
   }, []);
-  const { role } = useAuth();
+  const { role, user: authUser } = useAuth();
   const { pathname: shellPath } = useLocation();
   const lock = useSubscriptionLock(role);
   const cockpit = useCockpitStatus(role === "super_admin", shellPath);
@@ -1229,6 +1236,11 @@ export default function BillingShell({ children }) {
           <div className="min-w-0 max-w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip px-4 pt-6 pb-24 sm:px-6 lg:px-8">
             {/* Super-admin page headers all take the sidebar's navy. */}
             <NoAccessNotice />
+            {role === "super_admin" && authUser?.is_verified === false && authUser?.mfa_enrolment_required !== true ? (
+              <p role="status" data-testid="mfa-prompt" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                Your account has no MFA yet. <Link to="/auth/mfa-required" className="font-semibold underline">Set up MFA now</Link>; you can keep working until you do.
+              </p>
+            ) : null}
             <PageHeaderAccentContext.Provider value={isSuperAdmin ? "navy" : null}>
               <Suspense fallback={<ContentSkeleton />}>
                 {lock.locked && shellPath !== SUBSCRIPTION_PAGE ? (

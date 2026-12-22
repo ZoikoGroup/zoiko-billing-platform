@@ -57,12 +57,15 @@ describe("Finance Approver queue", () => {
 
 describe("Tax governance navigation groups", () => {
   it("puts every section in one of Setup, Work queues, Reports, Approvals and keeps all routes", () => {
-    expect(GOVERNANCE_GROUPS).toEqual(["Setup", "Work queues", "Reports", "Approvals"]);
+    expect(GOVERNANCE_GROUPS).toEqual(["Setup", "Work queues", "Reports", "Approvals", "Advanced"]);
     const keys = GOVERNANCE_SECTIONS.map((s) => s.key);
     expect(new Set(keys).size).toBe(keys.length);
     GOVERNANCE_SECTIONS.forEach((s) => expect(GOVERNANCE_GROUPS).toContain(s.group));
     const before = ["overview", "entities", "registrations", "activations", "regime", "classification", "customers", "review", "providers",
       "transactions", "rates", "reports", "liabilities", "rule-history", "india-evidence", "failed-calculations", "shadow", "remediation", "retro", "mfa"];
     before.forEach((k) => expect(keys).toContain(k));
+    expect(keys).toContain("approvals");                                                            // the old route still resolves (it redirects)
+    ["mfa", "shadow", "retro", "remediation", "transactions", "rates"].forEach((k) => expect(GOVERNANCE_SECTIONS.find((s) => s.key === k).group).toBe("Advanced"));
+    expect(GOVERNANCE_SECTIONS.find((s) => s.key === "approvals").redirectTo).toBe("/billing/approvals");
   });
 });

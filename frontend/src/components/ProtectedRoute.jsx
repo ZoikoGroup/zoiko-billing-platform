@@ -52,6 +52,10 @@ export default function ProtectedRoute() {
   }
   const user = getStoredUser();
   const role = user?.role;
+  // Invited Zoiko staff stay unverified until they set up MFA; until then only the setup page works (the server enforces it too).
+  if (role === "super_admin" && user?.mfa_enrolment_required === true && location.pathname !== "/auth/mfa-required") {
+    return <Navigate to="/auth/mfa-required" replace />;
+  }
   if (role && ROLE_PATH_RULES[role]) {
     const isAllowed = ROLE_PATH_RULES[role](location.pathname);
     if (!isAllowed) {

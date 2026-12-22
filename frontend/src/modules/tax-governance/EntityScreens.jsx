@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { AlertTriangle, Plus } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import {
@@ -40,6 +41,19 @@ function useEligibility(entities) {
 
 // ── T1 Overview ─────────────────────────────────────────────────────────
 
+// A seller entity is complete when it has a real legal name and a country. "NA", "N/A", "-" or an empty value are placeholders
+// typed to get past the form; the Overview then says "Complete this entity" instead of showing them as the name.
+const PLACEHOLDER_NAMES = new Set(["", "na", "n/a", "n.a.", "none", "null", "-", "--", "tbd"]);
+export function entityIncomplete(e) {
+  const name = String(e?.legal_name ?? "").trim().toLowerCase();
+  return PLACEHOLDER_NAMES.has(name) || !String(e?.country_code ?? "").trim() || String(e.country_code).trim().toLowerCase() === "na";
+}
+export function entityTitle(e) {
+  const country = String(e?.country_code ?? "").trim();
+  const name = String(e?.legal_name ?? "").trim();
+  return `${name}${country ? ` (${country.toUpperCase()})` : ""}`;
+}
+
 export function OverviewScreen() {
   const { entities, error } = useLegalEntities();
   const eligibility = useEligibility(entities);
@@ -57,7 +71,15 @@ export function OverviewScreen() {
           return (
             <li key={e.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className={`font-semibold ${STRONG}`}>{e.entity_code} — {e.legal_name}{e.is_default ? " (default)" : ""}</span>
+                <span className={`font-semibold ${STRONG}`}>
+                  {entityIncomplete(e) ? (
+                    <>
+                      {e.entity_code}{" "}
+                      <Link to="/billing/tax/governance/entities" className="text-sm font-semibold text-blue-700 underline">Complete this entity</Link>
+                    </>
+                  ) : entityTitle(e)}
+                  {e.is_default ? " (default)" : ""}
+                </span>
                 <TaxStatusBadge status={e.tax_regime} />
               </div>
               {el == null ? (

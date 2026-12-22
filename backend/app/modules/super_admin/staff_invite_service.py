@@ -1,0 +1,241 @@
+"""
+app/modules/super_admin/staff_invite_service.py
+-----------------------------------------------
+Invite Zoiko staff (22 Dec 2026). Super Admin accounts can be created without the server seed script (which stays for the
+very first account only). Maker-checker:
+
+  1. A Platform Administrator (maker) requests an invitation: name, a company email on an allow-listed domain
+     (settings.PLATFORM_STAFF_EMAIL_DOMAINS) and the platform roles to grant (same conflict matrix as Platform Roles).
+  2. A DIFFERENT Platform Administrator (checker) approves it with a fresh MFA factor. Only then is the account created
+     and the invitation email sent. The requester can never approve their own request.
+  3. The invitee sets a password through the existing invite-token flow. Their account stays is_verified=False and every
+     Super Admin page answers 403 MFA_ENROLMENT_REQUIRED until they enrol an authenticator; completing enrolment is what
+     sets is_verified=True (see core/dependencies.get_current_user and auth/mfa_service.verify_enrollment).
+
+Never reachable from /auth/register. Both steps (and reject / withdraw) write a platform audit entry.
+"""
+from __future__ import annotations
+
+import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Optional
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.core.exceptions import BadRequestException, ConflictException, ForbiddenException, NotFoundException
+from app.modules.auth.models import PlatformRole, SecurityActionPurpose, User, UserRole
+from app.modules.super_admin import platform_role_service as prs
+from app.modules.super_admin.staff_invite_models import APPROVED, EXPIRED, PENDING, REJECTED, WITHDRAWN, PlatformStaffInvite
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def allowed_domains() -> list:
+    return [d.strip().lower().lstrip("@") for d in (settings.PLATFORM_STAFF_EMAIL_DOMAINS or "").split(",") if d.strip()]
+
+
+def _clean_email(email: str) -> str:
+    value = (email or "").strip().lower()
+    local, _, domain = value.rpartition("@")
+    if not local or not domain or " " in value or "." not in domain:
+        raise BadRequestException("Enter a valid company email address.")
+    allowed = allowed_domains()
+    if domain not in allowed:
+        raise BadRequestException(f"Zoiko staff must use a company email address ({', '.join('@' + d for d in allowed) or 'none configured'}).")
+    return value
+
+
+def _parse_roles(raw) -> list:
+    ordered: list = []
+    for item in raw or []:
+        try:
+            role = PlatformRole(str(item).lower())
+        except ValueError:
+            raise BadRequestException(f"Unknown platform role {item!r}. Valid values: {[r.value for r in PlatformRole]}")
+        if role not in ordered:
+            ordered.append(role)
+    if not ordered:
+        raise BadRequestException("Choose at least one platform role.")
+    bad = prs.conflicts_in(ordered)
+    if bad:
+        raise prs.RoleConflict(bad)
+    return ordered
+
+
+def _reason(text: Optional[str], what: str = "An invitation") -> str:
+    value = (text or "").strip()
+    if len(value) < 5:
+        raise BadRequestException(f"{what} needs a reason (at least 5 characters).")
+    return value
+
+
+def _audit(db: Session, actor, action, invite, *, event: str, reason: Optional[str], extra: Optional[dict] = None,
+           entity_type: str = "PlatformStaffInvite", entity_id: Optional[int] = None) -> None:
+    from app.modules.super_admin.audit_service import PlatformAuditService
+
+    PlatformAuditService(db).log_no_commit(
+        actor_id=actor.id, actor_role="platform_administrator", action=action, entity_type=entity_type,
+        entity_id=entity_id if entity_id is not None else invite.id,
+        new_values={"status": invite.status, "email": invite.email, "roles": list(invite.roles)},
+        metadata={"event": event, "invite_id": invite.id, "requested_by": invite.requested_by, **(extra or {})}, reason=reason)
+
+
+def view(invite: PlatformStaffInvite) -> dict:
+    return {"id": invite.id, "email": invite.email, "first_name": invite.first_name, "last_name": invite.last_name,
+            "roles": list(invite.roles), "reason": invite.reason, "status": invite.status,
+            "requested_by": invite.requested_by, "requested_at": invite.requested_at.isoformat() if invite.requested_at else None,
+            "decided_by": invite.decided_by, "decided_at": invite.decided_at.isoformat() if invite.decided_at else None,
+            "decision_reason": invite.decision_reason, "user_id": invite.user_id, "email_sent": invite.email_sent}
+
+
+def _expired(invite: PlatformStaffInvite) -> bool:
+    return _aware(invite.requested_at) + timedelta(days=settings.PLATFORM_STAFF_INVITE_EXPIRY_DAYS) <= _now()
+
+
+def _get(db: Session, invite_id: int) -> PlatformStaffInvite:
+    invite = db.query(PlatformStaffInvite).filter(PlatformStaffInvite.id == invite_id).first()
+    if invite is None:
+        raise NotFoundException("Staff invitation", str(invite_id))
+    return invite
+
+
+def list_invites(db: Session, status: Optional[str] = None) -> list:
+    q = db.query(PlatformStaffInvite)
+    if status:
+        q = q.filter(PlatformStaffInvite.status == status)
+    return [view(i) for i in q.order_by(PlatformStaffInvite.id.desc()).limit(200)]
+
+
+# ── 1. request ───────────────────────────────────────────────────────────────────────────────────────────────
+def request_invite(db: Session, actor: User, *, email: str, first_name: str, last_name: str, roles: list,
+                   reason: str) -> dict:
+    email = _clean_email(email)
+    first, last = (first_name or "").strip(), (last_name or "").strip()
+    if not first or not last:
+        raise BadRequestException("First name and last name are required.")
+    ordered = _parse_roles(roles)
+    reason = _reason(reason)
+    if email == (actor.email or "").lower():
+        raise ForbiddenException("You cannot invite yourself.")
+    if db.query(User).filter(func.lower(User.email) == email).first() is not None:
+        raise ConflictException("An account with this email already exists.")
+    if db.query(PlatformStaffInvite).filter(PlatformStaffInvite.email == email, PlatformStaffInvite.status == PENDING).first():
+        raise ConflictException("An invitation for this email is already waiting for approval.")
+    invite = PlatformStaffInvite(email=email, first_name=first, last_name=last, roles=[r.value for r in ordered], reason=reason,
+                                 status=PENDING, requested_by=actor.id, requested_at=_now())
+    db.add(invite)
+    db.flush()
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    _audit(db, actor, PlatformAuditAction.CREATE, invite, event="staff_invite_requested", reason=reason)
+    db.commit()
+    return view(invite)
+
+
+# ── 2. approve (a different administrator, MFA) ──────────────────────────────────────────────────────────────
+def approve(db: Session, actor: User, invite_id: int, *, step_up: Callable[[], None], reason: Optional[str] = None,
+            send: Optional[Callable] = None) -> dict:
+    invite = _get(db, invite_id)
+    if invite.status != PENDING:
+        raise ConflictException(f"This invitation is already {invite.status}.")
+    if invite.requested_by == actor.id:
+        raise ForbiddenException("You cannot approve your own invitation. Another platform administrator must approve it.")
+    if _expired(invite):
+        invite.status, invite.decided_at = EXPIRED, _now()
+        db.commit()
+        raise ConflictException("This invitation expired. Ask for a new one.")
+    email = _clean_email(invite.email)                           # the allow-list may have changed since the request
+    ordered = _parse_roles(invite.roles)
+    if db.query(User).filter(func.lower(User.email) == email).first() is not None:
+        raise ConflictException("An account with this email already exists.")
+
+    step_up()                                                      # a fresh MFA factor (it commits the session): before any write
+    invite = _get(db, invite_id)
+    if invite.status != PENDING:                                  # decided while the factor was being checked
+        raise ConflictException(f"This invitation is already {invite.status}.")
+
+    from app.core.security import hash_password
+    from app.modules.auth import service as auth_service
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    user = User(email=email, hashed_password=hash_password(secrets.token_urlsafe(32)),    # unusable until the invitee sets one
+                role=UserRole.SUPER_ADMIN, platform_role=ordered[0], organization_id=None,
+                first_name=invite.first_name, last_name=invite.last_name, phone="", is_active=True, is_verified=False)
+    db.add(user)
+    db.flush()
+    raw_token, _ = auth_service._issue_action_token(db, email, None, SecurityActionPurpose.INVITE)
+    invite.status, invite.decided_by, invite.decided_at = APPROVED, actor.id, _now()
+    invite.decision_reason = (reason or "").strip() or None
+    invite.user_id = user.id
+    _audit(db, actor, PlatformAuditAction.UPDATE, invite, event="staff_invite_approved", reason=invite.decision_reason or invite.reason,
+           extra={"new_user_id": user.id, "step_up": True})
+    _audit(db, actor, PlatformAuditAction.CREATE, invite, event="staff_account_created", reason=invite.reason,
+           entity_type="User", entity_id=user.id, extra={"roles": list(invite.roles), "is_verified": False})
+    # grants the full role set (links + conflict check + audit) and commits invite, user, token and audit rows together
+    prs.assign_roles(db, actor, user, ordered, reason=f"Zoiko staff invitation #{invite.id}")
+    link = auth_service._action_link(SecurityActionPurpose.INVITE, raw_token)
+    try:
+        sent = bool((send or auth_service._send_invite_email)(db, user, actor, link))
+    except Exception:                                              # noqa: BLE001 - the account exists; the email can be resent
+        sent = False
+    invite = _get(db, invite_id)
+    invite.email_sent = sent
+    db.commit()
+    return {**view(invite), "email_sent": sent}
+
+
+# ── reject / withdraw ────────────────────────────────────────────────────────────────────────────────────────
+def reject(db: Session, actor: User, invite_id: int, reason: str) -> dict:
+    invite = _get(db, invite_id)
+    if invite.status != PENDING:
+        raise ConflictException(f"This invitation is already {invite.status}.")
+    if invite.requested_by == actor.id:
+        raise ForbiddenException("You made this request; withdraw it instead.")
+    reason = _reason(reason, "Rejecting an invitation")
+    invite.status, invite.decided_by, invite.decided_at, invite.decision_reason = REJECTED, actor.id, _now(), reason
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    _audit(db, actor, PlatformAuditAction.REJECT, invite, event="staff_invite_rejected", reason=reason)
+    db.commit()
+    return view(invite)
+
+
+def withdraw(db: Session, actor: User, invite_id: int) -> dict:
+    invite = _get(db, invite_id)
+    if invite.status != PENDING:
+        raise ConflictException(f"This invitation is already {invite.status}.")
+    if invite.requested_by != actor.id:
+        raise ForbiddenException("Only the administrator who made the request can withdraw it.")
+    invite.status, invite.decided_by, invite.decided_at = WITHDRAWN, actor.id, _now()
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    _audit(db, actor, PlatformAuditAction.UPDATE, invite, event="staff_invite_withdrawn", reason=invite.reason)
+    db.commit()
+    return view(invite)
+
+
+def resend(db: Session, actor: User, invite_id: int, send: Optional[Callable] = None) -> dict:
+    """Re-issue the setup link for an approved invitation whose invitee has not set a password yet."""
+    invite = _get(db, invite_id)
+    user = db.query(User).filter(User.id == invite.user_id).first() if invite.user_id else None
+    if invite.status != APPROVED or user is None:
+        raise ConflictException("Only an approved invitation can be resent.")
+    if user.is_verified:
+        raise ConflictException("This person has already finished setting up their account.")
+    from app.modules.auth import service as auth_service
+
+    auth_service._invalidate_pending_action_tokens(db, user.email, SecurityActionPurpose.INVITE)
+    raw, _ = auth_service._issue_action_token(db, user.email, None, SecurityActionPurpose.INVITE)
+    db.commit()
+    sent = bool((send or auth_service._send_invite_email)(db, user, actor, auth_service._action_link(SecurityActionPurpose.INVITE, raw)))
+    invite.email_sent = sent
+    db.commit()
+    return view(invite)

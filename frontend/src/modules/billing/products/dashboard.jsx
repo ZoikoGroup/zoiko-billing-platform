@@ -347,7 +347,7 @@ export default function ProductsDashboard() {
     { label: "Add Product", hint: "Create a new product or service", href: "/billing/products", icon: Package },
     { label: "Categories", hint: "Organize your catalog", href: "/billing/products/categories", icon: Layers },
     { label: "Pricing", hint: "Manage pricing plans", href: "/billing/pricing", icon: DollarSign },
-    { label: "Usage Billing", hint: "Meter usage-based products", href: "/billing/usage-billing", icon: Gauge },
+    { label: "Per-unit products", hint: "Products priced per unit", href: "/billing/usage-billing", icon: Gauge },
   ], []);
 
   const handleExport = useCallback((format) => {

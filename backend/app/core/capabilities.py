@@ -179,6 +179,8 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     "rollout.manage": set(),
     # T4 (22 Dec 2026): accept thresholds proposed from the operations baseline. Platform administrator (implicit), MFA, audited.
     "ops_health.accept_thresholds": set(),
+    # Invite Zoiko staff (22 Dec 2026): request, approve (a different administrator, MFA), reject or withdraw an invitation.
+    "platform_staff.manage": set(),
 }
 
 CAPABILITIES = set(_CAPABILITY_ROLE_MAP.keys())

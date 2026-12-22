@@ -108,6 +108,19 @@ class User(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     is_verified = Column(Boolean, default=False, nullable=False)
 
+    @property
+    def mfa_enrolment_required(self) -> bool:
+        """Invited Zoiko staff who have not enrolled in MFA yet (see core.dependencies.get_current_user). Never true for
+        super admins that existed before the staff-invite feature."""
+        if self.is_verified or getattr(self.role, "value", self.role) != "super_admin":
+            return False
+        from sqlalchemy.orm import object_session
+        db = object_session(self)
+        if db is None:
+            return False
+        from app.modules.super_admin.staff_invite_models import is_invited_staff
+        return is_invited_staff(db, self.id)
+
     # ZB-SA-P3 (Phase 3B): real evidence of the last successful login,
     # stamped by auth/service.login(). NULL means "never logged in" and is
     # reported honestly as UNKNOWN — never inferred or fabricated.

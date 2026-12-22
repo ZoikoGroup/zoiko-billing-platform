@@ -12,10 +12,10 @@ import { ErrorState, EmptyState, SuccessMessage, useConfirmationDialog } from ".
 import { downloadCSV } from "../../../utils/export-helpers";
 
 const METER_TYPES = [
-  { value: "sum", label: "Sum" },
-  { value: "max", label: "Max" },
-  { value: "unique", label: "Unique Count" },
-  { value: "last", label: "Last Value" },
+  { value: "sum", label: "Usage based" },
+  { value: "max", label: "Monthly" },
+  { value: "unique", label: "Quarterly" },
+  { value: "last", label: "One time" },
 ];
 
 const UNIT_OPTIONS = [
@@ -47,10 +47,10 @@ const METER_TYPE_TO_BILLING_FREQUENCY = { sum: "usage_based", max: "monthly", un
 
 function meterTypeFor(product) {
   const freq = product?.billing_frequency || "usage_based";
-  if (freq === "usage_based") return "Sum";
-  if (freq === "monthly" || freq === "recurring") return "Max";
-  if (freq === "quarterly") return "Unique Count";
-  return "Last Value";
+  if (freq === "usage_based") return "Usage based";
+  if (freq === "monthly" || freq === "recurring") return "Monthly";
+  if (freq === "quarterly") return "Quarterly";
+  return "One time";
 }
 
 export default function UsageBillingPage() {
@@ -110,10 +110,10 @@ export default function UsageBillingPage() {
       setUsageProducts(usageItems);
       setAllProducts(allItems);
       if ([usageRes, usageInactiveRes, allRes, allInactiveRes].every((r) => r.status === "rejected")) {
-        setError("Failed to load usage data");
+        setError("Failed to load products");
       }
     } catch (err) {
-      setError(err.message || "Failed to load usage data");
+      setError(err.message || "Failed to load products");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -204,7 +204,6 @@ export default function UsageBillingPage() {
     const price = parseFloat(testProduct?.default_price || 0) || 0;
     const now = new Date().toISOString();
     setTestEvent({
-      event_id: `evt_${Date.now().toString(36)}`,
       timestamp: now,
       product_id: testProduct?.id,
       product_name: testProduct?.name,
@@ -213,19 +212,18 @@ export default function UsageBillingPage() {
       quantity: qty,
       unit_price: price,
       amount: +(qty * price).toFixed(2),
-      status: "accepted",
     });
   };
 
   const handleDownloadLog = () => {
     const rows = mergedProducts.map((p) => [p.name, p.code || "—", meterTypeFor(p), p.unit_label || "unit", p.default_price || 0, p.status, p.is_subscribable ? "subscribable" : "pay-as-you-go"]);
-    downloadCSV(rows, ["meter", "code", "meter_type", "unit", "unit_price", "status", "billing_model"], "usage-meters.csv");
-    setSuccessMessage("Meter log exported");
+    downloadCSV(rows, ["meter", "code", "meter_type", "unit", "unit_price", "status", "billing_model"], "per-unit-products.csv");
+    setSuccessMessage("Products exported");
     setTimeout(() => setSuccessMessage(null), 4000);
   };
 
   const handleDeactivate = async (product) => {
-    const ok = await confirm({ title: "Deactivate meter", message: `Deactivate meter "${product.name}"? Usage events will stop billing.`, confirmLabel: "Deactivate", tone: "danger" });
+    const ok = await confirm({ title: "Deactivate meter", message: `Deactivate meter "${product.name}"? This product will no longer be offered on new lines. Existing documents are unchanged.`, confirmLabel: "Deactivate", tone: "danger" });
     if (!ok) return;
     try {
       await productApi.bulkStatus([product.id], "inactive");
@@ -239,7 +237,7 @@ export default function UsageBillingPage() {
 
   if (loading) {
     return (
-      <HRPage title="Usage Billing" subtitle="Metered billing products and usage-based revenue">
+      <HRPage title="Per-unit products" subtitle="Products priced per unit (hours, units). You enter the quantity on the invoice or contract line. Usage is not collected automatically.">
         <KpiGrid count={4} className="mb-6">{[0, 1, 2, 3].map((i) => <KpiCardSkeleton key={i} />)}</KpiGrid>
         <div className="h-64 animate-pulse rounded-3xl border border-slate-100 bg-slate-50" aria-hidden="true" />
       </HRPage>
@@ -248,7 +246,7 @@ export default function UsageBillingPage() {
 
   if (error && mergedProducts.length === 0) {
     return (
-      <HRPage title="Usage Billing" subtitle="Metered billing products and usage-based revenue">
+      <HRPage title="Per-unit products" subtitle="Products priced per unit (hours, units). You enter the quantity on the invoice or contract line. Usage is not collected automatically.">
         <ErrorState message={error} onRetry={fetchData} />
       </HRPage>
     );
@@ -256,13 +254,13 @@ export default function UsageBillingPage() {
 
   return (
     <HRPage
-      title="Usage Billing"
-      subtitle="Metered billing products and usage-based revenue"
+      title="Per-unit products"
+      subtitle="Products priced per unit (hours, units). You enter the quantity on the invoice or contract line. Usage is not collected automatically."
       actions={
         <div className="flex items-center gap-2">
           <button onClick={() => { setShowCreate(true); setFormError(null); }}
             className="group inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand to-brand-hover text-white rounded-xl text-sm font-semibold shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-lg hover:shadow-brand-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">
-            <Plus size={18} className="transition-transform duration-200 group-hover:rotate-90" /> Create Meter
+            <Plus size={18} className="transition-transform duration-200 group-hover:rotate-90" /> New per-unit product
           </button>
         </div>
       }
@@ -270,25 +268,28 @@ export default function UsageBillingPage() {
       {successMessage && <SuccessMessage message={successMessage} onDismiss={() => setSuccessMessage(null)} />}
 
       {/* ── Meters Summary: each card filters the table below ── */}
+      <p className="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+        Want "N included, then X per unit"? Use a graduated pricing plan: first tier at 0 (or a flat fee), next tier at the extra rate. Decimal quantities such as 2.5 hours are priced exactly.
+      </p>
       <KpiGrid count={4} className="mb-4" label="Meter summary">
         <KpiCard label="All meters" value={baseProducts.length} hint={`${typeCounts.filter((t) => t.count > 0).length} meter types in use`}
           icon={Gauge} tone="amber" active={!statusFilter && !modelFilter && !typeFilter}
           onClick={() => { setStatusFilter(""); setModelFilter(""); setTypeFilter(""); }} ariaLabel="Show all meters"
           tooltip="Usage products (type Usage), active and inactive. Archived meters are not counted." />
-        <KpiCard label="Active" value={baseActive} hint={`${share(baseActive)}% are billing usage`} icon={CheckCircle} tone="emerald"
+        <KpiCard label="Active" value={baseActive} hint={`${share(baseActive)}% are offered on new lines`} icon={CheckCircle} tone="emerald"
           progress={share(baseActive)} active={statusFilter === "active"} ariaLabel="Show active meters"
-          onClick={() => setStatusFilter((f) => (f === "active" ? "" : "active"))} tooltip="Meters whose usage events are billed." />
-        <KpiCard label="Inactive" value={baseInactive} hint={baseInactive ? "Usage is not billed" : "None paused"} icon={PauseCircle} tone="slate"
+          onClick={() => setStatusFilter((f) => (f === "active" ? "" : "active"))} tooltip="Products available for new lines." />
+        <KpiCard label="Inactive" value={baseInactive} hint={baseInactive ? "Hidden from new lines" : "None paused"} icon={PauseCircle} tone="slate"
           progress={share(baseInactive)} active={statusFilter === "inactive"} ariaLabel="Show inactive meters"
-          onClick={() => setStatusFilter((f) => (f === "inactive" ? "" : "inactive"))} tooltip="Deactivated meters: usage events stop billing until reactivated." />
+          onClick={() => setStatusFilter((f) => (f === "inactive" ? "" : "inactive"))} tooltip="Deactivated products: hidden from new lines until reactivated." />
         <KpiCard label="Subscribable" value={baseSubscribable} hint={`${baseProducts.length - baseSubscribable} pay-as-you-go`} icon={Zap} tone="violet"
           progress={share(baseSubscribable)} active={modelFilter === "subscribable"} ariaLabel="Show subscribable meters"
           onClick={() => setModelFilter((f) => (f ? "" : "subscribable"))} tooltip="Meters included in recurring subscription invoices; the rest bill pay-as-you-go." />
       </KpiGrid>
 
       {baseProducts.length > 0 && (
-        <div className="mb-6 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by meter type">
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500"><Layers size={14} /> Meter type</span>
+        <div className="mb-6 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by billing frequency">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500"><Layers size={14} /> Billing frequency</span>
           {typeCounts.map((t) => {
             const on = typeFilter === t.label;
             return (
@@ -353,7 +354,7 @@ export default function UsageBillingPage() {
               </div>
               <button onClick={handleDownloadLog}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200 hover:text-slate-900 transition-colors">
-                <Download size={14} /> Log CSV
+                <Download size={14} /> Export products
               </button>
               <button onClick={() => { setRefreshing(true); fetchData(); }} disabled={refreshing}
                 className="inline-flex items-center justify-center px-3 py-2 text-sm font-medium text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors disabled:opacity-50" aria-label="Refresh">
@@ -378,7 +379,7 @@ export default function UsageBillingPage() {
                 actionLabel="Clear filters" onAction={clearFilters} />
             ) : (
               <EmptyState icon={BarChart3} title="No usage meters yet" message="Create a meter to start tracking usage-based revenue. Meters appear here once created with type 'Usage'."
-                actionLabel="Create Meter" onAction={() => { setShowCreate(true); setFormError(null); }} />
+                actionLabel="New per-unit product" onAction={() => { setShowCreate(true); setFormError(null); }} />
             )}
           </div>
         ) : (
@@ -399,7 +400,7 @@ export default function UsageBillingPage() {
                           {product.code && <p className="text-xs text-slate-500 font-mono">{product.code}</p>}
                         </div>
                       </div></> },
-              { key: "meter_type", label: "Meter Type", render: (product) => <><span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-100">
+              { key: "meter_type", label: "Billing frequency", render: (product) => <><span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-100">
                         {meterTypeFor(product)}
                       </span></> },
               { key: "unit", label: "Unit", render: (product) => <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600">{product.unit_label || "—"}</span> },
@@ -410,7 +411,7 @@ export default function UsageBillingPage() {
               { key: "status", label: "Status", align: "center", render: (product) => <><StatusPill status={product.status} /></> },
               { key: "actions", label: "Actions", align: "right", mobileRole: "actions", render: (product) => <><div className="flex items-center justify-end gap-1">
                         <button onClick={() => openTest(product)} aria-label={`Test ${product.name}`}
-                          className="p-2 rounded-lg hover:bg-violet-50 text-slate-500 hover:text-violet-600 transition-colors" title="Test API Event">
+                          className="p-2 rounded-lg hover:bg-violet-50 text-slate-500 hover:text-violet-600 transition-colors" title="Price preview">
                           <FlaskConical size={16} />
                         </button>
                         <button onClick={() => navigate(`/billing/products/${product.id}`)} aria-label={`Configure ${product.name}`}
@@ -442,13 +443,13 @@ export default function UsageBillingPage() {
           open
           dense
           onClose={() => setShowCreate(false)}
-          title="Create Meter"
-          description="Configure a metered, usage-based billing product"
+          title="New per-unit product"
+          description="A product priced per unit. You enter the quantity on the invoice or contract line."
           size="md"
           footer={
             <>
               <Button variant="secondary" onClick={() => setShowCreate(false)}>Cancel</Button>
-              <Button variant="primary" onClick={handleCreateMeter} disabled={formLoading || !createForm.name}>{formLoading ? "Creating..." : "Create Meter"}</Button>
+              <Button variant="primary" onClick={handleCreateMeter} disabled={formLoading || !createForm.name}>{formLoading ? "Creating..." : "New per-unit product"}</Button>
             </>
           }
         >
@@ -474,7 +475,7 @@ export default function UsageBillingPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Meter Type</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Billing frequency</label>
                 <select value={createForm.meter_type} onChange={(e) => setCreateForm((p) => ({ ...p, meter_type: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
                   {METER_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
@@ -528,15 +529,15 @@ export default function UsageBillingPage() {
           open
           dense
           onClose={() => setShowTest(false)}
-          title="Test API Event"
-          description={`Simulate a usage event for ${testProduct.name}`}
+          title="Price preview"
+          description={`Quantity times unit price for ${testProduct.name}. Preview only. Nothing is recorded or billed.`}
           size="md"
           footer={
             <>
               <Button variant="secondary" onClick={() => setShowTest(false)}>Close</Button>
               <button onClick={runTestEvent}
                 className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-violet-700">
-                <FlaskConical size={16} /> Send Event
+                <FlaskConical size={16} /> Calculate
               </button>
             </>
           }
@@ -559,28 +560,11 @@ export default function UsageBillingPage() {
               </div>
             </div>
             {testEvent && (
-              <div className="rounded-xl overflow-hidden border border-slate-200">
-                <div className="flex items-center gap-2 px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs text-slate-500">
-                  <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
-                    <CheckCircle size={12} /> {testEvent.status}
-                  </span>
-                  <span className="font-mono">{testEvent.event_id}</span>
-                  <span className="ml-auto font-mono text-slate-500">{new Date(testEvent.timestamp).toLocaleTimeString()}</span>
-                </div>
-                <pre className="px-4 py-3 text-xs text-slate-700 bg-white overflow-x-auto font-mono leading-relaxed">
-{JSON.stringify({
-event: testEvent.event_id,
-timestamp: testEvent.timestamp,
-product_id: testEvent.product_id,
-meter: testEvent.meter,
-quantity: testEvent.quantity,
-unit: testEvent.unit,
-unit_price: testEvent.unit_price,
-billed_amount: testEvent.amount,
-currency: testProduct.currency || baseCurrency,
-status: testEvent.status,
-}, null, 2)}
-                </pre>
+              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
+                <p>
+                  {testEvent.quantity} x {formatDisplayCurrency(testEvent.unit_price, testProduct.currency || baseCurrency)} = <strong>{formatDisplayCurrency(testEvent.amount, testProduct.currency || baseCurrency)}</strong>
+                </p>
+                <p className="mt-1 text-xs text-slate-500">Preview only. Nothing is recorded or billed.</p>
               </div>
             )}
           </div>

@@ -31,6 +31,7 @@ router = APIRouter(prefix="/accounting-export", tags=["Accounting export"],
 class ExportDownload(BaseModel):
     period_start: date
     period_end: date
+    seller_entity_id: int | None = None     # one seller entity of the organization; None = all of them
 
 
 class ExportRun(BaseModel):
@@ -50,17 +51,66 @@ def context(db: Session = Depends(get_db), organization_id: int = Depends(get_or
     """Header context for the screen. Nothing here is guessed: what is not recorded says so."""
     import os
     from app.modules.organizations.models import Organization
+    from app.modules.tax.legal_entity_service import LegalEntityService
     org = db.query(Organization).filter(Organization.id == organization_id).first()
-    return {"organization": org.organization_name if org else "Not recorded", "seller": "Not recorded",
-            "destination": "ZoikoSuite", "environment": os.environ.get("ENVIRONMENT") or "Not recorded",
+    entities = LegalEntityService(db).list_entities(organization_id)
+    primary = next((e for e in entities if e.is_default), entities[0] if entities else None)
+    env = (os.environ.get("ENVIRONMENT") or "production").strip().lower()
+    return {"organization": org.organization_name if org else "Not recorded",
+            "seller": primary.legal_name if primary else "Not recorded",
+            "sellers": [{"id": e.id, "entity_code": e.entity_code, "legal_name": e.legal_name, "country_code": e.country_code,
+                         "is_default": bool(e.is_default)} for e in entities],
+            "default_seller_id": primary.id if primary else None,
+            # Until ZoikoSuite is connected the only destination is a file the user downloads.
+            "destination": "ZoikoSuite" if connection_status(organization_id).get("state") == "CONNECTED" else "File download",
+            "environment": env.capitalize(), "date_format": _org_date_format(db, organization_id, org),
             "data_as_of": datetime.now(timezone.utc).isoformat()}
+
+
+def _org_date_format(db, organization_id: int, org) -> str:
+    """The organization's own date style (billing setting, else its country's default), e.g. DD-MM-YYYY."""
+    from app.modules.auth.country_currency import get_default_date_format_for_country
+    from app.modules.billing.models import BillingConfiguration
+
+    cfg = db.query(BillingConfiguration).filter(BillingConfiguration.organization_id == organization_id).first()
+    value = getattr(getattr(cfg, "date_format", None), "value", getattr(cfg, "date_format", None))
+    return value or get_default_date_format_for_country(getattr(org, "country", None)) or "DD-MM-YYYY"
+
+
+@router.get("/downloads")
+def list_downloads(limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db),
+                   organization_id: int = Depends(get_organization_id)):
+    """Who downloaded which export file, and when (from the audit log). A download is not a ZoikoSuite run."""
+    from app.modules.auth.models import User
+    from app.modules.billing.models import BillingAuditAction, BillingAuditLog
+
+    rows = (db.query(BillingAuditLog).filter(BillingAuditLog.organization_id == organization_id,
+                                             BillingAuditLog.action == BillingAuditAction.EXPORT,
+                                             BillingAuditLog.entity_type.in_(["AccountingExport", "AccountingExportV2"]))
+            .order_by(BillingAuditLog.id.desc()).limit(limit).all())
+    names = {}
+    for u in db.query(User).filter(User.id.in_({r.actor_id for r in rows if r.actor_id})).all():
+        names[u.id] = (f"{u.first_name or ''} {u.last_name or ''}".strip() or u.email)
+    out = []
+    for r in rows:
+        nv = r.new_values or {}
+        v2 = r.entity_type == "AccountingExportV2"
+        ref = nv.get("export_id") if v2 else nv.get("batch_ref")
+        out.append({"id": r.id, "downloaded_at": r.timestamp.isoformat() if r.timestamp else None,
+                    "downloaded_by": names.get(r.actor_id, "Unknown"), "seller_entity_id": nv.get("seller_entity_id"),
+                    "format": "CSV + JSON package" if v2 else "JSON file (legacy format)",
+                    "file": nv.get("file") or (f"{ref}.zip" if v2 else f"{ref}.json"),
+                    "period_start": str(nv.get("period_start") or ""), "period_end": str(nv.get("period_end") or ""),
+                    "records": nv.get("documents") if v2 else nv.get("record_count")})
+    return {"items": out}
 
 
 @router.post("/download")
 def download_json(data: ExportDownload, request: Request, db: Session = Depends(get_db),
                   organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
     doc = AccountingExportService(db).download_json(organization_id, current_user.id, data.period_start, data.period_end,
-                                                    ip_address=request.client.host if request.client else None)
+                                                    ip_address=request.client.host if request.client else None,
+                                                    seller_entity_id=data.seller_entity_id)
     return JSONResponse(doc, headers={"Content-Disposition": f'attachment; filename="{doc["batch"]}.json"',
                                       "Cache-Control": "no-store"})
 
@@ -73,7 +123,7 @@ def download_v2(data: ExportDownload, request: Request, db: Session = Depends(ge
     from app.modules.billing.services.accounting_export_v2 import ExportV2
 
     out = ExportV2(db).build(organization_id, current_user.id, data.period_start, data.period_end,
-                             ip_address=request.client.host if request.client else None)
+                             ip_address=request.client.host if request.client else None, seller_entity_id=data.seller_entity_id)
     if out["nothing_to_export"]:
         return JSONResponse({"nothing_to_export": True, "manifest": out["manifest"]}, headers={"Cache-Control": "no-store"})
     return Response(ExportV2.to_zip(out["files"]), media_type="application/zip",

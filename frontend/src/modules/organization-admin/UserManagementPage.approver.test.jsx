@@ -18,13 +18,20 @@ afterEach(() => cleanup());
 
 describe("Finance Approver guidance on the users page", () => {
   it("warns when there is no active Finance Approver", async () => {
-    m.status.mockResolvedValue({ warn_no_finance_approver: true, message: "Approvals will go to Zoiko until you add a Finance Approver." });
+    m.status.mockResolvedValue({ warn_no_finance_approver: true, approval_situation: "sole_admin", message: "You're the only admin: you approve your own credit notes, refunds, write-offs, debit notes and tax adjustments after confirming. Tax activations are approved by Zoiko." });
     render(<MemoryRouter><UserManagementPage /></MemoryRouter>);
-    expect(await screen.findByTestId("no-finance-approver-warning")).toHaveTextContent("Approvals will go to Zoiko");
+    expect(await screen.findByTestId("no-finance-approver-warning")).toHaveTextContent("You're the only admin: you approve your own credit notes");
+    expect(screen.getByTestId("no-finance-approver-warning")).not.toHaveTextContent("Approvals will go to Zoiko");
+  });
+
+  it("2+ admins and no Finance Approver: says another Org Admin approves (never the requester)", async () => {
+    m.status.mockResolvedValue({ warn_no_finance_approver: false, approval_situation: "org_admins", message: "You have no Finance Approver: another Org Admin (never the requester) approves your credit notes." });
+    render(<MemoryRouter><UserManagementPage /></MemoryRouter>);
+    expect(await screen.findByTestId("no-finance-approver-warning")).toHaveTextContent("another Org Admin (never the requester) approves");
   });
 
   it("shows no warning once there is one", async () => {
-    m.status.mockResolvedValue({ warn_no_finance_approver: false });
+    m.status.mockResolvedValue({ warn_no_finance_approver: false, approval_situation: "finance_approver", message: null });
     render(<MemoryRouter><UserManagementPage /></MemoryRouter>);
     await screen.findAllByRole("button", { name: /Invite User/ });
     expect(screen.queryByTestId("no-finance-approver-warning")).toBeNull();

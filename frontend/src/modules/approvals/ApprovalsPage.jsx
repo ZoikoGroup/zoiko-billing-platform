@@ -113,9 +113,8 @@ function Diff({ rows }) {
 
 // Who decides, by situation (the server says which one applies).
 export function introFor(mode) {
-  if (mode === "org_admins") return "Your organization has no Finance Approver, so another Org Admin decides (never the person who asked).";
-  if (mode === "sole_admin") return "You're the only admin: you can approve your own requests after confirming. Add a Finance Approver for a second check.";
-  return "A Finance Approver decides these.";
+  if (mode === "org_admins" || mode === "sole_admin") return "Requests waiting for a decision.";
+  return "A Finance Approver decides these.";  // the other situations are explained once, in the message below (from the server)
 }
 
 export default function ApprovalsPage({ onChanged }) {
@@ -181,16 +180,11 @@ export default function ApprovalsPage({ onChanged }) {
 
       <SuccessMessage message={done} onDismiss={() => setDone(null)} />
 
-      {!isFa && data?.approver_situation && !data.approver_situation.has_finance_approver && !data.fallback_banner && (
+      {/* ONE message for the situation (same text as User Management: GET /users/approver-status) */}
+      {!isFa && data?.approver_situation && !data.approver_situation.has_finance_approver && (
         <div role="status" data-testid="fallback-banner" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          {data.approver_situation.banner}{" "}
+          {data.approver_situation.message || data.approver_situation.banner}{" "}
           <Link to={data.approver_situation.link} className="font-medium underline">Add a Finance Approver</Link>
-        </div>
-      )}
-      {data?.fallback_banner && (
-        <div role="status" data-testid="fallback-banner" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          {data.fallback_banner.message}{" "}
-          <Link to={data.fallback_banner.link} className="font-medium underline">Add a Finance Approver</Link>
         </div>
       )}
 

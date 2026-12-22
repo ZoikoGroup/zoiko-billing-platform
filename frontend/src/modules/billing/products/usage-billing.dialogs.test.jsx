@@ -33,15 +33,15 @@ async function renderPage() {
 }
 
 async function openCreate() {
-  fireEvent.click(screen.getAllByRole("button", { name: "Create Meter" })[0]);
-  return screen.findByRole("dialog", { name: "Create Meter" });
+  fireEvent.click(screen.getAllByRole("button", { name: "New per-unit product" })[0]);
+  return screen.findByRole("dialog", { name: "New per-unit product" });
 }
 
 describe("Usage Billing dialogs", () => {
-  it("Create Meter: gated on name, calls productApi.create as a usage product, then closes", async () => {
+  it("New per-unit product: gated on name, calls productApi.create as a usage product, then closes", async () => {
     await renderPage();
     const dialog = await openCreate();
-    const create = within(dialog).getByRole("button", { name: "Create Meter" });
+    const create = within(dialog).getByRole("button", { name: "New per-unit product" });
     expect(create).toBeDisabled();
     fireEvent.change(fieldIn(dialog, "Meter Name *"), { target: { value: "Storage GB" } });
     fireEvent.change(fieldIn(dialog, "Unit Price *"), { target: { value: "0.25" } });
@@ -54,25 +54,26 @@ describe("Usage Billing dialogs", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("Test API Event: Send Event renders the simulated event (no API call); Close closes", async () => {
+  it("Price preview: Calculate shows quantity x unit price with no event id and no 'accepted' (no API call); Close closes", async () => {
     await renderPage();
     const callsBefore = m.usage.mock.calls.length + m.prodList.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Test API Calls" }));
-    const dialog = await screen.findByRole("dialog", { name: "Test API Event" });
+    const dialog = await screen.findByRole("dialog", { name: "Price preview" });
     fireEvent.change(fieldIn(dialog, "Quantity"), { target: { value: "300" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Send Event" }));
-    const payload = await within(dialog).findByText(/"billed_amount": 3,/);
-    expect(payload).toHaveTextContent('"product_id": 1');
-    expect(payload).toHaveTextContent('"quantity": 300');
-    expect(payload).toHaveTextContent('"status": "accepted"');
-    // runTestEvent is a client-side simulation: it sets local state only.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Calculate" }));
+    expect(await within(dialog).findByText(/Preview only\. Nothing is recorded or billed\./, { selector: "p.mt-1" })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("300 x");
+    expect(dialog).toHaveTextContent("$3.00");
+    expect(dialog).not.toHaveTextContent("accepted");
+    expect(dialog).not.toHaveTextContent("evt_");
+    // the preview is a client-side calculation: it sets local state only.
     expect(m.usage.mock.calls.length + m.prodList.mock.calls.length).toBe(callsBefore);
     expect(m.create).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("Cancel closes the Create Meter dialog without calling the API", async () => {
+  it("Cancel closes the New per-unit product dialog without calling the API", async () => {
     await renderPage();
     const dialog = await openCreate();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));

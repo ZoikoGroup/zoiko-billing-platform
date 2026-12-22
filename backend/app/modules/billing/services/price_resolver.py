@@ -34,7 +34,7 @@ from app.modules.billing.models import (
 from app.modules.billing.services.settings_service import BillingConfigurationService
 from app.modules.billing.utils.currency_utils import round_money
 
-QUANTITY_PLACES = 4                      # the most decimals a priced quantity may have (2.5 hours, 0.0001 units)
+QUANTITY_PLACES = 2                      # the most decimals a priced quantity may have (2.5 hours); the same as a stored line (Numeric(12,2))
 
 logger = logging.getLogger("zoiko_billing")
 

@@ -132,3 +132,8 @@ Effort for the proposed text changes: about half a day including updating the te
 - Register row APP-OVERAGE-RATE-DROPPED is closed (see DECISIONS.md D-2026-12-22-1). Overage billing is a future feature, built only on customer demand.
 - Option 0 delivered: graduated and volume pricing now accept decimal quantities (up to 4 decimals; 422 beyond), use Decimal maths with no `int()` truncation, resolve tier boundaries for fractions, and round each line total half up to the currency's minor units. Whole-number results are unchanged. Tests: `tests/test_graduated_decimal_quantity.py` (22).
 - A line stores two decimals (`quantity Numeric(12,2)`), so the invoice wizard now accepts quantities with up to 2 decimals and refuses more with a message. Storing 3 to 4 decimals needs a migration to widen the quantity columns; that is not done (see the T2 report).
+
+## 12. Update, 22 Dec 2026 (product owner decisions)
+
+- Quantity limit is now 2 decimal places everywhere (API 422 beyond 2, service refusal, wizard step 0.01); this supersedes the 4-decimal limit in section 11 and removes the need for the storage migration. See DECISIONS.md D-2026-12-22-3.
+- The label and help-text table of section 10 is applied (wording only): page and sidebar "Per-unit products", "New per-unit product", "Billing frequency" (replaces Meter Type, same stored field), "Price preview" with "Calculate" and the note "Preview only. Nothing is recorded or billed." (no event id, no "accepted"), card hints "Products available for new lines" / "Hidden from new lines", the new deactivate text, "Export products", and the graduated-pricing help text at the top. The route `/billing/usage-billing` is unchanged.

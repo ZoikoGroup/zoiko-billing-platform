@@ -99,6 +99,7 @@ describe("Other tax approvals link", () => {
 });
 
 describe("Changed or already decided", () => {
+  afterEach(() => { who.role = "finance_approver"; });
   it("sends the version it showed and reloads the list on a conflict", async () => {
     listApprovals.mockResolvedValue({ items: [item({ version: "v1" })], counts: {} });
     approveItem.mockRejectedValue(Object.assign(new Error("This request changed after you opened it."), { status: 409 }));
@@ -111,14 +112,15 @@ describe("Changed or already decided", () => {
   });
 
   it("asks the only admin to confirm approving their own entry, then sends the confirmation", async () => {
+    who.role = "org_admin";
     listApprovals.mockResolvedValue({
       items: [item({ needs_confirmation: true, confirmation_question: "You are the only admin. Approve your own entry?" })],
       counts: {},
-      fallback_banner: { message: "Your organization has no Finance Approver, so an Org Admin decides these.", link: "/organization-admin/users" },
+      approver_situation: { mode: "sole_admin", has_finance_approver: false, link: "/organization-admin/users", message: "You're the only admin: you approve your own credit notes." },
     });
     approveItem.mockResolvedValue({});
     renderPage();
-    expect(await screen.findByTestId("fallback-banner")).toHaveTextContent(/no Finance Approver/);
+    expect(await screen.findByTestId("fallback-banner")).toHaveTextContent(/only admin: you approve your own/);
     await userEvent.click(await screen.findByRole("button", { name: "Approve Credit note CN-1" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByTestId("self-approval-question")).toHaveTextContent("You are the only admin. Approve your own entry?");
@@ -143,8 +145,8 @@ describe("ApprovalsPage intro and banner by situation", () => {
 
   it("the three intro texts", () => {
     expect(introFor("finance_approver")).toBe("A Finance Approver decides these.");
-    expect(introFor("org_admins")).toBe("Your organization has no Finance Approver, so another Org Admin decides (never the person who asked).");
-    expect(introFor("sole_admin")).toBe("You're the only admin: you can approve your own requests after confirming. Add a Finance Approver for a second check.");
+    expect(introFor("org_admins")).toBe("Requests waiting for a decision.");   // the situation is explained once, in the banner
+    expect(introFor("sole_admin")).toBe("Requests waiting for a decision.");
   });
 
   it("organization has a Finance Approver: that text, and no banner", async () => {
@@ -155,18 +157,19 @@ describe("ApprovalsPage intro and banner by situation", () => {
   });
 
   it("no Finance Approver and 2+ Org Admins: another Org Admin decides, and the add-Finance-Approver banner shows even with nothing waiting", async () => {
-    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: situation("org_admins") });
+    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: { ...situation("org_admins"), message: "You have no Finance Approver: another Org Admin (never the requester) approves your credit notes." } });
     renderPage();
-    expect(await screen.findByText(/another Org Admin decides \(never the person who asked\)/)).toBeInTheDocument();
-    const banner = screen.getByTestId("fallback-banner");
+    const banner = await screen.findByTestId("fallback-banner");
+    expect(banner).toHaveTextContent(/another Org Admin \(never the requester\) approves/);
+    expect(screen.getAllByTestId("fallback-banner")).toHaveLength(1);                      // never a duplicate
     expect(within(banner).getByRole("link", { name: "Add a Finance Approver" })).toHaveAttribute("href", "/organization-admin/users");
   });
 
   it("sole Org Admin: may approve their own after confirming, and the banner shows", async () => {
-    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: situation("sole_admin") });
+    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: { ...situation("sole_admin"), message: "You're the only admin: you approve your own credit notes after confirming." } });
     renderPage();
-    expect(await screen.findByText(/You're the only admin: you can approve your own requests after confirming/)).toBeInTheDocument();
-    expect(screen.getByTestId("fallback-banner")).toBeInTheDocument();
+    expect(await screen.findByText(/You're the only admin: you approve your own credit notes after confirming/)).toBeInTheDocument();
+    expect(screen.getAllByTestId("fallback-banner")).toHaveLength(1);
   });
 
   it("the Finance Approver's own intro is unchanged and has no banner", async () => {
