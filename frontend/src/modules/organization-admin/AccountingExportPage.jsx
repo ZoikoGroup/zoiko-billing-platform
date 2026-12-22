@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, Download, FileDown, Info, Link2, Package, Send } from "lucide-react";
-import { downloadExportJson, downloadExportPackage, getExportContext, listExportBatches, listExportTargets, runExport } from "../../service/accountingExportService";
+import { downloadExportJson, downloadExportPackage, getExportContext, listExportBatches, listExportDownloads, listExportTargets, runExport } from "../../service/accountingExportService";
+import { datePlaceholder, formatOrgDate, formatOrgDateTime, isoToOrgDate, orgDateToIso } from "../../utils/orgDate";
 import { PageHeader, Button, DataTable, Field, FORM_CONTROL_CLASS, Select } from "../../components/billing-ui";
 import { ErrorState, Spinner, StatusBadge } from "../../components/billing-shared";
-import { formatDisplayDate, formatDisplayDateTime } from "../../utils/billing-helpers";
 import PanelSection from "./PanelSection";
 
 const LABELS = { file_json: "JSON file download", zoikosuite: "ZoikoSuite" };
 const NOT_CONNECTED = "Not connected \u2014 available once your ZoikoSuite connection is set up";
 const NOTHING = "Nothing to export for this period";
+const WHEN_CONNECTED = "Available once ZoikoSuite is connected";
 
 /** INT-002 section 05 wording. The server derives the states; the screen only names them. */
 const DELIVERY = {
@@ -30,8 +31,8 @@ const RECON_COLOR = { MATCHED_AS_OF: GREEN, PARTIAL: AMBER, MISMATCH: RED };
 const NEUTRAL = "bg-slate-100 text-slate-600";
 const badge = (label, color) => <StatusBadge status={label} options={[{ value: label, label, color: color || NEUTRAL }]} />;
 
-const COLUMNS = [
-  { key: "period", label: "Period", mobileRole: "title", render: (b) => `${formatDisplayDate(b.period_start)} to ${formatDisplayDate(b.period_end)}` },
+const runColumns = (fmt) => [
+  { key: "period", label: "Period", mobileRole: "title", render: (b) => `${formatOrgDate(b.period_start, fmt)} to ${formatOrgDate(b.period_end, fmt)}` },
   { key: "target", label: "Target", render: (b) => labelOf(b.target) },
   { key: "records_sent", label: "Sent", numeric: true },
   { key: "records_failed", label: "Failed", numeric: true },
@@ -41,6 +42,32 @@ const COLUMNS = [
 
 /** Readable name for a target code; the code itself is never shown. */
 const labelOf = (code) => LABELS[code] || "Other target";
+
+const downloadColumns = (fmt, sellerName) => [
+  { key: "when", label: "Downloaded", mobileRole: "title", render: (d) => formatOrgDateTime(d.downloaded_at, fmt) },
+  { key: "by", label: "Downloaded by", render: (d) => d.downloaded_by },
+  { key: "format", label: "Format", render: (d) => d.format },
+  { key: "file", label: "File", render: (d) => <span className="wrap-anywhere">{d.file}</span> },
+  { key: "seller", label: "Seller", render: (d) => sellerName(d.seller_entity_id) },
+  { key: "period", label: "Period", render: (d) => (d.period_start ? `${formatOrgDate(d.period_start, fmt)} to ${formatOrgDate(d.period_end, fmt)}` : "\u2014") },
+];
+
+/** A date typed in the organization's style (dd/mm/yyyy for India); the value handed up is always YYYY-MM-DD, or "" while incomplete. */
+function OrgDateInput({ id, value, onChange, format, min, max }) {
+  const [text, setText] = useState(isoToOrgDate(value, format));
+  useEffect(() => { setText((cur) => (orgDateToIso(cur, format) === value ? cur : isoToOrgDate(value, format))); }, [value, format]);
+  const iso = orgDateToIso(text, format);
+  const outOfRange = !!iso && ((min && iso < min) || (max && iso > max));
+  return (
+    <>
+      <input id={id} type="text" inputMode="numeric" autoComplete="off" className={FORM_CONTROL_CLASS} placeholder={datePlaceholder(format)}
+        value={text} aria-invalid={(!!text && !iso) || outOfRange || undefined}
+        onChange={(e) => { setText(e.target.value); onChange(orgDateToIso(e.target.value, format)); }} />
+      {text && !iso ? <p className="mt-1 text-xs text-red-700">Use {datePlaceholder(format)}.</p> : null}
+      {outOfRange ? <p className="mt-1 text-xs text-red-700">The end date is before the start date.</p> : null}
+    </>
+  );
+}
 
 /** Targets as the screen uses them. Old servers answer with plain codes only: ZoikoSuite is then treated as not connected (fail closed). */
 function normaliseTargets(res) {
@@ -64,13 +91,14 @@ function saveJsonFile(doc) {
   URL.revokeObjectURL(a.href);
 }
 
-/** Accounting export history: counts per batch and whether Billing and the target agree. */
+/** Accounting export: download a period for one seller (CSV + JSON package), or, once connected, send it to ZoikoSuite. */
 export default function AccountingExportPage() {
   const [batches, setBatches] = useState(null);
+  const [downloads, setDownloads] = useState([]);
   const [targets, setTargets] = useState([]);
-  const [target, setTarget] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+  const [sellerId, setSellerId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -80,12 +108,14 @@ export default function AccountingExportPage() {
   const load = useCallback(async () => {
     try {
       const [b, t] = await Promise.all([listExportBatches(), listExportTargets()]);
-      getExportContext().then((c) => setContext(c || null)).catch(() => setContext(null));
+      getExportContext().then((c) => {
+        setContext(c || null);
+        setSellerId((cur) => cur || (c?.default_seller_id ? String(c.default_seller_id) : ""));
+      }).catch(() => setContext(null));
+      listExportDownloads().then((d) => setDownloads(d?.items || [])).catch(() => setDownloads([]));
       setConnection(t?.connection || null);
-      const list = normaliseTargets(t);
       setBatches(b.items || []);
-      setTargets(list);
-      setTarget((cur) => cur || (list.find((x) => x.available) || {}).code || "");
+      setTargets(normaliseTargets(t));
       setError("");
     } catch (e) {
       setError(e?.message || "Could not load the export history.");
@@ -93,13 +123,21 @@ export default function AccountingExportPage() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const chosen = targets.find((t) => t.code === target);
-  const usable = !!chosen && chosen.available;
+  const fmt = context?.date_format || "DD-MM-YYYY";
+  const sellers = context?.sellers || [];
+  const sellerName = (id) => {
+    const s = sellers.find((x) => String(x.id) === String(id));
+    return s ? `${s.legal_name}${s.country_code ? ` (${s.country_code})` : ""}` : "All sellers";
+  };
+  const zoikosuite = targets.find((t) => t.code === "zoikosuite");
+  const connected = !!zoikosuite && zoikosuite.available;
+  const body = (extra = {}) => ({ period_start: start, period_end: end, ...(sellerId ? { seller_entity_id: Number(sellerId) } : {}), ...extra });
+  const ready = !!start && !!end && end >= start;
 
   const downloadPackage = async () => {
     setBusy(true); setNotice(""); setError("");
     try {
-      const res = await downloadExportPackage({ period_start: start, period_end: end });
+      const res = await downloadExportPackage(body());
       const blob = res?.data ?? res;
       if ((blob?.type || "").includes("json")) {
         setNotice(NOTHING);
@@ -110,6 +148,7 @@ export default function AccountingExportPage() {
         a.click();
         URL.revokeObjectURL(a.href);
         setNotice("Downloaded the CSV and JSON package with its manifest. Downloaded \u2014 not posted to ZoikoSuite.");
+        listExportDownloads().then((d) => setDownloads(d?.items || [])).catch(() => {});
       }
     } catch (e) {
       setError(e?.message || "The download failed.");
@@ -118,28 +157,34 @@ export default function AccountingExportPage() {
     }
   };
 
-  const submit = async () => {
-    if (!usable) return;
-    setBusy(true);
-    setNotice("");
-    setError("");
+  const downloadLegacy = async () => {
+    setBusy(true); setNotice(""); setError("");
     try {
-      if (target === "file_json") {
-        const doc = await downloadExportJson({ period_start: start, period_end: end });
-        if (!doc || doc.nothing_to_export || !(doc.records || []).length) {
-          setNotice(NOTHING);
-        } else {
-          saveJsonFile(doc);
-          setNotice(`Downloaded ${doc.record_count} records as a JSON file. Downloaded \u2014 not posted to ZoikoSuite.`);
-        }
+      const doc = await downloadExportJson(body());
+      if (!doc || doc.nothing_to_export || !(doc.records || []).length) {
+        setNotice(NOTHING);
       } else {
-        const res = await runExport({ target, period_start: start, period_end: end });
-        if (res?.nothing_to_export) {
-          setNotice(NOTHING);
-        } else {
-          await load();
-          setNotice("Export finished. The history below is up to date.");
-        }
+        saveJsonFile(doc);
+        setNotice(`Downloaded ${doc.record_count} records as a JSON file. Downloaded \u2014 not posted to ZoikoSuite.`);
+        listExportDownloads().then((d) => setDownloads(d?.items || [])).catch(() => {});
+      }
+    } catch (e) {
+      setError(e?.message || "The download failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendToZoikoSuite = async () => {
+    if (!connected) return;
+    setBusy(true); setNotice(""); setError("");
+    try {
+      const res = await runExport({ target: "zoikosuite", period_start: start, period_end: end });
+      if (res?.nothing_to_export) {
+        setNotice(NOTHING);
+      } else {
+        await load();
+        setNotice("Export finished. The history below is up to date.");
       }
     } catch (e) {
       setError(e?.message || "The export failed.");
@@ -150,9 +195,10 @@ export default function AccountingExportPage() {
 
   if (error && batches === null) return <ErrorState message={error} onRetry={load} />;
   if (batches === null) return <Spinner />;
+  const chosenSeller = sellers.find((s) => String(s.id) === String(sellerId));
   return (
     <div className="space-y-6">
-      <PageHeader title="Accounting export" description="Send invoices, payments, tax and credit/debit notes to your accounting system, or download them as a JSON file. Re-running a period never duplicates." icon={FileDown} />
+      <PageHeader title="Accounting export" description="Download your invoices, payments, tax and credit/debit notes for a period, one seller at a time. Re-running a period never duplicates." icon={FileDown} />
       {error ? (
         <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           <AlertCircle size={16} aria-hidden="true" className="mt-0.5 shrink-0" /><span>{error}</span>
@@ -165,51 +211,61 @@ export default function AccountingExportPage() {
 
       <PanelSection title="Export details" icon={Info} aria-label="Export details">
         <dl aria-label="Export context" className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {[["Organization", context?.organization], ["Seller", context?.seller], ["Destination", context?.destination || "ZoikoSuite"],
-            ["Environment", context?.environment], ["Data as of", context?.data_as_of ? formatDisplayDateTime(context.data_as_of, { zone: true }) : null]].map(([k, v]) => (
+          {[["Organization", context?.organization], ["Seller", chosenSeller ? sellerName(chosenSeller.id) : context?.seller],
+            ["Destination", context?.destination || "File download"], ["Environment", context?.environment || "Production"],
+            ["Data as of", context?.data_as_of ? formatOrgDateTime(context.data_as_of, fmt) : null]].map(([k, v]) => (
             <div key={k} className="min-w-0">
               <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">{k}</dt>
-              <dd className="mt-1 text-sm font-medium text-slate-800 wrap-anywhere">{v || "Not recorded"}</dd>
+              <dd className="mt-1 text-sm font-medium text-slate-800 wrap-anywhere">{v || "\u2014"}</dd>
             </div>
           ))}
         </dl>
       </PanelSection>
 
+      <PanelSection title="Export a period" icon={FileDown} aria-label="Export a period" description="Choose the seller and the dates to include.">
+        <div className="mt-5 grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Field label="Seller" htmlFor="export-seller" className="sm:col-span-2 lg:col-span-1">
+            <Select id="export-seller" value={sellerId} onChange={setSellerId} placeholder="All sellers"
+              options={sellers.map((s) => ({ value: String(s.id), label: `${s.legal_name}${s.country_code ? ` (${s.country_code})` : ""}${s.is_default ? " \u2014 primary" : ""}` }))} />
+          </Field>
+          <Field label="From" htmlFor="export-from">
+            <OrgDateInput id="export-from" value={start} onChange={setStart} format={fmt} max={end || undefined} />
+          </Field>
+          <Field label="To" htmlFor="export-to">
+            <OrgDateInput id="export-to" value={end} onChange={setEnd} format={fmt} min={start || undefined} />
+          </Field>
+        </div>
+        <div className="mt-5 flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
+          <Button variant="primary" icon={Package} onClick={downloadPackage} disabled={busy || !ready}>Download CSV + JSON package</Button>
+        </div>
+        <details className="mt-4 rounded-xl border border-slate-200 p-3" data-testid="legacy-format">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-700">Legacy format</summary>
+          <p className="mt-2 text-xs leading-5 text-slate-600">
+            The older single JSON file. Kept for systems that already read it; it has no manifest or CSV files. New work should use the CSV + JSON package above.
+          </p>
+          <div className="mt-3"><Button icon={Download} onClick={downloadLegacy} disabled={busy || !ready}>Download JSON file (legacy)</Button></div>
+        </details>
+      </PanelSection>
+
       <PanelSection title="ZoikoSuite" icon={Link2} aria-label="ZoikoSuite connection"
         description={connection?.state === "CONNECTED" ? "Connected" : <>Not connected &middot; {connection?.detail || "Connection unavailable"}</>}
-        action={connection?.state === "CONNECTED" ? null : (
-          <div className="flex flex-wrap gap-2">
-            <Button icon={Send} disabled aria-disabled="true">Send to ZoikoSuite</Button>
-            <Button disabled aria-disabled="true">Check connection</Button>
+        action={(
+          <div className="flex flex-wrap gap-2" title={connected ? undefined : WHEN_CONNECTED}>
+            <Button icon={Send} onClick={sendToZoikoSuite} disabled={!connected || busy || !ready} aria-disabled={!connected || undefined}
+              title={connected ? undefined : WHEN_CONNECTED}>Send to ZoikoSuite</Button>
+            <Button disabled={!connected} aria-disabled={!connected || undefined} title={connected ? undefined : WHEN_CONNECTED}>Check connection</Button>
           </div>
         )}>
         <p className="mt-4 border-t border-slate-100 pt-4 text-xs leading-5 text-slate-600">Downloading a file is not the same as posting to ZoikoSuite. Nothing is marked as matched until ZoikoSuite confirms it.</p>
       </PanelSection>
 
-      <PanelSection title="Export a period" icon={FileDown} aria-label="Export a period" description="Choose where to send the records and which dates to include.">
-        <div className="mt-5 grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Target" htmlFor="export-target" className="sm:col-span-2 lg:col-span-1">
-            <Select id="export-target" value={target} onChange={setTarget} placeholder=""
-              options={targets.map((t) => ({ value: t.code, label: t.available ? t.label : `${t.label} (not connected)`, disabled: !t.available }))} />
-          </Field>
-          <Field label="From" htmlFor="export-from">
-            <input id="export-from" type="date" className={FORM_CONTROL_CLASS} value={start} max={end || undefined} onChange={(e) => setStart(e.target.value)} />
-          </Field>
-          <Field label="To" htmlFor="export-to">
-            <input id="export-to" type="date" className={FORM_CONTROL_CLASS} value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} />
-          </Field>
-        </div>
-        {targets.filter((t) => !t.available).map((t) => (
-          <p key={t.code} className="mt-3 text-xs text-slate-600">{t.label}: {t.reason}</p>
-        ))}
-        <div className="mt-5 flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
-          <Button icon={Package} onClick={downloadPackage} disabled={busy || !start || !end}>Download CSV + JSON package</Button>
-          <Button variant="primary" icon={target === "file_json" ? Download : Send} onClick={submit} disabled={busy || !usable || !start || !end}>{target === "file_json" ? "Download JSON file" : "Export period"}</Button>
-        </div>
-      </PanelSection>
+      <DataTable caption="Downloads" columns={downloadColumns(fmt, sellerName)} data={downloads} rowKey={(d) => d.id}
+        emptyTitle="No downloads yet" emptyMessage="Choose a period and download it." emptyIcon={FileDown} />
 
-      <DataTable caption="Accounting export history" columns={COLUMNS} data={batches} rowKey={(b) => b.id}
-        emptyTitle="No exports yet" emptyMessage="Choose a period and export it." emptyIcon={FileDown} />
+      {batches.length ? (
+        <DataTable caption="ZoikoSuite runs" columns={runColumns(fmt)} data={batches} rowKey={(b) => b.id}
+          emptyTitle="No ZoikoSuite runs" emptyMessage="" emptyIcon={FileDown} />
+      ) : null}
     </div>
   );
 }

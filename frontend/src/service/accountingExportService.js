@@ -4,6 +4,8 @@ import { api } from "./api";
 const B = "/billing/accounting-export";
 export const listExportTargets = () => api.get(`${B}/targets`);
 export const getExportContext = () => api.get(`${B}/context`);
+/** Who downloaded which export file and when (a download is not a ZoikoSuite run). */
+export const listExportDownloads = () => api.get(`${B}/downloads`);
 export const listExportBatches = (limit = 50) => api.get(`${B}/batches`, { params: { limit } });
 export const runExport = (body) => api.post(`${B}/batches`, body);
 /** Tenant JSON file download: the body is the document (audit-logged server side); nothing is written on the server. */

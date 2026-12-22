@@ -472,18 +472,26 @@ def approver_status(current_user=Depends(get_current_org_admin), db: Session = D
     """Role descriptions for the picker, and the warning shown when the organization has only one admin and no Finance
     Approver (its approvals then go to Zoiko's platform approver). Counts active users of this organization only."""
     from app.core.dependencies import ROLE_CREATION_RULES, get_organization_id
+    from app.modules.tax import approval_fallback
 
     org_id = get_organization_id(current_user)
     active = db.query(User).filter(User.organization_id == org_id, User.is_active == True)  # noqa: E712
     admins = active.filter(User.role == UserRole.ORG_ADMIN).count()
     approvers = active.filter(User.role == UserRole.FINANCE_APPROVER).count()
     warn = admins <= 1 and approvers == 0
+    # One source of truth for every "who approves my changes" message (User Management, Approvals, Tax governance).
+    if approvers > 0:
+        situation, message = "finance_approver", None
+    elif admins <= 1:
+        situation, message = "sole_admin", approval_fallback.MESSAGES["sole_admin"]
+    else:
+        situation, message = "org_admins", approval_fallback.MESSAGES["org_admins"]
     return {
         "roles": [{"role": r, "description": ROLE_DESCRIPTIONS[r]}
                   for r in ["org_admin", *ROLE_CREATION_RULES[current_user.role.value]]],
         "assignable_roles": list(ROLE_CREATION_RULES[current_user.role.value]),   # what this user may give to someone
         "active_org_admins": admins, "active_finance_approvers": approvers, "warn_no_finance_approver": warn,
-        "message": "Approvals will go to Zoiko until you add a Finance Approver." if warn else None,
+        "approval_situation": situation, "message": message,
     }
 
 

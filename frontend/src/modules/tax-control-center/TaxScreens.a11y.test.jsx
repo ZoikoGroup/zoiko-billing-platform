@@ -27,7 +27,7 @@ const { current, tcc, exportSvc, commercial } = vi.hoisted(() => ({
     "listFxPolicies", "getFxStatus", "listFxRates", "approveFxPolicy", "retireFxPolicy", "createFxPolicy", "loadFxRate",
     "getSourceLicences", "getVerificationStatus",
   ].map((k) => [k, vi.fn()])),
-  exportSvc: { getExportContext: vi.fn(), downloadExportPackage: vi.fn(), downloadExportJson: vi.fn(), listExportBatches: vi.fn(), listExportTargets: vi.fn(), runExport: vi.fn() },
+  exportSvc: { getExportContext: vi.fn(), downloadExportPackage: vi.fn(), downloadExportJson: vi.fn(), listExportBatches: vi.fn(), listExportTargets: vi.fn(), runExport: vi.fn(), listExportDownloads: vi.fn() },
   commercial: { getWebhookInboxSummary: vi.fn(), getWebhookInboxEvents: vi.fn(), replayWebhookInboxEvent: vi.fn() },
 }));
 
@@ -38,6 +38,7 @@ vi.mock("../../service/accountingExportService", () => ({
   downloadExportPackage: (...a) => exportSvc.downloadExportPackage(...a),
   downloadExportJson: (...a) => exportSvc.downloadExportJson(...a),
   listExportBatches: (...a) => exportSvc.listExportBatches(...a),
+  listExportDownloads: (...a) => exportSvc.listExportDownloads(...a),
   listExportTargets: (...a) => exportSvc.listExportTargets(...a),
   runExport: (...a) => exportSvc.runExport(...a),
 }));
@@ -68,7 +69,8 @@ const scope = (myGates = []) => ({
 beforeEach(() => {
   Object.values(tcc).forEach((f) => f.mockReset());
   Object.values(exportSvc).forEach((f) => f.mockReset());
-  exportSvc.getExportContext.mockResolvedValue({ organization: "Acme Ltd", seller: "Not recorded", destination: "ZoikoSuite", environment: "development", data_as_of: "2026-12-14T10:00:00+00:00" });
+  exportSvc.getExportContext.mockResolvedValue({ organization: "Acme Ltd", seller: "Acme Ltd", destination: "File download", environment: "Production", date_format: "DD-MM-YYYY", sellers: [{ id: 1, legal_name: "Acme Ltd", country_code: "GB", is_default: true }], default_seller_id: 1, data_as_of: "2026-12-14T10:00:00+00:00" });
+  exportSvc.listExportDownloads.mockResolvedValue({ items: [] });
   Object.values(commercial).forEach((f) => f.mockReset());
 });
 afterEach(() => cleanup());
@@ -186,14 +188,14 @@ describe("axe scan of the tax and compliance screens (WCAG 2.2 A/AA rules jsdom 
   });
 
   it("Accounting export has a table caption and announces a finished export (fixed in P2-7)", async () => {
-    exportSvc.listExportTargets.mockResolvedValue({ items: ["zoikosuite"], targets: [{ code: "zoikosuite", label: "ZoikoSuite", available: true }] });
+    exportSvc.listExportTargets.mockResolvedValue({ connection: { state: "CONNECTED" }, items: ["zoikosuite"], targets: [{ code: "zoikosuite", label: "ZoikoSuite", available: true }] });
     exportSvc.listExportBatches.mockResolvedValue({ items: [{ id: 1, period_start: "2026-11-01", period_end: "2026-11-30", target: "file_json", records_sent: 1, records_failed: 0, reconciled: true, status: "completed" }] });
     exportSvc.runExport.mockResolvedValue({});
     wrap(<AccountingExportPage />);
-    await screen.findByRole("table", { name: "Accounting export history" });
-    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-11-01" } });
-    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-11-30" } });
-    fireEvent.click(screen.getByRole("button", { name: /export period/i }));
+    await screen.findByRole("table", { name: "ZoikoSuite runs" });
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "01/11/2026" } });
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "30/11/2026" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to ZoikoSuite" }));
     expect(await screen.findByText(/Export finished/)).toBeInTheDocument();
     expect(screen.getByRole("status", { hidden: false })).toHaveTextContent(/Export finished/);
   });

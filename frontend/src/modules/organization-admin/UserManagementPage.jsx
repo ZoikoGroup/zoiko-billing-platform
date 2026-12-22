@@ -402,13 +402,12 @@ export default function OrgAdminUserManagementPage() {
         </button>
       </div>
 
-      {approverStatus?.warn_no_finance_approver ? (
+      {approverStatus?.message && approverStatus?.approval_situation !== "finance_approver" ? (
         <div role="status" data-testid="no-finance-approver-warning" className="mb-6 flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm"
           style={{ background: "#FFFBEB", borderColor: "#FCD34D", color: "#78350F" }}>
           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
           <p>
-            <span className="font-semibold">{approverStatus.message || "Approvals will go to Zoiko until you add a Finance Approver."}</span>{" "}
-            Invite a user as Finance Approver to have your own organization check credit notes, refunds, tax changes and period close.
+            {approverStatus.message}
           </p>
         </div>
       ) : null}

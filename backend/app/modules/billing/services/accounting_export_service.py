@@ -21,6 +21,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Dict, List, Optional
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, NotFoundException
@@ -77,15 +78,34 @@ class AccountingExportService:
 
     # ── candidates: what Billing holds for the period (read only) ─────────────
 
-    def _candidates(self, org: int, start: date, end: date) -> List[dict]:
+    def _seller_filter(self, org: int, seller_entity_id: Optional[int]):
+        """Validate the seller belongs to this organization (a foreign id is a 404) and say which documents belong to it.
+        Documents with no seller recorded (older ones) belong to the organization's default seller."""
+        if seller_entity_id is None:
+            return None
+        from app.modules.tax.legal_entity_service import LegalEntityService
+
+        entity = LegalEntityService(self.db).get_entity(seller_entity_id, org)
+        return entity
+
+    def _candidates(self, org: int, start: date, end: date, seller_entity_id: Optional[int] = None) -> List[dict]:
         db = self.db
+        seller = self._seller_filter(org, seller_entity_id)
+
+        def _mine(col):
+            if seller is None:
+                return None
+            return or_(col == seller.id, col.is_(None)) if seller.is_default else (col == seller.id)
         out: List[dict] = []
         codes = {c.id: c.customer_code for c in db.query(BillingCustomer.id, BillingCustomer.customer_code)
                  .filter(BillingCustomer.organization_id == org).all()}
 
-        invoices = (db.query(Invoice).filter(Invoice.organization_id == org, Invoice.deleted_at.is_(None),
-                                             Invoice.status != InvoiceStatus.DRAFT,
-                                             Invoice.issue_date >= start, Invoice.issue_date <= end).all())
+        iq = db.query(Invoice).filter(Invoice.organization_id == org, Invoice.deleted_at.is_(None),
+                                      Invoice.status != InvoiceStatus.DRAFT,
+                                      Invoice.issue_date >= start, Invoice.issue_date <= end)
+        if seller is not None:
+            iq = iq.filter(_mine(Invoice.seller_entity_id))
+        invoices = iq.all()
         for i in invoices:
             out.append(dict(type="invoice", id=i.id, currency=i.currency or "", amount=_money(i.total_amount), data={
                 "number": i.invoice_number, "customer_code": codes.get(i.customer_id), "seller_entity_id": i.seller_entity_id,
@@ -105,9 +125,17 @@ class AccountingExportService:
                     "rate_percent": str(c.rate_percent), "tax_amount": _money(c.tax_amount),
                     "reporting_code": c.reporting_code, "reverse_charge": bool(c.is_reverse_charge)}))
 
-        payments = (db.query(Payment).filter(Payment.organization_id == org, Payment.deleted_at.is_(None),
-                                             Payment.status.in_([PaymentStatus.CLEARED, PaymentStatus.REFUNDED]),
-                                             Payment.payment_date >= start, Payment.payment_date <= end).all())
+        pq = db.query(Payment).filter(Payment.organization_id == org, Payment.deleted_at.is_(None),
+                                      Payment.status.in_([PaymentStatus.CLEARED, PaymentStatus.REFUNDED]),
+                                      Payment.payment_date >= start, Payment.payment_date <= end)
+        if seller is not None:
+            # A payment has no seller of its own: it belongs to the seller whose invoices it is allocated to.
+            from app.modules.billing.models import PaymentAllocation
+
+            allocated = (db.query(PaymentAllocation.payment_id).join(Invoice, Invoice.id == PaymentAllocation.invoice_id)
+                         .filter(PaymentAllocation.organization_id == org, _mine(Invoice.seller_entity_id)))
+            pq = pq.filter(Payment.id.in_(allocated))
+        payments = pq.all()
         for p in payments:
             out.append(dict(type="payment", id=p.id, currency=p.currency or "", amount=_money(p.amount), data={
                 "number": p.payment_number, "customer_code": codes.get(p.customer_id), "status": p.status.value,
@@ -115,9 +143,12 @@ class AccountingExportService:
                 "gateway_fee": _money(p.gateway_fee), "net_amount": _money(p.net_amount),
                 "exchange_rate": str(p.exchange_rate or 1)}))
 
-        notes = (db.query(CreditNote).filter(CreditNote.organization_id == org, CreditNote.deleted_at.is_(None),
-                                             CreditNote.status != CreditNoteStatus.DRAFT,
-                                             CreditNote.issue_date >= start, CreditNote.issue_date <= end).all())
+        nq = db.query(CreditNote).filter(CreditNote.organization_id == org, CreditNote.deleted_at.is_(None),
+                                         CreditNote.status != CreditNoteStatus.DRAFT,
+                                         CreditNote.issue_date >= start, CreditNote.issue_date <= end)
+        if seller is not None:
+            nq = nq.filter(_mine(CreditNote.seller_entity_id))
+        notes = nq.all()
         for n in notes:
             out.append(dict(type="credit_note", id=n.id, currency=n.currency or "", amount=_money(n.total_amount), data={
                 "number": n.credit_note_number, "customer_code": codes.get(n.customer_id), "invoice_id": n.invoice_id,
@@ -135,8 +166,11 @@ class AccountingExportService:
                                     "component_code": comp.component_code if comp else None,
                                     "credited_base": _money(t.credited_base), "credited_tax": _money(t.credited_tax)}))
 
-        debits = (db.query(DebitNote).filter(DebitNote.organization_id == org,
-                                             DebitNote.issue_date >= start, DebitNote.issue_date <= end).all())
+        dq = db.query(DebitNote).filter(DebitNote.organization_id == org,
+                                        DebitNote.issue_date >= start, DebitNote.issue_date <= end)
+        if seller is not None:
+            dq = dq.filter(_mine(DebitNote.seller_entity_id))
+        debits = dq.all()
         for n in debits:
             out.append(dict(type="debit_note", id=n.id, currency=n.currency, amount=_money(n.total_amount), data={
                 "number": n.debit_note_number, "customer_code": codes.get(n.customer_id), "invoice_id": n.invoice_id,
@@ -177,13 +211,13 @@ class AccountingExportService:
                 "connection is set up.")
 
     def download_json(self, organization_id: int, user_id: Optional[int], start: date, end: date,
-                      ip_address: Optional[str] = None) -> dict:
+                      ip_address: Optional[str] = None, seller_entity_id: Optional[int] = None) -> dict:
         """Tenant JSON export as a file download: the document is built for the caller's own organization only,
         returned in the response and audit-logged. Nothing is written to ACCOUNTING_EXPORT_DIR (that sink stays
         for internal/ops code paths that call run() with the file_json target)."""
         self._validate_period(start, end)
         self._require_reporting_certification(organization_id, "file_json")
-        keyed = self._candidates(organization_id, start, end)
+        keyed = self._candidates(organization_id, start, end, seller_entity_id)
         for c in keyed:
             c["key"] = idempotency_key(organization_id, "file_json", c["type"], c["id"],
                                        {"currency": c["currency"], "amount": c["amount"], "data": c["data"]})
@@ -193,8 +227,9 @@ class AccountingExportService:
                    for c in keyed]
         BillingAuditService(self.db).log(
             organization_id, user_id, BillingAuditAction.EXPORT, "AccountingExport", None,
-            new_values={"target": "file_json", "period_start": start, "period_end": end,
-                        "record_count": len(records), "batch_ref": batch_ref}, ip_address=ip_address)
+            new_values={"target": "file_json", "format": "json", "file": f"{batch_ref}.json", "seller_entity_id": seller_entity_id,
+                        "period_start": start, "period_end": end, "record_count": len(records), "batch_ref": batch_ref},
+            ip_address=ip_address)
         return {"nothing_to_export": not records, "batch": batch_ref, "period_start": start.isoformat(),
                 "period_end": end.isoformat(), "record_count": len(records), "records": records}
 
