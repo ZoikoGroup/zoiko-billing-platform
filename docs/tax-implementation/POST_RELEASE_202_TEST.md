@@ -83,3 +83,8 @@ Fix commit: the commit that adds this file (`git log -- docs/tax-implementation/
 ## Not covered
 
 Nothing here is verified against production data or a real mail server. The existing production super admins who have no MFA can be listed with `SELECT id, role FROM users WHERE role = 'SUPER_ADMIN' AND is_verified = false` (not run from here).
+
+## Follow-up (22 Dec 2026)
+
+- Observation 1 fixed: the three sidebar link components in `BillingShell.jsx` now set `aria-current="page"` from the same flag as the highlight (`data-nav-current`), so it is on the highlighted item on every route. `BillingShell.activeItem.test.jsx` now asserts, for every route and role it already walks, that the `aria-current` items equal the highlighted ones.
+- Observation 3 fixed: `pricing-plans.jsx` label is `text-slate-600`; axe on `/billing/products/pricing-plans` (added to the spec as the 14th page) shows no violation.

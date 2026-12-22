@@ -558,6 +558,7 @@ const AXE_PAGES = [
   ["Accounting export (US)", US_ADMIN, "/organization-admin/accounting-export", /Accounting export/],
   ["Accounting export (governed org)", WITH_FA, "/organization-admin/accounting-export", /Downloaded by/],
   ["Per-unit products", "billing@zoikolocal.com", "/billing/usage-billing", /Per-unit products/],
+  ["Pricing plans (products)", "billing@zoikolocal.com", "/billing/products/pricing-plans", /Pricing model/],
 ];
 test.describe("AX", () => {
 test.describe.configure({ mode: "default" });                        // one page failing must not skip the others
