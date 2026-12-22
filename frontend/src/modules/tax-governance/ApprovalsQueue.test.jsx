@@ -56,8 +56,8 @@ describe("Finance Approver queue", () => {
 });
 
 describe("Tax governance navigation groups", () => {
-  it("puts every section in one of Setup, Work queues, Reports, Approvals and keeps all routes", () => {
-    expect(GOVERNANCE_GROUPS).toEqual(["Setup", "Work queues", "Reports", "Approvals", "Advanced"]);
+  it("puts every section in one of Overview, Setup, Activity, Reports, Advanced and keeps all routes", () => {
+    expect(GOVERNANCE_GROUPS).toEqual(["Overview", "Setup", "Activity", "Reports", "Advanced"]);
     const keys = GOVERNANCE_SECTIONS.map((s) => s.key);
     expect(new Set(keys).size).toBe(keys.length);
     GOVERNANCE_SECTIONS.forEach((s) => expect(GOVERNANCE_GROUPS).toContain(s.group));
@@ -65,7 +65,12 @@ describe("Tax governance navigation groups", () => {
       "transactions", "rates", "reports", "liabilities", "rule-history", "india-evidence", "failed-calculations", "shadow", "remediation", "retro", "mfa"];
     before.forEach((k) => expect(keys).toContain(k));
     expect(keys).toContain("approvals");                                                            // the old route still resolves (it redirects)
-    ["mfa", "shadow", "retro", "remediation", "transactions", "rates"].forEach((k) => expect(GOVERNANCE_SECTIONS.find((s) => s.key === k).group).toBe("Advanced"));
+    const groupOf = (k) => GOVERNANCE_SECTIONS.find((s) => s.key === k).group;
+    ["entities", "registrations", "classification", "customers", "providers", "rates", "mfa"].forEach((k) => expect(groupOf(k)).toBe("Setup"));
+    ["review", "transactions", "failed-calculations", "remediation", "activations", "approvals"].forEach((k) => expect(groupOf(k)).toBe("Activity"));
+    ["reports", "liabilities", "rule-history", "india-evidence"].forEach((k) => expect(groupOf(k)).toBe("Reports"));
+    ["shadow", "retro", "regime"].forEach((k) => expect(groupOf(k)).toBe("Advanced"));
+    expect(groupOf("overview")).toBe("Overview");
     expect(GOVERNANCE_SECTIONS.find((s) => s.key === "approvals").redirectTo).toBe("/billing/approvals");
   });
 });

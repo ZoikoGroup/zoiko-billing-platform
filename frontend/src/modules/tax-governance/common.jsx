@@ -86,13 +86,15 @@ export function useTenantNames() {
 export function useLegalEntities(reloadKey = 0) {
   const [entities, setEntities] = useState([]);
   const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     let cancelled = false;
     fetchAllPages(listLegalEntities).then((all) => { if (!cancelled) setEntities(all); })
-      .catch((err) => { if (!cancelled) setError(err?.message || "Couldn't load legal entities."); });
+      .catch((err) => { if (!cancelled) setError(err?.message || "Couldn't load legal entities."); })
+      .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [reloadKey]);
-  return { entities, error };
+  return { entities, error, loading };
 }
 
 export function EntitySelect({ entities, value, onChange }) {

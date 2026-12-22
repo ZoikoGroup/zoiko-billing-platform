@@ -308,7 +308,9 @@ const SECTION_KEYS = ["overview", "entities", "registrations", "classification",
 test("TG1 header text; an entity named NA shows Details missing and Complete details with a working link", async ({ browser }) => {
   const us = await as(browser, US_ADMIN);
   await us.page.goto("/billing/tax/governance/overview");
-  await expect(us.page.getByText("Tax activations are approved by Zoiko. Other proposals are approved by your Finance Approver, or, if you have none, by another Org Admin")).toBeVisible();
+  await us.page.getByRole("button", { name: "How tax works" }).click();   // the routing text moved into this panel (24 Dec 2026)
+  await expect(us.page.getByRole("dialog", { name: "How tax works" }).getByText("Tax activations are approved by Zoiko. Other proposals are approved by your Finance Approver, or, if you have none, by another Org Admin")).toBeVisible();
+  await us.page.keyboard.press("Escape");
   await expect(us.page.getByText("Details missing")).toBeVisible();
   await shot(us.page, "TG1-1-complete-this-entity");
   await us.page.getByRole("link", { name: "Complete details" }).click();
@@ -318,29 +320,31 @@ test("TG1 header text; an entity named NA shows Details missing and Complete det
   await us.ctx.close();
 });
 
-test("TG2 Advanced collapsed; provider tabs hidden for a legacy org, shown for a governed one", async ({ browser }) => {
+test("TG2 one tab per group; provider pages hidden for a legacy org, shown for a governed one", async ({ browser }) => {
+  const tabs = (page) => page.getByRole("navigation", { name: "Tax governance sections" });
   const legacy = await as(browser, IN_ADMIN);
   await legacy.page.goto("/billing/tax/governance/overview");
-  const nav = legacy.page.getByRole("navigation", { name: "Tax governance sections" });
-  await expect(nav).toBeVisible();
-  expect(await legacy.page.getByTestId("advanced-tabs").evaluate((el) => el.open)).toBe(false);
-  await expect(nav.getByRole("link", { name: "Provider connections" })).toHaveCount(0);
-  await expect(nav.getByRole("link", { name: "Provider transactions" })).toHaveCount(0);
-  await expect(nav.getByRole("link", { name: "Failed calculations" })).toHaveCount(0);
+  await expect(tabs(legacy.page)).toBeVisible();
+  await expect(tabs(legacy.page).getByRole("link")).toHaveText(["Overview", "Setup", "Activity", "Reports", "Advanced"]);
   await shot(legacy.page, "TG2-1-legacy-org-tabs");
-  await legacy.page.getByTestId("advanced-tabs").locator("summary").click();
-  await expect(nav.getByRole("link", { name: "Reference rates" })).toBeVisible();
-  await shot(legacy.page, "TG2-2-legacy-advanced-open");
+  await legacy.page.goto("/billing/tax/governance/entities");
+  const setup = legacy.page.getByRole("navigation", { name: "Setup pages" });
+  await expect(setup.getByRole("link", { name: "Provider connections" })).toHaveCount(0);
+  await expect(setup.getByRole("link", { name: "Reference rates" })).toBeVisible();
+  await legacy.page.goto("/billing/tax/governance/review");
+  const act = legacy.page.getByRole("navigation", { name: "Activity pages" });
+  await expect(act.getByRole("link", { name: "Provider transactions" })).toHaveCount(0);
+  await expect(act.getByRole("link", { name: "Failed calculations" })).toHaveCount(0);
+  await shot(legacy.page, "TG2-2-legacy-activity-list");
   await legacy.ctx.close();
 
   const gov = await as(browser, WITH_FA);
-  await gov.page.goto("/billing/tax/governance/overview");
-  const gnav = gov.page.getByRole("navigation", { name: "Tax governance sections" });
-  await expect(gnav.getByRole("link", { name: "Provider connections" })).toBeVisible();
-  await expect(gnav.getByRole("link", { name: "Failed calculations" })).toBeVisible();
-  expect(await gov.page.getByTestId("advanced-tabs").evaluate((el) => el.open)).toBe(false);
-  await gov.page.getByTestId("advanced-tabs").locator("summary").click();
-  await expect(gnav.getByRole("link", { name: "Provider transactions" })).toBeVisible();
+  await gov.page.goto("/billing/tax/governance/entities");
+  await expect(gov.page.getByRole("navigation", { name: "Setup pages" }).getByRole("link", { name: "Provider connections" })).toBeVisible();
+  await gov.page.goto("/billing/tax/governance/review");
+  const gact = gov.page.getByRole("navigation", { name: "Activity pages" });
+  await expect(gact.getByRole("link", { name: "Failed calculations" })).toBeVisible();
+  await expect(gact.getByRole("link", { name: "Provider transactions" })).toBeVisible();
   await shot(gov.page, "TG2-3-governed-org-tabs");
   await gov.ctx.close();
 });
@@ -354,7 +358,7 @@ test("TG3 the Finance Approver queue route redirects to Approvals; every route l
   for (const key of SECTION_KEYS.filter((k) => k !== "approvals")) {
     await gov.page.goto(`/billing/tax/governance/${key}`);
     await expect(gov.page, `route ${key} stays`).toHaveURL(new RegExp(`/billing/tax/governance/${key}$`));
-    await expect(gov.page.getByRole("heading", { name: "Tax governance" }).first(), `heading on ${key} (url ${gov.page.url()})`).toBeVisible();
+    await expect(gov.page.getByRole("heading", { name: /^Tax (governance|overview)$/ }).first(), `heading on ${key} (url ${gov.page.url()})`).toBeVisible();
     const current = gov.page.locator("aside [data-nav-current='true']");
     await expect(current, `sidebar items highlighted on ${key}`).toHaveCount(1).catch(async (e) => {
       notes.push(`TG3: route ${key}: ${await current.count()} sidebar items marked current (expected 1)`);
@@ -552,8 +556,8 @@ const AXE_PAGES = [
   ["Approvals (two admins)", TWO_A, "/billing/approvals", /Approvals/],
   ["Approvals (with FA)", WITH_FA, "/billing/approvals", /Approvals/],
   ["Tax governance overview (NA entity)", US_ADMIN, "/billing/tax/governance/overview", /Details missing/],
-  ["Tax governance overview (legacy)", IN_ADMIN, "/billing/tax/governance/overview", /Tax governance/],
-  ["Tax governance overview (governed)", WITH_FA, "/billing/tax/governance/overview", /Tax governance/],
+  ["Tax governance overview (legacy)", IN_ADMIN, "/billing/tax/governance/overview", /Tax overview/],
+  ["Tax governance overview (governed)", WITH_FA, "/billing/tax/governance/overview", /Tax overview/],
   ["Accounting export (IN)", IN_ADMIN, "/organization-admin/accounting-export", /Accounting export/],
   ["Accounting export (US)", US_ADMIN, "/organization-admin/accounting-export", /Accounting export/],
   ["Accounting export (governed org)", WITH_FA, "/organization-admin/accounting-export", /Downloaded by/],

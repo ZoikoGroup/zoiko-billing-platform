@@ -1,16 +1,18 @@
 import {
   History, Lock,
 } from "lucide-react";
-import { NavLink, Navigate, useLocation, useParams } from "react-router-dom";
+import { useState } from "react";
+import { Link, NavLink, Navigate, useLocation, useParams } from "react-router-dom";
 import {
   AlertOctagon, AlertTriangle, BadgeCheck, BarChart3, Building2, ClipboardList, Copy, FileCheck2, Globe2, KeyRound, LayoutDashboard, Package,
-  Percent, PlugZap, Scale, ScrollText, ShieldCheck, UserCheck, UserSquare2, Wrench,
+  Percent, Plus, PlugZap, Scale, ScrollText, ShieldCheck, UserCheck, UserSquare2, Wrench,
 } from "lucide-react";
 
 import { getStoredUser } from "../../api/client";
-import { PageHeader } from "../../components/billing-ui";
+import { ROLE_LABELS } from "../../config/roles";
 import { MUTED, PANEL, STRONG } from "../tax-control-center/shared";
-import { canReadTenantTax, useLegalEntities } from "./common";
+import { canPropose, canReadTenantTax, useLegalEntities } from "./common";
+import { HowTaxWorks, HowTaxWorksButton } from "./OverviewParts";
 import { regimeIs } from "./regime";
 import { EntitiesScreen, OverviewScreen, RegimeScreen } from "./EntityScreens";
 import { ActivationsScreen, ObligationsScreen } from "./ObligationScreens";
@@ -31,34 +33,34 @@ import { RetroScreen } from "./RetroScreen";
  * Configuration pages are untouched: a legacy-manual tenant keeps working
  * exactly as before until a regime switch is approved. */
 
-// Navigation only: the four groups below arrange the same sections and keep every route (/billing/tax/governance/<key>).
-// "Advanced" holds the technical screens, collapsed by default. governedOnly sections are listed only once an entity is governed
+// Navigation only: the five groups below arrange the same sections and keep every route (/billing/tax/governance/<key>).
+// One underline tab per group; the pages of the current group show as a secondary list. "Advanced" holds the technical screens. governedOnly sections are listed only once an entity is governed
 // (their routes always work). The old "Finance Approver queue" is the Approvals page (/billing/approvals).
-export const GOVERNANCE_GROUPS = ["Setup", "Work queues", "Reports", "Approvals", "Advanced"];
+export const GOVERNANCE_GROUPS = ["Overview", "Setup", "Activity", "Reports", "Advanced"];
 export const APPROVALS_PATH = "/billing/approvals";
 
 export const GOVERNANCE_SECTIONS = [
-  { key: "overview", group: "Setup", label: "Overview", icon: LayoutDashboard, element: OverviewScreen },
+  { key: "overview", group: "Overview", label: "Overview", icon: LayoutDashboard, element: OverviewScreen },
   { key: "entities", group: "Setup", label: "Legal entities", icon: Building2, element: EntitiesScreen },
   { key: "registrations", group: "Setup", label: "Registrations", icon: FileCheck2, element: ObligationsScreen },
   { key: "classification", group: "Setup", label: "Product classification", icon: Package, element: ClassificationScreen },
   { key: "customers", group: "Setup", label: "Customer tax evidence", icon: UserSquare2, element: CustomerEvidenceScreen },
   { key: "providers", group: "Setup", label: "Provider connections", icon: PlugZap, element: ProviderConnectionsScreen, governedOnly: true },
-  { key: "rates", group: "Advanced", label: "Reference rates", icon: Percent, element: ReferenceRatesScreen },
-  { key: "mfa", group: "Advanced", label: "MFA", icon: KeyRound, element: MfaScreen },
-  { key: "review", group: "Work queues", label: "Review items", icon: ClipboardList, element: ReviewItemsScreen },
-  { key: "transactions", group: "Advanced", label: "Provider transactions", icon: AlertOctagon, element: ProviderTransactionsScreen, governedOnly: true },
-  { key: "failed-calculations", group: "Work queues", label: "Failed calculations", icon: AlertTriangle, element: FailedCalculationsScreen, visibleTo: canReadTaxReports, governedOnly: true },
-  { key: "remediation", group: "Advanced", label: "Remediation", icon: Wrench, element: RemediationScreen },
+  { key: "rates", group: "Setup", label: "Reference rates", icon: Percent, element: ReferenceRatesScreen },
+  { key: "mfa", group: "Setup", label: "MFA", icon: KeyRound, element: MfaScreen },
+  { key: "review", group: "Activity", label: "Review items", icon: ClipboardList, element: ReviewItemsScreen },
+  { key: "transactions", group: "Activity", label: "Provider transactions", icon: AlertOctagon, element: ProviderTransactionsScreen, governedOnly: true },
+  { key: "failed-calculations", group: "Activity", label: "Failed calculations", icon: AlertTriangle, element: FailedCalculationsScreen, visibleTo: canReadTaxReports, governedOnly: true },
+  { key: "remediation", group: "Activity", label: "Remediation", icon: Wrench, element: RemediationScreen },
   { key: "reports", group: "Reports", label: "Reports", icon: BarChart3, element: ReportsScreen },
   { key: "liabilities", group: "Reports", label: "Tax liabilities", icon: Scale, element: LiabilityScreen, visibleTo: canReadTaxReports },
   { key: "rule-history", group: "Reports", label: "Rule history", icon: ScrollText, element: RuleHistoryScreen, visibleTo: canReadTaxReports },
   { key: "india-evidence", group: "Reports", label: "India evidence", icon: Globe2, element: IndiaEvidenceScreen, visibleTo: canReadTaxReports },
   { key: "shadow", group: "Advanced", label: "Shadow compare", icon: Copy, element: ShadowScreen },
   { key: "retro", group: "Advanced", label: "Retroactive analysis", icon: History, element: RetroScreen },
-  { key: "approvals", group: "Approvals", label: "Approvals", icon: UserCheck, element: ApprovalsQueueScreen, redirectTo: APPROVALS_PATH },
-  { key: "activations", group: "Approvals", label: "Activations", icon: BadgeCheck, element: ActivationsScreen },
-  { key: "regime", group: "Approvals", label: "Regime", icon: ShieldCheck, element: RegimeScreen },
+  { key: "approvals", group: "Activity", label: "Approvals", icon: UserCheck, element: ApprovalsQueueScreen, redirectTo: APPROVALS_PATH },
+  { key: "activations", group: "Activity", label: "Activations", icon: BadgeCheck, element: ActivationsScreen },
+  { key: "regime", group: "Advanced", label: "Regime", icon: ShieldCheck, element: RegimeScreen },
 ];
 
 function NoTenantAccess() {
@@ -84,6 +86,7 @@ function GovernanceShell({ user }) {
   const { section } = useParams();
   const location = useLocation();
   const { entities } = useLegalEntities();
+  const [howOpen, setHowOpen] = useState(false);
   const usesGoverned = entities.some((e) => regimeIs(e.tax_regime, "GOVERNED"));
   const visible = GOVERNANCE_SECTIONS.filter((s) => !s.visibleTo || s.visibleTo(user?.role));
   const current = visible.find((s) => s.key === section);
@@ -91,49 +94,68 @@ function GovernanceShell({ user }) {
   if (current.redirectTo) return <Navigate to={current.redirectTo} replace />;
   const navItems = visible.filter((s) => !s.redirectTo && (!s.governedOnly || usesGoverned || s.key === section));
   const Screen = current.element;
+  const tabs = GOVERNANCE_GROUPS.map((group) => ({ group, items: navItems.filter((s) => s.group === group) })).filter((t) => t.items.length);
+  const currentGroup = current.group;
+  const subItems = (tabs.find((t) => t.group === currentGroup)?.items) || [];
+  const onOverview = current.key === "overview";
+  const role = ROLE_LABELS[user?.role];
+  const context = [user?.organization_name, role].filter(Boolean).join(" · ");
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Tax governance"
-        description="Entities, registrations, activations and evidence for governed tax. Tax activations are approved by Zoiko. Other proposals are approved by your Finance Approver, or, if you have none, by another Org Admin (or by you after confirming, if you are the only admin)."
-        icon={ShieldCheck}
-        crumbs={[{ label: "Tax", href: "/billing/tax" }, { label: "Tax governance" }]}
-      />
-      <nav aria-label="Tax governance sections" className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-2 dark:border-slate-700 dark:bg-slate-900">
-        {GOVERNANCE_GROUPS.map((group) => {
-          const items = navItems.filter((s) => s.group === group);
-          if (!items.length) return null;
-          const links = items.map(({ key, label, icon: Icon }) => (
-            <NavLink
-              key={key}
-              to={`/billing/tax/governance/${key}`}
-              className={({ isActive }) => `inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 md:min-h-0 ${
-                isActive
-                  ? "border-slate-200 bg-white text-slate-900 shadow-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"
-                  : "border-transparent text-slate-600 hover:bg-white hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-800"
-              }`}
-            >
-              <Icon size={15} aria-hidden="true" />
-              {label}
-            </NavLink>
-          ));
-          if (group === "Advanced") {
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          {context ? <p className="text-[13px] font-medium text-slate-600 dark:text-slate-300" data-testid="tax-context">{context}</p> : null}
+          <h1 className="text-[28px] font-semibold leading-tight text-slate-900 dark:text-slate-50">{onOverview ? "Tax overview" : "Tax governance"}</h1>
+          <p className="mt-1 text-[15px] text-slate-600 dark:text-slate-300">
+            {onOverview ? "See how tax works for each of your companies, and what to do next." : `${current.label}. Part of tax governance: setup, activity, reports and advanced tools.`}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <HowTaxWorksButton onOpen={() => setHowOpen(true)} />
+          {onOverview && canPropose(user?.role) ? (
+            <Link to="/billing/tax/governance/entities" className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+              <Plus size={15} aria-hidden="true" /> Add a company
+            </Link>
+          ) : null}
+        </div>
+      </header>
+      <HowTaxWorks open={howOpen} onClose={() => setHowOpen(false)} />
+
+      <nav aria-label="Tax governance sections" className="-mx-1 overflow-x-auto border-b border-slate-200 px-1 dark:border-slate-700">
+        <ul className="flex min-w-max items-end gap-1">
+          {tabs.map(({ group, items }) => {
+            const active = group === currentGroup;
             return (
-              <details key={group} open={items.some((s) => s.key === section)} data-testid="advanced-tabs">
-                <summary className="cursor-pointer px-2 py-1 text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">Advanced</summary>
-                <div role="group" aria-label={group} className="mt-1 flex flex-wrap items-center gap-1">{links}</div>
-              </details>
+              <li key={group}>
+                <Link to={`/billing/tax/governance/${active ? current.key : items[0].key}`} aria-current={active ? "page" : undefined}
+                  className={`inline-flex min-h-11 items-center border-b-2 px-4 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                    active ? "border-blue-700 text-blue-800 dark:border-blue-400 dark:text-blue-300" : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:text-slate-300"}`}>
+                  {group}
+                </Link>
+              </li>
             );
-          }
-          return (
-            <div key={group} role="group" aria-label={group} className="flex flex-wrap items-center gap-1">
-              <span className="w-24 shrink-0 px-2 text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">{group}</span>
-              {links}
-            </div>
-          );
-        })}
+          })}
+        </ul>
       </nav>
-      <Screen user={user} />
+
+      {subItems.length > 1 ? (
+        <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+          <nav aria-label={`${currentGroup} pages`} data-testid="group-subnav" className="-mx-1 overflow-x-auto px-1 lg:mx-0 lg:overflow-visible lg:px-0">
+            <ul className="flex gap-1 lg:flex-col">
+              {subItems.map(({ key, label, icon: Icon }) => (
+                <li key={key} className="shrink-0">
+                  <NavLink to={`/billing/tax/governance/${key}`}
+                    className={({ isActive }) => `flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                      isActive ? "bg-blue-50 text-blue-800 dark:bg-slate-800 dark:text-blue-300" : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"}`}>
+                    <Icon size={15} aria-hidden="true" />{label}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <div className="min-w-0"><Screen user={user} onHowItWorks={() => setHowOpen(true)} /></div>
+        </div>
+      ) : <Screen user={user} onHowItWorks={() => setHowOpen(true)} />}
     </div>
   );
 }

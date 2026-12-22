@@ -1,14 +1,17 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { current, svc } = vi.hoisted(() => ({
+const { current, svc, approver } = vi.hoisted(() => ({
+  approver: { status: vi.fn() },
   current: { user: { id: 1, role: "org_admin", organization_id: 5 } },
-  svc: { listLegalEntities: vi.fn(), getRegimeEligibility: vi.fn(), listPeople: vi.fn(), listRegistrations: vi.fn(), listActivations: vi.fn(), listRegimeChanges: vi.fn() },
+  svc: { listLegalEntities: vi.fn(), getRegimeEligibility: vi.fn(), listPeople: vi.fn(), listRegistrations: vi.fn(), listActivations: vi.fn(), listRegimeChanges: vi.fn(), getFailedCalculationsReport: vi.fn(), getLiabilityReport: vi.fn(), listFinanceApprovals: vi.fn() },
 }));
+vi.mock("../../service/userManagementService", async (importOriginal) => ({ ...(await importOriginal()), getApproverStatus: (...a) => approver.status(...a) }));
 vi.mock("../../api/client", async (importOriginal) => ({ ...(await importOriginal()), getStoredUser: () => current.user }));
 vi.mock("./governanceService", async (importOriginal) => ({ ...(await importOriginal()), ...Object.fromEntries(Object.keys(svc).map((k) => [k, (...a) => svc[k](...a)])) }));
 
+import { axe } from "../../test/a11y";
 import TaxGovernancePage from "./TaxGovernancePage";
 import { entityHeading, entityIncomplete, entityTitle } from "./EntityScreens";
 
@@ -28,28 +31,58 @@ beforeEach(() => {
   svc.listRegistrations.mockResolvedValue({ items: [], next_cursor: null });
   svc.listActivations.mockResolvedValue({ items: [], next_cursor: null });
   svc.listRegimeChanges.mockResolvedValue({ items: [], next_cursor: null });
+  svc.getFailedCalculationsReport.mockResolvedValue({ total: 0, by_reason: [] });
+  svc.getLiabilityReport.mockResolvedValue({ rows: [], by_currency: {} });
+  svc.listFinanceApprovals.mockResolvedValue({ items: [] });
+  approver.status.mockResolvedValue(null);
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("Tax governance header and tabs", () => {
-  it("describes the routing: activations by Zoiko, other proposals by the Finance Approver or Org Admin", async () => {
+  it("has the Tax overview heading and subtitle", async () => {
     mount("overview");
-    expect(await screen.findByText(/Tax activations are approved by Zoiko\. Other proposals are approved by your Finance Approver, or, if you have none, by another Org Admin/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Tax overview" })).toBeInTheDocument();
+    expect(screen.getByText("See how tax works for each of your companies, and what to do next.")).toBeInTheDocument();
   });
 
-  it("collapses the advanced tabs under Advanced and drops the Finance Approver queue tab", async () => {
+  it("moves the routing text into a How tax works panel that opens from the button and closes with Escape, returning focus", async () => {
     mount("overview");
     await screen.findByText("Acme Ltd (GB) (default)");
-    const advanced = screen.getByTestId("advanced-tabs");
-    expect(advanced.open).toBe(false);
-    ["MFA", "Shadow compare", "Retroactive analysis", "Remediation", "Reference rates"].forEach((l) => expect(within(advanced).getByText(l)).toBeInTheDocument());
-    expect(screen.queryByText("Finance Approver queue")).toBeNull();
-    expect(screen.queryByRole("link", { name: "Approvals" })).toBeNull();
+    expect(screen.queryByText(/Tax activations are approved by Zoiko\. Other proposals are approved by your Finance Approver, or, if you have none, by another Org Admin/)).toBeNull();
+    const button = screen.getByRole("button", { name: "How tax works" });
+    button.focus();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "How tax works" });
+    expect(within(dialog).getByText(/Tax activations are approved by Zoiko\. Other proposals are approved by your Finance Approver, or, if you have none, by another Org Admin/)).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(button).toHaveFocus());
   });
 
-  it("opens Advanced when one of its routes is the current one (routes keep working)", async () => {
-    mount("shadow");
-    expect((await screen.findByTestId("advanced-tabs")).open).toBe(true);
+  it("shows one underline tab per group (Overview, Setup, Activity, Reports, Advanced) and no Approvals tab", async () => {
+    mount("overview");
+    await screen.findByText("Acme Ltd (GB) (default)");
+    const nav = screen.getByRole("navigation", { name: "Tax governance sections" });
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview", "Setup", "Activity", "Reports", "Advanced"]);
+    expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("link", { name: "Approvals" })).toBeNull();
+    expect(screen.queryByText("Finance Approver queue")).toBeNull();
+  });
+
+  // every old address still renders, marks its group tab and its sub-item as the current page
+  it.each([
+    ["entities", "Setup", "Legal entities"], ["registrations", "Setup", "Registrations"], ["classification", "Setup", "Product classification"],
+    ["customers", "Setup", "Customer tax evidence"], ["rates", "Setup", "Reference rates"], ["mfa", "Setup", "MFA"],
+    ["review", "Activity", "Review items"], ["remediation", "Activity", "Remediation"], ["activations", "Activity", "Activations"],
+    ["reports", "Reports", "Reports"], ["liabilities", "Reports", "Tax liabilities"], ["rule-history", "Reports", "Rule history"], ["india-evidence", "Reports", "India evidence"],
+    ["shadow", "Advanced", "Shadow compare"], ["retro", "Advanced", "Retroactive analysis"], ["regime", "Advanced", "Regime"],
+  ])("/%s marks the %s tab and the %s item", async (section, group, label) => {
+    mount(section);
+    const nav = await screen.findByRole("navigation", { name: "Tax governance sections" });
+    expect(within(nav).getByRole("link", { name: group })).toHaveAttribute("aria-current", "page");
+    const sub = screen.getByRole("navigation", { name: `${group} pages` });
+    expect(within(sub).getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
+    expect(within(sub).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page")).toHaveLength(1);
   });
 
   it("the old approvals route goes to the Approvals page", async () => {
@@ -57,21 +90,120 @@ describe("Tax governance header and tabs", () => {
     expect(await screen.findByText("approvals inbox")).toBeInTheDocument();
   });
 
-  it("provider and governed-only tabs show only when an entity is governed", async () => {
-    mount("overview");
-    await screen.findByText("Acme Ltd (GB) (default)");
+  it("provider and governed-only pages show in the Setup list only when an entity is governed", async () => {
+    mount("entities");
+    await screen.findByText("Legal entities", { selector: "a" });
+    await waitFor(() => expect(svc.listLegalEntities).toHaveBeenCalled());
     expect(screen.queryByRole("link", { name: "Provider connections" })).toBeNull();
     cleanup();
     svc.listLegalEntities.mockResolvedValue({ items: [ent({ tax_regime: "GOVERNED" })], next_cursor: null });
-    mount("overview");
+    mount("entities");
     expect(await screen.findByRole("link", { name: "Provider connections" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Failed calculations" })).toBeInTheDocument();
+    cleanup();
+    mount("review");
+    expect(await screen.findByRole("link", { name: "Failed calculations" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Provider transactions" })).toBeInTheDocument();
   });
 
-  it("the API sends the regime as the enum value (\"governed\"): governed-only tabs show for it too", async () => {
+  it("the API sends the regime as the enum value (\"governed\"): governed-only pages show for it too", async () => {
+    svc.listLegalEntities.mockResolvedValue({ items: [ent({ tax_regime: "governed" })], next_cursor: null });
+    mount("entities");
+    expect(await screen.findByRole("link", { name: "Provider connections" })).toBeInTheDocument();
+  });
+});
+
+describe("Overview company cards", () => {
+  it("shows the regime pill: Manual tax for legacy, Governed tax for governed (either case)", async () => {
+    mount("overview");
+    expect(await screen.findByTestId("regime-pill")).toHaveTextContent("Manual tax");
+    cleanup();
     svc.listLegalEntities.mockResolvedValue({ items: [ent({ tax_regime: "governed" })], next_cursor: null });
     mount("overview");
-    expect(await screen.findByRole("link", { name: "Provider connections" })).toBeInTheDocument();
+    expect(await screen.findByTestId("regime-pill")).toHaveTextContent("Governed tax");
+    cleanup();
+    svc.listLegalEntities.mockResolvedValue({ items: [ent({ tax_regime: "GOVERNED" })], next_cursor: null });
+    mount("overview");
+    expect(await screen.findByTestId("regime-pill")).toHaveTextContent("Governed tax");
+  });
+
+  it("the one primary button is the action of the first step that is not done", async () => {
+    mount("overview");
+    const card = await screen.findByTestId("company-1");
+    expect(await within(card).findByRole("link", { name: /Add registration/ })).toHaveAttribute("href", "/billing/tax/governance/registrations");
+    expect(within(card).getAllByRole("link")).toHaveLength(1);
+    cleanup();
+    svc.listRegistrations.mockResolvedValue({ items: [{ id: 1, status: "ACTIVE" }], next_cursor: null });
+    mount("overview");
+    const card2 = await screen.findByTestId("company-1");
+    expect(await within(card2).findByRole("link", { name: /Request activation/ })).toBeInTheDocument();
+  });
+
+  it("an unreadable step is shown as Couldn't check, not as to do", async () => {
+    svc.listRegistrations.mockRejectedValue(new Error("boom"));
+    mount("overview");
+    const card = await screen.findByTestId("company-1");
+    await waitFor(() => expect(within(card).getByText("Couldn't check")).toBeInTheDocument());
+  });
+
+  it("shows the empty state with an Add a company link when there are no companies", async () => {
+    svc.listLegalEntities.mockResolvedValue({ items: [], next_cursor: null });
+    mount("overview");
+    expect(await screen.findByText("No companies yet")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Add a company" }).every((a) => a.getAttribute("href") === "/billing/tax/governance/entities")).toBe(true);
+  });
+});
+
+describe("Overview KPI strip", () => {
+  it("shows Companies on governed tax, Open exceptions and Tax collected, and never a Held invoices card (no data source)", async () => {
+    svc.getFailedCalculationsReport.mockResolvedValue({ total: 3, by_reason: [] });
+    svc.getLiabilityReport.mockResolvedValue({ rows: [], by_currency: { GBP: { tax_collected: "120.50", tax_credited: "0", net_liability: "120.50" } } });
+    mount("overview");
+    const strip = await screen.findByTestId("kpi-strip");
+    expect(within(strip).getByText("0 of 1")).toBeInTheDocument();
+    expect(await within(strip).findByText("3")).toBeInTheDocument();
+    expect(await within(strip).findByText("£120.50")).toBeInTheDocument();
+    expect(within(strip).queryByText(/Held invoices/)).toBeNull();
+  });
+
+  it("hides the two report cards for a role that cannot read tax reports", async () => {
+    current.user = { id: 2, role: "auditor", organization_id: 5 };
+    mount("overview");
+    const strip = await screen.findByTestId("kpi-strip");
+    expect(within(strip).getByText("Companies on governed tax")).toBeInTheDocument();
+    expect(within(strip).queryByText("Open exceptions")).toBeNull();
+    expect(within(strip).queryByText("Tax collected this month")).toBeNull();
+    expect(svc.getFailedCalculationsReport).not.toHaveBeenCalled();
+    current.user = { id: 1, role: "org_admin", organization_id: 5 };
+  });
+
+  it("one failed card shows Couldn't load with Retry and the rest of the page still shows", async () => {
+    svc.getFailedCalculationsReport.mockRejectedValueOnce(new Error("down")).mockResolvedValue({ total: 2, by_reason: [] });
+    mount("overview");
+    const card = await screen.findByTestId("kpi-exceptions");
+    await waitFor(() => expect(within(card).getByText(/Couldn't load/)).toBeInTheDocument());
+    expect(await screen.findByText("Acme Ltd (GB) (default)")).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: /Retry/ }));
+    expect(await within(card).findByText("2")).toBeInTheDocument();
+  });
+});
+
+describe("Overview side column", () => {
+  it("says you're all caught up when nothing needs attention", async () => {
+    current.user = { id: 1, role: "org_admin", organization_id: 5 };
+    mount("overview");
+    expect(await screen.findByText("You're all caught up")).toBeInTheDocument();
+  });
+
+  it("lists what needs attention with links to the existing screens, and shows the server's approver message", async () => {
+    svc.listLegalEntities.mockResolvedValue({ items: [ent({ legal_name: "NA" })], next_cursor: null });
+    svc.getFailedCalculationsReport.mockResolvedValue({ total: 2, by_reason: [] });
+    svc.listFinanceApprovals.mockResolvedValue({ items: [{ id: 1 }] });
+    approver.status.mockResolvedValue({ message: "Approvals go to your Org Admins." });
+    mount("overview");
+    expect(await screen.findByRole("link", { name: /1 company needs details completed/ })).toHaveAttribute("href", "/billing/tax/governance/entities");
+    expect(await screen.findByRole("link", { name: /2 open exceptions/ })).toHaveAttribute("href", "/billing/tax/exceptions");
+    expect(await screen.findByRole("link", { name: /1 change waiting for approval/ })).toHaveAttribute("href", "/billing/approvals");
+    expect(await screen.findByTestId("approver-message")).toHaveTextContent("Approvals go to your Org Admins.");
   });
 });
 
@@ -88,7 +220,7 @@ describe("Overview seller entity title", () => {
     mount("overview");
     expect(await screen.findByText("Primary entity (default)")).toBeInTheDocument();
     expect(screen.getByText("Details missing")).toBeInTheDocument();
-    const button = screen.getByRole("link", { name: "Complete details" });
+    const button = await screen.findByRole("link", { name: "Complete details" });
     expect(button).toHaveAttribute("href", "/billing/tax/governance/entities");
     expect(screen.getByText("Primary entity (default)").closest("a")).toBeNull();
     expect(screen.queryByText(/NA \(/)).toBeNull();
@@ -105,5 +237,27 @@ describe("Overview seller entity title", () => {
     expect(entityIncomplete(ent({ legal_name: "" }))).toBe(true);
     expect(entityIncomplete(ent({ country_code: "" }))).toBe(true);
     expect(entityTitle(ent({ country_code: "in" }))).toBe("Acme Ltd (IN)");
+  });
+});
+
+const WCAG = { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }, rules: { "color-contrast": { enabled: false } } };
+
+describe("axe (WCAG 2.2 AA, what jsdom can check)", () => {
+  it("the redesigned Overview with an incomplete company, the KPI strip and the side column", async () => {
+    svc.listLegalEntities.mockResolvedValue({ items: [ent({ legal_name: "NA", country_code: "NA" }), ent({ id: 2, entity_code: "EU", legal_name: "Beta GmbH", country_code: "DE", is_default: false, tax_regime: "governed" })], next_cursor: null });
+    svc.getFailedCalculationsReport.mockResolvedValue({ total: 2, by_reason: [] });
+    const { container } = mount("overview");
+    await screen.findByTestId("company-2");
+    await waitFor(() => expect(screen.getAllByText(/steps done/).length).toBeGreaterThan(0));
+    expect(await axe(container, WCAG)).toHaveNoViolations();
+  });
+
+  it("a sub-page with the tab bar and secondary list, and the open How tax works panel", async () => {
+    const { container } = mount("entities");
+    await screen.findByRole("navigation", { name: "Setup pages" });
+    expect(await axe(container, WCAG)).toHaveNoViolations();
+    fireEvent.click(screen.getByRole("button", { name: "How tax works" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await axe(dialog, WCAG)).toHaveNoViolations();
   });
 });
