@@ -99,7 +99,7 @@ export const NAV_SECTIONS = [
       { label: "Dashboard", href: "/billing/products/dashboard", icon: LayoutDashboard },
       { label: "Product List", href: "/billing/products", icon: Package },
       { label: "Categories", href: "/billing/products/categories", icon: Tags },
-      { label: "Usage Billing", href: "/billing/usage-billing", icon: TrendingUp },
+      { label: "Per-unit products", href: "/billing/usage-billing", icon: TrendingUp },
       { label: "Product Pricing Plans", href: "/billing/products/pricing-plans", icon: CreditCard },
       { label: "Reports", href: "/billing/products/reports", icon: FileText },
       { label: "Settings", href: "/billing/products/settings", icon: SlidersHorizontal },

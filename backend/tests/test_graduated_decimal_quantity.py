@@ -1,6 +1,6 @@
 """T2 (22 Dec 2026): "N included, then X per unit" is sold with graduated pricing, so a fractional quantity (2.5 hours) must be priced
 exactly: no int() truncation, Decimal maths, tier boundaries that work for fractions, each line total rounded half up to the
-currency's minor units, more than 4 decimals refused. Whole-number results are unchanged."""
+currency's minor units, more than 2 decimals refused. Whole-number results are unchanged."""
 from datetime import date
 from decimal import Decimal
 
@@ -133,15 +133,16 @@ def test_a_renewal_prices_the_line_exactly_as_the_first_invoice_did(grad):
 
 # ── input limits ───────────────────────────────────────────────────────────
 
-def test_more_than_four_decimals_is_refused_everywhere(grad):
+def test_more_than_two_decimals_is_refused_everywhere(grad):
     db, org, prod, plan = grad
-    assert _resolve(db, org, prod, plan, "2.5001").resolved_price == D("23.00")      # 4 decimals are fine: 20 + 0.5001 x 6 = 23.0006 -> 23.00
+    assert _resolve(db, org, prod, plan, "2.51").resolved_price == D("23.06")        # 2 decimals are fine: 20 + 0.51 x 6 = 23.06
     with pytest.raises(BadRequestException):
-        _resolve(db, org, prod, plan, "2.50001")
+        _resolve(db, org, prod, plan, "2.501")
     with pytest.raises(ValidationError):
-        PriceResolveRequest(product_id=1, quantity=D("1.00001"))           # the API answers 422
-    assert PriceResolveRequest(product_id=1, quantity=D("1.0001")).quantity == D("1.0001")
+        PriceResolveRequest(product_id=1, quantity=D("1.001"))             # the API answers 422
+    assert PriceResolveRequest(product_id=1, quantity=D("1.01")).quantity == D("1.01")
     assert PriceResolveRequest(product_id=1, quantity=D("2.5")).quantity == D("2.5")
+
 
 
 # ── APP-OVERAGE-RATE-DROPPED closed as "not offered": no API schema or table carries these fields ──────────────────────

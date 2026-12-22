@@ -30,8 +30,8 @@ afterEach(() => cleanup());
 async function openCreate(currency) {
   render(<MemoryRouter><UsageBillingPage /></MemoryRouter>);
   await screen.findByText("API Calls");
-  fireEvent.click(screen.getAllByRole("button", { name: "Create Meter" })[0]);
-  const dialog = await screen.findByRole("dialog", { name: "Create Meter" });
+  fireEvent.click(screen.getAllByRole("button", { name: "New per-unit product" })[0]);
+  const dialog = await screen.findByRole("dialog", { name: "New per-unit product" });
   fireEvent.change(fieldIn(dialog, "Currency"), { target: { value: currency } });
   fireEvent.change(fieldIn(dialog, "Meter Name *"), { target: { value: "Storage GB" } });
   return dialog;
@@ -46,11 +46,11 @@ describe.each([["KWD", "0.001", "0.2555", "0.255"], ["JPY", "1", "10.5", "10"], 
   it("refuses too many decimals and sends a valid price", async () => {
     const dialog = await openCreate(currency);
     fireEvent.change(fieldIn(dialog, "Unit Price *"), { target: { value: tooFine } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create Meter" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "New per-unit product" }));
     expect(await within(dialog).findByText(new RegExp(`Unit price .* for ${currency}`))).toBeInTheDocument();
     expect(m.create).not.toHaveBeenCalled();
     fireEvent.change(fieldIn(dialog, "Unit Price *"), { target: { value: fine } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create Meter" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "New per-unit product" }));
     await waitFor(() => expect(m.create).toHaveBeenCalledTimes(1));
     expect(m.create.mock.calls[0][0]).toMatchObject({ currency, default_price: Number(fine) });
   });
