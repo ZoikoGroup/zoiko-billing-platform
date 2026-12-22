@@ -17,13 +17,13 @@ This is the one consolidated close-out register that spec 04 ("Direction to engi
 
 | Status | Records |
 | --- | ---: |
-| TESTED | 209 |
+| TESTED | 210 |
 | IN_PROGRESS | 0 |
 | BLOCKED | 86 |
 | OPEN | 1 |
 | APPROVED | 0 |
 | LIVE | 0 |
-| **Total** | **296** |
+| **Total** | **297** |
 
 Of these, 150 are acceptance-test rows (ids ARCH-T##, D03-P/T/S/R##, CL-P/T/S/R##, C04-T##): TESTED 104, IN_PROGRESS 0, BLOCKED 46, OPEN 0 (counted from CLOSEOUT_REGISTER.csv on 18 Dec). Because CL rows repeat D03 behaviour, count the distinct behaviours from ACCEPTANCE_MATRIX.md, not this total.
 
@@ -386,6 +386,7 @@ Columns: ID, source, requirement, scope/market, existing component/API/UI, gap, 
 | ROLE-MULTI-PLATFORM-ROLES | DECISIONS.md D-2026-12-21-3 (product owner instruction, 21 Dec 2026) | One Zoiko user may hold several platform roles; the server refuses tax_reviewer + tax_publisher on one user; enforce moves still need a different platform administrator; per-item maker is not checker stays; Platform Roles screen is multi-select and explains the conflicts | Platform | app/core/capabilities.py; auth/models.py (UserPlatformRole, User.platform_roles); super_admin/platform_role_service.py (assign_roles); migrations a9d3f5b7c1e4 + b4e6a8c0d2f5 (backfill); PlatformRolesPage.jsx; config/roles.js | none (production role assignment is done by a platform administrator, not by engineering) | Engineering lead | - | P0 | TESTED | tests/test_multi_platform_roles.py (21); tests/test_platform_roles_t1.py (backfill up/repeat/down, capability union, enforce needs two people, audit entries); PlatformRolesPage.test.jsx; roles.multi.test.js | Keep |
 | APP-TEST-LOCAL-SETUP | TEAM_TASKS_2026-12-21.md T3 (22 Dec 2026) | Tests can be run on a laptop without running out of memory, locally against PostgreSQL, and without environment-dependent failures | Platform | scripts/test_local.sh/ps1; scripts/test_pg.sh/ps1; docker-compose.test-db.yml; docs/tax-implementation/LOCAL_TESTING.md; backend/tests/conftest.py (OpenAPI big stack); test_stripe_plane2.py; test_tax_phase4a2.py | none (no product code changed). The Docker PostgreSQL option was checked for syntax only: Docker is not running on the build machine | Engineering lead | none | P2 | TESTED | tests/test_openapi_big_stack.py; scripts run end to end for one backend shard and one frontend filter (bash and PowerShell); test_stripe_plane2.py 44 passed; test_tax_phase4a2.py skips with a message when MFA_ENCRYPTION_KEY is empty and fails (not skips) when CI is set | A person with Docker runs scripts/test_pg.sh run once and confirms the *_pg.py tests pass locally |
 | OPS-BASELINE-ALERTS | TEAM_TASKS_2026-12-21.md T4 (22 Dec 2026); spec 05 Task 12 (thresholds were provisional) | Operations baseline: daily per-scope values of the existing health metrics for 14 days, thresholds proposed from the baseline and accepted by a person with MFA, alerts to reliability operators deduped | Platform | app/modules/tax/ops_baseline.py; ops_baseline_models.py; ops_health_router.py (baseline, baseline/accept); migration c5f1b7d9e3a2; scheduler job ops_baseline_job; template ZB-TAX-003; OpsHealthPage.jsx (BaselinePanel); Rollout flag ops_baseline.alerts (OFF) | The default thresholds stay provisional until a person has run the recorder for 14 days on a real workload and accepted proposals; that is a production action | Reliability operator + platform administrator | Flag turned on in Rollout controls; 14 days of data | P1 | TESTED | tests/privacy/test_ops_baseline_t4.py (29: recorder, proposal maths, accept flow with MFA and audit, alert dedupe, flag off by default); frontend OpsHealthPage.test.jsx (3) | On production: turn the flag on, wait 14 days, review the proposals, accept with MFA |
+| APP-STRIPE-EVIDENCE-RUNNER | TEAM_TASKS_2026-12-21.md T5 (22 Dec 2026); STRIPE_SANDBOX_EVIDENCE.md | Script that runs the 13 Stripe sandbox scenarios and writes a redacted evidence table (test mode only, live keys refused) | Platform | backend/scripts/stripe_sandbox_evidence.py; stripe_evidence_seed_local.py; docs/tax-implementation/evidence/STRIPE_EVIDENCE_synthetic_2026-12-22.md | The Stripe CLI mode has not been run against Stripe (no CLI or test key here). Steps 6 and 13 and parts of 9 to 12 need a person (dashboard, authenticator code, real payout) | Release signatory + a person with Stripe test access | Stripe test account with Connect; staging | P1 | TESTED | tests/test_stripe_sandbox_evidence_script.py (10); local dry run: 11 PASS, 2 MANUAL against a local backend with locally signed events (not Stripe evidence) | A person runs the stripe-cli command in STRIPE_SANDBOX_EVIDENCE.md on staging and files the table |
 
 ## How this register is maintained
 

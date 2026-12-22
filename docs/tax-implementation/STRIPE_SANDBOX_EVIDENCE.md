@@ -10,10 +10,10 @@ Rules for the person running it:
 ## Setup
 1. Create or reuse a Stripe test-mode platform account with Connect enabled.
 2. Create one test **connected account** (Express or Standard) and link it to a test tenant through the app's Connect onboarding.
-3. Create **two event destinations** pointing at `/webhooks/stripe` on the test deployment:
+3. Create **two event destinations** pointing at `/api/webhooks/stripe` on the test deployment:
    - Platform destination (events on your own account). Its signing secret goes in `STRIPE_WEBHOOK_SECRET`.
    - Connect destination ("events on connected accounts"). Its signing secret goes in `STRIPE_WEBHOOK_CONNECT_SECRET`.
-4. For local runs, `stripe listen --forward-to localhost:8000/webhooks/stripe --forward-connect-to localhost:8000/webhooks/stripe` prints a temporary signing secret; use it only in a local environment.
+4. For local runs, `stripe listen --forward-to localhost:8000/api/webhooks/stripe --forward-connect-to localhost:8000/api/webhooks/stripe` prints a temporary signing secret; use it only in a local environment.
 
 ## Steps and expected result
 | # | Step | Expected result | Control |
@@ -31,6 +31,21 @@ Rules for the person running it:
 | 11 | Deauthorize the connected account from Stripe | History and credit notes stay readable, new card charges blocked | P05 |
 | 12 | With the connected account of tenant A, check tenant B's data in the app | No data from A visible to B | P14 |
 | 13 | Complete a test payment, a partial refund and a test dispute on the connected account, wait for a real test payout, then run payout reconciliation (`POST` account-link reconcile with a created_gte range) | The payout matches gross, fee and net; the refund and dispute adjustment match Billing records; no UNSETTLED_PAYMENT after the account's real settlement delay | P13 |
+
+## Automated run (T5, 22 Dec 2026)
+
+`backend/scripts/stripe_sandbox_evidence.py` runs these 13 steps and writes a redacted table to `docs/tax-implementation/evidence/`. It does not replace the person: steps 6 and 13 and parts of 9, 10, 11 and 12 need a dashboard, an authenticator code or a real payout, and the script lists them as MANUAL with the exact step.
+
+- **Local dry run (done, 22 Dec):** `--mode synthetic` signs test events itself against a throwaway local backend and database. Result: `evidence/STRIPE_EVIDENCE_synthetic_2026-12-22.md`, 11 PASS, 2 MANUAL. It is **not Stripe evidence**; it shows the controls and the script work. Seed with `scripts/stripe_evidence_seed_local.py`.
+- **Real run on staging (a person):** set `STRIPE_API_KEY` (a TEST key), `STRIPE_WEBHOOK_SECRET` and `STRIPE_WEBHOOK_CONNECT_SECRET` in the shell (never in a file in the repo), install the Stripe CLI, link the test connected account to a staging tenant, then from `backend/`:
+
+```
+python scripts/stripe_sandbox_evidence.py --mode stripe-cli --base-url https://<staging-host> --allow-remote \
+    --database-url "$STAGING_DATABASE_URL" --linked-account acct_<test connected account> --run-by "<your name>"
+```
+
+  Add `--invoice-id`, `--payment-intent-a`, `--charge-a`, `--charge-b` if you have a seeded tenant pair. The script refuses live keys, refuses any non-local URL without `--allow-remote`, and never prints a key. Never pass `--allow-remote` with a production host.
+- The Stripe CLI path (`--mode stripe-cli`) has been built and its safety rules tested, but it has **not** been run against Stripe: no CLI or test key was available to engineering.
 
 ## Evidence table (to be filled by the person who ran it)
 | # | Date (UTC) | Run by | Account (last 4) | Event id (first 8) | Result | Screenshot or log path |
