@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
-import { Check, Circle, Clock } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from "react";
+import { Check, ChevronDown, Clock, Lock } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS } from "../../components/billing-ui";
-import { InlineError, MUTED, PANEL, STRONG } from "../tax-control-center/shared";
+import { InlineError, MUTED, STRONG } from "../tax-control-center/shared";
 import { canPropose, describeError, isOrgAdmin, SectionTitle } from "./common";
 import {
   confirmSetupCustomers, createLegalEntity, getCountrySetup, listSetupCountries, listSetupTaxCodes, proposeSetupProducts,
@@ -34,20 +34,67 @@ function Chip({ status }) {
   return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${s.tone}`}>{s.word}</span>;
 }
 
-function Step({ n, title, done, waiting, children, id }) {
-  const Icon = done ? Check : waiting ? Clock : Circle;
-  const word = done ? "Done" : waiting ? "Waiting" : "To do";
+// Which step is open. The step to work on next opens by itself; any step can be opened or closed by its header.
+const StepsContext = createContext({ active: 1, isOpen: () => true, toggle: () => {} });
+
+const MARKER = {
+  done: "bg-emerald-600 text-white",
+  waiting: "bg-amber-500 text-white",
+  active: "bg-blue-700 text-white",
+  locked: "bg-slate-200 text-slate-500",
+  todo: "bg-white text-slate-700 ring-1 ring-inset ring-slate-300",
+};
+const BADGE = {
+  done: ["Done", "bg-emerald-50 text-emerald-800 ring-emerald-200"],
+  waiting: ["Waiting for approval", "bg-amber-50 text-amber-900 ring-amber-200"],
+  active: ["Next step", "bg-blue-50 text-blue-800 ring-blue-200"],
+  locked: ["Not started", "bg-slate-50 text-slate-600 ring-slate-200"],
+  todo: ["To do", "bg-slate-50 text-slate-700 ring-slate-200"],
+};
+
+function Step({ n, title, done, waiting, locked = false, summary, children, id }) {
+  const { active, isOpen, toggle } = useContext(StepsContext);
+  const state = done ? "done" : waiting ? "waiting" : locked ? "locked" : n === active ? "active" : "todo";
+  const open = isOpen(n);
+  const bodyId = `${id}-s${n}-body`;
+  const [word, badge] = BADGE[state];
   return (
-    <section className={PANEL} aria-labelledby={`${id}-s${n}`} data-testid={`setup-step-${n}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={`${id}-s${n}`} className={`text-base font-semibold ${STRONG}`}>{n}. {title}</h3>
-        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
-          done ? "bg-emerald-100 text-emerald-900" : waiting ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-800"}`}>
-          <Icon size={12} aria-hidden="true" /> {word}
-        </span>
+    <section aria-labelledby={`${id}-s${n}`} data-testid={`setup-step-${n}`}
+      className={`rounded-xl border bg-white shadow-sm transition-shadow ${state === "active" ? "border-blue-300 shadow-md" : "border-slate-200"}`}>
+      <h3 id={`${id}-s${n}`} className="m-0">
+        <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => toggle(n)}
+          className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
+          <span aria-hidden="true" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${MARKER[state]}`}>
+            {state === "done" ? <Check size={16} /> : state === "waiting" ? <Clock size={16} /> : state === "locked" ? <Lock size={14} /> : n}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className={`block text-sm font-semibold ${STRONG}`}><span className="sr-only">Step {n}: </span>{title}</span>
+            {summary && <span className="block truncate text-xs font-normal text-slate-500">{summary}</span>}
+          </span>
+          <span className={`hidden shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset sm:inline-flex ${badge}`}>{word}</span>
+          <ChevronDown size={18} aria-hidden="true" className={`shrink-0 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+      </h3>
+      <div id={bodyId} className={open ? "space-y-3 border-t border-slate-100 px-4 pb-4 pt-3 text-sm sm:pl-[3.75rem]" : "hidden"}>
+        {children}
       </div>
-      <div className="mt-3 space-y-3 text-sm">{children}</div>
     </section>
+  );
+}
+
+function Progress({ done, total }) {
+  const pct = Math.round((done / total) * 100);
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm" data-testid="setup-progress">
+      <div className="flex items-center justify-between text-sm">
+        <span className={`font-medium ${STRONG}`}>{done === total ? "Setup complete" : `${done} of ${total} steps complete`}</span>
+        <span className="text-slate-500">{pct}%</span>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label="Setup progress"
+        aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+        <div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${pct}%` }} />
+      </div>
+    </div>
   );
 }
 
@@ -91,12 +138,33 @@ export function CountrySetupScreen({ user }) {
   const steps = data?.steps;
   const companies = (data?.companies || []).filter((c) => (c.country_code || "").toUpperCase() === country);
 
+  // Done, or sent and waiting: the next step is the first one that is neither.
+  const settled = [
+    !!chosen && chosen.status !== "not_available",
+    !!steps?.company?.done,
+    !!steps?.registration?.done || !!steps?.registration?.record,
+    !!steps?.sale_types?.done || !!steps?.sale_types?.items?.some((x) => x.state === "waiting"),
+    !!steps?.products?.done,
+    !!steps?.customers?.done,
+    !!steps?.review?.done,
+  ];
+  const doneCount = [
+    settled[0], !!steps?.company?.done, !!steps?.registration?.done, !!steps?.sale_types?.done,
+    !!steps?.products?.done, !!steps?.customers?.done, !!steps?.review?.done,
+  ].filter(Boolean).length;
+  const active = settled.findIndex((x) => !x) + 1 || 7;
+  const [opened, setOpened] = useState({});
+  const isOpen = (n) => opened[n] ?? n === active;
+  const toggle = (n) => setOpened((o) => ({ ...o, [n]: !(o[n] ?? n === active) }));
+
   return (
-    <div className="space-y-4" data-testid="country-setup">
+    <StepsContext.Provider value={{ active, isOpen, toggle }}>
+    <div className="mx-auto max-w-4xl space-y-4" data-testid="country-setup">
       <SectionTitle id={`${id}-title`} title="Set up a country">
-        Choose a country and follow the steps. When everything is approved, invoices from that company get the right tax
-        without anyone typing a rate. Choosing a country does not switch anything on by itself.
+        Set up a company once, and every invoice gets the right tax automatically. Nothing changes for your invoices until
+        the final step is approved.
       </SectionTitle>
+      {country && <Progress done={doneCount} total={7} />}
       {!editable && (
         <p role="note" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
           You can see this setup. Only an organization admin or a billing admin can change it.
@@ -104,7 +172,8 @@ export function CountrySetupScreen({ user }) {
       )}
       <InlineError message={error} />
 
-      <Step n={1} id={id} title="Choose the country" done={!!chosen && chosen.status !== "not_available"}>
+      <Step n={1} id={id} title="Choose the country" done={!!chosen && chosen.status !== "not_available"}
+        summary={chosen ? `${chosen.name} · ${(STATUS[chosen.status] || STATUS.not_available).word}` : "Where the company is registered for tax"}>
         {!countries ? <p role="status">Loading countries…</p> : (
           <fieldset>
             <legend className="sr-only">Country</legend>
@@ -113,8 +182,8 @@ export function CountrySetupScreen({ user }) {
                 const off = c.status === "not_available";
                 return (
                   <li key={c.country}>
-                    <label className={`flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg border p-3 ${
-                      country === c.country ? "border-blue-700 ring-2 ring-blue-200" : "border-slate-200"} ${off ? "cursor-not-allowed opacity-70" : ""}`}>
+                    <label className={`flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-lg border p-3 transition-colors ${
+                      country === c.country ? "border-blue-600 bg-blue-50/60 ring-2 ring-blue-200" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"} ${off ? "cursor-not-allowed opacity-60 hover:bg-transparent" : ""}`}>
                       <span className="flex items-center gap-2">
                         <input type="radio" name={`${id}-country`} value={c.country} checked={country === c.country} disabled={off}
                           onChange={() => { setCountry(c.country); setEntityId(""); setError(null); }} />
@@ -153,6 +222,7 @@ export function CountrySetupScreen({ user }) {
         </>
       )}
     </div>
+    </StepsContext.Provider>
   );
 }
 
@@ -174,8 +244,9 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
   const fields = [["legal_name", "Legal name"], ["entity_code", "Short code (for example UK1)"], ["address_line1", "Address"],
     ["city", "Town or city"], ["postal_code", "Postcode"]];
   return (
-    <Step n={2} id={id} title="Company" done={!!data.steps?.company?.done}>
-      <p className={MUTED}>The company that issues invoices in the {name}. Its country can't change after it has issued invoices.</p>
+    <Step n={2} id={id} title="Company" done={!!data.steps?.company?.done}
+      summary={company?.name || company?.legal_name || "The company that issues the invoices"}>
+      <p className={MUTED}>The company that issues your invoices in the {name}.</p>
       {companies.length > 0 ? (
         <Field label="Company" htmlFor={`${id}-entity`}>
           <select id={`${id}-entity`} className={FORM_CONTROL_CLASS} value={entityId} onChange={(e) => setEntityId(e.target.value)}>
@@ -240,8 +311,9 @@ function RegistrationStep({ id, data, country, entityId, editable, onDone }) {
     </form>
   );
   return (
-    <Step n={3} id={id} title={cfg.number_label} done={step.done} waiting={rec?.state === "waiting"}>
-      {blocked ? <p className={MUTED}>Finish step 2 first.</p> : rec ? (
+    <Step n={3} id={id} title={cfg.number_label} done={step.done} waiting={rec?.state === "waiting"} locked={blocked}
+      summary={rec ? `${rec.number}${rec.waiting_for ? " · waiting for approval" : ""}` : blocked ? "Complete step 2 first" : "Add your registration number"}>
+      {blocked ? <p className={MUTED}>Complete step 2 first.</p> : rec ? (
         <div className="space-y-2">
           <p>Recorded: <span className="font-mono">{rec.number}</span>, from {rec.valid_from}.</p>
           {rec.waiting_for && <p className="text-amber-900">Waiting for {rec.waiting_for} to approve it.</p>}
@@ -258,6 +330,13 @@ function RegistrationStep({ id, data, country, entityId, editable, onDone }) {
       ) : editable ? form : <p className={MUTED}>No number recorded yet. An organization admin adds it.</p>}
     </Step>
   );
+}
+
+function saleSummary(items) {
+  const approved = items.filter((s) => s.state === "approved").length;
+  const waiting = items.filter((s) => s.state === "waiting").length;
+  if (!approved && !waiting) return "Choose what you sell";
+  return [approved && `${approved} approved`, waiting && `${waiting} waiting`].filter(Boolean).join(" · ");
 }
 
 function SaleTypesStep({ id, data, country, entityId, editable, onDone }) {
@@ -279,10 +358,11 @@ function SaleTypesStep({ id, data, country, entityId, editable, onDone }) {
   };
   const waiting = step.items.some((s) => s.state === "waiting");
   return (
-    <Step n={4} id={id} title="What you sell" done={step.done} waiting={!step.done && waiting}>
-      {blocked ? <p className={MUTED}>Finish step 3 first.</p> : (
+    <Step n={4} id={id} title="What you sell" done={step.done} waiting={!step.done && waiting} locked={blocked}
+      summary={blocked ? "Complete step 3 first" : saleSummary(step.items)}>
+      {blocked ? <p className={MUTED}>Complete step 3 first.</p> : (
         <>
-          <p className={MUTED}>Each kind of sale is asked for separately. Your Finance Approver, then Zoiko's tax approver, approve each one. Goods are not covered yet.</p>
+          <p className={MUTED}>Tick what you sell and send it for approval. Your Finance Approver approves each one, then Zoiko. Goods are not covered yet.</p>
           <ul className="space-y-2">
             {step.items.map((s) => {
               const can = editable && open.includes(s);
@@ -336,9 +416,10 @@ function ProductsStep({ id, step, editable, onDone }) {
     finally { setBusy(false); }
   };
   return (
-    <Step n={5} id={id} title="Products" done={step.done} waiting={!step.done && missing.length === 0}>
+    <Step n={5} id={id} title="Products" done={step.done} waiting={!step.done && missing.length === 0}
+      summary={step.missing === 0 ? "Every product has a tax code" : `${step.missing} of ${step.total} need a tax code`}>
       <p className={MUTED}>{step.missing === 0 ? "Every product has an approved tax code." :
-        `${step.missing} of ${step.total} products have no approved tax code. An invoice line for one of them is held until it has one. Choose a code for each; your Finance Approver approves them.`}</p>
+        `${step.missing} of ${step.total} products need a tax code. Choose one for each, and your Finance Approver approves it. Until then, invoices for these products are held.`}</p>
       {step.items.length > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -393,9 +474,10 @@ function CustomersStep({ id, step, country, editable, onDone }) {
     finally { setBusy(false); }
   };
   return (
-    <Step n={6} id={id} title="Customers" done={step.done}>
+    <Step n={6} id={id} title="Customers" done={step.done}
+      summary={step.missing === 0 ? "Every customer has a confirmed address" : `${step.missing} of ${step.total} need a tax address`}>
       <p className={MUTED}>{step.missing === 0 ? "Every customer has a confirmed tax address." :
-        `${step.missing} of ${step.total} customers have no confirmed tax address. Their invoices are held until one is confirmed. Check each address and tick Confirm: nothing is confirmed for you.`}</p>
+        `${step.missing} of ${step.total} customers need a confirmed tax address. Check each one and tick Confirm. Until then, their invoices are held.`}</p>
       {step.items.length > 0 && (
         <ul className="space-y-3">
           {step.items.map((c) => (
@@ -447,7 +529,8 @@ function ReviewStep({ id, data, user, editable, onDone }) {
   const company = data.company;
   const entity = useMemo(() => company && { id: company.id, tax_regime: company.tax_regime }, [company]);
   return (
-    <Step n={7} id={id} title="Review and send" done={review.done} waiting={!review.done && !!review.migration && ["REQUESTED", "APPROVED", "CONFIRMED"].includes(review.migration.status)}>
+    <Step n={7} id={id} title="Review and send" done={review.done} waiting={!review.done && !!review.migration && ["REQUESTED", "APPROVED", "CONFIRMED"].includes(review.migration.status)}
+      summary={review.governed ? `Automatic ${data.config.tax_label} is on` : review.migration ? "Switch-on request sent" : "Check everything and ask to switch on"}>
       {review.governed ? (
         <p className="text-emerald-900">This company uses governed tax. Invoices get their {data.config.tax_label} worked out automatically when they are saved.</p>
       ) : !review.migration_enabled ? (
@@ -456,7 +539,7 @@ function ReviewStep({ id, data, user, editable, onDone }) {
         </p>
       ) : entity ? (
         <>
-          <p className={MUTED}>Check what is ready, see a dry run (nothing is saved), then ask to switch. Your Finance Approver approves, then Zoiko's tax approver confirms. Until then, invoices keep the tax you type.</p>
+          <p className={MUTED}>Check that everything is ready, then ask to switch on. Your Finance Approver approves, then Zoiko confirms. Until then, invoices keep the tax you type.</p>
           {review.migration?.status === "REJECTED" && review.migration.decision_reason && (
             <p role="status" className="text-red-800">Last request rejected: {review.migration.decision_reason}</p>
           )}
