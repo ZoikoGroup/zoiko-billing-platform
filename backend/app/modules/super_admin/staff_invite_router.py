@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.capabilities import require_capability
+from app.core.dependencies import get_current_super_admin
 from app.database import get_db
 from app.modules.super_admin import staff_invite_service as svc
 
@@ -29,6 +30,26 @@ class ApproveBody(BaseModel):
 
 class RejectBody(BaseModel):
     reason: str = Field(..., min_length=5, max_length=500)
+
+
+readiness_router = APIRouter(prefix="/api/super-admin/approvals", tags=["Zoiko staff approvals"])
+
+
+@readiness_router.get("/readiness", summary="Why can or can't I approve my own staff item? (read-only)")
+def approval_readiness(db: Session = Depends(get_db), user=Depends(get_current_super_admin)):
+    """Booleans and a plain reason per check for the owner bootstrap. Changes nothing; needs a staff session; never returns the
+    owner email setting (only whether it is configured). Also lists the waiting invites and who can decide each."""
+    out = svc.ob.readiness(db, user)
+    pending = []
+    for inv in svc.list_invites(db, svc.PENDING):
+        mine = inv["requested_by"] == user.id
+        pending.append({
+            "id": inv["id"], "name": f"{inv['first_name']} {inv['last_name']}".strip(), "email": inv["email"], "roles": inv["roles"],
+            "requested_by_you": mine,
+            "gives_platform_administrator": "platform_administrator" in inv["roles"],
+            "you_can_approve": (out["can_approve_own_items"] if mine else True),
+        })
+    return {**out, "pending_invites": pending}
 
 
 @router.get("/config")

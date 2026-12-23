@@ -103,7 +103,9 @@ async function readFrames(body, onFrame, signal) {
       }
     }
   } finally {
-    try { reader.cancel(); } catch { /* already closed */ }
+    // cancel() returns a promise that rejects with the abort reason when the stream was aborted: swallow it (it was the source of
+    // "Uncaught (in promise) AbortError: signal is aborted without reason").
+    try { Promise.resolve(reader.cancel()).catch(() => {}); } catch { /* already closed */ }
   }
 }
 

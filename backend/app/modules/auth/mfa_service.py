@@ -122,6 +122,15 @@ def get_or_create_mfa_row(db: Session, user: User) -> SuperAdminMFA:
     return row
 
 
+class MfaNotEnrolled(BadRequestException):
+    """400 with its own code (MFA_NOT_ENROLLED) instead of a generic BAD_REQUEST: the owner needs to set MFA up first."""
+    def __init__(self):
+        from app.core.exceptions import ZoikoException
+
+        ZoikoException.__init__(self, status_code=400, error_code="MFA_NOT_ENROLLED",
+                                message="MFA is not enabled on this account. Step-up verification requires MFA. Set up MFA first.")
+
+
 def is_mfa_enabled(db: Session, user_id: int) -> bool:
     row = db.query(SuperAdminMFA).filter(SuperAdminMFA.user_id == user_id).first()
     return bool(row and row.is_enabled)
@@ -307,7 +316,7 @@ def verify_step_up(
 
     row = db.query(SuperAdminMFA).filter(SuperAdminMFA.user_id == user.id).first()
     if row is None or not row.is_enabled:
-        raise BadRequestException("MFA is not enabled on this account. Step-up verification requires MFA.")
+        raise MfaNotEnrolled()
     _check_factor(db, user, row, code, recovery_code, stage="step_up")
 
 

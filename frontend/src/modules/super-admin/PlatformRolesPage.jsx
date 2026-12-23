@@ -11,6 +11,7 @@ import {
 } from "../../config/roles";
 import { getPlatformRole, listPlatformUsers, setPlatformRoles } from "../../service/platformRoleService";
 import { useStepUp } from "../tax-control-center/shared";
+import ApprovalReadinessPanel from "./ApprovalReadinessPanel";
 import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
 
 /* Platform Roles (R2-1): a platform administrator sets a Super Admin's platform
@@ -243,6 +244,7 @@ export default function PlatformRolesPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Platform Roles" description="Set what each Super Admin may do. Tax roles need MFA and cannot be given to yourself." />
+      <ApprovalReadinessPanel />
       {error ? <ErrorState message={String(error)} onRetry={load} /> : null}
       {loading ? <Spinner /> : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} role="region" aria-label="Super Admin accounts (scrollable)">

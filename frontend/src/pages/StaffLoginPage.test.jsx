@@ -23,8 +23,8 @@ const app = (start = "/super-admin/login", state) => render(
   </MemoryRouter>,
 );
 
-beforeEach(() => { vi.clearAllMocks(); clearStoredSession(); });
-afterEach(() => { cleanup(); clearStoredSession(); });
+beforeEach(() => { vi.clearAllMocks(); clearStoredSession(); window.localStorage.clear(); });
+afterEach(() => { cleanup(); clearStoredSession(); window.localStorage.clear(); });
 
 describe("Zoiko staff sign-in page", () => {
   it("signs in through the STAFF endpoint only and lands on the staff dashboard", async () => {
@@ -47,10 +47,11 @@ describe("Zoiko staff sign-in page", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Invalid email or password."));
   });
 
-  it("links to the staff forgot-password page and to the customer sign-in", () => {
+  it("links to the staff forgot-password page; the Customer option is the switch above the form", () => {
     app();
     expect(screen.getByRole("link", { name: "Forgot your staff password?" })).toHaveAttribute("href", "/super-admin/forgot-password");
-    expect(screen.getByRole("link", { name: "Customer sign-in" })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("button", { name: "Customer" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Zoiko staff" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("shows the short notice when a staff session was sent here from the customer sign-in", () => {
@@ -60,9 +61,11 @@ describe("Zoiko staff sign-in page", () => {
 });
 
 describe("customer sign-in page and staff", () => {
-  it("has a Zoiko staff sign-in link in its footer", () => {
+  it("has a Customer | Zoiko staff switch instead of a footer link", () => {
     app("/login");
-    expect(screen.getByRole("link", { name: "Zoiko staff sign-in" })).toHaveAttribute("href", "/super-admin/login");
+    expect(screen.getByRole("button", { name: "Customer" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Zoiko staff" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("link", { name: "Zoiko staff sign-in" })).toBeNull();
   });
 
   it("sends a Zoiko staff session that opens /login to the staff sign-in with a notice", () => {

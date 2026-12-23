@@ -154,3 +154,21 @@ Zoiko staff sign in at **/super-admin/login** (link "Zoiko staff sign-in" in the
 - MFA is unchanged: a newly invited staff member still enrols an authenticator before any staff page works.
 - Inviting someone who already has a customer account is allowed; inviting an email that already has a staff account shows "This email already belongs to a Zoiko staff account." under the email field.
 - Support Operator can no longer be given to yourself (another Platform Administrator assigns it; the owner bootstrap may, see above).
+
+## Owner first-time setup (24 Dec 2026)
+
+Use this once, to get the first two Platform Administrators in place. No secret is involved; emails below are placeholders.
+
+1. **Server administrator:** set `PLATFORM_OWNER_EMAIL` to the owner's Zoiko **staff** email (`<owner staff email>`) in the server environment and restart the backend. (Empty means the owner approval is off.)
+2. **Owner:** sign in with the **Zoiko staff** option on the sign-in page (`/login`, or `/super-admin/login`).
+3. **Owner:** set up MFA (Security / `Set up MFA`). Approval needs a fresh authenticator code.
+4. **Owner:** deactivate the old shared Platform Administrator account (`<old admin email>`), or remove its Platform Administrator role. While another active Platform Administrator exists, the owner approval stays off.
+5. **Owner:** open Zoiko staff, invite the next administrator (`<second admin email>`) with the Platform Administrator role, and choose **Approve it myself** (confirmation, a reason and the MFA code).
+6. **Second administrator:** accepts the invitation, sets a password and MFA, and now holds Platform Administrator. From this point the owner approval switches itself off.
+7. **From then on** the two administrators approve each other's requests (a different person always approves), and a third person (`<third admin email>`) is invited by one and approved by the other.
+
+If "Approve it myself" is missing, open **Zoiko staff** or **Platform roles**: the **Why can't I approve?** panel lists each rule with a tick or cross and the fix in plain words. The same facts are available read-only at `GET /api/super-admin/approvals/readiness` (staff session needed; it never returns the owner email). A refused approval returns one of `OWNER_BOOTSTRAP_NOT_CONFIGURED`, `OWNER_BOOTSTRAP_NOT_OWNER`, `OWNER_BOOTSTRAP_OTHER_ADMIN_ACTIVE`, `OWNER_BOOTSTRAP_TAX_ROLE` or `MFA_NOT_ENROLLED`. A legacy Platform Administrator with no role recorded counts as a Platform Administrator.
+
+## One sign-in page for customers and staff (24 Dec 2026)
+
+`/login` has a **Customer | Zoiko staff** switch. Staff post to `/api/auth/staff/login`, customers to `/api/auth/login`; the two accounts stay separate. `/super-admin/login` opens the same page with Zoiko staff selected. The last choice is remembered on that device. An email on a staff domain shows a hint (the domain only, never whether an account exists) and a failed customer sign-in with such an email points to the staff option. Both failures use the same "Invalid email or password." text.

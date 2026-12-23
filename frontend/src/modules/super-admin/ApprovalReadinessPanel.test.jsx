@@ -1,0 +1,78 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { get, failing } = vi.hoisted(() => ({ get: vi.fn(), failing: { on: false } }));
+// A plain wrapper for the failing case: the vi.fn result tracker would report the rejection as unhandled.
+vi.mock("../../service/staffInviteService", () => ({ getApprovalReadiness: () => (failing.on ? Promise.reject(new Error("boom")) : get()) }));
+
+import ApprovalReadinessPanel from "./ApprovalReadinessPanel";
+
+const base = {
+  owner_email_configured: true, you_are_owner: true, active_platform_admins_count: 1, other_active_platform_admins: [],
+  mfa_enrolled: true, bootstrap_applies: true, can_approve_own_items: true, pending_invites: [],
+  checks: [
+    { key: "owner_email_configured", ok: true, message: "Owner approval is switched on." },
+    { key: "you_are_owner", ok: true, message: "You are the configured owner." },
+    { key: "only_platform_administrator", ok: true, message: "You are the only active Platform Administrator." },
+    { key: "mfa_enrolled", ok: true, message: "MFA is set up." },
+  ],
+};
+const withFail = (key, message, extra = {}) => ({ ...base, can_approve_own_items: false, bootstrap_applies: false, ...extra,
+  checks: base.checks.map((c) => (c.key === key ? { ...c, ok: false, message } : c)) });
+const show = () => render(<MemoryRouter><ApprovalReadinessPanel /></MemoryRouter>);
+const line = async (key) => screen.findByTestId(`readiness-${key}`);
+
+beforeEach(() => { get.mockReset(); failing.on = false; });
+afterEach(cleanup);
+
+describe("Why can't I approve?", () => {
+  it("everything passes: shows the existing confirmation wording", async () => {
+    get.mockResolvedValue(base); show();
+    expect(await screen.findByText("You can approve your own items")).toBeInTheDocument();
+    expect(screen.getByText(/You are the only Platform Administrator\. Approve this yourself\?/)).toBeInTheDocument();
+    for (const k of ["owner_email_configured", "you_are_owner", "only_platform_administrator", "mfa_enrolled"]) expect((await line(k)).dataset.ok).toBe("true");
+  });
+
+  it("setting not configured: cross plus the server-admin fix", async () => {
+    get.mockResolvedValue(withFail("owner_email_configured", "Owner approval is off: the server setting PLATFORM_OWNER_EMAIL isn't set."));
+    show();
+    const l = await line("owner_email_configured");
+    expect(l.dataset.ok).toBe("false");
+    expect(l).toHaveTextContent("PLATFORM_OWNER_EMAIL isn't set");
+    expect(screen.getByRole("heading", { name: "Why can't I approve?" })).toBeInTheDocument();
+  });
+
+  it("not the owner account", async () => {
+    get.mockResolvedValue(withFail("you_are_owner", "You are not the configured owner."));
+    show();
+    expect(await line("you_are_owner")).toHaveTextContent("Sign in to the owner's Zoiko staff account");
+  });
+
+  it("another active Platform Administrator: names them and says how to fix", async () => {
+    get.mockResolvedValue(withFail("only_platform_administrator", "Another active Platform Administrator exists (colleague@example.test). Deactivate it, or ask them to approve.", { other_active_platform_admins: [{ name: "A", email: "colleague@example.test" }] }));
+    show();
+    const l = await line("only_platform_administrator");
+    expect(l).toHaveTextContent("colleague@example.test");
+    expect(l).toHaveTextContent("Deactivate it, or ask them to approve");
+  });
+
+  it("no MFA: 'Set up MFA first' with a link", async () => {
+    get.mockResolvedValue(withFail("mfa_enrolled", "Set up MFA first: approvals need a fresh authenticator code."));
+    show();
+    const l = await line("mfa_enrolled");
+    expect(l).toHaveTextContent("Set up MFA first");
+    expect(screen.getByRole("link", { name: "Set up MFA" })).toHaveAttribute("href", "/auth/mfa-required");
+  });
+
+  it("a pending Platform Administrator invite: says they can approve once accepted", async () => {
+    get.mockResolvedValue(withFail("only_platform_administrator", "x", { pending_invites: [{ id: 1, name: "Rugvedh", email: "r@example.test", gives_platform_administrator: true }] }));
+    show();
+    expect(await screen.findByText("Rugvedh can approve this once their invite is accepted and they have Platform Administrator.")).toBeInTheDocument();
+  });
+
+  it("a failed request is a quiet note, not a crash", async () => {
+    failing.on = true; show();
+    expect(await screen.findByText(/Could not check approval readiness/)).toBeInTheDocument();
+  });
+});

@@ -16,6 +16,9 @@ vi.mock("../context/AuthContext", () => ({
 import { apiFetch, setSession } from "../api/client";
 import LoginPage from "./LoginPage";
 
+// The page also asks the public login-options endpoint once (the staff email domains); these tests are about sign-in calls.
+const signInCalls = () => apiFetch.mock.calls.filter(([p]) => p !== "/api/auth/login-options");
+
 function renderLogin() {
   return render(
     <MemoryRouter initialEntries={["/login"]}>
@@ -61,7 +64,7 @@ describe("LoginPage — client-side validation", () => {
     submit();
 
     expect(await screen.findByText("Enter a valid email address.")).toBeInTheDocument();
-    expect(apiFetch).not.toHaveBeenCalled();
+    expect(signInCalls()).toHaveLength(0);
   });
 
   it("blocks submission for a malformed email address", async () => {
@@ -70,7 +73,7 @@ describe("LoginPage — client-side validation", () => {
     submit();
 
     expect(await screen.findByText("Enter a valid email address.")).toBeInTheDocument();
-    expect(apiFetch).not.toHaveBeenCalled();
+    expect(signInCalls()).toHaveLength(0);
   });
 
   it("blocks submission for a whitespace-only email address", async () => {
@@ -79,7 +82,7 @@ describe("LoginPage — client-side validation", () => {
     submit();
 
     expect(await screen.findByText("Enter a valid email address.")).toBeInTheDocument();
-    expect(apiFetch).not.toHaveBeenCalled();
+    expect(signInCalls()).toHaveLength(0);
   });
 
   it("blocks submission and shows a field error when the password is empty", async () => {
@@ -88,7 +91,7 @@ describe("LoginPage — client-side validation", () => {
     submit();
 
     expect(await screen.findByText("Enter your password.")).toBeInTheDocument();
-    expect(apiFetch).not.toHaveBeenCalled();
+    expect(signInCalls()).toHaveLength(0);
   });
 
   it("shows both field errors when everything is empty", async () => {
@@ -97,7 +100,7 @@ describe("LoginPage — client-side validation", () => {
 
     expect(await screen.findByText("Enter a valid email address.")).toBeInTheDocument();
     expect(screen.getByText("Enter your password.")).toBeInTheDocument();
-    expect(apiFetch).not.toHaveBeenCalled();
+    expect(signInCalls()).toHaveLength(0);
   });
 });
 
@@ -115,8 +118,8 @@ describe("LoginPage — request payload", () => {
     fillForm({ email: "  user@example.com  ", password: "  padded-pass  " });
     submit();
 
-    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
-    const [path, opts] = apiFetch.mock.calls[0];
+    await waitFor(() => expect(signInCalls()).toHaveLength(1));
+    const [path, opts] = signInCalls()[0];
     expect(path).toBe("/api/auth/login");
     expect(opts.method).toBe("POST");
     expect(opts.body.email).toBe("user@example.com");
@@ -302,7 +305,7 @@ describe("LoginPage — Sign In button states", () => {
       user: { role: "org_admin" },
     });
     await waitFor(() => expect(loginMock).toHaveBeenCalled());
-    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(signInCalls()).toHaveLength(1);
   });
 });
 
