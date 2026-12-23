@@ -15,3 +15,6 @@ export const resendStaffInvite = (id) => api.post(`${B}/${id}/resend`);
 // The existing endpoint; a reason is required.
 export const setStaffActive = (userId, isActive, reason) =>
   api.put(`/api/super-admin/users/${userId}/status`, { is_active: isActive, reason });
+
+// Read-only: why the owner can or cannot approve their own items (a staff session is required; the owner email is never returned).
+export const getApprovalReadiness = () => api.get("/api/super-admin/approvals/readiness");

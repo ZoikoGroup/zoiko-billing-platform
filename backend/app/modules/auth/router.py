@@ -13,6 +13,7 @@ Org admin: /auth/admin/users (list/create/update/deactivate/reset)
 from app.core.time_utils import utc_now_naive
 import json
 import logging
+from typing import Union
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import HTMLResponse
@@ -23,13 +24,15 @@ from app.core.dependencies import get_current_org_admin, get_current_user, get_c
 from app.core.exceptions import BadRequestException
 from app.core.rate_limiter import limit_route, limiter
 from app.database import get_db
-from app.modules.auth import service
+from app.modules.auth import mfa_switch, service
 from app.modules.auth.country_currency import country_defaults
 from app.modules.auth.models import SecurityActionPurpose, User, UserRole
 from app.modules.auth.schemas import (
     ChangePasswordRequest,
     CountryDefaultsResponse,
     ForgotPasswordRequest,
+    LoginChoiceRequest,
+    LoginChoiceResponse,
     LoginRequest,
     MFADisableRequest,
     MFASetupStartResponse,
@@ -118,14 +121,32 @@ def _action_form_page(title: str, token: str, action_path: str) -> HTMLResponse:
 
 # ── Public auth ─────────────────────────────────────────────────────────────
 
-@router.post("/login", response_model=TokenResponse, summary="Login and get access token")
+@router.post("/login", response_model=Union[TokenResponse, LoginChoiceResponse], summary="Sign in (one form for every account)")
 @limiter.limit("10/minute")
 def login(request: Request, data: LoginRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     # ZB-SA-CMD-003 v3.0 master directive: a valid password yields tokens for
     # EVERY role, including super_admin. There is no login-time MFA challenge
     # and no enrollment redirect; MFA is enforced only as a step-up at the
     # moment of privileged actions (see /auth/mfa/* below).
-    return service.login_user(db, data.email, data.password, background_tasks=background_tasks)
+    # 23 Dec 2026: ONE form. The server works out which account the credentials open (staff, customer, or ask the person to choose
+    # when the password matches both); see service.login_any_account.
+    return service.login_any_account(db, data.email, data.password, background_tasks=background_tasks)
+
+
+@router.post("/login/choose", response_model=TokenResponse, summary="Finish a sign-in that matched both a staff and a customer account")
+@limiter.limit("10/minute")
+def login_choose(request: Request, data: LoginChoiceRequest, db: Session = Depends(get_db)):
+    return service.complete_login_choice(db, data.choice_token, data.account_type)
+
+
+@router.get("/login-options", summary="Public, read-only: the email domains Zoiko staff use (nothing about any account)")
+@limiter.limit("60/minute")
+def login_options(request: Request):
+    """Only the staff email DOMAIN list (PLATFORM_STAFF_EMAIL_DOMAINS), so the sign-in page can hint 'this looks like a Zoiko staff
+    email'. It says nothing about whether any account exists, and it changes nothing."""
+    from app.modules.super_admin.staff_invite_service import allowed_domains
+
+    return {"staff_email_domains": allowed_domains()}
 
 
 @router.post("/staff/login", response_model=TokenResponse, summary="Zoiko staff sign-in (staff accounts only)")
@@ -157,6 +178,7 @@ def mfa_setup_start(
     from app.modules.auth import mfa_service
 
     _require_mfa_user(current_user)
+    mfa_switch.refuse_if_tenant_mfa_off(current_user)             # TENANT_MFA_ENABLED=false: MFA_DISABLED, data kept
     # regenerate=False replays an unconfirmed enrollment instead of replacing
     # it; only regenerate=True mints a new secret.
     return mfa_service.start_enrollment(db, current_user, regenerate=regenerate)
@@ -177,6 +199,7 @@ def mfa_setup_verify(
     from app.modules.auth import mfa_service
 
     _require_mfa_user(current_user)
+    mfa_switch.refuse_if_tenant_mfa_off(current_user)
     return mfa_service.verify_enrollment(db, current_user, data.code, background_tasks=background_tasks,
                                          ip=mfa_service.request_ip(request))
 
@@ -207,6 +230,9 @@ def mfa_status(current_user=Depends(get_current_user_for_enrolment), db: Session
         "enrolled": enrolled,
         "bypassed": step_up_bypass_active(),
         "step_up_required": step_up_required(),
+        # Server MFA switches (reported so the UI can hide MFA items and show the staff banner; a switch is never settable here).
+        "tenant_mfa_enabled": mfa_switch.tenant_mfa_enabled(),
+        "staff_mfa_required": mfa_switch.staff_mfa_required(),
         "tax_registry_step_up_required": bool(settings.TAX_REGISTRY_STEP_UP_REQUIRED),
         "tax_tenant_step_up_required": bool(settings.TAX_TENANT_STEP_UP_REQUIRED),
         # Phase 5d-F: a new factor can't approve tax changes until this time (UTC); null when usable.
@@ -231,6 +257,7 @@ def mfa_disable(
     from app.modules.auth import mfa_service
 
     _require_mfa_user(current_user)
+    mfa_switch.refuse_if_tenant_mfa_off(current_user)             # nothing is deleted while a setting has MFA off
     return mfa_service.disable_mfa_self(db, current_user, data.current_password, background_tasks=background_tasks,
                                         code=data.code, recovery_code=data.recovery_code,
                                         ip=mfa_service.request_ip(request))
@@ -313,7 +340,8 @@ def change_password(
 @router.post("/forgot-password", response_model=SuccessResponse, summary="Request password reset link")
 @limiter.limit("5/minute")
 def forgot_password(request: Request, data: ForgotPasswordRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    return service.request_password_reset(db, data.email, background_tasks=background_tasks)
+    # One form: a reset link goes to EACH account for this email, every link bound to its own account id.
+    return service.request_password_reset(db, data.email, background_tasks=background_tasks, account_type=None)
 
 
 @router.post("/staff/forgot-password", response_model=SuccessResponse, summary="Request a password reset for a Zoiko staff account")

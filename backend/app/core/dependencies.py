@@ -88,7 +88,9 @@ def get_current_user(
     """Any authenticated, active user. Returns the User ORM row. Zoiko staff who have not yet enrolled in MFA (invited
     staff stay is_verified=False until they do) get 403 MFA_ENROLMENT_REQUIRED on every endpoint that uses this."""
     user = _authenticate(token, db)
-    if _role_value(user) == ROLE_SUPER_ADMIN and not user.is_verified and _invited_unverified(db, user):
+    # SUPER_ADMIN_MFA_REQUIRED=false: an invited staff member is not held at MFA set-up (the enrolment stays available).
+    from app.config import settings as _settings
+    if _settings.SUPER_ADMIN_MFA_REQUIRED and _role_value(user) == ROLE_SUPER_ADMIN and not user.is_verified and _invited_unverified(db, user):
         raise ZoikoException(
             status_code=403, error_code="MFA_ENROLMENT_REQUIRED",
             message="Set up MFA first: new Zoiko staff must enrol an authenticator before using any page.")

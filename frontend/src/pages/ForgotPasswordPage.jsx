@@ -7,8 +7,9 @@ import Footer from "../landing/Footer";
 import { checkEmail } from "../utils/credential-rules";
 import EmailFieldError from "../components/EmailFieldError";
 
-// `staff` (22 Dec 2026): the Zoiko staff version asks for a reset of the STAFF account only.
-export default function ForgotPasswordPage({ staff = false }) {
+// One form for every account (23 Dec 2026): the server sends a reset link to each account for the email (Zoiko staff and/or
+// customer), and gives the same answer whether or not the email exists.
+export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -25,7 +26,7 @@ export default function ForgotPasswordPage({ staff = false }) {
     if (checkEmail(email)) return;
     setSubmitting(true);
     try {
-      await apiFetch(staff ? "/api/auth/staff/forgot-password" : "/api/auth/forgot-password", {
+      await apiFetch("/api/auth/forgot-password", {
         method: "POST",
         body: { email: email.trim() },
       });
@@ -64,12 +65,10 @@ export default function ForgotPasswordPage({ staff = false }) {
           {!sent ? (
             <>
               <h1 style={{ fontSize: "24px", fontWeight: "800", color: "#0F172A", margin: "0 0 8px 0", letterSpacing: "-0.5px" }}>
-                {staff ? "Forgot your Zoiko staff password?" : "Forgot your password?"}
+                Forgot your password?
               </h1>
               <p style={{ fontSize: "14px", color: "#6B7280", lineHeight: "1.6", margin: "0 0 28px 0" }}>
-                {staff
-                  ? "Enter your Zoiko work email and we'll send a secure link to reset your staff password. It does not change any customer account that uses the same email."
-                  : "Enter the email address for your account and we'll send you a secure link to reset your password."}
+                Enter the email address for your account and we'll send you a secure link to reset your password.
               </p>
 
               {error && (
@@ -139,7 +138,7 @@ export default function ForgotPasswordPage({ staff = false }) {
           )}
 
           <div style={{ textAlign: "center", marginTop: "24px" }}>
-            <Link to={staff ? "/super-admin/login" : "/login"}
+            <Link to="/login"
               style={{
                 display: "inline-flex", alignItems: "center", gap: "6px",
                 fontSize: "13px", color: "#374151", textDecoration: "none", fontWeight: "500",

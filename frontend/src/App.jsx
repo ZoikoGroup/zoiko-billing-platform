@@ -544,7 +544,7 @@ export default function App() {
         <Route path="/register/success" element={<RegistrationSuccessPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/super-admin/login" element={<StaffLoginPage />} />
-        <Route path="/super-admin/forgot-password" element={<ForgotPasswordPage staff />} />
+        <Route path="/super-admin/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/auth/accept-invite" element={<AcceptInvitePage />} />
         <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
         <Route path="/estimate/:token" element={<PublicEstimatePage />} />

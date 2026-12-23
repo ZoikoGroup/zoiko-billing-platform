@@ -122,6 +122,15 @@ def get_or_create_mfa_row(db: Session, user: User) -> SuperAdminMFA:
     return row
 
 
+class MfaNotEnrolled(BadRequestException):
+    """400 with its own code (MFA_NOT_ENROLLED) instead of a generic BAD_REQUEST: the owner needs to set MFA up first."""
+    def __init__(self):
+        from app.core.exceptions import ZoikoException
+
+        ZoikoException.__init__(self, status_code=400, error_code="MFA_NOT_ENROLLED",
+                                message="MFA is not enabled on this account. Step-up verification requires MFA. Set up MFA first.")
+
+
 def is_mfa_enabled(db: Session, user_id: int) -> bool:
     row = db.query(SuperAdminMFA).filter(SuperAdminMFA.user_id == user_id).first()
     return bool(row and row.is_enabled)
@@ -294,6 +303,11 @@ def verify_step_up(
         # MFA step-up is retired (see config.MFA_STEP_UP_ENABLED).
         return
 
+    from app.modules.auth import mfa_switch
+
+    if mfa_switch.record_skip(db, user):              # a server setting turns this kind of MFA off: audited, then no code is asked
+        return
+
     if step_up_is_bypassed():
         # Deliberately NOT silent. A bypassed privileged action must be visible
         # in the logs, because the whole point of the flag is that the operator
@@ -307,7 +321,7 @@ def verify_step_up(
 
     row = db.query(SuperAdminMFA).filter(SuperAdminMFA.user_id == user.id).first()
     if row is None or not row.is_enabled:
-        raise BadRequestException("MFA is not enabled on this account. Step-up verification requires MFA.")
+        raise MfaNotEnrolled()
     _check_factor(db, user, row, code, recovery_code, stage="step_up")
 
 
@@ -445,6 +459,9 @@ def admin_reset_mfa(
     target = db.query(User).filter(User.id == target_user_id).first()
     if target is None:
         raise NotFoundException("User", "id")
+    from app.modules.auth import mfa_switch
+
+    mfa_switch.refuse_if_tenant_mfa_off(target)                   # a customer account's MFA is not reset while TENANT_MFA_ENABLED is false
 
     row = db.query(SuperAdminMFA).filter(SuperAdminMFA.user_id == target_user_id).first()
     if row is None or not row.is_enabled:

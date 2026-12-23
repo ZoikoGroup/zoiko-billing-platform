@@ -8,8 +8,10 @@ import { CommandCenterProvider } from "./context/CommandCenterContext";
 import "./fonts.css";
 import "./index.css";
 import { installChunkReloadRecovery } from "./chunkReloadRecovery";
+import { installAbortRejectionGuard } from "./abortGuard";
 
 installChunkReloadRecovery();
+installAbortRejectionGuard();
 
 createRoot(document.getElementById("root")).render(
   <BrowserRouter>

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 
 import { getStoredUser } from "../../api/client";
+import { ScrollRow } from "../../components/scroll-row";
 import { ROLE_LABELS } from "../../config/roles";
 import { MUTED, PANEL, STRONG } from "../tax-control-center/shared";
 import { canPropose, canReadTenantTax, useLegalEntities } from "./common";
@@ -24,6 +25,8 @@ import { IndiaEvidenceScreen } from "./IndiaEvidenceScreen";
 import { FailedCalculationsScreen, LiabilityScreen, RuleHistoryScreen } from "./LiabilityScreens";
 import { ReferenceRatesScreen } from "./ReferenceRatesScreen";
 import { MfaScreen } from "./MfaScreen";
+import MfaOffMessage from "./MfaOffMessage";
+import { useMfaSettings } from "../../service/mfaSettings";
 import { ShadowScreen } from "./ShadowScreen";
 import { RemediationScreen } from "./RemediationScreen";
 import { RetroScreen } from "./RetroScreen";
@@ -87,13 +90,14 @@ function GovernanceShell({ user }) {
   const location = useLocation();
   const { entities } = useLegalEntities();
   const [howOpen, setHowOpen] = useState(false);
+  const { tenantEnabled } = useMfaSettings();                     // TENANT_MFA_ENABLED=false hides the MFA item from the navigation
   const usesGoverned = entities.some((e) => regimeIs(e.tax_regime, "GOVERNED"));
   const visible = GOVERNANCE_SECTIONS.filter((s) => !s.visibleTo || s.visibleTo(user?.role));
   const current = visible.find((s) => s.key === section);
   if (!current) return <Navigate to="/billing/tax/governance/overview" replace state={GOVERNANCE_SECTIONS.some((s) => s.key === section) ? { noAccess: location.pathname } : undefined} />;
   if (current.redirectTo) return <Navigate to={current.redirectTo} replace />;
-  const navItems = visible.filter((s) => !s.redirectTo && (!s.governedOnly || usesGoverned || s.key === section));
-  const Screen = current.element;
+  const navItems = visible.filter((s) => !s.redirectTo && (!s.governedOnly || usesGoverned || s.key === section) && !(s.key === "mfa" && !tenantEnabled));
+  const Screen = current.key === "mfa" && !tenantEnabled ? MfaOffMessage : current.element;
   const tabs = GOVERNANCE_GROUPS.map((group) => ({ group, items: navItems.filter((s) => s.group === group) })).filter((t) => t.items.length);
   const currentGroup = current.group;
   const subItems = (tabs.find((t) => t.group === currentGroup)?.items) || [];
@@ -121,7 +125,8 @@ function GovernanceShell({ user }) {
       </header>
       <HowTaxWorks open={howOpen} onClose={() => setHowOpen(false)} />
 
-      <nav aria-label="Tax governance sections" className="-mx-1 overflow-x-auto border-b border-slate-200 px-1 dark:border-slate-700">
+      <nav aria-label="Tax governance sections" className="border-b border-slate-200 dark:border-slate-700">
+        <ScrollRow activeKey={current.group}>
         <ul className="flex min-w-max items-end gap-1">
           {tabs.map(({ group, items }) => {
             const active = group === currentGroup;
@@ -136,11 +141,13 @@ function GovernanceShell({ user }) {
             );
           })}
         </ul>
+        </ScrollRow>
       </nav>
 
       {subItems.length > 1 ? (
         <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-          <nav aria-label={`${currentGroup} pages`} data-testid="group-subnav" className="-mx-1 overflow-x-auto px-1 lg:mx-0 lg:overflow-visible lg:px-0">
+          <nav aria-label={`${currentGroup} pages`} data-testid="group-subnav">
+            <ScrollRow activeKey={current.key} scrollerClassName="overflow-x-auto lg:overflow-visible">
             <ul className="flex gap-1 lg:flex-col">
               {subItems.map(({ key, label, icon: Icon }) => (
                 <li key={key} className="shrink-0">
@@ -152,6 +159,7 @@ function GovernanceShell({ user }) {
                 </li>
               ))}
             </ul>
+            </ScrollRow>
           </nav>
           <div className="min-w-0"><Screen user={user} onHowItWorks={() => setHowOpen(true)} /></div>
         </div>

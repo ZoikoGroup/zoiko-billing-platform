@@ -31,6 +31,18 @@ class LoginRequest(BaseModel):
         return v.strip() if isinstance(v, str) else v
 
 
+class LoginChoiceRequest(BaseModel):
+    choice_token: str = Field(..., min_length=1, max_length=200)
+    account_type: str = Field(..., pattern="^(staff|tenant)$")
+
+
+class LoginChoiceResponse(BaseModel):
+    choice_required: bool = True
+    choice_token: str
+    options: list[str]
+    expires_in: int
+
+
 class RegisterRequest(BaseModel):
     organization: str = Field(..., min_length=1, max_length=200)
     legal_name: Optional[str] = Field(None, min_length=1, max_length=255)
@@ -260,6 +272,8 @@ class MFAStatusResponse(BaseModel):
     # demanding a code the server is not going to check.
     bypassed: bool = False
     step_up_required: bool = False            # platform privileged actions (MFA_STEP_UP_ENABLED)
+    tenant_mfa_enabled: bool = True           # server switch TENANT_MFA_ENABLED
+    staff_mfa_required: bool = True           # server switch SUPER_ADMIN_MFA_REQUIRED
     tax_registry_step_up_required: bool = True
     tax_tenant_step_up_required: bool = True
     tax_step_up_usable_at: Optional[str] = None

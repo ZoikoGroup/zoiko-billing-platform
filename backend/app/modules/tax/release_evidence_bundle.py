@@ -207,6 +207,14 @@ def _file_present(name: str) -> dict:
     return {"document": name, "present": p.is_file()}
 
 
+def _mfa_check() -> dict:
+    """FAIL while either MFA server setting is false: MFA must be on before a governed tax release is signed."""
+    from app.modules.tax.certification_service import mfa_off_problem
+
+    problem = mfa_off_problem()
+    return {"check": "MFA_ON", "status": "FAIL" if problem else "PASS", "detail": problem or "Both MFA settings are on."}
+
+
 def build_bundle(db: Session, scope_id: int, actor) -> dict:
     scope = get_scope(db, scope_id)
     now = _now()
@@ -227,6 +235,7 @@ def build_bundle(db: Session, scope_id: int, actor) -> dict:
         },
         "build": {"release_id": scope.release_id, "build_sha": scope.build_sha, "config_hash": scope.config_hash,
                   "environment": os.environ.get("ENVIRONMENT") or os.environ.get("APP_ENV") or "unspecified"},
+        "mfa_switches": _mfa_check(),
         "rule_pack": _pack_info(db, scope),
         "gates": gates, "gate_summary": _gate_summary(gates),
         "test_results": _junit(scope),

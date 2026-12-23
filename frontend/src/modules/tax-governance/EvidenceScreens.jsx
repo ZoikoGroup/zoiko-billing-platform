@@ -144,7 +144,7 @@ export function ClassificationScreen({ user }) {
                   options={codes.map((c) => ({ value: c.id, label: `${c.code} — ${c.name} (${humanize(c.supply_category)})` }))} />
         </Field>
         <Field label="HSN / SAC code (India GST)" htmlFor={hsnId}
-               hint="Services: 6-digit SAC starting 99. Goods: 4, 6 or 8-digit HSN. Leave empty outside India.">
+               hint="Services: 6-digit SAC starting 99 (4 digits only for a company up to Rs 5 crore turnover, when that setting is on). Goods: 4, 6 or 8-digit HSN. Leave empty outside India.">
           <input id={hsnId} className={FORM_CONTROL_CLASS} value={hsn} maxLength={8} inputMode="numeric" autoComplete="off"
                  aria-invalid={hsnProblem ? true : undefined} onChange={(e) => setHsn(e.target.value.trim())} />
           {hsnProblem && <p role="alert" className="mt-1 text-xs text-red-800">{HSN_SAC_MESSAGES[hsnProblem]}</p>}

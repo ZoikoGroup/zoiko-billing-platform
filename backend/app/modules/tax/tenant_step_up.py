@@ -53,6 +53,10 @@ def require_tenant_tax_step_up(db: Session, user, code: Optional[str] = None,
     from app.modules.auth.mfa_service import is_mfa_enabled, verify_step_up
     from app.modules.tax.registry_router import TaxStepUpRequired
 
+    from app.modules.auth import mfa_switch
+
+    if mfa_switch.record_skip(db, user, "tenant_tax_approval"):          # TENANT_MFA_ENABLED=false: audited, no code asked
+        return "skipped_by_setting"
     if not settings.TAX_TENANT_STEP_UP_REQUIRED:
         logger.warning("TAX_TENANT_STEP_UP_REQUIRED is off: tenant tax approval by user %s without step-up.", user.id)
         return "not_required"

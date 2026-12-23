@@ -1,0 +1,44 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+
+/* A row that scrolls sideways (tab bars on phones). When more is hidden on a side, that edge fades out and a small chevron
+ * hints at it; the current item (aria-current) is scrolled into view when `activeKey` changes. The chevrons are decorative
+ * (aria-hidden, no pointer events): keyboard and screen-reader users reach every link in the normal tab order. */
+export function ScrollRow({ children, activeKey, className = "", scrollerClassName = "overflow-x-auto" }) {
+  const ref = useRef(null);
+  const [edge, setEdge] = useState({ left: false, right: false });
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setEdge((e) => (e.left === left && e.right === right ? e : { left, right }));
+  }, []);
+
+  const showActive = useCallback(() => {
+    const el = ref.current;
+    const active = el?.querySelector('[aria-current="page"]');
+    if (el && active) el.scrollLeft = Math.max(0, active.offsetLeft - (el.clientWidth - active.offsetWidth) / 2);
+    measure();
+  }, [measure]);
+
+  useLayoutEffect(() => { showActive(); }, [activeKey, showActive]);
+
+  // A resize or a phone rotation changes what fits: keep the current tab in view again. (No ResizeObserver: scrollbars
+  // appearing inside this row could resize it and re-trigger itself.)
+  useEffect(() => {
+    window.addEventListener("resize", showActive);
+    return () => window.removeEventListener("resize", showActive);
+  }, [showActive]);
+
+  const fade = `linear-gradient(to right, ${edge.left ? "transparent, black 40px" : "black, black 0"}, ${edge.right ? "black calc(100% - 48px), transparent" : "black 100%, black"})`;
+  return (
+    <div className={`relative ${className}`} data-testid="scroll-row">
+      <div ref={ref} onScroll={measure} className={scrollerClassName} style={edge.left || edge.right ? { WebkitMaskImage: fade, maskImage: fade } : undefined}>
+        {children}
+      </div>
+      {edge.left ? <ChevronLeft size={18} aria-hidden="true" data-testid="scroll-hint-left" className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 text-slate-600" /> : null}
+      {edge.right ? <ChevronRight size={18} aria-hidden="true" data-testid="scroll-hint-right" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-slate-600" /> : null}
+    </div>
+  );
+}

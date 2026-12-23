@@ -1,4 +1,6 @@
 import NoAccessNotice from "./NoAccessNotice";
+import MfaOffBanner from "./MfaOffBanner";
+import { useMfaSettings } from "../service/mfaSettings";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { prefetchHandlers } from "../routePrefetch";
 import useApprovalCounts from "../hooks/useApprovalCounts";
@@ -199,11 +201,12 @@ export const NAV_SECTIONS = [
     children: [
       // Also the nearest item for any /billing/tax page without a link of its own.
       // 23 Dec 2026: Tax overview (status + setup steps), then the manual (legacy) pages, then Governed tax. Same links as before.
-      { label: "Tax overview", href: "/billing/tax/dashboard", icon: LayoutDashboard, match: ["/billing/tax"] },
+      { label: "Tax overview", href: "/billing/tax/dashboard", icon: LayoutDashboard, match: ["/billing/tax", "/billing/tax/governance/overview"] },
       // Manual (legacy) tax: shown only while an entity of the organization is on the LEGACY regime.
       { label: "Manual tax rates", href: "/billing/tax", icon: CircleDollarSign, legacyTaxOnly: true, exact: true },
       { label: "Manual tax settings", href: "/billing/tax/configuration", icon: Settings, legacyTaxOnly: true },
-      { label: "Governed tax", href: "/billing/tax/governance/overview", icon: ShieldCheck, match: ["/billing/tax/governance"] },
+      // The governed Overview page is "Tax overview" (above); Governed tax opens at its first Setup page, and stays current on every other governed page.
+      { label: "Governed tax", href: "/billing/tax/governance/entities", icon: ShieldCheck, match: ["/billing/tax/governance"] },
       { label: "Exceptions", href: "/billing/tax/exceptions", icon: ShieldAlert },
       // The one place for tax reports; Governed tax > Reports links here.
       { label: "Reports", href: "/billing/tax/reports", icon: FileText },
@@ -262,19 +265,14 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
         icon: Link2,
         visibleTo: (user) => platformRolesOf(user).includes("reliability_operator"),
       },
-      // 15 Dec 2026: governance.read (security, reliability, support operators, auditor); the backend is the authority.
-      {
-        label: "Role alignment",
-        href: "/super-admin/role-alignment",
-        icon: UserCheck,
-        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["security_operator", "reliability_operator", "support_operator", "auditor"]),
-      },
       // 17 Dec 2026: rollout.read (platform administrator, release signatory, auditor); the backend is the authority.
       {
+        // 23 Dec 2026: Role alignment is now the "Summary" tab here, so this one item is visible to both groups of roles that saw either page.
         label: "Rollout controls",
         href: "/super-admin/rollout-controls",
         icon: BadgeCheck,
-        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["platform_administrator", "release_signatory", "auditor"]),
+        match: ["/super-admin/role-alignment"],
+        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["platform_administrator", "release_signatory", "auditor", "security_operator", "reliability_operator", "support_operator"]),
       },
       // Task 12: ops_health.read (reliability_operator, auditor); the backend is the authority.
       {
@@ -1132,6 +1130,7 @@ export default function BillingShell({ children }) {
     return () => clearTimeout(t);
   }, []);
   const { role, user: authUser } = useAuth();
+  const { staffRequired: staffMfaRequired } = useMfaSettings();      // SUPER_ADMIN_MFA_REQUIRED=false hides the "Set up MFA" prompt
   const { pathname: shellPath } = useLocation();
   const lock = useSubscriptionLock(role);
   const cockpit = useCockpitStatus(role === "super_admin", shellPath);
@@ -1239,7 +1238,8 @@ export default function BillingShell({ children }) {
           <div className="min-w-0 max-w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip px-4 pt-6 pb-24 sm:px-6 lg:px-8">
             {/* Super-admin page headers all take the sidebar's navy. */}
             <NoAccessNotice />
-            {role === "super_admin" && authUser?.is_verified === false && authUser?.mfa_enrolment_required !== true ? (
+            <MfaOffBanner role={role} />
+            {role === "super_admin" && staffMfaRequired && authUser?.is_verified === false && authUser?.mfa_enrolment_required !== true ? (
               <p role="status" data-testid="mfa-prompt" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                 Your account has no MFA yet. <Link to="/auth/mfa-required" className="font-semibold underline">Set up MFA now</Link>; you can keep working until you do.
               </p>

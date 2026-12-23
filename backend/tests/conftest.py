@@ -296,6 +296,19 @@ def _force_step_up_enforced():
     settings.MFA_STEP_UP_BYPASS = original
 
 
+@pytest.fixture(autouse=True)
+def _mfa_switches_on():
+    """MFA is OFF by default in the product (23 Dec 2026: TENANT_MFA_ENABLED / SUPER_ADMIN_MFA_REQUIRED default false). The MFA,
+    step-up and approval tests prove the controls when MFA is ON, so every test starts with both switches on; a test of the
+    off-by-default or off mode patches the settings itself (tests/privacy/test_mfa_switches.py)."""
+    from app.config import settings
+
+    original = (settings.TENANT_MFA_ENABLED, settings.SUPER_ADMIN_MFA_REQUIRED)
+    settings.TENANT_MFA_ENABLED, settings.SUPER_ADMIN_MFA_REQUIRED = True, True
+    yield
+    settings.TENANT_MFA_ENABLED, settings.SUPER_ADMIN_MFA_REQUIRED = original
+
+
 @pytest.fixture()
 def mfa_step_up_enabled():
     """MFA step-up is retired by default (MFA_STEP_UP_ENABLED=false). Tests

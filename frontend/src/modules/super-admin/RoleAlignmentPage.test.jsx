@@ -1,4 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const report = vi.fn();
@@ -24,7 +25,7 @@ describe("Role alignment report screen", () => {
       ],
       tenants_without_finance_approver: [{ organization_id: 2, organization: "No FA Co", organization_code: "NFA" }],
     });
-    render(<RoleAlignmentPage />);
+    render(<MemoryRouter><RoleAlignmentPage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText("Mode of each rule")).toBeInTheDocument());
     expect(report).toHaveBeenCalledWith(30);
     const rules = screen.getByRole("region", { name: "Modes" });
@@ -38,14 +39,14 @@ describe("Role alignment report screen", () => {
 
   it("says plainly when nothing was counted", async () => {
     report.mockResolvedValue(base);
-    render(<RoleAlignmentPage />);
+    render(<MemoryRouter><RoleAlignmentPage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText("Nothing counted in this period.")).toBeInTheDocument());
     expect(screen.getByText("Every organization has a Finance Approver.")).toBeInTheDocument();
   });
 
   it("shows an error when the report cannot be loaded", async () => {
     report.mockRejectedValue(new Error("nope"));
-    render(<RoleAlignmentPage />);
+    render(<MemoryRouter><RoleAlignmentPage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText(/nope/)).toBeInTheDocument());
   });
 });

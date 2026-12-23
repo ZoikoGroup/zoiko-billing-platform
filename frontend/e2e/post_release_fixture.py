@@ -74,6 +74,13 @@ def main():
                     role=UserRole.ORG_ADMIN, organization_id=org.id, is_active=True, is_verified=True))
         db.add(User(email=dual, hashed_password=hash_password("Staff#Dual2026x"), first_name="Dual", last_name="Staff",
                     role=UserRole.SUPER_ADMIN, platform_role=PlatformRole.AUDITOR, organization_id=None, is_active=True, is_verified=True))
+    # One email, two accounts with the SAME password (23 Dec 2026): sign-in asks "Continue as Zoiko staff / Continue as Customer".
+    same = "same@zoikolocal.com"
+    if db.query(User).filter(User.email == same).count() == 0:
+        db.add(User(email=same, hashed_password=hash_password(LOCAL_DEMO_PASSWORD), first_name="Same", last_name="Tenant",
+                    role=UserRole.ORG_ADMIN, organization_id=org.id, is_active=True, is_verified=True))
+        db.add(User(email=same, hashed_password=hash_password(LOCAL_DEMO_PASSWORD), first_name="Same", last_name="Staff",
+                    role=UserRole.SUPER_ADMIN, platform_role=PlatformRole.AUDITOR, organization_id=None, is_active=True, is_verified=True))
     db.commit()
 
 

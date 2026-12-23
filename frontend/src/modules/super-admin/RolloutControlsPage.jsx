@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
+import { ScrollRow } from "../../components/scroll-row";
+import { RoleAlignmentSummary } from "./RoleAlignmentSummary";
 import { RefreshCw, ShieldAlert } from "lucide-react";
 import {
   confirmRolloutChange, getRolloutConsole, rejectRolloutChange, rolloutBackToAudit, setRolloutFlag, withdrawRolloutChange,
@@ -17,6 +19,34 @@ const MODE_LABEL = {
 };
 const SOURCE_LABEL = { tenant: "tenant override", global: "set here", env: "from the server environment", default: "default" };
 const ENFORCING = ["enforce", "on"];
+
+// Mode badge (colour is never the only cue: the word is always shown).
+const BADGE = {
+  off: "bg-slate-200 text-slate-800", audit: "bg-amber-100 text-amber-900", enforce: "bg-emerald-100 text-emerald-900", on: "bg-emerald-100 text-emerald-900",
+};
+export function ModeBadge({ mode }) {
+  return <span data-testid="mode-badge" data-mode={mode} className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${BADGE[mode] || BADGE.off}`}>{MODE_LABEL[mode] || mode}</span>;
+}
+
+// Rules grouped by area. A rule not listed here lands in "Other", so a new rule is never hidden.
+export const GROUPS = [
+  { name: "Stripe", keys: ["stripe_connect.manage", "stripe_webhook.replay", "payout_reconciliation.manage"] },
+  { name: "Tax", keys: ["provider_credentials.manage", "tax_registration.write", "tax_activation.propose", "legal_basis.propose", "tenant_regime_migration",
+    "india_sac_digits_by_turnover", "india_einvoice_exports", "india_2027_einvoice_notice"] },
+  { name: "Customers & products", keys: ["customer.hard_delete", "product.bulk_delete", "invoice.bulk_delete_drafts"] },
+  { name: "Finance Approver", keys: ["tax_registration.checker", "tax_activation.checker", "debit_note.approval", "tax_adjustment.approval", "export_setup.approval", "approval_threshold.apply"] },
+  { name: "Billing", keys: ["billing.discount_before_tax", "billing.contract_subscription_lines"] },
+];
+export function groupFlags(flags) {
+  const placed = new Set();
+  const out = GROUPS.map((g) => {
+    const items = g.keys.map((k) => flags.find((f) => f.key === k)).filter(Boolean);
+    items.forEach((f) => placed.add(f.key));
+    return { name: g.name, items };
+  });
+  out.push({ name: "Other", items: flags.filter((f) => !placed.has(f.key)) });
+  return out.filter((g) => g.items.length > 0);
+}
 
 function Pending({ change, flag, me, canManage, stepUp, onDone, setNotice, setError }) {
   const [reason, setReason] = useState("");
@@ -51,7 +81,7 @@ function Pending({ change, flag, me, canManage, stepUp, onDone, setNotice, setEr
   );
 }
 
-function FlagCard({ flag, orgs, canManage, me, onDone, setNotice, setError }) {
+function FlagCard({ flag, days, orgs, canManage, me, onDone, setNotice, setError }) {
   const id = useId();
   const stepUp = useStepUp();
   const [scope, setScope] = useState("");                 // "" = all tenants
@@ -76,15 +106,15 @@ function FlagCard({ flag, orgs, canManage, me, onDone, setNotice, setError }) {
           <p className="text-xs text-slate-600"><code>{flag.key}</code> · {flag.kind}</p>
         </div>
         <div className="text-right text-sm">
-          <span className="font-semibold">{MODE_LABEL[flag.mode] || flag.mode}</span>
+          <ModeBadge mode={flag.mode} />
           <span className="ml-1 text-xs text-slate-600">({SOURCE_LABEL[flag.source] || flag.source})</span>
-          <p className="text-xs text-slate-600" title={flag.count_note}>Would count: {flag.would_count}</p>
+          <p className="mt-0.5 text-xs text-slate-600" title={flag.count_note}>Would have blocked (last {days} days): {flag.would_count}</p>
         </div>
       </div>
       {flag.tenants.length > 0 && (
         <table className="mt-2 w-full text-xs">
           <caption className="sr-only">Tenant overrides for {flag.label}</caption>
-          <thead><tr className="text-left text-slate-600"><th className="py-1 pr-2">Tenant</th><th className="py-1 pr-2">Mode</th><th className="py-1 pr-2">Would count</th><th className="py-1">Reason</th></tr></thead>
+          <thead><tr className="text-left text-slate-600"><th className="py-1 pr-2">Tenant</th><th className="py-1 pr-2">Mode</th><th className="py-1 pr-2">Would have blocked (last {days} days)</th><th className="py-1">Reason</th></tr></thead>
           <tbody>{flag.tenants.map((t) => (
             <tr key={t.organization_id} className="border-t border-slate-100">
               <td className="py-1 pr-2">{t.organization} <span className="text-slate-500">({t.organization_code})</span></td>
@@ -135,7 +165,30 @@ function FlagCard({ flag, orgs, canManage, me, onDone, setNotice, setError }) {
   );
 }
 
-export default function RolloutControlsPage() {
+const INTRO = "Off = today's behaviour. Audit = nothing blocked, we only count what would be blocked. Enforce = the rule blocks or holds. Changes need a reason; Enforce needs a second admin.";
+
+/** One page, two tabs (the tab is the address): Rules = /super-admin/rollout-controls, Summary = /super-admin/role-alignment. */
+export default function RolloutControlsPage({ tab = "rules" }) {
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Rollout controls"
+        subtitle="Switch each rule from off to audit to enforce, for all tenants or for one, without a restart." />
+      <ScrollRow activeKey={tab} className="border-b border-slate-200">
+        <nav aria-label="Rollout controls sections" className="flex min-w-max gap-1">
+          {[["rules", "Rules", "/super-admin/rollout-controls"], ["summary", "Summary", "/super-admin/role-alignment"]].map(([key, label, to]) => (
+            <Link key={key} to={to} aria-current={tab === key ? "page" : undefined} data-testid={`tab-${key}`}
+              className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold ${tab === key ? "border-blue-700 text-blue-900" : "border-transparent text-slate-700 hover:text-slate-950"}`}>
+              {label}
+            </Link>
+          ))}
+        </nav>
+      </ScrollRow>
+      {tab === "summary" ? <RoleAlignmentSummary /> : <RolloutRules />}
+    </div>
+  );
+}
+
+function RolloutRules() {
   const [days, setDays] = useState(30);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -153,8 +206,7 @@ export default function RolloutControlsPage() {
   const canManage = Boolean(data?.can_manage);
   return (
     <div className="space-y-5">
-      <PageHeader title="Rollout controls"
-        subtitle="Switch each rule from off to audit to enforce, for all tenants or for one, without a restart. A move to enforce needs a second administrator." />
+      <p data-testid="rollout-intro" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">{INTRO}</p>
       <div className="flex flex-wrap items-center gap-3">
         <label className="text-sm text-slate-700" htmlFor="ro-days">Counts for</label>
         <select id="ro-days" value={days} onChange={(e) => setDays(Number(e.target.value))} className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm">
@@ -168,10 +220,15 @@ export default function RolloutControlsPage() {
       {loading && !data && <Spinner />}
       {data && (
         <>
-          <ul className="space-y-3" aria-label="Flags">
-            {data.flags.map((f) => <FlagCard key={f.key} flag={f} orgs={data.organizations || []} canManage={canManage} me={data.me}
-              onDone={load} setNotice={setNotice} setError={setError} />)}
-          </ul>
+          {groupFlags(data.flags).map((g) => (
+            <section key={g.name} aria-labelledby={`grp-${g.name.replace(/\W+/g, "-")}`} data-testid={`group-${g.name}`}>
+              <h2 id={`grp-${g.name.replace(/\W+/g, "-")}`} className="mb-2 text-base font-bold text-slate-900">{g.name}</h2>
+              <ul className="space-y-3" aria-label={`${g.name} rules`}>
+                {g.items.map((f) => <FlagCard key={f.key} flag={f} days={days} orgs={data.organizations || []} canManage={canManage} me={data.me}
+                  onDone={load} setNotice={setNotice} setError={setError} />)}
+              </ul>
+            </section>
+          ))}
           <section aria-label="Certification flags" className="rounded-xl border border-slate-200 bg-white p-4">
             <h2 className="text-sm font-bold text-slate-900">Certification flags (changed on their own screen)</h2>
             <ul className="mt-2 text-sm text-slate-800">

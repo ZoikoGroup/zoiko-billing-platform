@@ -60,7 +60,7 @@ const BILLING_EXPECTED = {
   [`${B}/invoicing/reports`]: `${B}/invoicing/reports`,
   [`${B}/tax`]: `${B}/tax`, [`${B}/tax/dashboard`]: `${B}/tax/dashboard`, [`${B}/tax/configuration`]: `${B}/tax/configuration`,
   [`${B}/tax/reports`]: `${B}/tax/reports`, [`${B}/tax/settings`]: `${B}/tax/settings`, [`${B}/tax/exceptions`]: `${B}/tax/exceptions`,
-  [`${B}/tax/governance`]: `${B}/tax/governance/overview`, [`${B}/tax/governance/:section`]: `${B}/tax/governance/overview`,
+  [`${B}/tax/governance`]: `${B}/tax/governance/entities`, [`${B}/tax/governance/:section`]: `${B}/tax/governance/entities`,
   [`${B}/approvals`]: `${B}/approvals`, [`${B}/finance/period-close`]: `${B}/finance/period-close`,
   [`${B}/collections-receivables`]: `${B}/collections-receivables`, [`${B}/collections/dashboard`]: `${B}/collections/dashboard`,
   [`${B}/collections/:id`]: `${B}/collections-receivables`, [`${B}/promise-to-pay`]: `${B}/promise-to-pay`,
@@ -98,7 +98,7 @@ const SUPER_ADMIN_EXPECTED = {
   [`${SA}/governance`]: HUB, [`${SA}/governance/privileged-sessions`]: HUB, [`${SA}/governance/data`]: HUB, [`${SA}/governance/configuration`]: HUB,
   [`${SA}/reliability`]: `${SA}/reliability`, [`${SA}/reliability/incidents`]: `${SA}/reliability`, [`${SA}/reliability/reprocessing`]: `${SA}/reliability`,
   [`${SA}/production-readiness`]: `${SA}/reliability`, [`${SA}/launch-readiness`]: HUB,
-  [`${SA}/webhook-inbox`]: `${SA}/webhook-inbox`, [`${SA}/ops-health`]: `${SA}/ops-health`, [`${SA}/role-alignment`]: `${SA}/role-alignment`,
+  [`${SA}/webhook-inbox`]: `${SA}/webhook-inbox`, [`${SA}/ops-health`]: `${SA}/ops-health`, [`${SA}/role-alignment`]: `${SA}/rollout-controls`,
   [`${SA}/rollout-controls`]: `${SA}/rollout-controls`, [`${SA}/platform-roles`]: `${SA}/platform-roles`, [`${SA}/zoiko-staff`]: `${SA}/zoiko-staff`,
   [`${SA}/certification-modes`]: `${SA}/certification-modes`, [`${SA}/email-delivery`]: `${SA}/email-delivery`,
   [`${SA}/kill-switch`]: `${SA}/kill-switch`, [`${SA}/triage`]: `${SA}/triage`,
@@ -240,7 +240,7 @@ describe("Tax sidebar section (23 Dec 2026)", () => {
 
   it("keeps every old address: the same links as before the rename", () => {
     expect(tax.children.map((c) => c.href)).toEqual([
-      "/billing/tax/dashboard", "/billing/tax", "/billing/tax/configuration", "/billing/tax/governance/overview",
+      "/billing/tax/dashboard", "/billing/tax", "/billing/tax/configuration", "/billing/tax/governance/entities",
       "/billing/tax/exceptions", "/billing/tax/reports", "/billing/tax/settings"]);
   });
 
@@ -252,8 +252,32 @@ describe("Tax sidebar section (23 Dec 2026)", () => {
     const routes = ["/billing/tax", "/billing/tax/dashboard", "/billing/tax/configuration", "/billing/tax/exceptions", "/billing/tax/reports",
       "/billing/tax/settings", "/billing/tax/governance/overview", "/billing/tax/governance/reports", "/billing/tax/governance/activations",
       "/billing/tax/governance/regime", "/billing/tax/unknown-future-page"];
-    const expected = ["Manual tax rates", "Tax overview", "Manual tax settings", "Exceptions", "Reports", "Settings", "Governed tax", "Governed tax",
+    const expected = ["Manual tax rates", "Tax overview", "Manual tax settings", "Exceptions", "Reports", "Settings", "Tax overview", "Governed tax",
       "Governed tax", "Governed tax", "Tax overview"];
     routes.forEach((r, i) => expect(pickCurrent(tax.children, r).item.label, r).toBe(expected[i]));
+  });
+});
+
+describe("Tax sidebar: every item highlights on its own page (aria-current)", () => {
+  const labelOfCurrent = (path) => {
+    const { container } = render(<MemoryRouter initialEntries={[path]}><SidebarContent role="org_admin" onNavigate={() => {}} /></MemoryRouter>);
+    const links = [...container.querySelectorAll('a[aria-current="page"]')];
+    const found = links.map((a) => a.textContent.trim());
+    cleanup();
+    return found;
+  };
+  it.each([
+    ["/billing/tax/dashboard", "Tax overview"],
+    ["/billing/tax/governance/overview", "Tax overview"],      // the governed Overview page is titled Tax overview
+    ["/billing/tax", "Manual tax rates"],
+    ["/billing/tax/configuration", "Manual tax settings"],
+    ["/billing/tax/governance/entities", "Governed tax"],
+    ["/billing/tax/governance/registrations", "Governed tax"],
+    ["/billing/tax/governance/reports", "Governed tax"],
+    ["/billing/tax/exceptions", "Exceptions"],
+    ["/billing/tax/reports", "Reports"],
+    ["/billing/tax/settings", "Settings"],
+  ])("%s highlights only %s", (path, label) => {
+    expect(labelOfCurrent(path)).toEqual([label]);
   });
 });

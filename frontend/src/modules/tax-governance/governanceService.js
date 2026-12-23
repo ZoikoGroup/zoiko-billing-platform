@@ -192,6 +192,7 @@ export const getRuleHistoryReport = (dateFrom, dateTo) =>
 export const getFailedCalculationsReport = () => api.get(`${T}/reports/failed-calculations`);
 
 // ── India supply evidence and the SEZ answer (org admin, finance approver) ──
+export const getIndiaNotices = () => api.get(`${T}/india-notices`);
 export const listIndiaEvidence = (params) => api.get(`${T}/india-evidence`, { params });
 export const createIndiaEvidence = (body) => api.post(`${T}/india-evidence`, body);
 export const getCustomerSez = (customerId) => api.get(`${T}/customers/${customerId}/india-sez`);

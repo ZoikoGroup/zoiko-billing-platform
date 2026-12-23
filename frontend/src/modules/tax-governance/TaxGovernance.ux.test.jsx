@@ -47,7 +47,7 @@ describe("Tax governance header and tabs", () => {
 
   it("moves the routing text into a How tax works panel that opens from the button and closes with Escape, returning focus", async () => {
     mount("overview");
-    await screen.findByText("Acme Ltd (GB) (default)");
+    await screen.findByText("Acme Ltd");
     expect(screen.queryByText(/Tax activations are approved by Zoiko\. Other proposals are approved by your Finance Approver, or, if you have none, by another Org Admin/)).toBeNull();
     const button = screen.getByRole("button", { name: "How tax works" });
     button.focus();
@@ -61,7 +61,7 @@ describe("Tax governance header and tabs", () => {
 
   it("shows one underline tab per group (Overview, Setup, Activity, Reports, Advanced) and no Approvals tab", async () => {
     mount("overview");
-    await screen.findByText("Acme Ltd (GB) (default)");
+    await screen.findByText("Acme Ltd");
     const nav = screen.getByRole("navigation", { name: "Tax governance sections" });
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview", "Setup", "Activity", "Reports", "Advanced"]);
     expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
@@ -153,6 +153,56 @@ describe("Overview company cards", () => {
   });
 });
 
+describe("Step track logic", () => {
+  it("normal first-time flow: step 1 Done, step 2 is your turn, the rest are to do, none Done after a gap", async () => {
+    mount("overview");
+    const card = await screen.findByTestId("company-1");
+    const track = await within(card).findByRole("list", { name: /Setup steps for Acme Ltd/ });
+    const states = within(track).getAllByRole("listitem").map((li) => li.getAttribute("data-state"));
+    expect(states).toEqual(["done", "next", "todo", "todo", "todo"]);
+    expect(within(card).getByText("Your turn")).toBeInTheDocument();
+    expect(within(card).queryByTestId("pending-1")).toBeNull();
+  });
+
+  it("a later step is never Done after an earlier one that is not (an approved activation without a registration)", async () => {
+    svc.listActivations.mockResolvedValue({ items: [{ id: 1, status: "APPROVED" }], next_cursor: null });
+    mount("overview");
+    const card = await screen.findByTestId("company-1");
+    const track = await within(card).findByRole("list", { name: /Setup steps for Acme Ltd/ });
+    const states = within(track).getAllByRole("listitem").map((li) => li.getAttribute("data-state"));
+    expect(states.indexOf("done", states.findIndex((x) => x !== "done"))).toBe(-1);
+  });
+
+  it("already governed with a new activation waiting: all five steps Done and a separate notice with View request", async () => {
+    svc.listLegalEntities.mockResolvedValue({ items: [ent({ tax_regime: "governed" })], next_cursor: null });
+    svc.listActivations.mockResolvedValue({ items: [{ id: 9, status: "PROPOSED" }], next_cursor: null });
+    mount("overview");
+    const card = await screen.findByTestId("company-1");
+    const notice = await within(card).findByTestId("pending-1");
+    expect(notice).toHaveTextContent("Governed tax is on · a new change is waiting for Zoiko");
+    expect(within(notice).getByRole("link", { name: /View request/ })).toHaveAttribute("href", "/billing/tax/governance/activations");
+    const track = within(card).getByRole("list", { name: /Setup steps for Acme Ltd/ });
+    const states = within(track).getAllByRole("listitem").map((li) => li.getAttribute("data-state"));
+    expect(states).toEqual(["done", "done", "done", "done", "done"]);
+  });
+
+  it("already governed with a regime change waiting: the notice points at the Regime page", async () => {
+    svc.listLegalEntities.mockResolvedValue({ items: [ent({ tax_regime: "GOVERNED" })], next_cursor: null });
+    svc.listRegimeChanges.mockResolvedValue({ items: [{ id: 3, status: "PROPOSED" }], next_cursor: null });
+    mount("overview");
+    const notice = await screen.findByTestId("pending-1");
+    expect(within(notice).getByRole("link", { name: /View request/ })).toHaveAttribute("href", "/billing/tax/governance/regime");
+  });
+
+  it("governed with nothing waiting: five Done and no notice", async () => {
+    svc.listLegalEntities.mockResolvedValue({ items: [ent({ tax_regime: "governed" })], next_cursor: null });
+    mount("overview");
+    const card = await screen.findByTestId("company-1");
+    await waitFor(() => expect(within(card).getByText("Governed tax is on for this company.")).toBeInTheDocument());
+    expect(within(card).queryByTestId("pending-1")).toBeNull();
+  });
+});
+
 describe("Overview KPI strip", () => {
   it("shows Companies on governed tax, Open exceptions and Tax collected, and never a Held invoices card (no data source)", async () => {
     svc.getFailedCalculationsReport.mockResolvedValue({ total: 3, by_reason: [] });
@@ -181,7 +231,7 @@ describe("Overview KPI strip", () => {
     mount("overview");
     const card = await screen.findByTestId("kpi-exceptions");
     await waitFor(() => expect(within(card).getByText(/Couldn't load/)).toBeInTheDocument());
-    expect(await screen.findByText("Acme Ltd (GB) (default)")).toBeInTheDocument();
+    expect(await screen.findByText("Acme Ltd")).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", { name: /Retry/ }));
     expect(await within(card).findByText("2")).toBeInTheDocument();
   });
@@ -192,6 +242,12 @@ describe("Overview side column", () => {
     current.user = { id: 1, role: "org_admin", organization_id: 5 };
     mount("overview");
     expect(await screen.findByText("You're all caught up")).toBeInTheDocument();
+  });
+
+  it("Who approves what shows for an Org Admin even when the organization has a Finance Approver (no server message)", async () => {
+    approver.status.mockResolvedValue({ approval_situation: "finance_approver", message: null });
+    mount("overview");
+    expect(await screen.findByTestId("approver-message")).toHaveTextContent("A Finance Approver decides these.");
   });
 
   it("lists what needs attention with links to the existing screens, and shows the server's approver message", async () => {
@@ -208,21 +264,24 @@ describe("Overview side column", () => {
 });
 
 describe("Overview seller entity title", () => {
-  it("shows the legal name, country and (default); no missing-details badge", async () => {
+  it("shows the plain legal name once with a Default pill; no country in the name; no missing-details badge", async () => {
     mount("overview");
-    expect(await screen.findByText("Acme Ltd (GB) (default)")).toBeInTheDocument();
+    expect(await screen.findByText("Acme Ltd")).toBeInTheDocument();
+    expect(screen.getByTestId("default-pill")).toHaveTextContent("Default");
+    expect(screen.queryByText(/\(GB\)|\(default\)/)).toBeNull();         // the plain name once: no country, no "(default)"
     expect(screen.queryByText("Details missing")).toBeNull();
     expect(screen.queryByRole("link", { name: "Complete details" })).toBeNull();
   });
 
-  it("an incomplete default entity is 'Primary entity (default)' with a Details missing badge and a Complete details button; the name is not a link", async () => {
+  it("an incomplete default entity is 'Primary entity' with a Default pill, a Details missing badge and a Complete details button; the name is not a link", async () => {
     svc.listLegalEntities.mockResolvedValue({ items: [ent({ legal_name: "NA", country_code: "NA" })], next_cursor: null });
     mount("overview");
-    expect(await screen.findByText("Primary entity (default)")).toBeInTheDocument();
+    expect(await screen.findByText("Primary entity")).toBeInTheDocument();
+    expect(screen.getByTestId("default-pill")).toBeInTheDocument();
     expect(screen.getByText("Details missing")).toBeInTheDocument();
     const button = await screen.findByRole("link", { name: "Complete details" });
     expect(button).toHaveAttribute("href", "/billing/tax/governance/entities");
-    expect(screen.getByText("Primary entity (default)").closest("a")).toBeNull();
+    expect(screen.getByText("Primary entity").closest("a")).toBeNull();
     expect(screen.queryByText(/NA \(/)).toBeNull();
   });
 
