@@ -73,18 +73,25 @@ def _action_link(purpose: SecurityActionPurpose, raw_token: str) -> str:
     return f"{base}/auth/{path}?token={raw_token}"
 
 
-def _issue_action_token(db: Session, email: str, organization_id, purpose, user_id=None) -> tuple[str, datetime]:
+def _issue_action_token_row(db: Session, email: str, organization_id, purpose, user_id=None):
+    """Like _issue_action_token, but also returns the token row (its id identifies this one occurrence)."""
     raw_token = secrets.token_urlsafe(32)
     expires_at = utc_now_naive() + timedelta(hours=TOKEN_TTL_HOURS)
-    db.add(SecurityActionToken(
+    row = SecurityActionToken(
         email=email,
         user_id=user_id,
         organization_id=organization_id,
         purpose=purpose,
         token_hash=_token_hash(raw_token),
         expires_at=expires_at,
-    ))
+    )
+    db.add(row)
     db.flush()
+    return raw_token, expires_at, row
+
+
+def _issue_action_token(db: Session, email: str, organization_id, purpose, user_id=None) -> tuple[str, datetime]:
+    raw_token, expires_at, _row = _issue_action_token_row(db, email, organization_id, purpose, user_id=user_id)
     return raw_token, expires_at
 
 
@@ -775,10 +782,11 @@ def request_password_reset(
     for user in users:
         if not user.is_active:
             continue
-        raw_token, _ = _issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.RESET, user_id=user.id)
+        raw_token, _, token_row = _issue_action_token_row(db, user.email, user.organization_id, SecurityActionPurpose.RESET, user_id=user.id)
         link = _action_link(SecurityActionPurpose.RESET, raw_token)
+        token_id = token_row.id
         db.commit()
-        _send_reset_email(db, user, link, background_tasks=background_tasks)
+        _send_reset_email(db, user, link, background_tasks=background_tasks, token_id=token_id)
         sent = True
     if not sent:
         db.rollback()
@@ -880,10 +888,18 @@ def invite_user(db: Session, actor, data) -> User:
 # ── Email notifications ─────────────────────────────────────────────────────
 
 def _send_reset_email(
-    db: Session, user: User, link: str, background_tasks: Optional["BackgroundTasks"] = None
+    db: Session, user: User, link: str, background_tasks: Optional["BackgroundTasks"] = None,
+    token_id: Optional[int] = None,
 ) -> None:
-    """ZB-SEC-003 (Password reset requested) — dark T0 shell."""
+    """ZB-SEC-003 (Password reset requested) — dark T0 shell.
+
+    Every reset request is its own occurrence: the de-duplication key is built from that request's token row, so a second
+    request for the same user sends a second email, while a retry of the SAME token is still de-duplicated. (Without a
+    per-occurrence key the default key was one per user, and every reset after the first was silently dropped.)"""
     from app.modules.notifications.service import dispatch_email
+
+    key = f"identity.password_reset_requested:SecurityActionToken:{token_id}" if token_id is not None else \
+        f"identity.password_reset_requested:User:{user.id}:{utc_now_naive().isoformat()}"
 
     dispatch_email(
         template_id="ZB-SEC-003",
@@ -898,6 +914,7 @@ def _send_reset_email(
         organization_id=user.organization_id,
         db=db,
         background_tasks=background_tasks,
+        idempotency_key=key,
     )
 
 

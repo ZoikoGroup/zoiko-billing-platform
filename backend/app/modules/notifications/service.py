@@ -20,6 +20,7 @@ all gates in order.
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -105,6 +106,21 @@ def check_send_allowed(
     return SendDecision(True)
 
 
+def _pending_is_stale(row) -> bool:
+    """A PENDING row older than EMAIL_QUEUE_RECOVERY_GRACE_MINUTES: nothing is still sending it."""
+    from app.config import settings
+
+    if row.status != CommunicationSendStatus.PENDING:
+        return False
+    since = row.updated_at or row.created_at
+    if since is None:
+        return True
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    grace = int(getattr(settings, "EMAIL_QUEUE_RECOVERY_GRACE_MINUTES", 10) or 10)
+    return datetime.now(timezone.utc) - since > timedelta(minutes=grace)
+
+
 def reserve_send(
     db: Session,
     *,
@@ -124,8 +140,10 @@ def reserve_send(
         .first()
     )
     if existing is not None:
-        if existing.status == CommunicationSendStatus.FAILED:
+        if existing.status == CommunicationSendStatus.FAILED or _pending_is_stale(existing):
+            # FAILED, or PENDING for longer than the recovery grace (the task that should have sent it died): try again.
             existing.status = CommunicationSendStatus.PENDING
+            existing.updated_at = datetime.now(timezone.utc)
             db.flush()
             return existing, True
         return existing, False
@@ -237,7 +255,16 @@ def dispatch_email(
     )
     db.commit()
     if not proceed:
-        return  # already sent (or in flight) elsewhere — true no-op
+        # Already sent (or in flight): no second email, but never silent. The Email delivery page shows this row.
+        state = getattr(getattr(send_row, "status", None), "value", "unknown")
+        _log(
+            db, meta, event_name, organization_id, recipient_email,
+            CommunicationLogStatus.DEDUPLICATED, correlation_id,
+            reason=f"same message already {state} (dedupe key matched)",
+            communication_send_id=getattr(send_row, "id", None),
+        )
+        db.commit()
+        return
 
     render_context = dict(context)
     enforce_tier_rules(meta, render_context)
@@ -294,11 +321,27 @@ def _execute_send(
             communication_send_id=send_row_id,
         )
         db.commit()
-    except Exception:
+    except Exception as exc:
         db.rollback()
         logger.exception(
             "[notifications] send failed template=%s recipient=%s",
             template_id, recipient_email,
         )
+        # Never leave the row PENDING: mark it FAILED (error class only, never a message that could hold a secret) so a
+        # later request can retry it.
+        try:
+            send_row = db.query(CommunicationSend).get(send_row_id)
+            if send_row is not None:
+                send_row.status = CommunicationSendStatus.FAILED
+            _log(
+                db, get_template_meta(template_id), event_name, organization_id, recipient_email,
+                CommunicationLogStatus.FAILED, correlation_id,
+                reason=f"send raised {type(exc).__name__}",
+                communication_send_id=send_row_id,
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("[notifications] could not mark send %s failed", send_row_id)
     finally:
         db.close()

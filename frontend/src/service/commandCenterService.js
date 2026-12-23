@@ -326,3 +326,8 @@ export const resendEmailDeliveryFailure = (logId) =>
 // Returns { success, message }; a failed send is success:false, not an HTTP error.
 export const sendSmtpTestEmail = (recipientEmail) =>
   api.post("/api/super-admin/settings/email/test", { recipient_email: recipientEmail });
+
+// Recent send decisions of the ZB-* mail pipeline (sent, failed, blocked, template off, de-duplicated). Read-only.
+// params: { skip, limit, template_id, status, group: "reset_invites" }
+export const listEmailDeliveryRecent = (params = {}) =>
+  api.get("/api/super-admin/email-delivery/recent", { params });

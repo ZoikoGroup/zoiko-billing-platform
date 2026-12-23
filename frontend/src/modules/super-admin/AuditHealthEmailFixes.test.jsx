@@ -41,6 +41,7 @@ vi.mock("../../service/commandCenterService", () => ({
   suppressAttentionItem: vi.fn(),
   getEmailDeliveryOverview,
   listEmailDeliveryFailures,
+  listEmailDeliveryRecent: vi.fn(() => Promise.resolve({ items: [], total: 0, templates: [] })),
   resendEmailDeliveryFailure,
   sendSmtpTestEmail: vi.fn(),
 }));

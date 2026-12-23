@@ -9,6 +9,7 @@ import {
 import { PageHeader, DataTable, Button, SectionCard, Modal, Field, FORM_CONTROL_CLASS } from "../../components/billing-ui";
 import { ErrorState, EmptyState, StatusBadge, Pagination, SuccessMessage } from "../../components/billing-shared";
 import { formatDateTime } from "./constants";
+import EmailRecentSection from "./EmailRecentSection";
 import { describeEmail, explainFailure, explainNoResend, parseServerDate } from "./emailDeliveryText";
 
 /**
@@ -516,6 +517,8 @@ export default function EmailDeliveryPage() {
             </>
           )}
         </SectionCard>
+
+        <EmailRecentSection />
       </div>
 
       <FailureDetailModal
