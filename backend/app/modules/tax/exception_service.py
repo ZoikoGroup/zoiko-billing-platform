@@ -205,7 +205,10 @@ class TaxExceptionService:
         blocking = [] if fresh["status"] in (FRESH, COMMITTED) else [
             {"code": fresh["code"], "reason": r, **_owner(fresh["code"])} for r in fresh["reasons"]]
         if quote is not None and fresh["status"] == REFUSED:
+            from app.modules.tax.issuance_gate import NEXT_STEP     # D-UKD-10: plain next step for a person
+
             blocking += [{"code": i.get("code"), "reason": i.get("message"), "path": i.get("path"),
+                          "next_step": NEXT_STEP.get(i.get("code") or ""),
                           **_owner(i.get("code") or "")} for i in (quote.issues or [])]
         view = view_quote(quote) if quote is not None and quote.engine_kind is not None else None
         sources = self._sources(quote) if view else {}

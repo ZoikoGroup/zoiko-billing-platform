@@ -213,3 +213,15 @@ export const requestMigration = (body) => api.post(M, body);
 export const decideMigration = (id, approve, body = {}) => api.post(`${M}/${id}/${approve ? "approve" : "reject"}`, body);
 export const rollBackMigration = (id, reason) => api.post(`${M}/${id}/rollback`, { reason });
 export const cancelMigration = (id, reason) => api.post(`${M}/${id}/cancel`, { reason });
+
+// ── UK Part D, D3 and D4: Set up a country (each call goes through the existing approvals) ──
+const CS = `${T}/country-setup`;
+export const listSetupCountries = () => api.get(`${CS}/countries`);
+export const getCountrySetup = (country, seller_entity_id) =>
+  api.get(`${CS}/${country}`, { params: seller_entity_id ? { seller_entity_id } : {} });
+export const recordSetupRegistration = (country, body) => api.post(`${CS}/${country}/registration`, body);
+export const requestSetupSaleTypes = (country, body) => api.post(`${CS}/${country}/activations`, body);
+export const listSetupTaxCodes = () => api.get(`${CS}/tax-codes`);
+export const proposeSetupProducts = (items) => api.post(`${CS}/products`, { items });
+export const confirmSetupCustomers = (items) => api.post(`${CS}/customers`, { items });
+export const setEntityNumbering = (entityId, body) => api.put(`${T}/legal-entities/${entityId}/numbering`, body);

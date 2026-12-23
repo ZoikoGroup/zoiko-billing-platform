@@ -13,6 +13,7 @@ import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, useConfirmationDialog } from "../../../components/billing-shared";
 import TaxReadinessWarning from "../tax/TaxReadinessWarning";
 import SellerEntityPicker, { useSellerEntities, hasChoice } from "../tax/seller-entity-picker";
+import { regimeIs } from "../../tax-governance/regime";
 import CreditLimitWarning from "../customers/CreditLimitWarning";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE, useUnsavedChangesGuard } from "../../../components/billing-ui";
 
@@ -709,6 +710,11 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
       <h3 className="text-lg font-semibold text-slate-800 flex items-center gap-2"><FileText size={20} className="text-brand-500" /> Quotation Details</h3>
       <SellerEntityPicker entities={sellerEntities.entities} value={form.seller_entity_id}
         onChange={(id) => setForm((p) => ({ ...p, seller_entity_id: id }))} />
+      {regimeIs(sellerEntities.entities.find((e) => e.id === Number(form.seller_entity_id ?? sellerEntities.defaultId))?.tax_regime, "GOVERNED") && (
+        <p role="note" data-testid="quote-governed-note" className="mt-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+          VAT is confirmed when this quote becomes an invoice. The tax shown on the quote is an estimate.
+        </p>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Quote Number</label>

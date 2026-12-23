@@ -267,7 +267,15 @@ def readiness(db: Session, country: str) -> dict:
     return {"country": country, "items": items,
             "notice": "Information only. Readiness approves nothing; activation still needs the release gates and "
                       "the two pilot signatures.",
-            "no_scope": None if items else f"No {country} scope is registered yet."}
+            "no_scope": None if items else f"No {country} scope is registered yet.",
+            # UK Part D, D5: the country launch checklist (read-only; approves nothing)
+            "launch": _country_launch(db, country)}
+
+
+def _country_launch(db: Session, country: str):
+    from app.modules.tax.country_setup import country_launch
+
+    return country_launch(db, country)
 
 
 # ── 3. daily reconciliation ───────────────────────────────────────────────

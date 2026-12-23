@@ -273,6 +273,15 @@ class InvoiceService:
             self.governed_gate = GovernedIssuanceGate(self.db)
         return self.governed_gate
 
+    def _close_payment_links(self, inv: Invoice, organization_id: int, reason: str) -> None:
+        """UK Part D, D6: after the commit, close the invoice's open Stripe Checkout Session / unpaid PaymentIntent.
+        Never raises: the cancellation or payment already stands. Nothing is called when no attempt is stored."""
+        if not (getattr(inv, "stripe_checkout_session_id", None) or getattr(inv, "stripe_payment_intent_id", None)):
+            return
+        from app.modules.billing.services.stripe_service import close_payment_links
+
+        close_payment_links(self.db, organization_id, inv.id, reason)
+
     def _stamp_issue_tax_context(self, inv: Invoice, organization_id: int) -> None:
         """Fix the tax context an invoice is issued under, at the moment it
         leaves DRAFT (ZB-TAX-ARCH-001 Phase 0).
@@ -1316,7 +1325,7 @@ class InvoiceService:
             operations.begin(organization_id, "invoice", invoice_id, updated_by)
             gate = self._governed_gate()
             try:
-                quote = gate.prepare(inv)
+                quote = gate.prepare(inv, updated_by)
                 self._ensure_statutory_registration(inv, quote, operations, updated_by, gate.is_remote(quote))
                 if gate.is_remote(quote):
                     # Provider tax: transactional outbox (Phase 4a-1). Returns SENT,
@@ -1666,7 +1675,7 @@ class InvoiceService:
         governed_quote = None
         if inv.status == InvoiceStatus.DRAFT and self._is_governed(inv):
             gate = self._governed_gate()
-            governed_quote = gate.prepare(inv)
+            governed_quote = gate.prepare(inv, sent_by)
             if gate.is_remote(governed_quote):
                 # Provider tax: issue through the outbox first; no PDF or email
                 # until the invoice is SENT (Phase 4a-1).
@@ -2001,6 +2010,7 @@ class InvoiceService:
             invoice_id,
             new_values={"public_link_version": inv.public_link_version},
         )
+        self._close_payment_links(inv, organization_id, "closed to payment (its link was revoked)")
         return {
             "invoice_id": invoice_id,
             "public_link_version": inv.public_link_version,
@@ -2263,6 +2273,7 @@ class InvoiceService:
             organization_id, updated_by, BillingAuditAction.PAY, "Invoice", invoice_id,
             new_values={"amount": str(amount), "balance_due": str(inv.balance_due), "status": inv.status.value},
         )
+        self._close_payment_links(inv, organization_id, "paid another way (a payment or credit was recorded)")
         return inv
 
     def record_refund(self, invoice_id: int, organization_id: int, amount: Decimal, updated_by: int) -> Invoice:
@@ -2333,6 +2344,7 @@ class InvoiceService:
             organization_id, updated_by, BillingAuditAction.WRITE_OFF, "Invoice", invoice_id,
             new_values={"amount": str(amount), "balance_due": str(inv.balance_due), "status": inv.status.value},
         )
+        self._close_payment_links(inv, organization_id, "written off")
         return inv
 
     def reverse_write_off(self, invoice_id: int, organization_id: int, amount: Decimal, updated_by: int) -> Invoice:
@@ -2378,6 +2390,7 @@ class InvoiceService:
         safe_commit_and_refresh(self.db, inv)
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.CANCELLED.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.CANCEL, "Invoice", invoice_id)
+        self._close_payment_links(inv, organization_id, "cancelled")
         return inv
 
     def void_invoice(self, invoice_id: int, organization_id: int, reason: Optional[str] = None, updated_by: int = None) -> Invoice:
@@ -2400,6 +2413,7 @@ class InvoiceService:
         safe_commit_and_refresh(self.db, inv)
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.CANCELLED.value, updated_by, reason or "Voided")
         self.audit.log(organization_id, updated_by, BillingAuditAction.VOID, "Invoice", invoice_id)
+        self._close_payment_links(inv, organization_id, "voided")
 
         try:
             from app.services.email_service import send_invoice_voided_email

@@ -1468,6 +1468,11 @@ class SubscriptionService:
         except Exception as e:
             logger.warning("Could not write audit log for subscription invoice %s: %s", invoice.id, e)
 
+        # UK Part D, D2: governed drafts with a tax date get their tax worked out (best effort). Subscription
+        # drafts have no tax date yet, so in practice this waits until a person sets one.
+        from app.modules.tax.auto_quote import auto_quote_new_draft
+
+        auto_quote_new_draft(self.db, organization_id, invoice.id, created_by)
         result = {
             "invoice_id": invoice.id,
             "invoice_number": invoice.invoice_number,

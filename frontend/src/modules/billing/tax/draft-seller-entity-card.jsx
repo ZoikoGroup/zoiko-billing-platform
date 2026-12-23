@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { invoiceApi } from "../../../service/billingService";
+import { governedTaxApi, invoiceApi } from "../../../service/billingService";
+import { regimeIs } from "../../tax-governance/regime";
 import SellerEntityPicker, { useSellerEntities, hasChoice } from "./seller-entity-picker";
 
 // R2-10: change the issuing company of a DRAFT invoice. Issued invoices keep
@@ -21,6 +22,9 @@ export default function DraftSellerEntityCard({ invoice, onSaved }) {
     setError(null);
     try {
       await invoiceApi.update(invoice.id, { seller_entity_id: value });
+      // UK Part D: a governed company works the tax out again for its own country; a manual one is left as it is.
+      const governed = (id) => regimeIs(entities.find((e) => e.id === id)?.tax_regime, "GOVERNED");
+      if (governed(value) || governed(current)) await governedTaxApi.ensureQuote(invoice.id).catch(() => null);
       if (onSaved) await onSaved();
     } catch (err) {
       setError(err?.detail || err?.message || "Couldn't change the issuing company.");

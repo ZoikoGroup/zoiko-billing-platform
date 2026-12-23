@@ -1535,6 +1535,78 @@ class StripeService:
             return None
         return _from_cents(int(value), expected)
 
+    # UK Part D, D6 (see close_payment_links at the end of this module)
+    def _close_payment_links(self, invoice: Invoice, reason: str) -> dict:
+        organization_id = invoice.organization_id
+        closed, problems = [], []
+        try:
+            account = self._connected_account_id(organization_id)
+            stripe = _stripe_module()
+        except Exception:
+            problems.append(("connection", "the Stripe connection is not active, so the link could not be closed"))
+            account = stripe = None
+        session_id = invoice.stripe_checkout_session_id or None
+        session_intent = None
+        if stripe is not None and session_id:
+            try:
+                session = stripe.checkout.Session.retrieve(session_id, stripe_account=account)
+                status = getattr(session, "status", None)
+                session_intent = _stripe_object_id(getattr(session, "payment_intent", None))
+                if status == "open":
+                    stripe.checkout.Session.expire(session_id, stripe_account=account)
+                    closed.append("checkout_session")
+                elif status == "complete" and not (session_intent and self._intent_recorded(organization_id, session_intent)):
+                    problems.append((session_id, "a Checkout payment is already complete or processing in Stripe"))
+            except Exception as exc:
+                if getattr(exc, "code", None) != "resource_missing":
+                    problems.append((session_id, "the Checkout Session could not be checked or closed"))
+        intent_id = invoice.stripe_payment_intent_id or None
+        if stripe is not None and intent_id and intent_id != session_intent:
+            try:
+                intent = stripe.PaymentIntent.retrieve(intent_id, stripe_account=account)
+                status = getattr(intent, "status", None)
+                if status in self._UNPAID_INTENT_STATUSES:
+                    stripe.PaymentIntent.cancel(intent_id, stripe_account=account)
+                    closed.append("payment_intent")
+                elif status in ("processing", "requires_capture"):
+                    problems.append((intent_id, "a payment is already processing in Stripe"))
+                elif status == "succeeded" and not self._intent_recorded(organization_id, intent_id):
+                    problems.append((intent_id, "Stripe shows a payment that is not recorded here"))
+            except Exception as exc:
+                if getattr(exc, "code", None) != "resource_missing":
+                    problems.append((intent_id, "the payment attempt could not be checked or cancelled"))
+        for attempt, why in problems:
+            self._report_link_close_attention(organization_id, invoice, attempt, why, reason)
+        return {"result": "attention" if problems else ("closed" if closed else "nothing"), "closed": closed,
+                "problems": [why for _, why in problems]}
+
+    def _report_link_close_attention(self, organization_id: int, invoice: Invoice, attempt: str, why: str,
+                                     reason: str) -> None:
+        """One Attention item per invoice and attempt: a repeat updates it, never a duplicate. Invoice number, reason
+        and plain text only: no payment ids, tokens or customer data."""
+        import hashlib
+
+        try:
+            from app.modules.super_admin.attention_service import AttentionService
+            from app.modules.super_admin.models import AttentionSeverity
+
+            key = hashlib.sha256(f"{invoice.id}:{attempt}".encode()).hexdigest()[:24]
+            AttentionService(self.db).report_or_update(
+                source=LINK_CLOSE_ATTENTION_SOURCE,
+                source_key=f"{LINK_CLOSE_ATTENTION_SOURCE}:{key}",
+                title=f"Payment link still open: invoice {invoice.invoice_number}",
+                description=(
+                    f"Invoice {invoice.invoice_number} was {reason}, but {why}. The {reason} stands. A person must "
+                    "check the payment in Stripe and, if money is taken that is no longer due, refund it."
+                ),
+                base_severity=AttentionSeverity.P1,
+                organization_id=organization_id,
+            )
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            logger.exception("[stripe] Failed to report payment-link Attention item for invoice id %s", invoice.id)
+
     def _report_payment_hold_attention(self, organization_id: Optional[int], event_id: Optional[str],
                                        event_type: Optional[str], hold: "PaymentHold") -> None:
         """B1: P1 Attention item for a held payment event (one per event; a replay counts another occurrence).
@@ -2322,3 +2394,27 @@ class StripeService:
                 "[stripe] Failed to report Attention Engine item for lost dispute %s",
                 dispute.gateway_dispute_id,
             )
+
+
+# ── UK Part D, D6: close payment links when an invoice is no longer due ──────────────────────────────────────────────
+
+LINK_CLOSE_ATTENTION_SOURCE = "stripe_payment_link_close"
+
+
+def close_payment_links(db: Session, organization_id: int, invoice_id: int, reason: str) -> dict:
+    """Close the invoice's open Checkout Session and unpaid PaymentIntent, after it was cancelled, voided, written off,
+    paid another way (bank transfer, manual payment, credit note, credit balance) or its link was revoked.
+
+    Runs AFTER the caller's commit and never raises: a Stripe failure must not undo the cancellation or the payment.
+    A failure, or a payment already processing, raises one Attention item per attempt (a repeat updates it).
+    Not for the Stripe payment that paid the invoice: that attempt is the one being paid.
+    Returns {"result": "nothing" | "closed" | "attention", "closed": [...], "problems": [...]} (no ids or tokens)."""
+    try:
+        invoice = db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id).first()
+        if invoice is None or not (invoice.stripe_checkout_session_id or invoice.stripe_payment_intent_id):
+            return {"result": "nothing", "closed": [], "problems": []}          # no Stripe call at all
+        return StripeService(db)._close_payment_links(invoice, reason)
+    except Exception:
+        db.rollback()
+        logger.exception("[stripe] Closing payment links failed for invoice id %s", invoice_id)
+        return {"result": "attention", "closed": [], "problems": ["unexpected error"]}

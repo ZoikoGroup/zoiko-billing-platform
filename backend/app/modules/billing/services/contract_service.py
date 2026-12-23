@@ -971,6 +971,11 @@ class ContractService:
         # Recalculate invoice totals now that items exist (was skipped during create)
         self.invoice_service.recalculate_invoice(inv.id, organization_id)
         self.audit.log(organization_id, created_by, BillingAuditAction.CREATE, "Invoice", inv.id)
+        # UK Part D, D2: a governed seller's draft with a tax date gets its tax worked out (best effort; manual
+        # sellers and drafts without a tax date are left exactly as before).
+        from app.modules.tax.auto_quote import auto_quote_new_draft
+
+        auto_quote_new_draft(self.db, organization_id, inv.id, created_by)
         return inv
 
     def create_amendment(
