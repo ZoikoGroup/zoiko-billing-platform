@@ -1910,17 +1910,14 @@ class InvoiceService:
             elif len(parts) == 2 and parts[0].isdigit():
                 invoice_id_str, sig = parts
                 invoice_id = int(invoice_id_str)
-                version = None
+                # UK Part B, B3: old links are rejected unless PUBLIC_INVOICE_LEGACY_TOKEN_UNTIL is a valid date
+                # that is today or later (an old link cannot say whether it is an invoice or a quote link). When
+                # allowed they count as version 1, so a revoked document never opens.
+                from app.modules.billing.services.public_link_policy import legacy_public_links_allowed
 
-                # Check legacy cutoff date
-                cutoff_setting = getattr(settings, "PUBLIC_INVOICE_LEGACY_TOKEN_UNTIL", None)
-                if cutoff_setting:
-                    try:
-                        cutoff_date = date.fromisoformat(cutoff_setting) if isinstance(cutoff_setting, str) else cutoff_setting
-                        if date.today() > cutoff_date:
-                            raise NotFoundException("Invoice", 0)
-                    except (ValueError, TypeError):
-                        pass
+                if not legacy_public_links_allowed():
+                    raise ValueError("old-format public links are not accepted")
+                version = 1
 
                 expected = hmac.new(
                     secret.encode(),
@@ -1942,15 +1939,15 @@ class InvoiceService:
         ).filter(Invoice.id == invoice_id).first()
 
         if inv is None or inv.deleted_at is not None:
-            raise NotFoundException("Invoice", invoice_id)
+            raise NotFoundException("Invoice", 0)
 
         # Version match check (for v2 tokens)
         if version is not None and getattr(inv, "public_link_version", 1) != version:
-            raise NotFoundException("Invoice", invoice_id)
+            raise NotFoundException("Invoice", 0)
 
         # Voided / cancelled invoices cannot be resolved
         if inv.status == InvoiceStatus.CANCELLED or getattr(inv, "is_active", True) is False:
-            raise NotFoundException("Invoice", invoice_id)
+            raise NotFoundException("Invoice", 0)
 
         return inv
 

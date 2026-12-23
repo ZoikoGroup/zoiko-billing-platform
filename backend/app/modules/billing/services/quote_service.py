@@ -902,17 +902,14 @@ class QuoteService:
             elif len(parts) == 2 and parts[0].isdigit():
                 quote_id_str, sig = parts
                 quote_id = int(quote_id_str)
-                version = None
+                # UK Part B, B3: old links are rejected unless PUBLIC_INVOICE_LEGACY_TOKEN_UNTIL is a valid date
+                # that is today or later (an old link cannot say whether it is an invoice or a quote link). When
+                # allowed they count as version 1, so a revoked document never opens.
+                from app.modules.billing.services.public_link_policy import legacy_public_links_allowed
 
-                # Check legacy cutoff date
-                cutoff_setting = getattr(settings, "PUBLIC_INVOICE_LEGACY_TOKEN_UNTIL", None)
-                if cutoff_setting:
-                    try:
-                        cutoff_date = date.fromisoformat(cutoff_setting) if isinstance(cutoff_setting, str) else cutoff_setting
-                        if date.today() > cutoff_date:
-                            raise NotFoundException("Quotation", 0)
-                    except (ValueError, TypeError):
-                        pass
+                if not legacy_public_links_allowed():
+                    raise ValueError("old-format public links are not accepted")
+                version = 1
 
                 expected = hmac.new(
                     secret.encode(),
@@ -931,15 +928,15 @@ class QuoteService:
 
         quote = self.db.query(Quotation).filter(Quotation.id == quote_id).first()
         if quote is None or getattr(quote, "deleted_at", None) is not None:
-            raise NotFoundException("Quotation", quote_id)
+            raise NotFoundException("Quotation", 0)
 
         # Version match check (for v2 tokens)
         if version is not None and getattr(quote, "public_link_version", 1) != version:
-            raise NotFoundException("Quotation", quote_id)
+            raise NotFoundException("Quotation", 0)
 
         # Cancelled quotes cannot be resolved publicly
         if quote.status == QuoteStatus.CANCELLED:
-            raise NotFoundException("Quotation", quote_id)
+            raise NotFoundException("Quotation", 0)
 
         return quote
 
