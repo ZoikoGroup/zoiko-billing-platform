@@ -375,8 +375,16 @@ def invoice_facts(db: Optional[Session], invoice, items, org_config,
         no_vat = sum(n, ZERO) if n else None
         line_discounts = sum((_dec(getattr(i, "discount_amount", None)) for i in items), ZERO)
         document_discount = _dec(getattr(invoice, "discount_amount", None)) - line_discounts
-        before_discount = bool(no_vat is not None and (document_discount != 0
-                                                       or _dec(getattr(invoice, "discount_percentage", None)) != 0))
+        has_document_discount = (document_discount != 0
+                                 or _dec(getattr(invoice, "discount_percentage", None)) != 0)
+        # UK Part B, B2: decided from the stored numbers, not the flag. When the invoice discount was applied before
+        # tax, it is already inside the lines: the line totals add up to the invoice total (less shipping and round
+        # off), so the no-VAT total printed from the lines is already after the discount.
+        line_totals = sum((_dec(getattr(i, "total", None)) for i in items), ZERO)
+        discount_in_lines = line_totals == (_dec(getattr(invoice, "total_amount", None))
+                                            - _dec(getattr(invoice, "shipping_amount", None))
+                                            - _dec(getattr(invoice, "round_off", None)))
+        before_discount = bool(no_vat is not None and has_document_discount and not discount_in_lines)
     total_ex = (_dec(getattr(invoice, "total_amount", None)) - _dec(getattr(invoice, "tax_amount", None))
                 - _dec(getattr(invoice, "round_off", None)))
     return UkInvoiceFacts(seller=s, tax_point=tax_point(invoice), lines=lines, total_excluding_vat=total_ex,

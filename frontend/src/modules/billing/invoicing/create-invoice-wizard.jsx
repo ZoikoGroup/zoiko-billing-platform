@@ -923,8 +923,10 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
   });
 
   const totals = useMemo(() => {
-    return CalculationEngine.calculateInvoiceTotals(lineItems, form.discount_percentage, shippingAmount, roundOff);
-  }, [lineItems, form.discount_percentage, shippingAmount, roundOff]);
+    // UK Part B, B2: preview the totals the way the server will calculate them for this tenant.
+    return CalculationEngine.calculateInvoiceTotals(lineItems, form.discount_percentage, shippingAmount, roundOff,
+      { discountBeforeTax: Boolean(orgSettings && orgSettings.discount_before_tax) });
+  }, [lineItems, form.discount_percentage, shippingAmount, roundOff, orgSettings]);
 
   // Date rules, checked the moment a date changes (inline under the field) and
   // again before leaving the details step and before saving. They used to run

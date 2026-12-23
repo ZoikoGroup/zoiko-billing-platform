@@ -320,6 +320,12 @@ class InvoiceService:
             if not items:
                 return
 
+            # UK Part B, B2: with billing.discount_before_tax on, the stored line already carries the invoice
+            # discount, so the taxable amount is the stored net (total - tax). Off: exactly as before.
+            from app.modules.billing.services.calculation_service import discount_before_tax_enabled
+
+            stored_net = discount_before_tax_enabled(organization_id)
+
             # Group line items by tax_rate_id for consolidated snapshots
             grouped: Dict[Optional[int], Dict[str, Any]] = {}
             for item in items:
@@ -327,12 +333,15 @@ class InvoiceService:
                 tax_amt = Decimal(str(item.tax_amount or 0))
                 if tax_pct <= 0 and tax_amt <= 0:
                     continue
-                taxable = Decimal(str(item.quantity or 0)) * Decimal(str(item.unit_price or 0))
-                taxable -= Decimal(str(item.discount_amount or 0))
-                if item.is_tax_inclusive:
-                    # Tax is already included in the line total; extract base
-                    if tax_pct > 0:
-                        taxable = (taxable * Decimal("100")) / (Decimal("100") + tax_pct)
+                if stored_net:
+                    taxable = Decimal(str(item.total or 0)) - tax_amt
+                else:
+                    taxable = Decimal(str(item.quantity or 0)) * Decimal(str(item.unit_price or 0))
+                    taxable -= Decimal(str(item.discount_amount or 0))
+                    if item.is_tax_inclusive:
+                        # Tax is already included in the line total; extract base
+                        if tax_pct > 0:
+                            taxable = (taxable * Decimal("100")) / (Decimal("100") + tax_pct)
 
                 rate_key = getattr(item, "tax_rate_id", None)
                 if rate_key not in grouped:
@@ -493,11 +502,13 @@ class InvoiceService:
         
         return item_data
 
-    def calculate_invoice_totals(self, items: List[Dict[str, Any]], discount_percentage: Decimal = Decimal("0"), currency: Optional[str] = None) -> Dict[str, Decimal]:
+    def calculate_invoice_totals(self, items: List[Dict[str, Any]], discount_percentage: Decimal = Decimal("0"), currency: Optional[str] = None,
+                                 discount_before_tax: bool = False) -> Dict[str, Decimal]:
         # Delegates to CalculationService.summarize_document_totals — the single
         # source of truth shared with QuoteService.calculate_totals, so an invoice
         # and the quote it was generated from can never drift on totals math.
-        totals = CalculationService.summarize_document_totals(items, discount_percentage, currency=currency)
+        totals = CalculationService.summarize_document_totals(items, discount_percentage, currency=currency,
+                                                              discount_before_tax=discount_before_tax)
         return {
             "subtotal": totals["subtotal"],
             "discount_amount": totals["discount_amount"],
@@ -1111,7 +1122,14 @@ class InvoiceService:
             raise BadRequestException("Cannot recalculate a finalized invoice. Only draft invoices can be recalculated.")
         self._lock_draft(invoice_id, organization_id)
         self.db.expire(inv)
-        
+
+        # UK Part B, B2: with the tenant's billing.discount_before_tax flag on, the invoice discount reduces each
+        # line before tax. Off (the default): exactly as before. Only drafts are ever recalculated.
+        from app.modules.billing.services.calculation_service import discount_before_tax_enabled
+
+        before_tax = discount_before_tax_enabled(inv.organization_id)
+        document_discount = Decimal(str(inv.discount_percentage or 0)) if before_tax else Decimal("0")
+
         items_data = []
         for item in inv.items:
             qty = Decimal(str(item.quantity))
@@ -1129,6 +1147,7 @@ class InvoiceService:
             res = CalculationService.calculate_line_item(
                 qty, price, disc_pct, tax_percentage=tax_pct, exchange_rate=rate,
                 is_tax_inclusive=is_tax_inclusive, price_semantics=semantics,
+                document_discount_percentage=document_discount,
             )
 
             # Sync individual item values in DB
@@ -1148,7 +1167,8 @@ class InvoiceService:
                 "price_semantics": semantics,
             })
             
-        totals = self.calculate_invoice_totals(items_data, inv.discount_percentage, currency=inv.currency)
+        totals = self.calculate_invoice_totals(items_data, inv.discount_percentage, currency=inv.currency,
+                                               discount_before_tax=before_tax)
 
         # Org rounding preferences (Payments: rounding method/precision; Tax: per
         # line / per invoice). Only for orgs whose document preferences apply;
@@ -1158,7 +1178,8 @@ class InvoiceService:
 
         prefs = get_document_prefs(self.db, inv.organization_id)
         if prefs.applied and items_data:
-            doc = compute_document(items_data, inv.discount_percentage, inv.currency, prefs)
+            doc = compute_document(items_data, inv.discount_percentage, inv.currency, prefs,
+                                   discount_before_tax=before_tax)
             for it, line in zip(inv.items, doc["lines"]):
                 it.tax_amount, it.discount_amount, it.total = line["tax_amount"], line["discount_amount"], line["total"]
             totals = {"subtotal": doc["subtotal"], "discount_amount": doc["discount_amount"],

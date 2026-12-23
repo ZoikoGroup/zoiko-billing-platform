@@ -13,7 +13,9 @@ class CalculationService:
         tax_percentage: Decimal = Decimal('0'),
         exchange_rate: Decimal = Decimal('1.0'),
         is_tax_inclusive: bool = False,
-        price_semantics: str = 'unit'
+        price_semantics: str = 'unit',
+        *,
+        document_discount_percentage: Decimal = Decimal('0'),
     ) -> Dict[str, Decimal]:
         """
         Calculates a line item's totals exactly like a production ERP.
@@ -31,6 +33,12 @@ class CalculationService:
                                for the line's quantity (never multiplied again)
 
         All calculations are done in the original currency, then converted if needed.
+
+        document_discount_percentage (UK Part B, B2; only passed when the tenant's billing.discount_before_tax flag
+        is on): the document-level discount, applied to the amount left after the line's own discount and BEFORE
+        tax (VAT Notice 700 para 7.3.2(a)). With 0 (the default) every result is exactly as before. "discount"
+        stays the line's own discount; "net_before_document_discount" is the net (VAT taken out for an inclusive
+        line) after the line's own discount, so a caller can report the document discount.
         """
         quantity = Decimal(str(quantity))
         unit_price = Decimal(str(unit_price))
@@ -63,7 +71,15 @@ class CalculationService:
             
         # 3. Taxable Base
         taxable_amount_original = original_subtotal - total_discount_original
-        
+        net_before_document_discount = taxable_amount_original
+
+        # 3b. Document-level discount before tax (B2). Never more than what is left, never flips the sign.
+        document_discount_percentage = Decimal(str(document_discount_percentage or 0))
+        if document_discount_percentage:
+            document_discount_percentage = min(max(document_discount_percentage, Decimal('0')), Decimal('100'))
+            taxable_amount_original = taxable_amount_original - percentage_of(taxable_amount_original,
+                                                                              document_discount_percentage)
+
         # 4. Tax (exclusive vs inclusive)
         if is_tax_inclusive and tax_percentage > 0:
             # Tax-inclusive: price already includes tax, extract the base
@@ -71,6 +87,7 @@ class CalculationService:
             # tax = inclusive_amount - base
             divisor = Decimal('1') + tax_percentage / Decimal('100')
             taxable_amount_original = taxable_amount_original / divisor
+            net_before_document_discount = net_before_document_discount / divisor
             tax_amount_original = percentage_of(taxable_amount_original, tax_percentage)
         else:
             # Tax-exclusive: tax is added on top
@@ -95,7 +112,8 @@ class CalculationService:
             "converted_tax_amount": tax_amount_original * exchange_rate,
             "converted_line_total": line_total_original * exchange_rate,
             "exchange_rate_used": exchange_rate,
-            "is_tax_inclusive": is_tax_inclusive
+            "is_tax_inclusive": is_tax_inclusive,
+            "converted_net_before_document_discount": net_before_document_discount * exchange_rate,
         }
 
     @staticmethod
@@ -131,8 +149,15 @@ class CalculationService:
         items: List[Dict[str, Any]],
         discount_percentage: Decimal = Decimal("0"),
         currency: Optional[str] = None,
+        discount_before_tax: bool = False,
     ) -> Dict[str, Any]:
         """
+        discount_before_tax (UK Part B, B2; the tenant's billing.discount_before_tax flag, default off): the
+        document discount is applied to each line before tax, so VAT is charged on the discounted amount. Then
+        the line tax/total include it (line discount_amount stays the line's own), document tax and total are the
+        sums of the rounded lines, and the document discount is the difference of the rounded nets. Off: exactly
+        as before.
+
         Single source of truth for "line items -> document totals" used by both
         invoices and quotations (contracts/subscriptions feed invoices through the
         same path). Order of operations: line items (subtotal/discount/tax per
@@ -157,6 +182,7 @@ class CalculationService:
             res = CalculationService.calculate_line_item(
                 qty, price, disc_pct, tax_percentage=tax_pct, exchange_rate=rate,
                 is_tax_inclusive=is_tax_inclusive, price_semantics=semantics,
+                document_discount_percentage=discount_percentage if discount_before_tax else Decimal("0"),
             )
             line_items_data.append(res)
             computed_items.append({
@@ -165,6 +191,9 @@ class CalculationService:
                 "discount_amount": round_money(res["converted_discount"], currency),
                 "tax_amount": round_money(res["converted_tax_amount"], currency),
             })
+
+        if discount_before_tax:
+            return CalculationService._discount_before_tax_totals(line_items_data, computed_items, currency)
 
         summary = CalculationService.summarize_invoice(line_items_data)
         subtotal_before_discount = summary["total_converted_subtotal"]
@@ -183,6 +212,24 @@ class CalculationService:
             "discount_amount": round_money(discount_amount, currency),
             "tax_amount": round_money(tax_amount, currency),
             "total_amount": round_money(total_amount, currency),
+            "items": computed_items,
+        }
+
+    @staticmethod
+    def _discount_before_tax_totals(line_items_data, computed_items, currency) -> Dict[str, Any]:
+        """Document totals when the document discount was applied before tax (B2). The subtotal keeps its meaning
+        (after line discounts, before the document discount); everything else adds up the rounded lines."""
+        zero = Decimal("0")
+        subtotal = sum((round_money(r["converted_subtotal"] - r["converted_discount"], currency)
+                        for r in line_items_data), zero)
+        line_discounts = sum((c["discount_amount"] for c in computed_items), zero)
+        document_discount = sum((round_money(r["converted_net_before_document_discount"], currency)
+                                 - round_money(r["converted_taxable_amount"], currency) for r in line_items_data), zero)
+        return {
+            "subtotal": subtotal,
+            "discount_amount": line_discounts + document_discount,
+            "tax_amount": sum((c["tax_amount"] for c in computed_items), zero),
+            "total_amount": sum((c["total_amount"] for c in computed_items), zero),
             "items": computed_items,
         }
 
@@ -230,8 +277,13 @@ def round_amount(value, currency: Optional[str], prefs) -> Decimal:
     return Decimal(str(value)).quantize(Decimal(1).scaleb(-digits), rounding=mode)
 
 
-def compute_document(items, discount_percentage, currency: Optional[str], prefs) -> Dict[str, Any]:
+def compute_document(items, discount_percentage, currency: Optional[str], prefs,
+                     discount_before_tax: bool = False) -> Dict[str, Any]:
     """Line and document amounts under the org's rounding preferences.
+
+    discount_before_tax (UK Part B, B2, flag default off): the document discount reduces each line before tax;
+    line taxable/tax/total are after both discounts, the document total is the sum of the line totals, and the
+    document discount is the subtotal less the sum of the line nets. Off: exactly as before.
 
     Every line is rounded with the org's rounding method/precision. Tax
     rounding:
@@ -253,6 +305,7 @@ def compute_document(items, discount_percentage, currency: Optional[str], prefs)
             exchange_rate=Decimal(str(item.get("exchange_rate", 1))),
             is_tax_inclusive=bool(item.get("is_tax_inclusive", False)),
             price_semantics=item.get("price_semantics", "unit"),
+            document_discount_percentage=Decimal(str(discount_percentage or 0)) if discount_before_tax else Decimal("0"),
         ))
     rnd = lambda v: round_amount(v, currency, prefs)  # noqa: E731
     taxable = [rnd(r["converted_taxable_amount"]) for r in raws]
@@ -271,6 +324,17 @@ def compute_document(items, discount_percentage, currency: Optional[str], prefs)
     # Net amount after line discounts: for tax-inclusive lines the tax is
     # taken OUT of the entered price (net = gross / (1 + rate)), so
     # subtotal + tax - document discount = total on every document.
+    if discount_before_tax:
+        subtotal = sum((rnd(r["converted_net_before_document_discount"]) for r in raws), Decimal("0"))
+        doc_discount = subtotal - sum(taxable, Decimal("0"))
+        return {
+            "lines": [{"taxable": a, "tax_amount": b, "discount_amount": d, "total": c}
+                      for a, b, d, c in zip(taxable, tax, discount, line_totals)],
+            "subtotal": subtotal,
+            "discount_amount": sum(discount, Decimal("0")) + doc_discount,
+            "tax_amount": doc_tax,
+            "total_amount": sum(line_totals, Decimal("0")),
+        }
     subtotal = sum(taxable, Decimal("0"))
     doc_discount = rnd(percentage_of(subtotal, Decimal(str(discount_percentage or 0))))
     return {
@@ -281,3 +345,10 @@ def compute_document(items, discount_percentage, currency: Optional[str], prefs)
         "tax_amount": doc_tax,
         "total_amount": sum(line_totals, Decimal("0")) - doc_discount,
     }
+
+
+def discount_before_tax_enabled(organization_id) -> bool:
+    """UK Part B, B2: the tenant's billing.discount_before_tax rollout flag (default off)."""
+    from app.core import rollout
+
+    return rollout.is_on("billing.discount_before_tax", organization_id, False)

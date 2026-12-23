@@ -4431,7 +4431,17 @@ class BillingConfigurationResponse(BaseModel):
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
 
+    # UK Part B, B2: read-only, from the tenant's billing.discount_before_tax rollout flag (not stored here), so the
+    # invoice, quote and contract screens preview totals the way the server will calculate them.
+    discount_before_tax: bool = False
+
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def _discount_before_tax(self):
+        from app.modules.billing.services.calculation_service import discount_before_tax_enabled
+        self.discount_before_tax = discount_before_tax_enabled(self.organization_id)
+        return self
 
     @field_validator("tax_number", "business_registration_number", "gst_number", "vat_number", "pan_number",
                      "tin_number", mode="before")

@@ -125,6 +125,10 @@ def _build_registry() -> dict:
                                       kind="operations", modes=ONOFF, default="off")
     reg["tenant_regime_migration"] = dict(label="Tenant move from legacy to governed tax (readiness, dry run, switch)",
                                           kind="tax_migration", modes=ONOFF, default="off")
+    # UK Part B, B2 (VAT Notice 700 para 7.3.2(a)): an invoice- or quote-level discount reduces the amount VAT is
+    # charged on (manual tax route). Default off: totals are exactly as before until switched on per tenant.
+    reg["billing.discount_before_tax"] = dict(label="A document-level discount reduces the amount tax is charged on",
+                                              kind="billing", modes=ONOFF, default="off")
     return reg
 
 
@@ -211,6 +215,8 @@ def _env_mode(key: str) -> str:
         return "on" if settings.ZOIKOSUITE_OUTBOX_RECORDING else "off"
     if key == "zoikosuite.allocation_effects":
         return "off"                                    # no environment switch: draft, per-tenant only
+    if key == "billing.discount_before_tax":
+        return "off"                                    # no environment switch: per tenant (or global) only
     if key == "tenant_regime_migration":
         return "on" if getattr(settings, "TENANT_REGIME_MIGRATION", False) else "off"
     from app.core.role_alignment import env_mode

@@ -7,7 +7,8 @@ import {
 } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate, deductionSign } from "../../../utils/billing-helpers";
 import { getCurrencySelectOptions, amountInputProps, amountDecimalsError, UNIT_RATE_STEP } from "../../../utils/currency";
-import { CalculationEngine } from "../utils/calculation-engine";
+import { CalculationEngine, summarizeDiscountBeforeTax } from "../utils/calculation-engine";
+import useDiscountBeforeTax from "../utils/useDiscountBeforeTax";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, useConfirmationDialog } from "../../../components/billing-shared";
 import TaxReadinessWarning from "../tax/TaxReadinessWarning";
@@ -528,8 +529,15 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     };
   };
 
+  const discountBeforeTax = useDiscountBeforeTax();
   const totals = useMemo(() => {
     const subtotal = items.reduce((s, i) => s + parseFloat(i.quantity || 1) * parseFloat(i.unit_price || 0), 0);
+    if (discountBeforeTax) {
+      // UK Part B, B2: the tenant's flag is on, so the document discount reduces each line before tax (as the server does).
+      const doc = summarizeDiscountBeforeTax(items.map((i) => ({ ...i, quantity: i.quantity || 1 })), form.discount_percentage);
+      return { subtotal, itemDisc: doc.lineDiscount, quoteDisc: doc.documentDiscount, totalDisc: doc.discount,
+        afterDisc: doc.net, itemTax: doc.tax, total: doc.total };
+    }
     const itemDisc = items.reduce((s, i) => s + calcItem(i).discAmt, 0);
     const quoteDiscPct = parseFloat(form.discount_percentage || 0);
     const quoteDisc = subtotal * quoteDiscPct / 100;
@@ -537,7 +545,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     const afterDisc = subtotal - totalDisc;
     const itemTax = items.reduce((s, i) => s + calcItem(i).taxAmt, 0);
     return { subtotal, itemDisc, quoteDisc, totalDisc, afterDisc, itemTax, total: afterDisc + itemTax };
-  }, [items, form.discount_percentage]);
+  }, [items, form.discount_percentage, discountBeforeTax]);
 
   const validateStep = (s) => {
     if (s === 1 && !form.customer_id) { setError("Please select a customer"); return false; }

@@ -591,11 +591,13 @@ class QuoteService:
         self, items: List[Dict[str, Any]],
         discount_percentage: Decimal = Decimal("0"),
         currency: Optional[str] = None,
+        discount_before_tax: bool = False,
     ) -> Dict[str, Any]:
         # Delegates to CalculationService.summarize_document_totals — the single
         # source of truth shared with InvoiceService.calculate_invoice_totals, so a
         # quote and the invoice generated from it always agree on totals math.
-        return CalculationService.summarize_document_totals(items, discount_percentage, currency=currency)
+        return CalculationService.summarize_document_totals(items, discount_percentage, currency=currency,
+                                                            discount_before_tax=discount_before_tax)
 
     def recalculate_quote(self, quote_id: int, organization_id: int) -> Quotation:
         quote = self.repo.get_by_id(quote_id, organization_id)
@@ -615,14 +617,20 @@ class QuoteService:
                 entry["exchange_rate"] = Decimal("1")
             entry["price_semantics"] = getattr(item, "resolved_price_type", None) or "unit"
             items_data.append(entry)
-        totals = self.calculate_totals(items_data, quote.discount_percentage, currency=quote.currency)
+        # UK Part B, B2: the tenant's billing.discount_before_tax flag (default off), as for invoices.
+        from app.modules.billing.services.calculation_service import discount_before_tax_enabled
+
+        before_tax = discount_before_tax_enabled(quote.organization_id)
+        totals = self.calculate_totals(items_data, quote.discount_percentage, currency=quote.currency,
+                                       discount_before_tax=before_tax)
         # Org rounding preferences (see InvoiceService.recalculate_invoice).
         from app.modules.billing.services.calculation_service import compute_document
         from app.modules.billing.services.document_prefs import get_document_prefs
 
         prefs = get_document_prefs(self.db, quote.organization_id)
         if prefs.applied and items_data:
-            doc = compute_document(items_data, quote.discount_percentage, quote.currency, prefs)
+            doc = compute_document(items_data, quote.discount_percentage, quote.currency, prefs,
+                                   discount_before_tax=before_tax)
             totals = {
                 "subtotal": doc["subtotal"], "discount_amount": doc["discount_amount"],
                 "tax_amount": doc["tax_amount"], "total_amount": doc["total_amount"],
