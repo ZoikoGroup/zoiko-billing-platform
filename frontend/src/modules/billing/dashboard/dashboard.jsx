@@ -11,7 +11,7 @@ import {
 import {
   dashboardApi, invoiceApi, paymentApi, customerApi, subscriptionApi, contractApi, collectionApi, auditApi, settingsApi
 } from "../../../service/billingService";
-import { extractArray, formatDisplayCurrency, formatCompactMoney, formatDisplayDate } from "../../../utils/billing-helpers";
+import { extractArray, formatDisplayCurrency, formatCompactMoney, formatDisplayDate, parseInstant } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
 import { useBillingDateRange } from "../utils/DateRangeContext";
 import {
@@ -88,8 +88,8 @@ const formatGrowth = (value) => {
   return `${num > 0 ? "+" : "-"}${formatPercent(Math.abs(num))}`;
 };
 
-const formatUpdatedAgo = (date) => {
-  const diffMs = Math.max(0, new Date() - new Date(date));
+export const formatUpdatedAgo = (date) => {
+  const diffMs = Math.max(0, new Date() - (parseInstant(date) || new Date()));
   const diffMins = Math.floor(diffMs / 60000);
   if (diffMins < 1) return "Updated just now";
   if (diffMins === 1) return "Updated 1 minute ago";
@@ -711,8 +711,8 @@ export default function ZoikoBillingModule() {
     }},
     { key: "created_at", label: "Time", render: (r) => {
       if (!r.created_at) return <span className="text-slate-400 text-xs">—</span>;
-      const date = new Date(r.created_at);
-      if (isNaN(date.getTime())) return <span className="text-slate-400 text-xs">—</span>;
+      const date = parseInstant(r.created_at);
+      if (!date) return <span className="text-slate-400 text-xs">—</span>;
       const now = new Date();
       const diffMs = now - date;
       const diffMins = Math.floor(diffMs / 60000);
