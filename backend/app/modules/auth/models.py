@@ -134,6 +134,9 @@ class User(Base):
         super admins that existed before the staff-invite feature."""
         if self.is_verified or getattr(self.role, "value", self.role) != "super_admin":
             return False
+        from app.config import settings
+        if not settings.SUPER_ADMIN_MFA_REQUIRED:           # staff MFA switched off by the server: no first-login hold
+            return False
         from sqlalchemy.orm import object_session
         db = object_session(self)
         if db is None:

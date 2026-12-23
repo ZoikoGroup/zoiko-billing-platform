@@ -23,7 +23,7 @@ from app.core.dependencies import get_current_org_admin, get_current_user, get_c
 from app.core.exceptions import BadRequestException
 from app.core.rate_limiter import limit_route, limiter
 from app.database import get_db
-from app.modules.auth import service
+from app.modules.auth import mfa_switch, service
 from app.modules.auth.country_currency import country_defaults
 from app.modules.auth.models import SecurityActionPurpose, User, UserRole
 from app.modules.auth.schemas import (
@@ -167,6 +167,7 @@ def mfa_setup_start(
     from app.modules.auth import mfa_service
 
     _require_mfa_user(current_user)
+    mfa_switch.refuse_if_tenant_mfa_off(current_user)             # TENANT_MFA_ENABLED=false: MFA_DISABLED, data kept
     # regenerate=False replays an unconfirmed enrollment instead of replacing
     # it; only regenerate=True mints a new secret.
     return mfa_service.start_enrollment(db, current_user, regenerate=regenerate)
@@ -187,6 +188,7 @@ def mfa_setup_verify(
     from app.modules.auth import mfa_service
 
     _require_mfa_user(current_user)
+    mfa_switch.refuse_if_tenant_mfa_off(current_user)
     return mfa_service.verify_enrollment(db, current_user, data.code, background_tasks=background_tasks,
                                          ip=mfa_service.request_ip(request))
 
@@ -217,6 +219,9 @@ def mfa_status(current_user=Depends(get_current_user_for_enrolment), db: Session
         "enrolled": enrolled,
         "bypassed": step_up_bypass_active(),
         "step_up_required": step_up_required(),
+        # Server MFA switches (reported so the UI can hide MFA items and show the staff banner; a switch is never settable here).
+        "tenant_mfa_enabled": mfa_switch.tenant_mfa_enabled(),
+        "staff_mfa_required": mfa_switch.staff_mfa_required(),
         "tax_registry_step_up_required": bool(settings.TAX_REGISTRY_STEP_UP_REQUIRED),
         "tax_tenant_step_up_required": bool(settings.TAX_TENANT_STEP_UP_REQUIRED),
         # Phase 5d-F: a new factor can't approve tax changes until this time (UTC); null when usable.
@@ -241,6 +246,7 @@ def mfa_disable(
     from app.modules.auth import mfa_service
 
     _require_mfa_user(current_user)
+    mfa_switch.refuse_if_tenant_mfa_off(current_user)             # nothing is deleted while a setting has MFA off
     return mfa_service.disable_mfa_self(db, current_user, data.current_password, background_tasks=background_tasks,
                                         code=data.code, recovery_code=data.recovery_code,
                                         ip=mfa_service.request_ip(request))

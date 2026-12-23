@@ -207,3 +207,24 @@ The scripts use the same application settings as the service (including `PLATFOR
 *Local development on Windows only:* use `set SETUP_KEY=...`, `set BILLING_SUPER_ADMIN_EMAIL=...`, `set BILLING_SUPER_ADMIN_PASSWORD=...` and then `python -m scripts.seed_super_admin` (or `scripts.reset_super_admin_password`) against a local throw-away database.
 
 Rules: only the **staff** account (role Super Admin) is looked up, with the email in lower case. A customer account with the same email does not block the create and is never changed. The new account is a Platform Administrator and verified. Audit events: `SUPER_ADMIN_CREATED_BY_SERVER_SCRIPT` and `SUPER_ADMIN_PASSWORD_RESET_BY_SERVER_SCRIPT`. Afterwards the owner signs in with the **Zoiko staff** option and sets up MFA.
+
+## Turning MFA on or off (23 Dec 2026)
+
+Two server settings in the backend `.env` switch MFA. Both default to `true` (MFA as before). They are server settings only: nobody can change them from the app. A change needs a restart. Nothing is deleted when MFA is off: enrolments and recovery codes stay and work again when the setting is turned back on.
+
+```
+TENANT_MFA_ENABLED=false          # customer MFA off
+SUPER_ADMIN_MFA_REQUIRED=false    # Zoiko staff are not asked for an authenticator code
+```
+
+Apply with `sudo systemctl restart zoiko-billing-backend`. To turn MFA back on, set both lines to `true` (or remove them) and restart.
+
+**`TENANT_MFA_ENABLED=false`:** the MFA item disappears from Governed tax > Setup; its address shows "MFA is turned off for this platform." with a link back to Tax overview; tenant tax approvals do not ask for a code; MFA enrolment and reset return `MFA_DISABLED`; each skipped step-up is audited as `TENANT_MFA_STEP_UP_SKIPPED_BY_SETTING` (action and actor).
+
+**`SUPER_ADMIN_MFA_REQUIRED=false`:** privileged staff actions skip the authenticator step-up; each skip is audited as `STAFF_MFA_STEP_UP_SKIPPED_BY_SETTING`; the "Set up MFA" prompts are hidden and an invited staff member is not held at MFA set-up; the "Why can't I approve?" panel shows MFA as "Off (server setting)", not as a blocker.
+
+**Banner:** while either setting is false, Super Admins (never customers) see "MFA is turned off on this server. Turn it back on before go-live."
+
+**Never switched off by either setting:** maker is not checker, two-person approval, tax roles are never self-granted, the Tax Reviewer + Tax Publisher conflict, the owner bootstrap rules, login lockout, and the same "Invalid email or password." for unknown and wrong credentials.
+
+**Go-live check:** the launch-readiness item `SEC-MFA-00` fails, the release evidence bundle shows `mfa_switches: FAIL`, and a release gate cannot be passed or marked not applicable while either setting is false. Turn MFA back on before a governed tax release is signed.

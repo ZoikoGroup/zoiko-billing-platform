@@ -114,6 +114,10 @@ def require_tax_step_up(db: Session, user, data: StepUpRequest) -> None:
     from app.config import step_up_bypass_active
     from app.modules.auth.mfa_service import verify_step_up
 
+    from app.modules.auth import mfa_switch
+
+    if mfa_switch.record_skip(db, user, "tax_registry_decision"):        # SUPER_ADMIN_MFA_REQUIRED / TENANT_MFA_ENABLED off
+        return
     if not settings.TAX_REGISTRY_STEP_UP_REQUIRED:
         logger.warning("TAX_REGISTRY_STEP_UP_REQUIRED is off: tax registry decision by user %s without step-up.", user.id)
         return

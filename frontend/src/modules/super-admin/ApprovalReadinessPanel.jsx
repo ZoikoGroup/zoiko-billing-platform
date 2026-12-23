@@ -46,8 +46,8 @@ export default function ApprovalReadinessPanel() {
       <ul className="mt-2 space-y-2">
         {checks.map((c) => (
           <li key={c.key} data-testid={`readiness-${c.key}`} data-ok={c.ok ? "true" : "false"} className="flex gap-2 text-sm">
-            <span aria-hidden="true" className={c.ok ? "font-bold text-emerald-700" : "font-bold text-red-700"}>{c.ok ? "✓" : "✗"}</span>
-            <span className="sr-only">{c.ok ? "Passed:" : "Not met:"}</span>
+            <span aria-hidden="true" className={c.off_by_setting ? "font-bold text-slate-500" : c.ok ? "font-bold text-emerald-700" : "font-bold text-red-700"}>{c.off_by_setting ? "–" : c.ok ? "✓" : "✗"}</span>
+            <span className="sr-only">{c.off_by_setting ? "Switched off by a server setting:" : c.ok ? "Passed:" : "Not met:"}</span>
             <span className="text-slate-800">
               {c.message}
               {!c.ok && FIX[c.key] ? <span className="block text-xs text-slate-600">{FIX[c.key]}</span> : null}

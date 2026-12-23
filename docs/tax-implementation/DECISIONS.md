@@ -83,3 +83,7 @@ Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register 
 - `india_2027_einvoice_notice` (off | on). **Default OFF.** Read-only dated notice about 04/2026-CT (iii) reverse-charge purchases from unregistered suppliers and (iv) import of services, from 1 Jan 2027. These are purchase-side documents the platform does not create.
 - New column `seller_legal_entities.aggregate_turnover_band` (`upto_5cr | above_5cr | unknown`, default `unknown`), migration `a1c5e7b9d3f2`, reversible.
 - With every flag OFF, no result for any tenant changes. No rule pack, registry row or published rate changed; packs stay DRAFT.
+
+## D-2026-12-23-2: MFA can be switched off by two server settings, default on (23 Dec 2026)
+
+`TENANT_MFA_ENABLED` and `SUPER_ADMIN_MFA_REQUIRED` (backend `.env`, restart to apply, never editable in the app), both default `true`. `false` skips that kind of MFA step-up (audited as `TENANT_MFA_STEP_UP_SKIPPED_BY_SETTING` / `STAFF_MFA_STEP_UP_SKIPPED_BY_SETTING`), hides its MFA screens and prompts, and makes tenant enrolment and reset return `MFA_DISABLED`. No MFA code, table, endpoint or test is removed; enrolments are kept. Maker-checker, two-person approval, role rules, owner bootstrap, login lockout and no-enumeration are unchanged. Go-live: the launch-readiness item SEC-MFA-00 and the release evidence bundle fail, and gate sign-off (pass or not applicable) is refused, while either setting is false.

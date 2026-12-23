@@ -100,6 +100,9 @@ def readiness(db: Session, actor) -> dict:
     configured = bool(owner_email())
     owner = is_owner(actor)
     others = other_active_administrators(db, actor)
+    from app.modules.auth import mfa_switch
+
+    mfa_off = not mfa_switch.staff_mfa_required()               # SUPER_ADMIN_MFA_REQUIRED=false: MFA is not a blocker
     mfa = is_mfa_enabled(db, actor.id)
     sole = not others and is_platform_administrator(actor) and actor.is_active
     checks = [
@@ -113,8 +116,8 @@ def readiness(db: Session, actor) -> dict:
          "message": "You are the only active Platform Administrator." if sole else (
              "Another active Platform Administrator exists (" + ", ".join(u.email for u in others) + "). Deactivate it, or ask them to approve."
              if others else "You do not hold the Platform Administrator role.")},
-        {"key": "mfa_enrolled", "ok": mfa,
-         "message": "MFA is set up." if mfa else MFA_FIRST},
+        {"key": "mfa_enrolled", "ok": mfa or mfa_off, "off_by_setting": mfa_off,
+         "message": "Off (server setting)." if mfa_off else ("MFA is set up." if mfa else MFA_FIRST)},
     ]
     applies_now = configured and owner and sole
     return {
@@ -123,7 +126,8 @@ def readiness(db: Session, actor) -> dict:
         "active_platform_admins_count": len(others) + (1 if is_platform_administrator(actor) and actor.is_active else 0),
         "other_active_platform_admins": [{"name": f"{u.first_name} {u.last_name}".strip(), "email": u.email} for u in others],
         "mfa_enrolled": mfa,
+        "mfa_off_by_setting": mfa_off,
         "bootstrap_applies": applies_now,
-        "can_approve_own_items": applies_now and (mfa or not settings.TAX_REGISTRY_STEP_UP_REQUIRED),
+        "can_approve_own_items": applies_now and (mfa or mfa_off or not settings.TAX_REGISTRY_STEP_UP_REQUIRED),
         "checks": checks,
     }

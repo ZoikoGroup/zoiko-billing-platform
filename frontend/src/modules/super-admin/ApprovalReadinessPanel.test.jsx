@@ -71,6 +71,17 @@ describe("Why can't I approve?", () => {
     expect(await screen.findByText("Rugvedh can approve this once their invite is accepted and they have Platform Administrator.")).toBeInTheDocument();
   });
 
+  it("SUPER_ADMIN_MFA_REQUIRED=false: MFA shows as Off (server setting), not a blocker, and no MFA setup link", async () => {
+    get.mockResolvedValue({ ...base, mfa_off_by_setting: true, checks: base.checks.map((c) => (c.key === "mfa_enrolled" ? { ...c, ok: true, off_by_setting: true, message: "Off (server setting)." } : c)) });
+    show();
+    const l = await line("mfa_enrolled");
+    expect(l).toHaveTextContent("Off (server setting).");
+    expect(l.dataset.ok).toBe("true");
+    expect(l).toHaveTextContent("Switched off by a server setting");
+    expect(screen.queryByRole("link", { name: "Set up MFA" })).toBeNull();
+    expect(screen.getByText("You can approve your own items")).toBeInTheDocument();
+  });
+
   it("a failed request is a quiet note, not a crash", async () => {
     failing.on = true; show();
     expect(await screen.findByText(/Could not check approval readiness/)).toBeInTheDocument();

@@ -42,6 +42,7 @@ class LaunchReadinessService:
             self._check_secrets(),
             # The MFA secret key only matters while step-up is in use.
             *([self._check_mfa_encryption()] if settings.MFA_STEP_UP_ENABLED else []),
+            *self._check_mfa_switches(),                 # an item only while a switch is off, so the default list is unchanged
             self._check_super_admin_mfa_enrollment(),
             self._check_audit_logging(),
             self._check_scheduler(),
@@ -113,6 +114,17 @@ class LaunchReadinessService:
             ReadinessStatus.FAIL,
             "MFA_ENCRYPTION_KEY is unset and DEBUG=false — the app would refuse to encrypt/decrypt any MFA secret (core/mfa_crypto.py fails closed).",
         )
+
+    def _check_mfa_switches(self) -> List[Dict[str, Any]]:
+        """Go-live gate: FAILS while TENANT_MFA_ENABLED or SUPER_ADMIN_MFA_REQUIRED is false. MFA must be back on before a release."""
+        from app.modules.auth import mfa_switch
+
+        off = [name for name, on in (("TENANT_MFA_ENABLED", mfa_switch.tenant_mfa_enabled()),
+                                     ("SUPER_ADMIN_MFA_REQUIRED", mfa_switch.staff_mfa_required())) if not on]
+        if off:
+            return [self._item("SEC-MFA-00", "MFA switches are on", ReadinessStatus.FAIL,
+                               f"{', '.join(off)} is false: MFA is turned off on this server. Turn it back on before go-live.")]
+        return []
 
     def _check_super_admin_mfa_enrollment(self) -> Dict[str, Any]:
         from app.config import settings
