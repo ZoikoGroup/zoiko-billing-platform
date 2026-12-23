@@ -69,3 +69,40 @@ test("How tax works opens from the button and Escape closes it, returning focus;
   await shot(page, "subpage-registrations");
   await ctx.close();
 });
+
+test("sidebar: the governed Overview highlights Tax overview, other governed pages highlight Governed tax", async ({ browser }) => {
+  const { ctx, page } = await open(browser, WITH_FA, "/billing/tax/governance/overview");
+  const current = page.locator("aside [data-nav-current='true']");
+  await expect(current).toHaveCount(1);
+  await expect(current).toHaveText(/Tax overview/);
+  await expect(page.locator("aside a[aria-current='page']")).toHaveText(/Tax overview/);
+  for (const [path, label] of [["/billing/tax/governance/entities", /Governed tax/], ["/billing/tax/exceptions", /Exceptions/], ["/billing/tax/reports", /Reports/], ["/billing/tax/dashboard", /Tax overview/]]) {
+    await page.goto(path);
+    await expect(page.locator("aside a[aria-current='page']"), path).toHaveCount(1);
+    await expect(page.locator("aside a[aria-current='page']"), path).toHaveText(label);
+  }
+  await ctx.close();
+});
+
+test("governed org: Who approves what shows at 1440 and 375px; plain company names with a Default pill; no country repeated", async ({ browser }) => {
+  const { ctx, page } = await open(browser, WITH_FA, "/billing/tax/governance/overview");
+  for (const w of [1440, 375]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    await expect(page.getByTestId("approver-message"), `Who approves what at ${w}px`).toBeVisible();
+  }
+  const card = page.getByTestId(/^company-/).first();
+  await expect(card.getByRole("heading", { level: 3 })).not.toContainText(/\([A-Z]{2}\)|\(default\)/);
+  await expect(page.getByTestId("default-pill")).toHaveCount(1);
+  await ctx.close();
+});
+
+test("375px: the tab bar hints that more tabs are off-screen and the active tab is in view", async ({ browser }) => {
+  const { ctx, page } = await open(browser, WITH_FA, "/billing/tax/governance/shadow");
+  await page.setViewportSize({ width: 375, height: 800 });
+  const tabs = page.getByRole("navigation", { name: "Tax governance sections" });
+  await expect(tabs.getByRole("link", { name: "Advanced" })).toBeInViewport();       // the current tab is scrolled into view
+  await expect(tabs.getByTestId("scroll-hint-left")).toBeVisible();                  // Overview ... are off to the left
+  await page.goto("/billing/tax/governance/overview");
+  await expect(tabs.getByTestId("scroll-hint-right")).toBeVisible();                 // Advanced is off to the right
+  await ctx.close();
+});

@@ -6,7 +6,8 @@ import { Button, EmptyState, Modal, StatCard, StatusPill } from "../../component
 import { StepTrack } from "../../components/saas-ui";
 import { getApproverStatus } from "../../service/userManagementService";
 import { regimeIs } from "./regime";
-import { setupSteps, trackSteps } from "./SetupStepper";
+import { pendingChange, setupSteps, trackSteps } from "./SetupStepper";
+import { introFor } from "../approvals/ApprovalsPage";
 import { getFailedCalculationsReport, getLiabilityReport, listFinanceApprovals } from "./governanceService";
 import { formatMoney } from "./money";
 import { canReadTaxReports } from "./ReportsScreen";
@@ -132,6 +133,8 @@ export function CompanyCard({ entity, name, incomplete, progress, eligibility })
   const primary = steps?.find((s) => s.action);
   const country = String(entity.country_code ?? "").trim().toUpperCase();
   const hid = `regime-help-${entity.id}`;
+  const pending = pendingChange(entity, progress);
+  // The country is on the tile; the name and this line do not repeat it.
   const sub = incomplete ? "Company details needed" : regimeIs(entity.tax_regime, "GOVERNED") ? "Invoices use governed tax" : "Invoices use your manual tax rates";
   return (
     <li className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900" data-testid={`company-${entity.id}`}>
@@ -139,8 +142,11 @@ export function CompanyCard({ entity, name, incomplete, progress, eligibility })
         <div className="flex min-w-0 items-center gap-3">
           <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-sm font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{country && country !== "NA" ? country : "?"}</span>
           <div className="min-w-0">
-            <h3 className="break-words text-[17px] font-semibold text-slate-900 dark:text-slate-50">{name}</h3>
-            <p className="text-[13px] text-slate-600 dark:text-slate-300">{country && country !== "NA" ? `${country} · ` : ""}{sub}</p>
+            <h3 className="flex flex-wrap items-center gap-2 break-words text-[17px] font-semibold text-slate-900 dark:text-slate-50">
+              <span>{name}</span>
+              {entity.is_default ? <StatusPill tone="neutral" data-testid="default-pill">Default</StatusPill> : null}
+            </h3>
+            <p className="text-[13px] text-slate-600 dark:text-slate-300">{sub}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -158,6 +164,14 @@ export function CompanyCard({ entity, name, incomplete, progress, eligibility })
             <p className="mt-1 text-[13px] font-medium text-slate-700 dark:text-slate-200">{done} of {steps.length} steps done</p>
           </div>
           <StepTrack steps={trackSteps(steps)} orientation="horizontal" label={`Setup steps for ${name}`} />
+          {pending ? (
+            <div role="status" data-testid={`pending-${entity.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+              <p className="text-sm font-medium text-amber-900">Governed tax is on · a new change is waiting for Zoiko</p>
+              <Link to={pending.to} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+                View request <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
             <p className="min-w-0 text-sm text-slate-800 dark:text-slate-100" data-testid={`next-${entity.id}`}>
               {nextStep ? <><span className="font-semibold">Next:</span> {nextStep.state === "waiting" ? `Waiting for ${nextStep.who}.` : nextStep.state === "unknown" ? "We couldn't check this step yet." : nextStep.hint}</> : "Governed tax is on for this company."}
@@ -211,7 +225,10 @@ export function AttentionColumn({ missingCount, user, onHowItWorks }) {
   if (missing) items.push({ key: "missing", text: `${missing} ${missing === 1 ? "company needs" : "companies need"} details completed`, to: `${BASE}/entities` });
   if (exc.data?.total) items.push({ key: "exc", text: `${exc.data.total} open ${exc.data.total === 1 ? "exception" : "exceptions"}`, to: "/billing/tax/exceptions" });
   if (held.data?.length) items.push({ key: "held", text: `${held.data.length} ${held.data.length === 1 ? "change" : "changes"} waiting for approval`, to: "/billing/approvals" });
-  const message = approver.data?.message;
+  // Same wording as Approvals / User Management: the server's message, or, when the organization has a Finance Approver (no
+  // message), Approvals' own one-line intro. Shown whenever the status could be read, on every screen size.
+  const known = Boolean(approver.data);
+  const message = approver.data?.message || (known ? introFor(approver.data.approval_situation) : null);
   return (
     <div className="space-y-4">
       <Side title="Needs your attention" id="attn-title">

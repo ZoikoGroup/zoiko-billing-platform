@@ -41,6 +41,13 @@ export function setupSteps(entity, { incomplete, progress }) {
     { label: STEP_LABELS[4], done: governed, who: "You request it; Zoiko's tax approver approves", to: `${BASE}/regime`, action: "Switch to Governed",
       hint: "Switch the entity to governed tax so invoices use the activation." },
   ];
+  // A step is never Done after an earlier one that is not: a later "yes" is shown as to do (it would not mean anything yet).
+  // An entity already on governed tax has passed every step, whatever the lists say.
+  if (governed) steps.forEach((s) => { s.done = true; });
+  else {
+    let gap = false;
+    steps.forEach((s) => { if (gap && s.done === true) s.done = false; if (s.done !== true) gap = true; });
+  }
   let next = steps.findIndex((s) => s.done !== true);
   if (next === -1) next = steps.length;
   return steps.map((s, i) => {
@@ -54,6 +61,16 @@ export function setupSteps(entity, { incomplete, progress }) {
     return { n, label: s.label, state: waiting ? "waiting" : "todo", who: s.who, actor, hint: s.hint, current: isNext,
       ...(isNext ? { to: s.to, action: i === 4 && regimePending ? "See the request" : s.action } : {}) };
   });
+}
+
+/** A change that is waiting for Zoiko on an entity that is already governed: a PROPOSED activation or regime change.
+ *  Returns { to } for the "View request" button, or null. (The five steps stay Done: governed tax is on.) */
+export function pendingChange(entity, progress) {
+  if (!regimeIs(entity.tax_regime, "GOVERNED") || !progress) return null;
+  const proposed = (rows) => (rows || []).some((r) => String(r.status || "").toUpperCase() === "PROPOSED");
+  if (proposed(progress.changes)) return { to: `${BASE}/regime` };
+  if (proposed(progress.activations)) return { to: `${BASE}/activations` };
+  return null;
 }
 
 const ICON = { done: Check, waiting: Clock, todo: Circle, unknown: Circle };
