@@ -175,23 +175,35 @@ If "Approve it myself" is missing, open **Zoiko staff** or **Platform roles**: t
 
 ## Create a Super Admin from the server (23 Dec 2026)
 
-For the very first staff account, or to recover one. Run on the server, from the `backend` folder. Placeholders only: never write a real password into a document or a chat. The password is never printed or logged; the scripts write an audit event with the email and time only.
+For the very first staff account, or to recover one. Production is Linux (systemd service `zoiko-billing-backend`, virtualenv `backend/venv`). Run these in a shell on the server, as the user that owns the app. Placeholders only: never write a real password into a document or a chat. `read -s` keeps the secrets out of the terminal and the shell history; they are passed to the script as inline environment variables for that one command and then unset. The password is never printed or logged; the scripts write an audit event with the email and time only.
 
 **Create** (refuses if a staff account with that email already exists, or the email's domain is not in `PLATFORM_STAFF_EMAIL_DOMAINS`):
 
 ```
-set SETUP_KEY=<setup key>
-set BILLING_SUPER_ADMIN_EMAIL=<owner staff email>
-set BILLING_SUPER_ADMIN_PASSWORD=<strong password, at least 8 characters>
-python -m scripts.seed_super_admin
+cd <app folder>/backend
+source venv/bin/activate
+read -r -p "Owner staff email: " SA_EMAIL
+read -r -s -p "Setup key: " SA_SETUP_KEY; echo
+read -r -s -p "New password (at least 8 characters): " SA_PASSWORD; echo
+SETUP_KEY="$SA_SETUP_KEY" BILLING_SUPER_ADMIN_EMAIL="$SA_EMAIL" BILLING_SUPER_ADMIN_PASSWORD="$SA_PASSWORD" \
+  python -m scripts.seed_super_admin
+unset SA_EMAIL SA_SETUP_KEY SA_PASSWORD
 ```
 
 **Reset the password** of an existing staff account (also clears its failed-login counter and lockout):
 
 ```
-set BILLING_SUPER_ADMIN_EMAIL=<owner staff email>
-set BILLING_SUPER_ADMIN_PASSWORD=<new strong password>
-python -m scripts.reset_super_admin_password
+cd <app folder>/backend
+source venv/bin/activate
+read -r -p "Owner staff email: " SA_EMAIL
+read -r -s -p "New password (at least 8 characters): " SA_PASSWORD; echo
+BILLING_SUPER_ADMIN_EMAIL="$SA_EMAIL" BILLING_SUPER_ADMIN_PASSWORD="$SA_PASSWORD" \
+  python -m scripts.reset_super_admin_password
+unset SA_EMAIL SA_PASSWORD
 ```
+
+The scripts use the same application settings as the service (including `PLATFORM_STAFF_EMAIL_DOMAINS` and the database). If the service gets its settings from a systemd `EnvironmentFile` rather than the app's `.env`, load the same settings into this shell first. The service does not need a restart after either command.
+
+*Local development on Windows only:* use `set SETUP_KEY=...`, `set BILLING_SUPER_ADMIN_EMAIL=...`, `set BILLING_SUPER_ADMIN_PASSWORD=...` and then `python -m scripts.seed_super_admin` (or `scripts.reset_super_admin_password`) against a local throw-away database.
 
 Rules: only the **staff** account (role Super Admin) is looked up, with the email in lower case. A customer account with the same email does not block the create and is never changed. The new account is a Platform Administrator and verified. Audit events: `SUPER_ADMIN_CREATED_BY_SERVER_SCRIPT` and `SUPER_ADMIN_PASSWORD_RESET_BY_SERVER_SCRIPT`. Afterwards the owner signs in with the **Zoiko staff** option and sets up MFA.
