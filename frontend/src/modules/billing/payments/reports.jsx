@@ -13,7 +13,7 @@ import { resolveDateRange } from "../utils/DateRangeContext";
 import { formatCurrency } from "../../../utils/locale";
 import { useCurrency } from "../utils/CurrencyContext";
 import { sumInBaseCurrency, convertToBaseCurrency } from "../../../utils/currency-conversion";
-import { extractArray } from "../../../utils/billing-helpers";
+import { extractArray, parseInstant } from "../../../utils/billing-helpers";
 import { Spinner, ErrorState, EmptyState, DateRangeFilter, useDateRange, ExportMenu } from "../../../components/billing-shared";
 import { filterByDateRange, downloadExcel, downloadJSON, downloadCSV } from "../../../utils/export-helpers";
 import { DataTable } from "../../../components/billing-ui";
@@ -171,7 +171,8 @@ export default function PaymentReportsPage() {
   ].filter((d) => d.value > 0);
 
   const monthlyPayments = fPayments.reduce((acc, p) => {
-    const date = new Date(p.payment_date || p.created_at);
+    const date = parseInstant(p.payment_date || p.created_at);
+    if (!date) return acc;
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
     if (!acc[key]) acc[key] = { month: key, count: 0, value: 0, refunds: 0, net: 0 };
     acc[key].count += 1;
@@ -179,7 +180,8 @@ export default function PaymentReportsPage() {
     return acc;
   }, {});
   completedRefunds.forEach((r) => {
-    const date = new Date(r.refund_date || r.completed_at || r.created_at);
+    const date = parseInstant(r.refund_date || r.completed_at || r.created_at);
+    if (!date) return;
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
     if (!monthlyPayments[key]) monthlyPayments[key] = { month: key, count: 0, value: 0, refunds: 0, net: 0 };
     monthlyPayments[key].refunds += convertToBaseCurrency(parseFloat(r.amount || 0), r.currency || baseCurrency, baseCurrency, r.exchange_rate).convertedAmount;

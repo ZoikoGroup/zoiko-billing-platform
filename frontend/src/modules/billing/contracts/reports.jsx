@@ -8,7 +8,7 @@ import {
 } from "recharts";
 import HRPage from "../../../components/HRPage";
 import { contractApi } from "../../../service/billingService";
-import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
+import { formatDisplayCurrency, formatDisplayDate, parseInstant } from "../../../utils/billing-helpers";
 import { extractArray } from "../../../utils/billing-helpers";
 import { Spinner, ErrorState, EmptyState, DateRangeFilter, useDateRange, ExportMenu } from "../../../components/billing-shared";
 import { filterByDateRange, downloadExcel, downloadJSON, downloadCSV } from "../../../utils/export-helpers";
@@ -105,7 +105,8 @@ export default function ContractReportsPage() {
   ].filter((d) => d.value > 0);
 
   const monthlyData = fContracts.reduce((acc, c) => {
-    const date = new Date(c.start_date || c.created_at);
+    const date = parseInstant(c.start_date || c.created_at);
+    if (!date) return acc;
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
     if (!acc[key]) acc[key] = { month: key, count: 0, value: 0 };
     acc[key].count += 1;

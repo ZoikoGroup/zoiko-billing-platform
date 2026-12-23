@@ -5,7 +5,7 @@ import { loadGlobalBillingConfig } from "../../service/billingConfigCache";
 import WorkspaceHeader from "./WorkspaceHeader";
 import { formatOrgMoney } from "./workspace-format";
 import { Activity, FileText, CreditCard, Users, Repeat, Package, Settings, Clock, Filter, RefreshCw } from "lucide-react";
-import { formatDisplayDateTime } from "../../utils/billing-helpers";
+import { formatDisplayDateTime, parseInstant } from "../../utils/billing-helpers";
 import { Spinner } from "../../components/billing-shared";
 
 const ENTITY_ICONS = {
@@ -96,7 +96,7 @@ export default function WorkspaceActivityPage() {
       ...auditLogs.map(normalizeEntry),
       ...invoiceActivity.map(normalizeEntry),
     ].filter((e) => e.timestamp);
-    merged.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    merged.sort((a, b) => parseInstant(b.timestamp) - parseInstant(a.timestamp));
     const seen = new Set();
     return merged.filter((e) => {
       const key = `${e.entityType}-${e.entityId}-${e.action}-${e.timestamp}`;

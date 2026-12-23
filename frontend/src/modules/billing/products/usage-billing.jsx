@@ -5,7 +5,7 @@ import { KpiGrid, KpiCard, KpiCardSkeleton } from "../utils/KpiGrid";
 import HRPage from "../../../components/HRPage";
 import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import { productApi } from "../../../service/billingService";
-import { formatDisplayDate, formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
+import { formatDisplayDate, formatDisplayCurrency, extractArray, parseInstant } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
 import { amountInputProps, amountDecimalsError } from "../../../utils/currency";
 import { ErrorState, EmptyState, SuccessMessage, useConfirmationDialog } from "../../../components/billing-shared";
@@ -128,7 +128,7 @@ export default function UsageBillingPage() {
     const merged = [...new Map([...usageProducts, ...allProducts].map((p) => [p.id, p])).values()];
     return merged.filter((p) => {
       const matchesSearch = !search || p.name?.toLowerCase().includes(search.toLowerCase()) || (p.code || "").toLowerCase().includes(search.toLowerCase());
-      const createdAt = p.created_at ? new Date(p.created_at) : null;
+      const createdAt = p.created_at ? parseInstant(p.created_at) : null;
       const from = dateRange.from ? new Date(`${dateRange.from}T00:00:00`) : null;
       const to = dateRange.to ? new Date(`${dateRange.to}T23:59:59`) : null;
       const matchesDate = (!from && !to) || (createdAt && (!from || createdAt >= from) && (!to || createdAt <= to));

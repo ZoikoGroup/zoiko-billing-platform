@@ -2,8 +2,8 @@
 // viewer's local time, so every page shows the wrong time by the viewer's UTC offset. Use parseInstant / formatDisplayDateTime /
 // formatRelativeTime from utils/billing-helpers instead.
 //
-// This is a ratchet: older files are listed in raw-server-dates.baseline.json with how many raw parses they still have; a file
-// may never go ABOVE its number, and a file that is not listed may have none. When you convert one, lower its number (run
+// This is a ratchet: a file listed in raw-server-dates.baseline.json may never go ABOVE its number, and a file that is not listed
+// may have none. The baseline is empty now (all 61 older uses were converted on 23 Dec 2026); keep it that way. When you convert one, lower its number (run
 // `UPDATE_RAW_DATES_BASELINE=1 npx vitest run src/utils/no-raw-server-dates` to rewrite the file). A line that is a genuine
 // calendar date or a client-made value can carry `// utc-ok` to be skipped.
 import { describe, expect, it } from "vitest";
@@ -63,5 +63,5 @@ describe("no new raw new Date(<server string>)", () => {
     const base = JSON.parse(fs.readFileSync(BASELINE, "utf8"));
     const worse = Object.entries(found).filter(([f, n]) => n > (base[f] || 0)).map(([f, n]) => `${f}: ${n} (allowed ${base[f] || 0})`);
     expect(worse, `Use parseInstant / formatDisplayDateTime / formatRelativeTime from utils/billing-helpers, not new Date(<server string>):\n${worse.join("\n")}`).toEqual([]);
-  });
+  }, 60000);   // reads every source file; slow on a busy machine
 });

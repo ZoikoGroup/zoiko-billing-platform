@@ -12,6 +12,9 @@ import { timeLabel } from "../modules/organization-admin/DashboardPage";
 import { shortTime } from "../modules/super-admin/lenses/TriageLens";
 import { formatExpiry } from "../modules/super-admin/OverridesPage";
 import { formatPlainDate } from "../modules/super-admin/PlanEntitlementsPage";
+import { formatTrialRemaining } from "../modules/super-admin/constants";
+import { resolutionState } from "../modules/tax-governance/EvidenceScreens";
+import { goLiveProblem } from "../modules/tax-governance/ProviderScreens";
 import { parseServerDateTime } from "../modules/super-admin/Plane1BillingPage";
 
 // The server sends instants as naive UTC ("2026-12-23T06:54:00"). Every page must read them as UTC (BUG-4, extended 23 Dec 2026):
@@ -84,5 +87,18 @@ describe("one shared reader of server times", () => {
     expect(parseServerDateTime(NAIVE).toISOString()).toBe("2026-12-23T06:54:00.000Z");
     expect(parseServerDateTime(" 2026-12-23 06:54:00").toISOString()).toBe("2026-12-23T06:54:00.000Z");
     expect(parseServerDateTime("junk")).toBeNull();
+  });
+
+  it("trial countdown, tax evidence staleness and provider go-live read server times as UTC", () => {
+    const naive = (ms) => new Date(Date.now() + ms).toISOString().replace("Z", "");     // what the API sends: UTC, no zone
+    expect(formatTrialRemaining(naive(3 * 86400000 + 3600000), "trialing").label).toMatch(/^3d \d+h left$/);   // not shifted by the viewer's offset
+    expect(formatTrialRemaining(naive(-60000), "trialing").label).toBe("Trial expired");
+    expect(formatTrialRemaining("junk", "trialing").label).toBe("Trial active");
+    const now = new Date();
+    expect(resolutionState({ status: "RESOLVED", valid_until: naive(-60000) }, now)).toBe("STALE");
+    expect(resolutionState({ status: "RESOLVED", valid_until: naive(3600000) }, now)).toBe("RESOLVED");
+    const conn = (checked, rotated) => ({ status: "APPROVED", credentials: { present: true, last_rotated_at: rotated }, health: { ok: true, checked_at: checked } });
+    expect(goLiveProblem(conn("2026-12-23T07:00:00", "2026-12-23T06:00:00"))).toBeNull();      // tested after the rotation
+    expect(goLiveProblem(conn("2026-12-23T05:00:00", "2026-12-23T06:00:00"))).toMatch(/Test connection/);
   });
 });

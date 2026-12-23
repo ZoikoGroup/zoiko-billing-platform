@@ -9,7 +9,7 @@ import {
 import { PageHeader, Button } from "../../components/billing-ui";
 import { ErrorState, Spinner, StatusBadge } from "../../components/billing-shared";
 import { formatDateTime } from "./constants";
-import { formatRelativeTime } from "../../utils/billing-helpers";
+import { formatRelativeTime, parseInstant } from "../../utils/billing-helpers";
 import { useCommandCenter } from "../../context/CommandCenterContext";
 import usePolling from "../../hooks/usePolling";
 
@@ -45,7 +45,7 @@ const capped = (n) => (n > 99 ? "99+" : String(n));
 function NotificationRow({ n, onOpen, onMarkRead, busy }) {
   const isAttention = n.source === "attention";
   const Icon = isAttention ? AlertTriangle : ScrollText;
-  const created = n.created_at ? new Date(n.created_at) : null;
+  const created = n.created_at ? parseInstant(n.created_at) : null;
   return (
     <li
       data-testid={`notification-${n.key}`}

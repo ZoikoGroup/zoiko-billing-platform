@@ -8,7 +8,7 @@ import {
 import { PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip,
   Legend, ResponsiveContainer, Area, Line, ComposedChart } from "recharts"
 import { quoteApi, customerApi } from "../../../service/billingService";
-import { extractArray, formatDisplayCurrency } from "../../../utils/billing-helpers";
+import { extractArray, formatDisplayCurrency, parseInstant } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
 import { useBillingDateRange } from "../utils/DateRangeContext";
 import useLatestRequest from "../utils/useLatestRequest";
@@ -168,7 +168,8 @@ export default function QuotationDashboardPage() {
     const byKey = Object.fromEntries(months.map((m) => [m.key, m]));
     quotes.forEach((q) => {
       if (!q.created_at) return;
-      const created = new Date(q.created_at);
+      const created = parseInstant(q.created_at);
+      if (!created) return;
       const key = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, "0")}`;
       if (byKey[key]) {
         byKey[key].count += 1;
@@ -191,7 +192,7 @@ export default function QuotationDashboardPage() {
   }, [quotes, getCustomerName]);
 
   const recentQuotations = useMemo(() => (
-    [...quotes].sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)).slice(0, 8)
+    [...quotes].sort((a, b) => parseInstant(b.created_at || 0) - parseInstant(a.created_at || 0)).slice(0, 8)
   ), [quotes]);
 
   // Sent quotations whose valid_until falls within the next 7 days — a
@@ -201,7 +202,7 @@ export default function QuotationDashboardPage() {
     const soon = now + 7 * 86400000;
     return (byStatus.sent || []).filter((q) => {
       if (!q.valid_until) return false;
-      const t = new Date(q.valid_until).getTime();
+      const t = parseInstant(q.valid_until)?.getTime() ?? NaN;
       return !Number.isNaN(t) && t >= now && t <= soon;
     }).length;
   }, [byStatus]);
@@ -241,7 +242,7 @@ export default function QuotationDashboardPage() {
     const now = Date.now();
     const expiredUnansweredCount = quotes.filter((q) => {
       if (q.status !== "sent" || !q.valid_until) return false;
-      const t = new Date(q.valid_until).getTime();
+      const t = parseInstant(q.valid_until)?.getTime() ?? NaN;
       return !Number.isNaN(t) && t < now;
     }).length;
     if (expiredUnansweredCount > 0) {

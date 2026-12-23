@@ -165,7 +165,7 @@ function DiscountFormModal({ show, onClose, onSave, editItem, saving }) {
       currency: form.currency,
       usage_limit: form.usage_limit !== "" ? Number(form.usage_limit) : null,
       per_customer_limit: Number(form.per_customer_limit) || 1,
-      valid_from: new Date(form.valid_from).toISOString(),
+      valid_from: new Date(form.valid_from).toISOString(),   // utc-ok: the form value is what the user typed (local)
       valid_to: form.valid_to ? new Date(form.valid_to).toISOString() : null,
       status: form.status,
       is_active: form.is_active,

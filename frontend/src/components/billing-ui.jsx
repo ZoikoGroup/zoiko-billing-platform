@@ -2043,7 +2043,7 @@ export function ActivityTimeline({ entries = [], emptyMessage = "No activity rec
       seen.add(entry.id);
       return true;
     });
-    const sorted = [...deduped].sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
+    const sorted = [...deduped].sort((a, b) => parseInstant(b.timestamp || 0) - parseInstant(a.timestamp || 0));
     const out = [];
     sorted.forEach((entry) => {
       const last = out[out.length - 1];

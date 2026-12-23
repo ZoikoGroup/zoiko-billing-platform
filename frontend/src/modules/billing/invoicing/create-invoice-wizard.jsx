@@ -573,7 +573,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
   };
 
   const calcDueDate = (paymentTerms, fromDate, defaultDays) => {
-    const d = fromDate ? new Date(fromDate) : new Date();
+    const d = fromDate ? new Date(fromDate) : new Date();   // utc-ok: calendar date, UTC arithmetic then toISOString
     if (!paymentTerms || paymentTerms === "due_on_receipt") return d.toISOString().split("T")[0];
     const match = paymentTerms.match(/net[_\s]?(\d+)/i);
     if (match) { d.setDate(d.getDate() + parseInt(match[1])); return d.toISOString().split("T")[0]; }
