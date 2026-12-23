@@ -1122,7 +1122,14 @@ class InvoiceService:
             raise BadRequestException("Cannot recalculate a finalized invoice. Only draft invoices can be recalculated.")
         self._lock_draft(invoice_id, organization_id)
         self.db.expire(inv)
+        self.apply_document_calculation(inv)
+        safe_commit_and_refresh(self.db, inv)
+        return inv
 
+    def apply_document_calculation(self, inv: Invoice) -> None:
+        """The draft invoice's line and document amounts from its items (the body of recalculate_invoice), WITHOUT
+        committing, so a caller that builds an invoice inside its own transaction (UK Part C, C4: a subscription
+        billing a contract's lines) uses exactly the same calculation. recalculate_invoice = lock + this + commit."""
         # UK Part B, B2: with the tenant's billing.discount_before_tax flag on, the invoice discount reduces each
         # line before tax. Off (the default): exactly as before. Only drafts are ever recalculated.
         from app.modules.billing.services.calculation_service import discount_before_tax_enabled
@@ -1200,8 +1207,6 @@ class InvoiceService:
         inv.round_off = round_adjustment
         inv.total_amount = totals["total_amount"] + shipping + round_adjustment
         inv.balance_due = inv.total_amount - (inv.paid_amount or Decimal("0"))
-        safe_commit_and_refresh(self.db, inv)
-        return inv
 
     # ── Status Transitions ─────────────────────────────────────────────────
 

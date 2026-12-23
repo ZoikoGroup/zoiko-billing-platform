@@ -1,6 +1,6 @@
 import useCapabilities from "../../../hooks/useCapabilities";
 import { useState, useEffect, useCallback } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import {
   ArrowLeft, FileText, RefreshCw, AlertCircle, Loader2, Play, Ban, RotateCcw, FileText as FileTextIcon, User,
   Package, CreditCard, Clock, Activity, File, FileEdit, Calendar, Hash,
@@ -72,6 +72,7 @@ export default function ContractDetailPage() {
   const auditList = (query) => (can("audit_log.read") ? auditApi.list(query) : Promise.resolve([]));
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { singular } = useTerminology();
 
   const [contract, setContract] = useState(null);
@@ -84,6 +85,9 @@ export default function ContractDetailPage() {
   const [amendments, setAmendments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // UK Part C, C4: what the server said about the subscription when the contract was activated (also handed over
+  // by the create screen after "Create and activate").
+  const [subscriptionNotice, setSubscriptionNotice] = useState(location.state?.subscriptionWarning || null);
   const [actionLoading, setActionLoading] = useState(null);
   const [activeTab, setActiveTab] = useState("overview");
 
@@ -130,7 +134,8 @@ export default function ContractDetailPage() {
     try {
       setActionLoading(action);
       setError(null);
-      await actionFn();
+      const result = await actionFn();
+      if (action === "activate") setSubscriptionNotice(result?.subscription_warning || null);
       await fetchContract({ silent: true });
     } catch (err) {
       setError(err?.detail || err?.message || `Failed to ${action} contract`);
@@ -728,6 +733,12 @@ export default function ContractDetailPage() {
       {error && (
         <div className="mb-6 p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 flex items-center gap-2">
           <AlertCircle className="h-4 w-4 flex-shrink-0" /> {error}
+        </div>
+      )}
+      {subscriptionNotice && (
+        <div role="status" data-testid="subscription-warning"
+          className="mb-6 p-4 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-800 flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 flex-shrink-0" /> {subscriptionNotice}
         </div>
       )}
 

@@ -130,6 +130,12 @@ def _build_registry() -> dict:
     # charged on (manual tax route). Default off: totals are exactly as before until switched on per tenant.
     reg["billing.discount_before_tax"] = dict(label="A document-level discount reduces the amount tax is charged on",
                                               kind="billing", modes=ONOFF, default="off")
+    # UK Part C, C4: a subscription created from a contract bills the contract's own lines (product, VAT rate, price
+    # type, contract discount) instead of one line at the contract value with no VAT, and a contract is never billed
+    # both directly and through its subscription. Default off: every result stays as it was until switched on.
+    reg["billing.contract_subscription_lines"] = dict(
+        label="A subscription created from a contract bills the contract's lines, with their VAT, and is never billed twice",
+        kind="billing", modes=ONOFF, default="off")
     # India (23 Dec 2026), all default OFF; see docs/tax-implementation/INDIA_D1_D3_PLAN.md.
     reg["india_sac_digits_by_turnover"] = dict(label="India: a seller up to Rs 5 crore may use a 4-digit SAC, and omit it on invoices to unregistered buyers (78/2020-CT). Never on e-invoices",
                                                kind="india", modes=TRI, default="off")
@@ -224,6 +230,8 @@ def _env_mode(key: str) -> str:
     if key == "zoikosuite.allocation_effects":
         return "off"                                    # no environment switch: draft, per-tenant only
     if key == "billing.discount_before_tax":
+        return "off"                                    # no environment switch: per tenant (or global) only
+    if key == "billing.contract_subscription_lines":
         return "off"                                    # no environment switch: per tenant (or global) only
     if key == "tenant_regime_migration":
         return "on" if getattr(settings, "TENANT_REGIME_MIGRATION", False) else "off"

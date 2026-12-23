@@ -620,12 +620,15 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
       if (itemsPayload.length > 0) {
         await contractApi.setItems(contract.id, { items: itemsPayload });
       }
+      let subscriptionWarning = null;
       if (activateAfter) {
-        await contractApi.activate(contract.id);
+        const activated = await contractApi.activate(contract.id);
+        subscriptionWarning = activated?.subscription_warning || null;   // UK Part C, C4
       }
       onCreated?.(contract);
       onClose?.();
-      navigate(`/billing/contracts/${contract.id}`);
+      if (subscriptionWarning) navigate(`/billing/contracts/${contract.id}`, { state: { subscriptionWarning } });
+      else navigate(`/billing/contracts/${contract.id}`);
     } catch (err) {
       setError(err?.detail || err?.message || "Failed to create contract");
     } finally { submitLockRef.current = false; setLoading(false); }

@@ -1941,6 +1941,10 @@ class ContractResponse(BaseModel):
     updated_by: Optional[int]
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
+    # UK Part C, C4: set only on the activation response (None elsewhere). subscription_warning explains why no
+    # subscription was created, or that a UK VAT seller's contract without lines bills no VAT.
+    subscription_created: Optional[bool] = None
+    subscription_warning: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

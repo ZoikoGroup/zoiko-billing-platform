@@ -66,6 +66,7 @@ def _require_end_after_start(start_date, end_date) -> None:
 class ContractService:
     def __init__(self, db: Session):
         self.db = db
+        self._subscription_problem: Optional[str] = None
         self.repo = ContractRepository(db)
         self.sub_repo = SubscriptionRepository(db)
         self.plan_repo = SubscriptionPlanRepository(db)
@@ -332,10 +333,24 @@ class ContractService:
 
         # Create subscription if one doesn't already exist for this contract
         created_subscription = False
+        subscription_warning = None
         if not existing_sub:
+            self._subscription_problem = None
             created_subscription = self._create_subscription_from_contract(
                 contract, organization_id, updated_by,
             )
+            # C4: the user is told when no subscription was made (it used to be only logged). Activation itself is
+            # unchanged: the contract is active either way.
+            subscription_warning = self._subscription_problem
+        from app.modules.billing.services.subscription_service import (
+            contract_lines_enabled, contract_without_items_warning,
+        )
+
+        if (subscription_warning is None and contract_lines_enabled(organization_id)
+                and not self.get_contract_items(contract_id, organization_id)):
+            subscription_warning = contract_without_items_warning(self.db, organization_id)
+        contract.subscription_created = bool(created_subscription)
+        contract.subscription_warning = subscription_warning
 
         email_sent_to = None
         email_delivered = False
@@ -382,6 +397,8 @@ class ContractService:
         value = contract.value or Decimal("0")
         if value <= 0:
             logger.info("Contract %d has zero/negative value (%s), skipping subscription creation", contract.id, value)
+            self._subscription_problem = ("No subscription was created because the contract value is 0, so this "
+                                          "contract will not be billed automatically.")
             return False
 
         # Find or create a SubscriptionPlan that matches this contract's billing period
@@ -454,6 +471,11 @@ class ContractService:
                 "Failed to create subscription for contract %d during activation: %s",
                 contract.id, e,
             )
+            # C4: drop the half-made subscription (the contract's activation was committed before this) and say so.
+            self.db.rollback()
+            self._subscription_problem = ("The contract is active, but its subscription could not be created, so it "
+                                          "will not be billed automatically. Create the subscription from the "
+                                          "Subscriptions page, or try again.")
             return False
 
     def terminate_contract(self, contract_id: int, organization_id: int, updated_by: int, reason: Optional[str] = None) -> Contract:
@@ -813,6 +835,23 @@ class ContractService:
         contract = self.repo.get_by_id(contract_id, organization_id)
         if contract.status != ContractStatus.ACTIVE:
             raise BadRequestException("Only active contracts can generate invoices")
+
+        from app.modules.billing.services.subscription_service import (
+            _LIVE_SUBSCRIPTION_STATUSES, contract_lines_enabled,
+        )
+
+        if contract_lines_enabled(organization_id):
+            # C4: never bill a contract both directly and through its subscription.
+            live = (self.db.query(Subscription)
+                    .filter(Subscription.organization_id == organization_id, Subscription.contract_id == contract_id,
+                            Subscription.status.in_(_LIVE_SUBSCRIPTION_STATUSES))
+                    .first())
+            if live is not None:
+                raise BadRequestException(
+                    f"Contract {contract.contract_number} is billed through its subscription "
+                    f"{live.subscription_number}, so it cannot also be invoiced directly. Generate its invoices "
+                    "from the subscription."
+                )
 
         existing = (
             self.db.query(Invoice)
