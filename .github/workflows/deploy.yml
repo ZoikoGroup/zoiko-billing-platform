@@ -89,6 +89,7 @@ jobs:
           STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
           STRIPE_CONNECT_CLIENT_ID: ${{ secrets.STRIPE_CONNECT_CLIENT_ID }}
+          STRIPE_WEBHOOK_CONNECT_SECRET: ${{ secrets.STRIPE_WEBHOOK_CONNECT_SECRET }}
           # Tax identifier keys (ZB-TAX-ARCH-001 P0-2). Encrypt/lookup keys for tax IDs at rest.
           # REQUIRED before the first deploy that carries migration e1a7c3d9b5f2. Create them once,
           # back them up in the vault, and never change them without the rotation procedure
@@ -104,7 +105,7 @@ jobs:
           command_timeout: 20m
           # Connection (dial) timeout; the action's default of 30s is short for a busy VM.
           timeout: 60s
-          envs: DEPLOY_RUN_MARKER,DEPLOY_GIT_TOKEN,DEPLOY_REPO,BACKEND_HEALTH_PORT,ENABLE_RECURRING_BILLING_SCHEDULER,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID,TAX_IDENTIFIER_ENCRYPTION_KEY,TAX_IDENTIFIER_HASH_KEY
+          envs: DEPLOY_RUN_MARKER,DEPLOY_GIT_TOKEN,DEPLOY_REPO,BACKEND_HEALTH_PORT,ENABLE_RECURRING_BILLING_SCHEDULER,PLATFORM_STRIPE_SECRET_KEY,PLATFORM_STRIPE_PUBLISHABLE_KEY,PLATFORM_STRIPE_WEBHOOK_SECRET,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,STRIPE_CONNECT_CLIENT_ID,STRIPE_WEBHOOK_CONNECT_SECRET,TAX_IDENTIFIER_ENCRYPTION_KEY,TAX_IDENTIFIER_HASH_KEY
           script: |
             # Fail fast on any error so a bad install/build is never reported as a success.
             set -euo pipefail
@@ -266,11 +267,11 @@ jobs:
             fi
 
             # Plane 2 & Connect (Tenant Stripe Accounts)
-            if [ -n "${STRIPE_CONNECT_CLIENT_ID:-}" ]; then
-              sed -i "/^STRIPE_CONNECT_CLIENT_ID=/d" "$ENV_FILE"
-              printf 'STRIPE_CONNECT_CLIENT_ID=%s\n' "$STRIPE_CONNECT_CLIENT_ID" >> "$ENV_FILE"
-              echo "STRIPE_CONNECT_CLIENT_ID written to backend/.env"
-            fi
+            # Each only when set (an existing value is never cleared); values never printed (D7: + webhook secret).
+            for KEY in STRIPE_CONNECT_CLIENT_ID STRIPE_WEBHOOK_CONNECT_SECRET; do
+              [ -n "${!KEY:-}" ] || continue
+              sed -i "/^${KEY}=/d" "$ENV_FILE"; printf '%s=%s\n' "$KEY" "${!KEY}" >> "$ENV_FILE"; echo "$KEY written to backend/.env"
+            done
             if [ -n "${STRIPE_SECRET_KEY:-}" ]; then
               for KEY in STRIPE_SECRET_KEY STRIPE_PUBLISHABLE_KEY STRIPE_WEBHOOK_SECRET; do
                 sed -i "/^${KEY}=/d" "$ENV_FILE"
@@ -309,7 +310,7 @@ jobs:
             # environment: from here on .env is the single source, exactly as for
             # the systemd service.
             unset PLATFORM_STRIPE_SECRET_KEY PLATFORM_STRIPE_PUBLISHABLE_KEY PLATFORM_STRIPE_WEBHOOK_SECRET \
-                  STRIPE_SECRET_KEY STRIPE_PUBLISHABLE_KEY STRIPE_WEBHOOK_SECRET STRIPE_CONNECT_CLIENT_ID \
+                  STRIPE_SECRET_KEY STRIPE_PUBLISHABLE_KEY STRIPE_WEBHOOK_SECRET STRIPE_CONNECT_CLIENT_ID STRIPE_WEBHOOK_CONNECT_SECRET \
                   TAX_IDENTIFIER_ENCRYPTION_KEY TAX_IDENTIFIER_HASH_KEY
             # ──────
             source venv/bin/activate

@@ -508,3 +508,37 @@ def test_newer_red_run_beats_an_older_green_one():
                   ("backend-tests", "completed", "failure", "2026-12-08T09:00:00Z"), FRONT_OK)
     with pytest.raises(pf.Refusal, match="concluded failure"):
         pf.check_ci("o/r", "a" * 40, "t", _fetch({"check-runs": runs}))
+
+
+# ── UK Part D, D7: the Stripe Connect webhook signing secret ─────────────────────────────────────────────────────────
+
+def _ssh_step(name):
+    return [s for s in _load(name)["jobs"]["deploy"]["steps"] if str(s.get("uses", "")).startswith("appleboy/ssh-action")][0]
+
+
+def test_production_passes_the_connect_webhook_secret_like_the_connect_client_id():
+    step = _ssh_step("deploy.yml")
+    assert step["env"]["STRIPE_WEBHOOK_CONNECT_SECRET"] == "${{ secrets.STRIPE_WEBHOOK_CONNECT_SECRET }}"
+    assert "STRIPE_WEBHOOK_CONNECT_SECRET" in step["with"]["envs"].split(",")
+    s = _script(_load("deploy.yml"))
+    loop = s[s.index("for KEY in STRIPE_CONNECT_CLIENT_ID STRIPE_WEBHOOK_CONNECT_SECRET; do"):]
+    loop = loop[:loop.index("done\n")]
+    assert '[ -n "${!KEY:-}" ] || continue' in loop                                       # written only when set
+    assert 'sed -i "/^${KEY}=/d" "$ENV_FILE"' in loop and "printf '%s=%s\\n' \"$KEY\" \"${!KEY}\" >> \"$ENV_FILE\"" in loop
+    assert 'echo "$KEY written' in loop and 'echo "${!KEY}' not in loop                    # the name, never the value
+    assert not re.search(r"echo[^\n]*\$\{?STRIPE_WEBHOOK_CONNECT_SECRET", s)              # the value is never printed
+    unset = s[s.index("unset PLATFORM_STRIPE_SECRET_KEY"):]
+    assert "STRIPE_WEBHOOK_CONNECT_SECRET" in unset[:unset.index("# ──")]
+    assert s.index("for KEY in STRIPE_CONNECT_CLIENT_ID") < s.index("unset PLATFORM_STRIPE_SECRET_KEY")
+
+
+def test_staging_passes_its_own_connect_webhook_secret_only_when_set():
+    step = _ssh_step("deploy-staging.yml")
+    assert step["env"]["STAGING_STRIPE_WEBHOOK_CONNECT_SECRET"] == "${{ secrets.STAGING_STRIPE_WEBHOOK_CONNECT_SECRET }}"
+    assert "STAGING_STRIPE_WEBHOOK_CONNECT_SECRET" in step["with"]["envs"].split(",")
+    s = _script(_load("deploy-staging.yml"))
+    assert 'if [ -n "${STAGING_STRIPE_WEBHOOK_CONNECT_SECRET:-}" ]; then\n' in s
+    assert 'set_env STRIPE_WEBHOOK_CONNECT_SECRET "$STAGING_STRIPE_WEBHOOK_CONNECT_SECRET"' in s
+    assert "unset STAGING_STRIPE_WEBHOOK_CONNECT_SECRET" in s
+    assert not re.search(r"echo[^\n]*STAGING_STRIPE_WEBHOOK_CONNECT_SECRET", s)
+    assert "secrets.STRIPE_WEBHOOK_CONNECT_SECRET" not in (WORKFLOWS / "deploy-staging.yml").read_text(encoding="utf-8")

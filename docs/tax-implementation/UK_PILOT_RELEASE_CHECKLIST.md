@@ -22,7 +22,8 @@ approve anything: sign-offs are made by the people named, in the app. Longer pro
 | `TENANT_MFA_ENABLED`, `SUPER_ADMIN_MFA_REQUIRED` | Set both to `true` before go-live (the go-live check SEC-MFA-00 fails otherwise). Not set by the deploy workflow: server `.env`. |
 | `MFA_STEP_UP_ENABLED` | Leave `false` until the screens in section 6 have been tried with a code. |
 | `MFA_STEP_UP_BYPASS` | Must be `false` (refused unless `DEBUG` is on). |
-| `STRIPE_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_CONNECT_SECRET` | Both needed. The deploy workflow sets only the first: add the Connect secret to the server `.env`. |
+| `STRIPE_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_CONNECT_SECRET` | Both needed. Add the GitHub secret `STRIPE_WEBHOOK_CONNECT_SECRET` (production) and `STAGING_STRIPE_WEBHOOK_CONNECT_SECRET` (staging, test mode): the deploy workflows write it to `.env` when it is set and keep the existing value when it is not (Part D, D7). |
+| `STRIPE_CONNECT_CLIENT_ID` | GitHub secret. Without it, tenants cannot connect Stripe and invoices show no Pay button. |
 | `TAX_IDENTIFIER_ENCRYPTION_KEY`, `TAX_IDENTIFIER_HASH_KEY` (+ `_PREVIOUS` during a rotation) | Present and unchanged, or old tax numbers cannot be read. |
 | `PUBLIC_INVOICE_LEGACY_TOKEN_UNTIL` | Must stay **empty**: old-format invoice links stay closed (Part B, B3). |
 
