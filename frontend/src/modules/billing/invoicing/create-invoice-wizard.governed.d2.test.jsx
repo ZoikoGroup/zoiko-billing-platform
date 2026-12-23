@@ -259,4 +259,26 @@ describe("CreateInvoiceWizard: governed tax (UK Part D)", () => {
     expect(payload).not.toHaveProperty("tax_date");
     expect(mockEnsureQuote).not.toHaveBeenCalled();
   });
+  async function toTotals(entity) {
+    mockListLegalEntities.mockResolvedValue({ items: [entity] });
+    renderWizard();
+    await goToDetailsStep();
+    clickNext();
+    await addLineItem({ description: "Consulting Services", quantity: "1", unitPrice: "100" });
+    clickNext();
+    await screen.findByLabelText(/global discount/i);
+  }
+
+  it("hides the manual tax-rate picker for a governed company", async () => {
+    await toTotals(GOV);
+    expect(screen.getByTestId("governed-tax-rate-note")).toHaveTextContent("No rate to choose");
+    expect(screen.queryByLabelText("Tax rate")).not.toBeInTheDocument();
+    expect(screen.queryByText(/tax rates found/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps the manual tax-rate picker for a manual-tax company", async () => {
+    await toTotals(MANUAL);
+    expect(screen.getByLabelText("Tax rate")).toBeInTheDocument();
+    expect(screen.queryByTestId("governed-tax-rate-note")).not.toBeInTheDocument();
+  });
 });

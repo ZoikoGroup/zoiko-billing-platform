@@ -1752,6 +1752,13 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {governed ? (
+                // D2: a governed company has no manual tax-rate choice; the rate comes from the approved rules.
+                <div data-testid="governed-tax-rate-note">
+                  <p className="block text-xs font-medium text-slate-600 mb-1">VAT</p>
+                  <p className="text-sm text-slate-700">Worked out automatically from each product's tax code and the customer's tax address. No rate to choose.</p>
+                </div>
+              ) : (
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">
                   Tax Rate {form.currency && <span className="text-brand-600">({form.currency})</span>}
@@ -1789,6 +1796,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                   </div>
                 )}
               </div>
+              )}
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Discount %</label>
               <input type="number" min="0" max="100" step="0.01" value={form.discount_percentage}
