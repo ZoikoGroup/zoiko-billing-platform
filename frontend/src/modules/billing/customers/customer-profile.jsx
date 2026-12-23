@@ -9,7 +9,7 @@ import { ArrowLeft, Mail, Phone, Building2, User, CreditCard,
   AlertCircle, Loader2, Star, Ban, Play, Activity, Files, StickyNote,
   Download, Upload, Pin, Clock, MapPin, BarChart3,
   Tag, Search, X, Hash, UserPlus, DollarSign } from "lucide-react"
-import { formatDisplayCurrency, formatDisplayDate } from '../../../utils/billing-helpers';
+import { formatDisplayCurrency, formatDisplayDate, parseInstant } from '../../../utils/billing-helpers';
 import { getCurrencySelectOptions, getCountrySelectOptions, getCurrencyForCountry, amountInputProps, amountDecimalsError } from '../../../utils/currency';
 import { getCustomerTaxFields } from '../utils/countryIntelligence';
 import { useCurrency } from '../utils/CurrencyContext';
@@ -558,7 +558,7 @@ export default function CustomerProfilePage() {
     const pushEvent = (date, rest) => {
       if (!date) return;
       events.push({ date, ...rest });
-      const t = new Date(date).getTime();
+      const t = parseInstant(date)?.getTime() ?? NaN;
       if (!Number.isNaN(t)) seenTimestamps.add(t);
     };
     notes.forEach((n) => {
@@ -599,11 +599,11 @@ export default function CustomerProfilePage() {
     // itself) and would otherwise render twice under a different label.
     activity.forEach((a) => {
       if (!a.timestamp) return;
-      const t = new Date(a.timestamp).getTime();
+      const t = parseInstant(a.timestamp)?.getTime() ?? NaN;
       if (!Number.isNaN(t) && seenTimestamps.has(t)) return;
       pushEvent(a.timestamp, { type: 'activity', label: a.action ? a.action.charAt(0).toUpperCase() + a.action.slice(1) : 'Action', description: a.entity_type || '', actor: a.actor_id });
     });
-    events.sort((a, b) => new Date(b.date) - new Date(a.date));
+    events.sort((a, b) => parseInstant(b.date) - parseInstant(a.date));
     setTimeline(events);
     setTimelineLoading(false);
   }, [notes, activity, invoices, payments, quotations, creditNotes, contracts, subscriptions, documents, customer, singular]);
@@ -1189,10 +1189,10 @@ export default function CustomerProfilePage() {
               {(() => {
                 const thisYear = new Date().getFullYear();
                 const invThisYear = invoices.filter((i) => {
-                  const d = i.issue_date || i.created_at; return d && new Date(d).getFullYear() === thisYear;
+                  const d = i.issue_date || i.created_at; return d && parseInstant(d)?.getFullYear() === thisYear;
                 });
                 const pmtThisYear = payments.filter((p) => {
-                  const d = p.payment_date || p.created_at; return d && new Date(d).getFullYear() === thisYear;
+                  const d = p.payment_date || p.created_at; return d && parseInstant(d)?.getFullYear() === thisYear;
                 });
                 const revenueThisYear = invThisYear.reduce((s, i) => s + Number(i.total || i.amount || 0), 0);
                 const avgInvoice = invoices.length > 0 ? invoices.reduce((s, i) => s + Number(i.total || i.amount || 0), 0) / invoices.length : 0;
@@ -1900,7 +1900,7 @@ export default function CustomerProfilePage() {
               const avgPaymentDays = payments.length > 0 && invoices.length > 0 ? Math.round(payments.reduce((s, p) => {
                 const inv = invoices.find((i) => i.id === p.invoice_id);
                 if (inv && inv.issue_date && p.payment_date) {
-                  return s + Math.round((new Date(p.payment_date) - new Date(inv.issue_date)) / (1000 * 60 * 60 * 24));
+                  return s + Math.round((parseInstant(p.payment_date) - parseInstant(inv.issue_date)) / (1000 * 60 * 60 * 24));
                 }
                 return s;
               }, 0) / Math.min(payments.length, invoices.length)) : '—';

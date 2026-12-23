@@ -1,17 +1,16 @@
 import React from "react";
 import { AlertCircle, AlertTriangle, ArrowRight, CheckCircle2, Clock, HelpCircle, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { parseInstant } from "../../../utils/billing-helpers";
 
 // The API serializes naive UTC datetimes (no "Z"); read them as UTC so the
 // times shown aren't shifted by the viewer's UTC offset.
 function parseServerDate(value) {
   if (!value) return null;
-  const text = String(value);
-  const date = new Date(/([zZ]|[+-]\d{2}:?\d{2})$/.test(text) ? text : `${text}Z`);
-  return Number.isNaN(date.getTime()) ? null : date;
+  return parseInstant(value);
 }
 
-function shortTime(value) {
+export function shortTime(value) {
   const date = parseServerDate(value);
   return date ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
 }

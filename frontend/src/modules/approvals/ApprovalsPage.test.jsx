@@ -1,182 +1,370 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from "vitest";
+import { render, screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 
 vi.mock("../../service/approvalsService", () => ({
   listApprovals: vi.fn(), approveItem: vi.fn(), rejectItem: vi.fn(),
 }));
-const who = { role: "finance_approver" };
-vi.mock("../../context/AuthContext", () => ({ useAuth: () => ({ role: who.role }) }));
-vi.mock("../../api/client", () => ({ getStoredUser: () => ({ role: who.role }) }));
+const who = { role: "finance_approver", id: 99 };
+vi.mock("../../context/AuthContext", () => ({ useAuth: () => ({ role: who.role, user: { id: who.id, role: who.role } }) }));
+vi.mock("../../api/client", () => ({ getStoredUser: () => ({ role: who.role, id: who.id }) }));
 
 import ApprovalsPage, { introFor } from "./ApprovalsPage";
+import { ageText, firstSentence } from "./approvalsUi";
 import { listApprovals, approveItem, rejectItem } from "../../service/approvalsService";
 
 const item = (over = {}) => ({
-  key: "credit_note:1", type: "credit_note", id: "1", tab: "credit", title: "Credit note CN-1", summary: "Goodwill",
-  created_by: "maker@x.com", created_at: "2026-12-01T10:00:00Z", amount: "50.00", currency: "USD",
+  key: "credit_note:1", type: "credit_note", id: "1", tab: "credit", title: "Credit note CN-1", summary: "Acme: Goodwill",
+  created_by: "maker@x.com", created_by_id: 5, created_at: "2026-12-01T10:00:00Z", amount: "50.00", currency: "USD",
   link: "/billing/credit-notes/1", diff: [], consequence: "This issues the credit note and posts the credit.",
   can_decide: true, ...over,
 });
-const renderPage = () => render(<MemoryRouter><ApprovalsPage /></MemoryRouter>);
+let loc = "";
+const Probe = () => { loc = useLocation().search; return null; };
+const renderPage = (url = "/billing/approvals") => render(<MemoryRouter initialEntries={[url]}><ApprovalsPage /><Probe /></MemoryRouter>);
+const openDrawer = async (title = "Credit note CN-1") => { await userEvent.click(await screen.findByRole("button", { name: `Review ${title}` })); return screen.getByTestId("review-drawer"); };
 
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => { vi.clearAllMocks(); window.localStorage.clear(); who.role = "finance_approver"; who.id = 99; });
 
-describe("ApprovalsPage", () => {
-  it("shows the empty state when nothing waits", async () => {
+describe("header, badge and states", () => {
+  it("has the h1, the subtitle and a badge with the count waiting for you", async () => {
+    listApprovals.mockResolvedValue({ items: [item(), item({ key: "refund:2", id: "2", type: "refund", title: "Refund R-2", can_decide: false })], counts: {} });
+    renderPage();
+    expect(screen.getByRole("heading", { level: 1, name: "Approvals" })).toBeInTheDocument();
+    expect(screen.getByText("Requests from your team waiting for a decision.")).toBeInTheDocument();
+    expect(await screen.findByTestId("waiting-badge")).toHaveTextContent("1 waiting for you");
+  });
+
+  it("shows skeleton rows while loading", () => {
+    listApprovals.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(screen.getByTestId("approvals-skeleton")).toBeInTheDocument();
+  });
+
+  it("an error shows an inline message with Retry", async () => {
+    listApprovals.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce({ items: [], counts: {} });
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/boom/);
+    await userEvent.click(screen.getByRole("button", { name: /Retry/ }));
+    expect(await screen.findByText("You're all caught up")).toBeInTheDocument();
+  });
+
+  it("Waiting for me empty: all caught up", async () => {
     listApprovals.mockResolvedValue({ items: [], counts: {} });
     renderPage();
-    expect(await screen.findByText(/nothing|no approvals|all caught up/i)).toBeInTheDocument();
+    expect(await screen.findByText("You're all caught up")).toBeInTheDocument();
+    expect(screen.getByText("New requests from your team will appear here.")).toBeInTheDocument();
   });
 
-  it("shows an error when loading fails", async () => {
-    listApprovals.mockRejectedValue(new Error("boom"));
+  it("filtered and empty: no requests match, with Clear filters", async () => {
+    listApprovals.mockResolvedValue({ items: [item()], counts: {} });
+    renderPage("/billing/approvals?q=zzzz");
+    expect(await screen.findByText("No requests match these filters")).toBeInTheDocument();
+    const clear = screen.getAllByRole("button", { name: /Clear filters/ });
+    await userEvent.click(clear[clear.length - 1]);
+    expect(await screen.findByText("Credit note CN-1")).toBeInTheDocument();
+    expect(loc).toBe("");
+  });
+});
+
+describe("tabs and filters", () => {
+  const three = () => ({ items: [item(), item({ key: "refund:2", type: "refund", id: "2", tab: "credit", title: "Refund R-2", created_by_id: 99, created_by: "me@x.com", can_decide: false }),
+    item({ key: "debit_note:3", type: "debit_note", id: "3", tab: "debit", title: "Debit D-3", summary: "Globex: late fee", created_at: "2026-12-10T10:00:00Z" })], counts: {} });
+
+  it("Waiting for me, Requested by me and All with counts; there is no Decided tab (needs backend)", async () => {
+    listApprovals.mockResolvedValue(three());
     renderPage();
-    expect(await screen.findByText(/boom/)).toBeInTheDocument();
+    await screen.findByText("Credit note CN-1");
+    expect(screen.getByTestId("tab-waiting")).toHaveTextContent("Waiting for me2");
+    expect(screen.getByTestId("tab-mine")).toHaveTextContent("Requested by me1");
+    expect(screen.getByTestId("tab-all")).toHaveTextContent("All3");
+    expect(screen.queryByRole("tab", { name: /Decided/ })).toBeNull();
+    expect(screen.queryByText("Refund R-2")).toBeNull();
+    await userEvent.click(screen.getByTestId("tab-mine"));
+    expect(await screen.findByText("Refund R-2")).toBeInTheDocument();
+    expect(screen.queryByText("Credit note CN-1")).toBeNull();
+    expect(loc).toBe("?tab=mine");
+    await userEvent.click(screen.getByTestId("tab-all"));
+    expect(await screen.findByText("Credit note CN-1")).toBeInTheDocument();
+    expect(screen.getByText("Refund R-2")).toBeInTheDocument();
   });
 
-  it("filters by tab", async () => {
-    listApprovals.mockResolvedValue({ items: [item(), item({ key: "refund:2", type: "refund", id: "2", tab: "credit", title: "Refund R-2" }),
-      item({ key: "debit_note:3", type: "debit_note", id: "3", tab: "debit", title: "Debit D-3" })], counts: {} });
+  it("opens on All when nothing is for this person to decide but something waits", async () => {
+    who.role = "org_admin";
+    listApprovals.mockResolvedValue({ items: [item({ can_decide: false })], counts: {} });
     renderPage();
-    expect(await screen.findByText("Debit D-3")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: /Debit notes/ }));
-    expect(screen.queryByText("Credit note CN-1")).not.toBeInTheDocument();
+    expect(await screen.findByText("Credit note CN-1")).toBeInTheDocument();
+    expect(screen.getByTestId("tab-all")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("type, search and dates filter the list and live in the URL", async () => {
+    listApprovals.mockResolvedValue(three());
+    renderPage("/billing/approvals?tab=all");
+    await screen.findByText("Credit note CN-1");
+    await userEvent.selectOptions(screen.getByLabelText("Type"), "debit");
+    expect(loc).toContain("type=debit");
+    expect(screen.queryByText("Credit note CN-1")).toBeNull();
     expect(screen.getByText("Debit D-3")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Type"), "");
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "globex" } });
+    expect(loc).toContain("q=globex");
+    expect(screen.getByText("Debit D-3")).toBeInTheDocument();
+    expect(screen.queryByText("Credit note CN-1")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-12-05" } });
+    expect(loc).toContain("from=2026-12-05");
+    expect(screen.queryByText("Credit note CN-1")).toBeNull();
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-12-07" } });
+    expect(screen.queryByText("Debit D-3")).toBeNull();
   });
 
-  it("asks for confirmation before approving", async () => {
+  it("reads the filters from a shared link", async () => {
+    listApprovals.mockResolvedValue(three());
+    renderPage("/billing/approvals?tab=all&type=debit&q=late");
+    expect(await screen.findByText("Debit D-3")).toBeInTheDocument();
+    expect(screen.queryByText("Credit note CN-1")).toBeNull();
+    expect(screen.getByLabelText("Type")).toHaveValue("debit");
+    expect(screen.getByLabelText("Search")).toHaveValue("late");
+  });
+});
+
+describe("table and cards", () => {
+  afterEach(() => { delete window.matchMedia; });
+  const mm = (matches) => { window.matchMedia = () => ({ matches, addEventListener() {}, removeEventListener() {} }); };
+
+  it("desktop: a table with Request, Amount, Requested by, Age, Status and Review", async () => {
+    mm(true);
+    listApprovals.mockResolvedValue({ items: [item()], counts: {} });
+    renderPage();
+    const table = await screen.findByTestId("approvals-table");
+    for (const h of ["Request", "Amount", "Requested by", "Age", "Status"]) expect(within(table).getByRole("columnheader", { name: h })).toBeInTheDocument();
+    expect(within(table).getByText("USD 50.00")).toBeInTheDocument();
+    expect(within(table).getByText("Waiting")).toBeInTheDocument();
+    expect(screen.queryByTestId("approvals-cards")).toBeNull();
+  });
+
+  it("below 768px: cards instead of the table", async () => {
+    mm(false);
+    listApprovals.mockResolvedValue({ items: [item()], counts: {} });
+    renderPage();
+    expect(await screen.findByTestId("approvals-cards")).toBeInTheDocument();
+    expect(screen.queryByTestId("approvals-table")).toBeNull();
+  });
+
+  it("age is relative and the full date is on hover", async () => {
+    expect(ageText("2026-12-01T10:00:00Z", new Date("2026-12-01T12:00:00Z").getTime())).toBe("2h ago");
+    expect(ageText("2026-12-01T10:00:00Z", new Date("2026-12-04T10:00:00Z").getTime())).toBe("3d ago");
+    expect(ageText("2026-12-01T10:00:00", new Date("2026-12-01T12:00:00Z").getTime())).toBe("2h ago");   // no zone sent: read as UTC
+    listApprovals.mockResolvedValue({ items: [item()], counts: {} });
+    renderPage();
+    const row = await screen.findByTestId("approval-credit_note:1");
+    expect(within(row).getByTitle(/2026|Dec/)).toBeInTheDocument();
+  });
+});
+
+describe("review drawer", () => {
+  it("opens from a row with the summary, requester, reason and timeline; Esc closes it and focus returns to the row", async () => {
+    listApprovals.mockResolvedValue({ items: [item({ diff: [{ field: "rate", old: 1, new: 2 }] })], counts: {} });
+    renderPage();
+    const reviewBtn = await screen.findByRole("button", { name: "Review Credit note CN-1" });
+    await userEvent.click(reviewBtn);
+    const drawer = screen.getByTestId("review-drawer");
+    expect(within(drawer).getByRole("heading", { name: "Credit note CN-1" })).toBeInTheDocument();
+    expect(drawer).toHaveTextContent("maker@x.com");
+    expect(drawer).toHaveTextContent("Acme: Goodwill");
+    expect(within(drawer).getByRole("region", { name: "Timeline" })).toHaveTextContent("Waiting for a decision");
+    expect(within(drawer).getByRole("table", { name: "What changes" })).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Close review panel" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("review-drawer")).toBeNull();
+    expect(screen.getByRole("button", { name: "Review Credit note CN-1" })).toHaveFocus();
+  });
+
+  it("keeps Tab inside the drawer", async () => {
+    listApprovals.mockResolvedValue({ items: [item()], counts: {} });
+    renderPage();
+    const drawer = await openDrawer();
+    const last = within(drawer).getByRole("button", { name: "Approve Credit note CN-1" });
+    last.focus();
+    await userEvent.tab();
+    expect(drawer.contains(document.activeElement)).toBe(true);
+    await userEvent.tab({ shift: true });
+    await userEvent.tab({ shift: true });
+    expect(drawer.contains(document.activeElement)).toBe(true);
+  });
+
+  it("asks for confirmation before approving, then calls the existing approve API", async () => {
     listApprovals.mockResolvedValue({ items: [item()], counts: {} });
     approveItem.mockResolvedValue({});
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Approve Credit note CN-1" }));
-    const dialog = screen.getByRole("dialog");
+    const drawer = await openDrawer();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Approve Credit note CN-1" }));
+    const dialog = screen.getByRole("dialog", { name: /Approve: Credit note CN-1/ });
     expect(within(dialog).getByText(/issues the credit note/)).toBeInTheDocument();
     expect(approveItem).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: undefined }));
+    await waitFor(() => expect(screen.queryByTestId("review-drawer")).toBeNull());
+    expect(await screen.findByText(/Credit note CN-1 approved/)).toBeInTheDocument();
   });
 
   it("will not reject without a reason", async () => {
     listApprovals.mockResolvedValue({ items: [item()], counts: {} });
     rejectItem.mockResolvedValue({});
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Reject Credit note CN-1" }));
-    const dialog = screen.getByRole("dialog");
+    const drawer = await openDrawer();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Reject Credit note CN-1" }));
+    const dialog = screen.getByRole("dialog", { name: /Reject: Credit note CN-1/ });
     const go = within(dialog).getByRole("button", { name: "Reject" });
     expect(go).toBeDisabled();
     await userEvent.type(within(dialog).getByLabelText(/Reason/), "Wrong amount");
-    expect(go).toBeEnabled();
     await userEvent.click(go);
     await waitFor(() => expect(rejectItem).toHaveBeenCalledWith("credit_note", "1", "Wrong amount", undefined));
   });
 
+  it("Esc closes only the confirmation dialog while it is open, not the drawer behind it", async () => {
+    listApprovals.mockResolvedValue({ items: [item()], counts: {} });
+    renderPage();
+    const drawer = await openDrawer();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Reject Credit note CN-1" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: /Reject: Credit note CN-1/ })).toBeNull();
+    expect(screen.getByTestId("review-drawer")).toBeInTheDocument();
+  });
+
   it("disables the buttons on your own request and says why", async () => {
     listApprovals.mockResolvedValue({ items: [item({ can_decide: false, cannot_decide_reason: "You requested this yourself." })], counts: {} });
-    renderPage();
-    expect(await screen.findByRole("button", { name: "Approve Credit note CN-1" })).toBeDisabled();
-    expect(screen.getByText("You requested this yourself.")).toBeInTheDocument();
+    renderPage("/billing/approvals?tab=all");
+    const drawer = await openDrawer();
+    expect(within(drawer).getByRole("button", { name: "Approve Credit note CN-1" })).toBeDisabled();
+    expect(within(drawer).getByText("You requested this yourself.")).toBeInTheDocument();
   });
 
   it("shows the server's message when a decision fails", async () => {
     listApprovals.mockResolvedValue({ items: [item()], counts: {} });
     approveItem.mockRejectedValue(new Error("Cannot approve your own entry"));
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Approve Credit note CN-1" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve" }));
+    const drawer = await openDrawer();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Approve Credit note CN-1" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: /Approve:/ })).getByRole("button", { name: "Approve" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Cannot approve your own entry");
   });
-});
 
-describe("Other tax approvals link", () => {
-  it("links to Tax governance with the pending count", async () => {
-    listApprovals.mockResolvedValue({ items: [], counts: {}, other_tax_approvals: { count: 2, label: "Other tax approvals", destination: "Tax governance", link: "/billing/tax/governance/overview" } });
-    renderPage();
-    const link = await screen.findByRole("link", { name: /Other tax approvals → Tax governance \(2\)/ });
-    expect(link).toHaveAttribute("href", "/billing/tax/governance/overview");
-  });
-});
-
-describe("Changed or already decided", () => {
-  afterEach(() => { who.role = "finance_approver"; });
   it("sends the version it showed and reloads the list on a conflict", async () => {
     listApprovals.mockResolvedValue({ items: [item({ version: "v1" })], counts: {} });
     approveItem.mockRejectedValue(Object.assign(new Error("This request changed after you opened it."), { status: 409 }));
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Approve Credit note CN-1" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve" }));
+    const drawer = await openDrawer();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Approve Credit note CN-1" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: /Approve:/ })).getByRole("button", { name: "Approve" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("changed after you opened it");
     expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: "v1" });
     await waitFor(() => expect(listApprovals).toHaveBeenCalledTimes(2));
   });
 
-  it("asks the only admin to confirm approving their own entry, then sends the confirmation", async () => {
+  it("sole admin: asks to confirm approving their own entry, then sends the confirmation", async () => {
     who.role = "org_admin";
     listApprovals.mockResolvedValue({
-      items: [item({ needs_confirmation: true, confirmation_question: "You are the only admin. Approve your own entry?" })],
-      counts: {},
+      items: [item({ needs_confirmation: true, confirmation_question: "You are the only admin. Approve your own entry?" })], counts: {},
       approver_situation: { mode: "sole_admin", has_finance_approver: false, link: "/organization-admin/users", message: "You're the only admin: you approve your own credit notes." },
     });
     approveItem.mockResolvedValue({});
     renderPage();
-    expect(await screen.findByTestId("fallback-banner")).toHaveTextContent(/only admin: you approve your own/);
-    await userEvent.click(await screen.findByRole("button", { name: "Approve Credit note CN-1" }));
-    const dialog = screen.getByRole("dialog");
+    const drawer = await openDrawer();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Approve Credit note CN-1" }));
+    const dialog = screen.getByRole("dialog", { name: /Approve:/ });
     expect(within(dialog).getByTestId("self-approval-question")).toHaveTextContent("You are the only admin. Approve your own entry?");
     expect(approveItem).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Yes, approve my own entry" }));
     await waitFor(() => expect(approveItem).toHaveBeenCalledWith("credit_note", "1", { version: undefined, confirm_self_approval: true }));
   });
-
-  it("shows no banner and no confirmation when the organization has a Finance Approver", async () => {
-    listApprovals.mockResolvedValue({ items: [item()], counts: {}, fallback_banner: null });
-    renderPage();
-    await screen.findByText("Credit note CN-1");
-    expect(screen.queryByTestId("fallback-banner")).not.toBeInTheDocument();
-  });
 });
 
-describe("ApprovalsPage intro and banner by situation", () => {
-  const BANNER = "Your organization has no Finance Approver";
-  const situation = (mode) => ({ mode, has_finance_approver: mode === "finance_approver", link: "/organization-admin/users", banner: `${BANNER}, so an Org Admin decides these.` });
+describe("approval setup card (wording from approval_situation)", () => {
+  const sole = { mode: "sole_admin", has_finance_approver: false, link: "/organization-admin/users",
+    message: "You're the only admin: you approve your own credit notes, refunds and write-offs after confirming. Tax activations are approved by Zoiko. Add a Finance Approver for a second check." };
   beforeEach(() => { who.role = "org_admin"; });
   afterAll(() => { who.role = "finance_approver"; });
 
-  it("the three intro texts", () => {
-    expect(introFor("finance_approver")).toBe("A Finance Approver decides these.");
-    expect(introFor("org_admins")).toBe("Requests waiting for a decision.");   // the situation is explained once, in the banner
-    expect(introFor("sole_admin")).toBe("Requests waiting for a decision.");
-  });
-
-  it("organization has a Finance Approver: that text, and no banner", async () => {
-    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: situation("finance_approver") });
+  it("shows one short line, the Add a Finance Approver button, and the full text under Learn more", async () => {
+    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: sole });
     renderPage();
-    expect(await screen.findByText("A Finance Approver decides these.")).toBeInTheDocument();
+    const card = await screen.findByTestId("approval-setup");
+    expect(within(card).getByRole("heading", { name: "How approvals work here" })).toBeInTheDocument();
+    expect(within(card).getByTestId("approval-setup-line")).toHaveTextContent(/^You're the only admin: you approve your own credit notes, refunds and write-offs after confirming\.$/);
+    expect(within(card).getByRole("link", { name: "Add a Finance Approver" })).toHaveAttribute("href", "/organization-admin/users");
     expect(screen.queryByTestId("fallback-banner")).toBeNull();
+    await userEvent.click(within(card).getByRole("button", { name: "Learn more" }));
+    expect(screen.getByTestId("fallback-banner")).toHaveTextContent(/Tax activations are approved by Zoiko\. Add a Finance Approver for a second check\./);
   });
 
-  it("no Finance Approver and 2+ Org Admins: another Org Admin decides, and the add-Finance-Approver banner shows even with nothing waiting", async () => {
-    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: { ...situation("org_admins"), message: "You have no Finance Approver: another Org Admin (never the requester) approves your credit notes." } });
+  it("no Add button when the organization has a Finance Approver; the line is the existing intro", async () => {
+    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: { mode: "finance_approver", has_finance_approver: true, link: "/x", message: null } });
     renderPage();
-    const banner = await screen.findByTestId("fallback-banner");
-    expect(banner).toHaveTextContent(/another Org Admin \(never the requester\) approves/);
-    expect(screen.getAllByTestId("fallback-banner")).toHaveLength(1);                      // never a duplicate
-    expect(within(banner).getByRole("link", { name: "Add a Finance Approver" })).toHaveAttribute("href", "/organization-admin/users");
+    const card = await screen.findByTestId("approval-setup");
+    expect(within(card).getByTestId("approval-setup-line")).toHaveTextContent("A Finance Approver decides these.");
+    expect(within(card).queryByRole("link", { name: "Add a Finance Approver" })).toBeNull();
   });
 
-  it("sole Org Admin: may approve their own after confirming, and the banner shows", async () => {
-    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: { ...situation("sole_admin"), message: "You're the only admin: you approve your own credit notes after confirming." } });
-    renderPage();
-    expect(await screen.findByText(/You're the only admin: you approve your own credit notes after confirming/)).toBeInTheDocument();
-    expect(screen.getAllByTestId("fallback-banner")).toHaveLength(1);
-  });
-
-  it("the Finance Approver's own intro is unchanged and has no banner", async () => {
+  it("the Finance Approver's own line is the existing one", async () => {
     who.role = "finance_approver";
-    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: situation("org_admins") });
+    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: { ...sole, mode: "org_admins" } });
     renderPage();
-    expect(await screen.findByText(/Everything waiting for your decision/)).toBeInTheDocument();
-    expect(screen.queryByTestId("fallback-banner")).toBeNull();
+    expect(await screen.findByTestId("approval-setup-line")).toHaveTextContent(/Everything waiting for your decision/);
+    expect(screen.queryByRole("link", { name: "Add a Finance Approver" })).toBeNull();
+  });
+
+  it("collapses, and remembers the collapsed state on this device", async () => {
+    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: sole });
+    const { unmount } = renderPage();
+    await screen.findByTestId("approval-setup-line");
+    await userEvent.click(screen.getByRole("button", { name: "Collapse how approvals work" }));
+    expect(screen.queryByTestId("approval-setup-line")).toBeNull();
+    expect(window.localStorage.getItem("zoiko_approvals_setup_collapsed")).toBe("1");
+    unmount();
+    renderPage();
+    await screen.findByTestId("approval-setup");
+    expect(screen.queryByTestId("approval-setup-line")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Expand how approvals work" }));
+    expect(await screen.findByTestId("approval-setup-line")).toBeInTheDocument();
+  });
+
+  it("still works when storage is unavailable", async () => {
+    const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
+    listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: sole });
+    renderPage();
+    expect(await screen.findByTestId("approval-setup-line")).toBeInTheDocument();
+    spy.mockRestore();
+  });
+
+  it("firstSentence and the three intro texts", () => {
+    expect(firstSentence("One. Two.")).toBe("One.");
+    expect(firstSentence("No full stop")).toBe("No full stop");
+    expect(introFor("finance_approver")).toBe("A Finance Approver decides these.");
+    expect(introFor("org_admins")).toBe("Requests waiting for a decision.");
+  });
+});
+
+describe("tax governance row", () => {
+  it("points to the Tax overview and says Zoiko decides", async () => {
+    listApprovals.mockResolvedValue({ items: [], counts: {}, other_tax_approvals: { count: 2, label: "Other tax approvals", destination: "Tax governance", link: "/billing/tax/governance/overview" } });
+    renderPage();
+    const row = await screen.findByTestId("other-tax-approvals");
+    expect(row).toHaveTextContent("Tax setup requests (activations, regime changes) are decided by Zoiko.");
+    expect(within(row).getByRole("link", { name: /View status/ })).toHaveAttribute("href", "/billing/tax/governance/overview");
+    expect(row).toHaveTextContent("(2)");
+    expect(screen.queryByText(/Other tax approvals →/)).toBeNull();
+  });
+
+  it("no count when the API gives none; no row when the API gives no link", async () => {
+    listApprovals.mockResolvedValue({ items: [], counts: {}, other_tax_approvals: { label: "x", link: "/billing/tax/governance/overview" } });
+    const { unmount } = renderPage();
+    expect(await screen.findByTestId("other-tax-approvals")).not.toHaveTextContent(/\(\d+\)/);
+    unmount();
+    listApprovals.mockResolvedValue({ items: [], counts: {} });
+    renderPage();
+    await screen.findByText("You're all caught up");
+    expect(screen.queryByTestId("other-tax-approvals")).toBeNull();
   });
 });

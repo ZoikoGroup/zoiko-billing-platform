@@ -20,7 +20,9 @@ test("1. Org Admin adds a legal entity, a registration and sees the activation r
   const entityDialog = page.getByRole("dialog", { name: "Add a seller entity" });
   await entityDialog.getByLabel("Entity code").fill(ENTITY_CODE);
   await entityDialog.getByLabel("Legal name").fill("E2E Demo GmbH");
-  await entityDialog.getByLabel("Country (ISO 2)").fill("DE");
+  // the country is a searchable picker (f632a569): type to search, then choose the name from the list
+  await entityDialog.getByRole("combobox", { name: "Country" }).fill("Germany");
+  await page.getByRole("option", { name: /Germany/ }).first().click();
   await entityDialog.getByRole("button", { name: "Add entity" }).click();
   await expect(page.getByText(`${ENTITY_CODE} — E2E Demo GmbH`)).toBeVisible();
 
@@ -30,7 +32,7 @@ test("1. Org Admin adds a legal entity, a registration and sees the activation r
   await page.getByRole("button", { name: "Add registration" }).click();
   const regDialog = page.getByRole("dialog", { name: "Add a registration" });
   await regDialog.getByLabel("Seller entity").selectOption({ label: `${ENTITY_CODE} — E2E Demo GmbH` });
-  await regDialog.getByLabel("Jurisdiction").selectOption({ label: "DE — Germany" });
+  await regDialog.getByLabel("Country").selectOption({ label: "Germany" });          // a country list (was a jurisdiction list)
   await regDialog.getByLabel("Tax type").selectOption({ index: 1 });
   await regDialog.getByLabel("Registration number").fill("DE123456789");
   await regDialog.getByLabel("Valid from").fill("2026-01-01");
@@ -111,6 +113,7 @@ test("3. Billing Admin issues a governed invoice and a governed credit note", as
   await page.goto("/billing/invoices/4");
   await expect(page.getByRole("region", { name: /Governed tax/ })).toBeVisible();
   await page.getByRole("button", { name: "Finalize" }).first().click();
+  await page.getByRole("dialog", { name: "Issue this invoice?" }).getByRole("button", { name: "Issue invoice" }).click();   // confirmation added later
   await expect(page.getByText("Sent", { exact: true }).first()).toBeVisible();          // issued
   await expect(page.getByRole("button", { name: "Finalize" })).toHaveCount(0);
 

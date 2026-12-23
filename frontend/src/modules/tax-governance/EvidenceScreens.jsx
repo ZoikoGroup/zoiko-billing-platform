@@ -13,6 +13,7 @@ import { GstinFeedback } from "./GstinInput";
 import { canReadTaxReports } from "./ReportsScreen";
 import { HSN_SAC_MESSAGES, checkHsnSac, isGstinType } from "./indiaGst";
 import { DecisionBar, EvidenceUpload, useConfirm, SectionTitle, TenantEvidenceExport, canPropose, useTenantNames } from "./common";
+import { parseInstant } from "../../utils/billing-helpers";
 import {
   addCertificate, addTaxId, decideClassification, decideManualResolution, getCustomerTaxEvidence, listJurisdictions,
   listClassifications, listManualResolutions, listReviewItems, listTaxCodes, previewClassificationImpact,
@@ -162,7 +163,7 @@ export function ClassificationScreen({ user }) {
 /** RESOLVED / AMBIGUOUS / NOT_FOUND from the resolution, STALE when past valid_until, NOT_RESOLVED when none. */
 export function resolutionState(resolution, now = new Date()) {
   if (!resolution) return "NOT_RESOLVED";
-  if (resolution.status === "RESOLVED" && resolution.valid_until && new Date(resolution.valid_until) <= now) return "STALE";
+  if (resolution.status === "RESOLVED" && resolution.valid_until && (parseInstant(resolution.valid_until) ?? Infinity) <= now) return "STALE";
   return resolution.status;
 }
 

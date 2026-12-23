@@ -8,7 +8,7 @@ import {
 import HRPage from "../../../components/HRPage";
 import { quoteApi } from "../../../service/billingService";
 import { formatCurrency } from "../../../utils/locale";
-import { extractArray, formatDisplayDate } from "../../../utils/billing-helpers";
+import { extractArray, formatDisplayDate, parseInstant } from "../../../utils/billing-helpers";
 import { Spinner, ErrorState, EmptyState, DateRangeFilter, useDateRange, ExportMenu } from "../../../components/billing-shared";
 import { filterByDateRange, downloadExcel, downloadJSON, downloadCSV } from "../../../utils/export-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
@@ -95,7 +95,8 @@ export default function QuotationReportsPage() {
   ].filter((d) => d.value > 0);
 
   const monthlyData = fQuotations.reduce((acc, q) => {
-    const date = new Date(q.created_at || q.updated_at || Date.now());
+    const date = parseInstant(q.created_at || q.updated_at || Date.now());
+    if (!date) return acc;
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
     if (!acc[key]) acc[key] = { month: key, count: 0, value: 0, accepted: 0 };
     acc[key].count += 1;

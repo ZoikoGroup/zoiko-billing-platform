@@ -182,6 +182,7 @@ from app.modules.super_admin.schemas import (
     BillingActivityTenantRow,
     BillingActivityListResponse,
     EmailFailureListResponse,
+    EmailRecentListResponse,
     EmailDeliveryOverviewResponse,
     EmailResendResponse,
     EmailTestSendRequest,
@@ -707,11 +708,11 @@ def admin_reset_password(
     if user is None:
         raise NotFoundException("User", "id")
 
-    raw_token, _ = auth_service._issue_action_token(
+    raw_token, _, token_row = auth_service._issue_action_token_row(
         db, user.email, user.organization_id, SecurityActionPurpose.RESET, user_id=user.id
     )
     link = auth_service._action_link(SecurityActionPurpose.RESET, raw_token)
-    auth_service._send_reset_email(db, user, link)
+    auth_service._send_reset_email(db, user, link, token_id=token_row.id)
     db.commit()
     logger.info("Super Admin %s reset password for %s", current_user.email, user.email)
     return {"message": "Password reset link sent to the user."}
@@ -3345,6 +3346,20 @@ def list_email_delivery_failures(
     db: Session = Depends(get_db),
 ):
     return EmailDeliveryService(db).list_recent_failures(skip=skip, limit=limit)
+
+
+@router.get("/email-delivery/recent", response_model=EmailRecentListResponse)
+def list_email_delivery_recent(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    template_id: Optional[str] = Query(None, max_length=50),
+    status: Optional[str] = Query(None, max_length=30),
+    group: Optional[str] = Query(None, pattern="^reset_invites$"),
+    current_user=Depends(require_capability("reliability.read")),
+    db: Session = Depends(get_db),
+):
+    """Recent send decisions of the ZB-* mail pipeline (read-only), filterable by template, status and the reset/invite group."""
+    return EmailDeliveryService(db).list_recent(skip=skip, limit=limit, template_id=template_id, status=status, group=group)
 
 
 @router.post("/email-delivery/failures/{log_id}/resend", response_model=EmailResendResponse)

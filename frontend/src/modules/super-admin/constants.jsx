@@ -1,4 +1,5 @@
 import { StatusBadge } from "../../components/billing-shared";
+import { parseInstant } from "../../utils/billing-helpers";
 
 /**
  * Shared Super Admin commercial-plane presentation constants.
@@ -356,8 +357,8 @@ export function formatTrialRemaining(trialEndsAt, status, recoveryEndsAt = null)
 
   if (s === "trial_recovery") {
     if (!recoveryEndsAt) return { label: "Recovery window", tone: "attention", percent: 25 };
-    const rEnd = new Date(recoveryEndsAt);
-    if (Number.isNaN(rEnd.getTime())) return { label: "Recovery window", tone: "attention", percent: 25 };
+    const rEnd = parseInstant(recoveryEndsAt);
+    if (!rEnd) return { label: "Recovery window", tone: "attention", percent: 25 };
     const rDiffMs = rEnd.getTime() - Date.now();
     if (rDiffMs <= 0) return { label: "Recovery ended", tone: "risk", percent: 0 };
     const rDays = Math.floor(rDiffMs / (1000 * 60 * 60 * 24));
@@ -369,8 +370,8 @@ export function formatTrialRemaining(trialEndsAt, status, recoveryEndsAt = null)
 
   if (s === "trialing" || s === "pending") {
     if (!trialEndsAt) return { label: s === "trialing" ? "Trial active" : "Awaiting activation", tone: "attention", percent: 25 };
-    const end = new Date(trialEndsAt);
-    if (Number.isNaN(end.getTime())) return { label: "Trial active", tone: "attention", percent: 25 };
+    const end = parseInstant(trialEndsAt);
+    if (!end) return { label: "Trial active", tone: "attention", percent: 25 };
     const diffMs = end.getTime() - Date.now();
     if (diffMs <= 0) return { label: "Trial expired", tone: "risk", percent: 0 };
 
@@ -379,8 +380,8 @@ export function formatTrialRemaining(trialEndsAt, status, recoveryEndsAt = null)
     let label = days >= 1 ? `${days}d ${hours}h left` : `${hours}h left`;
 
     if (recoveryEndsAt) {
-      const rEnd = new Date(recoveryEndsAt);
-      if (!Number.isNaN(rEnd.getTime()) && rEnd.getTime() > Date.now()) {
+      const rEnd = parseInstant(recoveryEndsAt);
+      if (rEnd && rEnd.getTime() > Date.now()) {
         const rDays = Math.ceil((rEnd.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
         label += ` · recovery ${rDays}d`;
       }
@@ -391,8 +392,8 @@ export function formatTrialRemaining(trialEndsAt, status, recoveryEndsAt = null)
 
   if (s === "active") {
     if (trialEndsAt) {
-      const end = new Date(trialEndsAt);
-      if (!Number.isNaN(end.getTime())) {
+      const end = parseInstant(trialEndsAt);
+      if (end) {
         const diffMs = end.getTime() - Date.now();
         if (diffMs > 0) {
           const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
@@ -412,8 +413,8 @@ export function formatTrialRemaining(trialEndsAt, status, recoveryEndsAt = null)
 
   if (s === "past_due") {
     if (trialEndsAt) {
-      const end = new Date(trialEndsAt);
-      if (!Number.isNaN(end.getTime())) {
+      const end = parseInstant(trialEndsAt);
+      if (end) {
         const diffMs = end.getTime() - Date.now();
         if (diffMs > 0) {
           const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
@@ -455,8 +456,8 @@ export function TrialProgressBar({ trial }) {
  */
 export function formatDateTime(value) {
   if (value === null || value === undefined || value === "") return "—";
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
+  const date = parseInstant(value);               // server times without a zone are UTC
+  if (!date) return "—";
   return date.toLocaleString([], {
     year: "numeric",
     month: "short",

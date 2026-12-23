@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Calendar, ChevronDown, RefreshCw } from "lucide-react";
 import { useCommandCenter } from "../context/CommandCenterContext";
+import { parseInstant } from "../utils/billing-helpers";
 
 // Domain selection drives the active lens — the only cross-domain navigation
 // primitive the platform actually has (Domain A = Commercial plane, Domain C =
@@ -43,7 +44,7 @@ export default function CommandCenterContextBar({ compact = false, navigateOnDom
   };
 
   const formattedTime = lastRefreshedAt
-    ? new Date(lastRefreshedAt).toUTCString().replace("GMT", "UTC").slice(5, 22)
+    ? (parseInstant(lastRefreshedAt)?.toUTCString().replace("GMT", "UTC").slice(5, 22) ?? "Live")
     : "Live";
 
   function handleDomainChange(value) {

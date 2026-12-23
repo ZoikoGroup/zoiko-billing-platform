@@ -87,6 +87,14 @@ def db_session():
         engine.dispose()
 
 
+@pytest.fixture()
+def background_session_on_test_db(db_session, monkeypatch):
+    """The notification pipeline sends in its OWN session (app.database.SessionLocal), like a real background task. Under
+    pytest that session would point at BILLING_DATABASE_URL (the CI Postgres), where the test's rows (organisations, send
+    rows) do not exist, so every log row it writes fails its foreign key. Point it at the test's own database instead."""
+    monkeypatch.setattr("app.database.SessionLocal", sessionmaker(bind=db_session.get_bind(), autoflush=False, autocommit=False))
+
+
 def count_queries(db):
     """Context manager yielding a {"n": int} counter of SELECT statements
     issued against `db`'s bind while the block runs — the N+1-audit

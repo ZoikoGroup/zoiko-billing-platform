@@ -9,7 +9,7 @@ import {
 import HRPage from "../../../components/HRPage";
 import { subscriptionApi } from "../../../service/billingService";
 import { formatCurrency } from "../../../utils/locale";
-import { extractArray, formatDisplayDate } from "../../../utils/billing-helpers";
+import { extractArray, formatDisplayDate, parseInstant } from "../../../utils/billing-helpers";
 import { Spinner, ErrorState, EmptyState, DateRangeFilter, useDateRange, ExportMenu } from "../../../components/billing-shared";
 import { filterByDateRange, downloadExcel, downloadJSON, downloadCSV } from "../../../utils/export-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
@@ -110,7 +110,8 @@ export default function SubscriptionReportsPage() {
   ].filter((d) => d.value > 0);
 
   const monthlyData = fSubscriptions.reduce((acc, s) => {
-    const dt = new Date(s.start_date || s.created_at);
+    const dt = parseInstant(s.start_date || s.created_at);
+    if (!dt) return acc;
     const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
     if (!acc[key]) acc[key] = { month: key, count: 0, value: 0, mrr: 0 };
     acc[key].count += 1;

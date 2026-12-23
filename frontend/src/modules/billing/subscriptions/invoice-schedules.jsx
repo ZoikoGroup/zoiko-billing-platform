@@ -6,7 +6,7 @@ import HRPage from "../../../components/HRPage";
 import { ErrorState } from "../../../components/billing-shared";
 import { DataTable } from "../../../components/billing-ui";
 import { subscriptionApi } from "../../../service/billingService";
-import { extractArray, formatDisplayDate } from "../../../utils/billing-helpers";
+import { extractArray, formatDisplayDate, parseInstant } from "../../../utils/billing-helpers";
 import { formatCurrency } from "../../../utils/locale";
 import useLatestRequest from "../utils/useLatestRequest";
 
@@ -93,7 +93,7 @@ export default function InvoiceSchedulesPage() {
 
   // Next-billing emphasis for a schedule row (overdue / this week / this month).
   const billingInfo = (s) => {
-    const nbDate = s.next_billing_at ? new Date(s.next_billing_at) : null;
+    const nbDate = s.next_billing_at ? parseInstant(s.next_billing_at) : null;
     const isOverdue = nbDate && nbDate < now && s.status === "active";
     const isThisWeek = nbDate && nbDate >= now && nbDate <= thisWeek;
     const isThisMonth = nbDate && nbDate >= now && nbDate <= thisMonth;
@@ -106,19 +106,19 @@ export default function InvoiceSchedulesPage() {
   };
 
   const dueThisWeek = schedules.filter(
-    (s) => s.next_billing_at && new Date(s.next_billing_at) >= now && new Date(s.next_billing_at) <= thisWeek
+    (s) => s.next_billing_at && parseInstant(s.next_billing_at) >= now && parseInstant(s.next_billing_at) <= thisWeek
   );
   const dueToday = schedules.filter(
-    (s) => s.next_billing_at && new Date(s.next_billing_at) >= startOfToday && new Date(s.next_billing_at) < endOfToday
+    (s) => s.next_billing_at && parseInstant(s.next_billing_at) >= startOfToday && parseInstant(s.next_billing_at) < endOfToday
   );
   const dueThisMonth = schedules.filter(
-    (s) => s.next_billing_at && new Date(s.next_billing_at) >= now && new Date(s.next_billing_at) <= thisMonth
+    (s) => s.next_billing_at && parseInstant(s.next_billing_at) >= now && parseInstant(s.next_billing_at) <= thisMonth
   );
   const renewalReminders = schedules.filter(
-    (s) => s.current_term_end && new Date(s.current_term_end) >= now && new Date(s.current_term_end) <= thisMonth
+    (s) => s.current_term_end && parseInstant(s.current_term_end) >= now && parseInstant(s.current_term_end) <= thisMonth
   );
   const overdue = schedules.filter(
-    (s) => s.next_billing_at && new Date(s.next_billing_at) < now && s.status === "active"
+    (s) => s.next_billing_at && parseInstant(s.next_billing_at) < now && s.status === "active"
   );
 
   function clearFilters() {
@@ -133,24 +133,24 @@ export default function InvoiceSchedulesPage() {
   const filteredSchedules = schedules.filter((s) => {
     if (!s.next_billing_at && dateRange !== "all") return false;
     if (dateRange === "today" && s.next_billing_at) {
-      const d = new Date(s.next_billing_at);
+      const d = parseInstant(s.next_billing_at);
       if (d < startOfToday || d >= endOfToday) return false;
     }
     if (dateRange === "week" && s.next_billing_at) {
-      const d = new Date(s.next_billing_at);
+      const d = parseInstant(s.next_billing_at);
       if (d < now || d > thisWeek) return false;
     }
     if (dateRange === "renewals") {
       if (!s.current_term_end) return false;
-      const d = new Date(s.current_term_end);
+      const d = parseInstant(s.current_term_end);
       if (d < now || d > thisMonth) return false;
     }
     if (dateRange === "month" && s.next_billing_at) {
-      const d = new Date(s.next_billing_at);
+      const d = parseInstant(s.next_billing_at);
       if (d < now || d > thisMonth) return false;
     }
     if (dateRange === "overdue" && s.next_billing_at) {
-      const d = new Date(s.next_billing_at);
+      const d = parseInstant(s.next_billing_at);
       if (d >= now || s.status !== "active") return false;
     }
     if (dateRange === "none" && !s.next_billing_at) return false;

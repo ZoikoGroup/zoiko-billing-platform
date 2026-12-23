@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { KeyRound, Plus } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, FormModal, FormGrid, Select } from "../../components/billing-ui";
+import { parseInstant } from "../../utils/billing-helpers";
 import {
   ActionBar, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatAge, formatDateTime,
   humanize, useCursorList, useReferenceList, useStepUp,
@@ -124,8 +125,8 @@ export function goLiveProblem(c) {
   if (c.status !== "APPROVED") return "Only an approved connection can go live.";
   if (!c.credentials?.present) return "Set a credential first.";
   if (c.credentials?.rotation_pending_test) return "A credential rotation is waiting for a successful test.";
-  const checked = c.health?.checked_at ? new Date(c.health.checked_at) : null;
-  const rotated = c.credentials?.last_rotated_at ? new Date(c.credentials.last_rotated_at) : null;
+  const checked = c.health?.checked_at ? parseInstant(c.health.checked_at) : null;
+  const rotated = c.credentials?.last_rotated_at ? parseInstant(c.credentials.last_rotated_at) : null;
   if (!c.health?.ok || !checked || (rotated && checked < rotated)) return "Run Test connection with the current credential first.";
   return null;
 }

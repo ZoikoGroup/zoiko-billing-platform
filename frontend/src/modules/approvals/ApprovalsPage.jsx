@@ -1,28 +1,42 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { CheckCircle2, ClipboardCheck, Inbox } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Clock, FileText, Info, RotateCw, Search, X } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { getStoredUser } from "../../api/client";
-import { EmptyState, ErrorState, Spinner, SuccessMessage } from "../../components/billing-shared";
+import { SuccessMessage } from "../../components/billing-shared";
+import { EmptyState, Skeleton, StatusPill } from "../../components/billing-ui";
+import { ScrollRow } from "../../components/scroll-row";
 import { approveItem, listApprovals, rejectItem } from "../../service/approvalsService";
+import ReviewDrawer from "./ReviewDrawer";
+import { ageText, firstSentence, fullDate, money } from "./approvalsUi";
 
-/* Approvals: everything the organization's Finance Approver decides, in one place (16 Dec 2026).
+/* Approvals inbox (16 Dec 2026, redesigned 23 Dec 2026). Everything the organization's Finance Approver decides, in one place.
  * The Finance Approver approves or rejects; the Org Admin sees the same list read-only. Nothing is approved without a
  * confirmation that says what will happen; a rejection needs a reason. The server decides who may do what and never
- * lets anyone decide their own item: the buttons only reflect that. */
+ * lets anyone decide their own item: the buttons only reflect that. This page only presents the existing API response. */
 
-const TAB_ORDER = ["all", "tax", "credit", "debit", "export", "period"];
-const TAB_LABELS = {
-  all: "All", tax: "Tax registrations & activations", credit: "Credit notes, refunds & write-offs",
-  debit: "Debit notes & tax adjustments", export: "Accounting export setup & corrections", period: "Period close & limits",
+export const TYPE_LABELS = {
+  credit: "Credit notes, refunds & write-offs", debit: "Debit notes & tax adjustments", tax: "Tax registrations & activations",
+  period: "Period close & limits", export: "Accounting export setup & corrections",
 };
+const TYPE_ORDER = ["credit", "debit", "tax", "period", "export"];
+const SETUP_KEY = "zoiko_approvals_setup_collapsed";
+const readCollapsed = () => { try { return window.localStorage.getItem(SETUP_KEY) === "1"; } catch { return false; } };
+const writeCollapsed = (v) => { try { window.localStorage.setItem(SETUP_KEY, v ? "1" : "0"); } catch { /* not remembered */ } };
 
-const money = (amount, currency) => {
-  if (amount == null) return null;
-  const n = Number(amount);
-  return `${currency ? `${currency} ` : ""}${Number.isFinite(n) ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : amount}`;
-};
-const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
+function useIsDesktop() {
+  const q = "(min-width: 768px)";
+  const [yes, setYes] = useState(() => (typeof window.matchMedia === "function" ? window.matchMedia(q).matches : true));
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return undefined;
+    const m = window.matchMedia(q);
+    const on = () => setYes(m.matches);
+    on();
+    m.addEventListener?.("change", on);
+    return () => m.removeEventListener?.("change", on);
+  }, []);
+  return yes;
+}
 
 function DecisionDialog({ item, mode, busy, error, onCancel, onSubmit }) {
   const titleId = useId();
@@ -92,42 +106,116 @@ function DecisionDialog({ item, mode, busy, error, onCancel, onSubmit }) {
   );
 }
 
-function Diff({ rows }) {
-  if (!rows?.length) return null;
-  return (
-    <table className="mt-3 w-full text-left text-xs">
-      <caption className="sr-only">What changes</caption>
-      <thead><tr className="text-slate-600"><th scope="col" className="py-1 pr-3 font-semibold">What</th><th scope="col" className="py-1 pr-3 font-semibold">Now</th><th scope="col" className="py-1 font-semibold">Proposed</th></tr></thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={`${r.field}-${i}`} className="border-t border-slate-100 align-top">
-            <th scope="row" className="py-1 pr-3 font-medium capitalize text-slate-800">{r.field}</th>
-            <td className="py-1 pr-3 text-slate-600">{r.old == null || r.old === "" ? "—" : String(r.old)}</td>
-            <td className="py-1 font-medium text-slate-900">{r.new == null ? "—" : String(r.new)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
 // Who decides, by situation (the server says which one applies).
 export function introFor(mode) {
   if (mode === "org_admins" || mode === "sole_admin") return "Requests waiting for a decision.";
   return "A Finance Approver decides these.";  // the other situations are explained once, in the message below (from the server)
 }
 
+function SetupCard({ data, isFa, open, onToggle, forceOpen }) {
+  const [learn, setLearn] = useState(false);
+  const sit = data?.approver_situation;
+  const full = sit?.message || sit?.banner || null;
+  const line = isFa
+    ? "Everything waiting for your decision. Nothing here has taken effect yet. You cannot decide something you requested yourself."
+    : (firstSentence(full) || introFor(sit?.mode));
+  const expanded = open || forceOpen;
+  const needsApprover = !isFa && sit && !sit.has_finance_approver;
+  return (
+    <section id="approval-setup" aria-labelledby="approval-setup-title" data-testid="approval-setup"
+      className="rounded-2xl border border-slate-200 bg-white p-4">
+      <div className="flex items-start justify-between gap-3">
+        <h2 id="approval-setup-title" className="flex items-center gap-2 text-[15px] font-semibold text-slate-900"><Info size={16} aria-hidden="true" className="text-blue-700" /> How approvals work here</h2>
+        <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls="approval-setup-body" aria-label={expanded ? "Collapse how approvals work" : "Expand how approvals work"}
+          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 md:h-9 md:w-9">
+          <ChevronDown size={18} aria-hidden="true" className={expanded ? "rotate-180 transition" : "transition"} />
+        </button>
+      </div>
+      {expanded ? (
+        <div id="approval-setup-body" className="mt-1">
+          <p className="text-sm text-slate-800" data-testid="approval-setup-line">{line}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            {needsApprover && sit.link ? (
+              <Link to={sit.link} data-testid="fallback-banner-link" className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-900 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 md:min-h-9">Add a Finance Approver</Link>
+            ) : null}
+            {full && full !== line ? (
+              <button type="button" onClick={() => setLearn((v) => !v)} aria-expanded={learn} className="inline-flex min-h-11 items-center gap-1 rounded text-sm font-medium text-blue-800 underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 md:min-h-9">
+                Learn more
+              </button>
+            ) : null}
+          </div>
+          {learn && full ? <p data-testid="fallback-banner" className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-800">{full}</p> : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function Row({ item, onReview, now }) {
+  return (
+    <tr data-testid={`approval-${item.key}`} onClick={() => onReview(item)} className="cursor-pointer border-t border-slate-100 align-middle hover:bg-slate-50">
+      <td className="max-w-xs py-3 pl-4 pr-3">
+        <div className="flex items-start gap-3">
+          <span aria-hidden="true" className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700"><FileText size={16} /></span>
+          <div className="min-w-0">
+            <p className="break-words text-sm font-semibold text-slate-900">{item.title}</p>
+            {item.summary ? <p className="line-clamp-2 break-words text-xs text-slate-600">{item.summary}</p> : null}
+          </div>
+        </div>
+      </td>
+      <td className="px-3 py-3 text-right text-sm font-medium tabular-nums text-slate-900">{item.amount != null ? money(item.amount, item.currency) : "—"}</td>
+      <td className="px-3 py-3 text-sm text-slate-800">{item.created_by || "—"}</td>
+      <td className="px-3 py-3 text-sm text-slate-700" title={fullDate(item.created_at)}>{ageText(item.created_at, now)}</td>
+      <td className="px-3 py-3"><StatusPill tone="amber" icon={Clock}>Waiting</StatusPill></td>
+      <td className="py-3 pl-3 pr-4 text-right">
+        <button type="button" data-review-key={item.key} onClick={(e) => { e.stopPropagation(); onReview(item); }} aria-label={`Review ${item.title}`}
+          className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 md:min-h-9">
+          Review <ChevronRight size={14} aria-hidden="true" />
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+function Card({ item, onReview, now }) {
+  return (
+    <li data-testid={`approval-${item.key}`} className="rounded-2xl border border-slate-200 bg-white p-4">
+      <div className="flex items-start justify-between gap-3">
+        <p className="min-w-0 break-words text-sm font-semibold text-slate-900">{item.title}</p>
+        <StatusPill tone="amber" icon={Clock}>Waiting</StatusPill>
+      </div>
+      {item.summary ? <p className="mt-1 line-clamp-2 break-words text-xs text-slate-600">{item.summary}</p> : null}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+        <span>{item.created_by ? `By ${item.created_by} · ` : ""}<span title={fullDate(item.created_at)}>{ageText(item.created_at, now)}</span></span>
+        {item.amount != null ? <span className="text-sm font-semibold tabular-nums text-slate-900">{money(item.amount, item.currency)}</span> : null}
+      </div>
+      <button type="button" data-review-key={item.key} onClick={() => onReview(item)} aria-label={`Review ${item.title}`}
+        className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
+        Review <ChevronRight size={14} aria-hidden="true" />
+      </button>
+    </li>
+  );
+}
+
+const dayOf = (iso) => (iso ? String(iso).slice(0, 10) : "");
+
 export default function ApprovalsPage({ onChanged }) {
   let auth = null;
   try { auth = useAuth(); } catch { /* outside an AuthProvider */ }  // eslint-disable-line react-hooks/rules-of-hooks
   const role = auth?.role ?? auth?.user?.role ?? getStoredUser()?.role;
-  const [tab, setTab] = useState("all");
+  const myId = auth?.user?.id ?? getStoredUser()?.id ?? null;
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [review, setReview] = useState(null);       // the item shown in the drawer
   const [dialog, setDialog] = useState(null);       // { item, mode }
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState(null);
   const [done, setDone] = useState(null);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const desktop = useIsDesktop();
+  const now = useMemo(() => Date.now(), [data]);    // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async () => {
     setError(null);
@@ -152,6 +240,7 @@ export default function ApprovalsPage({ onChanged }) {
         ...(item.needs_confirmation ? { confirm_self_approval: true } : {}),
       });
       setDialog(null);
+      setReview(null);
       setDone(`${item.title} ${mode === "reject" ? "rejected" : "approved"}.`);
       await load();
       onChanged?.();
@@ -163,92 +252,150 @@ export default function ApprovalsPage({ onChanged }) {
     }
   };
 
-  const items = (data?.items || []).filter((i) => tab === "all" || i.tab === tab);
-  const counts = data?.counts || {};
+  const all = data?.items || [];
+  const waiting = all.filter((i) => i.can_decide);
+  const mine = myId == null ? [] : all.filter((i) => i.created_by_id === myId);
+  const requested = params.get("tab");
+  // With nothing for this person to decide, open on "All" so a waiting request is never hidden behind an empty tab.
+  const tab = ["waiting", "mine", "all"].includes(requested) ? requested : (data && waiting.length === 0 && all.length > 0 ? "all" : "waiting");
+  const type = TYPE_ORDER.includes(params.get("type")) ? params.get("type") : "";
+  const q = params.get("q") || "";
+  const from = params.get("from") || "";
+  const to = params.get("to") || "";
+  const setParam = (k, v) => setParams((prev) => { const n = new URLSearchParams(prev); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
+  const filtered = !!(type || q || from || to);
+
+  const base = tab === "waiting" ? waiting : tab === "mine" ? mine : all;
+  const needle = q.trim().toLowerCase();
+  const items = base.filter((i) => (!type || i.tab === type)
+    && (!needle || [i.title, i.summary, i.created_by, i.id].some((x) => String(x ?? "").toLowerCase().includes(needle)))
+    && (!from || dayOf(i.created_at) >= from) && (!to || dayOf(i.created_at) <= to));
   const isFa = role === "finance_approver";
+  const hashOpen = location.hash === "#approval-setup";
+  const tabs = [["waiting", "Waiting for me", waiting.length], ["mine", "Requested by me", mine.length], ["all", "All", all.length]];
+
+  useEffect(() => { if (hashOpen) document.getElementById("approval-setup")?.scrollIntoView?.(); }, [hashOpen, data]);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
-      <header>
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><ClipboardCheck className="h-6 w-6" aria-hidden="true" /> Approvals</h1>
-        <p className="mt-1 text-sm text-slate-700">
-          {isFa
-            ? "Everything waiting for your decision. Nothing here has taken effect yet. You cannot decide something you requested yourself."
-            : introFor(data?.approver_situation?.mode)}
-        </p>
+    <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><ClipboardCheck className="h-6 w-6" aria-hidden="true" /> Approvals</h1>
+          <p className="mt-1 text-sm text-slate-700">Requests from your team waiting for a decision.</p>
+        </div>
+        {data ? (
+          <span data-testid="waiting-badge" className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-900">
+            <span className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-xs font-bold ${waiting.length ? "bg-blue-700 text-white" : "bg-slate-300 text-slate-900"}`}>{waiting.length}</span>{" "}
+            waiting for you
+          </span>
+        ) : null}
       </header>
 
       <SuccessMessage message={done} onDismiss={() => setDone(null)} />
 
-      {/* ONE message for the situation (same text as User Management: GET /users/approver-status) */}
-      {!isFa && data?.approver_situation && !data.approver_situation.has_finance_approver && (
-        <div role="status" data-testid="fallback-banner" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          {data.approver_situation.message || data.approver_situation.banner}{" "}
-          <Link to={data.approver_situation.link} className="font-medium underline">Add a Finance Approver</Link>
-        </div>
-      )}
+      {data ? <SetupCard data={data} isFa={isFa} open={!collapsed} forceOpen={hashOpen} onToggle={() => { const next = !collapsed; setCollapsed(next); writeCollapsed(next); }} /> : null}
 
-      <div role="tablist" aria-label="Kinds of approval" className="flex flex-wrap gap-2">
-        {TAB_ORDER.map((key) => {
-          const n = key === "all" ? counts.total : counts[key];
-          return (
-            <button key={key} id={`approvals-tab-${key}`} role="tab" type="button" aria-selected={tab === key} aria-controls="approvals-panel"
-              onClick={() => setTab(key)}
-              className={`rounded-full border px-3 py-1.5 text-sm font-medium ${tab === key ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"}`}>
-              {TAB_LABELS[key]}{typeof n === "number" ? ` (${n})` : ""}
+      <ScrollRow className="border-b border-slate-200">
+        <div role="tablist" aria-label="Approval lists" className="flex min-w-max gap-1">
+          {tabs.map(([key, label, n]) => (
+            <button key={key} id={`approvals-tab-${key}`} role="tab" type="button" aria-selected={tab === key} aria-controls="approvals-panel" data-testid={`tab-${key}`}
+              onClick={() => setParam("tab", key === "waiting" ? "" : key)}
+              className={`inline-flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 px-4 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${tab === key ? "border-blue-700 text-blue-900" : "border-transparent text-slate-700 hover:text-slate-950"}`}>
+              {label}{data ? <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-800">{n}</span> : null}
             </button>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      </ScrollRow>
 
-      {data?.other_tax_approvals && (
-        <p className="text-sm text-slate-700" data-testid="other-tax-approvals">
-          <Link to={data.other_tax_approvals.link} className="font-medium text-blue-800 underline">
-            {data.other_tax_approvals.label} &rarr; {data.other_tax_approvals.destination} ({data.other_tax_approvals.count})
-          </Link>
-          {" "}<span className="text-slate-600">Decided on the Tax governance screens, not in this list.</span>
-        </p>
-      )}
+      <div role="search" aria-label="Filter approvals" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_9rem_9rem_auto] lg:items-end">
+        <div>
+          <label htmlFor="ap-q" className="block text-xs font-medium text-slate-700">Search</label>
+          <div className="relative">
+            <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+            <input id="ap-q" type="search" value={q} onChange={(e) => setParam("q", e.target.value)} placeholder="Number, customer or requester"
+              className="min-h-11 w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm md:min-h-10" />
+          </div>
+        </div>
+        <div>
+          <label htmlFor="ap-type" className="block text-xs font-medium text-slate-700">Type</label>
+          <select id="ap-type" value={type} onChange={(e) => setParam("type", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10">
+            <option value="">All types</option>
+            {TYPE_ORDER.map((k) => <option key={k} value={k}>{TYPE_LABELS[k]}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="ap-from" className="block text-xs font-medium text-slate-700">From</label>
+          <input id="ap-from" type="date" value={from} onChange={(e) => setParam("from", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
+        </div>
+        <div>
+          <label htmlFor="ap-to" className="block text-xs font-medium text-slate-700">To</label>
+          <input id="ap-to" type="date" value={to} onChange={(e) => setParam("to", e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm md:min-h-10" />
+        </div>
+        <button type="button" onClick={() => setParams((p) => { const n = new URLSearchParams(); if (p.get("tab")) n.set("tab", p.get("tab")); return n; }, { replace: true })} disabled={!filtered}
+          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-blue-800 underline disabled:text-slate-500 disabled:no-underline md:min-h-10">
+          <X size={14} aria-hidden="true" /> Clear filters
+        </button>
+      </div>
 
       <div id="approvals-panel" role="tabpanel" aria-labelledby={`approvals-tab-${tab}`} aria-busy={!data && !error}>
-        {!data && !error && <div className="flex items-center gap-2 py-10 text-sm text-slate-700"><Spinner /> Loading approvals…</div>}
-        {error && <ErrorState title="Approvals could not be loaded" message={error} onRetry={load} />}
-        {data && items.length === 0 && (
-          <EmptyState icon={Inbox} title="Nothing is waiting" message="When your organization asks for something to be approved, it appears here." />
-        )}
-        <ul className="space-y-3">
-          {items.map((item) => (
-            <li key={item.key} data-testid={`approval-${item.key}`} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900">{item.title}</h2>
-                  {item.summary && <p className="text-sm text-slate-700">{item.summary}</p>}
-                </div>
-                {item.amount != null && <p className="text-base font-semibold text-slate-900">{money(item.amount, item.currency)}</p>}
-              </div>
-              <p className="mt-1 text-xs text-slate-600">
-                Requested{item.created_by ? ` by ${item.created_by}` : ""}{item.created_at ? ` on ${when(item.created_at)}` : ""}
-              </p>
-              {item.tax_impact && <p className="mt-1 text-xs text-slate-700"><span className="font-semibold">Tax impact:</span> {item.tax_impact}</p>}
-              <Diff rows={item.diff} />
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Link to={item.link} className="text-sm font-medium text-blue-800 underline">Open the full record</Link>
-                <span className="flex-1" />
-                <button type="button" disabled={!item.can_decide} onClick={() => { setDialogError(null); setDialog({ item, mode: "reject" }); }}
-                  aria-label={`Reject ${item.title}`}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50">Reject</button>
-                <button type="button" disabled={!item.can_decide} onClick={() => { setDialogError(null); setDialog({ item, mode: "approve" }); }}
-                  aria-label={`Approve ${item.title}`}
-                  className="inline-flex items-center gap-1 rounded-lg bg-blue-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50">
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Approve
-                </button>
-              </div>
-              {!item.can_decide && item.cannot_decide_reason && <p className="mt-2 text-xs text-slate-600">{item.cannot_decide_reason}</p>}
-            </li>
-          ))}
-        </ul>
+        {!data && !error ? (
+          <div role="status" aria-label="Loading approvals" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4" data-testid="approvals-skeleton">
+            {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
+          </div>
+        ) : null}
+        {error ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+            <span><strong>Approvals could not be loaded.</strong> {error}</span>
+            <button type="button" onClick={load} className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-red-300 bg-white px-3 font-semibold text-red-900 md:min-h-9"><RotateCw size={14} aria-hidden="true" /> Retry</button>
+          </div>
+        ) : null}
+        {data && items.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white">
+            {filtered ? (
+              <EmptyState icon={Search} title="No requests match these filters"
+                action={<button type="button" onClick={() => setParams({}, { replace: true })} className="mt-2 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-blue-800 underline">Clear filters</button>}>
+                Try a different search or date range.
+              </EmptyState>
+            ) : tab === "waiting" ? (
+              <EmptyState icon={CheckCircle2} title="You're all caught up">New requests from your team will appear here.</EmptyState>
+            ) : (
+              <EmptyState icon={Search} title="Nothing here">When your organization asks for something to be approved, it appears here.</EmptyState>
+            )}
+          </div>
+        ) : null}
+        {data && items.length > 0 ? (desktop ? (
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <table className="w-full text-left" data-testid="approvals-table">
+              <caption className="sr-only">Approval requests</caption>
+              <thead className="bg-slate-50 text-xs text-slate-700">
+                <tr>
+                  <th scope="col" className="py-2.5 pl-4 pr-3 font-semibold">Request</th>
+                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">Amount</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Requested by</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Age</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Status</th>
+                  <th scope="col" className="py-2.5 pl-3 pr-4 text-right font-semibold"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>{items.map((i) => <Row key={i.key} item={i} onReview={setReview} now={now} />)}</tbody>
+            </table>
+          </div>
+        ) : (
+          <ul className="space-y-3" data-testid="approvals-cards">{items.map((i) => <Card key={i.key} item={i} onReview={setReview} now={now} />)}</ul>
+        )) : null}
       </div>
 
+      {data?.other_tax_approvals ? (
+        <p className="flex flex-wrap items-center gap-x-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700" data-testid="other-tax-approvals">
+          <span>Tax setup requests (activations, regime changes) are decided by Zoiko.</span>
+          <Link to={data.other_tax_approvals.link} className="inline-flex min-h-11 items-center gap-1 font-semibold text-blue-800 underline md:min-h-0">
+            View status <ChevronRight size={14} aria-hidden="true" />
+          </Link>
+          {typeof data.other_tax_approvals.count === "number" ? <span className="text-slate-600">({data.other_tax_approvals.count})</span> : null}
+        </p>
+      ) : null}
+
+      {review ? <ReviewDrawer item={review} suspended={Boolean(dialog)} onClose={() => setReview(null)} onDecide={(item, mode) => { setDialogError(null); setDialog({ item, mode }); }} /> : null}
       {dialog && (
         <DecisionDialog item={dialog.item} mode={dialog.mode} busy={busy} error={dialogError}
           onCancel={() => { if (!busy) setDialog(null); }} onSubmit={submit} />

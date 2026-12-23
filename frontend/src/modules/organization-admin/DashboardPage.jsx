@@ -8,6 +8,7 @@ import useLatestRequest from "../billing/utils/useLatestRequest";
 import DashboardInsights from "./DashboardInsights";
 import RecentCustomersTable from "./RecentCustomersTable";
 import { KPI_TONES, KpiCard, KpiCardSkeleton } from "./KpiCard";
+import { parseInstant } from "../../utils/billing-helpers";
 import {
   Users,
   FileText,
@@ -48,7 +49,8 @@ function greeting() {
   return "Good evening";
 }
 
-function timeLabel(date) {
+export function timeLabel(value) {
+  const date = parseInstant(value);
   if (!date) return "";
   return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
