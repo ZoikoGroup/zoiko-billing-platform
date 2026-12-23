@@ -6,7 +6,7 @@ const { current, svc, run } = vi.hoisted(() => ({
   current: { user: { id: 1, role: "super_admin", platform_role: "platform_administrator" } },
   svc: {
     getStaffInviteConfig: vi.fn(), listStaffInvites: vi.fn(), requestStaffInvite: vi.fn(), approveStaffInvite: vi.fn(),
-    rejectStaffInvite: vi.fn(), withdrawStaffInvite: vi.fn(), resendStaffInvite: vi.fn(), setStaffActive: vi.fn(), listPlatformUsers: vi.fn(),
+    rejectStaffInvite: vi.fn(), withdrawStaffInvite: vi.fn(), resendStaffInvite: vi.fn(), setStaffActive: vi.fn(), listPlatformUsers: vi.fn(), getApprovalReadiness: vi.fn(() => Promise.resolve({ checks: [], can_approve_own_items: false })),
   },
   run: vi.fn(),
 }));

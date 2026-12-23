@@ -128,6 +128,16 @@ def login(request: Request, data: LoginRequest, background_tasks: BackgroundTask
     return service.login_user(db, data.email, data.password, background_tasks=background_tasks)
 
 
+@router.get("/login-options", summary="Public, read-only: the email domains Zoiko staff use (nothing about any account)")
+@limiter.limit("60/minute")
+def login_options(request: Request):
+    """Only the staff email DOMAIN list (PLATFORM_STAFF_EMAIL_DOMAINS), so the sign-in page can hint 'this looks like a Zoiko staff
+    email'. It says nothing about whether any account exists, and it changes nothing."""
+    from app.modules.super_admin.staff_invite_service import allowed_domains
+
+    return {"staff_email_domains": allowed_domains()}
+
+
 @router.post("/staff/login", response_model=TokenResponse, summary="Zoiko staff sign-in (staff accounts only)")
 @limiter.limit("10/minute")
 def staff_login(request: Request, data: LoginRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):

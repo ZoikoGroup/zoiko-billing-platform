@@ -161,7 +161,10 @@ def approve(db: Session, actor: User, invite_id: int, *, step_up: Callable[[], N
     bootstrap = False
     if invite.requested_by == actor.id:
         if not ob.applies(db, actor):                 # the normal rule: another administrator approves
-            raise ForbiddenException("You cannot approve your own invitation. Another platform administrator must approve it.")
+            why = ob.refusal(db, actor)
+            if why is None:
+                raise ForbiddenException("You cannot approve your own invitation. Another platform administrator must approve it.")
+            raise ob.OwnerBootstrapRefused(why.error_code, f"You cannot approve your own invitation. {why.message}")
         if not owner_self_approve:
             raise ob.OwnerConfirmationRequired()
         reason = _reason(reason, "Approving your own invitation")

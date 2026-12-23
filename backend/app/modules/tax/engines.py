@@ -223,7 +223,15 @@ class RulePackEngine(TaxEngine):
         self.unresolved_buyer_as_consumer = pack.unresolved_buyer_as_consumer
 
     def determine(self, request: EngineRequest) -> LineResult:
-        return self.pack.determine(request)
+        # India SAC digits by turnover band (flag india_sac_digits_by_turnover, default OFF): a request-scoped policy read by
+        # india_gst.check_hsn_sac. None (the normal case) leaves every result exactly as before.
+        facts = request.facts or {}
+        if (facts.get("seller_entity") or {}).get("country_code") != "IN":
+            return self.pack.determine(request)
+        from app.modules.tax import india_gst
+
+        with india_gst.sac_policy(india_gst.sac_policy_for(request.db, facts, request.line)):
+            return self.pack.determine(request)
 
 
 #: code -> the newest RulePack class of that code (the catalogue a reviewer

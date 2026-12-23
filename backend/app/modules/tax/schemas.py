@@ -1,6 +1,6 @@
 """Pydantic contracts for the tax domain API (ZB-TAX-ARCH-001 §09)."""
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -22,6 +22,8 @@ class _EntityFields(BaseModel):
     registration_number: Optional[str] = Field(None, max_length=100)
     is_merchant_of_record: Optional[bool] = None
     tax_regime: Optional[EntityTaxRegime] = None
+    aggregate_turnover_band: Optional[Literal["upto_5cr", "above_5cr", "unknown"]] = Field(
+        None, description="India: aggregate turnover band for the SAC digits rule (78/2020-CT). unknown keeps the 6-digit rule.")
     notes: Optional[str] = None
 
 
@@ -55,6 +57,7 @@ class SellerLegalEntityResponse(BaseModel):
     registration_number: Optional[str] = None
     is_merchant_of_record: bool
     tax_regime: EntityTaxRegime
+    aggregate_turnover_band: str = "unknown"
     is_default: bool
     is_active: bool
     version: int

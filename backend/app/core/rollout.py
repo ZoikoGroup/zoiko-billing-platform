@@ -35,6 +35,7 @@ ENFORCING = {"enforce", "on"}
 LOOSENING_ORDER = {"off": 0, "audit": 1, "on": 2, "enforce": 2}
 PENDING, APPLIED, REJECTED, WITHDRAWN, EXPIRED = "pending", "applied", "rejected", "withdrawn", "expired"
 INHERIT = "inherit"
+INDIA_FLAGS = ("india_sac_digits_by_turnover", "india_einvoice_exports", "india_2027_einvoice_notice")
 
 
 class RolloutFlag(Base):
@@ -125,6 +126,13 @@ def _build_registry() -> dict:
                                       kind="operations", modes=ONOFF, default="off")
     reg["tenant_regime_migration"] = dict(label="Tenant move from legacy to governed tax (readiness, dry run, switch)",
                                           kind="tax_migration", modes=ONOFF, default="off")
+    # India (23 Dec 2026), all default OFF; see docs/tax-implementation/INDIA_D1_D3_PLAN.md.
+    reg["india_sac_digits_by_turnover"] = dict(label="India: a seller up to Rs 5 crore may use a 4-digit SAC, and omit it on invoices to unregistered buyers (78/2020-CT). Never on e-invoices",
+                                               kind="india", modes=TRI, default="off")
+    reg["india_einvoice_exports"] = dict(label="India: exports need an e-invoice (13/2020-CT, 04/2026-CT). Detection only; the payload fields still need a source, so such an invoice is held",
+                                         kind="india", modes=ONOFF, default="off")
+    reg["india_2027_einvoice_notice"] = dict(label="India: show the 1 January 2027 e-invoice scope notice (04/2026-CT). Read-only notice",
+                                             kind="india", modes=ONOFF, default="off")
     return reg
 
 
@@ -213,6 +221,8 @@ def _env_mode(key: str) -> str:
         return "off"                                    # no environment switch: draft, per-tenant only
     if key == "tenant_regime_migration":
         return "on" if getattr(settings, "TENANT_REGIME_MIGRATION", False) else "off"
+    if key in INDIA_FLAGS:
+        return "off"                                    # no environment switch: per tenant (or global) in the database only; the shared role-alignment default must never turn these on
     from app.core.role_alignment import env_mode
 
     return env_mode(key)

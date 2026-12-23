@@ -44,7 +44,7 @@ ENTITY_WRITABLE_FIELDS = {
     "country_code", "subdivision_code", "address_line1", "address_line2",
     "city", "postal_code", "timezone",
     "primary_tax_id", "primary_tax_id_type", "registration_number",
-    "is_merchant_of_record", "tax_regime", "notes",
+    "is_merchant_of_record", "tax_regime", "aggregate_turnover_band", "notes",
 }
 
 # Fields whose change re-attributes tax obligations of already-issued

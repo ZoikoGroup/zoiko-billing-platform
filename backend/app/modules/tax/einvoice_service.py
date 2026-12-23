@@ -176,7 +176,47 @@ class EInvoiceService:
         day = invoice.issue_date
         if not self.obligation_applies(organization_id, invoice.seller_entity_id, document_type, day):
             return False
-        return self._buyer_gstin(organization_id, invoice.customer_id) is not None
+        if self._buyer_gstin(organization_id, invoice.customer_id) is not None:
+            return True
+        return self._export_in_scope(organization_id, invoice)
+
+    # ── exports (flag india_einvoice_exports, default OFF) ───────────────
+    EXPORT_FLAG = "india_einvoice_exports"
+
+    def _sac_flag_active(self, organization_id: int) -> bool:
+        """The named 4-digit refusal only appears once the tenant has the SAC flag in audit or enforce; with it off the old code stays."""
+        from app.core import rollout
+
+        try:
+            return rollout.effective(self.db, "india_sac_digits_by_turnover", organization_id)[0] in ("audit", "enforce")
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _export_flag_on(self, organization_id: int) -> bool:
+        from app.core import rollout
+
+        try:
+            return rollout.effective(self.db, self.EXPORT_FLAG, organization_id)[0] == "on"
+        except Exception:  # noqa: BLE001  an unreadable flag never switches new behaviour on
+            return False
+
+    def is_export(self, organization_id: int, invoice) -> bool:
+        """An export: the buyer has no GSTIN AND the recorded billing address and the supply address (service location, else
+        billing) are all known and outside India. Anything unknown is NOT an export (never guessed)."""
+        from app.modules.tax.enums import AddressRole
+        from app.modules.tax.models import CustomerTaxAddress
+
+        rows = self.db.query(CustomerTaxAddress).filter(
+            CustomerTaxAddress.organization_id == organization_id, CustomerTaxAddress.customer_id == invoice.customer_id,
+            CustomerTaxAddress.superseded_at.is_(None)).all()
+        by_role = {r.role: (r.country_code or "").upper() for r in rows}
+        billing = by_role.get(AddressRole.BILLING)
+        supply = by_role.get(AddressRole.SERVICE_LOCATION) or billing
+        return bool(billing) and bool(supply) and billing != "IN" and supply != "IN"
+
+    def _export_in_scope(self, organization_id: int, invoice) -> bool:
+        """13/2020-CT p.1 (IN-05a) and 04/2026-CT p.1 (ii) (IN-05c): "supply of goods or services or both for exports"."""
+        return self._export_flag_on(organization_id) and self.is_export(organization_id, invoice)
 
     def _seller_gstin(self, organization_id: int, seller_entity_id: int, day: date) -> str:
         from app.modules.tax.models import EntityTaxRegistration
@@ -203,6 +243,13 @@ class EInvoiceService:
 
         seller = self._seller_gstin(organization_id, invoice.seller_entity_id, invoice.issue_date)
         buyer = self._buyer_gstin(organization_id, invoice.customer_id)
+        if buyer is None and self._export_in_scope(organization_id, invoice):
+            # Sources IN-05a / IN-05c say exports are e-invoiced, but the originals we hold do not give the INV-01 export fields
+            # (IN-15 is quoted by its heading only): the buyer GSTIN/state placeholders, the supply type with or without payment of
+            # tax, the port and shipping details. Nothing is guessed. See docs/tax-implementation/INDIA_D1_D3_PLAN.md section 4.
+            raise StatutoryRejected("This is an export. The e-invoice fields for an export (buyer identifier and state, supply type "
+                                    "with or without payment of tax, port details) are not yet taken from an approved source, so it "
+                                    "cannot be sent to the tax authority. The invoice is held.", "EXPORT_FIELD_NEEDS_SOURCE")
         number = (invoice.invoice_number or "").strip().upper()
         if not _DOC_NO.match(number):
             raise StatutoryRejected("The document number must be 1-16 characters (letters, digits, / and -) for the "
@@ -219,6 +266,12 @@ class EInvoiceService:
             cls = ClassificationService(self.db).current(organization_id, ql.product_id) if ql.product_id else None
             hsn = getattr(cls, "hsn_sac_code", None)
             problem = check_hsn_sac(hsn, True)
+            if problem == "SAC_INVALID" and re.match(r"^99\d{2}$", (hsn or "").strip()) and self._sac_flag_active(organization_id):
+                # No SAC relief is ever applied here. 78/2020-CT (IN-11): 6 digits above Rs 5 crore; the e-invoice threshold is Rs 5 crore
+                # (10/2023-CT, IN-05b), so a document that needs an e-invoice carries the 6-digit SAC.
+                raise StatutoryRejected(f"Line {ql.line_number} has a 4-digit SAC. An e-invoice always needs the 6-digit SAC "
+                                        "(Notification 78/2020-CT: 4 digits only up to Rs 5 crore turnover; e-invoicing applies above "
+                                        "that). Enter the 6-digit SAC on the product.", "SAC_SIX_DIGITS_REQUIRED_FOR_EINVOICE")
             if problem:
                 raise StatutoryRejected(f"Line {ql.line_number} has no valid SAC ({problem}).", problem)
             entry = {"SlNo": str(ql.line_number), "PrdDesc": (getattr(item, "description", "") or "")[:300],

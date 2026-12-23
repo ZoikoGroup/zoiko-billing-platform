@@ -11,6 +11,7 @@ import {
   setStaffActive, withdrawStaffInvite,
 } from "../../service/staffInviteService";
 import { useStepUp } from "../tax-control-center/shared";
+import ApprovalReadinessPanel from "./ApprovalReadinessPanel";
 import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
 
 /* Zoiko staff (22 Dec 2026): invite a colleague as a Super Admin (maker-checker) and deactivate staff accounts.
@@ -96,6 +97,7 @@ export default function PlatformStaffPage() {
     <div className="space-y-6">
       <PageHeader title="Zoiko staff"
         description="Invite a colleague as a Super Admin. A second Platform Administrator approves it with MFA before any email is sent. The new person must set up MFA on first sign-in." />
+      <ApprovalReadinessPanel />
       {error ? <ErrorState message={String(error)} onRetry={load} /> : null}
       {notice ? <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p> : null}
       {loading ? <Spinner /> : (

@@ -255,6 +255,11 @@ def assign_roles(db: Session, actor: User, target: User, new_roles: list, *, gat
                           "refused": mine, "requested": sorted(r.value for r in new_set)},
                 reason=reason)
             db.commit()                                   # the refusal itself is on the record
+            if blocked & ob.TAX_ROLES:
+                raise ob.OwnerBootstrapRefused("OWNER_BOOTSTRAP_TAX_ROLE", f"{message} {ob.TAX_ROLE}")
+            why = ob.refusal(db, actor)
+            if why is not None:
+                raise ob.OwnerBootstrapRefused(why.error_code, f"{message} {why.message}")
             raise ForbiddenException(message)
     if removed:
         guard_last_holder(db, target, losing=removed)

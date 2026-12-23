@@ -1,0 +1,62 @@
+import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+
+import { getApprovalReadiness } from "../../service/staffInviteService";
+
+/* "Why can't I approve?" (24 Dec 2026). Read-only: one tick or cross per rule the owner approval needs, with the fix in plain words.
+ * The server is the authority; this only explains. It never shows the owner email setting, only whether it is set. */
+// The server message already carries the fix for the other checks; only this one needs an extra line.
+const FIX = {
+  you_are_owner: "Sign in to the owner's Zoiko staff account (the Zoiko staff option on the sign-in page).",
+};
+
+export function pendingHints(readiness) {
+  return (readiness?.pending_invites || [])
+    .filter((p) => p.gives_platform_administrator)
+    .map((p) => `${p.name || p.email} can approve this once their invite is accepted and they have Platform Administrator.`);
+}
+
+export default function ApprovalReadinessPanel() {
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try { const r = await getApprovalReadiness(); if (live) setData(r); } catch { if (live) setFailed(true); }
+    })();
+    return () => { live = false; };
+  }, []);
+
+  if (failed) return <p className="text-xs text-slate-500">Could not check approval readiness just now.</p>;
+  if (!data) return null;
+  const checks = data.checks || [];
+  const allOk = data.can_approve_own_items === true;
+  const hints = pendingHints(data);
+
+  return (
+    <section aria-labelledby="approval-readiness-title" data-testid="approval-readiness"
+             className={`rounded-xl border p-4 ${allOk ? "border-emerald-200 bg-emerald-50" : "border-slate-200 bg-white"}`}>
+      <h2 id="approval-readiness-title" className="text-sm font-bold text-slate-900">{allOk ? "You can approve your own items" : "Why can't I approve?"}</h2>
+      {allOk ? (
+        <p className="mt-1 text-sm text-emerald-900">You are the only Platform Administrator. Approve this yourself? Use "Approve it myself": you give a reason and an MFA code, and it is recorded in the audit log.</p>
+      ) : (
+        <p className="mt-1 text-xs text-slate-600">Approving your own invite or role change needs all of these.</p>
+      )}
+      <ul className="mt-2 space-y-2">
+        {checks.map((c) => (
+          <li key={c.key} data-testid={`readiness-${c.key}`} data-ok={c.ok ? "true" : "false"} className="flex gap-2 text-sm">
+            <span aria-hidden="true" className={c.ok ? "font-bold text-emerald-700" : "font-bold text-red-700"}>{c.ok ? "✓" : "✗"}</span>
+            <span className="sr-only">{c.ok ? "Passed:" : "Not met:"}</span>
+            <span className="text-slate-800">
+              {c.message}
+              {!c.ok && FIX[c.key] ? <span className="block text-xs text-slate-600">{FIX[c.key]}</span> : null}
+              {!c.ok && c.key === "mfa_enrolled" ? <Link to="/auth/mfa-required" className="mt-0.5 block text-xs font-semibold text-sky-700 underline">Set up MFA</Link> : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {hints.length ? <ul className="mt-2 space-y-1 text-xs text-slate-700">{hints.map((h) => <li key={h}>{h}</li>)}</ul> : null}
+    </section>
+  );
+}
