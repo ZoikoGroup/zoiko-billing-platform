@@ -100,6 +100,16 @@ def _from_cents(cents, currency: Optional[str] = None) -> Decimal:
     return amount.quantize(Decimal(1).scaleb(-digits))
 
 
+def _stripe_object_id(value) -> Optional[str]:
+    """A Stripe reference that may be expanded (an object with .id) or a plain id string."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value or None
+    ref = getattr(value, "id", None)
+    return ref if isinstance(ref, str) and ref else None
+
+
 def _stripe_module():
     try:
         import stripe
@@ -274,6 +284,8 @@ class StripeService:
         if outcome.blocked:
             raise BadRequestException(outcome.message)
 
+    _PROCESSING_MESSAGE = "This invoice payment is processing. Refresh the invoice in a few moments."
+
     def create_checkout_session(
         self,
         organization_id: int,
@@ -291,72 +303,35 @@ class StripeService:
         self._require_payment_certification(invoice)
         self._validate_invoice_payable(invoice)
         currency = self._resolve_and_validate_currency(invoice.currency)
-        balance = Decimal(str(invoice.balance_due if invoice.balance_due is not None else invoice.total_amount or 0))
-        amount_in_minor_units = _to_cents(balance, currency)
-        if amount_in_minor_units <= 0:
-            raise BadRequestException("Invoice balance is below the minimum payable amount")
-
-        # Application-level idempotency for Checkout Sessions: if a previously
-        # created session for this invoice is still open, hand back the SAME
-        # session instead of minting a duplicate payable link (double-click /
-        # retry safety).  Expired or completed sessions fall through to a new
-        # creation — Checkout Sessions are single-use by design.
-        if invoice.stripe_checkout_session_id:
-            try:
-                existing_session = stripe.checkout.Session.retrieve(
-                    invoice.stripe_checkout_session_id,
-                    stripe_account=connected_account_id,
-                )
-                if (
-                    getattr(existing_session, "status", None) == "open"
-                    and getattr(existing_session, "amount_total", None) == amount_in_minor_units
-                    and str(getattr(existing_session, "currency", "")).lower() == currency
-                ):
-                    self.audit.log(
-                        organization_id, created_by, BillingAuditAction.SEND, "Invoice", invoice_id,
-                        new_values={"checkout_url": existing_session.url, "reused_open_session": True},
-                    )
-                    return {
-                        "checkout_url": existing_session.url,
-                        "session_id": existing_session.id,
-                        "invoice_id": invoice_id,
-                        "invoice_number": invoice.invoice_number,
-                        "reused": True,
-                    }
-            except Exception as exc:
-                if getattr(exc, "code", None) == "resource_missing":
-                    invoice.stripe_checkout_session_id = None
-                    self.db.commit()
-                    existing_session = None
-                else:
-                    # Creating a second open session when we cannot verify the
-                    # first one can expose two payable checkout links.
-                    raise BadRequestException(
-                        "We couldn't verify the existing checkout session. Please retry in a moment."
-                    ) from exc
-            if existing_session is not None:
-                session_status = getattr(existing_session, "status", None)
-                if session_status == "open":
-                    # The invoice balance or currency changed since this
-                    # session was created. Expire the stale amount before
-                    # issuing a checkout for the current balance.
-                    try:
-                        stripe.checkout.Session.expire(
-                            existing_session.id,
-                            stripe_account=connected_account_id,
-                        )
-                    except Exception as exc:
-                        raise BadRequestException(
-                            "We couldn't safely replace the existing checkout session. Please retry in a moment."
-                        ) from exc
-                elif session_status == "complete":
-                    raise BadRequestException(
-                        "This invoice payment is processing. Refresh the invoice in a few moments."
-                    )
-            # Expired sessions can be replaced safely; complete sessions are
-            # held above until webhook settlement refreshes the invoice.
-
+        self._payable_minor_units(invoice, currency)
+        # C2: ensure_customer commits, and a commit releases a row lock, so it runs BEFORE the invoice is locked.
         customer = self.ensure_customer(organization_id, invoice.customer_id, created_by)
+        invoice = self._lock_payable_invoice(organization_id, invoice_id)
+        currency = self._resolve_and_validate_currency(invoice.currency)
+        balance, amount_in_minor_units = self._payable_minor_units(invoice, currency)
+
+        # C2: one payable attempt per invoice. Both stored attempts (Checkout Session and PaymentIntent) are checked
+        # on the connected account; an open session for exactly this amount is reused (double-click / retry safety)
+        # only after any other payable attempt is retired. Checkout Sessions are single-use: an expired or
+        # completed-and-recorded one falls through to a new creation.
+        existing_session = self._single_payable_attempt(
+            stripe, organization_id, invoice, connected_account_id, "session", currency, amount_in_minor_units,
+            customer.stripe_customer_id,
+        )
+        if existing_session is not None:
+            self.db.commit()                    # releases the row lock; nothing pending
+            self.audit.log(
+                organization_id, created_by, BillingAuditAction.SEND, "Invoice", invoice_id,
+                new_values={"checkout_url": existing_session.url, "reused_open_session": True},
+            )
+            return {
+                "checkout_url": existing_session.url,
+                "session_id": existing_session.id,
+                "invoice_id": invoice_id,
+                "invoice_number": invoice.invoice_number,
+                "reused": True,
+            }
+
         # Charge the authoritative outstanding balance, not a sum of original
         # invoice lines. That keeps partial payments, credits, write-offs,
         # rounding, tax and shipping aligned with the amount shown publicly.
@@ -397,7 +372,7 @@ class StripeService:
             stripe_account=connected_account_id,
         )
         invoice.stripe_checkout_session_id = session.id
-        self.db.commit()
+        self.db.commit()                        # saves the new id and releases the row lock
         self.db.refresh(invoice)
         self.audit.log(
             organization_id, created_by, BillingAuditAction.SEND, "Invoice", invoice_id,
@@ -423,35 +398,36 @@ class StripeService:
         invoice = self.invoice_service.get_invoice(invoice_id, organization_id)
         self._require_payment_certification(invoice)
         self._validate_invoice_payable(invoice)
-        balance = Decimal(str(invoice.balance_due if invoice.balance_due is not None else invoice.total_amount or 0))
         currency = self._resolve_and_validate_currency(invoice.currency)
-        amount_in_minor_units = _to_cents(balance, currency)
-        if amount_in_minor_units <= 0:          # B4: same amount check as checkout
-            raise BadRequestException("Invoice balance is below the minimum payable amount")
+        self._payable_minor_units(invoice, currency)     # B4: same amount check as checkout
+        # C2: ensure_customer commits (which would release a row lock), so it runs BEFORE the invoice is locked.
         customer = self.ensure_customer(organization_id, invoice.customer_id, created_by)
+        invoice = self._lock_payable_invoice(organization_id, invoice_id)
+        currency = self._resolve_and_validate_currency(invoice.currency)
+        balance, amount_in_minor_units = self._payable_minor_units(invoice, currency)
 
-        # B4: never two payable attempts for one invoice. Check the stored attempt on the connected account first
-        # (the approach create_checkout_session uses for sessions).
+        # B4 + C2: never two payable attempts for one invoice. The open Checkout Session is expired first, then the
+        # stored PaymentIntent is reused (same amount, currency and customer) or retired.
         previous_id = invoice.stripe_payment_intent_id or None
-        if previous_id:
-            reused = self._reuse_or_retire_payment_intent(
-                stripe, organization_id, invoice, previous_id, connected_account_id, currency,
-                amount_in_minor_units, customer.stripe_customer_id,
+        reused = self._single_payable_attempt(
+            stripe, organization_id, invoice, connected_account_id, "intent", currency, amount_in_minor_units,
+            customer.stripe_customer_id,
+        )
+        if reused is not None:
+            self.db.commit()                    # releases the row lock; nothing pending
+            self.audit.log(
+                organization_id, created_by, BillingAuditAction.SEND, "Invoice", invoice_id,
+                new_values={"stripe_payment_intent_id": reused.id, "reused_open_payment_intent": True},
             )
-            if reused is not None:
-                self.audit.log(
-                    organization_id, created_by, BillingAuditAction.SEND, "Invoice", invoice_id,
-                    new_values={"stripe_payment_intent_id": reused.id, "reused_open_payment_intent": True},
-                )
-                return {
-                    "payment_intent_id": reused.id,
-                    "client_secret": reused.client_secret,
-                    "publishable_key": resolve_stripe_setting("STRIPE_PUBLISHABLE_KEY", settings),
-                    "amount": str(balance),
-                    "currency": currency,
-                    "invoice_id": invoice_id,
-                    "reused": True,
-                }
+            return {
+                "payment_intent_id": reused.id,
+                "client_secret": reused.client_secret,
+                "publishable_key": resolve_stripe_setting("STRIPE_PUBLISHABLE_KEY", settings),
+                "amount": str(balance),
+                "currency": currency,
+                "invoice_id": invoice_id,
+                "reused": True,
+            }
         metadata = {
             "organization_id": str(organization_id),
             "invoice_id": str(invoice_id),
@@ -479,7 +455,7 @@ class StripeService:
                 raise
             raise _translate_stripe_error(e)
         invoice.stripe_payment_intent_id = payment_intent.id
-        self.db.commit()
+        self.db.commit()                        # saves the new id and releases the row lock
         self.db.refresh(invoice)
         self.audit.log(
             organization_id, created_by, BillingAuditAction.SEND, "Invoice", invoice_id,
@@ -493,6 +469,105 @@ class StripeService:
             "currency": currency,
             "invoice_id": invoice_id,
         }
+
+    @staticmethod
+    def _payable_minor_units(invoice: Invoice, currency: str):
+        """(balance, amount in minor units) to charge; refuses an amount below one minor unit."""
+        balance = Decimal(str(invoice.balance_due if invoice.balance_due is not None else invoice.total_amount or 0))
+        amount = _to_cents(balance, currency)
+        if amount <= 0:
+            raise BadRequestException("Invoice balance is below the minimum payable amount")
+        return balance, amount
+
+    def _lock_payable_invoice(self, organization_id: int, invoice_id: int) -> Invoice:
+        """C2: lock the invoice row (SELECT ... FOR UPDATE) so two payment requests for one invoice run one after
+        the other, and re-read it after the lock (the balance or stored attempts may have changed meanwhile).
+        Nothing may commit between here and saving the new attempt id: a commit releases the lock."""
+        from app.core.exceptions import NotFoundException
+
+        invoice = (
+            self.db.query(Invoice)
+            .filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id)
+            .populate_existing()
+            .with_for_update()
+            .one_or_none()
+        )
+        if invoice is None:
+            raise NotFoundException("Invoice not found")
+        self._validate_invoice_payable(invoice)
+        return invoice
+
+    def _single_payable_attempt(self, stripe, organization_id: int, invoice: Invoice, connected_account_id: str,
+                                want: str, currency: str, amount_minor: int, stripe_customer_id: Optional[str]):
+        """C2: the one shared step before a Checkout Session (want="session") or PaymentIntent (want="intent") is
+        created or reused. It looks at BOTH stored attempts on the connected account, the session FIRST: Stripe does
+        not let a session's own PaymentIntent be cancelled while unpaid ("you must expire the Checkout Session").
+
+        - an open attempt of the requested type with this amount and currency is returned for reuse, but only after
+          the other type is retired;
+        - an open session is expired, an unpaid PaymentIntent cancelled; if that fails, refuse;
+        - a processing attempt, or one complete but not recorded here, refuses;
+        - succeeded and recorded, expired, cancelled or missing: continue;
+        - anything that cannot be checked refuses. Never risk two payable attempts.
+        Nothing is committed here; the caller holds the invoice row lock."""
+        reusable_session = None
+        session_intent_id = None
+        session_id = invoice.stripe_checkout_session_id or None
+        if session_id:
+            try:
+                session = stripe.checkout.Session.retrieve(session_id, stripe_account=connected_account_id)
+            except Exception as exc:
+                if getattr(exc, "code", None) != "resource_missing":
+                    raise BadRequestException(
+                        "We couldn't verify the existing checkout session. Please retry in a moment."
+                    ) from exc
+                session = None
+                invoice.stripe_checkout_session_id = None     # saved with the next attempt id, never on its own
+            if session is not None:
+                status = getattr(session, "status", None)
+                session_intent_id = _stripe_object_id(getattr(session, "payment_intent", None))
+                if status == "open":
+                    if (want == "session"
+                            and getattr(session, "amount_total", None) == amount_minor
+                            and str(getattr(session, "currency", "")).lower() == currency):
+                        reusable_session = session
+                    else:
+                        # Another type is wanted, or the balance or currency changed since it was created.
+                        try:
+                            stripe.checkout.Session.expire(session.id, stripe_account=connected_account_id)
+                        except Exception as exc:
+                            raise BadRequestException(
+                                "We couldn't safely replace the existing checkout session. Please retry in a moment."
+                            ) from exc
+                elif status == "complete":
+                    # Stripe: "Payment processing may still be in progress". Continue only once it is recorded here.
+                    if not (session_intent_id and self._intent_recorded(organization_id, session_intent_id)):
+                        raise BadRequestException(self._PROCESSING_MESSAGE)
+                elif status != "expired":
+                    raise BadRequestException(
+                        "We couldn't verify the existing checkout session. Please retry in a moment."
+                    )
+
+        intent_id = invoice.stripe_payment_intent_id or None
+        reusable_intent = None
+        if intent_id:
+            session_owned = bool(session_intent_id) and intent_id == session_intent_id
+            if not (session_owned and reusable_session is not None):     # the reused session's own attempt stays
+                # Read AFTER the session was dealt with: expiring a session ends its PaymentIntent too.
+                reusable_intent = self._reuse_or_retire_payment_intent(
+                    stripe, organization_id, invoice, intent_id, connected_account_id, currency, amount_minor,
+                    stripe_customer_id, may_reuse=(want == "intent" and not session_owned),
+                    may_cancel=not session_owned,
+                )
+        return reusable_session if want == "session" else reusable_intent
+
+    def _intent_recorded(self, organization_id: int, payment_intent_id: str) -> bool:
+        return (
+            self.db.query(Payment.id)
+            .filter(Payment.organization_id == organization_id, Payment.stripe_payment_intent_id == payment_intent_id)
+            .first()
+            is not None
+        )
 
     _UNPAID_INTENT_STATUSES = ("requires_payment_method", "requires_confirmation", "requires_action")
 
@@ -509,10 +584,15 @@ class StripeService:
 
     def _reuse_or_retire_payment_intent(self, stripe, organization_id: int, invoice: Invoice, previous_id: str,
                                         connected_account_id: str, currency: str, amount_minor: int,
-                                        stripe_customer_id: Optional[str]):
+                                        stripe_customer_id: Optional[str], *, may_reuse: bool = True,
+                                        may_cancel: bool = True):
         """B4: the stored attempt, returned when it can still be paid for exactly this amount; otherwise retired
         (cancelled) or refused so that two payable attempts never exist. Returns the reusable PaymentIntent or None
-        (create a new one)."""
+        (create a new one).
+
+        C2: may_reuse is False when a Checkout Session is wanted. may_cancel is False for a Checkout Session's own
+        PaymentIntent: Stripe does not allow cancelling it, and once its session has expired it cannot be paid
+        ("You can't confirm or cancel the PaymentIntent for a Checkout Session"), so an unpaid one is left as it is."""
         try:
             existing = stripe.PaymentIntent.retrieve(previous_id, stripe_account=connected_account_id)
         except Exception as exc:
@@ -525,10 +605,13 @@ class StripeService:
         if status in self._UNPAID_INTENT_STATUSES:
             existing_customer = getattr(existing, "customer", None)
             existing_customer = getattr(existing_customer, "id", existing_customer)
-            if (getattr(existing, "amount", None) == amount_minor
+            if (may_reuse
+                    and getattr(existing, "amount", None) == amount_minor
                     and str(getattr(existing, "currency", "")).lower() == currency
                     and existing_customer == stripe_customer_id):
                 return existing
+            if not may_cancel:
+                return None
             try:
                 stripe.PaymentIntent.cancel(previous_id, stripe_account=connected_account_id)
             except Exception as exc:
@@ -541,12 +624,7 @@ class StripeService:
                 "This invoice payment is already processing. Refresh the invoice in a few moments."
             )
         if status == "succeeded":
-            recorded = (
-                self.db.query(Payment.id)
-                .filter(Payment.organization_id == organization_id, Payment.stripe_payment_intent_id == previous_id)
-                .first()
-            )
-            if recorded is None:
+            if not self._intent_recorded(organization_id, previous_id):
                 raise BadRequestException("Payment received for this invoice. Refresh it shortly.")
             return None
         if status == "canceled":

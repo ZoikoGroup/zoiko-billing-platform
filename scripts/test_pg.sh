@@ -40,7 +40,7 @@ a=$?
 # These COMMIT to the throwaway database, so they run last and alone (as in CI).
 TAX_PG_RACE_COMMITS=1 "$py" -m pytest tests/test_tax_phase4d0_worker_pg.py tests/test_tax_phase8_race_pg.py \
   tests/test_tax_phase8_retro_race_pg.py tests/test_tax_phase8_source_race_pg.py tests/test_tax_debit_numbering_pg.py \
-  tests/test_finalize_race_pg.py tests/test_invoice_writes_race_pg.py tests/test_platform_balances_race_pg.py \
+  tests/test_finalize_race_pg.py tests/test_invoice_writes_race_pg.py tests/test_platform_balances_race_pg.py tests/test_payment_attempts_race_pg.py \
   -q -rs --junitxml="$OUT/pg-race.xml"
 b=$?
 echo "postgres tests: PG-only exit $a, race tests exit $b (database left running; scripts/test_pg.sh down removes it)"
