@@ -1,19 +1,21 @@
 # Official source register (DRAFT)
 
-**Draft prepared by engineering - not tax advice - pending Tax Lead review.** Retrieved 14 December 2026. Every row is status DRAFT with no reviewer; only the Tax Lead approves a source. Values were taken only from pages that loaded; where a page refused or could not be read the value is EMPTY and the source is listed to fetch. Nothing here was filled from memory. The same rows are in `SOURCE_REGISTER.csv`.
+**Draft prepared by engineering - not tax advice - pending Tax Lead review.** First retrieved 14 December 2026; official originals ingested 22-23 December 2026. Every row is status DRAFT with no reviewer; only the Tax Reviewer and Tax Publisher change a status, in the app. Values are quoted only from pages or files that were read; where a source refused or could not be read the value is EMPTY and the source is listed to fetch. Nothing here was filled from memory. The same rows are in `SOURCE_REGISTER.csv`.
 
 Existing record: sources S9, S10, S11, S12 and S16 already exist in the source-governance model (`registry_seed.py`, `TaxLegalSourceRevision`). Rows that match one name it in the `existing_ref` column; nothing new was written to the database.
 
-Retrieval: VERIFIED = page loaded and facts quoted; NOT_ACCESSIBLE = fetch refused or empty (fetch manually); NOT_RETRIEVED = lead only, page not read.
+Retrieval: ORIGINAL_PDF = official original saved under `docs/tax-implementation/specs/originals/` (never committed; hashes in `ORIGINALS_INVENTORY.md`) and facts quoted with page and section; VERIFIED = page loaded on 14 Dec and facts quoted; NOT_ACCESSIBLE = fetch refused or empty (fetch manually); NOT_RETRIEVED = lead only, page not read.
 
-| Market | VERIFIED | NOT_ACCESSIBLE | NOT_RETRIEVED |
-|---|---|---|---|
-| GB | 7 | 1 | 2 |
-| AU | 0 | 9 | 0 |
-| EU | 4 | 1 | 0 |
-| IN | 2 | 2 | 0 |
-| CA | 3 | 1 | 0 |
-| US | 2 | 0 | 0 |
+India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W02 and IN-W03 on 23 Dec 2026, as the India checklist asked, so that IN-02 onwards follow the checklist numbering.
+
+| Market | ORIGINAL_PDF | VERIFIED | NOT_ACCESSIBLE | NOT_RETRIEVED |
+|---|---|---|---|---|
+| GB | 18 | 0 | 0 | 0 |
+| AU | 4 | 0 | 7 | 0 |
+| EU | 0 | 4 | 1 | 0 |
+| IN | 16 | 2 | 2 | 0 |
+| CA | 0 | 3 | 1 | 0 |
+| US | 0 | 2 | 0 | 0 |
 
 ## United Kingdom
 
@@ -22,9 +24,9 @@ Retrieval: VERIFIED = page loaded and facts quoted; NOT_ACCESSIBLE = fetch refus
 - URL: https://www.gov.uk/vat-rates
 - Section: VAT rates for goods and services
 - Governs: rate: standard, reduced, zero
-- Effective date: Standard 20% from 4 January 2011 (per page); no start dates for reduced or zero on this page
-- Retrieved: 2026-12-14 (VERIFIED)
-- Facts / what to fetch: Standard rate | 20% | Most goods and services || Reduced rate | 5% | Some goods and services || Zero rate | 0% || The standard rate of VAT increased to 20% on 4 January 2011 (from 17.5%).
+- Effective date: p.1: "The standard rate of VAT increased to 20% on 4 January 2011 (from 17.5%)."
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "Standard rate 20% Most goods and services" || p.1: "Reduced rate 5% Some goods and services, for example, children's car seats and home energy" || p.1: "Zero rate 0% Zero-rated goods and services, for example, most food and children's clothes" || p.1: "Some things are exempt from VAT, such as postage stamps, financial and property transactions."
 - Status: DRAFT; reviewer: (empty)
 
 ### UK-02 VAT rates on different goods and services
@@ -32,40 +34,40 @@ Retrieval: VERIFIED = page loaded and facts quoted; NOT_ACCESSIBLE = fetch refus
 - URL: https://www.gov.uk/guidance/vat-rates-on-different-goods-and-services
 - Section: whole page
 - Governs: rate category lookup; reduced, zero, exempt lists
-- Effective date: Last updated 10 July 2026
-- Retrieved: 2026-12-14 (VERIFIED)
-- Facts / what to fetch: Page carries no statement on electronic, digital or software supplies; it points to VAT Notice 700.
+- Effective date: p.1: "Published: 4 February 2014 Last updated: 10 July 2026"
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "Published: 4 February 2014 Last updated: 10 July 2026" || Lists reduced-rate, zero-rate and exempt categories by topic; read the PDF for a given product.
 - Existing record: S11
 - Status: DRAFT; reviewer: (empty)
 
-### UK-03 Register for VAT: When to register for VAT
+### UK-03 Register for VAT (full guide, print view)
 - Authority: HM Revenue & Customs
-- URL: https://www.gov.uk/vat-registration/when-to-register
-- Section: When to register for VAT
+- URL: https://www.gov.uk/vat-registration/print
+- Section: When to register for VAT; How to register
 - Governs: registration threshold; overseas suppliers
-- Effective date: No date shown on page
-- Retrieved: 2026-12-14 (VERIFIED)
-- Facts / what to fetch: your total taxable turnover for the last 12 months goes over £90,000 (the VAT threshold) || Your effective date of registration is the first day of the second month after you go over the threshold. || Deregistration threshold: not on this page (EMPTY, source to fetch).
+- Effective date: EMPTY
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "You must register if either: your total taxable turnover for the last 12 months goes over £90,000 (the VAT threshold) you expect your taxable turnover to go over £90,000 in the next 30 days" || p.3: "You have to register within 30 days of the end of the month when you went over the threshold." || p.2: "You can choose to register for VAT if your turnover is less than £90,000 ('voluntary registration')."
 - Status: DRAFT; reviewer: (empty)
 
 ### UK-04 VAT guide (VAT Notice 700)
 - Authority: HM Revenue & Customs
 - URL: https://www.gov.uk/guidance/vat-guide-notice-700
-- Section: 14-15 time of supply; 16-17 VAT invoices; 17.5 rounding
+- Section: 7.6 foreign currency; 16.3 invoice contents; 17.5 rounding
 - Governs: general rules: tax point, VAT invoices, rounding
-- Effective date: Published 17 December 2014; last updated 25 November 2026
-- Retrieved: 2026-12-14 (VERIFIED)
-- Facts / what to fetch: Contents verbatim: '14. Time of supply (tax point) rules', '16. VAT invoices'. Rounding at 17.5 'Calculation of VAT on invoices - rounding of amounts' is from a model summary, NOT verbatim: confirm the rounding rule from the page before relying on it.
+- Effective date: p.1: "Published: 17 December 2014 Last updated: 25 November 2026"
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: 17.5 (p.70): "You may round down the total VAT payable on all goods and services shown on a VAT invoice to a whole penny. You can ignore any fraction of a penny." || 17.5.1 (p.70): "you should calculate the separate amounts of VAT by rounding in one of the following ways: down to the nearest 0.1 pence ... to the nearest 1 pence or 0.5 pence ... Whatever you decide, you must be consistent." || 16.3.1 (p.64): "You must show the following details on any VAT invoice you issue: a sequential number based on one or more series which uniquely identifies the document the time of the supply (tax point) the date of issue of the document (where different to the time of supply) your name, address and VAT registration number" || 7.6 (p.29): "This section has force of law under the VAT Act 1994, Schedule 6, Paragraph 11" || 7.6 (p.29): "(a) unless you have adopted one of the alternatives set out in (b) or (c), you must use the UK market selling rate at the time of the supply ... (b) as an alternative, you may use the period rate of exchange published by HMRC for customs purposes"
 - Status: DRAFT; reviewer: (empty)
 
-### UK-05 Record keeping for VAT (VAT Notice 700/21)
+### UK-05 Record keeping (VAT Notice 700/21)
 - Authority: HM Revenue & Customs
 - URL: https://www.gov.uk/guidance/record-keeping-for-vat-notice-70021
 - Section: VAT invoices and records
 - Governs: invoice fields; record keeping
-- Effective date: EMPTY
-- Retrieved: 2026-12-14 (NOT_RETRIEVED)
-- Facts / what to fetch: Page not read. The URL guessed first (vat-records-notice-70021) returned 404; this URL is a lead taken from Notice 700 and is unconfirmed. Fetch it and list the required invoice fields.
+- Effective date: p.1: "Published: 26 September 2013 Last updated: 18 March 2024"
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: 4.1 (p.6): "Details to include on a VAT invoice You must show the following details on any VAT invoices you issue: a sequential number based on one or more series which uniquely identifies the document" || p.1 contents: "3. VAT invoices — the basics— 4. VAT invoices — detailed rules— 5. VAT account— 6. Keeping digital and original records"
 - Status: DRAFT; reviewer: (empty)
 
 ### UK-06 Place of supply of services (VAT Notice 741A)
@@ -73,9 +75,9 @@ Retrieval: VERIFIED = page loaded and facts quoted; NOT_ACCESSIBLE = fetch refus
 - URL: https://www.gov.uk/guidance/vat-place-of-supply-of-services-notice-741a
 - Section: 6.2 B2C supplies; 6.3 B2B supplies
 - Governs: place of supply of services, B2B vs B2C
-- Effective date: Published 24 February 2010; last updated 29 September 2022
-- Retrieved: 2026-12-14 (VERIFIED)
-- Facts / what to fetch: The general rule for B2C supplies of services is that the place of supply is where the supplier belongs || The B2B general rule for supplies of services is that the supply is made where the customer belongs.
+- Effective date: p.1: "Published: 24 February 2010 Last updated: 29 September 2022"
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: p.6: "B2B general rule services: supplied where the customer belongs (read paragraph 6.3) B2C general rule services: supplied where the supplier belongs (read paragraph 6.2)"
 - Status: DRAFT; reviewer: (empty)
 
 ### UK-07 Place of supply of services (VAT Notice 741A), section 14 B2C digital services
@@ -84,8 +86,8 @@ Retrieval: VERIFIED = page loaded and facts quoted; NOT_ACCESSIBLE = fetch refus
 - Section: 14 B2C supplies of digital services
 - Governs: digital services to consumers; evidence of customer location
 - Effective date: EMPTY
-- Retrieved: 2026-12-14 (NOT_RETRIEVED)
-- Facts / what to fetch: Section located in the contents (not read). Also Notice 700 section 4.8.4. Two other guessed URLs returned 404. Fetch and quote the consumer-location rule and the evidence rule.
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: Same original file as UK-06 (VAT Notice 741A). || For the consumer-location evidence rule see UK-13: p.8: "A business which makes cross-border digital service supplies must get and keep 2 pieces of information as evidence of where a consumer normally lives."
 - Status: DRAFT; reviewer: (empty)
 
 ### UK-08 Place of supply of services (VAT Notice 741A), section 5 reverse charge
@@ -93,29 +95,109 @@ Retrieval: VERIFIED = page loaded and facts quoted; NOT_ACCESSIBLE = fetch refus
 - URL: https://www.gov.uk/guidance/vat-place-of-supply-of-services-notice-741a
 - Section: 5.1 Introduction
 - Governs: reverse charge for B2B services
-- Effective date: Last updated 29 September 2022 (whole notice)
-- Retrieved: 2026-12-14 (VERIFIED)
-- Facts / what to fetch: The reverse charge applies to almost all B2B supplies of services except exempt supplies.
+- Effective date: EMPTY
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: Same original file as UK-06 (VAT Notice 741A). || p.11: "The reverse charge applies to almost all B2B supplies of services except exempt supplies."
 - Status: DRAFT; reviewer: (empty)
 
-### UK-09 HMRC exchange rates (trade tariff service)
+### UK-09 HMRC exchange rates (Trade Tariff API CSV files)
 - Authority: HM Revenue & Customs
-- URL: https://www.trade-tariff.service.gov.uk/exchange_rates
+- URL: https://www.trade-tariff.service.gov.uk/api/v2/exchange_rates/files/monthly_csv_2026-12.csv
 - Section: monthly, average and spot rates
 - Governs: FX for VAT
-- Effective date: EMPTY
-- Retrieved: 2026-12-14 (NOT_ACCESSIBLE)
-- Facts / what to fetch: HTTP 403 for automated fetch. The older GOV.UK collection 'Exchange rates from HMRC in CSV and XML format' is marked withdrawn 20 October 2023 and points to this service. Nothing taken from memory; the rule for which rate to use for VAT is EMPTY, source to fetch.
+- Effective date: monthly_csv_2026-12, columns Start date/End date: "01/12/2026,31/12/2026"
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: monthly_csv_2026-12 header: "Country/Territories,Currency,Currency Code,Currency Units per £1,Start date,End date" || monthly_csv_2026-12: "Eurozone,Euro,EUR,1.2003,01/12/2026,31/12/2026" || monthly_csv_2026-12: "Australia,Dollar,AUD,1.9556,01/12/2026,31/12/2026" || monthly_csv_2026-12: "India,Rupee,INR,122.8959,01/12/2026,31/12/2026" || Also captured: average_csv_2026-03, average_csv_2025-12, spot_csv_2026-03, spot_csv_2025-12. Which rate may be used: UK-04 7.6.
 - Status: DRAFT; reviewer: (empty)
 
 ### UK-10 VAT (MTD) API, HMRC Developer Hub
 - Authority: HM Revenue & Customs
-- URL: https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/vat-api
+- URL: https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/vat-api/1.0
 - Section: API overview
 - Governs: vendor kit: HMRC VAT sandbox
-- Effective date: Page shows last updated 09 December 2026; version 1.0 - beta
-- Retrieved: 2026-12-14 (VERIFIED)
-- Facts / what to fetch: Title: VAT (MTD) - HMRC Developer Hub - GOV.UK
+- Effective date: p.1: "Version 1.0" "Last updated 09 December 2026"
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "VAT (MTD) ... Version 1.0 ... Last updated 09 December 2026"
+- Status: DRAFT; reviewer: (empty)
+
+### UK-13 The VAT rules if you supply digital services to private consumers
+- Authority: HM Revenue & Customs
+- URL: https://www.gov.uk/guidance/the-vat-rules-if-you-supply-digital-services-to-private-consumers
+- Section: evidence of customer location
+- Governs: digital services to consumers; location evidence
+- Effective date: p.1: "Published: 19 December 2014 Last updated: 28 March 2022"
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: p.8: "A business which makes cross-border digital service supplies must get and keep 2 pieces of information as evidence of where a consumer normally lives."
+- Status: DRAFT; reviewer: (empty)
+
+### UK-14 Who should register for VAT (VAT Notice 700/1)
+- Authority: HM Revenue & Customs
+- URL: https://www.gov.uk/government/publications/vat-notice-7001-should-i-be-registered-for-vat/vat-notice-7001-should-i-be-registered-for-vat
+- Section: registration and exception from registration
+- Governs: registration rules
+- Effective date: p.1: "Updated 5 August 2026"
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: p.14: "you can show HMRC that your taxable supplies will not go over the deregistration threshold in the next 12 months This is called exception from registration."
+- Status: DRAFT; reviewer: (empty)
+
+### UK-15 VAT Valuation manual VATVAL09500 (foreign currency)
+- Authority: HM Revenue & Customs
+- URL: https://www.gov.uk/hmrc-internal-manuals/vat-valuation/vatval09500
+- Section: Paragraph 11, Schedule 6, VATA 1994
+- Governs: FX for VAT
+- Effective date: p.1: "Published: 26 April 2016" "Updated: 15 June 2021"
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "Paragraph 11 of Schedule 6 to the VATA 1994 provides the basis for valuing supplies expressed in foreign currencies." || p.2: "The permissible exchange rates are set out as tertiary legislation in Notice 700"
+- Status: DRAFT; reviewer: (empty)
+
+### UK-16 Making Tax Digital for VAT (VAT Notice 700/22)
+- Authority: HM Revenue & Customs
+- URL: https://www.gov.uk/government/publications/vat-notice-70022-making-tax-digital-for-vat/vat-notice-70022-making-tax-digital-for-vat
+- Section: 3 digital record-keeping
+- Governs: MTD digital records
+- Effective date: p.1: "Updated 1 April 2022"
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: 3.1 (p.7): "All VAT registered businesses must keep and preserve certain records and accounts. Under Making Tax Digital, some of these records (see paragraph 3.3) must be kept digitally"
+- Status: DRAFT; reviewer: (empty)
+
+### UK-17 How to fill in and submit your VAT Return (VAT Notice 700/12)
+- Authority: HM Revenue & Customs
+- URL: https://www.gov.uk/guidance/how-to-fill-in-and-submit-your-vat-return-vat-notice-70012
+- Section: 3 boxes 1-9
+- Governs: VAT return box mapping
+- Effective date: EMPTY
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: 3.7 (p.9): "Box 6 total value of sales and all other outputs excluding any VAT Show the total value of all your business sales and other specific outputs but leave out any VAT."
+- Status: DRAFT; reviewer: (empty)
+
+### UK-18 Check a UK VAT number API v2.0, HMRC Developer Hub
+- Authority: HM Revenue & Customs
+- URL: https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/vat-registered-companies-api/2.0
+- Section: API overview
+- Governs: vendor kit: HMRC VAT number check
+- Effective date: EMPTY
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "Latest version Version 2.0 - beta Last updated 23 November 2026 Sandbox base URL https://test-api.service.hmrc.gov.uk Production base URL https://api.service.hmrc.gov.uk"
+- Status: DRAFT; reviewer: (empty)
+
+### UK-19 Cash Accounting Scheme (VAT Notice 731)
+- Authority: HM Revenue & Customs
+- URL: https://www.gov.uk/guidance/vat-cash-accounting-scheme-notice-731
+- Section: eligibility
+- Governs: cash accounting (only if customers need it)
+- Effective date: EMPTY
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: p.3: "you expect the value of your taxable supplies in the next year will be £1.35 million or less"
+- Status: DRAFT; reviewer: (empty)
+
+### UK-20 E-invoicing requirements
+- Authority: HM Revenue & Customs
+- URL: https://www.gov.uk/government/publications/vat-electronic-invoicing/e-invoicing-requirements
+- Section: policy and timetable
+- Governs: planned mandatory e-invoicing
+- Effective date: EMPTY
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: p.2: "the introduction of e-invoicing requirements for VAT registered persons (including public bodies) from 1 April 2029. The government will introduce legislation in Finance Bill 2026-27"
 - Status: DRAFT; reviewer: (empty)
 
 
@@ -198,8 +280,8 @@ Retrieval: VERIFIED = page loaded and facts quoted; NOT_ACCESSIBLE = fetch refus
 - Section: registration for a GUID
 - Governs: ABN rules; vendor kit: ABN Lookup sandbox
 - Effective date: EMPTY
-- Retrieved: 2026-12-14 (NOT_ACCESSIBLE)
-- Facts / what to fetch: HTTP 403 for automated fetch (the same refusal recorded for the existing source S16). No value taken from memory: EMPTY, source to fetch manually.
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: ABN Lookup web services page and its registration page (file AU-08_ABN-Lookup-registration), printed from the live site. || No tax value is taken from this source; it governs the vendor kit (GUID registration and terms).
 - Status: DRAFT; reviewer: (empty)
 
 ### AU-09 ABN format
@@ -208,8 +290,28 @@ Retrieval: VERIFIED = page loaded and facts quoted; NOT_ACCESSIBLE = fetch refus
 - Section: ABN structure
 - Governs: ABN validation
 - Effective date: EMPTY
-- Retrieved: 2026-12-14 (NOT_ACCESSIBLE)
-- Facts / what to fetch: HTTP 403 for automated fetch (the same refusal recorded for the existing source S16). No value taken from memory: EMPTY, source to fetch manually. The URL itself is a guess and unconfirmed.
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "The leading check digits are derived using a modulus 89 (remainder after dividing by 89) calculation." || p.1: "1. Subtract 1 from the first (left-most) digit of the ABN to give a new 11 digit number 2. Multiply each of the digits in this new number by a 'weighting factor' based on its position" || p.1: "to check if 51 824 753 556 is a valid ABN ... Sum (Digit * weight) to give a total of 534 4. Divide 534 by 89 giving 6 with zero remainder."
+- Status: DRAFT; reviewer: (empty)
+
+### AU-10 A New Tax System (Goods and Services Tax) Act 1999, Compilation No. 96 (two volumes)
+- Authority: Commonwealth of Australia (Federal Register of Legislation)
+- URL: https://www.legislation.gov.au/C2004A00446/2026-01-01/2026-01-01/text/original/pdf/1
+- Section: ss 1-2, 9-70, 9-85, 29-70, 38-190, 84-10
+- Governs: rate, invoices, exports, FX, reverse charge
+- Effective date: Vol 1 p.25: "Compilation No. 96 Compilation date: 01/01/2026"
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: s 9-70 (Vol 1 p.56): "The amount of GST on a *taxable supply is 10% of the *value of the taxable supply." || s 1-2 (Vol 1 p.31): "This Act commences on 1 July 2000." || s 29-70(1)(c) (Vol 1 p.116): "(i) the supplier's identity and the supplier's *ABN; (ii) if the total *price of the supply or supplies is at least $1,000 or such higher amount as the regulations specify ... the recipient's identity or the recipient's A[BN]" || s 9-85(1) (Vol 1 p.59): "For the purposes of this Act, the *value of a *taxable supply is to be expressed in Australian currency." || s 38-190(1) (Vol 1 p.160): "The third column of this table sets out supplies that are GST-free (except to the extent that they are supplies of goods or *real property)" || s 84-10(1) (Vol 1 p.369): "The GST on a supply that is a *taxable supply because of section 84-5: (a) is payable by the *recipient of the supply; and (b) is not payable by the supplier." || Volume 2 (file AU-10b) holds the later Chapters and the Dictionary.
+- Status: DRAFT; reviewer: (empty)
+
+### AU-17 A New Tax System (Goods and Services Tax) Regulations 2019, Compilation No. 6
+- Authority: Commonwealth of Australia (Federal Register of Legislation)
+- URL: https://www.legislation.gov.au/F2019L00417/2026-12-04/2026-12-04/text/original/pdf
+- Section: ss 23-15.01, 23-15.02, 29-80.01
+- Governs: registration thresholds; tax invoice threshold
+- Effective date: p.10: "Compilation No. 6 Compilation date: 04/12/2026"
+- Retrieved: 2026-12-23 (ORIGINAL_PDF)
+- Facts / what to fetch: s 23-15.01 (p.10): "For the purposes of paragraph 23-15(1)(b) of the Act, the amount of $75,000 is specified." || s 23-15.02 (p.10): "For the purposes of paragraph 23-15(2)(b) of the Act, the amount of $150,000 is [specified]" || s 29-80.01 (p.11): "For the purposes of subsection 29-80(1) of the Act, the amount of $75 is specified."
 - Status: DRAFT; reviewer: (empty)
 
 
@@ -280,34 +382,194 @@ Retrieval: VERIFIED = page loaded and facts quoted; NOT_ACCESSIBLE = fetch refus
 - Facts / what to fetch: HTTP 403 for automated fetch. Fetch the Acts manually; section numbers not taken from memory.
 - Status: DRAFT; reviewer: (empty)
 
-### IN-02 CBIC home
+### IN-W01 CBIC home
 - Authority: Central Board of Indirect Taxes and Customs
 - URL: https://www.cbic.gov.in/
 - Section: notifications and circulars
 - Governs: rate and e-invoice notifications
 - Effective date: EMPTY
 - Retrieved: 2026-12-14 (NOT_ACCESSIBLE)
-- Facts / what to fetch: TLS certificate could not be verified by the fetch tool; not retried.
+- Facts / what to fetch: TLS certificate could not be verified by the fetch tool; not retried. (Renamed from IN-02 on 2026-12-23: the India checklist uses IN-02 for an official original.)
 - Status: DRAFT; reviewer: (empty)
 
-### IN-03 GST portal
+### IN-W02 GST portal
 - Authority: GST Network
 - URL: https://www.gst.gov.in/
 - Section: home
 - Governs: registration, returns
 - Effective date: EMPTY
 - Retrieved: 2026-12-14 (VERIFIED)
-- Facts / what to fetch: Title: 'Goods & Services Tax (GST) | Home'. Page text was unrendered template placeholders; nothing further extractable.
+- Facts / what to fetch: Title: 'Goods & Services Tax (GST) | Home'. Page text was unrendered template placeholders; nothing further extractable. (Renamed from IN-03 on 2026-12-23: the India checklist uses IN-03 for an official original.)
 - Status: DRAFT; reviewer: (empty)
 
-### IN-04 e-Invoice portal
+### IN-W03 e-Invoice portal
 - Authority: GST Network
 - URL: https://einvoice1.gst.gov.in/
 - Section: home
 - Governs: e-invoice applicability
 - Effective date: Footer 'Last Updated: 15-12-2022' (stale)
 - Retrieved: 2026-12-14 (VERIFIED)
-- Facts / what to fetch: The e-Invoice System is for GST registered person for uploading all the B2B invoices to the Invoice Registration Portal (IRP). Applicability thresholds: EMPTY, source to fetch.
+- Facts / what to fetch: The e-Invoice System is for GST registered person for uploading all the B2B invoices to the Invoice Registration Portal (IRP). Applicability thresholds: EMPTY, source to fetch. (Renamed from IN-04 on 2026-12-23: the India checklist uses IN-04 for an official original.)
+- Status: DRAFT; reviewer: (empty)
+
+### IN-04 Notification 11/2017-Central Tax (Rate), with amendments 05/2025, 15/2025, 06/2026
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1000997/ENG
+- Section: Table serial 21 (heading 9983) and 22 (heading 9984)
+- Governs: CGST rate on services
+- Effective date: 15/2025-CTR (p.1): "with effect from the 22nd day of September, 2025"
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.9: "21 Heading 9983 (Other professional, technical and business services) (i) Selling of space for advertisement in print media. 2.5 - (ii) Other professional, technical and business services other than (i) above. 9 - 22 Heading 9984 Telecommunications, broadcasting and information supply services. 9" || 15/2025-CTR (p.5): "against serial number 21, in column (3),- (A) item (ia), and the corresponding entries relating thereto in columns (4) and (5) shall be omitted; (B) for item (ii), the following item shall be substituted:- '(ii) Other professional, technical and business services other than (i) above and serial number 38 below'" || 15/2025-CTR does not change column (4) (the rate) of serial 21 item (ii) or serial 22. 05/2025-CTR and 06/2026-CTR do not mention serial 21 or 22. || The base PDF is 11/2017 as issued on 28 June 2017. Amendments between 2017 and 2024 (which inserted serial 21 item (ia) and serial 38) are NOT in the originals.
+- Status: DRAFT; reviewer: (empty)
+
+### IN-09 Notification 08/2017-Integrated Tax (Rate), with amendments 15/2025, 06/2026
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1001191/ENG
+- Section: Table serial 21-22
+- Governs: IGST rate on services
+- Effective date: p.1 of 15/2025-ITR: in force "with effect from the 22nd day of September, 2025"
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.9: "21 Heading 9983 (Other professional, technical and business (i) Selling of space for advertisement in print media. 5 - (ii) Other professional, technical and business services other than (i) above. 18 -" || 15/2025-ITR amends serial 21 in the same way as 15/2025-CTR (description of item (ii) only). Intervening 2017-2024 amendments are NOT in the originals.
+- Status: DRAFT; reviewer: (empty)
+
+### IN-10 Notification 11/2017-Union Territory Tax (Rate), with amendments 15/2025, 06/2026
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1001366/ENG
+- Section: Table serial 21-22
+- Governs: UTGST rate on services
+- Effective date: p.1 of 15/2025-UTR: in force "with effect from the 22nd day of September, 2025"
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.9: "21 Heading 9983 (Other professional, technical and business services) (i) Selling of space for advertisement in print media. 2.5 - (ii) Other professional, technical and business services other than (i) above. 9 - 22 Heading 9984 Telecommunications, broadcasting and information supply services. 9"
+- Status: DRAFT; reviewer: (empty)
+
+### IN-11 Notification 78/2020-Central Tax (HSN digits on invoices)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1000553/ENG
+- Section: Table
+- Governs: HSN/SAC digits on invoices
+- Effective date: EMPTY
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "Aggregate Turnover in the preceding Financial Year ... Number of Digits of Harmonised System of Nomenclature Code (HSN Code) ... 1. Up to rupees five crores 4 2. more than rupees five crores 6" || p.1: "Provided that a registered person having aggregate turnover up to five crores rupees in the previous financial year may not mention the number of digits of HSN Code, as specified in the corresponding entry in column (3) of the [Table] ... in a tax invoice issued ... to unregistered persons"
+- Status: DRAFT; reviewer: (empty)
+
+### IN-05a Notification 13/2020-Central Tax (e-invoice), with amendment 70/2020
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1000623/ENG
+- Section: first paragraph
+- Governs: who must e-invoice
+- Effective date: EMPTY
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "hereby notifies registered person, other than those referred to in sub-rules (2), (3), (4) and (4A) of rule 54 of the said rules, whose aggregate turnover in a financial year exceeds one hundred crore rupees" || Scope wording replaced by 04/2026 (IN-05c): "in respect of supply of goods or services or both to a registered person or for exports"
+- Status: DRAFT; reviewer: (empty)
+
+### IN-05b Notification 10/2023-Central Tax (e-invoice threshold)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1009732/ENG
+- Section: first paragraph of 13/2020
+- Governs: e-invoice turnover threshold
+- Effective date: p.1: "with effect from the 1st day of August, 2023"
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "with effect from the 1st day of August, 2023, for the words 'ten crore rupees', the words 'five crore rupees' shall be substituted."
+- Status: DRAFT; reviewer: (empty)
+
+### IN-05c Notification 04/2026-Central Tax (e-invoice scope extended)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1010781/ENG
+- Section: first paragraph of 13/2020
+- Governs: documents that need an e-invoice
+- Effective date: p.1: "This notification shall come into force on the first day of January, 2027."
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "'in respect of, - (i) supply of goods or services or both to a registered person; or (ii) supply of goods or services or both for exports; (iii) supply of goods or services or both received from an unregistered person where the tax is payable on reverse charge basis by the recipient of such goods or services or both; or (iv) import of services'"
+- Status: DRAFT; reviewer: (empty)
+
+### IN-14a Notification 14/2020-Central Tax (Dynamic QR on B2C invoices)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1000622/ENG
+- Section: first paragraph
+- Governs: B2C QR code
+- Effective date: EMPTY
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "an invoice issued by a registered person, whose aggregate turnover in a financial year exceeds five hundred crore rupees ... to an unregistered person"
+- Status: DRAFT; reviewer: (empty)
+
+### IN-14b Circular 156/12/2021-GST (Dynamic QR clarifications)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://cbic-gst.gov.in/pdf/156-12-2021-GST-Circular.pdf
+- Section: whole circular
+- Governs: B2C QR code
+- Effective date: EMPTY
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "Notification No. 14/2020 -Central Tax, dated 21st March 2020 had been issued which requires Dynamic QR Code on B2C invoice issued by taxpayers having aggregate turnover more than 500 crore rupees, w.e.f. 01.12.2020."
+- Status: DRAFT; reviewer: (empty)
+
+### IN-15 Notification 60/2020-Central Tax (FORM GST INV-01 e-invoice schema)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1000574/ENG
+- Section: FORM GST INV-01
+- Governs: e-invoice schema
+- Effective date: EMPTY
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "for FORM GST INV-01, the following form shall be substituted, namely:- 'FORM GST INV - 1 (See Rule 48) Format/Schema for e-Invoice"
+- Status: DRAFT; reviewer: (empty)
+
+### IN-07 Circular 48/22/2018-GST (services to SEZ)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://cbic-gst.gov.in/pdf/Circular_48-22-2018-GST.pdf
+- Section: para 2
+- Governs: SEZ supplies
+- Effective date: EMPTY
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.2: "Whether the benefit of zero rated supply can be allowed to all procurements by a SEZ developer or a SEZ unit such as event management services, hotel and accommodation services, consumables etc? 2.1 As per section 16(1) of the IGST Act, 'ze[ro rated supply]"
+- Status: DRAFT; reviewer: (empty)
+
+### IN-17a Notification 37/2017-Central Tax (LUT for exports)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1000836/ENG
+- Section: conditions
+- Governs: exports without IGST under LUT
+- Effective date: EMPTY
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "hereby specifies conditions and safeguards for furnishing a Letter of Undertaking in place of a Bond by a registered person who intends to supply goods or services for export without payment of integrated tax"
+- Status: DRAFT; reviewer: (empty)
+
+### IN-17b Circular 8/8/2017-GST (Bond/LUT for exports)
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://cbic-gst.gov.in/pdf/Final_Master_circular_LUT_Bond_04102017.pdf
+- Section: whole circular
+- Governs: exports without IGST under LUT
+- Effective date: EMPTY
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "Subject: Clarification on issues related to furnishing of Bond/Letter of Undertaking for exports"
+- Status: DRAFT; reviewer: (empty)
+
+### IN-18 Notification 10/2017-Integrated Tax (Rate), with amendment 08/2026-ITR
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1001188/ENG
+- Section: Table
+- Governs: reverse charge on imported services
+- Effective date: 08/2026-ITR (p.1): "This notification shall come into force with effect from the 1st day of November, 2026."
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: 08/2026-ITR (p.1): "against serial number 17, in column (3), for the figure '12', the figure '18' shall be substituted."
+- Status: DRAFT; reviewer: (empty)
+
+### IN-19 Notification 12/2017-Central Tax (Rate) (exemptions), with amendments 16/2025, 07/2026
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1000996/ENG
+- Section: Table
+- Governs: exempt services
+- Effective date: 16/2025-CTR: "shall come into force with effect from the 22nd day of September, 2025."
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "Notification No. 12/2017- Central Tax (Rate) New Delhi, the 28th June, 2017" || 16/2025-CTR (p.1): "36C Heading 9971 Services of life insurance business provided by an insurer to the insured, where the insured is not a group."
+- Status: DRAFT; reviewer: (empty)
+
+### IN-20 Notification 13/2017-Central Tax (Rate) (domestic reverse charge), with amendment 08/2026-CTR
+- Authority: Government of India, Ministry of Finance (CBIC)
+- URL: https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1000994/ENG
+- Section: Table
+- Governs: domestic reverse charge
+- Effective date: 08/2026-CTR (p.1): "This notification shall come into force with effect from the 1st day of November, 2026."
+- Retrieved: 2026-12-22 (ORIGINAL_PDF)
+- Facts / what to fetch: 08/2026-CTR (p.1): "against serial number 15, in column (3), for the figure '6', the figure '9' shall be substituted."
 - Status: DRAFT; reviewer: (empty)
 
 
@@ -376,4 +638,3 @@ Retrieval: VERIFIED = page loaded and facts quoted; NOT_ACCESSIBLE = fetch refus
 - Retrieved: 2026-12-14 (VERIFIED)
 - Facts / what to fetch: States and businesses working together to create simpler, more uniform sales and use tax systems.
 - Status: DRAFT; reviewer: (empty)
-
