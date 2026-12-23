@@ -1870,6 +1870,8 @@ class ContractCreate(BaseModel):
     billing_day: int = 1
     payment_terms: str = "net_30"
     value: Decimal = Decimal("0")
+    # UK Part C, C3: document-level discount in percent, applied to invoices generated from the contract.
+    discount_percentage: Decimal = Field(Decimal("0"), ge=0, le=100)
     currency: Optional[str] = None
     signed_by_customer: bool = False
     signed_by_org: bool = False
@@ -1891,6 +1893,7 @@ class ContractUpdate(BaseModel):
     billing_day: Optional[int] = None
     payment_terms: Optional[str] = None
     value: Optional[Decimal] = None
+    discount_percentage: Optional[Decimal] = Field(None, ge=0, le=100)
     currency: Optional[str] = None
     signed_by_customer: Optional[bool] = None
     signed_by_org: Optional[bool] = None
@@ -1924,6 +1927,7 @@ class ContractResponse(BaseModel):
     billing_day: Optional[int] = None
     payment_terms: Optional[str] = None
     value: Decimal
+    discount_percentage: Decimal = Decimal("0")
     currency: str
     signed_by_customer: bool
     signed_by_org: bool

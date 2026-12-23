@@ -116,6 +116,8 @@ class ContractService:
         if self.repo.exists(organization_id, contract_number=contract_number):
             raise AlreadyExistsException("Contract", "contract_number")
         _require_end_after_start(data.get("start_date"), data.get("end_date"))
+        if "discount_percentage" in data:
+            data["discount_percentage"] = self._valid_discount(data["discount_percentage"])
         if "currency" not in data or not data.get("currency"):
             customer = self.customer_service.get_customer(customer_id, organization_id)
             data["currency"] = customer.currency or self.config_service.get_default_currency(organization_id)
@@ -139,7 +141,13 @@ class ContractService:
         # customer signature" blocks activation until it is) stamps when.
         if data.get("signed_by_customer") and not contract.signed_by_customer and not contract.signed_at:
             data["signed_at"] = utc_now_naive()
+        if "discount_percentage" in data:
+            data["discount_percentage"] = self._valid_discount(data["discount_percentage"])
         updated = self.repo.update(contract_id, organization_id, **data)
+        if "discount_percentage" in data:
+            # C3: the value follows the discount (only lines already on the contract count).
+            self._refresh_contract_value(updated)
+            safe_commit_and_refresh(self.db, updated)
         self.audit.log(organization_id, updated_by, BillingAuditAction.UPDATE, "Contract", contract_id)
         return updated
 
@@ -591,6 +599,8 @@ class ContractService:
                 unit_price=price,
                 discount_percentage=disc_pct,
                 tax_percentage=Decimal(str(filtered.get("tax_percentage", 0))),
+                # C3: a VAT-inclusive price already contains its VAT (it was added a second time before).
+                is_tax_inclusive=bool(filtered.get("is_tax_inclusive") or False),
                 price_semantics=filtered.get("resolved_price_type") or "unit",
             )
             total_line = round_money(calc["converted_line_total"], contract.currency)
@@ -613,12 +623,60 @@ class ContractService:
 
         self.db.flush()
 
-        contract.value = round_money(grand_total, contract.currency)
+        contract.value = self._contract_value(contract, created_items, round_money(grand_total, contract.currency))
 
         # commit=False: part of the caller's transaction (quotation conversion)
         log = self.audit.log if commit else self.audit.log_no_commit
         log(organization_id, None, BillingAuditAction.UPDATE, "Contract", contract_id)
         return created_items
+
+    @staticmethod
+    def _valid_discount(value: Any) -> Decimal:
+        try:
+            pct = Decimal(str(value if value not in (None, "") else 0))
+        except Exception:
+            raise BadRequestException("Contract discount must be a number between 0 and 100.")
+        if pct < 0 or pct > 100:
+            raise BadRequestException("Contract discount must be a number between 0 and 100.")
+        return pct
+
+    def _contract_value(self, contract: Contract, items: List[ContractItem], line_sum: Decimal) -> Decimal:
+        """C3: the contract value is what an invoice for its lines would total. Without a document discount it is the
+        sum of the line totals, exactly as before. With one, the same shared calculation an invoice uses (the
+        document totals, the organization's rounding preferences, and billing.discount_before_tax) is applied."""
+        discount = Decimal(str(contract.discount_percentage or 0))
+        if discount <= 0 or not items:
+            return line_sum
+        from app.modules.billing.services.calculation_service import compute_document, discount_before_tax_enabled
+        from app.modules.billing.services.document_prefs import get_document_prefs
+
+        before_tax = discount_before_tax_enabled(contract.organization_id)
+        items_data = [{
+            "quantity": Decimal(str(i.quantity)),
+            "unit_price": Decimal(str(i.unit_price)),
+            "discount_percentage": Decimal(str(i.discount_percentage or 0)),
+            "tax_percentage": Decimal(str(i.tax_percentage or 0)),
+            "exchange_rate": Decimal("1"),
+            "is_tax_inclusive": bool(i.is_tax_inclusive),
+            "price_semantics": i.resolved_price_type or "unit",
+        } for i in items]
+        totals = CalculationService.summarize_document_totals(items_data, discount, currency=contract.currency,
+                                                              discount_before_tax=before_tax)
+        prefs = get_document_prefs(self.db, contract.organization_id)
+        if prefs.applied:
+            totals = compute_document(items_data, discount, contract.currency, prefs, discount_before_tax=before_tax)
+        return round_money(totals["total_amount"], contract.currency)
+
+    def _refresh_contract_value(self, contract: Contract) -> None:
+        items = self.db.query(ContractItem).filter(
+            ContractItem.contract_id == contract.id,
+            ContractItem.organization_id == contract.organization_id,
+        ).all()
+        if not items:
+            return                                  # a contract without lines keeps the value it was given
+        line_sum = round_money(sum((Decimal(str(i.total_amount or 0)) for i in items), Decimal("0")),
+                               contract.currency)
+        contract.value = self._contract_value(contract, items, line_sum)
 
     def get_contract_items(self, contract_id: int, organization_id: int) -> List[ContractItem]:
         contract = self.repo.get_by_id(contract_id, organization_id)
@@ -706,6 +764,8 @@ class ContractService:
                 start_date=start_date,
                 end_date=end_date,
                 value=quotation.total_amount or Decimal("0"),
+                # C3: the quotation's document discount stays on the contract (it was dropped before).
+                discount_percentage=Decimal(str(quotation.discount_percentage or 0)),
                 currency=quotation.currency or self.config_service.get_default_currency(organization_id),
                 notes=notes,
                 created_by=created_by,
@@ -727,6 +787,7 @@ class ContractService:
                         "price_source": getattr(qi, "price_source", None),
                         "base_price": getattr(qi, "base_price", None),
                         "resolved_price": getattr(qi, "resolved_price", None),
+                        "resolved_price_type": getattr(qi, "resolved_price_type", None),
                     })
                 self.set_contract_items(contract.id, organization_id, ci_data, commit=False)
 
@@ -788,6 +849,7 @@ class ContractService:
                 "price_source": getattr(ci, "price_source", None),
                 "base_price": getattr(ci, "base_price", None),
                 "resolved_price": getattr(ci, "resolved_price", None),
+                "resolved_price_type": getattr(ci, "resolved_price_type", None),
             })
 
         # Optional server-side tax resolution
@@ -835,6 +897,8 @@ class ContractService:
                 discount_percentage=disc_pct,
                 tax_percentage=tax_pct,
                 is_tax_inclusive=bool(idata.get("is_tax_inclusive", False)),
+                # C3: a lump-sum or graduated price is the line total, never multiplied by the quantity.
+                price_semantics=idata.get("resolved_price_type") or "unit",
             )
             inv_currency = inv.currency
             total_line = round_money(calc["converted_line_total"], inv_currency)
@@ -858,8 +922,12 @@ class ContractService:
                 price_source=idata.get("price_source"),
                 base_price=idata.get("base_price"),
                 resolved_price=idata.get("resolved_price"),
+                resolved_price_type=idata.get("resolved_price_type"),
             )
             self.db.add(ii)
+        # C3: the contract's document discount goes on the invoice BEFORE it is recalculated, so the shared
+        # calculation applies it (with billing.discount_before_tax on or off).
+        inv.discount_percentage = Decimal(str(contract.discount_percentage or 0))
         self.db.flush()
         # Recalculate invoice totals now that items exist (was skipped during create)
         self.invoice_service.recalculate_invoice(inv.id, organization_id)
@@ -908,8 +976,12 @@ class ContractService:
                                     v = datetime.fromisoformat(v)
                                 except ValueError:
                                     pass
+                    if k == "discount_percentage":
+                        v = self._valid_discount(v)
                     setattr(contract, k, v)
-        
+            if "discount_percentage" in new_values:
+                self._refresh_contract_value(contract)       # C3: the value follows the discount
+
         safe_commit_and_refresh(self.db, contract)
         self.db.refresh(amendment)
         self.audit.log(organization_id, changed_by, BillingAuditAction.UPDATE, "ContractAmendment", amendment.id)

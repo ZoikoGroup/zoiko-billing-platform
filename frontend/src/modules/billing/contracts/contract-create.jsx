@@ -9,7 +9,7 @@ import {
 } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate, extractArray, deductionSign } from "../../../utils/billing-helpers";
 import { getCurrencySelectOptions, amountInputProps, amountDecimalsError, UNIT_RATE_STEP, currencyStep } from "../../../utils/currency";
-import { CalculationEngine, summarizeDiscountBeforeTax } from "../utils/calculation-engine";
+import { CalculationEngine, summarizeDiscountBeforeTax, summarizeDocumentTotals } from "../utils/calculation-engine";
 import useDiscountBeforeTax from "../utils/useDiscountBeforeTax";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, useConfirmationDialog } from "../../../components/billing-shared";
@@ -464,20 +464,18 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
 
   const discountBeforeTax = useDiscountBeforeTax();
   const totals = useMemo(() => {
-    const subtotal = items.reduce((s, i) => s + parseFloat(i.quantity || 1) * parseFloat(i.unit_price || 0), 0);
+    const lines = items.map((i) => ({ ...i, quantity: i.quantity || 1 }));
     if (discountBeforeTax) {
       // UK Part B, B2: the tenant's flag is on, so the document discount reduces each line before tax (as the server does).
-      const doc = summarizeDiscountBeforeTax(items.map((i) => ({ ...i, quantity: i.quantity || 1 })), form.discount_percentage);
-      return { subtotal, itemDisc: doc.lineDiscount, quoteDisc: doc.documentDiscount, totalDisc: doc.discount,
-        afterDisc: doc.net, itemTax: doc.tax, total: doc.total };
+      const doc = summarizeDiscountBeforeTax(lines, form.discount_percentage);
+      return { subtotal: doc.grossSubtotal, itemDisc: doc.lineDiscount, quoteDisc: doc.documentDiscount,
+        totalDisc: doc.discount, afterDisc: doc.net, itemTax: doc.tax, total: doc.total };
     }
-    const itemDisc = items.reduce((s, i) => s + calcItem(i).discAmt, 0);
-    const quoteDiscPct = parseFloat(form.discount_percentage || 0);
-    const quoteDisc = subtotal * quoteDiscPct / 100;
-    const totalDisc = itemDisc + quoteDisc;
-    const afterDisc = subtotal - totalDisc;
-    const itemTax = items.reduce((s, i) => s + calcItem(i).taxAmt, 0);
-    return { subtotal, itemDisc, quoteDisc, totalDisc, afterDisc, itemTax, total: afterDisc + itemTax };
+    // UK Part C, C3: the shared document calculation, the same figures the server stores as the contract value and
+    // the invoice generated from the contract will show (VAT-inclusive lines are not taxed twice).
+    const doc = summarizeDocumentTotals(lines, form.discount_percentage);
+    return { subtotal: doc.grossSubtotal, itemDisc: doc.lineDiscount, quoteDisc: doc.documentDiscount,
+      totalDisc: doc.discount, afterDisc: doc.net, itemTax: doc.tax, total: doc.total };
   }, [items, form.discount_percentage, discountBeforeTax]);
 
   const searchQuotations = useCallback(async (term) => {
@@ -508,6 +506,8 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
       customer_id: q.customer_id,
       contract_name: q.subject || `Contract from ${q.quote_number}`,
       value: parseFloat(q.total_amount || 0),
+      // C3: the quotation's document discount stays on the contract.
+      discount_percentage: parseFloat(q.discount_percentage || 0),
       currency: q.currency || orgSettings?.default_currency || "",
     }));
     if (q.customer_id) {
@@ -582,6 +582,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
     auto_renew: form.auto_renew,
     renewal_term_days: form.renewal_term_days ? parseInt(form.renewal_term_days) : undefined,
     value: parseFloat(form.value || 0),
+    discount_percentage: Math.min(Math.max(parseFloat(form.discount_percentage || 0) || 0, 0), 100),
     currency: form.currency,
     billing_period: form.billing_period,
     billing_day: parseInt(form.billing_day || 1),
@@ -741,7 +742,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
           <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
             <div className="flex items-center justify-between mb-2">
               <p className="font-medium text-slate-800">{form.quotation_number}</p>
-              <button onClick={() => { setForm((p) => ({ ...p, quotation_id: "", quotation_number: "", value: 0 })); setQuotationItems([]); }} className="text-xs text-blue-600 hover:text-blue-800">Clear</button>
+              <button onClick={() => { setForm((p) => ({ ...p, quotation_id: "", quotation_number: "", value: 0, discount_percentage: 0 })); setQuotationItems([]); }} className="text-xs text-blue-600 hover:text-blue-800">Clear</button>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
               <div><span className="text-xs text-slate-500">Total</span><p className="font-medium">{formatDisplayCurrency(form.value, form.currency)}</p></div>
@@ -1011,6 +1012,14 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
   const renderPricingStep = () => (
     <div className="space-y-6">
       <h3 className="text-lg font-semibold text-slate-800 flex items-center gap-2"><Calculator size={20} className="text-brand-500" /> Pricing Summary</h3>
+      <div className="max-w-xs">
+        <label htmlFor="contract-discount" className="block text-sm font-medium text-slate-700 mb-1">Contract discount (%)</label>
+        <input id="contract-discount" data-testid="contract-discount" type="number" min="0" max="100" step="0.01"
+          value={form.discount_percentage}
+          onChange={(e) => setForm((p) => ({ ...p, discount_percentage: e.target.value }))}
+          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500" />
+        <p className="text-xs text-slate-500 mt-1">Applied to every invoice generated from this contract.</p>
+      </div>
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6">
         <div className="space-y-3">
           <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal ({items.length} items)</span><span className="font-medium text-slate-800">{formatDisplayCurrency(totals.subtotal, form.currency)}</span></div>

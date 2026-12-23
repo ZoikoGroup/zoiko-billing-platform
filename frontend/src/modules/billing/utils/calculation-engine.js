@@ -236,6 +236,45 @@ export const summarizeDiscountBeforeTax = (items, discountPercentage = 0) => {
   };
 };
 
+/**
+ * UK Part C, C3: a contract's document totals (lines plus the contract discount), as the server stores them in
+ * contract.value and as the invoice generated from the contract will total. It mirrors the backend's document
+ * calculation with the organization's rounding preferences (compute_document, which every organization created since
+ * the preferences exist uses): each line rounded to cents, the document discount a percentage of the sum of the
+ * rounded line nets, and the total the sum of the line totals less that discount. With options.discountBeforeTax
+ * (the tenant's billing.discount_before_tax flag) the discount reduces each line before tax instead
+ * (summarizeDiscountBeforeTax). VAT-inclusive lines have their VAT taken out, never added again.
+ * Returns { grossSubtotal, subtotal (after line discounts, net of VAT), lineDiscount, documentDiscount, discount, net,
+ * tax, total }.
+ */
+export const summarizeDocumentTotals = (items, discountPercentage = 0, options = {}) => {
+  if (options && options.discountBeforeTax) {
+    const d = summarizeDiscountBeforeTax(items, discountPercentage);
+    return { grossSubtotal: d.grossSubtotal, subtotal: d.subtotal, lineDiscount: d.lineDiscount,
+      documentDiscount: d.documentDiscount, discount: d.discount, net: d.net, tax: d.tax, total: d.total };
+  }
+  const r2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
+  const pct = Math.min(Math.max(parseFloat(discountPercentage) || 0, 0), 100);
+  let grossSubtotal = 0, net = 0, lineDiscount = 0, tax = 0, lineTotals = 0;
+  (items || []).forEach((item) => {
+    const r = CalculationEngine.calculateLineItem(item.quantity, item.unit_price, item.discount_percentage || 0, 0,
+      item.tax_percentage || 0, 1.0, Boolean(item.is_tax_inclusive));
+    const lineNet = r2(r.originalTaxableAmount);
+    const lineTax = r2(r.originalTaxAmount);
+    grossSubtotal += r.originalSubtotal;
+    lineDiscount += r2(r.originalDiscount);
+    net += lineNet;
+    tax += lineTax;
+    lineTotals += lineNet + lineTax;
+  });
+  const documentDiscount = r2((r2(net) * pct) / 100);
+  return {
+    grossSubtotal: r2(grossSubtotal), subtotal: r2(net), lineDiscount: r2(lineDiscount), documentDiscount,
+    discount: r2(lineDiscount + documentDiscount), net: r2(net - documentDiscount), tax: r2(tax),
+    total: r2(lineTotals - documentDiscount),
+  };
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Convenience helpers used by the invoice wizard UI.
 // These delegate to CalculationEngine — NO logic is duplicated here.

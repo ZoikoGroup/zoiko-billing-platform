@@ -1277,6 +1277,8 @@ class Contract(Base):
     next_billing_date   = Column(Date, nullable=True)
     payment_terms       = Column(String(50), default="net_30")
     value               = Column(Money(15, 3), default=0)
+    # UK Part C, C3: document-level discount (percent, 0-100), passed to every invoice generated from the contract.
+    discount_percentage = Column(Numeric(5, 2), nullable=False, default=0, server_default="0")
     currency            = Column(String(3), nullable=False, server_default="USD")
     signed_by_customer  = Column(Boolean, default=False)
     signed_by_org       = Column(Boolean, default=False)
@@ -1300,6 +1302,8 @@ class Contract(Base):
 
     __table_args__ = (
         UniqueConstraint("organization_id", "contract_number", name="uq_contracts_org_number"),
+        CheckConstraint("discount_percentage >= 0 AND discount_percentage <= 100",
+                        name="ck_contracts_discount_percentage_range"),
     )
 
     @property
