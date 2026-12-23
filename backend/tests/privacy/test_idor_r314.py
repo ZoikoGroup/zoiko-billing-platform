@@ -91,6 +91,10 @@ def world(db_session):
                                   last_run_at=datetime.now(timezone.utc))
     db.add(batch)
     pay = make_payment(db, w["org"].id, cust.id, amount="20.00", payment_number="PAY-IDOR-1", currency="GBP")
+    from app.modules.billing.models import Quotation                     # D-UKD-15: a quotation to probe
+    quo = Quotation(organization_id=w["org"].id, customer_id=cust.id, quote_number="QTE-IDOR-1", currency="GBP",
+                    seller_entity_id=w["entity"].id)
+    db.add(quo)
     db.commit()
 
     def first(model):
@@ -103,7 +107,7 @@ def world(db_session):
         "change_id": regime.id, "entity_id": w["entity"].id, "registration_id": first(EntityTaxRegistration).id,
         "activation_id": first(EntityTaxActivation).id, "connection_id": first(TaxProviderConnection).id,
         "operation_id": op.operation_id if op is not None else "00000000-0000-0000-0000-000000000000",
-        "batch_id": batch.id, "payment_id": pay.id,
+        "batch_id": batch.id, "payment_id": pay.id, "quotation_id": quo.id,
     }
     w["ids"], w["cust"], w["inv"], w["credit"] = ids, cust, inv, credit
     org_b = make_organization(db, code="IDORB", name="Tenant B")
@@ -125,6 +129,7 @@ ENDPOINTS = [
     ("tax summary", "GET", T + "/invoices/{invoice_id}/tax-summary", None),
     ("invoice pdf", "GET", T + "/invoices/{invoice_id}/pdf", None),
     ("ensure quote", "POST", T + "/invoices/{invoice_id}/ensure-quote", None),          # UK Part D, D2
+    ("ensure quotation", "POST", T + "/quotations/{quotation_id}/ensure-quote", None),  # D-UKD-15
     ("creditable", "GET", T + "/invoices/{invoice_id}/credit-notes/creditable", None),
     ("credit preview", "POST", T + "/invoices/{invoice_id}/credit-notes/preview", LINE),
     ("credit create", "POST", T + "/invoices/{invoice_id}/credit-notes", LINE),

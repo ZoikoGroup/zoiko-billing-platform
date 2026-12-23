@@ -131,7 +131,7 @@ class TaxExceptionService:
                         TaxQuote.document_id == invoice_id)
                 .order_by(TaxQuote.id.desc()).first())
 
-    def freshness(self, invoice: Invoice, quote: Optional[TaxQuote]) -> dict:
+    def freshness(self, invoice: Invoice, quote: Optional[TaxQuote], document_type: str = "invoice") -> dict:
         """(status, blocking reasons), judged exactly as the issuance gate would."""
         if quote is None:
             return {"status": NONE, "code": "NO_TAX_QUOTE",
@@ -145,7 +145,7 @@ class TaxExceptionService:
                     "reasons": [quote.refusal_reason or quote.stale_reason or f"The tax quote is {quote.status.name}."]}
         if quote.expires_at is not None and _aware(quote.expires_at) <= self.now():
             return {"status": EXPIRED, "code": "QUOTE_EXPIRED", "reasons": ["The tax quote has expired."]}
-        fingerprint, doc_hash = self.determination.current_fingerprints(invoice.organization_id, "invoice", invoice.id)
+        fingerprint, doc_hash = self.determination.current_fingerprints(invoice.organization_id, document_type, invoice.id)
         if fingerprint != quote.context_fingerprint:
             return {"status": STALE, "code": "QUOTE_STALE",
                     "reasons": ["Tax facts changed since the quote (registrations, activations, buyer evidence, "

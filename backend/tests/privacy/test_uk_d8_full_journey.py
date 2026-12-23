@@ -344,3 +344,117 @@ def test_a_company_whose_record_has_no_vat_number_is_asked_for_it_before_switchi
     steps = ok(admin().get(f"{CS}/GB", params={"seller_entity_id": s["eid"]}))["steps"]
     assert steps["registration"]["done"] is True and steps["review"]["vat_number_missing"] is False
     switch_on(j, client_for, s["eid"])
+
+
+def test_a_held_draft_pdf_never_shows_zero_percent(j, client_for, live):
+    """D-UKD-14, found in local testing: a governed draft whose VAT was held printed "0%" and "Supplies with no VAT
+    charged". It now says the VAT is not worked out yet; once worked out, the PDF shows 20%."""
+    from app.modules.billing.services.pdf_service import generate_invoice_pdf
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+    from tests.test_uk_vat_documents import _text
+
+    db, maker = j["db"], client_for(j["maker"])
+    plain = _product(j, "PLAIND8", "Unclassified thing")
+    inv_id = new_invoice(j, maker, live["eid"], live["buyer"], plain)
+    _held(j, client_for, inv_id)
+    db.expire_all()
+    inv = db.get(Invoice, inv_id)
+    cfg = BillingConfigurationService(db).get_configuration(j["org"].id)
+    text = _text(generate_invoice_pdf(inv, live["buyer"], inv.items, cfg, db))
+    assert "Not worked out yet" in text and "Total before VAT" in text
+    assert "0%" not in text and "no VAT charged" not in text
+    ok_id = new_invoice(j, maker, live["eid"], live["buyer"], live["saas"])
+    save(maker, ok_id)
+    db.expire_all()
+    inv = db.get(Invoice, ok_id)
+    text = _text(generate_invoice_pdf(inv, live["buyer"], inv.items, cfg, db))
+    assert "20%" in text and "Not worked out yet" not in text
+
+
+# ── quotations (D-UKD-15) ────────────────────────────────────────────────────────────────────────────────────────
+
+QUO = "/billing/quotations"
+
+
+def new_quotation(client, eid, customer, product, *, price="100", currency="GBP", typed_rate="0"):
+    """What the quotation screen does: create, add the lines (the typed rate is whatever the form held), recalculate."""
+    q = ok(client.post(QUO, json={"customer_id": customer.id, "seller_entity_id": eid, "currency": currency,
+                                  "valid_until": (TODAY + timedelta(days=30)).isoformat()}), 201)
+    ok(client.post(f"{QUO}/{q['id']}/items/bulk", json={"items": [{
+        "line_number": 1, "product_id": product.id, "description": product.name, "quantity": "1",
+        "unit_price": price, "tax_percentage": typed_rate}]}), 201)
+    return ok(client.post(f"{QUO}/{q['id']}/recalculate"))
+
+
+def test_a_quotation_gets_uk_vat_automatically(j, client_for, live, monkeypatch):
+    """Saving a quotation of the governed UK company works out 20% VAT, whatever rate the form held; sending keeps it."""
+    maker = client_for(j["maker"])
+    q = new_quotation(maker, live["eid"], live["buyer"], live["saas"], typed_rate="7")
+    assert Decimal(str(q["tax_amount"])) == Decimal("20") and Decimal(str(q["total_amount"])) == Decimal("120")
+    view = ok(maker.post(f"{T}/quotations/{q['id']}/ensure-quote"))
+    assert view["held"] is False and view["action"] == "fresh"
+    assert Decimal(str(view["quote"]["totals"]["tax_amount"])) == Decimal("20")
+    items = ok(maker.get(f"{QUO}/{q['id']}/items"))
+    assert Decimal(str(items[0]["tax_percentage"])) == Decimal("20")
+    monkeypatch.setattr("app.modules.billing.services.quote_service.send_quote_email", lambda *a, **k: True)
+    sent = ok(maker.post(f"{QUO}/{q['id']}/send"))
+    assert sent["status"].upper() == "SENT" and Decimal(str(sent["tax_amount"])) == Decimal("20")
+
+
+def test_a_held_quotation_is_never_zero_percent_and_cannot_be_sent(j, client_for, live, monkeypatch):
+    from app.modules.billing.models import Quotation
+    from app.modules.billing.services.pdf_service import generate_quote_pdf
+    from app.modules.billing.services.settings_service import BillingConfigurationService
+    from tests.test_uk_vat_documents import _text
+
+    maker = client_for(j["maker"])
+    raw = _product(j, "RAWQ8", "Unclassified quote item")
+    q = new_quotation(maker, live["eid"], live["buyer"], raw)
+    view = ok(maker.post(f"{T}/quotations/{q['id']}/ensure-quote"))
+    assert view["held"] is True and view["next_steps"]
+    monkeypatch.setattr("app.modules.billing.services.quote_service.send_quote_email", lambda *a, **k: True)
+    r = maker.post(f"{QUO}/{q['id']}/send")
+    assert r.status_code == 400 and "VAT is worked out" in r.text
+    db = j["db"]
+    db.expire_all()
+    quo = db.get(Quotation, q["id"])
+    assert quo.status.name == "DRAFT"
+    cfg = BillingConfigurationService(db).get_configuration(j["org"].id)
+    text = _text(generate_quote_pdf(quo, live["buyer"], quo.items, cfg, db))
+    assert "Not worked out yet" in text and "Total before VAT" in text and "0%" not in text
+
+
+def test_a_quotation_for_a_french_customer_or_in_euros_is_held(j, client_for, live):
+    maker = client_for(j["maker"])
+    fr = _customer(j, "Paris Quote SA", country="France")
+    ok(client_for(j["maker"]).post(f"{CS}/customers", json={"items": [{"customer_id": fr.id, "country_code": "FR"}]}))
+    for q in (new_quotation(maker, live["eid"], fr, live["saas"]),
+              new_quotation(maker, live["eid"], live["buyer"], live["saas"], currency="EUR")):
+        assert ok(maker.post(f"{T}/quotations/{q['id']}/ensure-quote"))["held"] is True
+
+
+def test_a_manual_company_quotation_is_unchanged(j, client_for, live):
+    """The typed rate still decides for a manual-tax seller, and the endpoint does nothing."""
+    in_id = ok(client_for(j["admin"]).post(f"{T}/legal-entities", json={
+        "entity_code": "INQ8", "legal_name": "Zoiko India Quote Pvt Ltd", "country_code": "IN",
+        "address_line1": "1 MG Road", "city": "Bengaluru", "postal_code": "560001"}), 201)["id"]
+    buyer = _customer(j, "Mumbai Quote Buyer", country="India")
+    maker = client_for(j["maker"])
+    q = ok(maker.post(QUO, json={"customer_id": buyer.id, "seller_entity_id": in_id, "currency": "INR"}), 201)
+    ok(maker.post(f"{QUO}/{q['id']}/items/bulk", json={"items": [{
+        "line_number": 1, "description": "Consulting", "quantity": "1", "unit_price": "1000",
+        "tax_percentage": "18"}]}), 201)
+    q = ok(maker.post(f"{QUO}/{q['id']}/recalculate"))
+    assert D(q["tax_amount"]) == D("180.00") and D(q["total_amount"]) == D("1180.00")       # typed tax, as today
+    assert ok(maker.post(f"{T}/quotations/{q['id']}/ensure-quote"))["action"] == "not_governed"
+    assert j["db"].query(TaxQuote).filter(TaxQuote.document_type == "quote", TaxQuote.document_id == q["id"]).count() == 0
+
+
+def test_another_tenant_cannot_work_out_a_quotation(j, client_for, live, db_session):
+    from tests.conftest import make_organization
+
+    q = new_quotation(client_for(j["maker"]), live["eid"], live["buyer"], live["saas"])
+    org = make_organization(db_session, code="D8OQ", name="Other Quote Org")
+    stranger = client_for(_user(db_session, "admin@d8oq.example", UserRole.ORG_ADMIN, org.id))
+    assert stranger.post(f"{T}/quotations/{q['id']}/ensure-quote").status_code == 404
+    assert stranger.get(f"{QUO}/{q['id']}").status_code == 404

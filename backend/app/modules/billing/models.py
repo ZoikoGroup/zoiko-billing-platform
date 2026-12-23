@@ -1438,6 +1438,14 @@ class Quotation(Base):
     def converted_to_invoice_number(self):
         return self.converted_invoice.invoice_number if self.converted_invoice else None
 
+    @property
+    def tax_date(self):
+        """D-UKD-15: the date governed VAT on a quotation is worked out for. A quotation has no tax point of its own (no
+        column, no migration): it is the day the quotation was made, so the estimate stays stable. The invoice made
+        from it has its own tax date and is worked out again."""
+        created = self.created_at
+        return created.date() if created is not None else None
+
     def __repr__(self):
         return f"<Quotation id={self.id} number={self.quote_number} status={self.status}>"
 

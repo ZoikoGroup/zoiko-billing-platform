@@ -1292,6 +1292,31 @@ def ensure_invoice_tax_quote(
             "freshness": result["freshness"], "next_steps": (plain_next_steps(quote) or None) if held else None}
 
 
+@router.post("/quotations/{quotation_id}/ensure-quote",
+             summary="Work out governed VAT for a draft quotation if it is not current",
+             dependencies=[Depends(get_current_billing_admin)])
+def ensure_quotation_tax_quote(
+    quotation_id: int,
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(get_current_user),
+):
+    """D-UKD-15: as /invoices/{id}/ensure-quote, for a quotation. Nothing happens for a manual-tax seller; a sent
+    quotation is never worked out again (its latest result is returned for display)."""
+    from app.modules.tax.auto_quote import ensure_quotation_quote
+    from app.modules.tax.enums import COMMITTABLE_QUOTE_STATUSES
+    from app.modules.tax.issuance_gate import plain_next_steps
+
+    result = ensure_quotation_quote(db, organization_id, current_user.id, quotation_id)
+    quote = result["quote"]
+    held = quote is None or quote.status not in COMMITTABLE_QUOTE_STATUSES
+    return {"action": result["action"], "quote": view_quote(quote) if quote is not None else None,
+            "freshness": result["freshness"],
+            "held": held and result["action"] != "not_governed",
+            "next_steps": (plain_next_steps(quote).replace("this invoice", "this quotation") or None)
+            if (held and quote is not None) else None}
+
+
 @router.get("/quotes", summary="Governed tax quotes for a document")
 def list_tax_quotes(
     document_type: str = Query(..., pattern="^(invoice|quote)$"),

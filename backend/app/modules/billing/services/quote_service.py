@@ -648,6 +648,22 @@ class QuoteService:
                 quote.items[idx].discount_amount = ci["discount_amount"]
                 quote.items[idx].tax_amount = ci["tax_amount"]
         safe_commit_and_refresh(self.db, quote)
+        # D-UKD-15: a GOVERNED seller's draft gets its VAT worked out from tax codes and the customer's tax address,
+        # replacing the typed rates. Manual sellers: nothing happens. Best effort: a failure never undoes the save.
+        from app.modules.tax.determination_service import entity_regime
+        from app.modules.tax.enums import EntityTaxRegime
+
+        if (quote.status == QuoteStatus.DRAFT
+                and entity_regime(self.db, organization_id, quote.seller_entity_id) == EntityTaxRegime.GOVERNED):
+            try:
+                from app.modules.tax.auto_quote import ensure_quotation_quote
+
+                ensure_quotation_quote(self.db, organization_id, None, quote_id)
+            except Exception:                               # noqa: BLE001 - never block saving a quotation
+                self.db.rollback()
+                logger.warning("D-UKD-15: automatic VAT failed for quotation %s", quote_id, exc_info=True)
+            quote = self.repo.get_by_id(quote_id, organization_id)
+            self.db.refresh(quote)
         return quote
 
     # ── Status Transitions ─────────────────────────────────────────────────
@@ -685,6 +701,13 @@ class QuoteService:
         quote = self.repo.get_by_id(quote_id, organization_id)
         if quote.status != QuoteStatus.DRAFT:
             raise BadRequestException("Only draft quotes can be sent")
+        # D-UKD-15: a GOVERNED seller's quotation is sent only with its VAT worked out (never 0% by default).
+        from app.modules.tax.auto_quote import quotation_vat_held
+
+        held = quotation_vat_held(self.db, organization_id, updated_by, quote_id)
+        if held:
+            raise BadRequestException(held)
+        quote = self.repo.get_by_id(quote_id, organization_id)
 
         # Discount Approval Threshold: a discount above the org's threshold
         # needs an Organization Admin (or Super Admin) to send it; billing
