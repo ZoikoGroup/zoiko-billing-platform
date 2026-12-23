@@ -78,7 +78,6 @@ export function OverviewScreen({ user, onHowItWorks }) {
   const { entities, error, loading } = useLegalEntities();
   const eligibility = useEligibility(entities);
   const progress = useSetupProgress(entities);
-  const anyLegacy = entities.some((e) => regimeIs(e.tax_regime, "LEGACY_MANUAL"));
   const missingCount = entities.filter(entityIncomplete).length;
   return (
     <div className="space-y-6" aria-labelledby="t1-title" role="region">
@@ -103,7 +102,6 @@ export function OverviewScreen({ user, onHowItWorks }) {
             </div>
           ) : (
             <>
-              {anyLegacy && <LegacyNotice />}
               <ul className="space-y-4">
                 {entities.map((e) => (
                   <CompanyCard key={e.id} entity={e} name={entityDisplayName(e)} incomplete={entityIncomplete(e)} progress={progress[e.id]} eligibility={eligibility[e.id]} />

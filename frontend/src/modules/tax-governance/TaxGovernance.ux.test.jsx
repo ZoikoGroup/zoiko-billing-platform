@@ -320,3 +320,35 @@ describe("axe (WCAG 2.2 AA, what jsdom can check)", () => {
     expect(await axe(dialog, WCAG)).toHaveNoViolations();
   });
 });
+
+describe("Overview polish (23 Dec 2026)", () => {
+  it("the legacy manual paragraph is not in the companies list; a tooltip next to the Manual tax pill carries it", async () => {
+    svc.listLegalEntities.mockResolvedValue({ items: [ent({ tax_regime: "LEGACY_MANUAL" })], next_cursor: null });
+    mount("overview");
+    await screen.findByTestId("regime-pill");
+    expect(screen.queryByText(/Legacy manual tax:/)).toBeNull();
+    const info = screen.getByTestId("manual-tax-info");
+    expect(screen.queryByTestId("manual-tax-tip")).toBeNull();
+    fireEvent.focus(info);
+    expect(screen.getByTestId("manual-tax-tip")).toHaveTextContent(/Legacy manual tax: invoices keep using your Tax Rates settings exactly as today/);
+    fireEvent.keyDown(info, { key: "Escape" });
+    expect(screen.queryByTestId("manual-tax-tip")).toBeNull();
+  });
+
+  it("Who approves what is one short line with a Details link to the Approvals setup card", async () => {
+    approver.status.mockResolvedValue({ message: "You're the only admin: you approve your own credit notes. Tax activations are approved by Zoiko." });
+    mount("overview");
+    expect(await screen.findByTestId("approver-message")).toHaveTextContent(/^You're the only admin: you approve your own credit notes\.$/);
+    expect(screen.getByTestId("approver-details")).toHaveAttribute("href", "/billing/approvals#approval-setup");
+  });
+
+  it("each attention row names the exact fix", async () => {
+    svc.listLegalEntities.mockResolvedValue({ items: [ent({ legal_name: "NA" })], next_cursor: null });
+    svc.getFailedCalculationsReport.mockResolvedValue({ total: 2, by_reason: [] });
+    svc.listFinanceApprovals.mockResolvedValue({ items: [{ id: 1 }] });
+    mount("overview");
+    expect(await screen.findByRole("link", { name: /1 company needs details completed.*Complete details/ })).toHaveAttribute("href", "/billing/tax/governance/entities");
+    expect(await screen.findByRole("link", { name: /2 open exceptions.*Review exceptions/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /1 change waiting for approval.*Review approvals/ })).toHaveAttribute("href", "/billing/approvals");
+  });
+});

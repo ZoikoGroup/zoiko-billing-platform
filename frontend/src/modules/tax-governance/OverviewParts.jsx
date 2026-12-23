@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, CheckCircle2, HelpCircle, Info, ShieldCheck } from "lucide-react";
 
@@ -8,6 +8,7 @@ import { getApproverStatus } from "../../service/userManagementService";
 import { regimeIs } from "./regime";
 import { pendingChange, setupSteps, trackSteps } from "./SetupStepper";
 import { introFor } from "../approvals/ApprovalsPage";
+import { firstSentence } from "../approvals/approvalsUi";
 import { getFailedCalculationsReport, getLiabilityReport, listFinanceApprovals } from "./governanceService";
 import { formatMoney } from "./money";
 import { canReadTaxReports } from "./ReportsScreen";
@@ -68,7 +69,26 @@ export function RegimePill({ regime, id }) {
     <>
       <StatusPill tone={governed ? "blue" : "neutral"} title={help} aria-describedby={help ? id : undefined} data-testid="regime-pill">{text}</StatusPill>
       {help ? <span id={id} className="sr-only">{help}</span> : null}
+      {manual ? <ManualTaxInfo /> : null}
     </>
+  );
+}
+
+const MANUAL_TIP = "Legacy manual tax: invoices keep using your Tax Rates settings exactly as today. Nothing on these screens changes an invoice until a switch to Governed is proposed and approved by Zoiko's tax approver.";
+
+/** Info icon next to the "Manual tax" pill: the legacy-manual explanation as a tooltip (hover, focus, or tap). */
+export function ManualTaxInfo() {
+  const [open, setOpen] = useState(false);
+  const tipId = useId();
+  return (
+    <span className="relative inline-flex" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <button type="button" aria-label="About manual tax" aria-describedby={open ? tipId : undefined} aria-expanded={open} data-testid="manual-tax-info"
+        onClick={() => setOpen((v) => !v)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
+        className="inline-flex h-11 w-11 items-center justify-center rounded-full text-slate-600 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 md:h-7 md:w-7">
+        <Info size={15} aria-hidden="true" />
+      </button>
+      {open ? <span id={tipId} role="tooltip" data-testid="manual-tax-tip" className="absolute left-0 top-full z-20 mt-1 w-64 rounded-xl border border-slate-200 bg-white p-3 text-xs font-normal text-slate-800 shadow-sm">{MANUAL_TIP}</span> : null}
+    </span>
   );
 }
 
@@ -222,9 +242,9 @@ export function AttentionColumn({ missingCount, user, onHowItWorks }) {
   const [approver] = useLoaded(() => getApproverStatus(), user?.role === "org_admin");
   const missing = missingCount;
   const items = [];
-  if (missing) items.push({ key: "missing", text: `${missing} ${missing === 1 ? "company needs" : "companies need"} details completed`, to: `${BASE}/entities` });
-  if (exc.data?.total) items.push({ key: "exc", text: `${exc.data.total} open ${exc.data.total === 1 ? "exception" : "exceptions"}`, to: "/billing/tax/exceptions" });
-  if (held.data?.length) items.push({ key: "held", text: `${held.data.length} ${held.data.length === 1 ? "change" : "changes"} waiting for approval`, to: "/billing/approvals" });
+  if (missing) items.push({ key: "missing", text: `${missing} ${missing === 1 ? "company needs" : "companies need"} details completed`, action: "Complete details", to: `${BASE}/entities` });
+  if (exc.data?.total) items.push({ key: "exc", text: `${exc.data.total} open ${exc.data.total === 1 ? "exception" : "exceptions"}`, action: "Review exceptions", to: "/billing/tax/exceptions" });
+  if (held.data?.length) items.push({ key: "held", text: `${held.data.length} ${held.data.length === 1 ? "change" : "changes"} waiting for approval`, action: "Review approvals", to: "/billing/approvals" });
   // Same wording as Approvals / User Management: the server's message, or, when the organization has a Finance Approver (no
   // message), Approvals' own one-line intro. Shown whenever the status could be read, on every screen size.
   const known = Boolean(approver.data);
@@ -239,7 +259,8 @@ export function AttentionColumn({ missingCount, user, onHowItWorks }) {
             {items.map((i) => (
               <li key={i.key}>
                 <Link to={i.to} className="flex min-h-11 items-center justify-between gap-2 rounded py-2 text-sm font-medium text-slate-900 hover:text-blue-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-100">
-                  {i.text}<ArrowRight size={15} aria-hidden="true" />
+                  <span className="min-w-0">{i.text}</span>
+                  <span className="inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold text-blue-800 dark:text-blue-300">{i.action}<ArrowRight size={15} aria-hidden="true" /></span>
                 </Link>
               </li>
             ))}
@@ -248,7 +269,8 @@ export function AttentionColumn({ missingCount, user, onHowItWorks }) {
       </Side>
       {message ? (
         <Side title="Who approves what" id="who-title">
-          <p className="text-sm text-slate-700 dark:text-slate-200" data-testid="approver-message">{message}</p>
+          <p className="text-sm text-slate-700 dark:text-slate-200" data-testid="approver-message">{firstSentence(message)}</p>
+          <Link to="/billing/approvals#approval-setup" data-testid="approver-details" className={`mt-2 inline-flex min-h-11 items-center gap-1 text-sm md:min-h-0 ${LINK}`}>Details <ArrowRight size={14} aria-hidden="true" /></Link>
         </Side>
       ) : null}
       <Side title="Manual or governed?" id="explain-title">
