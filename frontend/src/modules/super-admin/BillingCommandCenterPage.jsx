@@ -41,6 +41,7 @@ import {
   listBillingRecentActivity,
 } from "../../service/commandCenterService";
 import { FinancialSummaryStrip } from "./FinancialSummaryCards";
+import { parseInstant } from "../../utils/billing-helpers";
 
 const POLL_INTERVAL_MS = 45000;
 
@@ -498,7 +499,7 @@ export default function BillingCommandCenterPage({ embedded = false } = {}) {
         }`}
         actions={
           <span className="whitespace-nowrap text-[11px] text-slate-400">
-            Refreshed {ov.generated_at ? new Date(ov.generated_at).toLocaleTimeString() : "—"}
+            Refreshed {ov.generated_at ? parseInstant(ov.generated_at)?.toLocaleTimeString() ?? "—" : "—"}
             {" · auto-refreshes every minute"}
           </span>
         }

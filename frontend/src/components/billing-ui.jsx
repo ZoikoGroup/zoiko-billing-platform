@@ -17,6 +17,7 @@ import { Children, cloneElement, createContext, isValidElement, useContext, useE
 import { createPortal } from "react-dom";
 import { Link, useInRouterContext } from "react-router-dom";
 import useMediaQuery, { BELOW_MD, BELOW_SM } from "../hooks/useMediaQuery";
+import { parseInstant } from "../utils/billing-helpers";
 import {
   ArrowLeft,
   MoreHorizontal,
@@ -1993,8 +1994,8 @@ export function useUnsavedChangesGuard(dirty, message = "You have unsaved change
 
 function formatTimelineTimestamp(value) {
   if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
+  const date = parseInstant(value);               // server times without a zone are UTC
+  if (!date) return "—";
   return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 

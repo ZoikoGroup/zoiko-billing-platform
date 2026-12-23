@@ -6,6 +6,7 @@ import { PageHeader } from "../../components/billing-ui";
 import { ErrorState, Spinner, EmptyState } from "../../components/billing-shared";
 import { formatMoney } from "../tax-governance/money";
 import PanelSection from "./PanelSection";
+import { parseInstant } from "../../utils/billing-helpers";
 
 const CODE_TEXT = {
   AMOUNT_MISMATCH: "Amount differs from the Billing payment",
@@ -21,8 +22,8 @@ const CODE_TEXT = {
   DISPUTE_NOT_FOUND: "No dispute recorded in Billing for this Stripe dispute",
 };
 
-const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—");
-const fmtDateTime = (iso) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : null);
+const fmtDate = (iso) => (iso ? parseInstant(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+const fmtDateTime = (iso) => (iso ? parseInstant(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : null);
 
 /** The sentence at the top. It never says "no mismatches" unless payouts were actually checked. */
 export function headline(data) {

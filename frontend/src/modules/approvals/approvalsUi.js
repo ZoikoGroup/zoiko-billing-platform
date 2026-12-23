@@ -1,3 +1,5 @@
+import { parseInstant } from "../../utils/billing-helpers";
+
 // Small presentation helpers for the Approvals inbox (23 Dec 2026). They only format what the API returned.
 
 export const money = (amount, currency) => {
@@ -6,8 +8,8 @@ export const money = (amount, currency) => {
   return `${currency ? `${currency} ` : ""}${Number.isFinite(n) ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : amount}`;
 };
 
-// The server stores times in UTC and may send them without a zone ("2026-12-23T06:54:00"): read those as UTC, not local time.
-export const toDate = (iso) => new Date(typeof iso === "string" && /T\d\d:\d\d/.test(iso) && !/(Z|[+-]\d\d:?\d\d)$/.test(iso) ? `${iso}Z` : iso);
+// Server times without a zone ("2026-12-23T06:54:00") are UTC: the shared parseInstant reads them that way (BUG-4).
+export const toDate = (iso) => parseInstant(iso) || new Date(NaN);
 
 export const fullDate = (iso) => (iso ? toDate(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
 

@@ -81,3 +81,29 @@ export async function runAxe(page, { include } = {}) {
     }));
   }, [WCAG_TAGS, include || null]);
 }
+
+// ── Approvals inbox (redesigned 23 Dec 2026): list address, row, review drawer, confirmation dialog ──────────────────────
+/** The list address. type: tax | credit | debit | period | export (omit for every type). "All" tab, so a request you cannot decide is listed too. */
+export const approvalsUrl = (type) => `/billing/approvals?tab=all${type ? `&type=${type}` : ""}`;
+/** Every request row (table row or card). Narrow it with .filter({ hasText }) or getByTestId("approval-<type>:<id>"). */
+export const approvalRows = (page) => page.getByTestId(/^approval-[a-z_]+:/);
+export const approvalRow = (page, text) => approvalRows(page).filter({ hasText: text });
+/** Opens the review drawer of a row and returns it. Approve / Reject are inside it. */
+export async function openReview(page, row) {
+  await row.getByRole("button", { name: /^Review / }).click();
+  return page.getByTestId("review-drawer");
+}
+/** The Approve / Reject confirmation dialog (the drawer is a dialog too, so a bare getByRole("dialog") is ambiguous). */
+export const confirmDialog = (page) => page.getByRole("dialog", { name: /^(Approve|Reject): / });
+/** The full situation text, shown under "Learn more" in the "How approvals work here" card. */
+export async function openLearnMore(page) {
+  const banner = page.getByTestId("fallback-banner");
+  if (!(await banner.isVisible().catch(() => false))) await page.getByRole("button", { name: "Learn more" }).click();
+  return banner;
+}
+/** Opens the review drawer of a row, clicks Approve / Reject (verb) there and returns the confirmation dialog. */
+export async function startDecision(page, row, verb) {
+  const drawer = await openReview(page, row);
+  await drawer.getByRole("button", { name: new RegExp(`^${verb} `) }).click();
+  return confirmDialog(page);
+}

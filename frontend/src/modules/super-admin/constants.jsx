@@ -1,4 +1,5 @@
 import { StatusBadge } from "../../components/billing-shared";
+import { parseInstant } from "../../utils/billing-helpers";
 
 /**
  * Shared Super Admin commercial-plane presentation constants.
@@ -455,8 +456,8 @@ export function TrialProgressBar({ trial }) {
  */
 export function formatDateTime(value) {
   if (value === null || value === undefined || value === "") return "—";
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
+  const date = parseInstant(value);               // server times without a zone are UTC
+  if (!date) return "—";
   return date.toLocaleString([], {
     year: "numeric",
     month: "short",

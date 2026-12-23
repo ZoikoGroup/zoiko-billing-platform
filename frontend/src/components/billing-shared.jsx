@@ -15,11 +15,12 @@ import { ExecutiveSummary } from "./executive-summary";
 import { accentOf, KpiRing, KpiSparkline, percentOf } from "./kpi-visuals";
 import { CrumbLink, OverflowMenu } from "./billing-ui";
 import useMediaQuery, { BELOW_SM } from "../hooks/useMediaQuery";
+import { parseInstant } from "../utils/billing-helpers";
 
 export function formatLastUpdated(value, options = { hour: "2-digit", minute: "2-digit" }) {
   if (value === null || value === undefined || value === "") return null;
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
+  const date = value instanceof Date ? value : parseInstant(value);   // server times without a zone are UTC
+  if (!date || Number.isNaN(date.getTime())) return null;
   return date.toLocaleTimeString([], options);
 }
 

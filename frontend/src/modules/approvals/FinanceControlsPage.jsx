@@ -7,6 +7,7 @@ import {
   listApprovalLimits, listPeriodCloses, previewPeriodClose, proposeApprovalLimit, requestPeriodClose, requestPeriodReopen,
 } from "../../service/approvalsService";
 import { listLegalEntities } from "../tax-governance/governanceService";
+import { parseInstant } from "../../utils/billing-helpers";
 
 /* Finance controls (16 Dec 2026): tenant period close and approval limits, inside the finance area.
  * The Org Admin asks; the Finance Approver decides in Approvals. Nothing here changes a document by itself. */
@@ -16,7 +17,7 @@ const STATUS = {
   closed_override: ["Closed over discrepancies", "bg-orange-100 text-orange-900"], rejected: ["Rejected", "bg-red-100 text-red-900"],
   reopen_pending: ["Reopen waiting", "bg-amber-100 text-amber-900"], reopened: ["Open again", "bg-emerald-100 text-emerald-900"],
 };
-const when = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" }) : "—");
+const when = (iso) => (iso ? (parseInstant(iso) || new Date(iso)).toLocaleDateString(undefined, { dateStyle: "medium" }) : "—");
 const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7); };
 
 function PeriodClose({ canRequest }) {
