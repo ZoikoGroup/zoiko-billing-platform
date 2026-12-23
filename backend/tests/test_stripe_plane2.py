@@ -218,14 +218,14 @@ class TestInvoicePaymentFlow:
         _org(db, org_id=1); _customer(db, org_id=1, cust_id=1)
         inv = _invoice(db, org_id=1, customer_id=1, inv_id=1, total=100.0)
         with patch("app.modules.billing.services.stripe_service._stripe_module"):
-            StripeService(db)._handle_checkout_session_completed({"id":"cs1","payment_status":"paid","payment_intent":"pi_001","metadata":{"organization_id":"1","invoice_id":"1"}}, organization_id=1)
+            StripeService(db)._handle_checkout_session_completed({"id":"cs1","payment_status":"paid","payment_intent":"pi_001","amount_total":10000,"currency":"usd","metadata":{"organization_id":"1","invoice_id":"1"}}, organization_id=1)
         db.refresh(inv); payments = db.query(Payment).filter_by(organization_id=1).all()
         assert len(payments) == 1 and payments[0].status == PaymentStatus.CLEARED
         assert db.query(PaymentAllocation).filter_by(payment_id=payments[0].id).count() == 1
         assert inv.status == InvoiceStatus.PAID
     def test_checkout_completed_idempotent(self, db):
         _org(db, org_id=1); _customer(db, org_id=1, cust_id=1); _invoice(db, org_id=1, customer_id=1, inv_id=1, total=50.0)
-        evt = {"id":"cs2","payment_status":"paid","payment_intent":"pi_002","metadata":{"organization_id":"1","invoice_id":"1"}}
+        evt = {"id":"cs2","payment_status":"paid","payment_intent":"pi_002","amount_total":5000,"currency":"usd","metadata":{"organization_id":"1","invoice_id":"1"}}
         with patch("app.modules.billing.services.stripe_service._stripe_module"):
             svc = StripeService(db); svc._handle_checkout_session_completed(evt, organization_id=1); svc._handle_checkout_session_completed(evt, organization_id=1)
         assert db.query(Payment).filter_by(organization_id=1).count() == 1

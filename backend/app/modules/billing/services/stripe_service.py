@@ -18,7 +18,7 @@ from app.core.time_utils import utc_now_naive
 import logging
 import uuid
 from datetime import date, datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -82,6 +82,16 @@ def _to_cents(amount, currency: Optional[str] = None) -> int:
         raise BadRequestException("Amount cannot be negative")
     digits = get_currency_decimal_digits((currency or "USD").upper())
     return int((value * (Decimal(10) ** digits)).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+class PaymentHold(Exception):
+    """UK Part B, B1: a money-movement event that must not be booked (wrong or missing currency, unusable amount).
+    The inbox row becomes `quarantined` and a person is alerted; nothing is recorded, converted or refunded."""
+
+    def __init__(self, reason: str, invoice_id: Optional[int] = None):
+        super().__init__(reason)
+        self.reason = reason
+        self.invoice_id = invoice_id
 
 
 def _from_cents(cents, currency: Optional[str] = None) -> Decimal:
@@ -1018,6 +1028,14 @@ class StripeService:
             return self._finalize_event(event_id, org_id, "processed", None, None, event_type, event_account)
         try:
             result = handler(data_object, org_id, event_account)
+        except PaymentHold as hold:
+            # B1: stored safely and acknowledged; quarantined (never `failed`, so it is not retried into a dead
+            # letter) and a person is alerted. An operator replay reaches the same hold again.
+            self.db.rollback()
+            logger.warning("[stripe] Webhook %s (%s) held: %s", event_id, event_type, hold.reason)
+            self._report_payment_hold_attention(org_id, event_id, event_type, hold)
+            return self._finalize_event(event_id, org_id, "quarantined", {"action": "held", "reason": hold.reason},
+                                        hold.reason, event_type, event_account)
         except Exception as e:
             logger.exception("[stripe] Webhook %s (%s) handler failed", event_id, event_type)
             self.db.rollback()
@@ -1316,6 +1334,70 @@ class StripeService:
 
     # ── Payment recording shared by the money-movement handlers ────────────
 
+    def _expected_currency(self, document_currency: Optional[str]) -> Optional[str]:
+        """The currency a payment for this document must be in: its own currency, else the same resolution that
+        creates the charge (_resolve_and_validate_currency). None when that resolution refuses."""
+        if document_currency and str(document_currency).strip():
+            return str(document_currency).strip().upper()
+        try:
+            return self._resolve_and_validate_currency(None).upper()
+        except BadRequestException:
+            return None
+
+    def _verified_payment_amount(self, document_currency: Optional[str], minor_amount: Any,
+                                 event_currency: Any, invoice_id: Optional[int] = None) -> Optional[Decimal]:
+        """B1: the amount a webhook may book, checked BEFORE any side effect. Returns the amount, None for a zero
+        amount (record nothing), or raises PaymentHold. Never converts a currency."""
+        expected = self._expected_currency(document_currency)
+        got = str(event_currency).strip().upper() if event_currency is not None else ""
+        if not got:
+            raise PaymentHold(f"Payment currency is missing (invoice currency {expected or 'unknown'})", invoice_id)
+        if expected is None:
+            raise PaymentHold(f"Invoice currency cannot be resolved; payment currency is {got}", invoice_id)
+        if got != expected:
+            raise PaymentHold(f"Payment currency {got} does not match invoice currency {expected}", invoice_id)
+        if minor_amount is None or (isinstance(minor_amount, str) and not minor_amount.strip()):
+            raise PaymentHold("Payment amount is missing", invoice_id)
+        if isinstance(minor_amount, bool):
+            raise PaymentHold("Payment amount is not a whole number of minor units", invoice_id)
+        try:
+            value = Decimal(str(minor_amount))
+        except (InvalidOperation, ValueError):
+            raise PaymentHold("Payment amount is not a whole number of minor units", invoice_id)
+        if not value.is_finite() or value != value.to_integral_value():
+            raise PaymentHold("Payment amount is not a whole number of minor units", invoice_id)
+        if value < 0:
+            raise PaymentHold("Payment amount is negative", invoice_id)
+        if value == 0:
+            return None
+        return _from_cents(int(value), expected)
+
+    def _report_payment_hold_attention(self, organization_id: Optional[int], event_id: Optional[str],
+                                       event_type: Optional[str], hold: "PaymentHold") -> None:
+        """B1: P1 Attention item for a held payment event (one per event; a replay counts another occurrence).
+        Only the event id, type, invoice id and the short reason: never the payload or any token."""
+        try:
+            from app.modules.super_admin.attention_service import AttentionService
+            from app.modules.super_admin.models import AttentionSeverity
+
+            where = f" for invoice id {hold.invoice_id}" if hold.invoice_id else ""
+            AttentionService(self.db).report_or_update(
+                source="stripe_payment_held",
+                source_key=f"stripe_payment_held:{event_id}",
+                title=f"Stripe payment held: {event_type} {event_id}",
+                description=(
+                    f"{hold.reason}{where}. Nothing was recorded, allocated, converted or refunded. "
+                    "The customer's money may already have been taken in Stripe: a person must review this payment "
+                    "and, if it should not stand, refund it in Stripe."
+                ),
+                base_severity=AttentionSeverity.P1,
+                organization_id=organization_id,
+            )
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            logger.exception("[stripe] Failed to report Attention item for held event %s", event_id)
+
     def _record_cleared_payment(
         self,
         organization_id: int,
@@ -1338,9 +1420,10 @@ class StripeService:
         hold a real `pi_...` id or NULL (other code, including the
         reconciliation engine, relies on that invariant).
         """
-        amount = amount or Decimal(str(invoice.balance_due if invoice.balance_due is not None else invoice.total_amount or 0))
-        if amount <= 0:
-            raise BadRequestException("Cannot record a zero-amount payment")
+        # B1: every caller is a webhook handler and passes the amount it verified (_verified_payment_amount). There
+        # is no fallback to the invoice balance: a missing amount must never book the whole balance.
+        if amount is None or Decimal(str(amount)) <= 0:
+            raise BadRequestException("Cannot record a payment without a verified positive amount")
         customer_id = invoice.customer_id
         payment_number = self.sequence_service.next_number(
             organization_id, "payment", "PAY-", NumberFormat.PREFIX_YYYY_SEQ, SequenceReset.ANNUALLY,
@@ -1453,6 +1536,11 @@ class StripeService:
         ).first()
         if invoice is None:
             return {"action": "ignored", "reason": "invoice not found for the given organization_id"}
+        # B1: verify currency and amount before any side effect (P11: what the customer actually paid).
+        paid_amount = self._verified_payment_amount(invoice.currency, data_object.get("amount_total"),
+                                                    data_object.get("currency"), invoice.id)
+        if paid_amount is None:
+            return {"action": "ignored", "reason": f"zero amount (payment_status={data_object.get('payment_status')})"}
         payment_intent_id = data_object.get("payment_intent")
         charge_id = None
         if payment_intent_id:
@@ -1467,16 +1555,9 @@ class StripeService:
         invoice.stripe_checkout_session_id = data_object.get("id")
         if data_object.get("invoice"):
             invoice.stripe_invoice_id = data_object.get("invoice")
-        # P11: record what the customer actually paid (amount_total), not the
-        # invoice balance at webhook time. If it exceeds the balance (credit note
-        # applied after the session was created, or PSP tax added by Stripe), the
-        # excess stays as an unapplied payment (never dropped, never auto-refunded).
-        # Only trusted when the session currency matches the invoice currency.
-        paid_amount = None
-        session_total = data_object.get("amount_total")
-        session_currency = str(data_object.get("currency") or "").upper()
-        if session_total and session_currency == str(invoice.currency or "").upper():
-            paid_amount = _from_cents(session_total, invoice.currency)
+        # P11: record what the customer actually paid (amount_total, verified above), not the invoice balance at
+        # webhook time. If it exceeds the balance (credit note applied after the session was created, or PSP tax
+        # added by Stripe), the excess stays as an unapplied payment (never dropped, never auto-refunded).
         payment = self._record_cleared_payment(
             organization_id=invoice.organization_id,
             invoice=invoice,
@@ -1518,11 +1599,18 @@ class StripeService:
             # identifier we ourselves stored on exactly one of our own
             # invoices — a trustworthy tenant-resolution path independent of
             # the (possibly missing/wrong) event metadata organization_id.
-            invoice = self.db.query(Invoice).filter(
-                Invoice.stripe_payment_intent_id == payment_intent_id,
-            ).first()
+            fallback = self.db.query(Invoice).filter(Invoice.stripe_payment_intent_id == payment_intent_id)
+            if organization_id:
+                # B1: when the event's tenant is known, the stored id may only find that tenant's invoice.
+                fallback = fallback.filter(Invoice.organization_id == int(organization_id))
+            invoice = fallback.first()
         if invoice is None:
             return {"action": "ignored", "reason": "no matching invoice"}
+        # B1: verify currency and amount before any side effect, including clearing a PROCESSING payment.
+        amount = self._verified_payment_amount(invoice.currency, data_object.get("amount_received"),
+                                               data_object.get("currency"), invoice.id)
+        if amount is None:
+            return {"action": "ignored", "reason": "zero amount received"}
 
         # The invoice fallback above may establish the tenant when legacy
         # processor metadata is absent. Use that trusted local ownership for
@@ -1553,8 +1641,6 @@ class StripeService:
 
         latest_charge = data_object.get("latest_charge")
         charge_id = latest_charge if isinstance(latest_charge, str) else None
-        amount_cents = data_object.get("amount_received")
-        amount = _from_cents(amount_cents, invoice.currency) if amount_cents else None
         pm_data = data_object.get("payment_method")
         pm_id = pm_data if isinstance(pm_data, str) else None
         payment = self._record_cleared_payment(
@@ -1615,9 +1701,11 @@ class StripeService:
                 Invoice.organization_id == int(organization_id),
             ).first()
         if invoice is None and data_object.get("id"):
-            invoice = self.db.query(Invoice).filter(
-                Invoice.stripe_invoice_id == data_object.get("id"),
-            ).first()
+            fallback = self.db.query(Invoice).filter(Invoice.stripe_invoice_id == data_object.get("id"))
+            if organization_id:
+                # B1: when the event's tenant is known, the stored id may only find that tenant's invoice.
+                fallback = fallback.filter(Invoice.organization_id == int(organization_id))
+            invoice = fallback.first()
         if invoice is None and metadata.get("subscription_id"):
             try:
                 sub_id = int(metadata["subscription_id"])
@@ -1626,11 +1714,20 @@ class StripeService:
             if sub_id and organization_id:
                 sub = self.subscription_service.get_subscription(sub_id, int(organization_id))
                 if sub:
+                    # B1: check the payment against the subscription's currency BEFORE generating an invoice.
+                    if self._verified_payment_amount(getattr(sub, "currency", None), data_object.get("amount_paid"),
+                                                     data_object.get("currency")) is None:
+                        return {"action": "ignored", "reason": "zero amount paid"}
                     result = self.subscription_service.generate_invoice(sub_id, int(organization_id), SYSTEM_ACTOR)
                     if not result.get("skipped"):
                         invoice = self.invoice_service.get_invoice(result["invoice_id"], int(organization_id))
         if invoice is None:
             return {"action": "ignored", "reason": "no matching local invoice"}
+        # B1: verify currency and amount before any side effect.
+        paid = self._verified_payment_amount(invoice.currency, data_object.get("amount_paid"),
+                                             data_object.get("currency"), invoice.id)
+        if paid is None:
+            return {"action": "ignored", "reason": "zero amount paid"}
         payment_intent_id = data_object.get("payment_intent")
         # WEB-4: some invoice.paid events carry NO PaymentIntent at all (e.g.
         # non-card subscription invoices paid via a source with no PI, such
@@ -1650,7 +1747,7 @@ class StripeService:
             organization_id=invoice.organization_id,
             invoice=invoice,
             payment_intent_id=payment_intent_id,
-            amount=_from_cents(data_object.get("amount_paid"), invoice.currency) if data_object.get("amount_paid") else None,
+            amount=paid,
             notes=f"Stripe invoice {data_object.get('id')} paid",
             idempotency_key=fallback_idempotency_key,
         )

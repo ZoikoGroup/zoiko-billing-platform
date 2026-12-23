@@ -299,7 +299,7 @@ class TestDisputeAttribution:
         svc = StripeService(db)
         # checkout.session.completed carries NO charge id...
         svc._handle_checkout_session_completed(
-            {"id": "cs9", "payment_status": "paid", "payment_intent": "pi_ck",
+            {"id": "cs9", "payment_status": "paid", "payment_intent": "pi_ck", "amount_total": 10000, "currency": "usd",
              "metadata": {"organization_id": "1", "invoice_id": "1"}},
             organization_id=1,
         )
@@ -307,7 +307,7 @@ class TestDisputeAttribution:
         assert payment.gateway_charge_id is None
         # ...payment_intent.succeeded then arrives with latest_charge → backfill.
         svc._handle_payment_intent_succeeded(
-            {"id": "pi_ck", "latest_charge": "ch_late", "amount_received": 10000,
+            {"id": "pi_ck", "latest_charge": "ch_late", "amount_received": 10000, "currency": "usd",
              "metadata": {"organization_id": "1", "invoice_id": "1"}},
             organization_id=1,
         )
@@ -319,7 +319,7 @@ class TestDisputeAttribution:
         _invoice(db, 1, 1, 1)
         svc = StripeService(db)
         svc._handle_checkout_session_completed(
-            {"id": "cs10", "payment_status": "paid", "payment_intent": "pi_dp",
+            {"id": "cs10", "payment_status": "paid", "payment_intent": "pi_dp", "amount_total": 10000, "currency": "usd",
              "metadata": {"organization_id": "1", "invoice_id": "1"}},
             organization_id=1,
         )
@@ -458,7 +458,7 @@ class TestConnectWebhookRouting:
         svc = StripeService(db)
         good_event = {
             "id": "evt_retry", "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_r", "payment_status": "paid",
+            "data": {"object": {"id": "cs_r", "payment_status": "paid", "amount_total": 10000, "currency": "usd",
                                 "payment_intent": "pi_rt",
                                 "metadata": {"organization_id": "1", "invoice_id": "1"}}},
         }

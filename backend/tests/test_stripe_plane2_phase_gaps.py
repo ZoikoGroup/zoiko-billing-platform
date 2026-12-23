@@ -207,7 +207,7 @@ class TestInvoicePaidDedupWithoutPaymentIntent:
         _org(db, org_id=1); _customer(db, org_id=1, cust_id=1)
         _invoice(db, org_id=1, customer_id=1, inv_id=1, total=75.0)
         evt = {
-            "id": "in_no_pi", "payment_intent": None, "amount_paid": 7500,
+            "id": "in_no_pi", "payment_intent": None, "amount_paid": 7500, "currency": "usd",
             "metadata": {"organization_id": "1", "invoice_id": "1"},
         }
         svc = StripeService(db)
@@ -226,7 +226,7 @@ class TestInvoicePaidDedupWithoutPaymentIntent:
         _org(db, org_id=1); _customer(db, org_id=1, cust_id=1)
         _invoice(db, org_id=1, customer_id=1, inv_id=1, total=30.0)
         evt = {
-            "id": "in_with_pi", "payment_intent": "pi_invpaid_1", "amount_paid": 3000,
+            "id": "in_with_pi", "payment_intent": "pi_invpaid_1", "amount_paid": 3000, "currency": "usd",
             "metadata": {"organization_id": "1", "invoice_id": "1"},
         }
         svc = StripeService(db)
@@ -243,8 +243,8 @@ class TestInvoicePaidDedupWithoutPaymentIntent:
         _invoice(db, org_id=1, customer_id=1, inv_id=1, total=10.0)
         _invoice(db, org_id=1, customer_id=1, inv_id=2, total=20.0)
         svc = StripeService(db)
-        svc._handle_invoice_paid({"id": "in_a", "payment_intent": None, "amount_paid": 1000, "metadata": {"organization_id": "1", "invoice_id": "1"}}, organization_id=1)
-        svc._handle_invoice_paid({"id": "in_b", "payment_intent": None, "amount_paid": 2000, "metadata": {"organization_id": "1", "invoice_id": "2"}}, organization_id=1)
+        svc._handle_invoice_paid({"id": "in_a", "payment_intent": None, "amount_paid": 1000, "currency": "usd", "metadata": {"organization_id": "1", "invoice_id": "1"}}, organization_id=1)
+        svc._handle_invoice_paid({"id": "in_b", "payment_intent": None, "amount_paid": 2000, "currency": "usd", "metadata": {"organization_id": "1", "invoice_id": "2"}}, organization_id=1)
         assert db.query(Payment).filter_by(organization_id=1).count() == 2
 
 
@@ -327,7 +327,7 @@ class TestManualReplay:
         payload = {
             "id": "evt_replay1", "type": "checkout.session.completed",
             "data": {"object": {
-                "id": "cs_replay", "payment_status": "paid", "payment_intent": "pi_replay",
+                "id": "cs_replay", "payment_status": "paid", "payment_intent": "pi_replay", "amount_total": 4000, "currency": "usd",
                 "metadata": {"organization_id": "1", "invoice_id": "1"},
             }},
         }
@@ -385,7 +385,7 @@ class TestRecoverMissingPaymentIntent:
 
         fake_intent = MagicMock()
         fake_intent.to_dict.return_value = {
-            "id": "pi_recover", "status": "succeeded", "amount_received": 6000,
+            "id": "pi_recover", "status": "succeeded", "amount_received": 6000, "currency": "usd",
             "latest_charge": "ch_recover", "payment_method": None,
             "metadata": {"organization_id": "1", "invoice_id": "1"},
         }
@@ -426,7 +426,7 @@ class TestRecoverMissingPaymentIntent:
 
         fake_intent = MagicMock()
         fake_intent.to_dict.return_value = {
-            "id": "pi_recover3", "status": "succeeded", "amount_received": 1500,
+            "id": "pi_recover3", "status": "succeeded", "amount_received": 1500, "currency": "usd",
             "latest_charge": "ch_recover3", "payment_method": None,
             "metadata": {"organization_id": "1", "invoice_id": "1"},
         }
