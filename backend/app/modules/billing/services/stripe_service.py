@@ -423,25 +423,51 @@ class StripeService:
         invoice = self.invoice_service.get_invoice(invoice_id, organization_id)
         self._require_payment_certification(invoice)
         self._validate_invoice_payable(invoice)
-        customer = self.ensure_customer(organization_id, invoice.customer_id, created_by)
         balance = Decimal(str(invoice.balance_due if invoice.balance_due is not None else invoice.total_amount or 0))
         currency = self._resolve_and_validate_currency(invoice.currency)
+        amount_in_minor_units = _to_cents(balance, currency)
+        if amount_in_minor_units <= 0:          # B4: same amount check as checkout
+            raise BadRequestException("Invoice balance is below the minimum payable amount")
+        customer = self.ensure_customer(organization_id, invoice.customer_id, created_by)
+
+        # B4: never two payable attempts for one invoice. Check the stored attempt on the connected account first
+        # (the approach create_checkout_session uses for sessions).
+        previous_id = invoice.stripe_payment_intent_id or None
+        if previous_id:
+            reused = self._reuse_or_retire_payment_intent(
+                stripe, organization_id, invoice, previous_id, connected_account_id, currency,
+                amount_in_minor_units, customer.stripe_customer_id,
+            )
+            if reused is not None:
+                self.audit.log(
+                    organization_id, created_by, BillingAuditAction.SEND, "Invoice", invoice_id,
+                    new_values={"stripe_payment_intent_id": reused.id, "reused_open_payment_intent": True},
+                )
+                return {
+                    "payment_intent_id": reused.id,
+                    "client_secret": reused.client_secret,
+                    "publishable_key": resolve_stripe_setting("STRIPE_PUBLISHABLE_KEY", settings),
+                    "amount": str(balance),
+                    "currency": currency,
+                    "invoice_id": invoice_id,
+                    "reused": True,
+                }
         metadata = {
             "organization_id": str(organization_id),
             "invoice_id": str(invoice_id),
             "invoice_number": invoice.invoice_number,
         }
         kwargs: Dict[str, Any] = {
-            "amount": _to_cents(balance, currency),
+            "amount": amount_in_minor_units,
             "currency": currency,
             "customer": customer.stripe_customer_id,
             "metadata": metadata,
             "description": f"Invoice {invoice.invoice_number}",
-            # Deterministic per business identity: an application-level retry
-            # (timeout, worker re-run) with the same org+invoice returns the
-            # SAME PaymentIntent instead of creating a duplicate chargeable
-            # intent.  Transport retries inside the SDK reuse it as well.
-            "idempotency_key": f"pi-{organization_id}-{invoice_id}",
+            # B4: deterministic per ATTEMPT (organization, invoice, currency, amount, payment method, previous
+            # attempt): a retry of the same attempt (timeout, double click) returns the SAME PaymentIntent, and a
+            # new amount never reuses a key Stripe has seen with other parameters.
+            "idempotency_key": self._payment_intent_key(organization_id, invoice_id, currency, amount_in_minor_units,
+                                                        payment_method_id, previous_id),
             "stripe_account": connected_account_id,
         }
         if payment_method_id:
@@ -467,6 +493,65 @@ class StripeService:
             "currency": currency,
             "invoice_id": invoice_id,
         }
+
+    _UNPAID_INTENT_STATUSES = ("requires_payment_method", "requires_confirmation", "requires_action")
+
+    @staticmethod
+    def _payment_intent_key(organization_id: int, invoice_id: int, currency: str, amount_minor: int,
+                            payment_method_id: Optional[str], previous_intent_id: Optional[str]) -> str:
+        """B4: idempotency key of one payment attempt. The variable part is hashed: short, and it carries no
+        payment method id or other identifier in clear."""
+        import hashlib
+
+        material = "|".join([str(currency).lower(), str(int(amount_minor)), payment_method_id or "",
+                             previous_intent_id or "first"])
+        return f"pi-{organization_id}-{invoice_id}-{hashlib.sha256(material.encode()).hexdigest()[:32]}"
+
+    def _reuse_or_retire_payment_intent(self, stripe, organization_id: int, invoice: Invoice, previous_id: str,
+                                        connected_account_id: str, currency: str, amount_minor: int,
+                                        stripe_customer_id: Optional[str]):
+        """B4: the stored attempt, returned when it can still be paid for exactly this amount; otherwise retired
+        (cancelled) or refused so that two payable attempts never exist. Returns the reusable PaymentIntent or None
+        (create a new one)."""
+        try:
+            existing = stripe.PaymentIntent.retrieve(previous_id, stripe_account=connected_account_id)
+        except Exception as exc:
+            if getattr(exc, "code", None) == "resource_missing":
+                return None
+            raise BadRequestException(
+                "We couldn't verify the existing payment attempt. Please retry in a moment."
+            ) from exc
+        status = getattr(existing, "status", None)
+        if status in self._UNPAID_INTENT_STATUSES:
+            existing_customer = getattr(existing, "customer", None)
+            existing_customer = getattr(existing_customer, "id", existing_customer)
+            if (getattr(existing, "amount", None) == amount_minor
+                    and str(getattr(existing, "currency", "")).lower() == currency
+                    and existing_customer == stripe_customer_id):
+                return existing
+            try:
+                stripe.PaymentIntent.cancel(previous_id, stripe_account=connected_account_id)
+            except Exception as exc:
+                raise BadRequestException(
+                    "We couldn't safely replace the existing payment attempt. Please retry in a moment."
+                ) from exc
+            return None
+        if status in ("processing", "requires_capture"):
+            raise BadRequestException(
+                "This invoice payment is already processing. Refresh the invoice in a few moments."
+            )
+        if status == "succeeded":
+            recorded = (
+                self.db.query(Payment.id)
+                .filter(Payment.organization_id == organization_id, Payment.stripe_payment_intent_id == previous_id)
+                .first()
+            )
+            if recorded is None:
+                raise BadRequestException("Payment received for this invoice. Refresh it shortly.")
+            return None
+        if status == "canceled":
+            return None
+        raise BadRequestException("We couldn't verify the existing payment attempt. Please retry in a moment.")
 
     def list_payment_methods(self, organization_id: int, customer_id: int) -> Dict[str, Any]:
         # R3 follow-up 3: the customer is looked up (organization-scoped, 404 when it is another tenant's or does

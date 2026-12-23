@@ -347,7 +347,11 @@ class TestOutboundIdempotencyAndRetries:
         ms.PaymentIntent.create.return_value = MagicMock(id="pi_k", client_secret="s")
         with patch(f"{MODULE}._stripe_module", return_value=ms):
             StripeService(db).create_payment_intent(1, 7)
-        assert ms.PaymentIntent.create.call_args.kwargs["idempotency_key"] == "pi-1-7"
+        # UK Part B, B4 (changed): the key identifies the attempt. Same request, same key; another amount, another key.
+        key = ms.PaymentIntent.create.call_args.kwargs["idempotency_key"]
+        svc = StripeService(db)
+        assert key == svc._payment_intent_key(1, 7, "usd", 10000, None, None)
+        assert key != svc._payment_intent_key(1, 7, "usd", 4000, None, None)
 
     def test_retry_reuses_same_idempotency_key(self, db):
         _org(db, 1); _connect(db, 1, "acct_A"); _customer(db, 1, 1); _invoice(db, 1, 1, 8)
@@ -356,11 +360,16 @@ class TestOutboundIdempotencyAndRetries:
 
         def _capture(**kwargs):
             keys.append(kwargs["idempotency_key"])
+            if len(keys) == 1:
+                # UK Part B, B4 (changed): the retry case is a first call whose answer was lost (timeout), so no
+                # attempt was stored; a second call after a STORED attempt now checks that attempt in Stripe first.
+                raise TimeoutError("response lost")
             return MagicMock(id=f"pi_try{len(keys)}", client_secret="s")
 
         ms.PaymentIntent.create.side_effect = _capture
         with patch(f"{MODULE}._stripe_module", return_value=ms):
-            StripeService(db).create_payment_intent(1, 8)
+            with pytest.raises(Exception):
+                StripeService(db).create_payment_intent(1, 8)
             StripeService(db).create_payment_intent(1, 8)
         assert len(keys) == 2 and keys[0] == keys[1]
 
