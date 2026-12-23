@@ -2046,7 +2046,7 @@ class InvoiceService:
         readiness = online_payment_readiness(self.db, inv.organization_id, log=payable)
         stripe_configured = readiness["available"]
 
-        return {
+        payload = {
             "id": inv.id,
             "invoice_number": inv.invoice_number,
             "invoice_type": inv.invoice_type.value if inv.invoice_type else "standard",
@@ -2133,6 +2133,23 @@ class InvoiceService:
                 },
             },
         }
+        return self._with_uk_vat(payload, inv, items, config, _money, _fmt_date)
+
+    def _with_uk_vat(self, payload: Dict[str, Any], inv, items, config, money, fmt_date) -> Dict[str, Any]:
+        """UK Part A: the UK VAT invoice fields for the public page. Only adds keys (none is removed or renamed);
+        for any invoice that does not get the UK VAT layout, uk_vat_layout is False and the new values are empty."""
+        from app.modules.billing.services import uk_vat_document as ukdoc
+
+        uk = ukdoc.invoice_facts(self.db, inv, items, config)
+        payload["uk_vat_layout"] = uk is not None
+        payload["tax_point"] = fmt_date(uk.tax_point) if uk is not None and uk.tax_point else None
+        payload["total_excluding_tax"] = money(uk.total_excluding_vat) if uk is not None else None
+        payload["seller_vat_number"] = uk.seller.vat_number if uk is not None else None
+        for item, row in zip(items, payload["items"]):
+            line = uk.lines.get(item.id) if uk is not None else None
+            row["net_amount"] = money(line.net) if line is not None else None
+            row["tax_rate_label"] = line.rate_label if line is not None else None
+        return payload
 
     def create_public_checkout_session(self, token: str) -> Dict[str, Any]:
         """Create a Stripe Checkout session from the public invoice link.
