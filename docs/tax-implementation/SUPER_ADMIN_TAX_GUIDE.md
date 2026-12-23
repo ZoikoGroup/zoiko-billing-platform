@@ -172,3 +172,26 @@ If "Approve it myself" is missing, open **Zoiko staff** or **Platform roles**: t
 ## One sign-in page for customers and staff (24 Dec 2026)
 
 `/login` has a **Customer | Zoiko staff** switch. Staff post to `/api/auth/staff/login`, customers to `/api/auth/login`; the two accounts stay separate. `/super-admin/login` opens the same page with Zoiko staff selected. The last choice is remembered on that device. An email on a staff domain shows a hint (the domain only, never whether an account exists) and a failed customer sign-in with such an email points to the staff option. Both failures use the same "Invalid email or password." text.
+
+## Create a Super Admin from the server (23 Dec 2026)
+
+For the very first staff account, or to recover one. Run on the server, from the `backend` folder. Placeholders only: never write a real password into a document or a chat. The password is never printed or logged; the scripts write an audit event with the email and time only.
+
+**Create** (refuses if a staff account with that email already exists, or the email's domain is not in `PLATFORM_STAFF_EMAIL_DOMAINS`):
+
+```
+set SETUP_KEY=<setup key>
+set BILLING_SUPER_ADMIN_EMAIL=<owner staff email>
+set BILLING_SUPER_ADMIN_PASSWORD=<strong password, at least 8 characters>
+python -m scripts.seed_super_admin
+```
+
+**Reset the password** of an existing staff account (also clears its failed-login counter and lockout):
+
+```
+set BILLING_SUPER_ADMIN_EMAIL=<owner staff email>
+set BILLING_SUPER_ADMIN_PASSWORD=<new strong password>
+python -m scripts.reset_super_admin_password
+```
+
+Rules: only the **staff** account (role Super Admin) is looked up, with the email in lower case. A customer account with the same email does not block the create and is never changed. The new account is a Platform Administrator and verified. Audit events: `SUPER_ADMIN_CREATED_BY_SERVER_SCRIPT` and `SUPER_ADMIN_PASSWORD_RESET_BY_SERVER_SCRIPT`. Afterwards the owner signs in with the **Zoiko staff** option and sets up MFA.
