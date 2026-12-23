@@ -475,6 +475,18 @@ def test_12_credit_note_prints_the_original_invoice_number_and_date_not_the_id(u
     assert f"#{inv.id}" not in t and "Against Invoice" not in t
 
 
+def test_12b_credit_note_prints_its_own_number_date_supplier_and_customer(uk):
+    """Part A leftover (UK Part B brief): the credit note's own identifying fields, not only the original invoice's."""
+    cfg = _uk_seller(uk)
+    inv = _manual_invoice(uk, [("Support", 100, 20)], "UK-ORIG-12B")
+    t = _note_pdf(uk, _uk_note(uk, inv, number="CN-UK-12B"), cfg)
+    assert "CN-UK-12B" in t                                                  # its own number
+    assert "July 01, 2026" in t or "01-07-2026" in t                          # its own issue date
+    assert "Albion Cloud Services Limited" in t and "10 Fleet Street" in t and "EC4Y 1AA" in t   # supplier
+    assert f"VAT No. {SELLER_VAT}" in t                                       # supplier VAT number
+    assert "Test Customer" in t                                               # customer
+
+
 def test_13_governed_partial_credit_after_a_rate_change_shows_the_original_rate(uk):
     cfg = _uk_seller(uk)
     db = uk["db"]
