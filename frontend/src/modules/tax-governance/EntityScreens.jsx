@@ -57,6 +57,14 @@ export function entityTitle(e) {
   return `${name}${country ? ` (${country.toUpperCase()})` : ""}`;
 }
 
+/** The plain name for a card: the legal name once (no country, no "(default)"), or "Primary entity" / the entity code while incomplete. */
+export function entityDisplayName(e) {
+  const name = String(e?.legal_name ?? "").trim();
+  if (!entityIncomplete(e)) return name;
+  const real = name && !PLACEHOLDER_NAMES.has(name.toLowerCase());
+  return real ? name : (e.is_default ? "Primary entity" : (e.entity_code || "Seller entity"));
+}
+
 /** "<legal name or 'Primary entity'> (default)". An incomplete entity never shows its placeholder ("NA") as a name. */
 export function entityHeading(e) {
   if (!entityIncomplete(e)) return `${entityTitle(e)}${e.is_default ? " (default)" : ""}`;
@@ -96,7 +104,7 @@ export function OverviewScreen({ user, onHowItWorks }) {
               {anyLegacy && <LegacyNotice />}
               <ul className="space-y-4">
                 {entities.map((e) => (
-                  <CompanyCard key={e.id} entity={e} name={entityHeading(e)} incomplete={entityIncomplete(e)} progress={progress[e.id]} eligibility={eligibility[e.id]} />
+                  <CompanyCard key={e.id} entity={e} name={entityDisplayName(e)} incomplete={entityIncomplete(e)} progress={progress[e.id]} eligibility={eligibility[e.id]} />
                 ))}
               </ul>
             </>

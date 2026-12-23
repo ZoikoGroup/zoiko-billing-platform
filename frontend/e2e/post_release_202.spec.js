@@ -364,7 +364,7 @@ test("TG3 the Finance Approver queue route redirects to Approvals; every route l
       notes.push(`TG3: route ${key}: ${await current.count()} sidebar items marked current (expected 1)`);
       throw e;
     });
-    await expect(current).toContainText("Governed tax");
+    await expect(current).toContainText(key === "overview" ? "Tax overview" : "Governed tax");    // the governed Overview page is Tax overview
   }
   await gov.page.goto("/billing/approvals");
   await expect(gov.page.locator("aside [data-nav-current='true']")).toHaveCount(1);

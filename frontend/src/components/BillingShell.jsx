@@ -199,11 +199,12 @@ export const NAV_SECTIONS = [
     children: [
       // Also the nearest item for any /billing/tax page without a link of its own.
       // 23 Dec 2026: Tax overview (status + setup steps), then the manual (legacy) pages, then Governed tax. Same links as before.
-      { label: "Tax overview", href: "/billing/tax/dashboard", icon: LayoutDashboard, match: ["/billing/tax"] },
+      { label: "Tax overview", href: "/billing/tax/dashboard", icon: LayoutDashboard, match: ["/billing/tax", "/billing/tax/governance/overview"] },
       // Manual (legacy) tax: shown only while an entity of the organization is on the LEGACY regime.
       { label: "Manual tax rates", href: "/billing/tax", icon: CircleDollarSign, legacyTaxOnly: true, exact: true },
       { label: "Manual tax settings", href: "/billing/tax/configuration", icon: Settings, legacyTaxOnly: true },
-      { label: "Governed tax", href: "/billing/tax/governance/overview", icon: ShieldCheck, match: ["/billing/tax/governance"] },
+      // The governed Overview page is "Tax overview" (above); Governed tax opens at its first Setup page, and stays current on every other governed page.
+      { label: "Governed tax", href: "/billing/tax/governance/entities", icon: ShieldCheck, match: ["/billing/tax/governance"] },
       { label: "Exceptions", href: "/billing/tax/exceptions", icon: ShieldAlert },
       // The one place for tax reports; Governed tax > Reports links here.
       { label: "Reports", href: "/billing/tax/reports", icon: FileText },
