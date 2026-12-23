@@ -103,6 +103,16 @@ def _expired(invite: PlatformStaffInvite) -> bool:
     return _aware(invite.requested_at) + timedelta(days=settings.PLATFORM_STAFF_INVITE_EXPIRY_DAYS) <= _now()
 
 
+def _expired_view(view_dict: dict) -> bool:
+    """For the read-only readiness list: has this waiting invite already run past its expiry date?"""
+    at = view_dict.get("requested_at")
+    if not at:
+        return False
+    from datetime import datetime
+
+    return _aware(datetime.fromisoformat(at)) + timedelta(days=settings.PLATFORM_STAFF_INVITE_EXPIRY_DAYS) <= _now()
+
+
 STAFF_EMAIL_TAKEN = "This email already belongs to a Zoiko staff account."
 
 

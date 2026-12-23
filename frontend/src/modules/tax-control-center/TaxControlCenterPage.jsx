@@ -4,6 +4,8 @@ import {
 } from "lucide-react";
 
 import { getStoredUser } from "../../api/client";
+import { ScrollRow } from "../../components/scroll-row";
+import { useMfaSettings } from "../../service/mfaSettings";
 import { PageHeader } from "../../components/billing-ui";
 import { canReadTaxRegistry } from "./access";
 import { NoAccess } from "./shared";
@@ -49,6 +51,7 @@ export const TAX_SECTIONS = [
 
 export default function TaxControlCenterPage() {
   const { section } = useParams();
+  const { staffRequired } = useMfaSettings();      // SUPER_ADMIN_MFA_REQUIRED: the words about MFA follow the server setting
   const user = getStoredUser();
   if (!canReadTaxRegistry(platformRolesOf(user))) return <NoAccess />;
   const current = TAX_SECTIONS.find((s) => s.key === section);
@@ -58,11 +61,12 @@ export default function TaxControlCenterPage() {
     <div className="space-y-5">
       <PageHeader
         title="Tax Control Center"
-        description="Sign-off console for the platform tax registry: sources, rates, market availability and rule packs. Every change needs a maker and a different checker; approving and publishing need MFA."
+        description={`Sign-off console for the platform tax registry: sources, rates, market availability and rule packs. Every change needs a maker and a different checker${staffRequired ? "; approving and publishing need MFA" : ""}.`}
         icon={FileStack}
         crumbs={[{ label: "Super Admin", href: "/super-admin/dashboard" }, { label: "Tax Control Center" }]}
       />
-      <nav aria-label="Tax Control Center sections" className="flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-slate-50/60 p-1 dark:border-slate-700 dark:bg-slate-900">
+      <ScrollRow activeKey={current.key}>
+      <nav aria-label="Tax Control Center sections" className="flex w-max min-w-full gap-1 rounded-2xl border border-slate-200 bg-slate-50/60 p-1 dark:border-slate-700 dark:bg-slate-900">
         {TAX_SECTIONS.map(({ key, label, icon: Icon }) => (
           <NavLink
             key={key}
@@ -78,6 +82,7 @@ export default function TaxControlCenterPage() {
           </NavLink>
         ))}
       </nav>
+      </ScrollRow>
       <Screen user={user} />
     </div>
   );

@@ -3,6 +3,7 @@ import { Navigate } from "react-router-dom";
 
 import { getStoredUser } from "../../api/client";
 import { PageHeader, Button } from "../../components/billing-ui";
+import { useMfaSettings } from "../../service/mfaSettings";
 import { ErrorState, Spinner } from "../../components/billing-shared";
 import { PLATFORM_ROLE_LABELS, platformRolesOf } from "../../config/roles";
 import { listPlatformUsers } from "../../service/platformRoleService";
@@ -23,6 +24,7 @@ export const STAFF_EMAIL_TAKEN = "This email already belongs to a Zoiko staff ac
 const STATUS_LABEL = { pending: "Waiting for approval", approved: "Approved", rejected: "Rejected", withdrawn: "Withdrawn", expired: "Expired" };
 
 export default function PlatformStaffPage() {
+  const { staffRequired } = useMfaSettings();      // SUPER_ADMIN_MFA_REQUIRED: the header words follow the server setting
   const me = getStoredUser();
   const allowed = platformRolesOf(me).includes("platform_administrator");
   const stepUp = useStepUp();
@@ -96,7 +98,9 @@ export default function PlatformStaffPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Zoiko staff"
-        description="Invite a colleague as a Super Admin. A second Platform Administrator approves it with MFA before any email is sent. The new person must set up MFA on first sign-in." />
+        description={staffRequired
+          ? "Invite a colleague as a Super Admin. A second Platform Administrator approves it with MFA before any email is sent. The new person must set up MFA on first sign-in."
+          : "Invite a colleague as a Super Admin. A second Platform Administrator approves it before any email is sent."} />
       <ApprovalReadinessPanel />
       {error ? <ErrorState message={String(error)} onRetry={load} /> : null}
       {notice ? <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p> : null}

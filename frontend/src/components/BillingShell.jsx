@@ -265,19 +265,14 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
         icon: Link2,
         visibleTo: (user) => platformRolesOf(user).includes("reliability_operator"),
       },
-      // 15 Dec 2026: governance.read (security, reliability, support operators, auditor); the backend is the authority.
-      {
-        label: "Role alignment",
-        href: "/super-admin/role-alignment",
-        icon: UserCheck,
-        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["security_operator", "reliability_operator", "support_operator", "auditor"]),
-      },
       // 17 Dec 2026: rollout.read (platform administrator, release signatory, auditor); the backend is the authority.
       {
+        // 23 Dec 2026: Role alignment is now the "Summary" tab here, so this one item is visible to both groups of roles that saw either page.
         label: "Rollout controls",
         href: "/super-admin/rollout-controls",
         icon: BadgeCheck,
-        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["platform_administrator", "release_signatory", "auditor"]),
+        match: ["/super-admin/role-alignment"],
+        visibleTo: (user) => hasAnyPlatformRole(platformRolesOf(user), ["platform_administrator", "release_signatory", "auditor", "security_operator", "reliability_operator", "support_operator"]),
       },
       // Task 12: ops_health.read (reliability_operator, auditor); the backend is the authority.
       {
