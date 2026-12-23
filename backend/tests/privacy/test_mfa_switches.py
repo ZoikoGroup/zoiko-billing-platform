@@ -55,9 +55,29 @@ def _enrol(db, user):
 
 # ── defaults: as today ───────────────────────────────────────────────────────────────────────────────────────────
 
-def test_both_settings_default_to_true():
+def test_both_settings_default_to_false_in_the_product():
+    """From 23 Dec 2026 MFA is off unless the server .env says true. (The test session itself starts with both on, see conftest.)"""
+    from app.config import Settings
+
+    assert Settings.model_fields["TENANT_MFA_ENABLED"].default is False
+    assert Settings.model_fields["SUPER_ADMIN_MFA_REQUIRED"].default is False
+
+
+def test_test_session_starts_with_mfa_on():
     assert settings.TENANT_MFA_ENABLED is True and settings.SUPER_ADMIN_MFA_REQUIRED is True
     assert mfa_switch.any_mfa_off() is False
+
+
+def test_with_the_new_defaults_nothing_asks_for_a_code_and_go_live_fails(db_session, monkeypatch):
+    """The shipped defaults (both false): step-ups are skipped and audited, and the go-live check SEC-MFA-00 fails."""
+    from app.config import Settings
+
+    monkeypatch.setattr(settings, "TENANT_MFA_ENABLED", Settings.model_fields["TENANT_MFA_ENABLED"].default, raising=False)
+    monkeypatch.setattr(settings, "SUPER_ADMIN_MFA_REQUIRED", Settings.model_fields["SUPER_ADMIN_MFA_REQUIRED"].default, raising=False)
+    assert mfa_switch.any_mfa_off() is True
+    assert require_tenant_tax_step_up(db_session, _tenant(db_session)) == "skipped_by_setting"
+    from app.modules.tax.certification_service import mfa_off_problem
+    assert mfa_off_problem()
 
 
 def test_default_step_up_is_asked_for_staff_and_tenant(db_session):

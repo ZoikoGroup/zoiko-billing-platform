@@ -107,11 +107,12 @@ def test_a_staff_only_email_cannot_sign_in_on_the_tenant_page_and_vice_versa(db_
         auth_service.login_user(db_session, "only-tenant@x.com", "pw-Tenant-1", account_type="staff")
 
 
-def test_http_login_endpoints_are_split(db_session, both):
+def test_http_login_endpoints(db_session, both):
+    """/api/auth/login is the one form (the password decides the account, see test_unified_login.py); /api/auth/staff/login stays staff-only."""
     app.dependency_overrides[get_db] = lambda: db_session
     c = TestClient(app, raise_server_exceptions=False)
     assert c.post("/api/auth/login", json={"email": EMAIL, "password": TENANT_PW}).status_code == 200
-    assert c.post("/api/auth/login", json={"email": EMAIL, "password": STAFF_PW}).status_code == 401
+    assert c.post("/api/auth/login", json={"email": EMAIL, "password": STAFF_PW}).json()["user"]["role"] == "super_admin"
     r = c.post("/api/auth/staff/login", json={"email": EMAIL, "password": STAFF_PW})
     assert r.status_code == 200 and r.json()["user"]["role"] == "super_admin"
     assert c.post("/api/auth/staff/login", json={"email": EMAIL, "password": TENANT_PW}).status_code == 401

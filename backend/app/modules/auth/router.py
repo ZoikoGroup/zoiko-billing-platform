@@ -13,6 +13,7 @@ Org admin: /auth/admin/users (list/create/update/deactivate/reset)
 from app.core.time_utils import utc_now_naive
 import json
 import logging
+from typing import Union
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import HTMLResponse
@@ -30,6 +31,8 @@ from app.modules.auth.schemas import (
     ChangePasswordRequest,
     CountryDefaultsResponse,
     ForgotPasswordRequest,
+    LoginChoiceRequest,
+    LoginChoiceResponse,
     LoginRequest,
     MFADisableRequest,
     MFASetupStartResponse,
@@ -118,14 +121,22 @@ def _action_form_page(title: str, token: str, action_path: str) -> HTMLResponse:
 
 # ── Public auth ─────────────────────────────────────────────────────────────
 
-@router.post("/login", response_model=TokenResponse, summary="Login and get access token")
+@router.post("/login", response_model=Union[TokenResponse, LoginChoiceResponse], summary="Sign in (one form for every account)")
 @limiter.limit("10/minute")
 def login(request: Request, data: LoginRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     # ZB-SA-CMD-003 v3.0 master directive: a valid password yields tokens for
     # EVERY role, including super_admin. There is no login-time MFA challenge
     # and no enrollment redirect; MFA is enforced only as a step-up at the
     # moment of privileged actions (see /auth/mfa/* below).
-    return service.login_user(db, data.email, data.password, background_tasks=background_tasks)
+    # 23 Dec 2026: ONE form. The server works out which account the credentials open (staff, customer, or ask the person to choose
+    # when the password matches both); see service.login_any_account.
+    return service.login_any_account(db, data.email, data.password, background_tasks=background_tasks)
+
+
+@router.post("/login/choose", response_model=TokenResponse, summary="Finish a sign-in that matched both a staff and a customer account")
+@limiter.limit("10/minute")
+def login_choose(request: Request, data: LoginChoiceRequest, db: Session = Depends(get_db)):
+    return service.complete_login_choice(db, data.choice_token, data.account_type)
 
 
 @router.get("/login-options", summary="Public, read-only: the email domains Zoiko staff use (nothing about any account)")
@@ -329,7 +340,8 @@ def change_password(
 @router.post("/forgot-password", response_model=SuccessResponse, summary="Request password reset link")
 @limiter.limit("5/minute")
 def forgot_password(request: Request, data: ForgotPasswordRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    return service.request_password_reset(db, data.email, background_tasks=background_tasks)
+    # One form: a reset link goes to EACH account for this email, every link bound to its own account id.
+    return service.request_password_reset(db, data.email, background_tasks=background_tasks, account_type=None)
 
 
 @router.post("/staff/forgot-password", response_model=SuccessResponse, summary="Request a password reset for a Zoiko staff account")

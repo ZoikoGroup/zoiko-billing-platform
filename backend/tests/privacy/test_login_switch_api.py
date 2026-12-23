@@ -36,10 +36,10 @@ def _msg(r):
     return r.json().get("message") or r.json().get("detail")
 
 
-def test_each_endpoint_signs_in_only_its_own_account(client):
+def test_one_form_opens_either_account_and_the_staff_endpoint_stays_staff_only(client):
     assert client.post("/api/auth/login", json={"email": TENANT, "password": "Tenant-pass-1!"}).status_code == 200
     assert client.post("/api/auth/staff/login", json={"email": STAFF, "password": "Staff-pass-1!"}).status_code == 200
-    assert client.post("/api/auth/login", json={"email": STAFF, "password": "Staff-pass-1!"}).status_code == 401
+    assert client.post("/api/auth/login", json={"email": STAFF, "password": "Staff-pass-1!"}).status_code == 200      # 23 Dec 2026: one form
     assert client.post("/api/auth/staff/login", json={"email": TENANT, "password": "Tenant-pass-1!"}).status_code == 401
 
 

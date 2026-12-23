@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Loader2, Eye, EyeOff, AlertCircle, ChevronRight, Building2, Info, ShieldCheck } from "lucide-react";
+import { Loader2, Eye, EyeOff, AlertCircle, ChevronRight, Building2 } from "lucide-react";
 import { apiFetch, setSession } from "../api/client";
-import { getStoredUser } from "../service/sessionStorage";
 import { ROLE_DEFAULT_REDIRECT, VALID_ROLES } from "../config/roles";
 import { apiUrl } from "../config/apiBase";
 import { useAuth } from "../context/AuthContext";
@@ -143,38 +142,16 @@ function useFitToHeight(containerRef, contentRef) {
 // Survives the Google redirect round-trip so "Remember me" applies there too.
 const REMEMBER_FLAG_KEY = "zoiko_login_remember";
 
-export const STAFF_REDIRECT_NOTICE = "Zoiko staff now sign in on this page. Customers sign in on the regular page.";
+// ONE sign-in form for every account (23 Dec 2026). The server works out which account the email and password open (Zoiko staff or
+// customer). Only when the same password opens BOTH does it answer with a short-lived choice token, and this page asks
+// "Continue as Zoiko staff / Continue as Customer".
+export const CHOICE_EXPIRED = "This sign-in choice has expired. Please sign in again.";
 
-// One sign-in page, two separate accounts (24 Dec 2026): a "Customer | Zoiko staff" switch picks which account signs in. The accounts
-// stay separate on the server (/api/auth/login vs /api/auth/staff/login). The last choice is remembered on this device.
-const ACCOUNT_KEY = "zoiko_signin_account";
-const STAFF_HINT_END = "Zoiko staff use the Zoiko staff option above.";
-
-function readAccount() {
-  try { const v = window.localStorage.getItem(ACCOUNT_KEY); return v === "staff" || v === "customer" ? v : null; } catch { return null; }
-}
-function writeAccount(v) {
-  try { window.localStorage.setItem(ACCOUNT_KEY, v); } catch { /* storage unavailable: the choice just isn't remembered */ }
+export default function LoginPage() {
+  return <SignInPage />;
 }
 
-/** True when the email's DOMAIN is on the staff list. Domain only: it never says whether an account exists. */
-export function isStaffDomain(email, domains) {
-  const at = String(email || "").trim().toLowerCase().lastIndexOf("@");
-  if (at < 0 || !Array.isArray(domains)) return false;
-  const domain = String(email).trim().toLowerCase().slice(at + 1);
-  return Boolean(domain) && domains.includes(domain);
-}
-
-export default function LoginPage({ initialAccount } = {}) {
-  // A Zoiko staff session opening the customer sign-in is sent to the staff sign-in (22 Dec 2026). /super-admin/login itself
-  // (initialAccount="staff") is the same page with "Zoiko staff" pre-selected, so it must not redirect to itself.
-  if (initialAccount !== "staff" && getStoredUser()?.role === "super_admin") {
-    return <Navigate to="/super-admin/login" replace state={{ notice: STAFF_REDIRECT_NOTICE }} />;
-  }
-  return <SignInPage initialAccount={initialAccount} />;
-}
-
-function SignInPage({ initialAccount }) {
+function SignInPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { login } = useAuth();
@@ -187,30 +164,7 @@ function SignInPage({ initialAccount }) {
   const [fieldErrors, setFieldErrors] = useState({});
   const [oauthNotice, setOauthNotice] = useState(null);
   const [remember, setRemember] = useState(true);
-  const [account, setAccount] = useState(() => initialAccount || readAccount() || "customer");
-  const [staffDomains, setStaffDomains] = useState([]);
-  const staff = account === "staff";
-  const notice = staff ? location.state?.notice || null : null;
-
-  // The staff email domains (public, read-only: nothing about any account). A failed or aborted request is ignored quietly.
-  useEffect(() => {
-    let cancelled = false;
-    Promise.resolve()
-      .then(() => apiFetch("/api/auth/login-options"))
-      .then((res) => { if (!cancelled && Array.isArray(res?.staff_email_domains)) setStaffDomains(res.staff_email_domains.map((d) => String(d).toLowerCase())); })
-      .catch(() => { /* the hint is a convenience; no error, aborted or not */ });
-    return () => { cancelled = true; };
-  }, []);
-  const staffEmailHint = !staff && isStaffDomain(email, staffDomains);
-
-  function chooseAccount(next) {
-    if (next === account) return;
-    setAccount(next);
-    writeAccount(next);
-    setLocalError(null);
-    setOauthNotice(null);
-    setFieldErrors({});
-  }
+  const [choice, setChoice] = useState(null); // { token } while the person picks Zoiko staff or Customer
 
   // Ref-based in-flight guard: the disabled attribute alone leaves a window
   // between two synchronous clicks before React re-renders with disabled=true.
@@ -305,22 +259,44 @@ function SignInPage({ initialAccount }) {
       // ZB-SA-CMD-003 v3.0: a valid password completes the login for EVERY
       // role — including Super Admin. There is no MFA screen at login; MFA
       // is enforced only as a step-up when a privileged action demands it.
-      const data = await apiFetch(staff ? "/api/auth/staff/login" : "/api/auth/login", {
+      const data = await apiFetch("/api/auth/login", {
         method: "POST",
         body: { email: trimmedEmail, password },
       });
+      if (data?.choice_required && data?.choice_token) {
+        // The same password opens a Zoiko staff account AND a customer account: no session yet, the person chooses.
+        setChoice({ token: data.choice_token });
+        return;
+      }
       if (!data?.access_token || !data?.user) {
         // A 2xx without a usable session payload is a broken/malformed
         // response — treat it as a server failure, never as success and
         // never as bad credentials.
         throw { status: 502 };
       }
-      writeAccount(account);
       completeLogin(data, { persist: remember });
     } catch (err) {
-      const message = messageForAuthError(err);
-      // Same rule as the hint: the staff DOMAIN only, never whether an account exists.
-      setLocalError(!staff && message === MESSAGES.invalidCredentials && isStaffDomain(trimmedEmail, staffDomains) ? `${message} ${STAFF_HINT_END}` : message);
+      setLocalError(messageForAuthError(err));
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  async function handleChoose(accountType) {
+    if (submittingRef.current || !choice) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setLocalError(null);
+    try {
+      const data = await apiFetch("/api/auth/login/choose", { method: "POST", body: { choice_token: choice.token, account_type: accountType } });
+      if (!data?.access_token || !data?.user) throw { status: 502 };
+      completeLogin(data, { persist: remember });
+    } catch (err) {
+      // The choice token is single-use and lasts five minutes: any rejection means "sign in again".
+      const rejected = err && (err.status === 401 || err.status === 403);
+      if (rejected) setChoice(null);
+      setLocalError(rejected ? CHOICE_EXPIRED : messageForAuthError(err));
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -405,34 +381,19 @@ function SignInPage({ initialAccount }) {
                   <span className="absolute inset-x-6 bottom-0 h-1 rounded-full bg-linear-to-r from-blue-600 to-sky-400" aria-hidden="true" />
                 </span>
                 <Link to="/register" className="py-4 text-slate-800 transition hover:text-sky-600 lg:py-[clamp(9px,1.7vh,16px)]">Register</Link>
-                <Link to={staff ? "/super-admin/forgot-password" : "/forgot-password"} className="py-4 text-slate-800 transition hover:text-sky-600 lg:py-[clamp(9px,1.7vh,16px)]">Reset Password</Link>
+                <Link to="/forgot-password" className="py-4 text-slate-800 transition hover:text-sky-600 lg:py-[clamp(9px,1.7vh,16px)]">Reset Password</Link>
               </nav>
 
               <div className="mt-1 rounded-[22px] bg-white px-5 py-7 sm:px-8 lg:mt-0 lg:px-0 sm:py-8 lg:pt-[clamp(14px,2.8vh,30px)] lg:pb-[clamp(6px,1.2vh,16px)]">
                 {/* No logo here: the artwork beside (or above) the form already
                     carries it large, and repeating it cost the form the height
                     it needs to show at full size on common laptop screens. */}
-                <div role="group" aria-label="Account type" className="mx-auto mb-5 grid max-w-sm grid-cols-2 rounded-xl bg-slate-100 p-1 lg:mb-[clamp(8px,1.6vh,18px)]">
-                  {[["customer", "Customer"], ["staff", "Zoiko staff"]].map(([key, label]) => (
-                    <button key={key} type="button" aria-pressed={account === key} onClick={() => chooseAccount(key)}
-                      className={`min-h-11 rounded-lg px-3 text-[15px] font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-200 ${
-                        account === key ? "bg-white text-slate-950 shadow-sm" : "text-slate-700 hover:text-slate-950"}`}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
                 <h1 className="text-center text-[32px] font-extrabold leading-tight tracking-tight text-slate-950 sm:text-[38px] lg:text-[clamp(30px,3.8vh,40px)]">
-                  {staff ? "Zoiko staff sign-in" : "Welcome back!"}
+                  {choice ? "Choose how to continue" : "Welcome back!"}
                 </h1>
                 <p className="mt-1 text-center text-[16px] text-slate-500 sm:text-[17px] lg:text-[clamp(14px,1.6vh,17px)]">
-                  {staff ? "For Zoiko team members only. Customers use the Customer option." : "Sign in to your Zoiko Billing workspace."}
+                  {choice ? "This email has a Zoiko staff account and a customer account." : "Sign in to your Zoiko Billing workspace."}
                 </p>
-                {notice && (
-                  <div role="status" data-testid="staff-login-notice" className="mt-5 flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-                    <Info size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{notice}</span>
-                  </div>
-                )}
-
                 {(localError || oauthNotice) && (
                   <div
                     role="alert"
@@ -445,7 +406,17 @@ function SignInPage({ initialAccount }) {
                   </div>
                 )}
 
-                {!staff && (<>
+                {choice ? (
+                  <div className="mt-6 space-y-3" data-testid="login-choice">
+                    <button type="button" disabled={submitting} onClick={() => handleChoose("staff")} className={providerButtonClass}>
+                      <Building2 size={20} aria-hidden="true" /><span className="flex-1 text-left">Continue as Zoiko staff</span><ChevronRight size={18} aria-hidden="true" />
+                    </button>
+                    <button type="button" disabled={submitting} onClick={() => handleChoose("tenant")} className={providerButtonClass}>
+                      <Building2 size={20} aria-hidden="true" /><span className="flex-1 text-left">Continue as Customer</span><ChevronRight size={18} aria-hidden="true" />
+                    </button>
+                    <button type="button" onClick={() => { setChoice(null); setLocalError(null); }} className="block w-full pt-2 text-center text-[15px] font-semibold text-sky-700 hover:underline">Back to sign in</button>
+                  </div>
+                ) : (<>
                 <div className="mt-6 space-y-3 lg:mt-[clamp(12px,2.4vh,24px)] lg:space-y-[clamp(6px,1.1vh,12px)]">
                   {PROVIDERS.map(({ key, label, Icon }) => (
                     <button
@@ -467,13 +438,10 @@ function SignInPage({ initialAccount }) {
                   or sign in with email
                   <span className="h-px flex-1 bg-slate-200" />
                 </div>
-                </>)}
-                {staff && <div className="mt-6" />}
-
                 <form onSubmit={handleSubmit} noValidate className="space-y-5 lg:space-y-[clamp(10px,2vh,20px)]">
                   <div>
                     <label htmlFor="email" className="mb-2 block text-[15px] font-semibold text-slate-900 lg:mb-[clamp(4px,0.8vh,8px)]">
-                      {staff ? "Zoiko work email" : "Work email"}
+                      Work email
                     </label>
                     <input
                       id="email"
@@ -483,24 +451,15 @@ function SignInPage({ initialAccount }) {
                       onChange={handleEmailChange}
                       placeholder="name@company.com"
                       aria-invalid={Boolean(fieldErrors.email)}
-                      aria-describedby={[fieldErrors.email ? "email-error" : null, staffEmailHint ? "email-staff-hint" : null].filter(Boolean).join(" ") || undefined}
+                      aria-describedby={fieldErrors.email ? "email-error" : undefined}
                       className={inputClass(fieldErrors.email)}
                     />
                     {fieldErrorText(fieldErrors.email, "email-error")}
-                    {staffEmailHint && (
-                      <p id="email-staff-hint" role="status" data-testid="staff-email-hint" className="mt-1.5 flex flex-wrap items-center gap-x-1 text-[13px] text-slate-700">
-                        <ShieldCheck size={14} className="text-sky-700" aria-hidden="true" />
-                        This looks like a Zoiko staff email. Signing in as staff?{" "}
-                        <button type="button" onClick={() => chooseAccount("staff")} className="font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300">
-                          Switch to Zoiko staff.
-                        </button>
-                      </p>
-                    )}
                   </div>
 
                   <div>
                     <label htmlFor="password" className="mb-2 block text-[15px] font-semibold text-slate-900 lg:mb-[clamp(4px,0.8vh,8px)]">
-                      {staff ? "Staff password" : "Password"}
+                      Password
                     </label>
                     <div className="relative">
                       <input
@@ -537,8 +496,8 @@ function SignInPage({ initialAccount }) {
                       />
                       Remember me
                     </label>
-                    <Link to={staff ? "/super-admin/forgot-password" : "/forgot-password"} className="text-[15px] font-semibold text-sky-700 hover:text-sky-800 hover:underline">
-                      {staff ? "Forgot your staff password?" : "Forgot password?"}
+                    <Link to="/forgot-password" className="text-[15px] font-semibold text-sky-700 hover:text-sky-800 hover:underline">
+                      Forgot password?
                     </Link>
                   </div>
 
@@ -549,11 +508,12 @@ function SignInPage({ initialAccount }) {
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-600 via-sky-500 to-cyan-400 px-4 py-3.5 text-lg font-semibold text-white shadow-[0_12px_28px_-12px_rgba(14,116,244,0.8)] transition hover:brightness-105 focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-200 disabled:cursor-not-allowed disabled:opacity-60 lg:py-[clamp(9px,1.5vh,14px)]"
                   >
                     {submitting && <Loader2 size={18} className="animate-spin" />}
-                    {submitting ? "Signing in…" : staff ? "Sign in as Zoiko staff" : "Log In"}
+                    {submitting ? "Signing in…" : "Log In"}
                   </button>
                 </form>
+                </>)}
 
-                {!staff && (
+                {!choice && (
                 <p className="mt-6 text-center text-[16px] text-slate-700 lg:mt-[clamp(10px,2.2vh,24px)]">
                   New to Zoiko Billing?{" "}
                   <Link to="/register" className="font-bold text-sky-700 hover:text-sky-800 hover:underline">

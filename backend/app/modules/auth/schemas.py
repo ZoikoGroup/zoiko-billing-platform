@@ -31,6 +31,18 @@ class LoginRequest(BaseModel):
         return v.strip() if isinstance(v, str) else v
 
 
+class LoginChoiceRequest(BaseModel):
+    choice_token: str = Field(..., min_length=1, max_length=200)
+    account_type: str = Field(..., pattern="^(staff|tenant)$")
+
+
+class LoginChoiceResponse(BaseModel):
+    choice_required: bool = True
+    choice_token: str
+    options: list[str]
+    expires_in: int
+
+
 class RegisterRequest(BaseModel):
     organization: str = Field(..., min_length=1, max_length=200)
     legal_name: Optional[str] = Field(None, min_length=1, max_length=255)

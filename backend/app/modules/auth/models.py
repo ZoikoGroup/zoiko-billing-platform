@@ -309,3 +309,18 @@ class SuperAdminMFARecoveryCode(Base):
     created_at = Column(DateTime, default=utc_now_naive, nullable=False)
 
     mfa = relationship("SuperAdminMFA", foreign_keys=[mfa_id])
+
+
+class LoginChoiceToken(Base):
+    """Short-lived, single-use token issued when ONE email has both a Zoiko staff account and a customer account and the password
+    matched BOTH. It holds no session; it only lets the person say which account to continue as. Only the SHA-256 hash is stored."""
+
+    __tablename__ = "login_choice_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    token_hash = Column(String(64), unique=True, index=True, nullable=False)
+    staff_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    tenant_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)

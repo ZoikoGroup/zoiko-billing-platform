@@ -136,10 +136,10 @@ class Settings(BaseSettings):
     # MFA_STEP_UP_ENABLED retirement above (the dev-only MFA_STEP_UP_BYPASS
     # still applies). Turning this off is a deliberate, reviewable decision.
     TAX_REGISTRY_STEP_UP_REQUIRED: bool = True
-    # MFA switches (23 Dec 2026), server environment only, default ON. false turns that kind of MFA off without deleting anything
-    # (enrolments stay); see app/modules/auth/mfa_switch.py and "Turning MFA on or off" in SUPER_ADMIN_TAX_GUIDE.md.
-    TENANT_MFA_ENABLED: bool = True
-    SUPER_ADMIN_MFA_REQUIRED: bool = True
+    # MFA switches (23 Dec 2026), server environment only, default OFF (set true to turn MFA on). false = that kind of MFA off without deleting anything
+    # (enrolments stay); see app/modules/auth/mfa_switch.py and "Turning MFA on" in SUPER_ADMIN_TAX_GUIDE.md.
+    TENANT_MFA_ENABLED: bool = False
+    SUPER_ADMIN_MFA_REQUIRED: bool = False
     # Invite Zoiko staff (22 Dec 2026): only these company domains may be invited as platform staff (comma separated).
     PLATFORM_STAFF_EMAIL_DOMAINS: str = "zoikogroup.com,zoikobilling.com"
     PLATFORM_STAFF_INVITE_EXPIRY_DAYS: int = 7
