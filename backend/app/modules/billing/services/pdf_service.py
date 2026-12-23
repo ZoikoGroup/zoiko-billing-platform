@@ -730,7 +730,7 @@ def _uk_items_table(item_rows, currency, p, header_style, cell_style, panel, bor
             p(unit, money),
             p(_xml(row.get("rate_label")), money),
             p(_xml(_fmt_inr(row.get("net"), currency)), money),
-            p(_xml(_fmt_inr(row.get("tax"), currency)), money),
+            p(_xml(row["tax_text"] if row.get("tax_text") else _fmt_inr(row.get("tax"), currency)), money),
             p(_xml(_fmt_inr(row.get("total"), currency)), money),
         ])
     table = Table(data, colWidths=[w * mm for w in widths], repeatRows=1, hAlign="LEFT")
@@ -748,6 +748,52 @@ def _uk_items_table(item_rows, currency, p, header_style, cell_style, panel, bor
     return table
 
 
+import logging as _logging
+
+logger = _logging.getLogger(__name__)
+
+
+def _governed_quotation_without_tax(db, quotation) -> bool:
+    """D-UKD-15: a quotation of a governed seller whose latest VAT result is held (NOT_DETERMINED). Its PDF then says
+    "Not worked out yet" instead of printing a typed rate. A quotation with no result (made before switch-on) is
+    unchanged."""
+    try:
+        from app.modules.tax.auto_quote import latest_quotation_quote
+        from app.modules.tax.determination_service import entity_regime
+        from app.modules.tax.enums import COMMITTABLE_QUOTE_STATUSES, EntityTaxRegime
+
+        org = getattr(quotation, "organization_id", None)
+        if db is None or org is None or entity_regime(
+                db, org, getattr(quotation, "seller_entity_id", None)) != EntityTaxRegime.GOVERNED:
+            return False
+        quote = latest_quotation_quote(db, org, quotation.id)
+        return quote is not None and quote.status not in COMMITTABLE_QUOTE_STATUSES
+    except Exception:
+        logger.warning("D-UKD-15: could not check governed VAT for a quotation PDF", exc_info=True)
+        return False
+
+
+def _governed_draft_without_tax(db, invoice) -> bool:
+    """D-UKD-14: a draft of a governed seller whose latest tax result is held (NOT_DETERMINED). Its lines
+    carry no rate yet; the PDF must say so instead of 0%. Issued invoices and manual sellers are never affected."""
+    try:
+        from app.modules.billing.models import InvoiceStatus
+        from app.modules.tax.enums import COMMITTABLE_QUOTE_STATUSES
+        from app.modules.tax.issuance_gate import is_governed
+        from app.modules.tax.quote_models import TaxQuote
+
+        if db is None or getattr(invoice, "status", None) != InvoiceStatus.DRAFT or not is_governed(db, invoice):
+            return False
+        quote = (db.query(TaxQuote).filter(TaxQuote.organization_id == invoice.organization_id,
+                                           TaxQuote.document_type == "invoice", TaxQuote.document_id == invoice.id)
+                 .order_by(TaxQuote.id.desc()).first())
+        # no result yet (a draft from before switch-on keeps its typed rates, as Part A prints them): unchanged
+        return quote is not None and quote.status not in COMMITTABLE_QUOTE_STATUSES
+    except Exception:  # noqa: BLE001 - the PDF never fails because of this check
+        logger.warning("pdf: could not check the tax result of invoice %s", getattr(invoice, "id", None), exc_info=True)
+        return False
+
+
 def _uk_invoice_totals(uk, currency, subtotal, discount, discount_percentage, shipping, tax, round_off, total,
                        p, row_style, bold_style):
     """UK Part A, G2: Subtotal, Discount, Shipping, Total excluding VAT, the separate no-VAT totals (para 16.5),
@@ -763,6 +809,11 @@ def _uk_invoice_totals(uk, currency, subtotal, discount, discount_percentage, sh
     if _nonzero(shipping):
         rows.append([p("Shipping", row_style), p(_fmt_inr(shipping, currency), row_style)])
     rows.append([p("Total excluding VAT", row_style), p(_fmt_inr(uk.total_excluding_vat, currency), row_style)])
+    if getattr(uk, "vat_not_worked_out", False):
+        # D-UKD-14: a governed draft whose VAT is held. Unknown VAT is never printed as 0% or as "no VAT charged".
+        rows.append([p("VAT", row_style), p("Not worked out yet", row_style)])
+        rows.append([p("Total before VAT", bold_style), p(_fmt_inr(total, currency), bold_style)])
+        return rows
     suffix = " before invoice discount" if uk.no_vat_before_invoice_discount else ""
     for label, value in (("Zero-rated supplies (excluding VAT)", uk.zero_rated_total),
                          ("Exempt supplies (excluding VAT)", uk.exempt_total),
@@ -1200,6 +1251,7 @@ def _build_quote_document(
     org_logo_url: Optional[str] = None,
     org_footer_lines: Optional[List[str]] = None,
     trial: bool = False,
+    vat_held: bool = False,
 ) -> bytes:
     """Render an estimate/quote PDF using the same blue design language as
     the invoice PDF (`_build_invoice_document`): gradient banner, highlight
@@ -1289,7 +1341,7 @@ def _build_quote_document(
 
     # ---- Highlight: mirrors the email's "Estimate Total" highlight box ----
     total_block = [
-        p("ESTIMATE TOTAL", ParagraphStyle("QTotalLabel", parent=styles["Normal"], fontSize=8, leading=10, fontName="Helvetica-Bold", textColor=MUTED)),
+        p("TOTAL BEFORE VAT" if vat_held else "ESTIMATE TOTAL", ParagraphStyle("QTotalLabel", parent=styles["Normal"], fontSize=8, leading=10, fontName="Helvetica-Bold", textColor=MUTED)),
         Spacer(1, 1.5 * mm),
         p(_fmt_inr(total, currency), ParagraphStyle("QTotalValue", parent=styles["Normal"], fontSize=18, leading=21, fontName="Helvetica-Bold", textColor=INK)),
         Spacer(1, 1.5 * mm),
@@ -1365,7 +1417,7 @@ def _build_quote_document(
         meta_block("Issue Date", issue_date),
         meta_block("Valid Until", valid_until),
         meta_block("Status", status_label),
-        [p("Total", meta_label_style), p(_fmt_inr(total, currency), total_style)],
+        [p("Total before VAT" if vat_held else "Total", meta_label_style), p(_fmt_inr(total, currency), total_style)],
     ], colWidths=[36 * mm, 36 * mm])
     meta_grid.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -1403,7 +1455,7 @@ def _build_quote_document(
             p(str(row.get("hsn") or ""), cell_faint_style),
             p(str(row.get("qty") or "1"), cell_style),
             p(_fmt_inr(row.get("unit_price"), currency), cell_style),
-            p(_fmt_inr(row.get("tax"), currency), cell_style),
+            p("Not worked out" if vat_held else _fmt_inr(row.get("tax"), currency), cell_style),
             p(_fmt_inr(row.get("total"), currency), cell_style),
         ])
     table_data, item_col_widths = _drop_tax_column(table_data, item_col_widths)
@@ -1441,9 +1493,14 @@ def _build_quote_document(
     show = current_prefs()  # Invoicing -> Show discount / tax breakdown / shipping
     if show["show_discount"] and discount and float(discount or 0) != 0:
         totals_rows.append([p("Discount", total_row_style), p(_fmt_inr(discount, currency), total_row_style)])
-    if show["show_tax_breakdown"]:
-        totals_rows.append([p(_tax_label(), total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
-    totals_rows.append([p("Total", total_bold_style), p(_fmt_inr(total, currency), total_bold_style)])
+    if vat_held:
+        # D-UKD-15: governed VAT not worked out yet: never printed as 0%, and the total is the total before VAT.
+        totals_rows.append([p("VAT", total_row_style), p("Not worked out yet", total_row_style)])
+        totals_rows.append([p("Total before VAT", total_bold_style), p(_fmt_inr(total, currency), total_bold_style)])
+    else:
+        if show["show_tax_breakdown"]:
+            totals_rows.append([p(_tax_label(), total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
+        totals_rows.append([p("Total", total_bold_style), p(_fmt_inr(total, currency), total_bold_style)])
     totals_table = Table(totals_rows, colWidths=[40 * mm, 55 * mm], hAlign="RIGHT")
     totals_table.setStyle(TableStyle([
         ("TOPPADDING", (0, 0), (-1, -1), 3),
@@ -1630,6 +1687,8 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None) -> 
             product_lookup = {}
 
     uk = ukdoc.invoice_facts(db, invoice, items, org_config, uk_seller) if uk_seller.uk_layout else None
+    if uk is not None:
+        uk.vat_not_worked_out = _governed_draft_without_tax(db, invoice)   # D-UKD-14: never shown as 0%
     item_rows = []
     for item in items:
         prod = product_lookup.get(getattr(item, "product_id", None), {})
@@ -1646,6 +1705,8 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None) -> 
             line = uk.lines.get(getattr(item, "id", None))
             item_rows[-1].update(net=line.net if line else None, rate_label=line.rate_label if line else "",
                                  inclusive=bool(getattr(item, "is_tax_inclusive", False)))
+            if uk.vat_not_worked_out:
+                item_rows[-1].update(rate_label="Not worked out", tax_text="-")
 
     # Bank details are not scored in BillingConfiguration yet, so the section
     # is only rendered if a future caller supplies them via getattr.
@@ -2164,7 +2225,17 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> byte
         getattr(org_config, "billing_phone", None) or getattr(org_config, "phone", None),
     ]
 
+    vat_held = _governed_quotation_without_tax(db, quote)
+    total_shown = quote.total_amount
+    if vat_held:
+        from decimal import Decimal as _D
+
+        total_shown = _D(str(quote.subtotal or 0)) - _D(str(quote.discount_amount or 0))
+        for row in item_rows:
+            if row["total"] is not None:
+                row["total"] = _D(str(row["total"])) - _D(str(row["tax"] or 0))
     return _build_quote_document(
+        vat_held=vat_held,
         org_name=org_name,
         org_lines=org_lines,
         customer_name=customer_name,
@@ -2179,7 +2250,7 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> byte
         subtotal=quote.subtotal,
         discount=quote.discount_amount,
         tax=quote.tax_amount,
-        total=quote.total_amount,
+        total=total_shown,
         terms_list=terms_list,
         notes=notes,
         org_logo_url=org_logo_url,

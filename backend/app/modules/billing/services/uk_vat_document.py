@@ -319,6 +319,7 @@ class UkInvoiceFacts:
     no_vat_total: Optional[Decimal]  # manual invoices: lines with a 0 rate (zero-rated vs exempt is not stored)
     no_vat_before_invoice_discount: bool
     governed: bool
+    vat_not_worked_out: bool = False   # D-UKD-14: a governed draft whose VAT is held (set by the PDF)
 
 
 def tax_point(invoice) -> Any:
