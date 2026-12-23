@@ -29,12 +29,28 @@ export async function loginAs(context, email) {
     sessions.set(email, await res.json());
   }
   const body = sessions.get(email);
+  watchChunkLoadErrors(context);
   await context.addInitScript(([a, r, u]) => {
     localStorage.setItem("zoiko_billing_access", a);
     localStorage.setItem("zoiko_billing_refresh", r);
     localStorage.setItem("zoiko_billing_user", JSON.stringify(u));
   }, [body.access_token, body.refresh_token, body.user]);
   return body;
+}
+
+// A lazily loaded page file the dev server could not deliver (memory pressure, a dependency re-optimisation) shows the app's
+// "Zoiko Billing was updated. Reload to continue." overlay. run-e2e.mjs re-runs a test ONCE when that is why it failed, and
+// only then; this prints the marker it looks for. Any other failure is never re-run.
+export const CHUNK_LOAD_MARKER = "E2E-CHUNK-LOAD-ERROR";
+const CHUNK_RE = /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i;
+const watched = new WeakSet();
+function watchChunkLoadErrors(context) {
+  if (watched.has(context)) return;
+  watched.add(context);
+  context.on("page", (page) => {
+    page.on("pageerror", (e) => { if (CHUNK_RE.test(String(e?.message || e))) console.log(`${CHUNK_LOAD_MARKER} ${page.url()}`); });
+    page.on("console", (m) => { if (m.type() === "error" && CHUNK_RE.test(m.text())) console.log(`${CHUNK_LOAD_MARKER} ${page.url()}`); });
+  });
 }
 
 /** Authenticated API call (for set-up and MFA enrolment only; the checks themselves go through the UI). */

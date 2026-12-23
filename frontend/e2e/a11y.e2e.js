@@ -35,7 +35,9 @@ for (const [name, login, path, proof] of SCREENS) {
     await page.goto(path);
     await expect(page.getByText(proof).first()).toBeVisible({ timeout: 60_000 });
     if (name.startsWith("Certification modes")) await expect(page.getByRole("heading", { name: "Unmatched certification scopes" })).toBeVisible();
-    await page.waitForLoadState("networkidle").catch(() => {});
+    // Bounded: organisation pages poll the API (approval counts etc.), so "network idle" may never come. Without a limit this
+    // waited for the whole test timeout, which looked like a frozen page from the 7th test on (the first org-admin screens).
+    await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(800);                       // let lists settle
     const violations = await runAxe(page);
     await testInfo.attach("axe-violations.json", { body: JSON.stringify(violations, null, 2), contentType: "application/json" });
