@@ -297,51 +297,49 @@ def _execute_send(
     db = SessionLocal()
     try:
         meta = get_template_meta(template_id)
-        subject, html_body = render_notification(meta, render_context)
-        ok = send_approval_email(
-            recipient_email,
-            template_name=None,
-            context={"subject": subject, **render_context},
-            db=db,
-            organization_id=organization_id,
-            template_body=html_body,
-        )
-
-        send_row = db.query(CommunicationSend).get(send_row_id)
-        if send_row is not None:
-            send_row.status = (
-                CommunicationSendStatus.SENT if ok else CommunicationSendStatus.FAILED
-            )
-
-        _log(
-            db, meta, event_name, organization_id, recipient_email,
-            CommunicationLogStatus.SENT if ok else CommunicationLogStatus.FAILED,
-            correlation_id,
-            reason=None if ok else "SMTP send returned False",
-            communication_send_id=send_row_id,
-        )
-        db.commit()
-    except Exception as exc:
-        db.rollback()
-        logger.exception(
-            "[notifications] send failed template=%s recipient=%s",
-            template_id, recipient_email,
-        )
-        # Never leave the row PENDING: mark it FAILED (error class only, never a message that could hold a secret) so a
-        # later request can retry it.
+        ok, reason = False, None
         try:
-            send_row = db.query(CommunicationSend).get(send_row_id)
+            subject, html_body = render_notification(meta, render_context)
+            ok = bool(send_approval_email(
+                recipient_email,
+                template_name=None,
+                context={"subject": subject, **render_context},
+                db=db,
+                organization_id=organization_id,
+                template_body=html_body,
+            ))
+            if not ok:
+                reason = "SMTP send returned False"
+        except Exception as exc:
+            db.rollback()
+            logger.exception(
+                "[notifications] send failed template=%s recipient=%s",
+                template_id, recipient_email,
+            )
+            # The error class only, never its message (which could hold a secret).
+            reason = f"send raised {type(exc).__name__}"
+
+        # 1) The send row first, on its own commit: it must never stay PENDING (a PENDING row blocks a retry until the
+        #    recovery grace has passed), and a problem writing the log row below must not undo it.
+        try:
+            send_row = db.get(CommunicationSend, send_row_id)
             if send_row is not None:
-                send_row.status = CommunicationSendStatus.FAILED
+                send_row.status = CommunicationSendStatus.SENT if ok else CommunicationSendStatus.FAILED
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("[notifications] could not record the outcome of send %s", send_row_id)
+
+        # 2) Then the log row (what the Email delivery page lists).
+        try:
             _log(
-                db, get_template_meta(template_id), event_name, organization_id, recipient_email,
-                CommunicationLogStatus.FAILED, correlation_id,
-                reason=f"send raised {type(exc).__name__}",
-                communication_send_id=send_row_id,
+                db, meta, event_name, organization_id, recipient_email,
+                CommunicationLogStatus.SENT if ok else CommunicationLogStatus.FAILED,
+                correlation_id, reason=reason, communication_send_id=send_row_id,
             )
             db.commit()
         except Exception:
             db.rollback()
-            logger.exception("[notifications] could not mark send %s failed", send_row_id)
+            logger.exception("[notifications] could not log the outcome of send %s", send_row_id)
     finally:
         db.close()

@@ -889,7 +889,7 @@ def invite_user(db: Session, actor, data) -> User:
 
 def _send_reset_email(
     db: Session, user: User, link: str, background_tasks: Optional["BackgroundTasks"] = None,
-    token_id: Optional[int] = None,
+    *, token_id: Optional[int] = None,
 ) -> None:
     """ZB-SEC-003 (Password reset requested) — dark T0 shell.
 

@@ -37,7 +37,8 @@ from app.modules.auth.models import SuperAdminMFA, User, UserRole
 
 # These tests cover MFA step-up while it is switched on; it is retired by
 # default (see test_mfa_step_up_retired.py).
-pytestmark = pytest.mark.usefixtures("mfa_step_up_enabled")
+# background_session_on_test_db: the pipeline's own session must see the test's rows (see conftest)
+pytestmark = pytest.mark.usefixtures("mfa_step_up_enabled", "background_session_on_test_db")
 
 
 def _mfa_super_admin(db, email="mfa@test.example"):
