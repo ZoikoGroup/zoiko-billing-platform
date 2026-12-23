@@ -250,6 +250,18 @@ def test_legacy_token_behavior_and_cutoff(db_session, monkeypatch):
     with pytest.raises(NotFoundException):
         svc._resolve_public_invoice(legacy_token)
 
+    # No date (the default) or a badly written one: rejected (UK Part B, B3)
+    for value in (None, "", "not-a-date"):
+        monkeypatch.setattr(settings, "PUBLIC_INVOICE_LEGACY_TOKEN_UNTIL", value)
+        with pytest.raises(NotFoundException):
+            svc._resolve_public_invoice(legacy_token)
+
+    # Even while allowed, an old link never opens a revoked invoice (old links count as version 1)
+    monkeypatch.setattr(settings, "PUBLIC_INVOICE_LEGACY_TOKEN_UNTIL", future_date)
+    svc.revoke_public_link(inv.id, inv.organization_id)
+    with pytest.raises(NotFoundException):
+        svc._resolve_public_invoice(legacy_token)
+
 
 @control("FIN-07", "AT-15")
 def test_quote_v2_token_lifecycle(db_session):
