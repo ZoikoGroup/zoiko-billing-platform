@@ -2164,6 +2164,21 @@ def _audit_india_evidence(db, organization_id, user, row):
                                                       "buyer_status": row.buyer_status})
 
 
+@router.get("/india-notices", summary="India notices to show this organization (read-only; flag india_2027_einvoice_notice)")
+def india_notices(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),
+                  _user=Depends(require_tax_report_role)):
+    """Dated, read-only information. Nothing here changes a calculation or a document. Source: Notification 04/2026-Central Tax,
+    p.1 (IN-05c): from 1 January 2027 e-invoicing also covers (iii) reverse-charge supplies received from an unregistered person
+    and (iv) import of services; the platform does not create these purchase-side documents."""
+    from app.core import rollout
+
+    on = rollout.effective(db, "india_2027_einvoice_notice", organization_id)[0] == "on"
+    return {"einvoice_2027": None if not on else {
+        "effective_from": "2027-01-01", "source": "04/2026-CT",
+        "text": ("From 1 January 2027, e-invoicing also covers reverse-charge purchases from unregistered suppliers and imports of "
+                 "services. Zoiko Billing does not create these documents yet.")}}
+
+
 @router.get("/india-evidence", summary="India supply evidence records (this organization)")
 def list_india_evidence(kind: Optional[str] = Query(None, max_length=40), customer_id: Optional[int] = Query(None, ge=1),
                         db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id),

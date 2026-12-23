@@ -97,6 +97,10 @@ class SellerLegalEntity(Base):
         server_default=EntityTaxRegime.LEGACY_MANUAL.name,
     )
 
+    # India (78/2020-CT, IN-11): turnover band for the SAC digits rule. "unknown" keeps the 6-digit rule. Only read behind the
+    # rollout flag india_sac_digits_by_turnover.
+    aggregate_turnover_band = Column(String(12), nullable=False, default="unknown", server_default="unknown")
+
     is_default           = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     is_active            = Column(Boolean, nullable=False, default=True, server_default=text("true"))
     notes                = Column(Text, nullable=True)

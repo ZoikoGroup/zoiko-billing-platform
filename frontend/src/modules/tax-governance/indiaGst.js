@@ -37,11 +37,12 @@ export function checkGstin(value) {
 }
 
 const SAC_RE = /^99\d{4}$/;
+const SAC4_RE = /^99\d{2}$/;
 const HSN_RE = /^\d{4}(\d{2}(\d{2})?)?$/;
 
 export const HSN_SAC_MESSAGES = {
   HSN_SAC_MISSING: "Enter an HSN or SAC code.",
-  SAC_INVALID: "A service SAC has 6 digits and starts with 99.",
+  SAC_INVALID: "A service SAC has 6 digits and starts with 99. A seller with turnover up to Rs 5 crore may use 4 digits (Notification 78/2020-CT): set the company's turnover band in Setup.",
   HSN_INVALID: "A goods HSN has 4, 6 or 8 digits and does not start with 99.",
 };
 
@@ -49,7 +50,9 @@ export const HSN_SAC_MESSAGES = {
 export function checkHsnSac(code, isService) {
   const c = String(code ?? "").trim();
   if (!c) return "HSN_SAC_MISSING";
-  if (isService) return SAC_RE.test(c) ? null : "SAC_INVALID";
+  // A 4-digit 99xx SAC is not blocked here: whether it is allowed depends on the company's turnover band and a tenant setting, so the
+  // server decides (and names the rule). E-invoices always need 6 digits.
+  if (isService) return SAC_RE.test(c) || SAC4_RE.test(c) ? null : "SAC_INVALID";
   return HSN_RE.test(c) && !c.startsWith("99") ? null : "HSN_INVALID";
 }
 

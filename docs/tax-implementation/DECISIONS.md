@@ -73,3 +73,13 @@ Turn it off: empty `PLATFORM_OWNER_EMAIL` and restart. Change the owner: set it 
 - A staff invite is allowed for an email that has a customer account, and refused only if the email already has a staff account (inline message "This email already belongs to a Zoiko staff account.").
 - Staff routes that are open to a Super Admin acting across organizations (for example support views) still accept the staff token; only routes that need the signed-in person's own customer organization refuse it.
 - The audit rows for staff invitations record `actor_account_type: staff`, and the approval row records whether a customer account shares the email.
+
+## D-2026-12-23-1: India SAC digits by turnover band, export e-invoice detection, 2027 notice: three flags, all default OFF (23 Dec 2026)
+
+Plan and sources: `INDIA_D1_D3_PLAN.md`. Facts only from the originals register on `origin/rugvedh` (IN-05a, IN-05b, IN-05c, IN-11, IN-15, IN-17a).
+
+- `india_sac_digits_by_turnover` (off | audit | enforce, per tenant through Rollout controls). **Default OFF; no environment switch** (the shared role-alignment default can never turn it on). Enforce: a seller entity with band `upto_5cr` may use a 4-digit service SAC (99 plus two digits) and may omit the SAC on a B2C line (78/2020-CT, IN-11 p.1); bands `above_5cr` and `unknown` keep the 6-digit rule. Audit logs what would be accepted and changes nothing. E-invoices always need 6 digits (named refusal `SAC_SIX_DIGITS_REQUIRED_FOR_EINVOICE`, shown once the flag is audit or enforce). The relief is applied outside the India rule pack package so the pack code hash is unchanged.
+- `india_einvoice_exports` (off | on). **Default OFF.** On: with an approved e-invoice obligation, an export (no buyer GSTIN, billing and supply addresses known and outside India) needs an IRN (13/2020-CT, 04/2026-CT (ii)). The export payload fields are not in the originals we hold, so building the payload is refused with `EXPORT_FIELD_NEEDS_SOURCE` and the invoice is held. Nothing is guessed.
+- `india_2027_einvoice_notice` (off | on). **Default OFF.** Read-only dated notice about 04/2026-CT (iii) reverse-charge purchases from unregistered suppliers and (iv) import of services, from 1 Jan 2027. These are purchase-side documents the platform does not create.
+- New column `seller_legal_entities.aggregate_turnover_band` (`upto_5cr | above_5cr | unknown`, default `unknown`), migration `a1c5e7b9d3f2`, reversible.
+- With every flag OFF, no result for any tenant changes. No rule pack, registry row or published rate changed; packs stay DRAFT.

@@ -17,11 +17,16 @@ declarations).
 Unavailable is not invalid: `check_gstin` only ever concludes NOT_VALID from
 local syntax/checksum failure; a pass is UNVERIFIED, never VERIFIED.
 """
+import contextlib
+import contextvars
+import logging
 import re
 from dataclasses import dataclass
 from typing import Optional
 
 from app.modules.tax.enums import VerificationStatus
+
+logger = logging.getLogger(__name__)
 
 _CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _GSTIN_RE = re.compile(r"^(\d{2})([A-Z]{5}\d{4}[A-Z])([1-9A-Z])Z([0-9A-Z])$")
@@ -98,12 +103,78 @@ _SAC_RE = re.compile(r"^99\d{4}$")
 _HSN_RE = re.compile(r"^\d{4}(\d{2}(\d{2})?)?$")
 
 
-def check_hsn_sac(code: Optional[str], is_service: bool) -> Optional[str]:
+_SAC4_RE = re.compile(r"^99\d{2}$")
+
+# ── 4-digit SAC for a seller up to Rs 5 crore (23 Dec 2026, flag india_sac_digits_by_turnover, default OFF) ──────────
+# Source IN-11, Notification 78/2020-Central Tax, p.1: "Up to rupees five crores 4 / more than rupees five crores 6" and a
+# seller up to five crores "may not mention the number of digits of HSN Code ... in a tax invoice issued ... to unregistered
+# persons". The relief is request-scoped (set by RulePackEngine.determine) so the India rule pack source, and its code hash,
+# are untouched. Without a policy set, check_hsn_sac behaves exactly as before; the e-invoice builder never sets one.
+UPTO_5CR, ABOVE_5CR, UNKNOWN_BAND = "upto_5cr", "above_5cr", "unknown"
+TURNOVER_BANDS = (UPTO_5CR, ABOVE_5CR, UNKNOWN_BAND)
+SAC_FLAG = "india_sac_digits_by_turnover"
+_SAC_POLICY: contextvars.ContextVar = contextvars.ContextVar("india_sac_policy", default=None)
+
+SAC_RULE_TEXT = ("A service SAC has 6 digits and starts with 99. A seller with aggregate turnover up to Rs 5 crore may use "
+                 "4 digits (Notification 78/2020-CT); set the entity's turnover band in Setup.")
+
+
+def sac_policy_for(db, facts: dict, line) -> Optional[dict]:
+    """The request's SAC policy, or None (today's rule). Mode off, a non-India seller, band above_5cr/unknown: None."""
+    seller = (facts or {}).get("seller_entity") or {}
+    if seller.get("country_code") != "IN" or not seller.get("id"):
+        return None
+    try:
+        from app.core import rollout
+        from app.modules.tax.models import SellerLegalEntity
+
+        entity = db.get(SellerLegalEntity, seller["id"])
+        if entity is None or (getattr(entity, "aggregate_turnover_band", None) or UNKNOWN_BAND) != UPTO_5CR:
+            return None
+        mode, _ = rollout.effective(db, SAC_FLAG, entity.organization_id)
+        if mode not in ("audit", "enforce"):
+            return None
+    except Exception:  # noqa: BLE001  a failure to read a flag never changes a result
+        return None
+    b2c = str(getattr(getattr(line, "transaction_class", None), "value", getattr(line, "transaction_class", None)) or "").startswith("b2c")
+    return {"mode": mode, "entity_id": entity.id, "organization_id": entity.organization_id, "b2c": b2c}
+
+
+@contextlib.contextmanager
+def sac_policy(policy: Optional[dict]):
+    token = _SAC_POLICY.set(policy)
+    try:
+        yield
+    finally:
+        _SAC_POLICY.reset(token)
+
+
+def _policy_allows(c: str) -> bool:
+    policy = _SAC_POLICY.get()
+    if policy is None:
+        return False
+    would = bool(_SAC4_RE.match(c)) or (not c and policy["b2c"])
+    if not would:
+        return False
+    if policy["mode"] == "audit":
+        logger.info("india_sac_digits_by_turnover (audit): would now accept %s for entity %s (organization %s); nothing changed",
+                    "a missing SAC on an invoice to an unregistered buyer" if not c else "a 4-digit SAC",
+                    policy["entity_id"], policy["organization_id"])
+        return False
+    return True
+
+
+def check_hsn_sac(code: Optional[str], is_service: bool, *, allow_four_digit_service: bool = False) -> Optional[str]:
     """None when the code is well-formed for the supply type, else a reason code. Syntax only: whether the
-    code exists in the notified schedule is data the Tax Lead approves."""
+    code exists in the notified schedule is data the Tax Lead approves.
+    allow_four_digit_service is passed only by the product classification screen when the tenant flag is enforce."""
     c = (code or "").strip()
+    if is_service and _policy_allows(c):
+        return None
     if not c:
         return "HSN_SAC_MISSING"
     if is_service:
+        if allow_four_digit_service and _SAC4_RE.match(c):
+            return None
         return None if _SAC_RE.match(c) else "SAC_INVALID"
     return None if _HSN_RE.match(c) and not c.startswith("99") else "HSN_INVALID"

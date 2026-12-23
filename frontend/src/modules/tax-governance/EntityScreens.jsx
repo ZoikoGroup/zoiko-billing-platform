@@ -7,6 +7,7 @@ import {
   DefinitionList, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, useCursorList,
 } from "../tax-control-center/shared";
 import { LocationFields } from "./GeoFields";
+import India2027Notice from "./IndiaNotice";
 import MigrationPanel from "./MigrationPanel";
 import { regimeIs } from "./regime";
 import { AttentionColumn, CompanyCard, KpiStrip } from "./OverviewParts";
@@ -83,6 +84,7 @@ export function OverviewScreen({ user, onHowItWorks }) {
     <div className="space-y-6" aria-labelledby="t1-title" role="region">
       <h2 id="t1-title" className="sr-only">Overview</h2>
       <KpiStrip entities={entities} entitiesLoading={loading} user={user} />
+      <India2027Notice show={entities.some((e) => e.country_code === "IN")} />
       <InlineError message={error} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section aria-labelledby="companies-title" className="min-w-0 space-y-4">
@@ -128,7 +130,10 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
   const [error, setError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
   useEffect(() => {
-    if (open) { setError(null); setFieldErrors({}); setForm(Object.fromEntries(ENTITY_FIELDS.map((f) => [f, f === "primary_tax_id" ? "" : (existing?.[f] ?? "")]))); }
+    if (open) {
+      setError(null); setFieldErrors({});
+      setForm({ ...Object.fromEntries(ENTITY_FIELDS.map((f) => [f, f === "primary_tax_id" ? "" : (existing?.[f] ?? "")])), aggregate_turnover_band: existing?.aggregate_turnover_band || "unknown" });
+    }
   }, [open, existing]);
   const submit = async () => {
     setError(null);
@@ -138,6 +143,7 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
     if (Object.keys(problems).length) { setError("Check the highlighted fields."); return; }
     setBusy(true);
     const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ""));
+    if (form.country_code !== "IN" || form.aggregate_turnover_band === (existing?.aggregate_turnover_band || "unknown")) delete body.aggregate_turnover_band;   // sent only when India and changed
     try {
       onDone(existing ? await updateLegalEntity(existing.id, { ...body, expected_version: existing.version })
         : await createLegalEntity(body));
@@ -170,6 +176,18 @@ function EntityFormModal({ open, existing, onClose, onDone }) {
         {["entity_code", "legal_name"].map((f) => textField(f))}
         <LocationFields base={base} form={form} set={set} errors={fieldErrors} countryLabel="Country" />
         {["address_line1", "city", "postal_code", "primary_tax_id"].map((f) => textField(f))}
+        {form.country_code === "IN" && (
+          <>
+            <Field label="Aggregate turnover, previous financial year" htmlFor={`${base}-band`}
+                   hint="Decides how many digits your service SAC needs: 6 above Rs 5 crore, 4 allowed up to Rs 5 crore (Notification 78/2020-CT). Leave on 'Not set' to keep the 6-digit rule. E-invoices always carry 6 digits.">
+              <Select id={`${base}-band`} value={form.aggregate_turnover_band || "unknown"}
+                      onChange={(val) => setForm((v) => ({ ...v, aggregate_turnover_band: val }))} placeholder=""
+                      options={[{ value: "unknown", label: "Not set (6-digit SAC)" }, { value: "upto_5cr", label: "Up to Rs 5 crore" },
+                                { value: "above_5cr", label: "More than Rs 5 crore" }]} />
+            </Field>
+            <div className="sm:col-span-2"><India2027Notice /></div>
+          </>
+        )}
       </FormGrid>
     </FormModal>
   );
@@ -206,6 +224,7 @@ export function EntitiesScreen({ user }) {
             <DefinitionList rows={[
               ["Country", [e.country_code, e.subdivision_code].filter(Boolean).join("-") || null],
               ["Timezone", e.timezone], ["Primary tax ID", e.primary_tax_id],
+              ...(e.country_code === "IN" ? [["Aggregate turnover", { upto_5cr: "Up to Rs 5 crore", above_5cr: "More than Rs 5 crore" }[e.aggregate_turnover_band] || "Not set"]] : []),
               ["Default issuing entity", e.is_default ? "Yes" : "No"],
             ]} />
             {admin && (
