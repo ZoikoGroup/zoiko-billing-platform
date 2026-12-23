@@ -45,6 +45,7 @@ def approval_readiness(db: Session = Depends(get_db), user=Depends(get_current_s
         mine = inv["requested_by"] == user.id
         pending.append({
             "id": inv["id"], "name": f"{inv['first_name']} {inv['last_name']}".strip(), "email": inv["email"], "roles": inv["roles"],
+            "status": inv["status"], "expired": svc._expired_view(inv),
             "requested_by_you": mine,
             "gives_platform_administrator": "platform_administrator" in inv["roles"],
             "you_can_approve": (out["can_approve_own_items"] if mine else True),

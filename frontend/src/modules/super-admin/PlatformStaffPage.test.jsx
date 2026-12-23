@@ -13,6 +13,8 @@ const { current, svc, run } = vi.hoisted(() => ({
 vi.mock("../../api/client", async (importOriginal) => ({ ...(await importOriginal()), getStoredUser: () => current.user }));
 vi.mock("../../service/staffInviteService", () => svc);
 vi.mock("../../service/platformRoleService", () => ({ listPlatformUsers: (...a) => svc.listPlatformUsers(...a) }));
+const mfaFlags = vi.hoisted(() => ({ staffRequired: true }));
+vi.mock("../../service/mfaSettings", () => ({ useMfaSettings: () => ({ tenantEnabled: true, staffRequired: mfaFlags.staffRequired, loaded: true }) }));
 vi.mock("../tax-control-center/shared", () => ({ useStepUp: () => ({ run, modal: null }) }));
 
 import PlatformStaffPage from "./PlatformStaffPage";
@@ -37,6 +39,17 @@ describe("Zoiko staff page", () => {
     run.mockImplementation((fn) => fn({ code: "123456" }));
   });
   afterEach(cleanup);
+
+  it("the header follows SUPER_ADMIN_MFA_REQUIRED: MFA words only while it is on", async () => {
+    mount();
+    expect(await screen.findByText(/approves it with MFA before any email is sent\. The new person must set up MFA/)).toBeInTheDocument();
+    cleanup();
+    mfaFlags.staffRequired = false;
+    mount();
+    expect(await screen.findByText("Invite a colleague as a Super Admin. A second Platform Administrator approves it before any email is sent.")).toBeInTheDocument();
+    expect(screen.queryByText(/MFA before any email/)).toBeNull();
+    mfaFlags.staffRequired = true;
+  });
 
   it("only a platform administrator sees it", () => {
     current.user = { id: 1, role: "super_admin", platform_role: "auditor" };

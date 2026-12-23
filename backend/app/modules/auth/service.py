@@ -38,7 +38,7 @@ from app.modules.auth.country_currency import (
     resolve_fiscal_year,
     resolve_timezone,
 )
-from app.modules.auth.models import SecurityActionPurpose, SecurityActionToken, User, UserRole
+from app.modules.auth.models import LoginChoiceToken, SecurityActionPurpose, SecurityActionToken, User, UserRole
 from app.modules.auth.schemas import RegisterRequest
 from app.modules.commercial.enums import (
     BillingClassification,
@@ -295,6 +295,11 @@ def login_user(
                 _dispatch_account_locked_email(db, user, background_tasks=background_tasks)
         raise UnauthorizedException("Invalid email or password.")
 
+    return _finish_login(db, user, now)
+
+
+def _finish_login(db: Session, user, now) -> dict:
+    """Everything after the credentials are known to be right: organization / deactivation checks, last-login stamp, tokens."""
     if user.organization_id:
         org = db.query(Organization).filter(Organization.id == user.organization_id).first()
         if org is not None and not org.is_active:
@@ -761,15 +766,21 @@ def register_enterprise(
 # ── Password flows ──────────────────────────────────────────────────────────
 
 def request_password_reset(
-    db: Session, email: str, background_tasks: Optional["BackgroundTasks"] = None, account_type: str = "tenant"
+    db: Session, email: str, background_tasks: Optional["BackgroundTasks"] = None, account_type: Optional[str] = "tenant"
 ) -> dict:
-    user = _account_by_email(db, email, account_type)
-    if user is not None and user.is_active:
+    """account_type "staff" / "tenant" = that one account; None = every account for the email (the one forgot-password form):
+    each gets its own link, bound to its own account id."""
+    users = _accounts_for_email(db, email) if account_type is None else [u for u in [_account_by_email(db, email, account_type)] if u]
+    sent = False
+    for user in users:
+        if not user.is_active:
+            continue
         raw_token, _ = _issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.RESET, user_id=user.id)
         link = _action_link(SecurityActionPurpose.RESET, raw_token)
         db.commit()
         _send_reset_email(db, user, link, background_tasks=background_tasks)
-    else:
+        sent = True
+    if not sent:
         db.rollback()
     # Always return the same message to avoid email enumeration.
     return {"message": "If that email is registered, a password reset link has been sent."}
@@ -950,3 +961,119 @@ def _send_invite_email(db: Session, user: User, actor, link: str) -> bool:
         invited_by=actor.full_name,
         organization_id=user.organization_id,
     )
+
+
+# ── One sign-in for every account (23 Dec 2026) ─────────────────────────────
+
+CHOICE_TOKEN_MINUTES = 5
+_DUMMY = []
+
+
+def _dummy_hash() -> str:
+    if not _DUMMY:
+        from app.core.security import hash_password
+        _DUMMY.append(hash_password("not-a-real-password"))
+    return _DUMMY[0]
+
+_INVALID = "Invalid email or password."
+
+
+def _accounts_for_email(db: Session, email: str) -> list:
+    """Every account for this email: the Zoiko staff one (if any) first, then the customer one (if any)."""
+    out = []
+    for kind in ("staff", "tenant"):
+        u = _account_by_email(db, email, kind)
+        if u is not None:
+            out.append(u)
+    return out
+
+
+def _count_failure(db: Session, user, now, background_tasks) -> None:
+    user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+    just_locked = False
+    if user.failed_login_attempts >= max(1, settings.LOGIN_MAX_FAILED_ATTEMPTS):
+        user.login_locked_until = now + timedelta(minutes=max(1, settings.LOGIN_LOCKOUT_MINUTES))
+        just_locked = True
+    db.commit()
+    if just_locked:
+        _dispatch_account_locked_email(db, user, background_tasks=background_tasks)
+
+
+def login_any_account(db: Session, email: str, password: str, background_tasks: Optional["BackgroundTasks"] = None) -> dict:
+    """The one sign-in form. The server works out which account the credentials open:
+      - one account matches the password  -> sign in to that account;
+      - the staff AND the customer account both match -> no session yet: a short-lived single-use choice token (see
+        complete_login_choice);
+      - nothing matches (unknown email, wrong password, locked account) -> the same "Invalid email or password.".
+    A failed attempt counts against every account that exists for the email; a locked account never matches and answers exactly
+    like a wrong password."""
+    try:
+        accounts = _accounts_for_email(db, email)
+    except sa_exc.OperationalError:
+        logger.error("Database connection failed during login")
+        raise BadRequestException("The database is temporarily unavailable. Please try again in a moment.")
+
+    now = utc_now_naive()
+    open_accounts, matches = [], []
+    for user in accounts:
+        if user.login_locked_until is not None:
+            if user.login_locked_until > now:
+                continue                                    # locked: cannot match, and the attempt is not counted again
+            user.failed_login_attempts = 0
+            user.login_locked_until = None
+        open_accounts.append(user)
+        if verify_password(password, user.hashed_password):
+            matches.append(user)
+    if not accounts:
+        # Same work for an unknown email as for a known one with a wrong password (no timing tell).
+        verify_password(password, _dummy_hash())
+
+    if not matches:
+        for user in open_accounts:
+            _count_failure(db, user, now, background_tasks)
+        if not open_accounts:
+            db.commit()
+        raise UnauthorizedException(_INVALID)
+
+    if len(matches) == 1:
+        return _finish_login(db, matches[0], now)
+
+    staff = next(u for u in matches if u.account_type == "staff")
+    tenant = next(u for u in matches if u.account_type != "staff")
+    for u in matches:
+        u.failed_login_attempts = 0
+        u.login_locked_until = None
+    raw = secrets.token_urlsafe(32)
+    db.add(LoginChoiceToken(
+        token_hash=_token_hash(raw), staff_user_id=staff.id, tenant_user_id=tenant.id,
+        expires_at=now + timedelta(minutes=CHOICE_TOKEN_MINUTES),
+    ))
+    db.commit()
+    return {"choice_required": True, "choice_token": raw, "options": ["staff", "tenant"], "expires_in": CHOICE_TOKEN_MINUTES * 60}
+
+
+def complete_login_choice(db: Session, choice_token: str, account_type: str) -> dict:
+    """Finish a sign-in the person paused at the choice step. The token is consumed on the first use, right or wrong choice
+    value; a second use, an expired or an unknown token all answer the same way."""
+    from sqlalchemy import text
+
+    if account_type not in ("staff", "tenant"):
+        raise UnauthorizedException("This sign-in choice is no longer valid. Please sign in again.")
+    now = utc_now_naive()
+    row = db.execute(
+        text(
+            """
+            UPDATE login_choice_tokens SET used_at = :now
+            WHERE token_hash = :h AND used_at IS NULL AND expires_at > :now
+            RETURNING staff_user_id, tenant_user_id
+            """
+        ),
+        {"h": _token_hash(choice_token or ""), "now": now},
+    ).fetchone()
+    db.commit()
+    if row is None:
+        raise UnauthorizedException("This sign-in choice is no longer valid. Please sign in again.")
+    user = db.query(User).filter(User.id == (row[0] if account_type == "staff" else row[1])).first()
+    if user is None or (user.login_locked_until is not None and user.login_locked_until > now):
+        raise UnauthorizedException("This sign-in choice is no longer valid. Please sign in again.")
+    return _finish_login(db, user, now)

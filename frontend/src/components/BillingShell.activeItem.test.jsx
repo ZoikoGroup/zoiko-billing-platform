@@ -98,7 +98,7 @@ const SUPER_ADMIN_EXPECTED = {
   [`${SA}/governance`]: HUB, [`${SA}/governance/privileged-sessions`]: HUB, [`${SA}/governance/data`]: HUB, [`${SA}/governance/configuration`]: HUB,
   [`${SA}/reliability`]: `${SA}/reliability`, [`${SA}/reliability/incidents`]: `${SA}/reliability`, [`${SA}/reliability/reprocessing`]: `${SA}/reliability`,
   [`${SA}/production-readiness`]: `${SA}/reliability`, [`${SA}/launch-readiness`]: HUB,
-  [`${SA}/webhook-inbox`]: `${SA}/webhook-inbox`, [`${SA}/ops-health`]: `${SA}/ops-health`, [`${SA}/role-alignment`]: `${SA}/role-alignment`,
+  [`${SA}/webhook-inbox`]: `${SA}/webhook-inbox`, [`${SA}/ops-health`]: `${SA}/ops-health`, [`${SA}/role-alignment`]: `${SA}/rollout-controls`,
   [`${SA}/rollout-controls`]: `${SA}/rollout-controls`, [`${SA}/platform-roles`]: `${SA}/platform-roles`, [`${SA}/zoiko-staff`]: `${SA}/zoiko-staff`,
   [`${SA}/certification-modes`]: `${SA}/certification-modes`, [`${SA}/email-delivery`]: `${SA}/email-delivery`,
   [`${SA}/kill-switch`]: `${SA}/kill-switch`, [`${SA}/triage`]: `${SA}/triage`,

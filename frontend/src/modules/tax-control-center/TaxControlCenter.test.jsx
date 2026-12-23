@@ -6,8 +6,9 @@ import { axe } from "../../test/a11y";
 
 // ZB-TAX-ARCH-001 Phase 5a: the Tax Control Center sign-off screens.
 
-const { svc, current } = vi.hoisted(() => ({
+const { svc, current, mfaFlags } = vi.hoisted(() => ({
   current: { user: null },
+  mfaFlags: { staffRequired: true },
   svc: Object.fromEntries([
     "listApprovalsInbox", "approveInboxItem", "listSourceRevisions", "registerSourceRevision", "attachSourceEvidence",
     "listStagedRates", "getStagedRateComparison", "stagedRateAction", "stageRate", "amendStagedRate",
@@ -25,6 +26,7 @@ vi.mock("../../api/client", async (importOriginal) => ({
   ...(await importOriginal()),
   getStoredUser: () => current.user,
 }));
+vi.mock("../../service/mfaSettings", () => ({ useMfaSettings: () => ({ tenantEnabled: true, staffRequired: mfaFlags.staffRequired, loaded: true }), loadMfaSettings: vi.fn(), resetMfaSettings: vi.fn() }));
 vi.mock("./taxRegistryService", async (importOriginal) => ({
   fetchAllPages: (await importOriginal()).fetchAllPages,
   ...Object.fromEntries(Object.keys(svc).map((k) => [k, (...args) => svc[k](...args)])),
@@ -855,3 +857,23 @@ describe("source monitoring", () => {
   });
 });
 
+describe("header MFA words and the shared tab row (23 Dec 2026)", () => {
+  afterEach(() => { mfaFlags.staffRequired = true; });
+
+  it("mentions MFA while SUPER_ADMIN_MFA_REQUIRED is on and drops it when off", () => {
+    renderAt("/super-admin/tax/inbox");
+    expect(screen.getByText(/approving and publishing need MFA/)).toBeInTheDocument();
+    cleanup();
+    mfaFlags.staffRequired = false;
+    renderAt("/super-admin/tax/inbox");
+    expect(screen.getByText(/Every change needs a maker and a different checker\./)).toBeInTheDocument();
+    expect(screen.queryByText(/need MFA/)).toBeNull();
+  });
+
+  it("puts the tabs in the shared ScrollRow with the current tab marked", () => {
+    renderAt("/super-admin/tax/inbox");
+    const row = screen.getByTestId("scroll-row");
+    expect(row).toContainElement(screen.getByRole("navigation", { name: "Tax Control Center sections" }));
+    expect(row.querySelector('[aria-current="page"]')).not.toBeNull();
+  });
+});

@@ -303,6 +303,11 @@ def verify_step_up(
         # MFA step-up is retired (see config.MFA_STEP_UP_ENABLED).
         return
 
+    from app.modules.auth import mfa_switch
+
+    if mfa_switch.record_skip(db, user):              # a server setting turns this kind of MFA off: audited, then no code is asked
+        return
+
     if step_up_is_bypassed():
         # Deliberately NOT silent. A bypassed privileged action must be visible
         # in the logs, because the whole point of the flag is that the operator
@@ -454,6 +459,9 @@ def admin_reset_mfa(
     target = db.query(User).filter(User.id == target_user_id).first()
     if target is None:
         raise NotFoundException("User", "id")
+    from app.modules.auth import mfa_switch
+
+    mfa_switch.refuse_if_tenant_mfa_off(target)                   # a customer account's MFA is not reset while TENANT_MFA_ENABLED is false
 
     row = db.query(SuperAdminMFA).filter(SuperAdminMFA.user_id == target_user_id).first()
     if row is None or not row.is_enabled:

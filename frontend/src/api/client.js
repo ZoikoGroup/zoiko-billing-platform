@@ -31,6 +31,7 @@ export function clearSession() {
 // clearSession() inside a mere failed login attempt.
 const AUTH_RETRY_EXEMPT_PATHS = [
   "/api/auth/login",
+  "/api/auth/login/choose",
   "/api/auth/staff/login",
   "/api/auth/staff/forgot-password",
   "/api/auth/register",

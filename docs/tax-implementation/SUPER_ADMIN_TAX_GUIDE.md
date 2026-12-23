@@ -147,10 +147,10 @@ Turn it off: empty `PLATFORM_OWNER_EMAIL` and restart. Change the owner: set it 
 
 ## Zoiko staff sign-in and forgot password (22 Dec 2026)
 
-Zoiko staff sign in at **/super-admin/login** (link "Zoiko staff sign-in" in the footer of the customer sign-in page). The customer page no longer opens staff accounts, and a staff session that opens /login is sent to the staff page with a short notice.
+Zoiko staff sign in on the one sign-in form (`/login` or `/super-admin/login`, see "One sign-in form for everyone" below); the server finds the staff account itself.
 
 - If you have a customer account with the same email, it keeps its own password and its own sign-in page; the staff password is separate. Changing one never changes the other.
-- Forgot your staff password: use "Forgot your staff password?" on the staff page. The link resets only the staff account.
+- Forgot your staff password: use "Forgot password?" on the sign-in form. A link is sent to each account for that email; the staff link resets only the staff account.
 - MFA is unchanged: a newly invited staff member still enrols an authenticator before any staff page works.
 - Inviting someone who already has a customer account is allowed; inviting an email that already has a staff account shows "This email already belongs to a Zoiko staff account." under the email field.
 - Support Operator can no longer be given to yourself (another Platform Administrator assigns it; the owner bootstrap may, see above).
@@ -160,7 +160,7 @@ Zoiko staff sign in at **/super-admin/login** (link "Zoiko staff sign-in" in the
 Use this once, to get the first two Platform Administrators in place. No secret is involved; emails below are placeholders.
 
 1. **Server administrator:** set `PLATFORM_OWNER_EMAIL` to the owner's Zoiko **staff** email (`<owner staff email>`) in the server environment and restart the backend. (Empty means the owner approval is off.)
-2. **Owner:** sign in with the **Zoiko staff** option on the sign-in page (`/login`, or `/super-admin/login`).
+2. **Owner:** sign in on the sign-in page (staff password; choose **Continue as Zoiko staff** if asked) (`/login`, or `/super-admin/login`).
 3. **Owner:** set up MFA (Security / `Set up MFA`). Approval needs a fresh authenticator code.
 4. **Owner:** deactivate the old shared Platform Administrator account (`<old admin email>`), or remove its Platform Administrator role. While another active Platform Administrator exists, the owner approval stays off.
 5. **Owner:** open Zoiko staff, invite the next administrator (`<second admin email>`) with the Platform Administrator role, and choose **Approve it myself** (confirmation, a reason and the MFA code).
@@ -169,9 +169,19 @@ Use this once, to get the first two Platform Administrators in place. No secret 
 
 If "Approve it myself" is missing, open **Zoiko staff** or **Platform roles**: the **Why can't I approve?** panel lists each rule with a tick or cross and the fix in plain words. The same facts are available read-only at `GET /api/super-admin/approvals/readiness` (staff session needed; it never returns the owner email). A refused approval returns one of `OWNER_BOOTSTRAP_NOT_CONFIGURED`, `OWNER_BOOTSTRAP_NOT_OWNER`, `OWNER_BOOTSTRAP_OTHER_ADMIN_ACTIVE`, `OWNER_BOOTSTRAP_TAX_ROLE` or `MFA_NOT_ENROLLED`. A legacy Platform Administrator with no role recorded counts as a Platform Administrator.
 
-## One sign-in page for customers and staff (24 Dec 2026)
+## One sign-in form for everyone (23 Dec 2026)
 
-`/login` has a **Customer | Zoiko staff** switch. Staff post to `/api/auth/staff/login`, customers to `/api/auth/login`; the two accounts stay separate. `/super-admin/login` opens the same page with Zoiko staff selected. The last choice is remembered on that device. An email on a staff domain shows a hint (the domain only, never whether an account exists) and a failed customer sign-in with such an email points to the staff option. Both failures use the same "Invalid email or password." text.
+`/login` (and `/super-admin/login`, the same form) has one form: email, password, Remember me, Forgot password. There is no Customer | Zoiko staff switch. The server works out which account the email and password open:
+
+| Situation | What happens |
+|---|---|
+| Only a Zoiko staff account has this email | Checked against it; staff land in the Super Admin area. |
+| Only a customer account has this email | Checked against it; customers land on their dashboard. |
+| Both exist, different passwords | The password decides: the one that matches signs in. |
+| Both exist and the password matches both | No session yet. The page asks **Continue as Zoiko staff / Continue as Customer** (a single-use choice token, valid 5 minutes). |
+| Nothing matches (unknown email, wrong password, locked account) | The same "Invalid email or password." every time. |
+
+A failed attempt counts against every account that exists for the email (5 attempts, 15 minutes, unchanged). A locked account answers exactly like a wrong password. Forgot password is one form: a reset link goes to each account for that email, every link bound to its own account, and the answer is the same whether or not the email exists. `/api/auth/staff/login` and `/api/auth/staff/forgot-password` still work for staff only.
 
 ## Create a Super Admin from the server (23 Dec 2026)
 
@@ -207,3 +217,26 @@ The scripts use the same application settings as the service (including `PLATFOR
 *Local development on Windows only:* use `set SETUP_KEY=...`, `set BILLING_SUPER_ADMIN_EMAIL=...`, `set BILLING_SUPER_ADMIN_PASSWORD=...` and then `python -m scripts.seed_super_admin` (or `scripts.reset_super_admin_password`) against a local throw-away database.
 
 Rules: only the **staff** account (role Super Admin) is looked up, with the email in lower case. A customer account with the same email does not block the create and is never changed. The new account is a Platform Administrator and verified. Audit events: `SUPER_ADMIN_CREATED_BY_SERVER_SCRIPT` and `SUPER_ADMIN_PASSWORD_RESET_BY_SERVER_SCRIPT`. Afterwards the owner signs in with the **Zoiko staff** option and sets up MFA.
+
+## Turning MFA on (23 Dec 2026)
+
+**MFA is OFF by default.** Two server settings in the backend `.env` switch it; both default to `false`. They are server settings only: nobody can change them from the app. A change needs a restart. Nothing is deleted while MFA is off: enrolments and recovery codes stay and work again when it is turned on.
+
+```
+TENANT_MFA_ENABLED=true           # set true to turn customer MFA on
+SUPER_ADMIN_MFA_REQUIRED=true     # set true to turn Zoiko staff MFA on
+```
+
+Apply with `sudo systemctl restart zoiko-billing-backend`. To turn MFA off again, set the lines to `false` (or remove them) and restart. With `true`, everything works as it did before the switches existed.
+
+The notes below describe what each setting does while it is `false` (the default).
+
+**`TENANT_MFA_ENABLED=false`:** the MFA item disappears from Governed tax > Setup; its address shows "MFA is turned off for this platform." with a link back to Tax overview; tenant tax approvals do not ask for a code; MFA enrolment and reset return `MFA_DISABLED`; each skipped step-up is audited as `TENANT_MFA_STEP_UP_SKIPPED_BY_SETTING` (action and actor).
+
+**`SUPER_ADMIN_MFA_REQUIRED=false`:** privileged staff actions skip the authenticator step-up; each skip is audited as `STAFF_MFA_STEP_UP_SKIPPED_BY_SETTING`; the "Set up MFA" prompts are hidden and an invited staff member is not held at MFA set-up; the "Why can't I approve?" panel shows MFA as "Off (server setting)", not as a blocker.
+
+**Banner:** while either setting is false, Super Admins (never customers) see "MFA is turned off on this server. Turn it back on before go-live."
+
+**Never switched off by either setting:** maker is not checker, two-person approval, tax roles are never self-granted, the Tax Reviewer + Tax Publisher conflict, the owner bootstrap rules, login lockout, and the same "Invalid email or password." for unknown and wrong credentials.
+
+**Go-live check:** the launch-readiness item `SEC-MFA-00` fails, the release evidence bundle shows `mfa_switches: FAIL`, and a release gate cannot be passed or marked not applicable while either setting is false. Turn MFA on (both settings `true`) before a governed tax release is signed.

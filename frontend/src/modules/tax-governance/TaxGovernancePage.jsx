@@ -25,6 +25,8 @@ import { IndiaEvidenceScreen } from "./IndiaEvidenceScreen";
 import { FailedCalculationsScreen, LiabilityScreen, RuleHistoryScreen } from "./LiabilityScreens";
 import { ReferenceRatesScreen } from "./ReferenceRatesScreen";
 import { MfaScreen } from "./MfaScreen";
+import MfaOffMessage from "./MfaOffMessage";
+import { useMfaSettings } from "../../service/mfaSettings";
 import { ShadowScreen } from "./ShadowScreen";
 import { RemediationScreen } from "./RemediationScreen";
 import { RetroScreen } from "./RetroScreen";
@@ -88,13 +90,14 @@ function GovernanceShell({ user }) {
   const location = useLocation();
   const { entities } = useLegalEntities();
   const [howOpen, setHowOpen] = useState(false);
+  const { tenantEnabled } = useMfaSettings();                     // TENANT_MFA_ENABLED=false hides the MFA item from the navigation
   const usesGoverned = entities.some((e) => regimeIs(e.tax_regime, "GOVERNED"));
   const visible = GOVERNANCE_SECTIONS.filter((s) => !s.visibleTo || s.visibleTo(user?.role));
   const current = visible.find((s) => s.key === section);
   if (!current) return <Navigate to="/billing/tax/governance/overview" replace state={GOVERNANCE_SECTIONS.some((s) => s.key === section) ? { noAccess: location.pathname } : undefined} />;
   if (current.redirectTo) return <Navigate to={current.redirectTo} replace />;
-  const navItems = visible.filter((s) => !s.redirectTo && (!s.governedOnly || usesGoverned || s.key === section));
-  const Screen = current.element;
+  const navItems = visible.filter((s) => !s.redirectTo && (!s.governedOnly || usesGoverned || s.key === section) && !(s.key === "mfa" && !tenantEnabled));
+  const Screen = current.key === "mfa" && !tenantEnabled ? MfaOffMessage : current.element;
   const tabs = GOVERNANCE_GROUPS.map((group) => ({ group, items: navItems.filter((s) => s.group === group) })).filter((t) => t.items.length);
   const currentGroup = current.group;
   const subItems = (tabs.find((t) => t.group === currentGroup)?.items) || [];

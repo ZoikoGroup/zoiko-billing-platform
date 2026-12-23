@@ -109,6 +109,16 @@ def gate_problem(gate: Optional[TaxCertificationGate], now: Optional[datetime] =
     return None
 
 
+def mfa_off_problem() -> Optional[str]:
+    """Go-live check: a release is not signed while either MFA server setting is false."""
+    from app.modules.auth import mfa_switch
+
+    if mfa_switch.any_mfa_off():
+        return ("MFA is turned off on this server (TENANT_MFA_ENABLED or SUPER_ADMIN_MFA_REQUIRED is false). "
+                "Turn MFA back on before a governed tax release is signed.")
+    return None
+
+
 def go_no_go(scope: TaxCertificationScope, now: Optional[datetime] = None) -> dict:
     now = now or _now()
     by_gate = {g.gate.name: g for g in scope.gates}
@@ -396,6 +406,9 @@ def sign_gate(db: Session, actor, scope_id: int, gate_name: str, *, result: str,
         outcome = GateResult[result.upper()]
     except KeyError:
         raise BadRequestException("Unknown gate or result.")
+    release_mfa_problem = mfa_off_problem()
+    if release_mfa_problem and outcome in (GateResult.PASS, GateResult.NOT_APPLICABLE):
+        raise BadRequestException(release_mfa_problem)              # MFA must be back on before a gate is passed
     if outcome == GateResult.NOT_RUN:
         raise BadRequestException("NOT_RUN is not a decision; reopen the scope to reset gates.")
     if gate_enum.name not in assigned_gates(db, actor.id):

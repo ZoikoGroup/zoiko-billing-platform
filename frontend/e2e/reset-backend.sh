@@ -14,6 +14,8 @@ export TAX_IDENTIFIER_HASH_KEY="$($PY -c 'import secrets;print(secrets.token_url
 export BILLING_SECRET_KEY="$($PY -c 'import secrets;print(secrets.token_urlsafe(48))')"
 # every step-up guard ON (a backend/.env may switch the dev bypass on); 0 = a freshly enrolled factor works at once
 export BILLING_CORS_ORIGINS="http://127.0.0.1:${E2E_WEB_PORT:-5183},http://localhost:${E2E_WEB_PORT:-5183}"
+# MFA is OFF by default since 23 Dec 2026; the MFA journeys here test the ON mode
+export TENANT_MFA_ENABLED=true SUPER_ADMIN_MFA_REQUIRED=true
 export MFA_STEP_UP_BYPASS=false TAX_REGISTRY_STEP_UP_REQUIRED=true TAX_TENANT_STEP_UP_REQUIRED=true TAX_STEP_UP_NEW_FACTOR_DELAY_HOURS=0
 $PY -m scripts.seed_local_demo | tail -3
 $PY -m scripts.seed_entitlement_definitions | tail -1      # the role-change screens read these (security.custom_roles)
