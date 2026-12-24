@@ -46,8 +46,10 @@ def _plain(v):
 
 
 def _item(type_: str, id_: int, title: str, summary: str, by: Optional[int], at, link: str, *, amount=None, currency=None,
-          impact: Optional[str] = None, diff=None, consequence: str = "", needs_mfa: bool = False) -> dict:
+          impact: Optional[str] = None, diff=None, consequence: str = "", needs_mfa: bool = False,
+          customer: Optional[dict] = None) -> dict:
     item = {"key": f"{type_}:{id_}", "type": type_, "id": id_, "tab": TYPE_TAB[type_], "title": title, "summary": summary,
+            "customer": customer,
             "created_by_id": by, "created_at": _plain(at), "amount": None if amount is None else str(amount),
             "currency": currency, "tax_impact": impact, "link": link, "diff": diff or [],
             "consequence": consequence, "needs_mfa": needs_mfa}
@@ -84,9 +86,19 @@ def _customer_name(db, customer_id):
     return (c.display_name or c.company_name) if c else None
 
 
-def _with_customer(db, customer_id, reason):
+def _customer(db, customer_id) -> Optional[dict]:
+    """The customer an approval is about, as its own field (the Customer column): {id, name}, or None."""
     name = _customer_name(db, customer_id)
-    return f"{name}: {reason}" if name and reason else (name or reason or "")
+    return {"id": customer_id, "name": name} if name else None
+
+
+def _invoice_customer(db, invoice_id) -> Optional[dict]:
+    if not invoice_id:
+        return None
+    from app.modules.billing.models import Invoice
+
+    inv = db.query(Invoice.customer_id).filter(Invoice.id == invoice_id).first()
+    return _customer(db, inv[0]) if inv else None
 
 
 def collect(db: Session, organization_id: int) -> list[dict]:
@@ -125,19 +137,20 @@ def collect(db: Session, organization_id: int) -> list[dict]:
 
     for c in db.query(CreditNote).filter(CreditNote.organization_id == organization_id, CreditNote.is_active == True,  # noqa: E712
                                          CreditNote.status == CreditNoteStatus.DRAFT).order_by(CreditNote.id):
-        items.append(_item("credit_note", c.id, f"Credit note {c.credit_note_number}", _with_customer(db, c.customer_id, c.reason), c.created_by,
+        items.append(_item("credit_note", c.id, f"Credit note {c.credit_note_number}", c.reason or "", c.created_by,
                            c.created_at, f"/billing/credit-notes/{c.id}", amount=c.total_amount, currency=c.currency,
+                           customer=_customer(db, c.customer_id),
                            impact=f"Tax amount {c.tax_amount} {c.currency}" if c.tax_amount else None,
                            consequence="Approving lets it be issued and applied to the customer's account."))
     for r in db.query(Refund).filter(Refund.organization_id == organization_id, Refund.is_active == True,  # noqa: E712
                                      Refund.status == RefundStatus.PENDING_APPROVAL).order_by(Refund.id):
-        items.append(_item("refund", r.id, f"Refund {r.refund_number}", _with_customer(db, r.customer_id, r.reason), r.created_by, r.created_at,
-                           f"/billing/refunds/{r.id}", amount=r.amount, currency=r.currency,
+        items.append(_item("refund", r.id, f"Refund {r.refund_number}", r.reason or "", r.created_by, r.created_at,
+                           f"/billing/refunds/{r.id}", amount=r.amount, currency=r.currency, customer=_customer(db, r.customer_id),
                            consequence="Approving lets the refund be processed back to the customer."))
     for w in db.query(WriteOff).filter(WriteOff.organization_id == organization_id, WriteOff.is_active == True,  # noqa: E712
                                        WriteOff.status == WriteOffStatus.PENDING_APPROVAL).order_by(WriteOff.id):
-        items.append(_item("write_off", w.id, f"Write-off {w.write_off_number}", _with_customer(db, w.customer_id, w.reason), w.created_by, w.created_at,
-                           f"/billing/write-offs/{w.id}", amount=w.amount, currency=w.currency,
+        items.append(_item("write_off", w.id, f"Write-off {w.write_off_number}", w.reason or "", w.created_by, w.created_at,
+                           f"/billing/write-offs/{w.id}", amount=w.amount, currency=w.currency, customer=_customer(db, w.customer_id),
                            consequence="Approving lets the write-off be executed against the invoice balance."))
 
     # Held debit notes, tax adjustments and export setup (nothing is issued or changed while they wait)
@@ -148,7 +161,7 @@ def collect(db: Session, organization_id: int) -> list[dict]:
             lines = p.get("lines") or []
             diff = [{"field": f"Line {i + 1}", "old": None, "new": ", ".join(f"{k}: {v}" for k, v in sorted(l.items()) if v not in (None, ""))}
                     for i, l in enumerate(lines)]
-            extra = dict(amount=None, impact=p.get("reason"))
+            extra = dict(amount=None, impact=p.get("reason"), customer=_invoice_customer(db, p.get("invoice_id")))
             link = f"/billing/invoices/{p.get('invoice_id')}" if p.get("invoice_id") else "/billing/debit-notes"
             cons = "Approving issues the document with its number and tax. Rejecting discards the request."
         else:
@@ -170,6 +183,105 @@ def collect(db: Session, organization_id: int) -> list[dict]:
         i["created_by"] = names.get(i["created_by_id"])
     items.sort(key=lambda i: (i["created_at"] or "", i["key"]))
     return items
+
+
+# ── History: what was decided (24 Dec 2026) ─────────────────────────────
+
+DECIDED_STATUSES = ("approved", "rejected", "expired")   # no approval type has an expiry today; the status is reserved
+
+
+def _decided(type_, id_, title, summary, by, at, status, decided_by, decided_at, reason, link, *, amount=None, currency=None,
+             customer=None, event_key=None) -> dict:
+    return {"key": f"{type_}:{id_}" + (f":{event_key}" if event_key else ""), "type": type_, "id": id_, "tab": TYPE_TAB[type_],
+            "title": title, "summary": summary or "", "customer": customer, "created_by_id": by, "created_at": _plain(at),
+            "status": status, "decided_by_id": decided_by, "decided_at": _plain(decided_at), "decision_reason": reason or None,
+            "amount": None if amount is None else str(amount), "currency": currency, "link": link}
+
+
+def history(db: Session, organization_id: int, *, requested_by: Optional[int] = None, tab: Optional[str] = None,
+            limit: int = 200) -> list[dict]:
+    """Decided approvals of the organization, newest decision first: approved / rejected (/ expired), with who decided, when
+    and the reason. Each query filters the organization (no cross-tenant rows). requested_by keeps only that person's requests."""
+    from app.modules.billing.models import CreditNoteStatusHistory, RefundStatusHistory, WriteOffStatusHistory
+    from app.modules.tax.approval_thresholds import ApprovalLimit
+    from app.modules.tax.tenant_period_close import TenantPeriodClose
+
+    out: list[dict] = []
+    org = organization_id
+    # Credit notes, refunds, write-offs: the status history holds who decided, when and why.
+    for model, hist, fk, pending, outcomes, type_, label, number, amount_attr, link in (
+        (CreditNote, CreditNoteStatusHistory, "credit_note_id", "draft", {"approved": "approved", "voided": "rejected"},
+         "credit_note", "Credit note", "credit_note_number", "total_amount", "/billing/credit-notes/{}"),
+        (Refund, RefundStatusHistory, "refund_id", "pending_approval", {"approved": "approved", "rejected": "rejected"},
+         "refund", "Refund", "refund_number", "amount", "/billing/refunds/{}"),
+        (WriteOff, WriteOffStatusHistory, "write_off_id", "pending_approval", {"approved": "approved", "cancelled": "rejected"},
+         "write_off", "Write-off", "write_off_number", "amount", "/billing/write-offs/{}"),
+    ):
+        rows = (db.query(hist, model).join(model, model.id == getattr(hist, fk))
+                .filter(hist.organization_id == org, model.organization_id == org, hist.from_status == pending,
+                        hist.to_status.in_(list(outcomes))).all())
+        for h, rec in rows:
+            out.append(_decided(type_, rec.id, f"{label} {getattr(rec, number)}", rec.reason, rec.created_by, rec.created_at,
+                                outcomes[h.to_status], h.changed_by, h.created_at, h.reason, link.format(rec.id),
+                                amount=getattr(rec, amount_attr), currency=rec.currency, customer=_customer(db, rec.customer_id)))
+
+    for h in db.query(FinanceApprovalRequest).filter(FinanceApprovalRequest.organization_id == org,
+                                                     FinanceApprovalRequest.state.in_(DECIDED_STATUSES)):
+        if h.kind not in TYPE_TAB:
+            continue
+        p = h.payload or {}
+        out.append(_decided(h.kind, h.id, HELD_LABEL.get(h.kind, h.kind), h.reason or h.subject_ref, h.proposed_by, h.created_at,
+                            h.state, h.decided_by, h.decided_at, h.decision_reason,
+                            f"/billing/invoices/{p.get('invoice_id')}" if p.get("invoice_id") else "/billing/debit-notes",
+                            customer=_invoice_customer(db, p.get("invoice_id"))))
+
+    for r in db.query(EntityTaxRegistration).filter(EntityTaxRegistration.organization_id == org,
+                                                    EntityTaxRegistration.check_state.in_(DECIDED_STATUSES)):
+        v = view_registration(r)
+        out.append(_decided("registration", r.id, "Tax registration",
+                            f"{v['jurisdiction_code'] or v['country_code'] or ''} {v['tax_type'] or ''} {v['registration_number']}".strip(),
+                            r.check_proposed_by or r.created_by, r.created_at, r.check_state, r.checked_by, r.checked_at,
+                            r.check_reason, "/billing/tax/governance/registrations"))
+
+    for a in db.query(EntityTaxActivation).filter(EntityTaxActivation.organization_id == org,
+                                                  EntityTaxActivation.tenant_check_state.in_(DECIDED_STATUSES)):
+        v = view_activation(a)
+        out.append(_decided("activation", a.id, "Tax activation request (step 1 of 2)",
+                            f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {_enum_plain(v['transaction_class'], _CLASS_PLAIN)}".strip(),
+                            a.proposed_by, a.created_at, a.tenant_check_state, a.tenant_checked_by, a.tenant_checked_at,
+                            a.tenant_check_reason, "/billing/tax/governance/activations"))
+
+    # Period close: every decision is in the row's history (a close and later a reopen are two decisions).
+    for row in db.query(TenantPeriodClose).filter(TenantPeriodClose.organization_id == org):
+        for n, e in enumerate(row.history or []):
+            event = str(e.get("event") or "")
+            if not (event.endswith("approved") or event.endswith("rejected") or event.startswith("closed over")):
+                continue
+            reopen = event.startswith("reopen")
+            out.append(_decided("period_close", row.id, f"{'Reopen' if reopen else 'Close'} period {row.period_start:%Y-%m}", "",
+                                row.reopen_requested_by if reopen else row.requested_by,
+                                row.reopen_requested_at if reopen else row.requested_at,
+                                "rejected" if event.endswith("rejected") else "approved", e.get("by"), e.get("at"), e.get("note"),
+                                "/billing/finance-controls", event_key=str(n)))
+
+    for lim in db.query(ApprovalLimit).filter(ApprovalLimit.organization_id == org, ApprovalLimit.state.in_(("approved", "rejected", "superseded")),
+                                              ApprovalLimit.decided_by.isnot(None)):
+        status = "rejected" if lim.state == "rejected" else "approved"          # a superseded limit was approved before
+        out.append(_decided("approval_threshold", lim.id, f"Approval limit {lim.currency} {lim.amount}", lim.reason, lim.proposed_by,
+                            lim.proposed_at, status, lim.decided_by, lim.decided_at, lim.decision_reason, "/billing/finance-controls",
+                            amount=lim.amount, currency=lim.currency))
+
+    if requested_by is not None:
+        out = [i for i in out if i["created_by_id"] == requested_by]
+    if tab:
+        out = [i for i in out if i["tab"] == tab]
+    out.sort(key=lambda i: (i["decided_at"] or "", i["key"]), reverse=True)
+    out = out[:limit]
+    names = _names(db, [i["created_by_id"] for i in out] + [i["decided_by_id"] for i in out])
+    for i in out:
+        i["created_by"] = names.get(i["created_by_id"])
+        i["decided_by"] = names.get(i["decided_by_id"])
+    return out
 
 
 def other_tax_approvals(db: Session, organization_id: int) -> dict:
