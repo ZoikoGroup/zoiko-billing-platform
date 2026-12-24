@@ -147,6 +147,7 @@ def test_t3_lifecycle_dispatches(db_session):
             recipient_first_name="Bob",
             organization_id=org.id,
             db=db_session,
+            demo_request_id=1,
         )
         assert r1
 

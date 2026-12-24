@@ -214,7 +214,7 @@ def test_recent_list_shows_template_name_status_reason_and_filters(db_session, o
                    entity_type="User", entity_id=1, db=db_session, idempotency_key="r1")
     dispatch_email(template_id="ZB-SEC-003", recipient_email="a@b.example", context=ctx, event_name="identity.password_reset_requested",
                    entity_type="User", entity_id=1, db=db_session, idempotency_key="r1")        # duplicate
-    dispatch_email(template_id="ZB-SEC-005", recipient_email="a@b.example", context={"recipient_first_name": "A"},
+    dispatch_email(template_id="ZB-SEC-004", recipient_email="a@b.example", context={"recipient_first_name": "A"},
                    event_name="identity.password_changed", entity_type="User", entity_id=1, db=db_session, idempotency_key="c1")
     svc = EmailDeliveryService(db_session)
     everything = EmailRecentListResponse(**svc.list_recent())
@@ -223,9 +223,9 @@ def test_recent_list_shows_template_name_status_reason_and_filters(db_session, o
     assert top.template_id and top.template_name and top.status and top.recipient == "a@b.example"
     dup = EmailRecentListResponse(**svc.list_recent(status="deduplicated"))
     assert dup.total == 1 and "already" in dup.items[0].reason
-    by_tpl = EmailRecentListResponse(**svc.list_recent(template_id="ZB-SEC-005"))
+    by_tpl = EmailRecentListResponse(**svc.list_recent(template_id="ZB-SEC-004"))
     assert by_tpl.total == 1 and by_tpl.items[0].event_name == "identity.password_changed"
     grp = EmailRecentListResponse(**svc.list_recent(group="reset_invites"))
     assert grp.total == 3                                                        # both templates are reset/invite family
-    assert {t.template_id for t in everything.templates} == {"ZB-SEC-003", "ZB-SEC-005"}
+    assert {t.template_id for t in everything.templates} == {"ZB-SEC-003", "ZB-SEC-004"}
     assert svc.list_recent(status="nonsense")["total"] == 0

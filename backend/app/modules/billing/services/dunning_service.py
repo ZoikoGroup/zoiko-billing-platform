@@ -525,6 +525,8 @@ class DunningService:
                                             if is_final_notice else None
                                         ),
                                         smtp_connection=bulk.get(),
+                                        # one email per invoice per dunning level; a retried run of the same level is a duplicate
+                                        event_id=f"dunning:{organization_id}:{inv.id}:level:{applicable_level.level_number}",
                                     )
                             except Exception as e:
                                 bulk.invalidate()
@@ -624,6 +626,8 @@ class DunningService:
                                 custom_body=getattr(config, "dunning_email_template", None),
                                 subject_override=f"Upcoming Payment Reminder — Invoice {inv.invoice_number} | Zoiko Billing",
                                 smtp_connection=bulk.get(),
+                                # one email per invoice per pre-due slot (days before due); every slot passes days_overdue "0"
+                                event_id=f"dunning_pre_due:{organization_id}:{inv.id}:{days_until}",
                             )
                     except Exception as e:
                         bulk.invalidate()

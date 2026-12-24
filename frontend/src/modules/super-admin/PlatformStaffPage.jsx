@@ -8,12 +8,13 @@ import { ErrorState, Spinner } from "../../components/billing-shared";
 import { PLATFORM_ROLE_LABELS, platformRolesOf } from "../../config/roles";
 import { listPlatformUsers } from "../../service/platformRoleService";
 import {
-  approveStaffInvite, getStaffInviteConfig, listStaffInvites, rejectStaffInvite, requestStaffInvite, resendStaffInvite,
+  approveStaffInvite, copyStaffInviteLink, createStaffSetupLink, getStaffInviteConfig, listStaffInvites, rejectStaffInvite, requestStaffInvite, resendStaffInvite,
   setStaffActive, withdrawStaffInvite,
 } from "../../service/staffInviteService";
 import { useStepUp } from "../tax-control-center/shared";
 import ApprovalReadinessPanel from "./ApprovalReadinessPanel";
 import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
+import SetupLinkDialog from "./SetupLinkDialog";
 
 /* Zoiko staff (22 Dec 2026): invite a colleague as a Super Admin (maker-checker) and deactivate staff accounts.
  * A Platform Administrator asks; a DIFFERENT Platform Administrator approves with an authenticator code; only then is the
@@ -38,6 +39,7 @@ export default function PlatformStaffPage() {
   const [busy, setBusy] = useState(false);
   const [emailError, setEmailError] = useState(null);                  // shown under the email field, the form stays as typed
   const [ownerFor, setOwnerFor] = useState(null);                      // the invitation the owner is approving themselves
+  const [linkDialog, setLinkDialog] = useState(null);                  // { link, email, kind, emailed }: shown once, cleared on close
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -89,6 +91,13 @@ export default function PlatformStaffPage() {
   const reject = (inv) => {
     const reason = window.prompt("Why are you rejecting this invitation? (required)");
     if (reason && reason.trim().length >= 5) run(() => rejectStaffInvite(inv.id, reason.trim()), "Invitation rejected.");
+  };
+  const showLink = async (make, kind, email) => {
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const out = await make();
+      setLinkDialog({ link: out.link, email: out.email || email, kind, emailed: out.email_sent });
+    } catch (err) { setError(errText(err, "Could not create the link.")); } finally { setBusy(false); }
   };
   const deactivate = (u) => {
     const reason = window.prompt(`Why are you deactivating ${u.email}? (required)`);
@@ -164,7 +173,11 @@ export default function PlatformStaffPage() {
                         </>
                       )}
                       {i.status === "approved" && (
-                        <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(() => resendStaffInvite(i.id), "Invitation resent.")}>Resend</Button>
+                        <>
+                          <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(() => resendStaffInvite(i.id), "Invitation resent.")}>Resend</Button>
+                          {i.user_id ? <Button size="sm" variant="secondary" disabled={busy} aria-label={`Copy invite link for ${i.email}`}
+                            onClick={() => showLink(() => copyStaffInviteLink(i.id), "invite", i.email)}>Copy invite link</Button> : null}
+                        </>
                       )}
                     </td>
                   </tr>
@@ -182,7 +195,11 @@ export default function PlatformStaffPage() {
                   <tr key={u.id} className="border-t border-slate-100">
                     <td className="p-3">{u.email}</td>
                     <td className="p-3">{u.is_active === false ? "Deactivated" : u.is_verified === false ? "Invited (MFA not set up yet)" : "Active"}</td>
-                    <td className="p-3">
+                    <td className="space-x-2 p-3">
+                      {u.is_active !== false && u.id !== me.id && (
+                        <Button size="sm" variant="secondary" disabled={busy} aria-label={`Copy password setup link for ${u.email}`}
+                          onClick={() => showLink(() => createStaffSetupLink(u.id), "setup", u.email)}>Copy password setup link</Button>
+                      )}
                       {u.is_active !== false && u.id !== me.id && (
                         <Button size="sm" variant="secondary" disabled={busy} aria-label={`Deactivate ${u.email}`} onClick={() => deactivate(u)}>Deactivate</Button>
                       )}
@@ -196,6 +213,7 @@ export default function PlatformStaffPage() {
       )}
       <OwnerSelfApprovalDialog open={Boolean(ownerFor)} busy={busy} what={ownerFor ? `Invitation for ${ownerFor.email}` : ""}
         onCancel={() => setOwnerFor(null)} onConfirm={(reason) => approveAsOwner(ownerFor, reason)} />
+      <SetupLinkDialog data={linkDialog} onClose={() => setLinkDialog(null)} />
       {stepUp.modal}
     </div>
   );

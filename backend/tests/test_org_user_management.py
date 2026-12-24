@@ -60,7 +60,6 @@ from app.modules.super_admin.user_admin_service import UserAdminService
 
 from tests.conftest import make_organization
 
-pytestmark = pytest.mark.usefixtures("background_session_on_test_db")   # the pipeline's own session must see the test's rows
 
 
 # ── Shared fixtures / helpers ────────────────────────────────────────────────

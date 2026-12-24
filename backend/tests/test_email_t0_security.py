@@ -69,7 +69,7 @@ def test_domain_t0_templates_registered():
         assert tdef.tier == TemplateTier.T0
 
 
-def test_ops_t0_alerts_route_to_internal_channels(monkeypatch):
+def test_ops_t0_alerts_route_to_internal_channels(monkeypatch, db_session):   # db_session: its mail is logged in the test DB
     """Verification #3: Prove ZB-OPS-* alerts route to internal channels, NOT tenant emails."""
     send_approval_email(
         email="tenant-customer@clientcompany.com",
