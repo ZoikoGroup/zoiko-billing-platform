@@ -217,7 +217,7 @@ jobs:
             EXPECTED_HEAD="$(alembic heads | awk '{print $1}')"
             python -m scripts.seed_commercial_plans
             python -m scripts.seed_entitlement_definitions
-            python -m scripts.seed_tax_registry
+            python -m scripts.seed_tax_registry --apply   # without --apply it is a dry run
             if [ "${SEED_REHEARSAL}" = "true" ]; then
               ENVIRONMENT=staging python -m scripts.seed_tax_pilot_rehearsal --with-platform-staff
             fi
