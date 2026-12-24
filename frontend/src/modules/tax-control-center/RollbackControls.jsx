@@ -4,7 +4,9 @@ import { Undo2 } from "lucide-react";
 import { Button, Field, FORM_CONTROL_CLASS, FormModal, Select } from "../../components/billing-ui";
 import { canApproveTaxRegistry } from "./access";
 import { decideRollback, listRollbackCandidates, proposeRollback } from "./taxRegistryService";
-import { InlineError, MUTED, ReasonModal, STRONG, usePeopleNames, errorNode} from "./shared";
+import {
+  DECISION_REASON_MIN, InlineError, MUTED, OptionalReasonInput, ReasonModal, STRONG, errorNode, optionalReasonBody, usePeopleNames,
+} from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 3: emergency rollback. A TAX_PUBLISHER proposes with a reason
@@ -99,6 +101,7 @@ export function RollbackControls({ kind, version, user, stepUp, onChanged }) {
   const nameOf = usePeopleNames();
   const [proposing, setProposing] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+  const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const publisher = canApproveTaxRegistry(platformRolesOf(user));
@@ -144,9 +147,13 @@ export function RollbackControls({ kind, version, user, stepUp, onChanged }) {
             {open.cancel_schedule ? " Cancels a pending schedule." : ""}
             {open.regression ? ` Regression: ${open.regression.cases} case(s), ${open.regression.changed?.length ?? 0} changed.` : ""}</p>
           {publisher && user?.id !== open.proposed_by && (
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2 flex flex-wrap items-end gap-2">
+              <OptionalReasonInput value={why} onChange={setWhy} />
               <Button size="sm" variant="primary" loading={busy}
-                      onClick={() => run(() => stepUp.run((body) => decideRollback(open.id, "approve", body)), applied)}>
+                      onClick={() => run(() => {
+                        const extra = optionalReasonBody(why);
+                        return stepUp.run((body) => decideRollback(open.id, "approve", { ...extra, ...body }));
+                      }, applied)}>
                 Approve rollback
               </Button>
               <Button size="sm" disabled={busy} onClick={() => setRejecting(true)}>Reject rollback</Button>
@@ -171,7 +178,7 @@ export function RollbackControls({ kind, version, user, stepUp, onChanged }) {
       )}
       <ProposeModal open={proposing} kind={kind} version={version} onCancel={() => setProposing(false)}
                     onDone={(r) => { setProposing(false); onChanged({ ...version, rollback: r }); }} />
-      <ReasonModal open={rejecting} busy={false} error={null} minLength={3} title="Reject the rollback"
+      <ReasonModal open={rejecting} busy={false} error={null} minLength={DECISION_REASON_MIN} title="Reject the rollback"
                    description="The version stays active." submitLabel="Reject" onCancel={() => setRejecting(false)}
                    onSubmit={(reason) => { setRejecting(false);
                      run(() => decideRollback(open.id, "reject", { reason }), () => ({ ...version, rollback: null })); }} />

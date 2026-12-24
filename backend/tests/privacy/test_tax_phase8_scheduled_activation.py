@@ -367,6 +367,35 @@ def test_http_schedule_cancel_and_inbox(w, v2, client_for, monkeypatch):
     assert db.get(TaxRulePackVersion, row.id).status == PlatformVersionStatus.APPROVED
 
 
+def test_cancellation_decision_reason_is_optional_but_kept_and_ten_characters_when_given(w, v2, client_for, monkeypatch):
+    """24 Dec 2026: approving an activation cancellation stays one click; a reason given must be at least 10
+    characters and is kept on the cancellation and in the audit log. Rejecting needs one."""
+    from app.config import settings
+
+    db = w["db"]
+    base = "/api/v1/super-admin/tax-registry"
+    published_pack(w, version="1")
+    row = approved_pack(w, valid_from=BOUNDARY)
+    db.commit()
+    monkeypatch.setattr(settings, "TAX_REGISTRY_STEP_UP_REQUIRED", False)
+    client_for(w["publisher"]).post(f"{base}/rule-packs/{row.id}/publish",
+                                    json={"activate_at_local": "2030-06-01T09:00", "timezone": "Europe/London",
+                                          "reason": "Scheduled HMRC change"})
+    cid = client_for(w["publisher"]).post(f"{base}/rule-packs/{row.id}/cancel-schedule", json={"reason": "postponed"}).json()["id"]
+    decider = client_for(w["publisher2"])
+    short = decider.post(f"{base}/activation-cancellations/{cid}/approve", json={"reason": "postponed"})
+    assert short.status_code == 400 and "at least 10 characters" in short.json()["message"]
+    assert decider.post(f"{base}/activation-cancellations/{cid}/reject", json={"reason": "keep"}).status_code == 400
+    why = "HMRC postponed the change to next quarter"
+    done = decider.post(f"{base}/activation-cancellations/{cid}/approve", json={"reason": why})
+    assert done.status_code == 200, done.text
+    assert done.json()["decision_reason"] == why
+    db.expire_all()
+    assert db.get(TaxActivationCancellation, cid).decision_reason == why
+    logged = db.query(PlatformAuditLog).filter(PlatformAuditLog.reason == why).all()
+    assert len(logged) == 1
+
+
 def test_d03_t07_a_version_cannot_overlap_a_closed_active_version(w, v2):
     """D03-T07 / CL-T07: two ACTIVE pack versions never share a day. Here v1 is closed to 1 Sep, so a version
     starting 1 Jun would overlap it and is refused (publish and schedule share the guard)."""

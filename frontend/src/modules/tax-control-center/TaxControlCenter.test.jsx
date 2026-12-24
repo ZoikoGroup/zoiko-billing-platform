@@ -1126,3 +1126,46 @@ describe("header MFA words and the shared tab row (23 Dec 2026)", () => {
     expect(row.querySelector('[aria-current="page"]')).not.toBeNull();
   });
 });
+
+// ── emergency approvals: one click, with an optional reason (24 Dec 2026) ──
+
+describe("optional reason on emergency approvals", () => {
+  const pack = { id: 21, code: "GB-VAT-DOMESTIC-SERVICES", version: "2", status: "ACTIVE", markets: [{ jurisdiction_code: "GB", tax_type: "VAT" }],
+                 rounding_rule: "PER_LINE", rounding_mode: "HALF_UP", required_facts: [], source_dependencies: [],
+                 golden_test_report: { suite: "packs", commit: "abc1234", passed: 12, failed: 0 }, maker_user_id: 9,
+                 valid_from: "2031-01-01", valid_to: null, default_timezone: "Europe/London", pending_cancellation: null,
+                 integrity: "MATCH", created_at: "2026-11-05T09:00:00Z",
+                 rollback: { id: 4, kind: "rule_pack", version_id: 21, restore_to_id: 20, quarantine_only: false, severity: "SEV1",
+                             reason: "charges 25% instead of 20%", status: "PROPOSED", proposed_by: 9, cancel_schedule: false } };
+
+  it("approves a rollback in one click, and sends a reason only when one of 10+ characters is given", async () => {
+    svc.listRulePacks.mockImplementation(() => page([pack]));
+    svc.decideRollback.mockResolvedValue({ ...pack.rollback, status: "APPROVED", result: {} });
+    renderAt("/super-admin/tax/rule-packs");
+    fireEvent.click(await screen.findByRole("button", { name: "Open #21" }));
+    const detail = await screen.findByRole("dialog", { name: "Rule pack #21" });
+    fireEvent.change(within(detail).getByLabelText("Reason (optional)"), { target: { value: "urgent" } });
+    fireEvent.click(within(detail).getByRole("button", { name: "Approve rollback" }));
+    expect(await within(detail).findByText(/at least 10 characters \(or leave it empty\)/)).toBeInTheDocument();
+    expect(svc.decideRollback).not.toHaveBeenCalled();
+    fireEvent.change(within(detail).getByLabelText("Reason (optional)"), { target: { value: "SEV1 confirmed with the tax lead" } });
+    fireEvent.click(within(detail).getByRole("button", { name: "Approve rollback" }));
+    await waitFor(() => expect(svc.decideRollback).toHaveBeenCalledWith(4, "approve", { reason: "SEV1 confirmed with the tax lead" }));
+  });
+
+  it("the inbox approves a cancellation in one click, with an optional reason", async () => {
+    svc.listApprovalsInbox.mockImplementation(() => page([
+      inboxItem({ kind: "activation_cancel", id: 4, title: "Cancel the scheduled activation", reason: "law postponed" }),
+      inboxItem({ kind: "rollback", id: 5, title: "Roll back rule pack v2" }),
+    ]));
+    svc.approveInboxItem.mockResolvedValue({ id: 4, status: "APPROVED" });
+    renderAt("/super-admin/tax/inbox");
+    const boxes = await screen.findAllByLabelText("Reason (optional)");
+    expect(boxes).toHaveLength(2);
+    fireEvent.change(boxes[0], { target: { value: "HMRC postponed it to April" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
+    await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledWith("activation_cancel", 4, { reason: "HMRC postponed it to April" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[1]);           // no reason: still one click
+    await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledWith("rollback", 5, {}));
+  });
+});

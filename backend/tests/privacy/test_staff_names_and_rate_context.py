@@ -218,3 +218,62 @@ def test_bell_lists_catalog_breaker_and_override_requests_to_people_who_can_deci
     feed.mark_read("catalog_publish", catalog.id)
     db_session.commit()
     assert next(i for i in feed.list()["items"] if i["source"] == "catalog_publish")["read"] is True
+
+
+# ── staff emails stay on staff screens (24 Dec 2026) ────────────────────
+
+STAFF_ONLY = (                     # every route that now returns a Zoiko staff email or "Name (email)"
+    f"{BASE}/people", f"{BASE}/staged-rates", f"{BASE}/source-revisions", f"{BASE}/approvals-inbox",
+    "/api/v1/tax/source-revisions/1",
+    "/api/super-admin/notifications", "/api/super-admin/audit-logs", "/api/super-admin/platform-role-changes",
+    "/api/super-admin/staff-invites", "/api/super-admin/approvals/readiness",
+)
+
+
+def _tenant_admin(db):
+    org = make_organization(db, code="ORG-PRIV", name="Tenant Privacy Ltd")
+    user = User(email="owner@tenant-privacy.example", hashed_password="x", role=UserRole.ORG_ADMIN, organization_id=org.id,
+                first_name="Tia", last_name="Tenant", is_active=True, is_verified=True)
+    db.add(user)
+    db.commit()
+    return user
+
+
+def test_tenant_users_are_refused_on_every_route_that_shows_staff_emails(db_session, client_for, registry, people):  # noqa: F811
+    tenant = _tenant_admin(db_session)
+    client = client_for(tenant)
+    for path in STAFF_ONLY:
+        res = client.get(path)
+        assert res.status_code in (401, 403), (path, res.status_code)
+        assert "@tax.example" not in res.text and "@privacy.example" not in res.text, path
+
+
+def test_tenant_facing_tax_reference_never_names_a_staff_member(db_session, client_for, registry, people):  # noqa: F811
+    from tests.test_tax_phase1_registry import _publish
+
+    from app.modules.tax.enums import RedistributionPermission
+    from tests.test_tax_phase1_registry import EVIDENCE, _source
+
+    # A source reviewed by a named staff member: whoever attaches the evidence is recorded as its reviewer.
+    source = _source(registry["pipeline"], registry["authority"].id, url="https://www.gov.uk/guidance/vat-notice-700")
+    registry["pipeline"].attach_evidence(actor_id=people["checker"].id, revision_id=source.id, content=EVIDENCE + b"-700",
+                                         media_type="application/pdf", filename="notice700.pdf",
+                                         redistribution_permission=RedistributionPermission.PERMITTED)
+    _publish(registry, people, source=source)
+    db_session.commit()
+    tenant = _tenant_admin(db_session)
+    client = client_for(tenant)
+    jurisdiction_id = registry["component"].jurisdiction_id
+    for path, params in (("/api/v1/tax/rates", {"jurisdiction_id": jurisdiction_id, "as_of": "2026-01-01"}),
+                         ("/api/v1/tax/jurisdictions", {}), ("/api/v1/tax/coverage", {}), ("/api/v1/tax/tax-types", {})):
+        res = client.get(path, params=params)
+        assert res.status_code == 200, (path, res.text)
+        staff = [u for u in people.values() if getattr(u, "email", None)]
+        for u in staff:
+            assert u.email not in res.text, (path, u.email)
+            assert person_label(u) not in res.text, path
+    rates = client.get("/api/v1/tax/rates", params={"jurisdiction_id": jurisdiction_id, "as_of": "2026-01-01"}).json()
+    from app.modules.tax.registry_service import PUBLIC_REVIEWER
+
+    sources = [r["source"] for r in rates["items"] if r.get("source")]
+    assert sources and {s["reviewed_by"] for s in sources} == {PUBLIC_REVIEWER}    # the team, never a person

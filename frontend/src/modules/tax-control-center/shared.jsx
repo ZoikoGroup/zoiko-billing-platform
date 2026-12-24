@@ -580,6 +580,31 @@ export function ReasonModal({ open, title, description, submitLabel, busy, error
   );
 }
 
+// ── Emergency approvals: one click, with an optional reason (24 Dec 2026) ──
+
+/** A reason box for a rollback / activation-cancellation approval: optional, at least 10 characters when given. */
+export function OptionalReasonInput({ value, onChange, label = "Reason (optional)" }) {
+  const id = useId();
+  return (
+    <label htmlFor={id} className="block min-w-0 flex-1 text-xs">
+      <span className={`mb-1 block font-semibold ${MUTED}`}>{label}</span>
+      <input id={id} className={FORM_CONTROL_CLASS} value={value} maxLength={2000}
+             placeholder={`Why, in ${DECISION_REASON_MIN}+ characters (kept in the audit log)`}
+             onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+/** {} when empty, { reason } when long enough; throws the message to show otherwise. */
+export function optionalReasonBody(value) {
+  const text = String(value || "").trim();
+  if (!text) return {};
+  if (text.length < DECISION_REASON_MIN) {
+    throw new Error(`A reason must be at least ${DECISION_REASON_MIN} characters (or leave it empty).`);
+  }
+  return { reason: text };
+}
+
 // ── Maker-checker action bar ─────────────────────────────────────────────
 
 /**

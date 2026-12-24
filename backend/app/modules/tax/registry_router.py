@@ -185,6 +185,18 @@ def require_decision_reason(reason: Optional[str], action: str) -> str:
     return text
 
 
+def optional_decision_reason(reason: Optional[str], action: str) -> Optional[str]:
+    """Emergency decisions (rollback, activation cancellation) stay one click: the reason is optional on approve, but
+    when one is given it must say something (at least 10 characters). It is kept on the request and in the audit log."""
+    text = (reason or "").strip()
+    if not text:
+        return None
+    if len(text) < DECISION_REASON_MIN:
+        raise BadRequestException(f"A reason to {action} this must be at least {DECISION_REASON_MIN} characters "
+                                  "(or leave it empty).")
+    return text
+
+
 class TaxStepUpRequired(BadRequestException):
     """400 with error code TAX_REGISTRY_STEP_UP_REQUIRED (Phase 5a): the
     Tax Control Center prompts for a code and retries the action once."""
@@ -941,10 +953,11 @@ def _decide_cancellation(approve: bool):
     def handler(cancellation_id: int, data: Optional[PolicyActionRequest] = None, db: Session = Depends(get_db),
                 current_user=Depends(require_capability("tax_registry.approve"))):
         data = data or PolicyActionRequest()
+        reason = optional_decision_reason(data.reason, "approve") if approve else require_decision_reason(data.reason, "reject")
         if approve:
             require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
         c = ActivationCancellationService(db).decide(actor_id=current_user.id, cancellation_id=cancellation_id,
-                                                     approve=approve, reason=data.reason)
+                                                     approve=approve, reason=reason)
         db.commit()
         return view_cancellation(c)
     return handler
@@ -999,10 +1012,12 @@ def _decide_rollback(action: str):
         data = data or PolicyActionRequest()
         svc = RollbackService(db)
         if action == "approve":
+            reason = optional_decision_reason(data.reason, "approve")
             require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
-            row = svc.decide(actor_id=current_user.id, request_id=request_id, approve=True, reason=data.reason)
+            row = svc.decide(actor_id=current_user.id, request_id=request_id, approve=True, reason=reason)
         elif action == "reject":
-            row = svc.decide(actor_id=current_user.id, request_id=request_id, approve=False, reason=data.reason)
+            reason = require_decision_reason(data.reason, "reject")
+            row = svc.decide(actor_id=current_user.id, request_id=request_id, approve=False, reason=reason)
         else:
             row = svc.withdraw(actor_id=current_user.id, request_id=request_id)
         db.commit()
