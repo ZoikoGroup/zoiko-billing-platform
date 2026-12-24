@@ -123,4 +123,33 @@ describe("Why can't I approve?", () => {
     expect(await screen.findByText(/P1 can approve this once/)).toBeInTheDocument();
     for (const n of [2, 3, 4]) expect(screen.queryByText(new RegExp(`P${n} can approve`))).toBeNull();
   });
+
+  it("a WITHDRAWN invite never shows the hint, also when the page's fresher list says it was withdrawn a moment ago", async () => {
+    const inv = (id, extra) => ({ id, name: `W${id}`, email: `w${id}@example.test`, gives_platform_administrator: true, ...extra });
+    get.mockResolvedValue(withFail("only_platform_administrator", "x", { pending_invites: [inv(1, { status: "withdrawn" }), inv(2, { status: "pending" }), inv(3, { status: "cancelled" })] }));
+    render(<MemoryRouter><ApprovalReadinessPanel invites={[{ id: 2, status: "withdrawn" }]} /></MemoryRouter>);
+    await screen.findByText("Why can't I approve?");
+    expect(screen.queryByText(/W1 can approve/)).toBeNull();          // withdrawn on the server
+    expect(screen.queryByText(/W2 can approve/)).toBeNull();          // stale answer, but the page knows it was withdrawn
+    expect(screen.queryByText(/W3 can approve/)).toBeNull();          // cancelled
+    expect(screen.queryByTestId("pending-hints")).toBeNull();
+  });
+
+  it("asks again when refreshKey changes, so a withdraw clears the hint without a reload", async () => {
+    const pending = { id: 9, name: "Rae", email: "rae@example.test", gives_platform_administrator: true, status: "pending" };
+    get.mockResolvedValueOnce(withFail("only_platform_administrator", "x", { pending_invites: [pending] }))
+       .mockResolvedValueOnce(withFail("only_platform_administrator", "x", { pending_invites: [] }));
+    const { rerender } = render(<MemoryRouter><ApprovalReadinessPanel refreshKey={0} /></MemoryRouter>);
+    expect(await screen.findByText(/Rae can approve this once/)).toBeInTheDocument();
+    rerender(<MemoryRouter><ApprovalReadinessPanel refreshKey={1} /></MemoryRouter>);
+    await waitFor(() => expect(screen.queryByText(/Rae can approve/)).toBeNull());
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("compact: one line per approver and the owner route collapsed", async () => {
+    get.mockResolvedValue({ ...base, can_approve_own_items: false, other_active_platform_admins: [{ email: "info@zoikobilling.test" }] });
+    render(<MemoryRouter><ApprovalReadinessPanel compact /></MemoryRouter>);
+    expect(await screen.findByTestId("approvers")).toHaveTextContent("✓ info@zoikobilling.test can approve your requests");
+    expect(screen.getByTestId("self-approval")).not.toHaveAttribute("open");
+  });
 });

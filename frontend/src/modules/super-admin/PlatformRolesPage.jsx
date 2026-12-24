@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Lock, X } from "lucide-react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 
 import { getStoredUser } from "../../api/client";
 import { PageHeader, Button } from "../../components/billing-ui";
@@ -213,18 +213,23 @@ export default function PlatformRolesPage() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const allowed = canManagePlatformRoles(platformRolesOf(user));
+  // ?user=<id>: opened from Zoiko staff's "Edit roles", so that person's editor is open straight away.
+  const [params] = useSearchParams();
+  const wanted = Number(params.get("user")) || null;
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
       const res = await listPlatformUsers();
-      setUsers((res?.users || []).filter((u) => u.role === "super_admin"));
+      const list = (res?.users || []).filter((u) => u.role === "super_admin");
+      setUsers(list);
+      if (wanted && list.some((u) => u.id === wanted)) setSelected((cur) => cur ?? wanted);
     } catch (err) {
       setError(errText(err, "Could not load platform users."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [wanted]);
 
   useEffect(() => { if (allowed) load(); }, [allowed, load]);
 

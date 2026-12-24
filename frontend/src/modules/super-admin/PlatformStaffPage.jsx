@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
+import { Ban, KeyRound, Link2, ShieldCheck, UserPlus, Users } from "lucide-react";
 
 import { getStoredUser } from "../../api/client";
-import { PageHeader, Button } from "../../components/billing-ui";
+import { Button, HubTabs, OverflowMenu, PageHeader } from "../../components/billing-ui";
+import { EmptyState, Skeleton, StatusPill } from "../../components/saas-ui";
+import { ErrorState } from "../../components/billing-shared";
 import { useMfaSettings } from "../../service/mfaSettings";
-import { ErrorState, Spinner } from "../../components/billing-shared";
 import { PLATFORM_ROLE_LABELS, platformRolesOf } from "../../config/roles";
 import { listPlatformUsers } from "../../service/platformRoleService";
 import {
@@ -15,18 +17,145 @@ import { useStepUp } from "../tax-control-center/shared";
 import ApprovalReadinessPanel from "./ApprovalReadinessPanel";
 import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
 import SetupLinkDialog from "./SetupLinkDialog";
+import StaffInvitePanel from "./StaffInvitePanel";
+import StaffReasonDialog from "./StaffReasonDialog";
+import {
+  DEACTIVATE_MIN_REASON, INVITE_STATUS_LABEL, REJECT_MIN_REASON, accountStatus, adminShortfallWarning, displayName, exactTime, initialsOf, inviteTab,
+  lastSignIn,
+} from "./staffPageText";
 
-/* Zoiko staff (22 Dec 2026): invite a colleague as a Super Admin (maker-checker) and deactivate staff accounts.
- * A Platform Administrator asks; a DIFFERENT Platform Administrator approves with an authenticator code; only then is the
- * account created and the email sent. The new person must set up MFA on first sign-in before any page works. */
+/* Zoiko staff (22 Dec 2026; redesigned 24 Dec 2026 as a team page). Staff accounts first, then invitations by state.
+ * A Platform Administrator asks; a DIFFERENT Platform Administrator approves (MFA when SUPER_ADMIN_MFA_REQUIRED is on); only then is
+ * the account created and the email sent. Every rule is the server's: this page explains and offers only what it would allow. */
 const errText = (err, fallback) => err?.detail || err?.message || fallback;
 // The server refuses an invite for an email that already has a Zoiko STAFF account (a customer account with that email is fine).
 export const STAFF_EMAIL_TAKEN = "This email already belongs to a Zoiko staff account.";
-const STATUS_LABEL = { pending: "Waiting for approval", approved: "Approved", rejected: "Rejected", withdrawn: "Withdrawn", expired: "Expired" };
+export const SUBTITLE = "People who can manage the Zoiko Billing platform.";
+const EMPTY_FORM = { first_name: "", last_name: "", email: "", roles: [], reason: "" };
+const holds = (u) => (Array.isArray(u.platform_roles) && u.platform_roles.length ? u.platform_roles : u.platform_role ? [u.platform_role] : []);
+
+function RoleChips({ roles }) {
+  if (!roles.length) return <span className="text-xs text-slate-500">No platform role</span>;
+  return (
+    <ul className="flex flex-wrap gap-1" aria-label="Platform roles">
+      {roles.map((r) => (
+        <li key={r} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">{PLATFORM_ROLE_LABELS[r] || r}</li>
+      ))}
+    </ul>
+  );
+}
+
+function Person({ user, isMe }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-semibold text-blue-800">{initialsOf(user)}</span>
+      <div className="min-w-0">
+        <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-slate-900">
+          <span className="break-words">{displayName(user)}</span>
+          {isMe ? <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-200">You</span> : null}
+        </p>
+        <p className="break-all text-xs text-slate-600">{user.email}</p>
+      </div>
+    </div>
+  );
+}
+
+function StaffRow({ user, me, busy, onSetupLink, onEditRoles, onDeactivate }) {
+  const isMe = user.id === me.id;
+  const status = accountStatus(user);
+  const active = status.key !== "deactivated";
+  const items = [
+    ...(active && !isMe ? [{ key: "link", label: "Copy password setup link", icon: Link2, onClick: () => onSetupLink(user), disabled: busy }] : []),
+    { key: "roles", label: "Edit roles", icon: KeyRound, onClick: () => onEditRoles(user) },
+    ...(active && !isMe ? [{ key: "off", label: "Deactivate", icon: Ban, danger: true, onClick: () => onDeactivate(user), disabled: busy }] : []),
+  ];
+  return (
+    <tr className="border-t border-slate-100 align-middle" data-staff-row={user.id}>
+      <td className="px-4 py-3">
+        <Person user={user} isMe={isMe} />
+        <div className="mt-2 md:hidden"><RoleChips roles={holds(user)} /></div>
+        <p className="mt-1 text-xs text-slate-600 md:hidden" title={exactTime(user.last_login_at)}>Last sign-in: {lastSignIn(user.last_login_at)}</p>
+      </td>
+      <td className="hidden px-4 py-3 md:table-cell"><RoleChips roles={holds(user)} /></td>
+      <td className="px-4 py-3"><StatusPill tone={status.tone}>{status.label}</StatusPill></td>
+      <td className="hidden whitespace-nowrap px-4 py-3 text-sm text-slate-700 md:table-cell" title={exactTime(user.last_login_at)}>{lastSignIn(user.last_login_at)}</td>
+      <td className="px-2 py-3 text-right">
+        <OverflowMenu label={`Actions for ${user.email}`} items={items} className="inline-block" />
+      </td>
+    </tr>
+  );
+}
+
+function StaffTable({ rows, caption, ...rowProps }) {
+  return (
+    <table className="w-full text-sm">
+      <caption className="sr-only">{caption}</caption>
+      <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
+        <tr>
+          <th scope="col" className="px-4 py-2">Person</th>
+          <th scope="col" className="hidden px-4 py-2 md:table-cell">Roles</th>
+          <th scope="col" className="px-4 py-2">Status</th>
+          <th scope="col" className="hidden px-4 py-2 md:table-cell">Last sign-in</th>
+          <th scope="col" className="px-2 py-2"><span className="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>{rows.map((u) => <StaffRow key={u.id} user={u} {...rowProps} />)}</tbody>
+    </table>
+  );
+}
+
+function InviteRow({ invite, me, config, busy, onApprove, onReject, onWithdraw, onOwnerApprove, onResend, onCopyLink }) {
+  const mine = invite.requested_by === me.id;
+  const label = invite.owner_self_approved ? "Owner self-approved (sole admin)" : (INVITE_STATUS_LABEL[invite.status] || invite.status);
+  const tone = invite.status === "approved" ? "green" : invite.status === "pending" ? "amber" : "neutral";
+  return (
+    <li className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 first:border-t-0 md:flex-row md:items-center md:justify-between" data-invite-row={invite.id}>
+      <div className="min-w-0 space-y-1">
+        <p className="text-sm font-medium text-slate-900">{invite.first_name} {invite.last_name} <StatusPill tone={tone} className="ml-1 align-middle">{label}</StatusPill></p>
+        <p className="break-all text-xs text-slate-600">{invite.email}</p>
+        <RoleChips roles={invite.roles || []} />
+        {invite.status === "pending" && mine && !config?.owner_bootstrap_available
+          ? <p className="text-xs text-slate-600">Another administrator must approve.</p> : null}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {invite.status === "pending" && !mine && (
+          <>
+            <Button size="sm" variant="primary" className="min-h-11" disabled={busy} onClick={() => onApprove(invite)} aria-label={`Approve invitation for ${invite.email}`}>Approve with MFA</Button>
+            <Button size="sm" className="min-h-11" disabled={busy} onClick={() => onReject(invite)} aria-label={`Reject invitation for ${invite.email}`}>Reject</Button>
+          </>
+        )}
+        {invite.status === "pending" && mine && (
+          <>
+            {config?.owner_bootstrap_available ? <Button size="sm" className="min-h-11" disabled={busy} onClick={() => onOwnerApprove(invite)}>Approve it myself</Button> : null}
+            <Button size="sm" className="min-h-11" disabled={busy} onClick={() => onWithdraw(invite)} aria-label={`Withdraw invitation for ${invite.email}`}>Withdraw</Button>
+          </>
+        )}
+        {invite.status === "approved" && (
+          <>
+            {invite.user_id ? (
+              <Button size="sm" variant="primary" className="min-h-11" disabled={busy} aria-label={`Copy invite link for ${invite.email}`}
+                      onClick={() => onCopyLink(invite)}>Copy invite link</Button>
+            ) : null}
+            <Button size="sm" className="min-h-11" disabled={busy} onClick={() => onResend(invite)} aria-label={`Resend invitation to ${invite.email}`}>Resend</Button>
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function LoadingRows() {
+  return (
+    <div role="status" aria-label="Loading Zoiko staff" className="space-y-3 p-4">
+      {[0, 1, 2].map((i) => <div key={i} className="flex items-center gap-3"><Skeleton className="h-9 w-9 rounded-full" /><Skeleton className="h-4 w-1/2" /></div>)}
+    </div>
+  );
+}
 
 export default function PlatformStaffPage() {
-  const { staffRequired } = useMfaSettings();      // SUPER_ADMIN_MFA_REQUIRED: the header words follow the server setting
+  const { staffRequired } = useMfaSettings();      // SUPER_ADMIN_MFA_REQUIRED: the approval words follow the server setting
   const me = getStoredUser();
+  const navigate = useNavigate();
   const allowed = platformRolesOf(me).includes("platform_administrator");
   const stepUp = useStepUp();
   const [config, setConfig] = useState(null);
@@ -35,11 +164,18 @@ export default function PlatformStaffPage() {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [form, setForm] = useState({ first_name: "", last_name: "", email: "", roles: [], reason: "" });
+  const [refreshKey, setRefreshKey] = useState(0);                     // re-asks "who can approve" after every change
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelError, setPanelError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [emailError, setEmailError] = useState(null);                  // shown under the email field, the form stays as typed
   const [ownerFor, setOwnerFor] = useState(null);                      // the invitation the owner is approving themselves
   const [linkDialog, setLinkDialog] = useState(null);                  // { link, email, kind, emailed }: shown once, cleared on close
+  const [tab, setTab] = useState("pending");
+  const [deactivating, setDeactivating] = useState(null);
+  const [rejecting, setRejecting] = useState(null);
+  const [dialogError, setDialogError] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -51,6 +187,7 @@ export default function PlatformStaffPage() {
       setError(errText(err, "Could not load Zoiko staff."));
     } finally {
       setLoading(false);
+      setRefreshKey((k) => k + 1);
     }
   }, []);
   useEffect(() => { if (allowed) load(); }, [allowed, load]);
@@ -58,40 +195,39 @@ export default function PlatformStaffPage() {
   if (!me) return <Navigate to="/login" replace />;
   if (!allowed) return <p role="alert" className="text-sm text-slate-600">Only a Platform Administrator can invite or deactivate Zoiko staff.</p>;
 
-  const conflictsFor = (roles) => (config?.conflicts || []).filter((c) => c.roles.every((r) => roles.includes(r)));
-  const conflicts = conflictsFor(form.roles);
-  const toggle = (role) => setForm((f) => ({ ...f, roles: f.roles.includes(role) ? f.roles.filter((r) => r !== role) : [...f.roles, role] }));
   const run = async (fn, okText) => {
     setBusy(true); setError(null); setNotice(null);
     try { await fn(); if (okText) setNotice(okText); await load(); } catch (err) { setError(errText(err, "That did not work.")); } finally { setBusy(false); }
   };
+  // For the reason dialogs: a refusal stays in the dialog (with the reason as typed), success closes it.
+  const runInDialog = async (fn, okText, close) => {
+    setBusy(true); setDialogError(null); setError(null); setNotice(null);
+    try { await fn(); close(); setNotice(okText); await load(); } catch (err) { setDialogError(errText(err, "That did not work.")); } finally { setBusy(false); }
+  };
 
-  const submit = async (e) => {
-    e.preventDefault();
-    setEmailError(null);
+  const submitInvite = async () => {
+    setEmailError(null); setPanelError(null);
     setBusy(true); setError(null); setNotice(null);
     try {
       await requestStaffInvite({ ...form, email: form.email.trim(), reason: form.reason.trim() });
-      setForm({ first_name: "", last_name: "", email: "", roles: [], reason: "" });
+      setForm(EMPTY_FORM);
+      setPanelOpen(false);
+      setTab("pending");
       setNotice("Invitation requested. Another Platform Administrator must approve it before the email is sent.");
       await load();
     } catch (err) {
-      if (err?.code === "STAFF_EMAIL_EXISTS") setEmailError(STAFF_EMAIL_TAKEN);      // inline, no full-page error, nothing typed is lost
-      else setError(errText(err, "That did not work."));
+      if (err?.code === "STAFF_EMAIL_EXISTS") setEmailError(STAFF_EMAIL_TAKEN);      // inline, nothing typed is lost
+      else setPanelError(errText(err, "That did not work."));
     } finally { setBusy(false); }
   };
   const approve = (inv) => run(async () => {
     const out = await stepUp.run((factor) => approveStaffInvite(inv.id, { ...factor }));
-    if (out) setNotice(out.email_sent ? "Approved. The invitation email was sent." : "Approved, but the email could not be sent. Use Resend.");
+    if (out) setNotice(out.email_sent ? "Approved. The invitation email was sent." : "Approved, but the email could not be sent. Use Copy invite link or Resend.");
   });
   const approveAsOwner = (inv, reason) => { setOwnerFor(null); run(async () => {
     const out = await stepUp.run((factor) => approveStaffInvite(inv.id, { ...factor, owner_self_approve: true, reason }));
     if (out) setNotice(out.email_sent ? "Approved (owner self-approval). The invitation email was sent." : "Approved (owner self-approval), but the email could not be sent. Use Resend.");
   }); };
-  const reject = (inv) => {
-    const reason = window.prompt("Why are you rejecting this invitation? (required)");
-    if (reason && reason.trim().length >= 5) run(() => rejectStaffInvite(inv.id, reason.trim()), "Invitation rejected.");
-  };
   const showLink = async (make, kind, email) => {
     setBusy(true); setError(null); setNotice(null);
     try {
@@ -99,118 +235,105 @@ export default function PlatformStaffPage() {
       setLinkDialog({ link: out.link, email: out.email || email, kind, emailed: out.email_sent });
     } catch (err) { setError(errText(err, "Could not create the link.")); } finally { setBusy(false); }
   };
-  const deactivate = (u) => {
-    const reason = window.prompt(`Why are you deactivating ${u.email}? (required)`);
-    if (reason && reason.trim()) run(() => setStaffActive(u.id, false, reason.trim()), "Account deactivated.");
+
+  // You first, then by name: the row you most often look for is your own.
+  const sorted = [...staff].sort((x, y) => (y.id === me.id) - (x.id === me.id) || displayName(x).localeCompare(displayName(y)));
+  const activeStaff = sorted.filter((u) => accountStatus(u).key !== "deactivated");
+  const deactivated = sorted.filter((u) => accountStatus(u).key === "deactivated");
+  const byTab = { pending: [], approved: [], closed: [] };
+  invites.forEach((i) => byTab[inviteTab(i)].push(i));
+  const rowProps = {
+    me, busy,
+    onSetupLink: (u) => showLink(() => createStaffSetupLink(u.id), "setup", u.email),
+    onEditRoles: (u) => navigate(`/super-admin/platform-roles?user=${u.id}`),
+    onDeactivate: (u) => { setDialogError(null); setDeactivating(u); },
+  };
+  const inviteProps = {
+    me, config, busy,
+    onApprove: approve,
+    onReject: (i) => { setDialogError(null); setRejecting(i); },
+    onWithdraw: (i) => run(() => withdrawStaffInvite(i.id), "Invitation withdrawn."),
+    onOwnerApprove: (i) => setOwnerFor(i),
+    onResend: (i) => run(() => resendStaffInvite(i.id), "Invitation resent."),
+    onCopyLink: (i) => showLink(() => copyStaffInviteLink(i.id), "invite", i.email),
+  };
+  const TAB_EMPTY = {
+    pending: "No invitations are waiting for approval.",
+    approved: "No approved invitations. Approved ones appear here until the person accepts.",
+    closed: "No withdrawn, rejected or expired invitations.",
   };
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Zoiko staff"
-        description={staffRequired
-          ? "Invite a colleague as a Super Admin. A second Platform Administrator approves it with MFA before any email is sent. The new person must set up MFA on first sign-in."
-          : "Invite a colleague as a Super Admin. A second Platform Administrator approves it before any email is sent."} />
-      <ApprovalReadinessPanel />
+      <PageHeader title="Zoiko staff" description={SUBTITLE}
+        primaryAction={(
+          <Button variant="primary" icon={UserPlus} className="min-h-11" onClick={() => { setPanelError(null); setEmailError(null); setPanelOpen(true); }}>Invite staff</Button>
+        )} />
+      <ApprovalReadinessPanel compact invites={invites} refreshKey={refreshKey} />
       {error ? <ErrorState message={String(error)} onRetry={load} /> : null}
       {notice ? <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p> : null}
-      {loading ? <Spinner /> : (
-        <>
-          <section aria-label="Invite Zoiko staff" className="rounded-xl border border-slate-200 bg-white p-4">
-            <h2 className="text-sm font-bold text-slate-900">Invite Zoiko staff</h2>
-            <p className="text-xs text-slate-600">Company email only: {(config?.allowed_domains || []).map((d) => `@${d}`).join(", ") || "no domain configured"}.</p>
-            <form className="mt-3 grid gap-3 md:grid-cols-2" onSubmit={submit}>
-              <label className="text-xs text-slate-700">First name
-                <input className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm" value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} required /></label>
-              <label className="text-xs text-slate-700">Last name
-                <input className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm" value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} required /></label>
-              <label className="text-xs text-slate-700 md:col-span-2">Company email
-                <input type="email" id="staff-invite-email" className={`mt-1 w-full rounded border px-2 py-1 text-sm ${emailError ? "border-red-600" : "border-slate-300"}`} value={form.email}
-                  aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? "staff-invite-email-error" : undefined}
-                  onChange={(e) => { setForm({ ...form, email: e.target.value }); setEmailError(null); }} required />
-                {emailError ? <span id="staff-invite-email-error" role="alert" className="mt-1 block text-xs font-medium text-red-700">{emailError}</span> : null}</label>
-              <fieldset className="md:col-span-2">
-                <legend className="text-xs text-slate-700">Platform roles to grant</legend>
-                <div className="mt-1 flex flex-wrap gap-3">
-                  {(config?.roles || []).map((r) => (
-                    <label key={r} className="flex items-center gap-1 text-sm text-slate-800">
-                      <input type="checkbox" checked={form.roles.includes(r)} onChange={() => toggle(r)} /> {PLATFORM_ROLE_LABELS[r] || r}
-                    </label>
-                  ))}
-                </div>
-                {conflicts.map((c) => <p key={c.roles.join("+")} role="alert" className="mt-1 text-xs text-red-700">{c.reason}</p>)}
-              </fieldset>
-              <label className="text-xs text-slate-700 md:col-span-2">Reason (kept in the audit log)
-                <input className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} required minLength={5} /></label>
-              <div className="md:col-span-2">
-                <Button type="submit" disabled={busy || conflicts.length > 0 || form.roles.length === 0 || form.reason.trim().length < 5}>Request invitation</Button>
-              </div>
-            </form>
-          </section>
 
-          <section aria-label="Invitations" className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <h2 className="p-3 text-sm font-bold text-slate-900">Invitations</h2>
-            <table className="min-w-full text-sm">
-              <thead className="text-left text-xs uppercase text-slate-500"><tr><th className="p-3">Person</th><th className="p-3">Roles</th><th className="p-3">Status</th><th className="p-3"><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>
-                {invites.length === 0 ? <tr><td colSpan={4} className="p-4 text-slate-500">No invitations yet.</td></tr> : invites.map((i) => (
-                  <tr key={i.id} className="border-t border-slate-100">
-                    <td className="p-3">{i.first_name} {i.last_name}<br /><span className="text-xs text-slate-500">{i.email}</span></td>
-                    <td className="p-3">{i.roles.map((r) => PLATFORM_ROLE_LABELS[r] || r).join(", ")}</td>
-                    <td className="p-3">{i.owner_self_approved ? "Owner self-approved (sole admin)" : (STATUS_LABEL[i.status] || i.status)}</td>
-                    <td className="space-x-2 p-3">
-                      {i.status === "pending" && i.requested_by !== me.id && (
-                        <>
-                          <Button size="sm" disabled={busy} onClick={() => approve(i)}>Approve with MFA</Button>
-                          <Button size="sm" variant="secondary" disabled={busy} onClick={() => reject(i)}>Reject</Button>
-                        </>
-                      )}
-                      {i.status === "pending" && i.requested_by === me.id && (
-                        <>
-                          {config?.owner_bootstrap_available
-                            ? <Button size="sm" disabled={busy} onClick={() => setOwnerFor(i)}>Approve it myself</Button>
-                            : <span className="text-xs text-slate-500">Another administrator must approve.</span>}
-                          <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(() => withdrawStaffInvite(i.id), "Invitation withdrawn.")}>Withdraw</Button>
-                        </>
-                      )}
-                      {i.status === "approved" && (
-                        <>
-                          <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(() => resendStaffInvite(i.id), "Invitation resent.")}>Resend</Button>
-                          {i.user_id ? <Button size="sm" variant="secondary" disabled={busy} aria-label={`Copy invite link for ${i.email}`}
-                            onClick={() => showLink(() => copyStaffInviteLink(i.id), "invite", i.email)}>Copy invite link</Button> : null}
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
+      <section aria-labelledby="staff-accounts-title" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="flex items-center justify-between gap-3 px-4 py-3">
+          <h2 id="staff-accounts-title" className="text-base font-semibold text-slate-900">Staff accounts</h2>
+          {!loading ? <span className="text-xs text-slate-600">{activeStaff.length} active</span> : null}
+        </div>
+        {loading ? <LoadingRows /> : activeStaff.length === 0 ? (
+          <EmptyState icon={Users} title="No staff accounts yet" action={<Button variant="primary" className="mt-2 min-h-11" onClick={() => setPanelOpen(true)}>Invite staff</Button>}>
+            Invite a colleague. Another Platform Administrator approves before the email is sent.
+          </EmptyState>
+        ) : (
+          <StaffTable rows={activeStaff} caption="Zoiko staff accounts" {...rowProps} />
+        )}
+        {!loading && deactivated.length ? (
+          <details className="border-t border-slate-200" data-testid="deactivated-staff">
+            <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-medium text-slate-700 hover:bg-slate-50">Deactivated ({deactivated.length})</summary>
+            <StaffTable rows={deactivated} caption="Deactivated Zoiko staff accounts" {...rowProps} />
+          </details>
+        ) : null}
+      </section>
 
-          <section aria-label="Zoiko staff accounts" className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <h2 className="p-3 text-sm font-bold text-slate-900">Staff accounts</h2>
-            <table className="min-w-full text-sm">
-              <thead className="text-left text-xs uppercase text-slate-500"><tr><th className="p-3">Account</th><th className="p-3">Status</th><th className="p-3"><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>
-                {staff.map((u) => (
-                  <tr key={u.id} className="border-t border-slate-100">
-                    <td className="p-3">{u.email}</td>
-                    <td className="p-3">{u.is_active === false ? "Deactivated" : u.is_verified === false ? "Invited (MFA not set up yet)" : "Active"}</td>
-                    <td className="space-x-2 p-3">
-                      {u.is_active !== false && u.id !== me.id && (
-                        <Button size="sm" variant="secondary" disabled={busy} aria-label={`Copy password setup link for ${u.email}`}
-                          onClick={() => showLink(() => createStaffSetupLink(u.id), "setup", u.email)}>Copy password setup link</Button>
-                      )}
-                      {u.is_active !== false && u.id !== me.id && (
-                        <Button size="sm" variant="secondary" disabled={busy} aria-label={`Deactivate ${u.email}`} onClick={() => deactivate(u)}>Deactivate</Button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        </>
-      )}
+      <section aria-labelledby="staff-invites-title" className="rounded-xl border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-3">
+          <h2 id="staff-invites-title" className="text-base font-semibold text-slate-900">Invitations</h2>
+          <HubTabs className="mt-0" label="Invitations by status" active={tab} onChange={setTab}
+            tabs={[
+              { key: "pending", label: `Pending (${byTab.pending.length})` },
+              { key: "approved", label: `Approved (${byTab.approved.length})` },
+              { key: "closed", label: `Closed (${byTab.closed.length})` },
+            ]} />
+        </div>
+        <div role="tabpanel" aria-label={`${tab[0].toUpperCase()}${tab.slice(1)} invitations`} className="mt-3 border-t border-slate-100">
+          {loading ? <LoadingRows /> : byTab[tab].length === 0 ? (
+            <EmptyState icon={ShieldCheck} title={TAB_EMPTY[tab]} />
+          ) : tab === "closed" ? (
+            <details data-testid="closed-invites">
+              <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                Show {byTab.closed.length} withdrawn, rejected or expired invitation{byTab.closed.length === 1 ? "" : "s"}
+              </summary>
+              <ul>{byTab.closed.map((i) => <InviteRow key={i.id} invite={i} {...inviteProps} />)}</ul>
+            </details>
+          ) : (
+            <ul>{byTab[tab].map((i) => <InviteRow key={i.id} invite={i} {...inviteProps} />)}</ul>
+          )}
+        </div>
+      </section>
+
+      <StaffInvitePanel open={panelOpen} config={config} form={form} setForm={setForm} emailError={emailError} setEmailError={setEmailError}
+        busy={busy} error={panelError} staffMfa={staffRequired} onSubmit={submitInvite} onClose={() => setPanelOpen(false)} />
+      <StaffReasonDialog open={Boolean(deactivating)} busy={busy} error={dialogError} minLength={DEACTIVATE_MIN_REASON}
+        title={deactivating ? `Deactivate ${displayName(deactivating)}?` : ""}
+        description={deactivating ? `${deactivating.email} will no longer be able to sign in. Recorded in the audit log.` : ""}
+        warning={deactivating ? adminShortfallWarning(deactivating, staff) : null}
+        confirmLabel="Deactivate account"
+        onCancel={() => setDeactivating(null)}
+        onConfirm={(reason) => runInDialog(() => setStaffActive(deactivating.id, false, reason), "Account deactivated.", () => setDeactivating(null))} />
+      <StaffReasonDialog open={Boolean(rejecting)} busy={busy} error={dialogError} minLength={REJECT_MIN_REASON}
+        title={rejecting ? `Reject the invitation for ${rejecting.email}?` : ""}
+        description="No account is created and no email is sent."
+        label="Why are you rejecting it? (kept in the audit log)" confirmLabel="Reject invitation"
+        onCancel={() => setRejecting(null)}
+        onConfirm={(reason) => runInDialog(() => rejectStaffInvite(rejecting.id, reason), "Invitation rejected.", () => setRejecting(null))} />
       <OwnerSelfApprovalDialog open={Boolean(ownerFor)} busy={busy} what={ownerFor ? `Invitation for ${ownerFor.email}` : ""}
         onCancel={() => setOwnerFor(null)} onConfirm={(reason) => approveAsOwner(ownerFor, reason)} />
       <SetupLinkDialog data={linkDialog} onClose={() => setLinkDialog(null)} />
