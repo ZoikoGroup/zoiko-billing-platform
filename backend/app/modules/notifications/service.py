@@ -323,8 +323,9 @@ def _execute_send(
             subject, html_body = render_notification(meta, render_context)
             from app.services.email_service import _PLATFORM_BRANDING_KEY, uses_platform_branding
             send_context = {"subject": subject, **render_context}
-            if uses_platform_branding(template_id, organization_id):
-                send_context[_PLATFORM_BRANDING_KEY] = True      # security mail / staff mail: Zoiko Billing branding
+            # The legacy engine sees only the ZB-GEN-000 carrier, so the decision for the REAL template is passed explicitly,
+            # True or False (a tenant's mail to its own customers keeps the tenant's branding).
+            send_context[_PLATFORM_BRANDING_KEY] = uses_platform_branding(template_id, organization_id)
             ok = bool(send_approval_email(
                 recipient_email,
                 template_name=None,

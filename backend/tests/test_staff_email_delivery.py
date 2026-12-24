@@ -163,7 +163,7 @@ def test_customer_reset_mail_is_platform_branded_not_the_organisations(db_sessio
 def test_business_mail_keeps_the_organisation_branding(db_session):
     customer = _customer(db_session)
     assert email_service.send_approval_email(
-        customer.email, None, {"subject": "Invoice", "template_id": "ZB-GEN-000"}, db=db_session,
+        customer.email, None, {"subject": "Invoice", "template_id": "ZB-INV-006", "invoice_number": "INV-1", "total_amount": "10.00"}, db=db_session,
         organization_id=customer.organization_id, template_body="<p>Hello from {{company_name}}</p>", event_id="inv-1")
     msg = MAILS[0]
     assert _sender_name(msg) == ORG_NAME and msg["Reply-To"] == ORG_REPLY
@@ -174,7 +174,7 @@ def test_every_security_template_uses_platform_branding_and_invoices_do_not():
     from app.services.email_foundation.audience import tenant_branded
     from app.services.email_foundation.registries import TEMPLATE_REGISTRY
     for template_id, definition in TEMPLATE_REGISTRY.items():
-        expected = template_id != "ZB-GEN-000" and not tenant_branded(template_id)
+        expected = not tenant_branded(template_id)          # ZB-GEN-000 / untagged: Zoiko writing to the tenant
         if definition.family in ("SEC", "OPS"):
             assert expected is True, template_id
         assert email_service.uses_platform_branding(template_id, 7) is expected, template_id

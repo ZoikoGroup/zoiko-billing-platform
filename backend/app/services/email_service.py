@@ -262,12 +262,14 @@ def uses_platform_branding(template_id=None, organization_id=None, context=None)
     """True when this mail must carry Zoiko Billing branding, whoever the recipient belongs to."""
     if organization_id in (None, 0):
         return True
-    if context and context.get(_PLATFORM_BRANDING_KEY):
-        return True
+    if context and _PLATFORM_BRANDING_KEY in context:
+        # An explicit decision: the notification pipeline decides for the real template behind its ZB-GEN-000 carrier, and
+        # Zoiko's own invoice / quote mail sets it to True.
+        return bool(context[_PLATFORM_BRANDING_KEY])
     if not template_id or not str(template_id).startswith("ZB-") or template_id == "ZB-GEN-000":
-        # ZB-GEN-000 is the notification pipeline's carrier: _execute_send decides for the real template id and sets the
-        # context flag. A legacy mail with no template id keeps the organisation's branding, as before.
-        return False
+        # A legacy mail with no catalogue template (e.g. "customer responded to your quote" to a tenant's own users) is
+        # Zoiko Billing writing to the tenant: platform branding.
+        return True
     from app.services.email_foundation.audience import tenant_branded
 
     return not tenant_branded(template_id)

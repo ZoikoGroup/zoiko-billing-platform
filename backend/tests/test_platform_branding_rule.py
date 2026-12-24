@@ -68,9 +68,11 @@ def test_mail_to_a_tenants_own_customers_keeps_the_tenant_branding(tid):
     assert es.uses_platform_branding(tid, organization_id=7) is False and tenant_branded(tid)
 
 
-def test_the_notification_carrier_and_untagged_mail_follow_the_caller():
-    assert es.uses_platform_branding("ZB-GEN-000", organization_id=7) is False
-    assert es.uses_platform_branding(None, organization_id=7) is False
+def test_untagged_mail_is_platform_and_an_explicit_decision_wins():
+    assert es.uses_platform_branding("ZB-GEN-000", organization_id=7) is True          # no catalogue template: Zoiko writing
+    assert es.uses_platform_branding(None, organization_id=7) is True
+    # the notification pipeline passes its decision for the real template behind the ZB-GEN-000 carrier, both ways
+    assert es.uses_platform_branding("ZB-GEN-000", organization_id=7, context={es._PLATFORM_BRANDING_KEY: False}) is False
     assert es.uses_platform_branding("ZB-INV-006", organization_id=7, context={es._PLATFORM_BRANDING_KEY: True}) is True
     assert es.uses_platform_branding("ZB-INV-006", organization_id=None) is True
 
@@ -101,3 +103,29 @@ def test_a_tenants_past_due_notice_to_its_customer_keeps_the_tenant_name(db_sess
                                          days_overdue="5", overdue_amount="49.00", currency="USD",
                                          organization_id=org.id, db=db_session)
     assert _sender(MAILS[0]) != "Zoiko Billing"
+
+
+def test_customer_responded_to_your_quote_goes_to_the_tenant_as_zoiko_billing(db_session):
+    org = make_organization(db_session, code="BRQ", name="Acme Tenant Ltd")
+    assert es.send_quote_response_notification_email(
+        email=TO, quote_number="QT-0001", action="accepted", reason="", customer_name="Cu", total_amount="100.00",
+        organization_id=org.id, db=db_session)
+    assert _sender(MAILS[0]) == "Zoiko Billing"
+
+
+@pytest.mark.parametrize("tid,expected", [("ZB-INV-006", False), ("ZB-SEC-004", True)])
+def test_the_notification_pipeline_passes_its_branding_decision_both_ways(db_session, monkeypatch, tid, expected):
+    """_execute_send decides for the real template behind the ZB-GEN-000 carrier and passes it explicitly, so a tenant's mail
+    to its own customer is not turned into Zoiko Billing mail."""
+    from app.modules.notifications import service as notif
+
+    seen = {}
+    monkeypatch.setattr(notif, "render_notification", lambda meta, ctx: ("Subject", "<p>body</p>"))
+    monkeypatch.setattr(es, "send_approval_email", lambda email, template_name=None, context=None, **kw: seen.update(context) or True)
+    org = make_organization(db_session, code="BRN")
+    row, proceed = notif.reserve_send(db_session, dedupe_key=f"brand-{tid}", event_name="test.event", entity_type="Test",
+                                      entity_id=None, template_id=tid, organization_id=org.id, recipient_email=TO)
+    db_session.commit()
+    assert proceed
+    notif._execute_send(row.id, tid, TO, {"recipient_first_name": "Ow"}, org.id, "test.event", None)
+    assert seen[es._PLATFORM_BRANDING_KEY] is expected
