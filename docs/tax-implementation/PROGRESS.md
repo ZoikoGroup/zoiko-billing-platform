@@ -1025,3 +1025,5 @@ Files: backend/app/modules/billing/services/invoice_service.py, backend/app/core
   Tests: test_super_admin_notification_feed (PostgreSQL), vitest NotificationsPage / TopBar / triage.
 
 - 2026-12-24 Sign-in timing: /api/auth/login now checks the password exactly twice (one per account slot: staff, customer) for an email with 0, 1 or 2 accounts, locked or not, right or wrong password; a missing slot or a locked account is checked against a throwaway hash. Before: 1 check for 0 or 1 accounts, 2 for 2, none for a locked account. Forgot-password computes exactly two token hashes the same way (emails stay in the background; same reply for every email). Lockout, the single error text and the reset rules are unchanged. Tests: test_auth_equal_hash_work (PostgreSQL) counts the hash calls per path.
+
+- 2026-12-24 Removed the public GET /api/auth/login-options endpoint (staff email domains): nothing calls it since the one sign-in form (the frontend test already asserted it is never asked). Its test now checks the route is gone; the login page test no longer filters it out.

@@ -16,8 +16,7 @@ vi.mock("../context/AuthContext", () => ({
 import { apiFetch, setSession } from "../api/client";
 import LoginPage from "./LoginPage";
 
-// The page also asks the public login-options endpoint once (the staff email domains); these tests are about sign-in calls.
-const signInCalls = () => apiFetch.mock.calls.filter(([p]) => p !== "/api/auth/login-options");
+const signInCalls = () => apiFetch.mock.calls;
 
 function renderLogin() {
   return render(
