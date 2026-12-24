@@ -12,6 +12,9 @@ export const approveStaffInvite = (id, body = {}) => api.post(`${B}/${id}/approv
 export const rejectStaffInvite = (id, reason) => api.post(`${B}/${id}/reject`, { reason });
 export const withdrawStaffInvite = (id) => api.post(`${B}/${id}/withdraw`);
 export const resendStaffInvite = (id) => api.post(`${B}/${id}/resend`);
+// One-time links to hand over privately (24 h, single use). The response carries the link ONCE; the server never shows it again.
+export const createStaffSetupLink = (userId) => api.post(`${B}/staff/${userId}/setup-link`);
+export const copyStaffInviteLink = (inviteId) => api.post(`${B}/${inviteId}/copy-link`);
 // The existing endpoint; a reason is required.
 export const setStaffActive = (userId, isActive, reason) =>
   api.put(`/api/super-admin/users/${userId}/status`, { is_active: isActive, reason });
