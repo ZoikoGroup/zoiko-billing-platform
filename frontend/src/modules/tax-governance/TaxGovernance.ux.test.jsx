@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { current, svc, approver } = vi.hoisted(() => ({
   approver: { status: vi.fn() },
   current: { user: { id: 1, role: "org_admin", organization_id: 5 } },
-  svc: { listLegalEntities: vi.fn(), getRegimeEligibility: vi.fn(), listPeople: vi.fn(), listRegistrations: vi.fn(), listActivations: vi.fn(), listRegimeChanges: vi.fn(), getFailedCalculationsReport: vi.fn(), getLiabilityReport: vi.fn(), listFinanceApprovals: vi.fn() },
+  svc: { listLegalEntities: vi.fn(), getRegimeEligibility: vi.fn(), listPeople: vi.fn(), listRegistrations: vi.fn(), listActivations: vi.fn(), listRegimeChanges: vi.fn(), getFailedCalculationsReport: vi.fn(), getHeldInvoicesReport: vi.fn(), getLiabilityReport: vi.fn(), listFinanceApprovals: vi.fn() },
 }));
 vi.mock("../../service/userManagementService", async (importOriginal) => ({ ...(await importOriginal()), getApproverStatus: (...a) => approver.status(...a) }));
 vi.mock("../../api/client", async (importOriginal) => ({ ...(await importOriginal()), getStoredUser: () => current.user }));
@@ -32,6 +32,7 @@ beforeEach(() => {
   svc.listActivations.mockResolvedValue({ items: [], next_cursor: null });
   svc.listRegimeChanges.mockResolvedValue({ items: [], next_cursor: null });
   svc.getFailedCalculationsReport.mockResolvedValue({ total: 0, by_reason: [] });
+  svc.getHeldInvoicesReport.mockResolvedValue({ total: 0, by_seller: [] });
   svc.getLiabilityReport.mockResolvedValue({ rows: [], by_currency: {} });
   svc.listFinanceApprovals.mockResolvedValue({ items: [] });
   approver.status.mockResolvedValue(null);
@@ -204,15 +205,19 @@ describe("Step track logic", () => {
 });
 
 describe("Overview KPI strip", () => {
-  it("shows Companies on governed tax, Open exceptions and Tax collected, and never a Held invoices card (no data source)", async () => {
+  it("shows Companies on governed tax, Held invoices, Open exceptions and Tax collected", async () => {
     svc.getFailedCalculationsReport.mockResolvedValue({ total: 3, by_reason: [] });
+    svc.getHeldInvoicesReport.mockResolvedValue({ total: 4, by_seller: [{ seller_entity_id: 1, seller: "Acme Ltd", count: 4 }] });
     svc.getLiabilityReport.mockResolvedValue({ rows: [], by_currency: { GBP: { tax_collected: "120.50", tax_credited: "0", net_liability: "120.50" } } });
     mount("overview");
     const strip = await screen.findByTestId("kpi-strip");
     expect(within(strip).getByText("0 of 1")).toBeInTheDocument();
     expect(await within(strip).findByText("3")).toBeInTheDocument();
     expect(await within(strip).findByText("£120.50")).toBeInTheDocument();
-    expect(within(strip).queryByText(/Held invoices/)).toBeNull();
+    const held = within(strip).getByTestId("kpi-held");
+    expect(within(held).getByText("Held invoices")).toBeInTheDocument();
+    expect(await within(held).findByText("4")).toBeInTheDocument();
+    expect(within(held).getByText("Draft invoices waiting for tax to be determined")).toBeInTheDocument();
   });
 
   it("hides the two report cards for a role that cannot read tax reports", async () => {
@@ -222,6 +227,8 @@ describe("Overview KPI strip", () => {
     expect(within(strip).getByText("Companies on governed tax")).toBeInTheDocument();
     expect(within(strip).queryByText("Open exceptions")).toBeNull();
     expect(within(strip).queryByText("Tax collected this month")).toBeNull();
+    expect(within(strip).queryByText("Held invoices")).toBeNull();
+    expect(svc.getHeldInvoicesReport).not.toHaveBeenCalled();
     expect(svc.getFailedCalculationsReport).not.toHaveBeenCalled();
     current.user = { id: 1, role: "org_admin", organization_id: 5 };
   });

@@ -9,7 +9,7 @@ import { regimeIs } from "./regime";
 import { pendingChange, setupSteps, trackSteps } from "./SetupStepper";
 import { introFor } from "../approvals/ApprovalsPage";
 import { firstSentence } from "../approvals/approvalsUi";
-import { getFailedCalculationsReport, getLiabilityReport, listFinanceApprovals } from "./governanceService";
+import { getFailedCalculationsReport, getHeldInvoicesReport, getLiabilityReport, listFinanceApprovals } from "./governanceService";
 import { formatMoney } from "./money";
 import { canReadTaxReports } from "./ReportsScreen";
 
@@ -112,13 +112,14 @@ function useLoaded(load, enabled) {
   return [state, useCallback(() => setTick((t) => t + 1), [])];
 }
 
-/** Held invoices has no tenant endpoint yet (needs backend), so it is not drawn. Open exceptions and tax collected come from the
- *  two tax reports (org admins and finance approvers only); a role that cannot read them does not see those two cards. */
+/** Held invoices, open exceptions and tax collected come from the tax reports (org admins and finance approvers only); a role
+ *  that cannot read them does not see those three cards. Held = draft invoices of a governed company with no tax determined. */
 export function KpiStrip({ entities, entitiesLoading, user }) {
   const reports = canReadTaxReports(user?.role);
   const [exc, retryExc] = useLoaded(() => getFailedCalculationsReport(), reports);
   const [from, to] = monthRange();
   const [tax, retryTax] = useLoaded(() => getLiabilityReport(from, to), reports);
+  const [held, retryHeld] = useLoaded(() => getHeldInvoicesReport(), reports);
   const governed = entities.filter((e) => regimeIs(e.tax_regime, "GOVERNED")).length;
   const cards = [];
 
@@ -127,6 +128,11 @@ export function KpiStrip({ entities, entitiesLoading, user }) {
       value={`${governed} of ${entities.length}`} helper={entities.length === 0 ? "Add a company to get started" : governed === entities.length ? "All companies use governed tax" : "The rest use manual tax"} />,
   );
   if (reports) {
+    const heldCount = held.data?.total ?? 0;
+    cards.push(
+      <StatCard key="held" testId="kpi-held" label="Held invoices" loading={held.loading} error={held.error} onRetry={retryHeld}
+        value={heldCount} helper={heldCount ? "Draft invoices waiting for tax to be determined" : "No invoices waiting for tax"} />,
+    );
     cards.push(
       <StatCard key="exc" testId="kpi-exceptions" label="Open exceptions" loading={exc.loading} error={exc.error} onRetry={retryExc}
         value={exc.data?.total ?? 0} helper={exc.data?.total ? "Tax calculations that could not complete" : "Nothing needs fixing"} />,
