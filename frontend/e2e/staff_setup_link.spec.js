@@ -11,11 +11,13 @@ const SEND_PRIVATELY = "Send this link privately (not in a group). It works once
 test("Copy password setup link: shown once with the private-sending warning; never for your own account", async ({ page, context }) => {
   await loginAs(context, "platform-admin@zoikolocal.com");
   await page.goto(`${WEB}/super-admin/zoiko-staff`);
-  const accounts = page.getByRole("region", { name: "Zoiko staff accounts" });
-  await expect(accounts.getByRole("heading", { name: "Staff accounts" })).toBeVisible();
-  await expect(accounts.getByRole("button", { name: "Copy password setup link for platform-admin@zoikolocal.com" })).toHaveCount(0);
-  const button = accounts.getByRole("button", { name: /^Copy password setup link for / }).first();
-  await button.click();
+  await expect(page.getByRole("heading", { name: "Staff accounts" })).toBeVisible();
+  // Your own row's menu has no setup link (use Forgot password); another account's menu has it.
+  await page.getByRole("button", { name: "Actions for platform-admin@zoikolocal.com" }).click();
+  await expect(page.getByRole("menuitem", { name: "Copy password setup link" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Actions for auditor@zoikolocal.com" }).click();
+  await page.getByRole("menuitem", { name: "Copy password setup link" }).click();
   const dialog = page.getByRole("dialog", { name: "Password setup link" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId("setup-link-warning")).toHaveText(SEND_PRIVATELY);

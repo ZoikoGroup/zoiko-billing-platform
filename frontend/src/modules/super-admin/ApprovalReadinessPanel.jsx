@@ -10,34 +10,69 @@ const FIX = {
   you_are_owner: "Sign in to the owner's Zoiko staff account.",
 };
 
-export function pendingHints(readiness) {
-  // Only an invite that is still waiting: a cancelled, rejected or expired one never produces the hint.
+export function pendingHints(readiness, invites) {
+  // Only an invite that is still waiting: a withdrawn, cancelled, rejected or expired one never produces the hint. `invites` is the
+  // page's own, fresher list: an invite it shows as no longer pending (withdrawn a moment ago) wins over an older readiness answer.
+  const current = new Map((invites || []).map((i) => [i.id, i.status]));
   return (readiness?.pending_invites || [])
     .filter((p) => p.gives_platform_administrator && (p.status === undefined || p.status === "pending") && !p.expired)
+    .filter((p) => !current.has(p.id) || current.get(p.id) === "pending")
     .map((p) => `${p.name || p.email} can approve this once their invite is accepted and they have Platform Administrator.`);
 }
 
-export default function ApprovalReadinessPanel() {
+// compact: the Zoiko staff page's one-line card ("✓ x can approve your requests", owner route collapsed).
+// refreshKey: change it after a withdraw / approve / reject so the card is asked again instead of showing a stale answer.
+export default function ApprovalReadinessPanel({ compact = false, invites, refreshKey = 0 }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
     (async () => {
-      try { const r = await getApprovalReadiness(); if (live) setData(r); } catch { if (live) setFailed(true); }
+      try { const r = await getApprovalReadiness(); if (live) { setData(r); setFailed(false); } } catch { if (live) setFailed(true); }
     })();
     return () => { live = false; };
-  }, []);
+  }, [refreshKey]);
 
   if (failed) return <p className="text-xs text-slate-500">Could not check approval readiness just now.</p>;
   if (!data) return null;
   const others = Array.isArray(data.other_active_platform_admins) ? data.other_active_platform_admins : [];
   const allOk = data.can_approve_own_items === true;
-  const hints = pendingHints(data);
+  const hints = pendingHints(data, invites);
   // The "owner approval is off" line was said twice (switch + owner); say it once.
   const ownerOff = data.owner_email_configured === false;
   const checks = (data.checks || []).filter((c) => !(ownerOff && c.key === "you_are_owner"));
   const answered = others.length > 0;
+
+  if (compact && answered) {
+    return (
+      <section aria-labelledby="approval-readiness-title" data-testid="approval-readiness"
+               className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h2 id="approval-readiness-title" className="sr-only">Who can approve</h2>
+          <ul className="min-w-0 space-y-0.5" data-testid="approvers">
+            {others.map((o) => (
+              <li key={o.email} className="break-words text-sm font-medium text-emerald-900">
+                <span aria-hidden="true" className="font-bold">✓ </span>{o.email} can approve your requests
+              </li>
+            ))}
+          </ul>
+          <details className="text-sm" data-testid="self-approval">
+            <summary className="flex min-h-11 cursor-pointer items-center font-medium text-emerald-900 underline-offset-2 hover:underline">Owner route</summary>
+            <ul className="mb-2 mt-1 space-y-1">
+              {checks.map((c) => (
+                <li key={c.key} data-testid={`readiness-${c.key}`} data-ok={c.ok ? "true" : "false"} className="text-xs text-slate-800">
+                  <span aria-hidden="true">{c.off_by_setting ? "– " : c.ok ? "✓ " : "✗ "}</span>
+                  <span className="sr-only">{c.off_by_setting ? "Switched off by a server setting:" : c.ok ? "Passed:" : "Not met:"}</span>{c.message}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </div>
+        {hints.length ? <ul className="mt-1 space-y-1 text-xs text-slate-700" data-testid="pending-hints">{hints.map((h) => <li key={h}>{h}</li>)}</ul> : null}
+      </section>
+    );
+  }
 
   return (
     <section aria-labelledby="approval-readiness-title" data-testid="approval-readiness"

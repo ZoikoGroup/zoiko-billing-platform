@@ -2,6 +2,7 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 
 const listRecent = vi.hoisted(() => vi.fn());
 vi.mock("../../service/commandCenterService", () => ({ listEmailDeliveryRecent: listRecent }));
@@ -60,5 +61,20 @@ describe("Email delivery: recent emails", () => {
     listRecent.mockRejectedValueOnce(new Error("boom"));
     render(<EmailRecentSection />);
     expect(await screen.findByText("Unable to load recent emails")).toBeInTheDocument();
+  });
+
+  it("a row skipped because the template is switched off links to that template on the Email templates page", async () => {
+    listRecent.mockResolvedValueOnce({ items: [
+      { id: 9, template_id: "ZB-INV-013", template_name: "Invoice overdue reminder", event_name: "invoice.past_due", status: "skipped_inactive",
+        recipient: "c@example.test", reason: "template switched off", created_at: "2026-12-24T10:00:00" },
+      { id: 8, template_id: "ZB-COM-003", template_name: "Trial ending", event_name: "commercial.trial_ending", status: "skipped_inactive",
+        recipient: "o@example.test", reason: "template not active", created_at: "2026-12-24T09:00:00" },
+    ], total: 2, templates: [] });
+    render(<MemoryRouter><EmailRecentSection /></MemoryRouter>);
+    const link = await screen.findByTestId("recent-template-link-9");
+    expect(link).toHaveAttribute("href", "/super-admin/email-templates?template=ZB-INV-013");
+    expect(link).toHaveTextContent("Template switched off: open ZB-INV-013");
+    expect(screen.queryByTestId("recent-template-link-8")).toBeNull();
+    expect(screen.getByText("template not active")).toBeInTheDocument();
   });
 });

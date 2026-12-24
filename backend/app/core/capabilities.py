@@ -181,6 +181,8 @@ _CAPABILITY_ROLE_MAP: dict[str, set[PlatformRole]] = {
     "ops_health.accept_thresholds": set(),
     # Invite Zoiko staff (22 Dec 2026): request, approve (a different administrator, MFA), reject or withdraw an invitation.
     "platform_staff.manage": set(),
+    # Email templates page (24 Dec 2026): switch a ZB-* email template on or off (reason required, audited; ZB-SEC-* never off).
+    "email_template.manage": set(),
 }
 
 CAPABILITIES = set(_CAPABILITY_ROLE_MAP.keys())

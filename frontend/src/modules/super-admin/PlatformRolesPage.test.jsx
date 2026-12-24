@@ -60,6 +60,15 @@ describe("PlatformRolesPage (R2-1)", () => {
     expect(screen.getByRole("checkbox", { name: /Release Signatory/ })).toHaveAccessibleName(/Signs the release gates/);
   });
 
+  it("?user=<id> (Zoiko staff's Edit roles) opens that person's editor straight away; an unknown id opens nothing", async () => {
+    render(<MemoryRouter initialEntries={["/super-admin/platform-roles?user=4"]}><PlatformRolesPage /></MemoryRouter>);
+    expect(await screen.findByRole("heading", { name: "Platform roles for multi@x.test" })).toBeInTheDocument();
+    cleanup();
+    render(<MemoryRouter initialEntries={["/super-admin/platform-roles?user=99"]}><PlatformRolesPage /></MemoryRouter>);
+    await screen.findByText("sig@x.test");
+    expect(screen.queryByRole("heading", { name: /^Platform roles for / })).toBeNull();
+  });
+
   it("shows every role a user holds in the list and ticks them in the editor", async () => {
     render(<MemoryRouter><PlatformRolesPage /></MemoryRouter>);
     expect(await screen.findByText("Auditor, Tax Reviewer")).toBeInTheDocument();

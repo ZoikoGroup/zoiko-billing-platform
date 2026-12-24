@@ -340,6 +340,7 @@ export const SUPER_ADMIN_NAV_SECTIONS = [
       { label: "Audit & Evidence", href: "/super-admin/audit-logs", icon: ScrollText },
       { label: "System Health", href: "/super-admin/reliability", icon: Activity, match: ["/super-admin/production-readiness"] },
       { label: "Email Delivery", href: "/super-admin/email-delivery", icon: Mail },
+      { label: "Email templates", href: "/super-admin/email-templates", icon: FileText },
     ],
   },
 ];

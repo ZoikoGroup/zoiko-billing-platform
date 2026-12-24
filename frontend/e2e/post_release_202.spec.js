@@ -96,17 +96,19 @@ test("SI1 Admin A requests an invite; A cannot approve it; Admin B approves with
   const a = await as(browser, A);
   await a.page.goto("/super-admin/zoiko-staff");
   await expect(a.page.getByRole("heading", { name: "Zoiko staff" })).toBeVisible();
-  await a.page.getByLabel("First name").fill("Nia");
-  await a.page.getByLabel("Last name").fill("Newhire");
-  await a.page.getByLabel("Company email").fill(state.email);
-  await a.page.getByRole("checkbox", { name: /Auditor/ }).check();
-  await a.page.getByLabel(/Reason/).fill("New auditor joining the compliance team");
+  await a.page.getByRole("button", { name: "Invite staff" }).click();                          // the invite form is a side panel (24 Dec 2026)
+  const form = a.page.getByRole("dialog", { name: "Invite staff" });
+  await form.getByLabel("First name").fill("Nia");
+  await form.getByLabel("Last name").fill("Newhire");
+  await form.getByLabel("Company email").fill(state.email);
+  await form.getByRole("checkbox", { name: /Auditor/ }).check();
+  await form.getByLabel(/Reason/).fill("New auditor joining the compliance team");
   await shot(a.page, "SI1-1-request-form");
-  await a.page.getByRole("button", { name: "Request invitation" }).click();
+  await form.getByRole("button", { name: "Request invitation" }).click();
   await expect(a.page.getByText("Invitation requested.")).toBeVisible();
-  const row = a.page.getByRole("row").filter({ hasText: state.email });
+  const row = a.page.locator("[data-invite-row]").filter({ hasText: state.email });
   await expect(row).toContainText(/waiting for approval/i);
-  await expect(row.getByRole("button", { name: "Approve with MFA" })).toHaveCount(0);       // the maker has no approve button
+  await expect(row.getByRole("button", { name: /^Approve invitation for/ })).toHaveCount(0);  // the maker has no approve button
   await shot(a.page, "SI1-2-pending-own-request");
   const list = await be(a.ctx, a.token, "GET", "/api/super-admin/staff-invites");
   const invite = list.body.invites.find((i) => i.email === state.email);
@@ -118,8 +120,7 @@ test("SI1 Admin A requests an invite; A cannot approve it; Admin B approves with
   const b = await as(browser, B);
   state.bSecret = await enrolMfa(b);
   await b.page.goto("/super-admin/zoiko-staff");
-  const brow = b.page.getByRole("row").filter({ hasText: state.email });
-  await brow.getByRole("button", { name: "Approve with MFA" }).click();
+  await b.page.getByRole("button", { name: `Approve invitation for ${state.email}` }).click();
   const prompt = b.page.getByRole("dialog", { name: "Confirm with MFA" });
   await expect(prompt).toBeVisible();
   await shot(b.page, "SI1-3-b-mfa-prompt");
@@ -180,21 +181,23 @@ test("SI1 Admin A requests an invite; A cannot approve it; Admin B approves with
 test("SI2 a disallowed email domain and conflicting roles are refused with a plain message", async ({ browser }) => {
   const a = await as(browser, A);
   await a.page.goto("/super-admin/zoiko-staff");
-  await a.page.getByLabel("First name").fill("Eve");
-  await a.page.getByLabel("Last name").fill("Outsider");
-  await a.page.getByLabel("Company email").fill("eve.outsider@gmail.com");
-  await a.page.getByRole("checkbox", { name: /Auditor/ }).check();
-  await a.page.getByLabel(/Reason/).fill("Testing the domain rule here");
-  await a.page.getByRole("button", { name: "Request invitation" }).click();
-  await expect(a.page.getByText(/company email address/i).first()).toBeVisible();
+  await a.page.getByRole("button", { name: "Invite staff" }).click();
+  const form = a.page.getByRole("dialog", { name: "Invite staff" });
+  await form.getByLabel("First name").fill("Eve");
+  await form.getByLabel("Last name").fill("Outsider");
+  await form.getByLabel("Company email").fill("eve.outsider@gmail.com");
+  await form.getByRole("checkbox", { name: /Auditor/ }).check();
+  await form.getByLabel(/Reason/).fill("Testing the domain rule here");
+  await form.getByRole("button", { name: "Request invitation" }).click();
+  await expect(form.getByRole("alert").filter({ hasText: /company email address/i })).toBeVisible();   // the server's refusal
   await shot(a.page, "SI2-1-domain-refused");
-  await a.page.getByLabel("Company email").fill("eve.ok@zoikogroup.com");
-  await a.page.getByRole("checkbox", { name: /Auditor/ }).uncheck();
-  await a.page.getByRole("checkbox", { name: /Tax reviewer/i }).check();
-  await a.page.getByRole("checkbox", { name: /Tax publisher/i }).check();
-  const alert = a.page.getByRole("alert").filter({ hasText: /.{15,}/ }).last();
+  await form.getByLabel("Company email").fill("eve.ok@zoikogroup.com");
+  await form.getByRole("checkbox", { name: /Auditor/ }).uncheck();
+  await form.getByRole("checkbox", { name: /Tax reviewer/i }).check();
+  await form.getByRole("checkbox", { name: /Tax publisher/i }).check();
+  const alert = form.getByTestId("role-conflict");
   await expect(alert).toBeVisible();
-  await expect(a.page.getByRole("button", { name: "Request invitation" })).toBeDisabled();
+  await expect(form.getByRole("button", { name: "Request invitation" })).toBeDisabled();
   await shot(a.page, "SI2-2-role-conflict");
   const api = await be(a.ctx, a.token, "POST", "/api/super-admin/staff-invites", {
     first_name: "Eve", last_name: "Ok", email: "eve.ok@zoikogroup.com", roles: ["tax_reviewer", "tax_publisher"], reason: "Conflict check via API" });
@@ -225,19 +228,28 @@ test("SI4 deactivate with a reason; the last-holder guard refuses; a deactivated
   const a = await as(browser, A);
   await a.page.goto("/super-admin/zoiko-staff");
   // last-holder guard: the only Tenant Tax Approver while tenant proposals are pending
-  a.page.once("dialog", (d) => d.accept("Trying to remove the only tax approver"));
-  await a.page.getByRole("button", { name: "Deactivate tenant-tax-approver@zoikolocal.com" }).click();
-  await expect(a.page.getByText(/This is the last active tenant tax approver/)).toBeVisible();
-  await a.page.evaluate(() => window.scrollTo(0, 0));
+  // Deactivate is in the row's menu and asks for a reason in a dialog (24 Dec 2026); a server refusal stays in the dialog.
+  await a.page.getByRole("button", { name: "Actions for tenant-tax-approver@zoikolocal.com" }).click();
+  await a.page.getByRole("menuitem", { name: "Deactivate" }).click();
+  const refuse = a.page.getByRole("dialog", { name: /^Deactivate / });
+  await refuse.getByLabel(/Reason/).fill("Trying to remove the only tax approver");
+  await refuse.getByRole("button", { name: "Deactivate account" }).click();
+  await expect(refuse.getByText(/This is the last active tenant tax approver/)).toBeVisible();
   const still = await as(browser, "tenant-tax-approver@zoikolocal.com");
   expect(still.user.is_active).not.toBe(false);                                                // still able to sign in
   await still.ctx.close();
   await shot(a.page, "SI4-1-last-holder-refused");
+  await refuse.getByRole("button", { name: "Cancel" }).click();
 
-  a.page.once("dialog", (d) => d.accept("Left the company: access removed"));
-  await a.page.getByRole("button", { name: `Deactivate ${state.email}` }).click();
+  await a.page.getByRole("button", { name: `Actions for ${state.email}` }).click();
+  await a.page.getByRole("menuitem", { name: "Deactivate" }).click();
+  const confirm = a.page.getByRole("dialog", { name: /^Deactivate / });
+  await confirm.getByLabel(/Reason/).fill("Left the company: access removed");
+  await confirm.getByRole("button", { name: "Deactivate account" }).click();
   await expect(a.page.getByText("Account deactivated.")).toBeVisible();
-  const row = a.page.getByRole("region", { name: "Zoiko staff accounts" }).getByRole("row").filter({ hasText: state.email });
+  const gone = a.page.getByTestId("deactivated-staff");
+  await gone.locator("summary").click();
+  const row = gone.getByRole("row").filter({ hasText: state.email });
   await expect(row).toContainText("Deactivated");
   await shot(a.page, "SI4-2-deactivated");
   const login = await a.ctx.request.post(`${API}/api/auth/staff/login`, { data: { email: state.email, password: "Nia-Newhire#2026x" } });

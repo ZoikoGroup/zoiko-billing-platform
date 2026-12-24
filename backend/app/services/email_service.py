@@ -222,11 +222,12 @@ def _get_org_branding(organization_id=None, db=None) -> dict:
 
 
 # ── Platform branding ───────────────────────────────────────────────────────
-# Security mail (family SEC), ops alerts (OPS) and every mail with no organisation (Zoiko staff accounts) is sent AS
-# Zoiko Billing: sender name "Zoiko Billing", the platform reply-to, the Zoiko logo. It never borrows a tenant's name,
-# reply-to or footer. Business mail (invoices, receipts, quotes, dunning, statements) keeps the organisation's branding.
+# Every mail Zoiko Billing sends to a tenant, a tenant user, a prospect or Zoiko staff about their Zoiko account (security,
+# trial, plan, Zoiko subscription billing, lifecycle, ops alerts ...) and every mail with no organisation is sent AS Zoiko
+# Billing: sender name "Zoiko Billing", the platform reply-to, the Zoiko logo. Only mail a tenant sends to its OWN customers
+# (invoices, receipts, quotes, dunning, statements, contracts) keeps the organisation's branding
+# (email_foundation.audience.tenant_branded).
 PLATFORM_SENDER_NAME = "Zoiko Billing"
-PLATFORM_BRANDED_FAMILIES = ("SEC", "OPS")
 _PLATFORM_BRANDING_KEY = "_platform_branding"          # carried in the send context so the outbox/recovery path keeps it
 
 
@@ -261,20 +262,17 @@ def uses_platform_branding(template_id=None, organization_id=None, context=None)
     """True when this mail must carry Zoiko Billing branding, whoever the recipient belongs to."""
     if organization_id in (None, 0):
         return True
-    if context and context.get(_PLATFORM_BRANDING_KEY):
+    if context and _PLATFORM_BRANDING_KEY in context:
+        # An explicit decision: the notification pipeline decides for the real template behind its ZB-GEN-000 carrier, and
+        # Zoiko's own invoice / quote mail sets it to True.
+        return bool(context[_PLATFORM_BRANDING_KEY])
+    if not template_id or not str(template_id).startswith("ZB-") or template_id == "ZB-GEN-000":
+        # A legacy mail with no catalogue template (e.g. "customer responded to your quote" to a tenant's own users) is
+        # Zoiko Billing writing to the tenant: platform branding.
         return True
-    family = None
-    if template_id:
-        try:
-            from app.services.email_foundation import get_template_definition
-            definition = get_template_definition(template_id)
-            family = definition.family if definition else None
-        except Exception:                                           # noqa: BLE001
-            family = None
-        if family is None and template_id.startswith("ZB-"):
-            parts = template_id.split("-")
-            family = parts[1] if len(parts) > 2 else None
-    return family in PLATFORM_BRANDED_FAMILIES
+    from app.services.email_foundation.audience import tenant_branded
+
+    return not tenant_branded(template_id)
 
 
 def _platform_branding(db=None) -> dict:
@@ -432,6 +430,10 @@ def _classify_smtp_exception(exc: Exception) -> str:
     # rather than relying on incidentally carrying a 5xx code.
     if isinstance(exc, _PERMANENT_SMTP_EXCEPTIONS):
         return "permanent"
+    # A provider sending limit lasts until its reset: re-sending seconds later only spends more of the quota, so it
+    # fails once (and is logged as "sending limit reached"). Other temporary errors keep their retries below.
+    if isinstance(exc, smtplib.SMTPException) and is_sending_limit_error(exc):
+        return "permanent"
     # SMTPConnectError is also an SMTPResponseException subclass but must
     # always be treated as transient regardless of the code it carries.
     if isinstance(exc, _TRANSIENT_SMTP_EXCEPTIONS):
@@ -444,6 +446,77 @@ def _classify_smtp_exception(exc: Exception) -> str:
     if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
         return "transient"
     return "permanent"
+
+
+_EMAIL_IN_TEXT = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_AUDIT_TEMPLATE_KEY = "_audit_template_id"      # the real template behind the notification pipeline's ZB-GEN-000 carrier
+
+
+def normalize_recipient(email) -> str:
+    """Recipient addresses are sent and compared trimmed and lower-cased (a stray space or capital in a stored address
+    must never change where a mail goes or how it is de-duplicated)."""
+    return (email or "").strip().lower()
+
+
+def _smtp_text(value) -> str:
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    text = " ".join(str(value or "").split())
+    return _EMAIL_IN_TEXT.sub("<address>", text)[:200]
+
+
+# The provider's own sending limit (per-account daily / hourly quota), e.g. Gmail "550 5.4.5 Daily user sending limit
+# exceeded", "exceeded its 24-hour sending limit", Microsoft "SubmissionQuotaExceeded", "4.7.0 ... rate limit".
+_SENDING_LIMIT_TEXT = re.compile(
+    r"sending limit|sending quota|send(?:ing)? rate|message (?:rate|limit)|daily (?:user )?(?:sending )?limit"
+    r"|submission ?quota|submissionquotaexceeded|rate limit|rate-limit|ratelimit|too many messages"
+    r"|exceeded (?:its |the |your )?(?:\d+-hour |daily |hourly )(?:sending |message )?(?:limit|quota)"
+    r"|\b[45]\.4\.5\b",
+    re.IGNORECASE,
+)
+_SENDING_LIMIT_PREFIX = "sending limit reached"
+
+
+def _smtp_reply_parts(exc: Exception):
+    """(code, full server message) of an SMTP error, before masking or cutting."""
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        refused = list((exc.recipients or {}).values())
+        code, message = refused[0] if refused else (None, b"")
+    elif isinstance(exc, smtplib.SMTPResponseException):
+        code, message = exc.smtp_code, exc.smtp_error
+    else:
+        code, message = None, str(exc)
+    if isinstance(message, bytes):
+        message = message.decode("utf-8", "replace")
+    return code, " ".join(str(message or "").split())
+
+
+def is_sending_limit_error(exc: Exception) -> bool:
+    """True when the server says OUR account hit its sending limit/quota (not a bad recipient, not a full mailbox)."""
+    _code, message = _smtp_reply_parts(exc)
+    return bool(message) and bool(_SENDING_LIMIT_TEXT.search(message))
+
+
+def describe_smtp_error(exc: Exception) -> str:
+    """The SMTP stage, reply code and the server's short message, so the delivery page can tell "sender refused" from
+    "recipient refused" from "message refused". Addresses are masked and the text is cut to 200 characters; the SMTP
+    password never appears in a server reply or here."""
+    if is_sending_limit_error(exc):
+        code, message = _smtp_reply_parts(exc)
+        return f"{_SENDING_LIMIT_PREFIX}: SMTP {code} {_smtp_text(message)}".strip()
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        refused = list((exc.recipients or {}).values())
+        code, message = refused[0] if refused else (None, b"")
+        return f"recipient refused: SMTP {code} {_smtp_text(message)}".strip()
+    if isinstance(exc, smtplib.SMTPSenderRefused):
+        return f"sender refused: SMTP {exc.smtp_code} {_smtp_text(exc.smtp_error)}".strip()
+    if isinstance(exc, smtplib.SMTPDataError):
+        return f"message refused: SMTP {exc.smtp_code} {_smtp_text(exc.smtp_error)}".strip()
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return f"login refused: SMTP {exc.smtp_code} {_smtp_text(exc.smtp_error)}".strip()
+    if isinstance(exc, smtplib.SMTPResponseException):
+        return f"SMTP {exc.smtp_code} {_smtp_text(exc.smtp_error)}".strip()
+    return f"{type(exc).__name__}: {_smtp_text(exc)}"
 
 
 def _send_with_retry(smtp: dict, msg, envelope_from: str, recipient: str, smtp_connection=None, template_name: str = "") -> None:
@@ -719,7 +792,9 @@ def _deliver_smtp_standalone(
     from app.services.email_foundation import SendStatus, TemplateTier, CommunicationAuditLogger, get_template_definition
 
     context = context or {}
+    email = normalize_recipient(email)
     eff_template_id = template_id or context.get("template_id") or TEMPLATE_NAME_TO_ID.get(template_name, "ZB-GEN-000")
+    log_template_id = context.get(_AUDIT_TEMPLATE_KEY) or eff_template_id
     if tier is None:
         template_def = get_template_definition(eff_template_id)
         tier = template_def.tier if template_def else TemplateTier.T1
@@ -779,7 +854,7 @@ def _deliver_smtp_standalone(
                 dedupe_key=dedupe_key,
                 recipient=email,
                 organization_id=organization_id,
-                template_id=eff_template_id,
+                template_id=log_template_id,
                 event_name=eff_event_name,
                 event_id=event_id,
                 target_record_id=target_record_id,
@@ -789,21 +864,22 @@ def _deliver_smtp_standalone(
             _mark_outbox(SendStatus.SENT.value)
             return True
         except Exception as e:
-            logger.error(f"[email] Failed to send to {email} | template={template_name} | error={e}")
+            reason = describe_smtp_error(e)
+            logger.error(f"[email] Failed to send to {email} | template={template_name} | error={reason}")
             CommunicationAuditLogger.log_attempt(
                 db=db,
                 dedupe_key=dedupe_key,
                 recipient=email,
                 organization_id=organization_id,
-                template_id=eff_template_id,
+                template_id=log_template_id,
                 event_name=eff_event_name,
                 event_id=event_id,
                 target_record_id=target_record_id,
                 tier=tier,
                 status=SendStatus.FAILED,
-                error_message=str(e),
+                error_message=reason,
             )
-            _mark_outbox(SendStatus.FAILED.value, str(e))
+            _mark_outbox(SendStatus.FAILED.value, reason)
             return False
     except Exception as outer_exc:
         logger.error(
@@ -849,7 +925,9 @@ def send_approval_email(
     )
     from app.database import email_session as SessionLocal
 
+    email = normalize_recipient(email)
     template_id = context.get("template_id") or TEMPLATE_NAME_TO_ID.get(template_name, "ZB-GEN-000")
+    log_template_id = context.get(_AUDIT_TEMPLATE_KEY) or template_id     # shown on the Email delivery page
     template_def = get_template_definition(template_id)
     tier = template_def.tier if template_def else TemplateTier.T1
     family = template_def.family if template_def else "GEN"
@@ -895,7 +973,7 @@ def send_approval_email(
                 dedupe_key=dedupe_key,
                 recipient=email,
                 organization_id=organization_id,
-                template_id=template_id,
+                template_id=log_template_id,
                 event_name=eff_event_name,
                 event_id=eff_event_id,
                 target_record_id=eff_target_id,
@@ -913,7 +991,7 @@ def send_approval_email(
                 dedupe_key=dedupe_key,
                 recipient=email,
                 organization_id=organization_id,
-                template_id=template_id,
+                template_id=log_template_id,
                 event_name=eff_event_name,
                 event_id=eff_event_id,
                 target_record_id=eff_target_id,
@@ -1528,6 +1606,7 @@ def send_platform_invoice_email(
     cta_url = review_url or f"{_settings.FRONTEND_URL.rstrip('/')}/login"
     from_email_override = _get_platform_commercial_from_email(db=db)
     return send_approval_email(email, "platform_invoice_sent.html", {
+        _PLATFORM_BRANDING_KEY: True,          # Zoiko billing a tenant for its Zoiko subscription: platform branding
         "subject": f"Invoice {invoice_number} from Zoiko Billing — {currency} {balance_due} due {due_date}",
         "company_name": "Zoiko Billing Accounts",
         "recipient_org_name": recipient_org_name,
@@ -1574,6 +1653,7 @@ def send_platform_quote_email(
     cta_url = review_url or f"{_settings.FRONTEND_URL.rstrip('/')}/login"
     from_email_override = _get_platform_commercial_from_email(db=db)
     return send_approval_email(email, "platform_quote_sent.html", {
+        _PLATFORM_BRANDING_KEY: True,          # Zoiko billing a tenant for its Zoiko subscription: platform branding
         "subject": f"Quote {quote_number} from Zoiko Billing — {currency} {total_amount}",
         "recipient_org_name": recipient_org_name,
         "recipient_first_name": recipient_first_name or recipient_org_name,

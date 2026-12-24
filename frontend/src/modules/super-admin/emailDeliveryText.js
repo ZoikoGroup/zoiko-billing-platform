@@ -7,6 +7,14 @@
 // still shown in the detail view for whoever has to debug it.
 
 const ERROR_RULES = [
+  // Our own account hit the provider's sending limit (stored as "sending limit reached: SMTP <code> <message>"). Checked
+  // first: these replies often carry 550/421 or the word "quota", which must not read as a bad recipient or a full mailbox.
+  {
+    test: /^sending limit reached|sending limit|daily (user )?(sending )?limit|sending quota|submission ?quota|submissionquotaexceeded|exceeded its \d+-hour|\b[45]\.4\.5\b/i,
+    key: "sending_limit",
+    cause: "Email provider daily sending limit reached",
+    fix: "Wait for the reset or use a dedicated sending account.",
+  },
   {
     test: /\b535\b|\b534\b|authenticat|username and password|bad credentials/i,
     key: "smtp_auth",
@@ -31,8 +39,16 @@ const ERROR_RULES = [
     cause: "Email server asked us to try again later",
     fix: "The provider is busy or rate-limiting. Sending usually recovers on its own.",
   },
+  // The server's reply is stored as "<stage> refused: SMTP <code> <message>" (backend describe_smtp_error), so a 550 for our
+  // SENDER address is never shown as a missing recipient.
   {
-    test: /\b(550|551|553)\b|user unknown|no such user|mailbox unavailable|does not exist|recipient address rejected/i,
+    test: /^sender refused|sender address rejected|send ?as ?denied|not authori[sz]ed to send|5\.7\.60|5\.2\.252/i,
+    key: "sender_refused",
+    cause: "Email server refused our sender address",
+    fix: "The From address in the SMTP settings is not allowed to send through this server (send-as permission, domain or SPF). Check smtp_from_email and the mailbox's send permissions.",
+  },
+  {
+    test: /^recipient refused|user unknown|no such user|mailbox unavailable|does not exist|recipient address rejected|recipient ?not ?found|5\.1\.1\b|5\.1\.10/i,
     key: "bad_recipient",
     cause: "Recipient address doesn't exist",
     fix: "Correct the recipient's email address on their account or organization.",
@@ -48,6 +64,12 @@ const ERROR_RULES = [
     key: "rejected",
     cause: "Rejected by the recipient's mail server",
     fix: "The message was treated as spam or blocked by policy. Check the sending domain's SPF/DKIM/DMARC setup.",
+  },
+  {
+    test: /^message refused|\b(550|551|553|554)\b|\bSMTP 5\d\d\b/i,
+    key: "smtp_refused",
+    cause: "Email server refused the message",
+    fix: "See the technical details for the server's reply code and message.",
   },
   {
     test: /template|render|jinja|missing variable|undefined/i,
