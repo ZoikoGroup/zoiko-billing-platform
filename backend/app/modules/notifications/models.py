@@ -63,6 +63,7 @@ class CommunicationLogStatus(str, enum.Enum):
     SUPPRESSED = "suppressed"
     FAILED = "failed"
     SKIPPED_INACTIVE = "skipped_inactive"
+    DEDUPLICATED = "deduplicated"      # same message already sent or in flight: logged, never silent
 
 
 class NotificationTemplateState(Base):

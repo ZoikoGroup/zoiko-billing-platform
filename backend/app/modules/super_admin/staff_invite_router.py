@@ -99,6 +99,16 @@ def withdraw_invite(invite_id: int, db: Session = Depends(get_db), user=Depends(
     return svc.withdraw(db, user, invite_id)
 
 
+@router.post("/staff/{user_id}/setup-link", summary="Create a one-time password setup link for an existing staff account (shown once)")
+def staff_setup_link(user_id: int, db: Session = Depends(get_db), user=Depends(require_capability("platform_staff.manage"))):
+    return svc.issue_setup_link(db, user, user_id)
+
+
+@router.post("/{invite_id}/copy-link", summary="A fresh one-time invitation link for an approved invitation (shown once)")
+def copy_invite_link(invite_id: int, db: Session = Depends(get_db), user=Depends(require_capability("platform_staff.manage"))):
+    return svc.copy_invite_link(db, user, invite_id)
+
+
 @router.post("/{invite_id}/resend")
 def resend_invite(invite_id: int, db: Session = Depends(get_db), user=Depends(require_capability("platform_staff.manage"))):
     return svc.resend(db, user, invite_id)

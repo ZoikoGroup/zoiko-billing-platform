@@ -6,7 +6,7 @@ const { current, svc, run } = vi.hoisted(() => ({
   current: { user: { id: 1, role: "super_admin", platform_role: "platform_administrator" } },
   svc: {
     getStaffInviteConfig: vi.fn(), listStaffInvites: vi.fn(), requestStaffInvite: vi.fn(), approveStaffInvite: vi.fn(),
-    rejectStaffInvite: vi.fn(), withdrawStaffInvite: vi.fn(), resendStaffInvite: vi.fn(), setStaffActive: vi.fn(), listPlatformUsers: vi.fn(), getApprovalReadiness: vi.fn(() => Promise.resolve({ checks: [], can_approve_own_items: false })),
+    rejectStaffInvite: vi.fn(), withdrawStaffInvite: vi.fn(), createStaffSetupLink: vi.fn(), copyStaffInviteLink: vi.fn(), resendStaffInvite: vi.fn(), setStaffActive: vi.fn(), listPlatformUsers: vi.fn(), getApprovalReadiness: vi.fn(() => Promise.resolve({ checks: [], can_approve_own_items: false })),
   },
   run: vi.fn(),
 }));
@@ -49,6 +49,42 @@ describe("Zoiko staff page", () => {
     expect(await screen.findByText("Invite a colleague as a Super Admin. A second Platform Administrator approves it before any email is sent.")).toBeInTheDocument();
     expect(screen.queryByText(/MFA before any email/)).toBeNull();
     mfaFlags.staffRequired = true;
+  });
+
+  it("Copy password setup link: other active staff only (never yourself), shows the link once with the private-sending warning", async () => {
+    svc.createStaffSetupLink.mockResolvedValue({ link: "https://x.test/reset-password?token=abc", email: "new@zoikogroup.com", email_sent: true });
+    mount();
+    await screen.findByText("Staff accounts");
+    expect(screen.queryByRole("button", { name: "Copy password setup link for me@zoikogroup.com" })).toBeNull();      // your own account: Forgot password
+    fireEvent.click(screen.getByRole("button", { name: "Copy password setup link for new@zoikogroup.com" }));
+    expect(await screen.findByLabelText("Setup link")).toHaveValue("https://x.test/reset-password?token=abc");
+    expect(svc.createStaffSetupLink).toHaveBeenCalledWith(5);
+    expect(screen.getByTestId("setup-link-warning")).toHaveTextContent("Send this link privately (not in a group). It works once and expires in 24 hours.");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByLabelText("Setup link")).toBeNull();                       // dropped on close
+  });
+
+  it("a refused link shows the server's plain reason and no dialog", async () => {
+    svc.createStaffSetupLink.mockRejectedValue({ detail: "This account is deactivated. Reactivate it before creating a setup link." });
+    mount();
+    await screen.findByText("Staff accounts");
+    fireEvent.click(screen.getByRole("button", { name: "Copy password setup link for new@zoikogroup.com" }));
+    expect(await screen.findByText(/This account is deactivated/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Setup link")).toBeNull();
+  });
+
+  it("Copy invite link appears only on an approved invitation that has an account", async () => {
+    svc.listStaffInvites.mockResolvedValue({ invites: [
+      { id: 10, first_name: "Asha", last_name: "Rao", email: "asha@zoikogroup.com", roles: ["auditor"], status: "pending", requested_by: 2 },
+      { id: 12, first_name: "Cy", last_name: "Dee", email: "cy@zoikogroup.com", roles: ["auditor"], status: "approved", requested_by: 2, user_id: 7 },
+    ] });
+    svc.copyStaffInviteLink.mockResolvedValue({ link: "https://x.test/accept-invite?token=zzz", email: "cy@zoikogroup.com" });
+    mount();
+    await screen.findByText("Staff accounts");
+    expect(screen.queryByRole("button", { name: "Copy invite link for asha@zoikogroup.com" })).toBeNull();           // pending: not yet
+    fireEvent.click(screen.getByRole("button", { name: "Copy invite link for cy@zoikogroup.com" }));
+    expect(await screen.findByLabelText("Link to send")).toHaveValue("https://x.test/accept-invite?token=zzz");
+    expect(svc.copyStaffInviteLink).toHaveBeenCalledWith(12);
   });
 
   it("only a platform administrator sees it", () => {

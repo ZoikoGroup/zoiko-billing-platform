@@ -71,6 +71,7 @@ import {
   useConfirmationDialog,
 } from "../../components/billing-shared";
 import { SUBSCRIPTION_STATUS_OPTIONS, ACCOUNT_STATUS_OPTIONS, formatDateTime } from "./constants";
+import { parseInstant } from "../../utils/billing-helpers";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -91,11 +92,7 @@ function errorMessage(err, fallback) {
 export function parseServerDateTime(value) {
   if (value === null || value === undefined || value === "") return null;
   if (value instanceof Date) return value;
-  const s = String(value).trim();
-  const hasTime = /T\d{2}:\d{2}/.test(s) || / \d{2}:\d{2}/.test(s);
-  const hasOffset = /(Z|[+-]\d{2}:?\d{2})$/i.test(s);
-  const d = new Date(hasTime && !hasOffset ? `${s.replace(" ", "T")}Z` : s);
-  return Number.isNaN(d.getTime()) ? null : d;
+  return parseInstant(String(value).trim());
 }
 
 function formatServerDateTime(value) {

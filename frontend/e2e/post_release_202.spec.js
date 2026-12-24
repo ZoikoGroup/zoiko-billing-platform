@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { loginAs, runAxe, totp, PASSWORD } from "./helpers.js";
+import { approvalRow, approvalsUrl, confirmDialog, loginAs, openLearnMore, openReview, runAxe, totp, PASSWORD } from "./helpers.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -77,7 +77,11 @@ async function ensureMeter(who) {
   expect([200, 201], JSON.stringify(made.body)).toContain(made.status);
   return made.body;
 }
-const approveButton = (page, number) => page.getByRole("button", { name: `Approve Credit note ${number}` });
+// The inbox lists requests in a table; Approve lives in the review drawer of a row (opened here).
+async function approveButton(page, number) {
+  const drawer = await openReview(page, approvalRow(page, number));
+  return drawer.getByRole("button", { name: `Approve Credit note ${number}` });
+}
 const state = { email: `nia.${Date.now().toString(36)}b@zoikogroup.com` };                                              // shared between serial tests (secrets of the synthetic users)
 
 test.beforeEach(() => { shots.length = 0; });
@@ -250,11 +254,11 @@ test("AM1 sole Org Admin: User Management and Approvals show the same single mes
   const usersText = (await warn.innerText()).replace(/\s+/g, " ").trim();
   await shot(solo.page, "AM1-1-user-management-sole-admin");
   await solo.page.goto("/billing/approvals");
-  const banner = solo.page.getByTestId("fallback-banner");
+  const banner = await openLearnMore(solo.page);
   await expect(banner).toHaveCount(1);
   const approvalsText = (await banner.innerText()).replace(/\s+/g, " ").trim();
   expect(approvalsText.startsWith(usersText.slice(0, 200)), `same message:\n${usersText}\n${approvalsText}`).toBe(true);
-  await expect(solo.page.getByText(SOLE_MSG)).toHaveCount(1);                                   // one banner only
+  await expect(solo.page.getByTestId("fallback-banner").getByText(SOLE_MSG)).toHaveCount(1);   // one banner only (the short line above it is the first sentence of the same message)
   await expect(solo.page.getByText("Add a Finance Approver").or(solo.page.getByText("no Finance Approver"))).not.toHaveCount(0);
   await shot(solo.page, "AM1-2-approvals-sole-admin");
   await solo.ctx.close();
@@ -266,22 +270,20 @@ test("AM2 two Org Admins, no FA: another Org Admin approves; the creator cannot"
   await a.page.goto("/organization-admin/users");
   await expect(a.page.getByTestId("no-finance-approver-warning")).toContainText(ORGADMINS_MSG);
   await shot(a.page, "AM2-1-user-management-two-admins");
-  await a.page.goto("/billing/approvals");
-  await a.page.getByRole("tab", { name: /Credit notes/ }).click();
-  await expect(a.page.getByTestId("fallback-banner")).toContainText(ORGADMINS_MSG);
+  await a.page.goto(approvalsUrl("credit"));
+  await expect(await openLearnMore(a.page)).toContainText(ORGADMINS_MSG);
   await expect(a.page.getByTestId("fallback-banner")).toHaveCount(1);
-  await expect(approveButton(a.page, cn.credit_note_number)).toBeDisabled();
+  await expect(await approveButton(a.page, cn.credit_note_number)).toBeDisabled();
   await shot(a.page, "AM2-2-creator-cannot-approve");
   const refused = await be(a.ctx, a.token, "POST", `/api/v1/approvals/credit_note/${cn.id}/approve`, {});
   expect(refused.status).toBe(403);
   await a.ctx.close();
 
   const b = await as(browser, TWO_B);
-  await b.page.goto("/billing/approvals");
-  await b.page.getByRole("tab", { name: /Credit notes/ }).click();
-  await approveButton(b.page, cn.credit_note_number).click();
-  await b.page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-  await expect(b.page.getByRole("dialog")).toBeHidden();
+  await b.page.goto(approvalsUrl("credit"));
+  await (await approveButton(b.page, cn.credit_note_number)).click();
+  await confirmDialog(b.page).getByRole("button", { name: "Approve" }).click();
+  await expect(confirmDialog(b.page)).toBeHidden();
   await expect(b.page.getByText(/ approved\.$/).first()).toBeVisible();
   await shot(b.page, "AM2-3-other-admin-approved");
   await b.ctx.close();
@@ -294,8 +296,9 @@ test("AM3 org with a Finance Approver: no banner", async ({ browser }) => {
   await expect(admin.page.getByTestId("no-finance-approver-warning")).toHaveCount(0);
   await shot(admin.page, "AM3-1-user-management-with-fa");
   await admin.page.goto("/billing/approvals");
-  await expect(admin.page.getByRole("heading", { name: "Approvals" })).toBeVisible();
+  await expect(admin.page.getByRole("heading", { name: "Approvals", exact: true })).toBeVisible();
   await expect(admin.page.getByTestId("fallback-banner")).toHaveCount(0);
+  await expect(admin.page.getByRole("link", { name: "Add a Finance Approver" })).toHaveCount(0);
   await shot(admin.page, "AM3-2-approvals-with-fa");
   await admin.ctx.close();
 });
@@ -313,7 +316,7 @@ test("TG1 header text; an entity named NA shows Details missing and Complete det
   await us.page.keyboard.press("Escape");
   await expect(us.page.getByText("Details missing")).toBeVisible();
   await shot(us.page, "TG1-1-complete-this-entity");
-  await us.page.getByRole("link", { name: "Complete details" }).click();
+  await us.page.getByRole("link", { name: "Complete details" }).first().click();   // the attention row and the entity card both link to Legal entities
   await expect(us.page).toHaveURL(/\/billing\/tax\/governance\/entities/);
   await expect(us.page.getByRole("heading", { name: /Legal entities/ }).first()).toBeVisible();
   await shot(us.page, "TG1-2-entities-screen");
@@ -353,7 +356,7 @@ test("TG3 the Finance Approver queue route redirects to Approvals; every route l
   const gov = await as(browser, WITH_FA);
   await gov.page.goto("/billing/tax/governance/approvals");
   await expect(gov.page).toHaveURL(/\/billing\/approvals$/);
-  await expect(gov.page.getByRole("heading", { name: "Approvals" })).toBeVisible();
+  await expect(gov.page.getByRole("heading", { name: "Approvals", exact: true })).toBeVisible();
   await shot(gov.page, "TG3-1-approvals-redirect");
   for (const key of SECTION_KEYS.filter((k) => k !== "approvals")) {
     await gov.page.goto(`/billing/tax/governance/${key}`);

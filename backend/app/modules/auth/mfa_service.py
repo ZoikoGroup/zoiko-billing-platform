@@ -502,6 +502,8 @@ def admin_reset_mfa(
         organization_id=target.organization_id,
         db=db,
         background_tasks=background_tasks,
+        # Each administrative reset is its own occurrence (a second reset for the same user must be sent too).
+        idempotency_key=f"identity.mfa_reset_by_admin:User:{target.id}:{utc_now_naive().isoformat()}",
     )
     notify_mfa_change(db, target, f"MFA was reset by an administrator ({actor.email})", ip=ip,
                       background_tasks=background_tasks)

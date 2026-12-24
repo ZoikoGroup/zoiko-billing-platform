@@ -7,7 +7,7 @@ import {
 import { taxApi } from "../../../service/billingService";
 import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import TaxRateImportWizard from "./tax-rate-import-wizard";
-import { formatDisplayDate, extractArray } from "../../../utils/billing-helpers";
+import { formatDisplayDate, extractArray, parseInstant } from "../../../utils/billing-helpers";
 import { getCurrencySelectOptions } from "../../../utils/currency";
 import useLatestRequest from "../utils/useLatestRequest";
 import {
@@ -235,7 +235,7 @@ export default function TaxRatesPage() {
     if (sortField === "rate") return (parseFloat(a.rate || 0) - parseFloat(b.rate || 0)) * dir;
     if (sortField === "tax_type") return (a.tax_type || "").localeCompare(b.tax_type || "") * dir;
     if (sortField === "status") return ((a.is_active ? "active" : "inactive") || "").localeCompare((b.is_active ? "active" : "inactive") || "") * dir;
-    if (sortField === "created_at") return (new Date(a.created_at || 0) - new Date(b.created_at || 0)) * dir;
+    if (sortField === "created_at") return (parseInstant(a.created_at || 0) - parseInstant(b.created_at || 0)) * dir;
     return 0;
   });
 

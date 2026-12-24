@@ -10,7 +10,7 @@ import HRPage from "../../../components/HRPage";
 import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import { StatusBadge as SharedStatusBadge, Spinner } from "../../../components/billing-shared";
 import { contractApi, customerApi, invoiceApi, subscriptionApi, auditApi } from "../../../service/billingService";
-import { formatDisplayCurrency, formatDisplayDate, extractArray, deductionSign } from "../../../utils/billing-helpers";
+import { formatDisplayCurrency, formatDisplayDate, extractArray, deductionSign, parseInstant } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
 import InfoRow from "../utils/InfoRow";
 import { summarizeDocumentTotals } from "../utils/calculation-engine";
@@ -881,7 +881,7 @@ export default function ContractDetailPage() {
               <Button variant="secondary" onClick={() => setShowRenewModal(false)}>Cancel</Button>
               <Button
                 variant="primary"
-                onClick={handleRenew} disabled={!renewForm.new_end_date || (contract.end_date && new Date(renewForm.new_end_date) <= new Date(contract.end_date)) || isActing("renew")}>
+                onClick={handleRenew} disabled={!renewForm.new_end_date || (contract.end_date && parseInstant(renewForm.new_end_date) <= parseInstant(contract.end_date)) || isActing("renew")}>
                 {isActing("renew") ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Renew
               </Button>
             </>
@@ -893,7 +893,7 @@ export default function ContractDetailPage() {
               <input type="date" value={renewForm.new_end_date}
                 onChange={(e) => setRenewForm((f) => ({ ...f, new_end_date: e.target.value }))}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              {renewForm.new_end_date && contract.end_date && new Date(renewForm.new_end_date) <= new Date(contract.end_date) && (
+              {renewForm.new_end_date && contract.end_date && parseInstant(renewForm.new_end_date) <= parseInstant(contract.end_date) && (
                 <p className="text-xs text-red-500 mt-1">New end date must be later than the current end date ({formatDisplayDate(contract.end_date)}).</p>
               )}
             </div>

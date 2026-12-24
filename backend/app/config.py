@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM_EMAIL: str = "no-reply@billing.zoiko.example"
     SMTP_USE_TLS: str = "true"
+    # Reply-To / support address on Zoiko-branded mail (security mail and mail to staff). Platform Settings (category "email",
+    # key support_email) overrides it. Empty = no Reply-To header.
+    PLATFORM_SUPPORT_EMAIL: str = ""
 
     # ── Super Admin setup key ─────────────────────────────────────────
     # Required to run scripts/seed_super_admin.py and to create Super

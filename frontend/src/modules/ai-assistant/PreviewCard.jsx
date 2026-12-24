@@ -20,6 +20,7 @@
  */
 
 import { useState, useEffect } from "react";
+import { parseInstant } from "../../utils/billing-helpers";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -34,10 +35,10 @@ import {
   Info,
 } from "lucide-react";
 
-function isExpired(expiresAt) {
+export function isExpired(expiresAt) {
   if (!expiresAt) return false;
-  const exp = new Date(expiresAt);
-  if (Number.isNaN(exp.getTime())) return false;
+  const exp = parseInstant(expiresAt);
+  if (!exp) return false;
   return exp < new Date();
 }
 
@@ -85,7 +86,7 @@ export default function PreviewCard({ preview, onConfirm, onCancel, onRefresh })
   // Expiry display
   const expiryTime = pc.expires_at || preview.expires_at;
   const expiryStr = expiryTime
-    ? new Date(expiryTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    ? parseInstant(expiryTime)?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) ?? "soon"
     : "soon";
 
   return (

@@ -149,6 +149,7 @@ class PrivilegedAccessService:
                         db=self.db,
                         organization_id=grant.organization_id,
                         event_name="support.break_glass_opened",
+                        event_id=f"support.break_glass_opened:{grant.id}:{admin.id}",
                     )
                 except Exception as mail_exc:
                     logger.warning("Failed to send break-glass notice to %s: %s", admin.email, mail_exc)
@@ -196,6 +197,7 @@ class PrivilegedAccessService:
                 },
                 db=self.db,
                 event_name="privileged_access.revoked",
+                event_id=f"privileged_access.revoked:{grant.id}:{requester.id}",
             )
         except Exception as exc:
             logger.warning("Failed to email requester about revocation: %s", exc)
@@ -461,6 +463,7 @@ class PrivilegedAccessService:
                 },
                 db=self.db,
                 event_name="privileged_access.approved" if approved else "privileged_access.denied",
+                event_id=f"privileged_access.{'approved' if approved else 'denied'}:{grant.id}:{requester.id}",
             )
         except Exception as exc:
             logger.warning("Failed to email requester about the access decision: %s", exc)

@@ -189,6 +189,52 @@ class EmailDeliveryService:
             )
         return {"items": items, "total": total}
 
+    # Templates behind password-reset and invitation mail (the "Password reset / invites" quick filter): ZB-SEC-003 reset,
+    # ZB-SEC-004 password changed, ZB-ORG-002..005 invitations. (ZB-SEC-005 is "MFA enabled", not part of it.)
+    RESET_INVITE_TEMPLATES = ("ZB-SEC-003", "ZB-SEC-004", "ZB-ORG-002", "ZB-ORG-003", "ZB-ORG-004", "ZB-ORG-005")
+
+    def list_recent(self, skip: int = 0, limit: int = 50, *, template_id: Optional[str] = None,
+                    status: Optional[str] = None, group: Optional[str] = None) -> Dict[str, Any]:
+        """Every send decision of the ZB-* pipeline (sent, failed, suppressed, template off, de-duplicated), newest first,
+        with the template's id and name, the status and the reason. Read-only."""
+        from sqlalchemy import or_
+
+        from app.modules.notifications.models import CommunicationLog, CommunicationLogStatus
+        from app.modules.notifications.template_registry import TEMPLATE_REGISTRY as ZB
+
+        q = self.db.query(CommunicationLog)
+        if template_id:
+            q = q.filter(CommunicationLog.template_id == template_id)
+        if status:
+            try:
+                q = q.filter(CommunicationLog.status == CommunicationLogStatus(status.lower()))
+            except ValueError:
+                return {"items": [], "total": 0, "templates": []}
+        if group == "reset_invites":
+            q = q.filter(or_(CommunicationLog.template_id.in_(self.RESET_INVITE_TEMPLATES),
+                             CommunicationLog.event_name.like("identity.password%")))
+        total = q.count()
+        rows = q.order_by(CommunicationLog.created_at.desc(), CommunicationLog.id.desc()).offset(skip).limit(limit).all()
+        org_names = self._org_name_map([r.organization_id for r in rows])
+        items = []
+        for r in rows:
+            meta = ZB.get(r.template_id)
+            items.append({
+                "id": r.id,
+                "template_id": r.template_id,
+                "template_name": (meta.title if meta else None) or None,
+                "event_name": r.event_name,
+                "status": r.status.value if hasattr(r.status, "value") else str(r.status),
+                "recipient": r.recipient_email,
+                "organization_id": r.organization_id,
+                "organization_name": org_names.get(r.organization_id),
+                "reason": r.reason,
+                "created_at": r.created_at,
+            })
+        used = (self.db.query(CommunicationLog.template_id).distinct().order_by(CommunicationLog.template_id).all())
+        templates = [{"template_id": t[0], "template_name": (ZB[t[0]].title if t[0] in ZB else None)} for t in used]
+        return {"items": items, "total": total, "templates": templates}
+
     def _window_stats(self, since: datetime) -> Dict[str, Any]:
         from app.services.email_foundation.models import CommunicationAuditLog
 

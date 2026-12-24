@@ -143,7 +143,8 @@ export function formatDisplayDate(d) {
 // calendar day.
 const NAIVE_DATETIME_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
 
-function parseInstant(d) {
+/** A server instant as a Date: a date-time without an offset is read as UTC (see above). null when empty or invalid. Use this, not new Date(), for any time of day from the API. */
+export function parseInstant(d) {
   if (typeof d === "string" && NAIVE_DATETIME_RE.test(d.trim())) return parseDisplayDate(`${d.trim().replace(" ", "T")}Z`);
   return parseDisplayDate(d);
 }

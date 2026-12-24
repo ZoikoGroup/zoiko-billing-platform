@@ -8,7 +8,7 @@ import {
 } from "recharts";
 import { Link, useNavigate } from "react-router-dom";
 import { pricingApi, productApi, subscriptionApi, currencyPricingApi, discountApi } from "../../../service/billingService";
-import { extractArray, formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
+import { extractArray, formatDisplayCurrency, formatDisplayDate, parseInstant } from "../../../utils/billing-helpers";
 import {
   DashboardHeader, DashboardStatCard, DashboardStatCardSkeleton, DashboardChartCard,
   DashboardChartCardSkeleton, DashboardChartErrorBoundary, DashboardEmptyPanel,
@@ -145,8 +145,8 @@ export default function PricingDashboardPage() {
     fill: COLORS[filteredPlans.indexOf(p) % COLORS.length],
   })).sort((a, b) => b.price - a.price).slice(0, 10);
 
-  const recentPlans = [...filteredPlans].sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)).slice(0, 5);
-  const updatedPlans = [...filteredPlans].sort((a, b) => new Date(b.updated_at || b.created_at || 0) - new Date(a.updated_at || a.created_at || 0)).slice(0, 5);
+  const recentPlans = [...filteredPlans].sort((a, b) => parseInstant(b.created_at || 0) - parseInstant(a.created_at || 0)).slice(0, 5);
+  const updatedPlans = [...filteredPlans].sort((a, b) => parseInstant(b.updated_at || b.created_at || 0) - parseInstant(a.updated_at || a.created_at || 0)).slice(0, 5);
 
   const productPlanCount = products.map((p) => ({
     name: p.name,

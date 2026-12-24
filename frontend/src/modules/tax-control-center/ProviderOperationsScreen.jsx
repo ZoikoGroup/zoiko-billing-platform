@@ -10,6 +10,7 @@ import {
 } from "./taxRegistryService";
 
 import { platformRolesOf } from "../../config/roles";
+import { parseInstant } from "../../utils/billing-helpers";
 /* P9 Provider operations and P10 Findings (Phase 5c PR 2). Aggregate only
  * (ARCH-T13): counts, ages and totals; never an organization, invoice or
  * customer. Suspend and resume need TAX_PUBLISHER and MFA step-up. */
@@ -167,7 +168,7 @@ function AnomalyChecks() {
       <h3 id="anomaly-title" className={`mb-1 text-sm font-bold ${STRONG}`}>Daily anomaly checks</h3>
       {!last ? <p className={`text-sm ${MUTED}`}>No check has run yet.</p> : (
         <>
-          <p className={`text-xs ${MUTED}`}>Last run {new Date(last.started_at).toLocaleString()}. Each tenant has review items for its own invoices.</p>
+          <p className={`text-xs ${MUTED}`}>Last run {parseInstant(last.started_at)?.toLocaleString() ?? "—"}. Each tenant has review items for its own invoices.</p>
           <ul className={`mt-1 text-sm ${STRONG}`}>
             {Object.entries(last.counts).map(([k, v]) => (
               <li key={k}>{ANOMALY_LABELS[k] || humanize(k)}: {v.found} of {v.checked} checked</li>

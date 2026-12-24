@@ -7,7 +7,7 @@ import useCapabilities from "../../../hooks/useCapabilities";
 import { invoiceApi, auditApi, paymentApi, stripeApi, governedTaxApi } from "../../../service/billingService";
 import { isEntitlementLimitError } from "../../../service/api";
 import { SubscriptionLimitReached, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
-import { formatDisplayCurrency, formatDisplayDate, deductionSign } from "../../../utils/billing-helpers";
+import { formatDisplayCurrency, formatDisplayDate, deductionSign, parseInstant } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
 import OnlinePaymentBanner from "../payments/OnlinePaymentBanner";
 import GovernedTaxPanel from "../tax/governed-tax-panel";
@@ -427,7 +427,7 @@ export default function InvoiceDetailPage() {
         status,
       });
     }
-    return entries.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
+    return entries.sort((a, b) => parseInstant(b.timestamp || 0) - parseInstant(a.timestamp || 0));
   })();
 
   const communicationEntries = (() => {

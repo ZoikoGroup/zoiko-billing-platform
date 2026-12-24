@@ -139,7 +139,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
         if (data.auto_renew_default != null) next.auto_renew = Boolean(data.auto_renew_default);
         if (data.default_renewal_term_days && !p.renewal_term_days) next.renewal_term_days = String(data.default_renewal_term_days);
         if (data.default_contract_term_days && p.start_date) {
-          const end = new Date(p.start_date);
+          const end = new Date(p.start_date);   // utc-ok: calendar date, UTC arithmetic then toISOString
           end.setDate(end.getDate() + Number(data.default_contract_term_days));
           next.end_date = end.toISOString().split("T")[0];
         }

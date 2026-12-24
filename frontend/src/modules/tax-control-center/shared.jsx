@@ -6,6 +6,7 @@ import {
 import { Button, Field, FORM_CONTROL_CLASS, FormModal, Modal } from "../../components/billing-ui";
 import { errorReferenceFor, formatReference } from "../../service/errorReference";
 import { fetchAllPages, listApprovalsInbox, listTaxPeople } from "./taxRegistryService";
+import { parseInstant } from "../../utils/billing-helpers";
 
 /* Shared foundations of the Tax Control Center (Phase 5a): cursor lists,
  * status badges (icon + text, never colour alone), the MFA step-up prompt
@@ -138,8 +139,8 @@ export function formatAge(seconds) {
 
 export function formatDateTime(value) {
   if (!value) return "—";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString();
+  const d = parseInstant(value);                  // server times without a zone are UTC
+  return d ? d.toLocaleString() : String(value);
 }
 
 // ── Reference lists and tax-staff names (Phase 5b) ───────────────────────

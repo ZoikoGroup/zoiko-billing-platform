@@ -274,3 +274,81 @@ def resend(db: Session, actor: User, invite_id: int, send: Optional[Callable] = 
     invite.email_sent = sent
     db.commit()
     return view(invite)
+
+
+# ── copy a setup link (no email needed) ────────────────────────────────────────────────────────────
+SETUP_LINK_EVENT = "STAFF_SETUP_LINK_ISSUED"
+INVITE_LINK_EVENT = "STAFF_INVITE_LINK_COPIED"
+
+
+def _link_audit(db: Session, actor: User, target: User, *, event: str, invalidated: int, reason: str, invite_id: Optional[int] = None) -> None:
+    """Who issued a link for whom and when. The token and the link are NEVER written here."""
+    from app.modules.super_admin.audit_service import PlatformAuditService
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    PlatformAuditService(db).log_no_commit(
+        actor_id=actor.id, actor_role="platform_administrator", action=PlatformAuditAction.UPDATE, entity_type="User",
+        entity_id=target.id, new_values={"email": target.email},
+        metadata={"event": event, "target_user_id": target.id, "invite_id": invite_id, "actor_account_type": "staff",
+                  "earlier_links_invalidated": invalidated, "expires_in_hours": 24, "at": _now().isoformat()},
+        reason=reason)
+
+
+def _reset_mail_sent(db: Session, token_id: int) -> bool:
+    """The reset mail runs inline here (no background task), so its send row already says SENT or FAILED. Report what really
+    happened rather than "no exception was raised"."""
+    from app.modules.notifications.models import CommunicationSend, CommunicationSendStatus
+
+    db.expire_all()
+    row = db.query(CommunicationSend).filter(
+        CommunicationSend.dedupe_key == f"identity.password_reset_requested:SecurityActionToken:{token_id}").first()
+    return row is not None and row.status == CommunicationSendStatus.SENT
+
+
+def issue_setup_link(db: Session, actor: User, user_id: int, send: Optional[Callable] = None) -> dict:
+    """Existing staff account: a normal single-use RESET link (the forgot-password token system: 24 h, bound to that account id)
+    that the administrator can hand over privately. It also goes out by email as usual. The link is returned ONCE and never
+    stored in clear; no password is shown or set. Not for your own account (use Forgot password) or a deactivated one."""
+    from app.modules.auth import service as auth_service
+
+    target = db.query(User).filter(User.id == user_id, User.role == UserRole.SUPER_ADMIN).first()
+    if target is None:
+        raise NotFoundException("Zoiko staff account", "id")
+    if target.id == actor.id:
+        raise ForbiddenException("You cannot create a setup link for your own account. Use Forgot password on the sign-in page.")
+    if not target.is_active:
+        raise ConflictException("This account is deactivated. Reactivate it before creating a setup link.")
+    invalidated = auth_service._invalidate_pending_action_tokens(db, target.email, SecurityActionPurpose.RESET, user_id=target.id)
+    raw, expires_at, row = auth_service._issue_action_token_row(db, target.email, None, SecurityActionPurpose.RESET, user_id=target.id)
+    link = auth_service._action_link(SecurityActionPurpose.RESET, raw)
+    _link_audit(db, actor, target, event=SETUP_LINK_EVENT, invalidated=invalidated, reason="Password setup link issued")
+    db.commit()
+    emailed = False
+    try:
+        (send or auth_service._send_reset_email)(db, target, link, token_id=row.id)
+        emailed = _reset_mail_sent(db, row.id) if send is None else True
+    except Exception:                                              # noqa: BLE001 - the link is valid; the copy still works
+        emailed = False
+    return {"link": link, "expires_at": expires_at.isoformat(), "expires_in_hours": 24, "email_sent": emailed,
+            "user_id": target.id, "email": target.email}
+
+
+def copy_invite_link(db: Session, actor: User, invite_id: int) -> dict:
+    """Approved invitation whose person has not set a password yet: a fresh single-use invite link to copy (the earlier unused
+    link stops working). Only after approval; a pending, rejected, withdrawn or expired invitation has no account to link to."""
+    from app.modules.auth import service as auth_service
+
+    invite = _get(db, invite_id)
+    user = db.query(User).filter(User.id == invite.user_id).first() if invite.user_id else None
+    if invite.status != APPROVED or user is None:
+        raise ConflictException("An invitation link can be copied only after the invitation has been approved.")
+    if user.is_verified:
+        raise ConflictException("This person has already finished setting up their account.")
+    if not user.is_active:
+        raise ConflictException("This account is deactivated.")
+    invalidated = auth_service._invalidate_pending_action_tokens(db, user.email, SecurityActionPurpose.INVITE, user_id=user.id)
+    raw, expires_at = auth_service._issue_action_token(db, user.email, None, SecurityActionPurpose.INVITE, user_id=user.id)
+    link = auth_service._action_link(SecurityActionPurpose.INVITE, raw)
+    _link_audit(db, actor, user, event=INVITE_LINK_EVENT, invalidated=invalidated, reason="Invitation link copied", invite_id=invite.id)
+    db.commit()
+    return {"link": link, "expires_at": expires_at.isoformat(), "expires_in_hours": 24, "invite_id": invite.id, "email": user.email}

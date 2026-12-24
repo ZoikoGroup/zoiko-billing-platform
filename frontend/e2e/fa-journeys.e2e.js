@@ -5,7 +5,7 @@
 // with a screenshot at 1440px and 390px per step in docs/ux/screenshots/fa/.
 import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
-import { api as _api, loginAs, runAxe } from "./helpers.js";
+import { api as _api, approvalRows, approvalsUrl, confirmDialog, loginAs, runAxe, startDecision } from "./helpers.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -70,7 +70,7 @@ test("J1 Org Admin adds a Finance Approver; the Finance Approver sees only their
 
   const fa = await as(browser, FINANCE);
   await fa.page.goto("/billing/approvals");
-  await expect(fa.page.getByRole("heading", { name: "Approvals" })).toBeVisible();
+  await expect(fa.page.getByRole("heading", { name: "Approvals", exact: true })).toBeVisible();
   const menu = (await fa.page.locator("aside").first().innerText()).toLowerCase();
   for (const forbidden of ["products", "create invoice", "quotations", "subscriptions", "stripe"]) {
     if (menu.includes(forbidden)) notes.push(`J1: Finance Approver menu shows "${forbidden}"`);
@@ -104,18 +104,16 @@ test("J2 registration: Org Admin proposes, the FA rejects with a reason, Org Adm
   expect(made.body.check_state).toBe("pending");
 
   const fa = await as(browser, FINANCE);
-  await fa.page.goto("/billing/approvals");
-  await fa.page.getByRole("tab", { name: /Tax registrations/ }).click();
+  await fa.page.goto(approvalsUrl("tax"));
   const card = fa.page.getByTestId(`approval-registration:${regId}`);
   await expect(card.getByText("New tax registration")).toBeVisible();
   await shot(fa.page, "J2-1-fa-sees-registration");
-  await card.getByRole("button", { name: /^Reject / }).click();
-  const dlg = fa.page.getByRole("dialog");
+  const dlg = await startDecision(fa.page, card, "Reject");
   await expect(dlg.getByRole("button", { name: "Reject" })).toBeDisabled();           // a reason is required
   await dlg.getByLabel(/Reason/).fill("Number does not match the certificate");
   await shot(fa.page, "J2-2-fa-reject-dialog");
   await dlg.getByRole("button", { name: "Reject" }).click();
-  await expect(fa.page.getByRole("dialog")).toBeHidden();
+  await expect(confirmDialog(fa.page)).toBeHidden();
   await expect(fa.page.getByText(/ rejected\.$/).first()).toBeVisible();
 
   const after = await be(admin.ctx, admin.token, "GET", `/api/v1/tax/registrations`);
@@ -128,15 +126,15 @@ test("J2 registration: Org Admin proposes, the FA rejects with a reason, Org Adm
   const fixed = await be(admin.ctx, admin.token, "PATCH", `/api/v1/tax/registrations/${regId}`, { notes: "Certificate attached", evidence_ref: "CERT-2026-001" });
   expect([200, 201], JSON.stringify(fixed.body)).toContain(fixed.status);
   await fa.page.reload();
-  await fa.page.getByRole("tab", { name: /Tax registrations/ }).click();
+  await fa.page.goto(approvalsUrl("tax"));
   const again = fa.page.getByTestId(`approval-registration:${regId}`);
-  await expect(again.getByRole("button", { name: /^Approve / })).toBeVisible();
+  await expect(again).toBeVisible();
   await shot(fa.page, "J2-3-fa-sees-resubmission");
-  await again.getByRole("button", { name: /^Approve / }).click();
-  await expect(fa.page.getByRole("dialog")).toContainText(/effective|Approving/);       // the dialog states the consequence
+  const apDlg = await startDecision(fa.page, again, "Approve");
+  await expect(apDlg).toContainText(/effective|Approving/);                             // the dialog states the consequence
   await shot(fa.page, "J2-4-fa-approve-dialog");
-  await fa.page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-  await expect(fa.page.getByRole("dialog")).toBeHidden();
+  await apDlg.getByRole("button", { name: "Approve" }).click();
+  await expect(confirmDialog(fa.page)).toBeHidden();
   await expect(fa.page.getByText(/ approved\.$/).first()).toBeVisible();
   const done = await be(admin.ctx, admin.token, "GET", `/api/v1/tax/registrations`);
   expect((done.body.items || done.body).find((r) => r.id === regId).check_state).toBe("approved");
@@ -151,14 +149,13 @@ test("J3 credit note: Billing Admin creates, the FA approves", async ({ browser 
     currency: "GBP", issue_date: "2026-12-10" });
   expect([200, 201], JSON.stringify(cn.body)).toContain(cn.status);
   const fa = await as(browser, FINANCE);
-  await fa.page.goto("/billing/approvals");
-  await fa.page.getByRole("tab", { name: /Credit notes/ }).click();
+  await fa.page.goto(approvalsUrl("credit"));
   await expect(fa.page.getByText(/Credit note /).first()).toBeVisible();
   await shot(fa.page, "J3-1-fa-credit-note");
-  await fa.page.getByRole("button", { name: /^Approve Credit note/ }).last().click();
+  const cnDlg = await startDecision(fa.page, approvalRows(fa.page).filter({ hasText: /Credit note / }).last(), "Approve");
   await shot(fa.page, "J3-2-confirm");
-  await fa.page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-  await expect(fa.page.getByRole("dialog")).toBeHidden();
+  await cnDlg.getByRole("button", { name: "Approve" }).click();
+  await expect(confirmDialog(fa.page)).toBeHidden();
   await expect(fa.page.getByText(/ approved\.$/).first()).toBeVisible();
   const got = await be(billing.ctx, billing.token, "GET", `/billing/credit-notes/${cn.body.id}`);
   expect(String(got.body.status).toLowerCase()).toMatch(/approved|issued/);
@@ -177,13 +174,12 @@ test("J4 refund: Billing Admin requests, the FA rejects, Billing Admin is told",
   const sub = await be(billing.ctx, billing.token, "POST", `/billing/refunds/${rf.body.id}/submit`, {});
   expect([200, 201], JSON.stringify(sub.body)).toContain(sub.status);
   const fa = await as(browser, FINANCE);
-  await fa.page.goto("/billing/approvals");
-  await fa.page.getByRole("tab", { name: /Credit notes, refunds/ }).click();
-  await fa.page.getByRole("button", { name: /^Reject Refund/ }).last().click();
-  await fa.page.getByRole("dialog").getByLabel(/Reason/).fill("Customer was credited already");
+  await fa.page.goto(approvalsUrl("credit"));
+  const rfDlg = await startDecision(fa.page, approvalRows(fa.page).filter({ hasText: /Refund/ }).last(), "Reject");
+  await rfDlg.getByLabel(/Reason/).fill("Customer was credited already");
   await shot(fa.page, "J4-1-reject-refund");
-  await fa.page.getByRole("dialog").getByRole("button", { name: "Reject" }).click();
-  await expect(fa.page.getByRole("dialog")).toBeHidden();
+  await rfDlg.getByRole("button", { name: "Reject" }).click();
+  await expect(confirmDialog(fa.page)).toBeHidden();
   await expect(fa.page.getByText(/ rejected\.$/).first()).toBeVisible();
   const notif = await be(billing.ctx, billing.token, "GET", "/api/notifications");
   expect(JSON.stringify(notif.body)).toContain("credited already");
@@ -203,12 +199,10 @@ test("J5 period close: Org Admin asks, the FA approves, a document is redirected
   await shot(admin.page, "J5-2-close-requested");
 
   const fa = await as(browser, FINANCE);
-  await fa.page.goto("/billing/approvals");
-  await fa.page.getByRole("tab", { name: /Period close/ }).click();
+  await fa.page.goto(approvalsUrl("period"));
   await shot(fa.page, "J5-3-fa-sees-close");
-  await fa.page.getByRole("button", { name: /^Approve / }).first().click();
-  await fa.page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-  await expect(fa.page.getByRole("dialog")).toBeHidden();
+  await (await startDecision(fa.page, approvalRows(fa.page).first(), "Approve")).getByRole("button", { name: "Approve" }).click();
+  await expect(confirmDialog(fa.page)).toBeHidden();
   await expect(fa.page.getByText(/ approved\.$/).first()).toBeVisible();
 
   const billing = await as(browser, BILLING);
@@ -226,12 +220,10 @@ test("J5 period close: Org Admin asks, the FA approves, a document is redirected
   await admin.page.getByRole("button", { name: /Ask to reopen/ }).first().click();
   await admin.page.getByLabel(/Why/).fill("Late supplier invoice");
   await admin.page.getByRole("dialog").getByRole("button", { name: "Ask to reopen" }).click();
-  await fa.page.goto("/billing/approvals");
-  await fa.page.getByRole("tab", { name: /Period close/ }).click();
+  await fa.page.goto(approvalsUrl("period"));
   await shot(fa.page, "J5-5-fa-sees-reopen");
-  await fa.page.getByRole("button", { name: /^Approve / }).first().click();
-  await fa.page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-  await expect(fa.page.getByRole("dialog")).toBeHidden();
+  await (await startDecision(fa.page, approvalRows(fa.page).first(), "Approve")).getByRole("button", { name: "Approve" }).click();
+  await expect(confirmDialog(fa.page)).toBeHidden();
   await expect(fa.page.getByText(/ approved\.$/).first()).toBeVisible();
   await admin.ctx.close(); await fa.ctx.close(); await billing.ctx.close();
 });
@@ -245,12 +237,10 @@ test("J6 approval limit: Org Admin proposes, the FA approves, a small credit not
   await admin.page.getByRole("button", { name: "Propose limit" }).click();
   await shot(admin.page, "J6-1-limit-proposed");
   const fa = await as(browser, FINANCE);
-  await fa.page.goto("/billing/approvals");
-  await fa.page.getByRole("tab", { name: /Period close & limits/ }).click();
+  await fa.page.goto(approvalsUrl("period"));
   await shot(fa.page, "J6-2-fa-sees-limit");
-  await fa.page.getByRole("button", { name: /^Approve / }).first().click();
-  await fa.page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-  await expect(fa.page.getByRole("dialog")).toBeHidden();
+  await (await startDecision(fa.page, approvalRows(fa.page).first(), "Approve")).getByRole("button", { name: "Approve" }).click();
+  await expect(confirmDialog(fa.page)).toBeHidden();
   await expect(fa.page.getByText(/ approved\.$/).first()).toBeVisible();
   const billing = await as(browser, BILLING);
   await customer(billing.ctx, billing.token);

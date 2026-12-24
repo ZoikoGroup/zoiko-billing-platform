@@ -86,8 +86,9 @@ describe("access", () => {
 describe("overview (T1) and legacy tenants", () => {
   it("shows the regime, what blocks issuing, and that a legacy tenant is unchanged", async () => {
     renderAt("overview");
-    expect(await screen.findByText(/invoices keep using your Tax Rates settings exactly as today/)).toBeInTheDocument();
-    expect(screen.getByTestId("regime-pill")).toHaveTextContent("Manual tax");
+    expect(await screen.findByTestId("regime-pill")).toHaveTextContent("Manual tax");
+    fireEvent.focus(screen.getByTestId("manual-tax-info"));          // the legacy paragraph now sits in the info tooltip, not in the list
+    expect(screen.getByTestId("manual-tax-tip")).toHaveTextContent(/invoices keep using your Tax Rates settings exactly as today/);
     expect(await screen.findByText("no approved activation in a calculating mode is in effect")).toBeInTheDocument();
     WRITES.forEach((k) => expect(svc[k]).not.toHaveBeenCalled());            // viewing changes nothing
   });

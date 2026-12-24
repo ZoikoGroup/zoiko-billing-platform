@@ -28,7 +28,7 @@ def env(db_session, monkeypatch):
     monkeypatch.setattr(auth_cache, "user_cache_ttl", lambda: 0)
     monkeypatch.setattr(auth_service, "_dispatch_account_locked_email", lambda *a, **k: None)
     sent = []
-    monkeypatch.setattr(auth_service, "_send_reset_email", lambda db, user, link, background_tasks=None: sent.append((user.id, user.account_type, link)))
+    monkeypatch.setattr(auth_service, "_send_reset_email", lambda db, user, link, background_tasks=None, **kwargs: sent.append((user.id, user.account_type, link)))
     from app.core.rate_limiter import limiter
     limiter.enabled = False                       # the per-minute route limit is tested elsewhere; these tests make many attempts
     app.dependency_overrides[get_db] = lambda: db_session

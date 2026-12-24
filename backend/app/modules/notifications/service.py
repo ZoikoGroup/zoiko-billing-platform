@@ -20,6 +20,7 @@ all gates in order.
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -105,6 +106,21 @@ def check_send_allowed(
     return SendDecision(True)
 
 
+def _pending_is_stale(row) -> bool:
+    """A PENDING row older than EMAIL_QUEUE_RECOVERY_GRACE_MINUTES: nothing is still sending it."""
+    from app.config import settings
+
+    if row.status != CommunicationSendStatus.PENDING:
+        return False
+    since = row.updated_at or row.created_at
+    if since is None:
+        return True
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    grace = int(getattr(settings, "EMAIL_QUEUE_RECOVERY_GRACE_MINUTES", 10) or 10)
+    return datetime.now(timezone.utc) - since > timedelta(minutes=grace)
+
+
 def reserve_send(
     db: Session,
     *,
@@ -124,8 +140,10 @@ def reserve_send(
         .first()
     )
     if existing is not None:
-        if existing.status == CommunicationSendStatus.FAILED:
+        if existing.status == CommunicationSendStatus.FAILED or _pending_is_stale(existing):
+            # FAILED, or PENDING for longer than the recovery grace (the task that should have sent it died): try again.
             existing.status = CommunicationSendStatus.PENDING
+            existing.updated_at = datetime.now(timezone.utc)
             db.flush()
             return existing, True
         return existing, False
@@ -187,6 +205,27 @@ def _log(
     )
 
 
+def record_direct_send(
+    db: Session, *, template_id: str, event_name: str, organization_id: Optional[int], recipient_email: str,
+    ok: bool, error_class: Optional[str] = None, reason: Optional[str] = None,
+    status: Optional[CommunicationLogStatus] = None,
+) -> None:
+    """For mail sent straight through email_service (not dispatch_email), e.g. the staff invitation: puts the outcome on
+    the Email delivery page. A failure is recorded as FAILED with the error class only (never the message); it never
+    raises, so logging can not undo the caller's work."""
+    try:
+        text = None if ok else (reason or (f"send raised {error_class}" if error_class else "SMTP send returned False"))
+        db.add(CommunicationLog(
+            template_id=template_id, event_name=event_name, organization_id=organization_id,
+            recipient_email=recipient_email,
+            status=status or (CommunicationLogStatus.SENT if ok else CommunicationLogStatus.FAILED), reason=text,
+        ))
+        db.commit()
+    except Exception:                                                  # noqa: BLE001
+        db.rollback()
+        logger.exception("[notifications] could not record the outcome of a direct send (%s)", template_id)
+
+
 def dispatch_email(
     *,
     template_id: str,
@@ -237,7 +276,16 @@ def dispatch_email(
     )
     db.commit()
     if not proceed:
-        return  # already sent (or in flight) elsewhere — true no-op
+        # Already sent (or in flight): no second email, but never silent. The Email delivery page shows this row.
+        state = getattr(getattr(send_row, "status", None), "value", "unknown")
+        _log(
+            db, meta, event_name, organization_id, recipient_email,
+            CommunicationLogStatus.DEDUPLICATED, correlation_id,
+            reason=f"same message already {state} (dedupe key matched)",
+            communication_send_id=getattr(send_row, "id", None),
+        )
+        db.commit()
+        return
 
     render_context = dict(context)
     enforce_tier_rules(meta, render_context)
@@ -264,41 +312,63 @@ def _execute_send(
     """Runs the blocking SMTP call. Opens its OWN db session — a request-
     scoped session is long closed by the time BackgroundTasks runs (same
     idiom as auth/service.py's _send_registration_emails)."""
-    from app.database import SessionLocal
+    from app.database import email_session as SessionLocal
     from app.services.email_service import send_approval_email
 
     db = SessionLocal()
     try:
         meta = get_template_meta(template_id)
-        subject, html_body = render_notification(meta, render_context)
-        ok = send_approval_email(
-            recipient_email,
-            template_name=None,
-            context={"subject": subject, **render_context},
-            db=db,
-            organization_id=organization_id,
-            template_body=html_body,
-        )
-
-        send_row = db.query(CommunicationSend).get(send_row_id)
-        if send_row is not None:
-            send_row.status = (
-                CommunicationSendStatus.SENT if ok else CommunicationSendStatus.FAILED
+        ok, reason = False, None
+        try:
+            subject, html_body = render_notification(meta, render_context)
+            from app.services.email_service import _PLATFORM_BRANDING_KEY, uses_platform_branding
+            send_context = {"subject": subject, **render_context}
+            if uses_platform_branding(template_id, organization_id):
+                send_context[_PLATFORM_BRANDING_KEY] = True      # security mail / staff mail: Zoiko Billing branding
+            ok = bool(send_approval_email(
+                recipient_email,
+                template_name=None,
+                context=send_context,
+                db=db,
+                organization_id=organization_id,
+                template_body=html_body,
+                # The legacy engine below de-duplicates on (template, recipient) when it has no event id, and here the
+                # template is always ZB-GEN-000: every later mail to the same address was dropped as a DUPLICATE. The
+                # notification layer already de-duplicates (reserve_send), so each send row gets its own legacy id.
+                event_id=f"notification-send:{send_row_id}",
+            ))
+            if not ok:
+                reason = "SMTP send returned False"
+        except Exception as exc:
+            db.rollback()
+            logger.exception(
+                "[notifications] send failed template=%s recipient=%s",
+                template_id, recipient_email,
             )
+            # The error class only, never its message (which could hold a secret).
+            reason = f"send raised {type(exc).__name__}"
 
-        _log(
-            db, meta, event_name, organization_id, recipient_email,
-            CommunicationLogStatus.SENT if ok else CommunicationLogStatus.FAILED,
-            correlation_id,
-            reason=None if ok else "SMTP send returned False",
-            communication_send_id=send_row_id,
-        )
-        db.commit()
-    except Exception:
-        db.rollback()
-        logger.exception(
-            "[notifications] send failed template=%s recipient=%s",
-            template_id, recipient_email,
-        )
+        # 1) The send row first, on its own commit: it must never stay PENDING (a PENDING row blocks a retry until the
+        #    recovery grace has passed), and a problem writing the log row below must not undo it.
+        try:
+            send_row = db.get(CommunicationSend, send_row_id)
+            if send_row is not None:
+                send_row.status = CommunicationSendStatus.SENT if ok else CommunicationSendStatus.FAILED
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("[notifications] could not record the outcome of send %s", send_row_id)
+
+        # 2) Then the log row (what the Email delivery page lists).
+        try:
+            _log(
+                db, meta, event_name, organization_id, recipient_email,
+                CommunicationLogStatus.SENT if ok else CommunicationLogStatus.FAILED,
+                correlation_id, reason=reason, communication_send_id=send_row_id,
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("[notifications] could not log the outcome of send %s", send_row_id)
     finally:
         db.close()

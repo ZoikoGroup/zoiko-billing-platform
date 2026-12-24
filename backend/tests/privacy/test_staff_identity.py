@@ -23,6 +23,7 @@ from app.modules.super_admin.models import PlatformAuditLog
 from tests.conftest import make_organization
 from tests.privacy.conftest import make_super_admin  # noqa: F401
 
+
 EMAIL = "dual@zoikogroup.com"
 TENANT_PW, STAFF_PW = "Tenant-pass-123!", "Staff-pass-456!"
 R = PlatformRole
@@ -176,7 +177,7 @@ def test_a_tenant_reset_link_changes_only_the_tenant_password(db_session, both):
 def test_forgot_password_goes_to_the_account_of_that_page(db_session, both, monkeypatch):
     tenant, staff = both
     mailed = []
-    monkeypatch.setattr(auth_service, "_send_reset_email", lambda db, user, link, background_tasks=None: mailed.append(user.id))
+    monkeypatch.setattr(auth_service, "_send_reset_email", lambda db, user, link, background_tasks=None, **kwargs: mailed.append(user.id))
     auth_service.request_password_reset(db_session, EMAIL.upper(), account_type="staff")
     auth_service.request_password_reset(db_session, EMAIL)
     assert mailed == [staff.id, tenant.id]

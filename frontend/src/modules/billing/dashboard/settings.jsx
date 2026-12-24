@@ -18,7 +18,7 @@ import useLatestRequest from "../utils/useLatestRequest";
 import { KpiGrid, KpiCard } from "../utils/KpiGrid";
 import { SettingsSaveBar, OverflowMenu, DataTable, useUnsavedChangesGuard } from "../../../components/billing-ui";
 import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
-import { formatDisplayDate, formatDisplayDateTime } from "../../../utils/billing-helpers";
+import { formatDisplayDate, formatDisplayDateTime, parseInstant } from "../../../utils/billing-helpers";
 import { phoneInput, phoneProblem } from "../../../utils/phone-rules";
 
 const TABS = [
@@ -2359,7 +2359,7 @@ export default function BillingSettingsPage() {
 // was last checked so a cached "healthy" is never mistaken for a live probe.
 export function freshnessNote(details, now = Date.now()) {
   if (!details?.checked_at) return null;
-  const mins = Math.max(0, Math.round((now - new Date(details.checked_at).getTime()) / 60000));
+  const mins = Math.max(0, Math.round((now - (parseInstant(details.checked_at)?.getTime() ?? now)) / 60000));
   const when = mins === 0 ? "checked just now" : `checked ${mins} min ago`;
   return details.stale ? `${when} (refreshing)` : when;
 }
@@ -2369,8 +2369,8 @@ export function freshnessNote(details, now = Date.now()) {
 // "Invalid Date" so Appearance never shows junk values.
 export function formatDiagDate(value) {
   if (!value) return "—";
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? "—" : parsed.toLocaleDateString();
+  const parsed = parseInstant(value);
+  return parsed ? parsed.toLocaleDateString() : "—";
 }
 
 function HealthStatusBadge({ status }) {

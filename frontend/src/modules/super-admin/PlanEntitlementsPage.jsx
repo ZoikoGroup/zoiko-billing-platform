@@ -7,6 +7,7 @@ import {
 } from "../../service/commercialService";
 import { PageHeader, SectionCard, DataTable, Select, SearchInput, Button, Field } from "../../components/billing-ui";
 import { StatusBadge, ErrorState, Spinner, EmptyState } from "../../components/billing-shared";
+import { parseInstant } from "../../utils/billing-helpers";
 import {
   CATALOG_VERSION_STATUS_OPTIONS,
   ENTITLEMENT_ENFORCEMENT_OPTIONS,
@@ -25,11 +26,11 @@ const versionStatusLabel = (status) =>
 // effective_from is a plain date ("2026-01-01"). new Date() on that string is
 // UTC midnight, which renders as the previous day west of UTC — build a local
 // date from its parts instead.
-function formatPlainDate(value) {
+export function formatPlainDate(value) {
   if (!value) return "—";
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
-  const date = match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
+  const date = match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : parseInstant(value);
+  if (!date) return "—";
   return date.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
 }
 

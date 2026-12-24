@@ -12,7 +12,7 @@ import {
 import HRPage from "../../../components/HRPage";
 import { invoiceApi, creditNoteApi, collectionApi } from "../../../service/billingService";
 import { formatCurrency } from "../../../utils/locale";
-import { extractArray, formatDisplayDate } from "../../../utils/billing-helpers";
+import { extractArray, formatDisplayDate, parseInstant } from "../../../utils/billing-helpers";
 import { Spinner, ErrorState, EmptyState, DateRangeFilter, useDateRange, ExportMenu } from "../../../components/billing-shared";
 import { filterByDateRange, downloadExcel, downloadJSON, downloadCSV } from "../../../utils/export-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
@@ -155,7 +155,8 @@ export default function InvoiceReportsPage() {
   }));
 
   const monthlyData = fInvoices.reduce((acc, inv) => {
-    const date = new Date(inv.issue_date || inv.created_at);
+    const date = parseInstant(inv.issue_date || inv.created_at);
+    if (!date) return acc;
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
     if (!acc[key]) acc[key] = { month: key, total: 0, paid: 0, count: 0 };
     acc[key].total += convertToBaseCurrency(
@@ -491,7 +492,7 @@ export default function InvoiceReportsPage() {
                     { key: "amount", label: "Amount", numeric: true, render: (inv) => <span className="font-medium text-slate-900">{formatCurrency(inv.balance_due || inv.total_amount || inv.total, inv.currency)}</span> },
                     { key: "due_date", label: "Due Date", align: "right", render: (inv) => <span className="text-slate-500 whitespace-nowrap">{formatDisplayDate(inv.due_date)}</span> },
                     { key: "days_overdue", label: "Days Overdue", align: "right", mobileRole: "badge", render: (inv) => {
-                      const daysOverdue = Math.floor((new Date() - new Date(inv.due_date)) / (1000 * 60 * 60 * 24));
+                      const daysOverdue = Math.floor((new Date() - parseInstant(inv.due_date)) / (1000 * 60 * 60 * 24));
                       return <span className={`font-medium ${daysOverdue > 90 ? "text-red-700" : daysOverdue > 60 ? "text-red-600" : daysOverdue > 30 ? "text-amber-600" : "text-amber-500"}`}>{daysOverdue}d</span>;
                     } },
                   ]}

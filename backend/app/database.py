@@ -170,6 +170,13 @@ SessionLocal = sessionmaker(
 )
 
 
+def email_session():
+    """The session the email pipeline opens for itself (notification sends, platform settings and branding reads when no
+    session was passed). Same as SessionLocal(); a separate name only so the test suite can point the email pipeline,
+    and nothing else, at a test's own database (tests/conftest.py)."""
+    return SessionLocal()
+
+
 Base = declarative_base()
 
 def _skip_existing_enum_types() -> None:

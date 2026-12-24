@@ -13,6 +13,7 @@ import { formatDisplayCurrency } from "../../utils/billing-helpers";
 import useLatestRequest from "../billing/utils/useLatestRequest";
 import { RANGE_PRESETS, DEFAULT_PRESET, resolvePreset, validateCustomRange } from "./dashboardRanges";
 import { KPI_TONES, KpiCard, KpiCardSkeleton } from "./KpiCard";
+import { parseInstant } from "../../utils/billing-helpers";
 
 const LINE = "#E2E8F0";
 const GRID = "#EEF2F7";
@@ -67,7 +68,7 @@ function timeAgo(iso) {
   if (min < 60) return `${min} min ago`;
   const hrs = Math.floor(min / 60);
   if (hrs < 24) return `${hrs} h ago`;
-  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return (parseInstant(iso) || new Date(iso)).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
 const ENTITY_TONES = {

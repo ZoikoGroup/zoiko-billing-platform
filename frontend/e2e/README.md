@@ -87,3 +87,10 @@ The cooling-off itself is covered by the backend tests.
   (refused as NOT_DETERMINED, listed in Exceptions). It refuses any non-local database.
 * The seeded committed quote on `DEMO-GBP-0001` has no rounding mode, so a governed credit note on that invoice is
   refused ("does not record a rounding mode"); the credit note scenario uses the invoice issued in the same scenario.
+
+## Running with the chunk-load retry (low-memory machines)
+
+`npm run e2e -- <spec name>` (from `frontend/`) runs the suite through `e2e/run-e2e.mjs`. If a test fails because a lazily loaded page
+file could not be fetched ("Failed to fetch dynamically imported module", the app's "Zoiko Billing was updated. Reload to continue."
+overlay), that test (and the ones after it in the same serial spec that did not run) is re-run ONCE. Every other failure is reported as
+it is and never re-run. Plain `npx playwright test` still has no retries.

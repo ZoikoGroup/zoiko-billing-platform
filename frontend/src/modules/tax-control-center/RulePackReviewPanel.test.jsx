@@ -30,7 +30,10 @@ afterEach(cleanup);
 
 const show = async (user, p = pack) => {
   const view = render(<RulePackReviewPanel pack={p} user={user} />);
-  if (user?.platform_role) await screen.findByText(/Review status/);
+  if (user?.platform_role) {
+    await screen.findByText(/Review status/);
+    await screen.findAllByRole("button", { name: /^Sign / });   // the fixtures load after the status line; wait for them
+  }
   return view;
 };
 const btn = (name) => screen.getByRole("button", { name });

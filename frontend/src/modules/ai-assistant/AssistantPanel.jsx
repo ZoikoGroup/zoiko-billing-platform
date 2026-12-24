@@ -58,6 +58,7 @@ import { useTypewriter, splitStablePrefix } from "./useTypewriter";
 import PreviewCard from "./PreviewCard";
 import ConfirmDialog from "./ConfirmDialog";
 import { FAQ_CATEGORIES, HUMAN_SUPPORT, WELCOME_MESSAGE, DEFAULT_PROMPTS, CONTEXTUAL_PROMPTS, TOPIC_KEYWORDS } from "./suggestedPrompts";
+import { parseInstant } from "../../utils/billing-helpers";
 
 // ── Theme definitions ────────────────────────────────────────────────────────
 
@@ -1272,7 +1273,7 @@ export default function AssistantPanel({ isOpen, onClose }) {
                         ) : (
                           sessions.map((s) => {
                             const isActive = s.conversation_uid === activeSession?.conversation_uid;
-                            const ts = s.created_at ? new Date(s.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+                            const ts = s.created_at && parseInstant(s.created_at) ? parseInstant(s.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
                             return (
                               <button
                                 key={s.conversation_uid}
@@ -1583,11 +1584,9 @@ export default function AssistantPanel({ isOpen, onClose }) {
 
 // ── Sub-components ───────────────────────────────────────────────────────────
 
-function formatChatTimestamp(isoString) {
+export function formatChatTimestamp(isoString) {
   if (!isoString) return null;
-  const d = new Date(isoString);
-  if (Number.isNaN(d.getTime())) return null;
-  return d;
+  return parseInstant(isoString);
 }
 
 function CaptionTimestamp({ iso, label }) {
@@ -2140,7 +2139,7 @@ function DraftCard({ draftCard, actions, onAction, loading, isExecuted }) {
         {expires_at && (
           <div className="flex items-center gap-1.5 text-[10px]" style={{ color: "#92400e" }}>
             <Clock size={10} />
-            <span>Expires {new Date(expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+            <span>Expires {parseInstant(expires_at)?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) ?? "soon"}</span>
           </div>
         )}
       </div>

@@ -14,6 +14,7 @@ import {
 import { PageHeader, SectionCard, DataTable, Button, Modal, Field, Select, SearchInput, FORM_CONTROL_CLASS } from "../../components/billing-ui";
 import { Spinner, SuccessMessage, StatusBadge, ErrorState, useConfirmationDialog } from "../../components/billing-shared";
 import { useAuth } from "../../context/AuthContext";
+import { parseInstant } from "../../utils/billing-helpers";
 import {
   OVERRIDE_STATUS_OPTIONS,
   EntitlementRiskBadge,
@@ -26,15 +27,12 @@ import {
 // "2026-11-05T00:00:00" would otherwise be parsed as local time.
 function parseServerDate(value) {
   if (!value) return null;
-  const text = String(value);
-  const hasZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(text);
-  const d = new Date(text.includes("T") && !hasZone ? `${text}Z` : text);
-  return Number.isNaN(d.getTime()) ? null : d;
+  return parseInstant(value);
 }
 
 // Expiry is picked as a date and sent as that day's local midnight; show just
 // the date then, instead of a misleading "12:00 am".
-function formatExpiry(value) {
+export function formatExpiry(value) {
   const d = parseServerDate(value);
   if (!d) return "—";
   return d.getHours() === 0 && d.getMinutes() === 0

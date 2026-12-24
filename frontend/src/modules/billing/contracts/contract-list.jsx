@@ -4,7 +4,7 @@ import {
   FileText, Search, Filter, X, ChevronDown, Plus, CheckCircle, Clock, XCircle, ArrowUpDown, Ban, DollarSign, Wallet, TrendingUp, Percent, Loader2, Eye, Receipt,
 } from "lucide-react";
 import { contractApi } from "../../../service/billingService";
-import { formatDisplayDate, formatDisplayCurrency, extractArray } from "../../../utils/billing-helpers";
+import { formatDisplayDate, formatDisplayCurrency, extractArray, parseInstant } from "../../../utils/billing-helpers";
 import { ErrorState, PageSkeleton, DashboardHeader, DashboardStatCard, DASHBOARD_KPI_GRID, Pagination, useConfirmationDialog, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import { useTerminology } from "../utils/TerminologyContext";
 import { useListDateRange, LIST_DATE_RANGE_OPTIONS } from "../utils/DateRangeContext";
@@ -236,7 +236,7 @@ export default function ContractListPage() {
   const kpiActive       = summary?.active_count   ?? contracts.filter((c) => c.status === "active").length;
   const kpiExpiring     = summary?.expiring_count ?? contracts.filter((c) => {
     if (!c.end_date) return false;
-    const diff = (new Date(c.end_date) - new Date()) / (1000 * 60 * 60 * 24);
+    const diff = (parseInstant(c.end_date) - new Date()) / (1000 * 60 * 60 * 24);
     return diff > 0 && diff <= 30;
   }).length;
   const kpiExpired      = summary?.expired_count  ?? contracts.filter((c) => c.status === "expired").length;

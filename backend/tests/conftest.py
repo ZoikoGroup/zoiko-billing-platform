@@ -87,6 +87,29 @@ def db_session():
         engine.dispose()
 
 
+@pytest.fixture(autouse=True)
+def _background_session_follows_test_db(request, monkeypatch):
+    """For every test that uses db_session, the email pipeline's own session (app.database.email_session) opens on that
+    test's database, so its send and log rows land next to the test's organisations. Only the email pipeline: patching
+    app.database.SessionLocal for every test made other own-session readers (rollout flags, role-alignment counters)
+    close sessions on the test's shared in-memory connection, which rolled back the test's flushed rows. The bind is
+    resolved here, in the test's own thread (pytest's fixture lookup is not thread-safe, and a lazy lookup from worker
+    threads broke the PostgreSQL worker race test). Tests without db_session keep the real session."""
+    if "db_session" not in request.fixturenames:
+        return
+    bind = request.getfixturevalue("db_session").get_bind()
+    factory = sessionmaker(bind=bind, autoflush=False, autocommit=False)
+    monkeypatch.setattr("app.database.email_session", lambda: factory())
+
+
+@pytest.fixture()
+def background_session_on_test_db(db_session, monkeypatch):
+    """The notification pipeline sends in its OWN session (app.database.SessionLocal), like a real background task. Under
+    pytest that session would point at BILLING_DATABASE_URL (the CI Postgres), where the test's rows (organisations, send
+    rows) do not exist, so every log row it writes fails its foreign key. Point it at the test's own database instead."""
+    monkeypatch.setattr("app.database.SessionLocal", sessionmaker(bind=db_session.get_bind(), autoflush=False, autocommit=False))
+
+
 def count_queries(db):
     """Context manager yielding a {"n": int} counter of SELECT statements
     issued against `db`'s bind while the block runs — the N+1-audit

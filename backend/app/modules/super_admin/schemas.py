@@ -1647,6 +1647,30 @@ class EmailFailureListResponse(BaseModel):
     total: int
 
 
+class EmailRecentRow(BaseModel):
+    id: int
+    template_id: str
+    template_name: Optional[str] = None
+    event_name: str
+    status: str                      # sent | failed | suppressed | skipped_inactive | deduplicated
+    recipient: str
+    organization_id: Optional[int] = None
+    organization_name: Optional[str] = None
+    reason: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class EmailTemplateOption(BaseModel):
+    template_id: str
+    template_name: Optional[str] = None
+
+
+class EmailRecentListResponse(BaseModel):
+    items: list[EmailRecentRow]
+    total: int
+    templates: list[EmailTemplateOption] = []
+
+
 class EmailVolumeWindow(BaseModel):
     total_attempts: int
     sent: int

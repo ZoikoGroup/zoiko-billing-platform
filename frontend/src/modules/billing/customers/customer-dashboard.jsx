@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Users, DollarSign, FileText, TrendingUp, Clock, CheckCircle, AlertCircle, RefreshCw, CreditCard, UserPlus, Target, Inbox, Globe, Sparkles, ChevronRight, Activity, Upload } from "lucide-react";
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, AreaChart, Area } from "recharts";
 import { customerApi } from "../../../service/billingService";
-import { extractArray, formatRelativeTime as formatSharedRelativeTime } from "../../../utils/billing-helpers";
+import { extractArray, formatRelativeTime as formatSharedRelativeTime, parseInstant } from "../../../utils/billing-helpers";
 import { formatDisplayCurrency } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
 import { useTerminology } from "../utils/TerminologyContext";
@@ -117,7 +117,8 @@ export default function CustomerDashboard() {
     const byKey = Object.fromEntries(months.map((m) => [m.key, m]));
     customerSample.forEach((c) => {
       if (!c.created_at) return;
-      const created = new Date(c.created_at);
+      const created = parseInstant(c.created_at);
+      if (!created) return;
       const key = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, "0")}`;
       if (byKey[key]) byKey[key].new += 1;
     });

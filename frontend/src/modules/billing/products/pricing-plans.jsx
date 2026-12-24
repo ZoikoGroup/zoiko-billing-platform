@@ -5,7 +5,7 @@ import { KpiGrid, KpiCard, KpiCardSkeleton } from "../utils/KpiGrid";
 import HRPage from "../../../components/HRPage";
 import { DataTable, Button, Modal } from "../../../components/billing-ui";
 import { pricingApi, productApi } from "../../../service/billingService";
-import { formatDisplayDate, extractArray } from "../../../utils/billing-helpers";
+import { formatDisplayDate, extractArray, parseInstant } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
 import { amountInputProps, unitRateInputProps, amountDecimalsError, unitRateDecimalsError } from "../../../utils/currency";
 import useLatestRequest from "../utils/useLatestRequest";
@@ -285,7 +285,7 @@ export default function ProductPricingPlansPage() {
     if (sortField === "name") return (a.name || "").localeCompare(b.name || "") * dir;
     if (sortField === "price") return (parseFloat(a.price || 0) - parseFloat(b.price || 0)) * dir;
     if (sortField === "status") return (a.status || "").localeCompare(b.status || "") * dir;
-    if (sortField === "created_at") return (new Date(a.created_at || 0) - new Date(b.created_at || 0)) * dir;
+    if (sortField === "created_at") return (parseInstant(a.created_at || 0) - parseInstant(b.created_at || 0)) * dir;
     return 0;
   });
 
