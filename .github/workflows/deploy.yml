@@ -349,6 +349,8 @@ jobs:
             # and closes the gap for any future fresh environment.
             python -m scripts.seed_commercial_plans
             python -m scripts.seed_entitlement_definitions
+            # Tax reference registry: inserts missing rows only, approves nothing (no --apply = dry run)
+            python -m scripts.seed_tax_registry --apply
             # Public marketing-site assistant (ZB-AI-PUB-001) knowledge.
             # seed_knowledge.py is what actually loads the approved public KB
             # documents into the `billing_public` namespace and stamps each with
