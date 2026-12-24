@@ -1,65 +1,195 @@
-import { useEffect, useId, useState } from "react";
-import { Plus } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Info, Plus } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import { approveBlockedReason, canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import {
-  getEvidenceBundle, amendStagedRate, getStagedRateComparison, listComponents, listSourceRevisions, listStagedRates, stageRate,
-  stagedRateAction,
+  getEvidenceBundle, amendStagedRate, getStagedRateComparison, listComponents, listJurisdictions, listRateVersionsForKey,
+  listSourceRevisions, listStagedRates, stageRate, stagedRateAction,
 } from "./taxRegistryService";
 import {
-  ActionBar, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge,
-  TaxTable, ValidationList, apiEnum, formatDateTime, humanize, useApprovalVerdict, useCursorList, usePeopleNames,
-  useReferenceList, useStepUp,
+  ActionBar, CountryCell, CountryFilter, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL,
+  ReasonModal, STRONG, StepLine, TaxStatusBadge, TaxTable, ValidationList, apiEnum, countryName, countryOfJurisdiction,
+  dateInWords, errorNode, formatDateTime, formatRate, humanize, personLabel, useApprovalVerdict, useCursorList,
+  usePeopleNames, useReferenceList, useStepUp, useTaxPeople, withFieldLabels,
 } from "./shared";
 import { RegressionPanel } from "./RegressionPanel";
 import { RetroPreviewPanel } from "./RetroScreens";
-import { formatRate } from "../../utils/rateFormat";
 
 import { platformRolesOf } from "../../config/roles";
-/* P3 Rates and change review: staged rates through validate, submit,
- * approve (or reject) and publish, with the proposal shown beside the rate
- * it replaces and any ACTIVE version its period overlaps. Approve and
- * publish need MFA step-up and a different person from the maker. */
+/* P3 Rates and change review: staged rates through validate, regression, submit, approve (or reject) and publish, with the
+ * proposal shown beside the rate it replaces and any ACTIVE version its period overlaps. Approve and publish need MFA
+ * step-up and a different person from the maker.
+ * 24 Dec 2026: country / component / source / last-change columns and filters; plain rates ("20%"); a step line with the
+ * next action made primary; field labels in checks; the Amend form picks sources of the row's country, owners as
+ * "Name (email)", superseded versions of the same key, and shows dates in words. */
 
 const STATUSES = ["PENDING_REVIEW", "VALIDATION_FAILED", "CONFLICT_ESCALATED", "VALIDATED", "IN_APPROVAL", "APPROVED",
                   "REJECTED", "PUBLISHED"];
 const KINDS = ["STANDARD", "REDUCED", "SUPER_REDUCED", "PARKING", "ZERO_RATED"];
+const TAX_CODES = ["STANDARD", "REDUCED", "SUPER_REDUCED", "PARKING", "ZERO", "ZERO_RATED", "EXEMPT"];
 const EDITABLE = ["PENDING_REVIEW", "VALIDATION_FAILED", "CONFLICT_ESCALATED", "VALIDATED"];
 const opts = (values) => values.map((v) => ({ value: v, label: humanize(v) }));
+export const EMPTY_RATE = "Not set — needs a value";
+export const EMPTY_SEED_TEXT =
+  "This rate was left empty on purpose — enter it from an official source, then submit for a second person's approval.";
+export const CHANGED_SINCE_VALIDATION = "Changed since last validation — click Validate";
+export const STEPS = ["Fill in", "Validate", "Run regression", "Retroactive preview", "Submit for approval", "Approve", "Publish"];
+const SEED_NOTE_SPLIT = "\n\nReviewer notes:\n";
 
 const FIELDS = ["component_id", "tax_code", "product_scope", "rate_kind", "rate_percent", "valid_from", "valid_to",
                 "source_revision_id", "owner", "supersedes_rate_version_id", "reviewer_notes"];
 
-function RateFormModal({ open, onClose, onDone, existing }) {
+/** "UK-01 · VAT rates (rev 6)" for a source summary ({id, handoff_ref, title}). */
+export function sourceText(src, { rev = true } = {}) {
+  if (!src) return null;
+  const head = [src.handoff_ref, src.title].filter(Boolean).join(" · ") || `Source #${src.id}`;
+  return rev && src.id ? `${head} (rev ${src.id})` : head;
+}
+
+/** A seed row's note is kept read-only; what a reviewer adds follows SEED_NOTE_SPLIT. */
+export function splitNotes(notes) {
+  const text = notes || "";
+  if (!text.startsWith("Seeded ")) return { seed: null, mine: text };
+  const at = text.indexOf(SEED_NOTE_SPLIT);
+  return at < 0 ? { seed: text, mine: "" } : { seed: text.slice(0, at), mine: text.slice(at + SEED_NOTE_SPLIT.length) };
+}
+
+/** A row whose rate the seed left empty (the cited page does not state it). */
+export const isEmptySeed = (row) => row?.origin === "SEED" && (row.rate_percent === null || row.rate_percent === undefined);
+
+/** Amended since the last validation: the old check results no longer apply. */
+export const changedSinceValidation = (row) =>
+  Boolean(row?.updated_at) && !row?.validated_at && EDITABLE.includes(row?.status) && row?.status !== "VALIDATED";
+
+/**
+ * Which of the 7 STEPS the row is on: 0 Fill in, 1 Validate, 2 Run regression, 3 Retroactive preview (only when the
+ * rate changes tax for past dates), 4 Submit for approval, 5 Approve, 6 Publish; 7 once it is published (all done).
+ * retroReady: false only when a retroactive preview is needed and not current (unknown counts as ready).
+ */
+export function currentStep(row, regressionCurrent, retroReady = true) {
+  if (!row) return 0;
+  if (row.status === "PUBLISHED") return 7;
+  if (row.status === "APPROVED") return 6;
+  if (row.status === "IN_APPROVAL") return 5;
+  const missing = row.rate_percent == null || !row.valid_from || !row.owner || !row.source_revision_id;
+  if (missing) return 0;
+  if (row.status !== "VALIDATED") return 1;
+  if (!regressionCurrent) return 2;
+  return retroReady === false ? 3 : 4;
+}
+
+const NEXT = [
+  { what: "Fill in the rate, dates, owner and legal source (Amend).", who: "A Tax Reviewer" },
+  { what: "Validate the row.", who: "A Tax Reviewer" },
+  { what: "Run the historical regression (Run regression, below).", who: "A Tax Reviewer or Tax Publisher" },
+  { what: "Run the retroactive preview (below): this rate changes tax for past dates.", who: "A Tax Reviewer or Tax Publisher" },
+  { what: "Submit it for approval.", who: "A Tax Reviewer" },
+  { what: "Review it, then approve or reject it with a reason.", who: "A Tax Publisher who did not make it" },
+  { what: "Publish it, with a reason.", who: "A Tax Publisher who did not make it" },
+  { what: "Nothing: it is live.", who: null },
+];
+function nextStepText(row) {
+  return row.status === "REJECTED" ? { what: "Nothing: it was rejected. Stage a new rate if needed.", who: null } : null;
+}
+
+const REASON_TITLES = { reject: "Reject this rate", approve: "Approve this rate", publish: "Publish this rate" };
+const STEP_UP_ACTIONS = ["approve", "publish"];
+
+/** The key's timeline: a published proposal shows once (as the proposal), not again as the version it became. */
+export function timelineEntries(cmp, staged) {
+  const own = cmp?.published_version_id ?? staged.published_rate_version_id ?? null;
+  return [
+    ...(cmp?.active_for_key || []).filter((v) => v.id !== own).map((v) => ({ ...v, label: `Version #${v.id}` })),
+    { ...staged, label: own ? `Proposal #${staged.id}, published as version #${own}` : `Proposal #${staged.id}` },
+  ];
+}
+
+function DateField({ id, label, value, onChange, required }) {
+  const words = dateInWords(value);
+  return (
+    <Field label={label} htmlFor={id} required={required}>
+      <input id={id} type="date" className={FORM_CONTROL_CLASS} value={value} onChange={onChange} required={required}
+             aria-describedby={`${id}-words`} />
+      <span id={`${id}-words`} className={`mt-1 block text-xs ${MUTED}`} data-testid="date-in-words">
+        {words ? `${words} (year-month-day ${value})` : "Pick the date from the legal instrument."}
+      </span>
+    </Field>
+  );
+}
+
+export function RateFormModal({ open, onClose, onDone, existing, user, fillEmpty = false }) {
   const base = useId();
   const ids = Object.fromEntries(FIELDS.map((f) => [f, `${base}-${f}`]));
+  const people = useTaxPeople();
+  const me = personLabel(user && { first_name: user.first_name, last_name: user.last_name, email: user.email });
+  const notes = splitNotes(existing?.reviewer_notes);
   const blank = { component_id: "", tax_code: "", product_scope: "GENERAL", rate_kind: "STANDARD", rate_percent: "",
-                  valid_from: "", valid_to: "", source_revision_id: "", owner: "", supersedes_rate_version_id: "",
+                  valid_from: "", valid_to: "", source_revision_id: "", owner: me || "", supersedes_rate_version_id: "",
                   reviewer_notes: "" };
   const [form, setForm] = useState(blank);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [versions, setVersions] = useState(null);           // null: not loaded (or no key yet)
   const components = useReferenceList(listComponents, open);
   const sources = useReferenceList(listSourceRevisions, open);
+  const emptySeed = fillEmpty || isEmptySeed(existing);
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setForm(existing ? Object.fromEntries(FIELDS.map((f) => [f, existing[f] ?? ""])) : blank);
+    if (!existing) { setForm(blank); return; }
+    const filled = Object.fromEntries(FIELDS.map((f) => [f, existing[f] ?? ""]));
+    filled.reviewer_notes = notes.mine;                       // the seed note is shown read-only, not in the box
+    filled.owner = existing.owner || me || "";
+    // The seed's source does not state an empty rate: the reviewer must choose one (never a default).
+    if (emptySeed) filled.source_revision_id = "";
+    setForm(filled);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, existing]);
+  }, [open, existing, fillEmpty]);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e?.target ? e.target.value : e }));
+
+  const component = components.find((c) => String(c.id) === String(form.component_id));
+  const country = existing?.country_code || countryOfJurisdiction(existing?.jurisdiction_code || component?.jurisdiction_code) || null;
+  // Sources of this country only; for an empty seed rate only sources with captured evidence and permitted redistribution.
+  const sourceOptions = sources
+    .filter((s) => !country || !s.country_code || s.country_code === country)
+    .filter((s) => !emptySeed || (s.evidence_status === "CAPTURED" && s.redistribution_permission === "PERMITTED"))
+    .map((s) => ({ value: s.id, label: sourceText(s, { rev: false }) + (s.evidence_status === "CAPTURED" ? "" : " (evidence not captured)") }));
+
+  const keyComponent = form.component_id, keyCode = form.tax_code, keyScope = form.product_scope;
+  useEffect(() => {
+    if (!open || !keyComponent || !String(keyCode || "").trim()) { setVersions(null); return undefined; }
+    let cancelled = false;
+    listRateVersionsForKey({ componentId: keyComponent, taxCode: keyCode, productScope: keyScope })
+      .then((r) => { if (!cancelled) setVersions(r?.items || []); })
+      .catch(() => { if (!cancelled) setVersions(null); });
+    return () => { cancelled = true; };
+  }, [open, keyComponent, keyCode, keyScope]);
+
+  const ownerOptions = useMemo(() => {
+    const labels = (people || []).filter((p) => p.active !== false).map((p) => personLabel(p));
+    if (me) labels.unshift(me);
+    if (form.owner) labels.push(form.owner);
+    return [...new Set(labels.filter(Boolean))].map((l) => ({ value: l, label: l }));
+  }, [people, me, form.owner]);
 
   const submit = async () => {
     setBusy(true);
     setError(null);
     const body = {};
     for (const f of FIELDS) {
-      const v = form[f];
+      let v = form[f];
+      if (f === "reviewer_notes") {
+        const mine = String(v || "").trim();
+        if (!mine) continue;                                    // nothing typed: the stored note stays as it is
+        v = notes.seed ? `${notes.seed}${SEED_NOTE_SPLIT}${mine}` : mine;
+      }
       if (v === "" || v == null) continue;
       body[f] = ["component_id", "source_revision_id", "supersedes_rate_version_id"].includes(f) ? Number(v)
         : f === "rate_kind" ? apiEnum(v) : v;
     }
+    if (existing) for (const f of ["component_id", "tax_code", "product_scope", "rate_kind"]) delete body[f];
     try {
       const saved = existing ? await amendStagedRate(existing.id, body) : await stageRate(body);
       onDone(saved);
@@ -75,12 +205,17 @@ function RateFormModal({ open, onClose, onDone, existing }) {
       <input id={ids[key]} className={FORM_CONTROL_CLASS} value={form[key]} onChange={set(key)} {...props} />
     </Field>
   );
+  const keyLine = existing
+    ? `${countryName(country) || existing.jurisdiction_name || ""} (${country || existing.jurisdiction_code || "?"}) · ${existing.component_code || `component #${existing.component_id}`} · ${existing.tax_code}`
+    : null;
+  const activeVersions = (versions || []).filter((v) => v.status === "ACTIVE");
 
   return (
-    <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} size="lg" icon={Plus}
-               title={existing ? `Amend staged rate #${existing.id}` : "Stage a rate"}
+    <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={errorNode(error)} size="lg" icon={Plus}
+               title={existing ? (fillEmpty ? `Enter the rate for #${existing.id}` : `Amend staged rate #${existing.id}`) : "Stage a rate"}
                submitLabel={existing ? "Save changes" : "Stage rate"}
                description="Take the rate and its dates from the cited legal source. Saving resets review: validate it again.">
+      {keyLine && <p className={`mb-3 text-sm font-semibold ${STRONG}`} data-testid="rate-form-key">{keyLine}</p>}
       <FormGrid>
         <Field label="Component" htmlFor={ids.component_id} required={!existing}>
           <Select id={ids.component_id} value={form.component_id} onChange={set("component_id")} placeholder="Choose…"
@@ -92,44 +227,62 @@ function RateFormModal({ open, onClose, onDone, existing }) {
         <Field label="Rate kind" htmlFor={ids.rate_kind} required>
           <Select id={ids.rate_kind} value={form.rate_kind} onChange={set("rate_kind")} options={opts(KINDS)} placeholder="" disabled={Boolean(existing)} />
         </Field>
-        {text("rate_percent", "Rate %", { inputMode: "decimal", pattern: "^\\d{1,2}(\\.\\d{1,6})?$", title: "A percentage below 100, up to 6 decimals" })}
-        <Field label="Legal source" htmlFor={ids.source_revision_id}>
+        {text("rate_percent", "Rate %", { inputMode: "decimal", pattern: "^\\d{1,2}(\\.\\d{1,6})?$", title: "A percentage below 100, up to 6 decimals",
+                                          required: emptySeed })}
+        <Field label="Legal source" htmlFor={ids.source_revision_id} required
+               hint={emptySeed ? "Only sources with captured evidence and permitted redistribution." : country ? `Sources for ${countryName(country)} only.` : undefined}>
           <Select id={ids.source_revision_id} value={form.source_revision_id} onChange={set("source_revision_id")}
-                  placeholder="Choose…"
-                  options={sources.map((s) => ({ value: s.id, label: `#${s.id} ${s.handoff_ref ? `${s.handoff_ref} · ` : ""}${s.title}` }))} />
+                  placeholder="Choose a source…" required options={sourceOptions} />
         </Field>
-        {text("valid_from", "Valid from (local legal date)", { type: "date" })}
-        {text("valid_to", "Valid to (exclusive)", { type: "date" })}
-        {text("supersedes_rate_version_id", "Supersedes version ID", { type: "number", min: 1 })}
-        {text("owner", "Owner", { maxLength: 150 })}
+        <DateField id={ids.valid_from} label="Valid from (local legal date)" value={form.valid_from} onChange={set("valid_from")} />
+        <DateField id={ids.valid_to} label="Valid to (exclusive)" value={form.valid_to} onChange={set("valid_to")} />
+        {versions && versions.length > 0 ? (
+          <Field label="Supersedes version" htmlFor={ids.supersedes_rate_version_id}>
+            <Select id={ids.supersedes_rate_version_id} value={form.supersedes_rate_version_id} onChange={set("supersedes_rate_version_id")}
+                    placeholder={activeVersions.length ? "None (adds a period)" : "No active version to supersede"}
+                    options={activeVersions.map((v) => ({
+                      value: v.id, label: `#${v.id} · ${formatRate(v.rate_percent)} from ${dateInWords(v.valid_from) || v.valid_from}${v.valid_to ? ` to ${dateInWords(v.valid_to) || v.valid_to}` : ""}`,
+                    }))} />
+          </Field>
+        ) : versions ? (
+          <p className={`self-end text-sm ${MUTED}`} data-testid="first-rate-for-key">First rate for this key.</p>
+        ) : null}
+        <Field label="Owner" htmlFor={ids.owner} required>
+          <Select id={ids.owner} value={form.owner} onChange={set("owner")} placeholder="Choose…" options={ownerOptions} required />
+        </Field>
       </FormGrid>
+      {notes.seed && (
+        <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800" data-testid="seed-note">
+          <p className={`text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Seed note</p>
+          <p className={STRONG}>{notes.seed}</p>
+        </div>
+      )}
       {text("reviewer_notes", "Reviewer notes")}
     </FormModal>
   );
 }
 
-const REASON_TITLES = { reject: "Reject this rate", approve: "Approve this rate", publish: "Publish this rate" };
-const STEP_UP_ACTIONS = ["approve", "publish"];
-
-/** The key's timeline: a published proposal shows once (as the proposal), not again as the version it became. */
-export function timelineEntries(cmp, staged) {
-  const own = cmp?.published_version_id ?? staged.published_rate_version_id ?? null;
-  return [
-    ...(cmp?.active_for_key || []).filter((v) => v.id !== own).map((v) => ({ ...v, label: `Version #${v.id}` })),
-    { ...staged, label: own ? `Proposal #${staged.id}, published as version #${own}` : `Proposal #${staged.id}` },
-  ];
+function SourceLink({ source }) {
+  return (
+    <Link to={`/super-admin/tax/sources?source=${source.id}`} className="text-blue-700 underline hover:text-blue-800 dark:text-blue-300">
+      {sourceText(source)}
+    </Link>
+  );
 }
 
 function RateCard({ title, rate, note }) {
+  const source = rate?.source;
   return (
     <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
       <p className={`text-xs font-semibold uppercase tracking-wider ${MUTED}`}>{title}</p>
       {rate ? (
         <DefinitionList rows={[
           ["Rate", formatRate(rate.rate_percent)], ["Kind", humanize(rate.rate_kind)],
-          ["Valid from", rate.valid_from], ["Valid to", rate.valid_to || "Open-ended"],
+          ["Valid from", rate.valid_from ? dateInWords(rate.valid_from) || rate.valid_from : "Not set"],
+          ["Valid to", rate.valid_to ? dateInWords(rate.valid_to) || rate.valid_to : "Open-ended"],
           ["Status", <TaxStatusBadge key="s" status={rate.status} />],
-          ["Source", rate.source ? `${rate.source.authority || ""} — ${rate.source.citation}` : rate.source_revision_id ? `Revision #${rate.source_revision_id}` : "—"],
+          ["Source", source?.title ? <SourceLink key="src" source={source} />
+            : source?.citation ? `${source.authority || ""} — ${source.citation}` : "Not set"],
         ]} />
       ) : (
         <p className={`mt-2 text-sm ${MUTED}`}>{note}</p>
@@ -138,17 +291,29 @@ function RateCard({ title, rate, note }) {
   );
 }
 
-function RateDetail({ staged, user, onChanged, onEdit }) {
+/** "Mara Maker (mara@…) · 24 Dec 2026, 10:00", "Seed (system)" for a row nobody has touched. */
+export function lastChange(row) {
+  const c = row.last_change;
+  if (!c) return row.origin === "SEED" ? "Seed (system)" : "—";
+  return `${c.by || (row.origin === "SEED" ? "Seed (system)" : "System")}${c.at ? ` · ${formatDateTime(c.at)}` : ""}`;
+}
+
+export function RateDetail({ staged, user, onChanged, onEdit, onFill }) {
   const [cmp, setCmp] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const [reasonFor, setReasonFor] = useState(null);
+  const [regressionCurrent, setRegressionCurrent] = useState(false);
+  const [retroReady, setRetroReady] = useState(null);
   const stepUp = useStepUp();
   const nameOf = usePeopleNames();
   const verdict = useApprovalVerdict("staged_rate", staged, approveBlockedReason(user, staged));
+  const onRegression = useCallback((current) => setRegressionCurrent(current), []);
+  const onRetro = useCallback((ready) => setRetroReady(ready), []);
 
   const load = () => getStagedRateComparison(staged.id).then(setCmp).catch((err) => setError(err?.message));
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [staged.id, staged.status]);
+  // Reload after any change to the row (an Amend keeps the status but changes updated_at).
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [staged.id, staged.status, staged.updated_at]);
 
   const act = async (key, fn) => {
     setBusy(key);
@@ -166,64 +331,95 @@ function RateDetail({ staged, user, onChanged, onEdit }) {
   const canApprove = canApproveTaxRegistry(platformRolesOf(user));
   const s = staged.status;
   const publishReason = approveBlockedReason(user, staged);
+  const step = currentStep(staged, regressionCurrent, retroReady);
+  const stale = changedSinceValidation(staged);
+  const next = nextStepText(staged) || NEXT[step];
+  const primary = (k) => (["edit", "validate", null, null, "submit", "approve", "publish"][step] === k ? "primary" : "secondary");
 
   return (
     <>
       <InlineError message={error} />
+      <div className="sticky top-0 z-10 -mx-1 space-y-3 bg-white px-1 pb-3 dark:bg-slate-900" data-testid="rate-actions">
+        {s !== "REJECTED" && <StepLine steps={STEPS} current={step} label="Steps for this rate" />}
+        {next && (
+          <p className={`text-sm ${STRONG}`} data-testid="next-step">
+            <span className="font-semibold">Next:</span> {next.what}{next.who ? ` ${next.who} can do this.` : ""}
+          </p>
+        )}
+        <ActionBar busyKey={busy} actions={[
+          { key: "edit", label: isEmptySeed(staged) ? "Enter the rate" : "Amend", variant: primary("edit"),
+            hidden: !canWrite || !EDITABLE.includes(s), onClick: isEmptySeed(staged) ? onFill : onEdit },
+          { key: "adopt", label: "Adopt AI proposal", hidden: !canWrite || staged.origin !== "AI_PROPOSAL" || staged.adopted_at,
+            onClick: () => act("adopt", () => stagedRateAction(staged.id, "adopt")) },
+          { key: "validate", label: "Validate", variant: primary("validate"), hidden: !canWrite || !EDITABLE.includes(s),
+            onClick: () => act("validate", () => stagedRateAction(staged.id, "validate")) },
+          { key: "submit", label: "Submit for approval", variant: primary("submit"), hidden: !canWrite || s !== "VALIDATED",
+            onClick: () => setReasonFor("submit") },
+          { key: "approve", label: "Approve", variant: primary("approve"), hidden: !canApprove || s !== "IN_APPROVAL",
+            reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading,
+            onClick: () => setReasonFor("approve") },
+          { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => setReasonFor("reject") },
+          { key: "publish", label: "Publish", variant: primary("publish"), hidden: !canApprove || s !== "APPROVED", reason: publishReason,
+            onClick: () => setReasonFor("publish") },
+        ]} />
+      </div>
+      {isEmptySeed(staged) && (
+        <div role="note" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="empty-seed">
+          <Info size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{EMPTY_SEED_TEXT}</span>
+        </div>
+      )}
+      <DefinitionList rows={[
+        ["Country", <CountryCell key="c" code={staged.country_code} name={staged.country_name}
+                                 sub={staged.jurisdiction_code && staged.jurisdiction_code !== staged.country_code ? `${staged.jurisdiction_name} (${staged.jurisdiction_code})` : null} />],
+        ["Component", staged.component_code ? `${staged.component_code} — ${staged.component_name}` : `#${staged.component_id}`],
+        ["Tax code", `${staged.tax_code}${staged.tax_code_name ? ` — ${staged.tax_code_name}` : ""} · scope ${staged.product_scope}`],
+        ["Rate", formatRate(staged.rate_percent)],
+        ["Effective from", staged.valid_from ? dateInWords(staged.valid_from) || staged.valid_from : "Not set"],
+        ["Source", staged.source ? <SourceLink key="s" source={staged.source} /> : "Not set"],
+        ["Origin", humanize(staged.origin)],
+        ["Status", <TaxStatusBadge key="st" status={s} />],
+        ["Owner", staged.owner || "Not set"],
+        ["Last change by", lastChange(staged)],
+      ]} />
       <div className="grid gap-3 md:grid-cols-2" aria-label="Old and new side by side">
         <RateCard title="Current (replaced or overlapped)"
                   rate={cmp?.superseded || cmp?.overlapping_active?.[0]}
                   note={cmp ? "No ACTIVE rate for this key yet: this would be the first." : "Loading…"} />
         <RateCard title="Proposed" rate={{ ...staged, status: s }} />
       </div>
-      {cmp && (
+      {stale ? (
+        <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm font-medium text-blue-900" data-testid="changed-since-validation">
+          {CHANGED_SINCE_VALIDATION}
+        </p>
+      ) : cmp && (
         <>
-          <p className={`text-sm ${MUTED}`}>
-            {cmp.component.jurisdiction_name} ({cmp.component.jurisdiction_code}) · {cmp.component.tax_type} ·{" "}
-            component {cmp.component.code} · tax code {staged.tax_code} · scope {staged.product_scope}
-          </p>
-          <ValidationList title="Errors" items={cmp.errors} />
-          <ValidationList title="Conflicts (escalate to the tax lead)" items={cmp.conflicts} />
-          <ValidationList title="Warnings" items={cmp.warnings} tone="amber" />
-          {cmp.active_for_key?.length > 0 && (
-            <div>
-              <p className={`text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Timeline for this key</p>
-              <ol className="mt-1 space-y-1 text-sm">
-                {timelineEntries(cmp, staged)
-                  .sort((a, b) => String(a.valid_from).localeCompare(String(b.valid_from)))
-                  .map((v) => (
-                    <li key={v.label} className={STRONG}>
-                      <strong>{v.valid_from || "no start date"}</strong> → {v.valid_to || "open"}: {formatRate(v.rate_percent)} ({v.label})
-                    </li>
-                  ))}
-              </ol>
-            </div>
-          )}
+          <ValidationList title="Errors" items={(cmp.errors || []).map(withFieldLabels)} />
+          <ValidationList title="Conflicts (escalate to the tax lead)" items={(cmp.conflicts || []).map(withFieldLabels)} />
+          <ValidationList title="Warnings" items={(cmp.warnings || []).map(withFieldLabels)} tone="amber" />
         </>
       )}
+      {cmp?.active_for_key?.length > 0 && (
+        <div>
+          <p className={`text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Timeline for this key</p>
+          <ol className="mt-1 space-y-1 text-sm">
+            {timelineEntries(cmp, staged)
+              .sort((a, b) => String(a.valid_from).localeCompare(String(b.valid_from)))
+              .map((v) => (
+                <li key={v.label} className={STRONG}>
+                  <strong>{v.valid_from ? dateInWords(v.valid_from) || v.valid_from : "no start date"}</strong> → {v.valid_to ? dateInWords(v.valid_to) || v.valid_to : "open"}: {formatRate(v.rate_percent)} ({v.label})
+                </li>
+              ))}
+          </ol>
+        </div>
+      )}
       <DefinitionList rows={[
-        ["Origin", humanize(staged.origin)], ["Owner", staged.owner],
-        ["Drafted", `${formatDateTime(staged.created_at)}${staged.created_by_user_id ? ` · ${nameOf(staged.created_by_user_id)}` : ""}`],
-        ["Validated", formatDateTime(staged.validated_at)],
+        ["Drafted", `${formatDateTime(staged.created_at)}${staged.created_by_user_id ? ` · ${nameOf(staged.created_by_user_id)}` : " · seed"}`],
+        ["Validated", staged.validated_at ? formatDateTime(staged.validated_at) : "Not yet"],
         staged.escalated_at && ["Escalated", `${formatDateTime(staged.escalated_at)}: ${staged.escalation_reason}`],
         staged.adopted_at && ["Adopted (AI proposal)", `${formatDateTime(staged.adopted_at)} · ${nameOf(staged.adopted_by_user_id)}`],
         staged.published_rate_version_id && ["Published as version", `#${staged.published_rate_version_id}`],
-        ["Reviewer notes", staged.reviewer_notes],
-      ]} />
-      <ActionBar busyKey={busy} actions={[
-        { key: "edit", label: "Amend", hidden: !canWrite || !EDITABLE.includes(s), onClick: onEdit },
-        { key: "adopt", label: "Adopt AI proposal", hidden: !canWrite || staged.origin !== "AI_PROPOSAL" || staged.adopted_at,
-          onClick: () => act("adopt", () => stagedRateAction(staged.id, "adopt")) },
-        { key: "validate", label: "Validate", hidden: !canWrite || !EDITABLE.includes(s),
-          onClick: () => act("validate", () => stagedRateAction(staged.id, "validate")) },
-        { key: "submit", label: "Submit for approval", variant: "primary", hidden: !canWrite || s !== "VALIDATED",
-          onClick: () => setReasonFor("submit") },
-        { key: "approve", label: "Approve", variant: "primary", hidden: !canApprove || s !== "IN_APPROVAL",
-          reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading,
-          onClick: () => setReasonFor("approve") },
-        { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => setReasonFor("reject") },
-        { key: "publish", label: "Publish", variant: "primary", hidden: !canApprove || s !== "APPROVED", reason: publishReason,
-          onClick: () => setReasonFor("publish") },
+        ["Reviewer notes", staged.reviewer_notes || "None"],
       ]} />
       <ReasonModal
         open={Boolean(reasonFor)} busy={busy === reasonFor} error={null}
@@ -239,8 +435,8 @@ function RateDetail({ staged, user, onChanged, onEdit }) {
             ? stepUp.run((body) => stagedRateAction(staged.id, action, { reason, ...body }))
             : stagedRateAction(staged.id, action, { reason }))); }}
       />
-      <RegressionPanel kind="rate" id={staged.id} user={user} />
-      {staged.status !== "PUBLISHED" && <RetroPreviewPanel kind="rate" id={staged.id} user={user} />}
+      <RegressionPanel kind="rate" id={staged.id} user={user} onStatus={onRegression} />
+      {staged.status !== "PUBLISHED" && <RetroPreviewPanel kind="rate" id={staged.id} user={user} onStatus={onRetro} />}
       <EvidenceExport noun="rate" filename={`tax-evidence-rate-${staged.id}`}
                       fetchBundle={(format) => getEvidenceBundle("rate", staged.id, format)} />
       {stepUp.modal}
@@ -248,12 +444,23 @@ function RateDetail({ staged, user, onChanged, onEdit }) {
   );
 }
 
+const byCountryThenCode = (a, b) =>
+  String(a.country_code || "~").localeCompare(String(b.country_code || "~"))
+  || String(a.jurisdiction_code || "").localeCompare(String(b.jurisdiction_code || ""))
+  || String(a.tax_code || "").localeCompare(String(b.tax_code || ""))
+  || (a.id - b.id);
+
 export default function RatesScreen({ user }) {
   const [status, setStatus] = useState("");
-  const list = useCursorList(({ cursor }) => listStagedRates({ status: apiEnum(status) || undefined, cursor }), [status]);
+  const [country, setCountry] = useState("");
+  const [taxCode, setTaxCode] = useState("");
+  const list = useCursorList(({ cursor }) => listStagedRates({ status: apiEnum(status) || undefined, country, taxCode, cursor }),
+                             [status, country, taxCode]);
+  const jurisdictions = useReferenceList(listJurisdictions, true);
   const [open, setOpen] = useState(null);
   const [form, setForm] = useState(null);
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
+  const baseId = useId();
 
   const refreshOpen = async () => {
     list.reload();
@@ -264,13 +471,29 @@ export default function RatesScreen({ user }) {
     } catch { setOpen(null); }
   };
 
+  const rows = useMemo(() => [...list.items].sort(byCountryThenCode)
+    .map((r) => ({ ...r, title: `${r.country_code || r.jurisdiction_code || ""} ${r.tax_code} #${r.id}`.trim() })), [list.items]);
+  const countryCodes = [...jurisdictions.map((j) => j.country_code || countryOfJurisdiction(j.code)), ...list.items.map((r) => r.country_code), country];
+  const codeOptions = [...new Set([...TAX_CODES, ...list.items.map((r) => r.tax_code), taxCode].filter(Boolean))];
+
   const columns = [
-    { key: "id", label: "#" },
-    { key: "tax_code", label: "Tax code" },
-    { key: "rate_percent", label: "Rate", render: (r) => formatRate(r.rate_percent) },
-    { key: "valid_from", label: "From", render: (r) => r.valid_from || "—" },
+    { key: "country", label: "Country", render: (r) => (
+      <CountryCell code={r.country_code} name={r.country_name}
+                   sub={r.jurisdiction_code && r.jurisdiction_code !== r.country_code ? `${r.jurisdiction_name} (${r.jurisdiction_code})` : null} />
+    ) },
+    { key: "component", label: "Component", render: (r) => (
+      <span>{r.component_code || `#${r.component_id}`}{r.component_name && <span className={`block text-xs ${MUTED}`}>{r.component_name}</span>}</span>
+    ) },
+    { key: "tax_code", label: "Tax code", render: (r) => (
+      <span><span className="font-semibold">{r.tax_code}</span>{r.tax_code_name && <span className={`block text-xs ${MUTED}`}>{r.tax_code_name}</span>}</span>
+    ) },
+    { key: "rate_percent", label: "Rate", render: (r) => (r.rate_percent == null
+      ? <span className="font-medium text-amber-800 dark:text-amber-300">{EMPTY_RATE}</span> : formatRate(r.rate_percent)) },
+    { key: "valid_from", label: "Effective from", render: (r) => (r.valid_from ? dateInWords(r.valid_from) || r.valid_from : <span className={MUTED}>Not set</span>) },
+    { key: "source", label: "Source", render: (r) => (r.source ? sourceText(r.source, { rev: false }) : <span className={MUTED}>Not set</span>) },
     { key: "origin", label: "Origin", render: (r) => humanize(r.origin) },
     { key: "status", label: "Status", render: (r) => <TaxStatusBadge status={r.status} /> },
+    { key: "last_change", label: "Last change by", render: (r) => <span className="text-xs">{lastChange(r)}</span> },
   ];
 
   return (
@@ -281,6 +504,11 @@ export default function RatesScreen({ user }) {
           <p className={`text-sm ${MUTED}`}>A staged rate is never live until it is approved by a second person and published.</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
+          <CountryFilter id={`${baseId}-country`} value={country} onChange={setCountry} codes={countryCodes} />
+          <label className="w-44 text-sm">
+            <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Tax code</span>
+            <Select value={taxCode} onChange={setTaxCode} options={opts(codeOptions)} placeholder="All tax codes" aria-label="Filter by tax code" />
+          </label>
           <label className="w-48 text-sm">
             <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Status</span>
             <Select value={status} onChange={setStatus} options={opts(STATUSES)} placeholder="All statuses" aria-label="Filter by status" />
@@ -289,15 +517,18 @@ export default function RatesScreen({ user }) {
         </div>
       </div>
       <InlineError message={list.error} />
-      <TaxTable caption="Staged rates" columns={columns} rows={list.items} onOpen={setOpen} empty="No staged rates." />
+      <TaxTable caption="Staged rates" columns={columns} rows={rows} onOpen={setOpen}
+                empty={country || taxCode || status ? "No staged rates match these filters." : "No staged rates."} />
       <LoadMore list={list} noun="staged rates" />
       <DetailModal open={Boolean(open)} onClose={() => setOpen(null)}
                    title={open ? `Staged rate #${open.id}` : ""}
-                   description={open ? `${open.tax_code} · ${formatRate(open.rate_percent)} from ${open.valid_from || "?"}` : ""}>
-        {open && <RateDetail staged={open} user={user} onChanged={refreshOpen} onEdit={() => setForm({ existing: open })} />}
+                   description={open ? `${open.country_code ? `${countryName(open.country_code)} (${open.country_code}) · ` : ""}${open.component_code ? `${open.component_code} · ` : ""}${open.tax_code} · ${formatRate(open.rate_percent)}` : ""}>
+        {open && <RateDetail staged={open} user={user} onChanged={refreshOpen}
+                             onEdit={() => setForm({ existing: open })} onFill={() => setForm({ existing: open, fillEmpty: true })} />}
       </DetailModal>
-      <RateFormModal open={Boolean(form)} existing={form?.existing} onClose={() => setForm(null)}
-                     onDone={(saved) => { setForm(null); if (open) setOpen(saved); list.reload(); }} />
+      <RateFormModal open={Boolean(form)} existing={form?.existing} fillEmpty={Boolean(form?.fillEmpty)} user={user}
+                     onClose={() => setForm(null)}
+                     onDone={(saved) => { setForm(null); if (open) setOpen({ ...open, ...saved }); list.reload(); }} />
     </section>
   );
 }

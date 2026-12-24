@@ -199,8 +199,140 @@ export function usePeopleNames() {
   return useCallback((id) => {
     if (id == null) return null;
     const p = people?.get(id);
-    return p ? `${p.name} (${ROLE_NAMES[p.platform_role] || humanize(p.platform_role)})` : `user #${id}`;
+    return p ? personLabel(p) : `user #${id}`;
   }, [people]);
+}
+
+// ── People, countries, rates and dates (24 Dec 2026) ─────────────────────
+
+/** "Name (email)", or just the email when the account has no name (two staff named alike stay distinguishable). */
+export function personLabel(p) {
+  if (!p) return null;
+  if (p.label) return p.label;
+  const name = (p.name || [p.first_name, p.last_name].filter(Boolean).join(" ")).trim();
+  if (name && p.email && name !== p.email) return `${name} (${p.email})`;
+  return p.email || name || null;
+}
+
+/** The tax role in words ("Tax Reviewer"), for lists that name who can act. */
+export function taxRoleName(role) {
+  return ROLE_NAMES[role] || humanize(role);
+}
+
+let regionNames = null;
+/** "United Kingdom" for "GB" (the browser's own country names), or the code when unknown. */
+export function countryName(code) {
+  if (!code) return null;
+  try {
+    regionNames = regionNames || new Intl.DisplayNames(["en"], { type: "region" });
+    return regionNames.of(String(code).toUpperCase()) || code;
+  } catch {
+    return code;
+  }
+}
+
+/** Emoji flag for an ISO country code (decorative: always shown next to the code and name). */
+export function countryFlag(code) {
+  const c = String(code || "").toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c)) return "";
+  return String.fromCodePoint(...[...c].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
+}
+
+/** The country of a jurisdiction code: "GB" for "GB", "CA" for "CA-ON". */
+export function countryOfJurisdiction(code) {
+  const m = /^([A-Za-z]{2})(?:-|$)/.exec(String(code || ""));
+  return m ? m[1].toUpperCase() : null;
+}
+
+/** Flag, code and name: "🇬🇧 GB United Kingdom". The flag is hidden from screen readers. */
+export function CountryCell({ code, name, sub }) {
+  if (!code) return <span className={MUTED}>No country</span>;
+  return (
+    <span className="whitespace-nowrap">
+      <span aria-hidden="true">{countryFlag(code)} </span>
+      <span className="font-semibold">{code}</span> {name || countryName(code)}
+      {sub && <span className={`block text-xs ${MUTED}`}>{sub}</span>}
+    </span>
+  );
+}
+
+/** A Country filter (codes from the rows or a reference list), sorted by name. */
+export function CountryFilter({ value, onChange, codes, id }) {
+  const unique = [...new Set((codes || []).filter(Boolean).map((c) => String(c).toUpperCase()))]
+    .sort((a, b) => String(countryName(a)).localeCompare(String(countryName(b))));
+  return (
+    <label className="w-56 text-sm" htmlFor={id}>
+      <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Country</span>
+      <select id={id} className={FORM_CONTROL_CLASS} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Filter by country">
+        <option value="">All countries</option>
+        {unique.map((c) => <option key={c} value={c}>{`${countryFlag(c)} ${c} ${countryName(c)}`.trim()}</option>)}
+      </select>
+    </label>
+  );
+}
+
+/** "20%" not "20.000000%"; null or empty → `empty`. */
+// One rate formatter for the whole app (and the backend's tax/rate_format.py): "20%", never "2E+1%" or "20.000000%".
+export { formatRate } from "../../utils/rateFormat";
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** "2011-01-04" → "4 January 2011" (no time zone: a legal date stays the date it is). */
+export function dateInWords(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ""));
+  if (!m) return null;
+  const month = MONTHS[Number(m[2]) - 1];
+  return month ? `${Number(m[3])} ${month} ${m[1]}` : null;
+}
+
+// Field names in server checks → the labels the form uses.
+const FIELD_LABELS = [
+  ["rate_percent", "Rate %"], ["tax_code", "Tax code"], ["valid_from", "Valid from"], ["valid_to", "Valid to"],
+  ["owner", "Owner"], ["component_id", "Component"], ["product_scope", "Product scope"], ["rate_kind", "Rate kind"],
+  ["source_revision_id", "Legal source"], ["supersedes_rate_version_id", "Supersedes version"], ["reviewer_notes", "Reviewer notes"],
+];
+/** "rate_percent is required." → "Rate % is required." */
+export function withFieldLabels(text) {
+  let out = String(text ?? "");
+  for (const [code, label] of FIELD_LABELS) out = out.replace(new RegExp(`\\b${code}\\b`, "g"), label);
+  return out;
+}
+
+/** The server's message plus "Reference: <id>" when it sent one; null when there is no error (FormModal shows nothing). */
+export function ErrorText({ message }) {
+  const ref = errorReferenceFor(message);
+  return (
+    <span>
+      {message}
+      {ref && <span className="mt-1 block text-xs opacity-80" data-testid="error-reference">{formatReference(ref)}</span>}
+    </span>
+  );
+}
+export function errorNode(message) {
+  return message ? <ErrorText message={message} /> : null;
+}
+
+/** A simple step line: done steps ticked, the current one highlighted (aria-current="step"). */
+export function StepLine({ steps, current, label = "Progress" }) {
+  return (
+    <ol className="flex flex-wrap items-center gap-x-1 gap-y-2 text-sm" aria-label={label}>
+      {steps.map((s, i) => {
+        const done = i < current;
+        const now = i === current;
+        return (
+          <li key={s} className="flex items-center gap-1" aria-current={now ? "step" : undefined}>
+            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ${
+              now ? "bg-blue-700 text-white" : done ? "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200" : `bg-slate-100 ${MUTED}`}`}>
+              {done && <CheckCircle2 size={14} aria-hidden="true" />}
+              <span>{s}</span>
+              {done && <span className="sr-only">(done)</span>}
+              {now && <span className="sr-only">(current step)</span>}
+            </span>
+            {i < steps.length - 1 && <span aria-hidden="true" className={MUTED}>→</span>}
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
 // ── Cursor lists (B3) ────────────────────────────────────────────────────
@@ -298,7 +430,7 @@ function StepUpModal({ open, onCancel, onSubmit, busy, error, description = TAX_
       description={description}
       icon={KeyRound}
       busy={busy}
-      error={error}
+      error={errorNode(error)}
       errorId={errorId}
       submitLabel="Confirm"
     >
@@ -437,7 +569,7 @@ export function ReasonModal({ open, title, description, submitLabel, busy, error
   };
   return (
     <FormModal open={open} onClose={onCancel} onSubmit={submit} title={title}
-               description={description} busy={busy} error={short || error} submitLabel={submitLabel}>
+               description={description} busy={busy} error={short || errorNode(error)} submitLabel={submitLabel}>
       {children}
       <Field label="Reason" htmlFor={id} required
              hint={`Recorded in the approval record and the audit log${minLength > 1 ? ` (at least ${minLength} characters)` : ""}.`}>

@@ -34,7 +34,7 @@ export function AggregateSummary({ aggregates }) {
 
 /* On a staged rate or a pack version: a retroactive version needs a current
  * preview before it can be approved or published (the backend decides). */
-export function RetroPreviewPanel({ kind, id, user }) {
+export function RetroPreviewPanel({ kind, id, user, onStatus }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -42,6 +42,8 @@ export function RetroPreviewPanel({ kind, id, user }) {
     getRetroPreview(kind, id).then(setData).catch((err) => setError(err?.message || "Couldn't load the preview."));
   }, [kind, id]);
   useEffect(() => { load(); }, [load]);
+  // Ready for approval: not retroactive, or retroactive with a current preview (the rate screen's progress line).
+  useEffect(() => { if (data && onStatus) onStatus(!data.retroactive || !data.current_problem); }, [data, onStatus]);
   if (!data || (!data.retroactive && !data.preview)) return null;
   const run = async () => {
     setBusy(true);

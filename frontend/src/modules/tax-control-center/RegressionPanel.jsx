@@ -10,7 +10,7 @@ import { platformRolesOf } from "../../config/roles";
  * through the engine before and after this version and lists every change.
  * Approval is refused without a current report; the backend decides. */
 
-export function RegressionPanel({ kind, id, user }) {
+export function RegressionPanel({ kind, id, user, onStatus }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -26,6 +26,8 @@ export function RegressionPanel({ kind, id, user }) {
   };
   const report = data?.report;
   const current = data && !data.current_problem;
+  // Tells the parent (the Rates progress line) whether the regression is current.
+  useEffect(() => { if (data && onStatus) onStatus(Boolean(current)); }, [data, current, onStatus]);
   return (
     <div className="space-y-2" aria-label="Regression report" role="group">
       <div className="flex flex-wrap items-center justify-between gap-2">

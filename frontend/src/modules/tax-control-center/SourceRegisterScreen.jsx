@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Plus } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
@@ -8,9 +9,9 @@ import {
 } from "./taxRegistryService";
 import EvidenceCapture, { EvidenceCaptured } from "./EvidenceCapture";
 import {
-  DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, TaxTable,
-  formatDateTime, humanize, useCursorList, usePeopleNames, useReferenceList, useTaxPeople,
-} from "./shared";
+  CountryCell, CountryFilter, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, STRONG,
+  TaxStatusBadge, TaxTable, formatDateTime, humanize, personLabel, useCursorList, usePeopleNames, useReferenceList,
+  useTaxPeople, errorNode } from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* P2 Source register: legal source revisions per authority and handoff ref,
@@ -52,7 +53,7 @@ function RegisterSourceModal({ open, onClose, onDone }) {
 
   return (
     <FormModal open={open} onClose={onClose} onSubmit={submit} title="Register a source revision" icon={Plus}
-               busy={busy} error={error} submitLabel="Register" size="lg"
+               busy={busy} error={errorNode(error)} submitLabel="Register" size="lg"
                description="A revision is what a rate cites. Capture its evidence before a rate relying on it can be approved.">
       <FormGrid>
         <Field label="Authority" htmlFor={ids.a} required>
@@ -102,11 +103,25 @@ export default function SourceRegisterScreen({ user }) {
   // Approving a rate that cites this source needs a Tax Publisher other than you (maker != checker).
   const approvers = people && people
     .filter((p) => p.active && String(p.platform_role || "").toUpperCase() === "TAX_PUBLISHER" && p.id !== user?.id)
-    .map((p) => p.name);
-  const closeDetail = () => { setOpen(null); setCapturedFile(null); };
+    .map((p) => personLabel(p));
+  const closeDetail = () => { setOpen(null); setCapturedFile(null); if (params.get("source")) setParams({}, { replace: true }); };
+  const [country, setCountry] = useState("");
+  const filterId = useId();
+  const rows = useMemo(() => list.items.filter((r) => !country || r.country_code === country), [list.items, country]);
+  // Opened from a rate's "Source" link: /super-admin/tax/sources?source=<id>.
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("source");
+  useEffect(() => {
+    if (!wanted || open) return;
+    const hit = list.items.find((r) => String(r.id) === String(wanted));
+    if (hit) setOpen(hit);
+    else if (list.hasMore && !list.loading) list.loadMore?.();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, list.items, list.hasMore, list.loading]);
 
   const columns = [
     { key: "id", label: "#" },
+    { key: "country", label: "Country", render: (r) => <CountryCell code={r.country_code} /> },
     { key: "authority", label: "Authority" },
     { key: "handoff_ref", label: "Ref" },
     { key: "title", label: "Title" },
@@ -124,10 +139,14 @@ export default function SourceRegisterScreen({ user }) {
           <h2 id="sources-title" className={`text-lg font-bold ${STRONG}`}>Source register</h2>
           <p className={`text-sm ${MUTED}`}>Legal sources behind every rate. A source without captured evidence cannot back an approved rate.</p>
         </div>
-        {canWrite && <Button variant="primary" size="sm" icon={Plus} onClick={() => setRegistering(true)}>Register source</Button>}
+        <div className="flex flex-wrap items-end gap-2">
+          <CountryFilter id={filterId} value={country} onChange={setCountry} codes={list.items.map((r) => r.country_code)} />
+          {canWrite && <Button variant="primary" size="sm" icon={Plus} onClick={() => setRegistering(true)}>Register source</Button>}
+        </div>
       </div>
       <InlineError message={list.error} />
-      <TaxTable caption="Source revisions" columns={columns} rows={list.items} onOpen={setOpen} empty="No source revisions yet." />
+      <TaxTable caption="Source revisions" columns={columns} rows={rows} onOpen={setOpen}
+                empty={country ? "No sources for this country (in the rows loaded)." : "No source revisions yet."} />
       <LoadMore list={list} noun="sources" />
 
       <RegisterSourceModal open={registering} onClose={() => setRegistering(false)}

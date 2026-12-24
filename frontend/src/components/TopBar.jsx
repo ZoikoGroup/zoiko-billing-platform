@@ -7,6 +7,7 @@ import { ROLE_LABELS } from "../config/roles";
 import ZoikoMark from "./ZoikoMark";
 import { getOrganizationDetails } from "../service/orgAdminService";
 import NotificationBell from "./notifications/NotificationBell";
+import DisplayNameDialog from "./DisplayNameDialog";
 import { displayNameOf, initialsOf, labelOf } from "../utils/userIdentity";
 
 const NOTIFICATIONS_ROUTE_BY_ROLE = {
@@ -77,6 +78,7 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
   const { user, role, logout } = useAuth();
+  const [nameOpen, setNameOpen] = useState(false);
   const commandCenter = useCommandCenter({ required: false });
   // Super Admin bell: unread platform notifications (open attention items and
   // approvals waiting for this user) from /api/super-admin/notifications/unread-count,
@@ -239,7 +241,15 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
           {/* Dropdown Menu */}
           {isDropdownOpen && (
             <div className="absolute right-0 top-full mt-2 w-56 bg-white border border-gray-200 rounded-xl shadow-lg p-1.5 flex flex-col gap-1 z-50">
-              {role === "super_admin" ? null : role === "billing_admin" ? (
+              {role === "super_admin" ? (
+                <button
+                  type="button"
+                  onClick={() => { closeDropdown(); setNameOpen(true); }}
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-gray-700 rounded-lg hover:bg-gray-100 transition-colors"
+                >
+                  <User size={16} /> Change display name
+                </button>
+              ) : role === "billing_admin" ? (
                 <>
                   <Link
                     to="/billing/workspace/organization"
@@ -270,7 +280,7 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
                 </Link>
               )}
 
-              {role !== "super_admin" && <div className="h-px bg-gray-100 my-1" />}
+              <div className="h-px bg-gray-100 my-1" />
 
               {/* Sign Out Action */}
               <button
@@ -283,6 +293,7 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
           )}
         </div>
       </div>
+      {role === "super_admin" && <DisplayNameDialog open={nameOpen} onClose={() => setNameOpen(false)} />}
     </header>
   );
 }

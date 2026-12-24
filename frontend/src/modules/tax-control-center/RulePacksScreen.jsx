@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { ClipboardCheck, Plus } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal } from "../../components/billing-ui";
@@ -9,8 +9,7 @@ import {
 } from "./taxRegistryService";
 import {
   ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, DECISION_REASON_MIN, ReasonModal, STRONG, TaxStatusBadge,
-  TaxTable, ValidationList, VersionTimeline, humanize, useApprovalVerdict, useCursorList, useStepUp,
-} from "./shared";
+  TaxTable, ValidationList, VersionTimeline, humanize, useApprovalVerdict, useCursorList, useStepUp, errorNode, CountryCell, CountryFilter, countryOfJurisdiction } from "./shared";
 import { RegressionPanel } from "./RegressionPanel";
 import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
 import { RollbackControls } from "./RollbackControls";
@@ -63,7 +62,7 @@ function StartDateModal({ open, pack, onClose, onDone }) {
     }
   };
   return (
-    <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} title="Start date (tax dates)"
+    <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={errorNode(error)} title="Start date (tax dates)"
                submitLabel="Save"
                description="The local legal date from which this version decides tax. Leave it empty to replace the current version from the same start.">
       <Field label="In force from" htmlFor={`${id}-from`}>
@@ -134,7 +133,7 @@ function GoldenReportModal({ open, pack, onClose, onDone }) {
     </Field>
   );
   return (
-    <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} title="Attach the golden-test report"
+    <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={errorNode(error)} title="Attach the golden-test report"
                submitLabel="Attach" description="From the CI run of the pack's golden tests on the release commit.">
       <FormGrid>
         {field("suite", "Suite", { required: true, maxLength: 255 })}
@@ -283,8 +282,17 @@ export default function RulePacksScreen({ user }) {
     }
   };
 
+  const [country, setCountry] = useState("");
+  const countryId = useId();
+  const countriesOf = (r) => [...new Set((r.markets || []).map((m) => countryOfJurisdiction(m.jurisdiction_code)).filter(Boolean))];
+  const rows = useMemo(() => list.items.filter((r) => !country || countriesOf(r).includes(country)), [list.items, country]);
+
   const columns = [
     { key: "id", label: "#" },
+    { key: "country", label: "Country", render: (r) => {
+      const cs = countriesOf(r);
+      return cs.length ? <span className="space-y-0.5">{cs.map((c) => <span key={c} className="block"><CountryCell code={c} /></span>)}</span> : "—";
+    } },
     { key: "code", label: "Pack", render: (r) => `${r.code} v${r.version}` },
     { key: "markets", label: "Markets", render: (r) => (r.markets || []).map((m) => `${m.jurisdiction_code} ${m.tax_type}`).join(", ") },
     { key: "in_force", label: "In force", render: inForce },
@@ -319,8 +327,12 @@ export default function RulePacksScreen({ user }) {
           </li>
         ))}
       </ul>
-      <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>Registry versions</h3>
-      <TaxTable caption="Rule-pack registry versions" columns={columns} rows={list.items} onOpen={setOpen} empty="No pack is registered yet." />
+      <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
+        <h3 className={`text-sm font-bold ${STRONG}`}>Registry versions</h3>
+        <CountryFilter id={countryId} value={country} onChange={setCountry} codes={list.items.flatMap(countriesOf)} />
+      </div>
+      <TaxTable caption="Rule-pack registry versions" columns={columns} rows={rows} onOpen={setOpen}
+                empty={country ? "No pack for this country (in the rows loaded)." : "No pack is registered yet."} />
       <LoadMore list={list} noun="versions" />
       <DetailModal open={Boolean(open)} onClose={() => setOpen(null)} title={open ? `Rule pack #${open.id}` : ""}>
         {open && <PackDetail pack={open} user={user} catalogueEntry={catalogue.find((c) => c.code === open.code)}

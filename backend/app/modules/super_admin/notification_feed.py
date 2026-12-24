@@ -32,6 +32,7 @@ from sqlalchemy import and_, exists, func
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, NotFoundException
+from app.core.people import person_label
 from app.modules.auth.models import User
 from app.modules.super_admin.models import (
     AttentionItem,
@@ -51,7 +52,13 @@ TAX_SOURCES = {
     "staged_rate": "tx_rate", "tax_code_set": "tx_codes", "rule_pack": "tx_pack",
     "market_availability": "tx_market", "activation_cancel": "tx_cancel", "rollback": "tx_rollback",
 }
-APPROVAL_SOURCES = (ROLE_CHANGE, STAFF_INVITE, *TAX_SOURCES.values())
+# Generic maker-checker requests (ApprovalRequest.request_type -> read-state source). Keyed by the ApprovalRequest id.
+REQUEST_SOURCES = {
+    "catalog_version_publish": "catalog_publish",
+    "circuit_breaker_change": "breaker_change",
+    "entitlement_override": "entitle_override",
+}
+APPROVAL_SOURCES = (ROLE_CHANGE, STAFF_INVITE, *TAX_SOURCES.values(), *REQUEST_SOURCES.values())
 SOURCES = (ATTENTION, AUDIT, *APPROVAL_SOURCES)
 
 ATTENTION_LINK = "/super-admin/triage"
@@ -59,6 +66,9 @@ AUDIT_LINK = "/super-admin/audit-logs"
 ROLE_CHANGE_LINK = "/super-admin/platform-roles"
 STAFF_INVITE_LINK = "/super-admin/zoiko-staff"
 TAX_INBOX_LINK = "/super-admin/tax/inbox"
+CATALOG_LINK = "/super-admin/commercial/plans"
+BREAKER_LINK = "/super-admin/kill-switch"
+OVERRIDE_LINK = "/super-admin/commercial/overrides"
 
 OPEN_LIKE_STATUSES = (
     AttentionStatus.OPEN,
@@ -200,6 +210,53 @@ class PlatformNotificationFeed:
                 out.append({"source": TAX_SOURCES[i["kind"]], "id": i["id"], "link": TAX_INBOX_LINK, "at": at,
                             "title": f"Tax change waiting for your approval: {i.get('title') or _humanize(i['kind'])}",
                             "body": _humanize(i["kind"]), "requested_by": askers.get(i.get("submitted_by"))})
+        out.extend(self._requests(user))
+        return out
+
+    def _requests(self, user) -> list:
+        """Pending catalog-publish, circuit-breaker and entitlement-override requests the viewer may decide: never their own
+        (the decision routes refuse self-approval), a circuit-breaker change only with circuit_breaker.manage (the decision
+        route's gate); catalog publishes and overrides are decided by any Zoiko staff Super Admin (their routes' gate)."""
+        from app.core.capabilities import has_capability
+        from app.modules.commercial.enums import ApprovalStatus
+        from app.modules.super_admin.models import ApprovalRequest
+
+        kinds = ["catalog_version_publish", "entitlement_override"]
+        if has_capability(user, "circuit_breaker.manage"):
+            kinds.append("circuit_breaker_change")
+        rows = (self.db.query(ApprovalRequest)
+                .filter(ApprovalRequest.status == ApprovalStatus.PENDING, ApprovalRequest.request_type.in_(kinds),
+                        (ApprovalRequest.requested_by_user_id.is_(None)) | (ApprovalRequest.requested_by_user_id != self.user_id))
+                .all())
+        if not rows:
+            return []
+        askers = {u.id: u for u in self.db.query(User).filter(
+            User.id.in_({r.requested_by_user_id for r in rows if r.requested_by_user_id})).all()}
+        plan_of = {}
+        catalog_ids = [r.id for r in rows if r.request_type == "catalog_version_publish"]
+        if catalog_ids:
+            from app.modules.commercial.models import CommercialPlanVersion
+
+            plan_of = dict(self.db.query(CommercialPlanVersion.approval_request_id, CommercialPlanVersion.plan_id)
+                           .filter(CommercialPlanVersion.approval_request_id.in_(catalog_ids)).all())
+        out = []
+        for r in rows:
+            scope = r.scope or {}
+            if r.request_type == "catalog_version_publish":
+                plan_id = plan_of.get(r.id)
+                link = f"{CATALOG_LINK}/{plan_id}/versions" if plan_id else CATALOG_LINK
+                title = "Catalog publish waiting for your approval"
+            elif r.request_type == "circuit_breaker_change":
+                link = BREAKER_LINK
+                enabled = (r.proposed_state or {}).get("enabled")
+                what = "pause" if enabled else "resume" if enabled is not None else "change"
+                title = f"Circuit breaker {what} waiting for your approval: {_humanize(scope.get('breaker_scope') or 'breaker')}"
+            else:
+                link = OVERRIDE_LINK
+                title = "Entitlement override waiting for your approval"
+            out.append({"source": REQUEST_SOURCES[r.request_type], "id": r.id, "link": link, "at": _aware(r.requested_at),
+                        "title": title, "body": (r.reason or "")[:200] or None,
+                        "requested_by": askers.get(r.requested_by_user_id)})
         return out
 
     def _read_keys(self) -> set:
@@ -276,6 +333,7 @@ class PlatformNotificationFeed:
                 "status": "pending",
                 "occurrence_count": None,
                 "actor_email": asker.email if asker else None,
+                "actor_label": person_label(asker),
                 "link": a["link"],
                 "created_at": _iso(a["at"]),
                 "read": not unread,

@@ -4,7 +4,7 @@ import { Undo2 } from "lucide-react";
 import { Button, Field, FORM_CONTROL_CLASS, FormModal, Select } from "../../components/billing-ui";
 import { canApproveTaxRegistry } from "./access";
 import { decideRollback, listRollbackCandidates, proposeRollback } from "./taxRegistryService";
-import { InlineError, MUTED, ReasonModal, STRONG, usePeopleNames } from "./shared";
+import { InlineError, MUTED, ReasonModal, STRONG, usePeopleNames, errorNode} from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 3: emergency rollback. A TAX_PUBLISHER proposes with a reason
@@ -61,7 +61,7 @@ function ProposeModal({ open, kind, version, onCancel, onDone }) {
     }
   };
   return (
-    <FormModal open={open} onClose={onCancel} onSubmit={submit} busy={busy} error={error} title="Propose an emergency rollback"
+    <FormModal open={open} onClose={onCancel} onSubmit={submit} busy={busy} error={errorNode(error)} title="Propose an emergency rollback"
                submitLabel="Propose rollback"
                description="A different TAX_PUBLISHER must approve with MFA; it then applies at once. Issued invoices never change.">
       <Field label="Restore to" htmlFor={`${id}-target`} required>

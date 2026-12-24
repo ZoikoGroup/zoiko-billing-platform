@@ -6,7 +6,7 @@ import {
   checkSourceNow, closeSourceReview, createSourceMonitor, decideMonitorChange, listReviewDues, listSourceMonitors,
   listSourceReviews, markDueReviewed, proposeMonitorChange, raiseMonitorTier,
 } from "./taxRegistryService";
-import { InlineError, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatDateTime, humanize, usePeopleNames } from "./shared";
+import { InlineError, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatDateTime, humanize, usePeopleNames, errorNode} from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 5: official source monitoring. Detection only: a change opens a
@@ -42,7 +42,7 @@ function AddMonitor({ onDone }) {
   return (
     <>
       <Button size="sm" onClick={() => setOpen(true)}>Monitor a source</Button>
-      <FormModal open={open} onClose={() => setOpen(false)} onSubmit={submit} busy={busy} error={error}
+      <FormModal open={open} onClose={() => setOpen(false)} onSubmit={submit} busy={busy} error={errorNode(error)}
                  title="Monitor an official source" submitLabel="Add"
                  description="https only, on an allowlisted official host. Detection only: nothing is published from it.">
         <FormGrid>
@@ -76,7 +76,7 @@ function ProposeChange({ monitor, onDone }) {
   return (
     <>
       <Button size="sm" onClick={() => setOpen(true)}>Propose change</Button>
-      <FormModal open={open} onClose={() => setOpen(false)} onSubmit={submit} busy={busy} error={error}
+      <FormModal open={open} onClose={() => setOpen(false)} onSubmit={submit} busy={busy} error={errorNode(error)}
                  title={`Propose a change to ${monitor.title}`} submitLabel="Propose"
                  description="These changes can weaken detection: a different reviewer or publisher decides.">
         <Field label="Change" htmlFor={`${id}-a`} required>

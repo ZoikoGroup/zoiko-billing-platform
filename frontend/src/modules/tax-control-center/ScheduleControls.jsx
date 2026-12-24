@@ -4,7 +4,7 @@ import { CalendarClock } from "lucide-react";
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal } from "../../components/billing-ui";
 import { canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import { cancelScheduledActivation, decideActivationCancellation } from "./taxRegistryService";
-import { DECISION_REASON_MIN, InlineError, MUTED, ReasonModal, STRONG, formatDateTime, usePeopleNames } from "./shared";
+import { DECISION_REASON_MIN, InlineError, MUTED, ReasonModal, STRONG, formatDateTime, usePeopleNames, errorNode } from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 2: scheduled activation. A version can be published now or
@@ -56,7 +56,7 @@ export function PublishModal({ open, version, noun, busy, error, onCancel, onSub
     });
   };
   return (
-    <FormModal open={open} onClose={onCancel} onSubmit={submit} busy={busy} error={short || error} title={`Publish this ${noun}`}
+    <FormModal open={open} onClose={onCancel} onSubmit={submit} busy={busy} error={short || errorNode(error)} title={`Publish this ${noun}`}
                submitLabel={mode === "now" ? "Publish now" : "Schedule"}
                description="Publishing needs MFA. A scheduled version activates at that local time, after its checks run again.">
       <fieldset className="space-y-2">

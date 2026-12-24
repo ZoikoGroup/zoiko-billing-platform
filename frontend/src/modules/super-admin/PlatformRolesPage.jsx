@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { displayNameOf } from "../../utils/userIdentity";
 import { Check, Lock, X } from "lucide-react";
 import { Navigate, useSearchParams } from "react-router-dom";
 
@@ -339,7 +340,15 @@ export default function PlatformRolesPage() {
                 <tr key={u.id} data-role-row={u.id} data-just-saved={u.id === justSaved ? "true" : undefined}
                     className={`border-t border-slate-100 transition-colors ${u.id === selected ? "bg-blue-50/60" : u.id === justSaved ? "bg-emerald-50" : ""}`}
                     aria-current={u.id === selected ? "true" : undefined}>
-                  <td className="p-3">{u.email}</td>
+                  <td className="p-3">
+                    {/* Name with the email underneath: two accounts named alike stay distinguishable. */}
+                    {displayNameOf(u) ? (
+                      <>
+                        <span className="block font-medium text-slate-900">{displayNameOf(u)}</span>
+                        <span className="block break-all text-xs text-slate-600" data-testid="role-row-email">{u.email}</span>
+                      </>
+                    ) : <span className="break-all">{u.email}</span>}
+                  </td>
                   <td className="p-3">
                     {(() => {
                       const all = heldOf(u);

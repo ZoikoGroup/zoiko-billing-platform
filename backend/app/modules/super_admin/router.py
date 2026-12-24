@@ -6,6 +6,7 @@ management (org admins / billing admins), admin-initiated password resets,
 and PlatformSetting configuration.
 """
 
+from app.core.people import person_label
 from app.core.time_utils import utc_now_naive
 import logging
 from datetime import date, datetime, timedelta
@@ -621,7 +622,7 @@ class PlatformRolesSaveResponse(BaseModel):
 
 
 def _who_can_approve(pending: dict) -> str:
-    names = [a["name"] for a in pending.get("approvers") or []]
+    names = [a.get("label") or a["name"] for a in pending.get("approvers") or []]
     if not names:
         return "no other active Platform Administrator can approve it yet"
     if len(names) == 1:
@@ -2866,6 +2867,7 @@ def list_platform_audit_logs(
                 id=log.id,
                 actor_id=log.actor_id,
                 actor_email=actor.email if actor else None,
+                actor_label=person_label(actor),
                 actor_role=log.actor_role,
                 action=log.action.value if hasattr(log.action, "value") else str(log.action),
                 entity_type=log.entity_type,
@@ -2973,6 +2975,7 @@ def list_subscription_audit_logs(
                 id=log.id,
                 actor_id=log.actor_id,
                 actor_email=actor.email if actor else None,
+                actor_label=person_label(actor),
                 action=log.action.value if hasattr(log.action, "value") else str(log.action),
                 lifecycle_event=_subscription_lifecycle_event(
                     log.action.value if hasattr(log.action, "value") else str(log.action),

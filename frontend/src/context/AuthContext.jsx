@@ -50,6 +50,16 @@ export function AuthProvider({ children }) {
     return loggedInUser;
   }, []);
 
+  // A profile change the server confirmed (e.g. the staff display name): merge it into the signed-in user, nothing else.
+  const updateUser = useCallback((changes) => {
+    setUser((cur) => {
+      if (!cur) return cur;
+      const next = { ...cur, ...changes };
+      setStoredUser(next);
+      return next;
+    });
+  }, []);
+
   const logout = useCallback(async () => {
     clearSession();
     clearTenantCaches();
@@ -70,6 +80,7 @@ export function AuthProvider({ children }) {
     isAuthenticated: Boolean(getAccessToken()),
     login,
     logout,
+    updateUser,
     hasRole,
   };
 

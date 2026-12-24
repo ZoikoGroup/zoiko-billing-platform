@@ -9,6 +9,7 @@ The moment a second Platform Administrator is active the normal rule applies aga
 Never bypassed, for the owner either: tax roles (never self-granted), the tax_reviewer + tax_publisher conflict, MFA, and the per-item
 maker != checker rule on tax and certification actions (none of which this module touches).
 """
+from app.core.people import person_label
 from sqlalchemy import and_, exists, or_
 from sqlalchemy.orm import Session
 
@@ -124,7 +125,8 @@ def readiness(db: Session, actor) -> dict:
         "owner_email_configured": configured,                       # true/false only: the address itself is never returned
         "you_are_owner": owner,
         "active_platform_admins_count": len(others) + (1 if is_platform_administrator(actor) and actor.is_active else 0),
-        "other_active_platform_admins": [{"name": f"{u.first_name} {u.last_name}".strip(), "email": u.email} for u in others],
+        "other_active_platform_admins": [{"name": f"{u.first_name or ''} {u.last_name or ''}".strip(), "email": u.email,
+                                          "label": person_label(u)} for u in others],
         "mfa_enrolled": mfa,
         "mfa_off_by_setting": mfa_off,
         "bootstrap_applies": applies_now,

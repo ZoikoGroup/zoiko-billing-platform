@@ -305,12 +305,12 @@ describe("held role changes (24 Dec 2026)", () => {
     expect(screen.getByTestId("needs-approval-note")).toHaveTextContent("Adding Tax Publisher needs approval by another Platform Administrator.");
     svc.listRoleChanges.mockResolvedValue({ changes: [HELD] });                                   // what the quiet re-read returns after the save
     fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
-    expect(await screen.findByTestId("roles-toast")).toHaveTextContent("Change sent for approval — Ben Staff can approve");
+    expect(await screen.findByTestId("roles-toast")).toHaveTextContent("Change sent for approval — Ben Staff (ben@x.test) can approve");
     expect(screen.queryByRole("heading", { name: /Platform roles for/ })).toBeNull();
     expect(row(2)).toHaveTextContent("Support Operator");
     expect(row(2)).not.toHaveTextContent("Tax Publisher,");
     expect(within(row(2)).getByTestId("pending-approval")).toHaveTextContent("Pending approval");
-    expect(within(row(2)).getByTestId("pending-approval")).toHaveTextContent("Adds Tax Publisher · Ben Staff can approve");
+    expect(within(row(2)).getByTestId("pending-approval")).toHaveTextContent("Adds Tax Publisher · Ben Staff (ben@x.test) can approve");
   });
 
   it("a plain grant needs no approval note and the toast just says saved", async () => {
@@ -331,7 +331,7 @@ describe("held role changes (24 Dec 2026)", () => {
     svc.listPlatformUsers.mockResolvedValue({ users: users.map((u) => (u.id === 2 ? { ...u, platform_roles: ["support_operator", "auditor"] } : u)) });
     fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
     expect(await screen.findByTestId("roles-toast"))
-      .toHaveTextContent("Roles saved for sig@x.test. Tax Publisher sent for approval — Ben Staff can approve");
+      .toHaveTextContent("Roles saved for sig@x.test. Tax Publisher sent for approval — Ben Staff (ben@x.test) can approve");
     expect(row(2)).toHaveTextContent("Auditor");
     expect(within(row(2)).getByTestId("pending-approval")).toBeInTheDocument();
   });
@@ -395,6 +395,21 @@ describe("held role changes (24 Dec 2026)", () => {
   it("the editor says when a change for this person is already waiting", async () => {
     svc.getPlatformRole.mockResolvedValue({ gates: [], pending_tenant_proposals: 0, other_active_tenant_tax_approvers: 0, pending_change: HELD });
     await open();
-    expect(await screen.findByTestId("editor-pending-change")).toHaveTextContent("Waiting for approval: Adds Tax Publisher. Ben Staff can approve.");
+    expect(await screen.findByTestId("editor-pending-change")).toHaveTextContent("Waiting for approval: Adds Tax Publisher. Ben Staff (ben@x.test) can approve.");
+  });
+});
+
+describe("names with emails (24 Dec 2026)", () => {
+  it("shows the email under a staff member's name, and the email alone when there is no name", async () => {
+    svc.listPlatformUsers.mockResolvedValue({ users: [
+      { id: 2, email: "sig@x.test", first_name: "Sig", last_name: "Nal", role: "super_admin", platform_role: "support_operator" },
+      { id: 5, email: "noname@x.test", role: "super_admin", platform_role: "auditor" },
+    ] });
+    render(<MemoryRouter><PlatformRolesPage /></MemoryRouter>);
+    expect(await screen.findByText("Sig Nal")).toBeInTheDocument();
+    const emails = screen.getAllByTestId("role-row-email");
+    expect(emails).toHaveLength(1);
+    expect(emails[0]).toHaveTextContent("sig@x.test");
+    expect(screen.getByText("noname@x.test")).toBeInTheDocument();
   });
 });
