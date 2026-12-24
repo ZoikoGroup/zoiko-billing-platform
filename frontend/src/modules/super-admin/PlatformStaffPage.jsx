@@ -8,7 +8,7 @@ import { EmptyState, Skeleton, StatusPill } from "../../components/saas-ui";
 import { ErrorState } from "../../components/billing-shared";
 import { useMfaSettings } from "../../service/mfaSettings";
 import { PLATFORM_ROLE_LABELS, platformRolesOf } from "../../config/roles";
-import { listPlatformUsers } from "../../service/platformRoleService";
+import { listPlatformUsers, listRoleChanges } from "../../service/platformRoleService";
 import {
   approveStaffInvite, copyStaffInviteLink, createStaffSetupLink, getStaffInviteConfig, listStaffInvites, rejectStaffInvite, requestStaffInvite, resendStaffInvite,
   setStaffActive, withdrawStaffInvite,
@@ -16,6 +16,8 @@ import {
 import { useStepUp } from "../tax-control-center/shared";
 import ApprovalReadinessPanel from "./ApprovalReadinessPanel";
 import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
+import RoleChangeReviewDialog from "./RoleChangeReviewDialog";
+import { changeSummary } from "./roleChangeText";
 import SetupLinkDialog from "./SetupLinkDialog";
 import StaffInvitePanel from "./StaffInvitePanel";
 import StaffReasonDialog from "./StaffReasonDialog";
@@ -60,11 +62,13 @@ function Person({ user, isMe }) {
   );
 }
 
-function StaffRow({ user, me, busy, onSetupLink, onEditRoles, onDeactivate }) {
+function StaffRow({ user, me, busy, pendingFor, onSetupLink, onEditRoles, onDeactivate, onReview }) {
   const isMe = user.id === me.id;
   const status = accountStatus(user);
   const active = status.key !== "deactivated";
+  const pending = pendingFor ? pendingFor(user.id) : null;
   const items = [
+    ...(pending ? [{ key: "review", label: "Review pending change", icon: ShieldCheck, onClick: () => onReview(pending) }] : []),
     ...(active && !isMe ? [{ key: "link", label: "Copy password setup link", icon: Link2, onClick: () => onSetupLink(user), disabled: busy }] : []),
     { key: "roles", label: "Edit roles", icon: KeyRound, onClick: () => onEditRoles(user) },
     ...(active && !isMe ? [{ key: "off", label: "Deactivate", icon: Ban, danger: true, onClick: () => onDeactivate(user), disabled: busy }] : []),
@@ -77,7 +81,12 @@ function StaffRow({ user, me, busy, onSetupLink, onEditRoles, onDeactivate }) {
         <p className="mt-1 text-xs text-slate-600 md:hidden" title={exactTime(user.last_login_at)}>Last sign-in: {lastSignIn(user.last_login_at)}</p>
       </td>
       <td className="hidden px-4 py-3 md:table-cell"><RoleChips roles={holds(user)} /></td>
-      <td className="px-4 py-3"><StatusPill tone={status.tone}>{status.label}</StatusPill></td>
+      <td className="px-4 py-3">
+        <span className="flex flex-col items-start gap-1">
+          <StatusPill tone={status.tone}>{status.label}</StatusPill>
+          {pending ? <StatusPill tone="amber" title={changeSummary(pending)} data-testid="staff-pending-approval">Pending approval</StatusPill> : null}
+        </span>
+      </td>
       <td className="hidden whitespace-nowrap px-4 py-3 text-sm text-slate-700 md:table-cell" title={exactTime(user.last_login_at)}>{lastSignIn(user.last_login_at)}</td>
       <td className="px-2 py-3 text-right">
         <OverflowMenu label={`Actions for ${user.email}`} items={items} className="inline-block" />
@@ -157,7 +166,7 @@ export default function PlatformStaffPage() {
   const me = getStoredUser();
   const navigate = useNavigate();
   const allowed = platformRolesOf(me).includes("platform_administrator");
-  const stepUp = useStepUp();
+  const stepUp = useStepUp("Approving Zoiko staff access needs a fresh authenticator code.");
   const [config, setConfig] = useState(null);
   const [invites, setInvites] = useState([]);
   const [staff, setStaff] = useState([]);
@@ -176,12 +185,16 @@ export default function PlatformStaffPage() {
   const [deactivating, setDeactivating] = useState(null);
   const [rejecting, setRejecting] = useState(null);
   const [dialogError, setDialogError] = useState(null);
+  const [changes, setChanges] = useState([]);                          // held platform-role grants (24 Dec 2026)
+  const [reviewing, setReviewing] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const [cfg, inv, users] = await Promise.all([getStaffInviteConfig(), listStaffInvites(), listPlatformUsers()]);
+      const [cfg, inv, users, held] = await Promise.all([getStaffInviteConfig(), listStaffInvites(), listPlatformUsers(),
+        Promise.resolve().then(() => listRoleChanges()).catch(() => null)]);
       setConfig(cfg); setInvites(inv?.invites || []);
+      if (held) setChanges(held.changes || []);
       setStaff((users?.users || []).filter((u) => u.role === "super_admin"));
     } catch (err) {
       setError(errText(err, "Could not load Zoiko staff."));
@@ -244,6 +257,8 @@ export default function PlatformStaffPage() {
   invites.forEach((i) => byTab[inviteTab(i)].push(i));
   const rowProps = {
     me, busy,
+    pendingFor: (id) => changes.find((c) => c.target_user_id === id) || null,
+    onReview: (c) => setReviewing(c),
     onSetupLink: (u) => showLink(() => createStaffSetupLink(u.id), "setup", u.email),
     onEditRoles: (u) => navigate(`/super-admin/platform-roles?user=${u.id}`),
     onDeactivate: (u) => { setDialogError(null); setDeactivating(u); },
@@ -337,6 +352,8 @@ export default function PlatformStaffPage() {
       <OwnerSelfApprovalDialog open={Boolean(ownerFor)} busy={busy} what={ownerFor ? `Invitation for ${ownerFor.email}` : ""}
         onCancel={() => setOwnerFor(null)} onConfirm={(reason) => approveAsOwner(ownerFor, reason)} />
       <SetupLinkDialog data={linkDialog} onClose={() => setLinkDialog(null)} />
+      <RoleChangeReviewDialog change={reviewing} onClose={() => setReviewing(null)}
+        onDone={(message) => { setReviewing(null); setNotice(message); load(); }} />
       {stepUp.modal}
     </div>
   );

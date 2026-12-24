@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { getApprovalReadiness } from "../../service/staffInviteService";
+import { changeSummary, whoCanApprove } from "./roleChangeText";
 
 /* "Why can't I approve?" (24 Dec 2026). Read-only: one tick or cross per rule the owner approval needs, with the fix in plain words.
  * The server is the authority; this only explains. It never shows the owner email setting, only whether it is set. */
@@ -18,6 +19,24 @@ export function pendingHints(readiness, invites) {
     .filter((p) => p.gives_platform_administrator && (p.status === undefined || p.status === "pending") && !p.expired)
     .filter((p) => !current.has(p.id) || current.get(p.id) === "pending")
     .map((p) => `${p.name || p.email} can approve this once their invite is accepted and they have Platform Administrator.`);
+}
+
+// Held grants of sensitive platform roles (24 Dec 2026) and who can decide each one.
+export function roleChangeLines(readiness) {
+  return (readiness?.pending_role_changes || []).map((c) => ({
+    id: c.id,
+    text: `Role change for ${c.target_email} (${changeSummary(c)}): ${
+      c.you_can_decide ? "you can approve it" : c.requested_by_you ? `you proposed it; ${whoCanApprove(c.approvers)}` : whoCanApprove(c.approvers)}.`,
+  }));
+}
+
+function RoleChangeList({ lines }) {
+  if (!lines.length) return null;
+  return (
+    <ul className="mt-2 space-y-1 text-xs text-slate-800" data-testid="pending-role-changes">
+      {lines.map((l) => <li key={l.id}><span className="font-semibold text-amber-900">Pending approval: </span>{l.text}</li>)}
+    </ul>
+  );
 }
 
 // compact: the Zoiko staff page's one-line card ("✓ x can approve your requests", owner route collapsed).
@@ -70,6 +89,7 @@ export default function ApprovalReadinessPanel({ compact = false, invites, refre
           </details>
         </div>
         {hints.length ? <ul className="mt-1 space-y-1 text-xs text-slate-700" data-testid="pending-hints">{hints.map((h) => <li key={h}>{h}</li>)}</ul> : null}
+        <RoleChangeList lines={roleChangeLines(data)} />
       </section>
     );
   }
@@ -107,6 +127,7 @@ export default function ApprovalReadinessPanel({ compact = false, invites, refre
         </ul>
       </details>
       {hints.length ? <ul className="mt-2 space-y-1 text-xs text-slate-700" data-testid="pending-hints">{hints.map((h) => <li key={h}>{h}</li>)}</ul> : null}
+      <RoleChangeList lines={roleChangeLines(data)} />
     </section>
   );
 }

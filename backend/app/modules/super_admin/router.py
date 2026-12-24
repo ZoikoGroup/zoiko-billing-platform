@@ -601,15 +601,51 @@ def get_platform_role(
 
     from app.modules.super_admin import owner_bootstrap as ob
 
-    out = prs.describe(db, _platform_role_target(db, user_id))
+    from app.modules.super_admin import role_change_service as rcs
+
+    target = _platform_role_target(db, user_id)
+    out = prs.describe(db, target)
     out["owner_bootstrap_available"] = ob.applies(db, current_user)       # never the owner email itself
+    held = rcs.pending_for(db, target.id)
+    out["pending_change"] = rcs.view(db, held, current_user) if held is not None else None
     return out
 
 
-@router.put("/users/{user_id}/platform-role", response_model=SuccessResponse)
+class PlatformRolesSaveResponse(BaseModel):
+    """A save may apply now, be held for a second Platform Administrator, or both (24 Dec 2026)."""
+    message: str
+    applied: bool = True
+    platform_roles: list[str] = []
+    pending: Optional[dict] = None
+    held_roles: list[str] = []
+
+
+def _who_can_approve(pending: dict) -> str:
+    names = [a["name"] for a in pending.get("approvers") or []]
+    if not names:
+        return "no other active Platform Administrator can approve it yet"
+    if len(names) == 1:
+        return f"{names[0]} can approve"
+    return ", ".join(names[:-1]) + f" or {names[-1]} can approve"
+
+
+def _save_response(target: User, out: dict) -> dict:
+    pending = out.get("pending")
+    if pending is None:
+        message = f"Roles saved for {target.email}."
+    elif out.get("applied"):
+        message = (f"Roles saved for {target.email}. Adding {', '.join(out['held_roles']) or 'the gate change'} needs approval: "
+                   f"sent for approval, {_who_can_approve(pending)}.")
+    else:
+        message = f"Change sent for approval: {_who_can_approve(pending)}."
+    return {"message": message, **out}
+
+
+@router.put("/users/{user_id}/platform-role", response_model=PlatformRolesSaveResponse)
 def set_platform_role(
     user_id: int,
     platform_role: str,
+    background_tasks: BackgroundTasks,
     data: Optional[PlatformRoleChangeBody] = Body(None),
     current_user=Depends(require_capability("platform_role.manage")),
     db: Session = Depends(get_db),
@@ -647,9 +683,11 @@ def set_platform_role(
 
         require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
 
-    prs.assign(db, current_user, target, new_role, gates=data.gates, reason=data.reason, step_up=_step_up,
-               owner_self_approve=data.owner_self_approve)
-    return {"message": f"Platform role for {target.email} set to {new_role.value}."}
+    from app.modules.super_admin import role_change_service as rcs
+
+    out = rcs.propose(db, current_user, target, [new_role], gates=data.gates, reason=data.reason, step_up=_step_up,
+                      owner_self_approve=data.owner_self_approve, background_tasks=background_tasks)
+    return _save_response(target, out)
 
 
 class PlatformRolesBody(BaseModel):
@@ -662,11 +700,12 @@ class PlatformRolesBody(BaseModel):
     owner_self_approve: bool = False
 
 
-@router.put("/users/{user_id}/platform-roles", response_model=SuccessResponse,
-            summary="Set ALL of a Super Admin's platform roles (several allowed; conflicting pairs are refused)")
+@router.put("/users/{user_id}/platform-roles", response_model=PlatformRolesSaveResponse,
+            summary="Set ALL of a Super Admin's platform roles (a sensitive grant is held for a second Platform Administrator)")
 def set_platform_roles(
     user_id: int,
     data: PlatformRolesBody,
+    background_tasks: BackgroundTasks,
     current_user=Depends(require_capability("platform_role.manage")),
     db: Session = Depends(get_db),
 ):
@@ -688,9 +727,80 @@ def set_platform_roles(
 
         require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
 
-    out = prs.assign_roles(db, current_user, target, roles, gates=data.gates, reason=data.reason, step_up=_step_up,
-                           owner_self_approve=data.owner_self_approve)
-    return {"message": f"Platform roles for {target.email} set to {', '.join(out['platform_roles'])}."}
+    from app.modules.super_admin import role_change_service as rcs
+
+    out = rcs.propose(db, current_user, target, roles, gates=data.gates, reason=data.reason, step_up=_step_up,
+                      owner_self_approve=data.owner_self_approve, background_tasks=background_tasks)
+    return _save_response(target, out)
+
+
+# ── pending role changes (24 Dec 2026): a sensitive grant waits for a DIFFERENT Platform Administrator ───────────
+
+class RoleChangeApproveBody(BaseModel):
+    reason: Optional[str] = Field(None, max_length=500)
+    code: Optional[str] = Field(None, min_length=6, max_length=8)
+    recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+
+
+class RoleChangeRejectBody(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=500)
+
+
+@router.get("/platform-role-changes", summary="Platform role changes waiting for approval (or another status)")
+def list_platform_role_changes(
+    status: Optional[str] = Query("pending", pattern="^(pending|approved|rejected|withdrawn)$"),
+    current_user=Depends(require_any_capability("platform_role.manage", "platform_staff.manage")),
+    db: Session = Depends(get_db),
+):
+    from app.modules.super_admin import role_change_service as rcs
+
+    return {"changes": rcs.list_changes(db, current_user, status)}
+
+
+@router.post("/platform-role-changes/{request_id}/approve", summary="Approve a held role change (a different administrator, MFA)")
+def approve_platform_role_change(
+    request_id: int,
+    data: Optional[RoleChangeApproveBody] = Body(None),
+    current_user=Depends(require_capability("platform_role.manage")),
+    db: Session = Depends(get_db),
+):
+    from app.modules.super_admin import role_change_service as rcs
+
+    data = data or RoleChangeApproveBody()
+
+    def _step_up():
+        from app.modules.tax.registry_router import require_tax_step_up
+        from app.modules.tax.registry_schemas import StepUpRequest
+
+        require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
+
+    out = rcs.approve(db, current_user, request_id, step_up=_step_up, reason=data.reason)
+    return {**out, "message": f"Approved: {out['target_email']} now holds {', '.join(out['platform_roles'])}."}
+
+
+@router.post("/platform-role-changes/{request_id}/reject", summary="Reject a held role change (a reason is required)")
+def reject_platform_role_change(
+    request_id: int,
+    data: RoleChangeRejectBody,
+    current_user=Depends(require_capability("platform_role.manage")),
+    db: Session = Depends(get_db),
+):
+    from app.modules.super_admin import role_change_service as rcs
+
+    out = rcs.reject(db, current_user, request_id, data.reason)
+    return {**out, "message": f"Rejected the role change for {out['target_email']}."}
+
+
+@router.post("/platform-role-changes/{request_id}/withdraw", summary="Withdraw your own held role change")
+def withdraw_platform_role_change(
+    request_id: int,
+    current_user=Depends(require_capability("platform_role.manage")),
+    db: Session = Depends(get_db),
+):
+    from app.modules.super_admin import role_change_service as rcs
+
+    out = rcs.withdraw(db, current_user, request_id)
+    return {**out, "message": f"Withdrew the role change for {out['target_email']}."}
 
 
 @router.put("/users/{user_id}/reset-password", response_model=SuccessResponse)

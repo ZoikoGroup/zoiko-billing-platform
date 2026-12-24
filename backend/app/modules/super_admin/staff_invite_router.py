@@ -50,7 +50,15 @@ def approval_readiness(db: Session = Depends(get_db), user=Depends(get_current_s
             "gives_platform_administrator": "platform_administrator" in inv["roles"],
             "you_can_approve": (out["can_approve_own_items"] if mine else True),
         })
-    return {**out, "pending_invites": pending}
+    from app.modules.super_admin import role_change_service as rcs
+
+    # Held grants of sensitive platform roles (24 Dec 2026) and who can decide each.
+    role_changes = [{"id": c["id"], "target_email": c["target_email"], "target_label": c["target_label"],
+                     "grant_roles": c["grant_roles"], "gates": c["gates"], "requested_by_you": c["requested_by_you"],
+                     "for_you": c["for_you"], "you_can_decide": c["you_can_decide"],
+                     "approvers": [{"name": a["name"], "email": a["email"]} for a in c["approvers"]]}
+                    for c in rcs.list_changes(db, user, rcs.PENDING)]
+    return {**out, "pending_invites": pending, "pending_role_changes": role_changes}
 
 
 @router.get("/config")

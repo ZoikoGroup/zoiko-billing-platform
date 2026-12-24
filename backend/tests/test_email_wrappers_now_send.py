@@ -169,10 +169,12 @@ SENT_BY_CODE = {          # template id -> the event name at its call site (code
     "ZB-SEC-003": "identity.password_reset_requested", "ZB-SEC-004": "identity.password_changed",
     "ZB-SEC-005": "identity.mfa_enabled", "ZB-SEC-006": "identity.mfa_disabled", "ZB-SEC-010": "identity.account_locked",
     "ZB-SEC-017": "identity.mfa_reset_by_admin", "ZB-SEC-018": "privileged_access.requested", "ZB-SEC-019": "identity.mfa_changed",
+    "ZB-SEC-020": "platform_role.change_requested",
 }
 CTX = {"recipient_first_name": "A", "reset_url": "u", "verify_url": "u", "signin_code": "123456", "settings_url": "u",
        "organization_name": "o", "reason": "r", "ticket_reference": "t", "requested_minutes": 30, "access_review_url": "u",
-       "account_label": "a", "change_description": "c", "changed_at": "now", "ip_hint": "x"}
+       "account_label": "a", "change_description": "c", "changed_at": "now", "ip_hint": "x",
+       "target_label": "t", "change_summary": "adds tax_publisher", "proposer_label": "p"}
 
 
 def test_every_sec_catalogue_row_matches_its_renderer_and_call_site():

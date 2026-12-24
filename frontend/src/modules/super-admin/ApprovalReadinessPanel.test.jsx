@@ -152,4 +152,17 @@ describe("Why can't I approve?", () => {
     expect(await screen.findByTestId("approvers")).toHaveTextContent("✓ info@zoikobilling.test can approve your requests");
     expect(screen.getByTestId("self-approval")).not.toHaveAttribute("open");
   });
+
+  it("lists held platform-role changes and who can approve each (24 Dec 2026)", async () => {
+    get.mockResolvedValue({ ...base, can_approve_own_items: false, other_active_platform_admins: [{ email: "b@x.test" }],
+      pending_role_changes: [
+        { id: 1, target_email: "tess@x.test", grant_roles: ["tax_publisher"], gates: null, requested_by_you: true, you_can_decide: false,
+          approvers: [{ name: "Ben Staff", email: "b@x.test" }, { name: "Cy Staff", email: "c@x.test" }] },
+        { id: 2, target_email: "gil@x.test", grant_roles: [], gates: ["G1", "G3"], requested_by_you: false, you_can_decide: true, approvers: [] },
+      ] });
+    render(<MemoryRouter><ApprovalReadinessPanel compact /></MemoryRouter>);
+    const list = await screen.findByTestId("pending-role-changes");
+    expect(list).toHaveTextContent("Role change for tess@x.test (Adds Tax Publisher): you proposed it; Ben Staff or Cy Staff can approve.");
+    expect(list).toHaveTextContent("Role change for gil@x.test (gates G1, G3): you can approve it.");
+  });
 });

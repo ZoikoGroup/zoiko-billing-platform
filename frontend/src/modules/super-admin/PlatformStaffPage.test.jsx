@@ -10,12 +10,17 @@ const { current, svc, run } = vi.hoisted(() => ({
     getStaffInviteConfig: vi.fn(), listStaffInvites: vi.fn(), requestStaffInvite: vi.fn(), approveStaffInvite: vi.fn(),
     rejectStaffInvite: vi.fn(), withdrawStaffInvite: vi.fn(), createStaffSetupLink: vi.fn(), copyStaffInviteLink: vi.fn(), resendStaffInvite: vi.fn(),
     setStaffActive: vi.fn(), listPlatformUsers: vi.fn(), getApprovalReadiness: vi.fn(),
+    listRoleChanges: vi.fn(), approveRoleChange: vi.fn(), rejectRoleChange: vi.fn(), withdrawRoleChange: vi.fn(),
   },
   run: vi.fn(),
 }));
 vi.mock("../../api/client", async (importOriginal) => ({ ...(await importOriginal()), getStoredUser: () => current.user }));
 vi.mock("../../service/staffInviteService", () => svc);
-vi.mock("../../service/platformRoleService", () => ({ listPlatformUsers: (...a) => svc.listPlatformUsers(...a) }));
+vi.mock("../../service/platformRoleService", () => ({
+  listPlatformUsers: (...a) => svc.listPlatformUsers(...a), listRoleChanges: (...a) => svc.listRoleChanges(...a),
+  approveRoleChange: (...a) => svc.approveRoleChange(...a), rejectRoleChange: (...a) => svc.rejectRoleChange(...a),
+  withdrawRoleChange: (...a) => svc.withdrawRoleChange(...a),
+}));
 const mfaFlags = vi.hoisted(() => ({ staffRequired: true }));
 vi.mock("../../service/mfaSettings", () => ({ useMfaSettings: () => ({ tenantEnabled: true, staffRequired: mfaFlags.staffRequired, loaded: true }) }));
 vi.mock("../tax-control-center/shared", () => ({ useStepUp: () => ({ run, modal: null }) }));
@@ -68,6 +73,7 @@ describe("Zoiko staff page (team layout)", () => {
     svc.listStaffInvites.mockResolvedValue({ invites: INVITES });
     svc.listPlatformUsers.mockResolvedValue({ users: USERS });
     svc.getApprovalReadiness.mockResolvedValue(READINESS);
+    svc.listRoleChanges.mockResolvedValue({ changes: [] });
     run.mockImplementation((fn) => fn({ code: "123456" }));
   });
   afterEach(cleanup);
@@ -98,7 +104,7 @@ describe("Zoiko staff page (team layout)", () => {
     svc.listStaffInvites.mockResolvedValue({ invites: INVITES.map((i) => (i.id === 11 ? { ...i, status: "withdrawn" } : i)) });
     fireEvent.click(screen.getByRole("button", { name: "Withdraw invitation for bo@zoikogroup.com" }));
     await waitFor(() => expect(screen.queryByText(/Bo Li can approve/)).toBeNull());     // gone without a page reload
-    expect(svc.getApprovalReadiness.mock.calls.length).toBeGreaterThan(calls);
+    await waitFor(() => expect(svc.getApprovalReadiness.mock.calls.length).toBeGreaterThan(calls));   // re-asked after the reload
   });
 
   it("staff accounts come first: initials, name, email, role chips, status badge, last sign-in, You tag", async () => {
@@ -336,6 +342,33 @@ describe("Zoiko staff page (team layout)", () => {
     svc.listStaffInvites.mockRejectedValue({ detail: "Server unavailable" });
     mount();
     expect(await screen.findByText(/Server unavailable/)).toBeInTheDocument();
+  });
+
+  it("a held role change shows Pending approval on the row; the menu reviews it and the other admin approves with MFA", async () => {
+    svc.listRoleChanges.mockResolvedValue({ changes: [{
+      id: 31, status: "pending", target_user_id: 5, target_email: "new@zoikogroup.com", grant_roles: ["tax_publisher"], gates: null,
+      remove_on_approval: [], reason: "Month-end cover", requested_by: 6, requested_by_label: "Bea Admin (b@zoikogroup.com)",
+      requested_at: "2026-12-24T09:00:00Z", approvers: [{ name: "Pat Admin", email: "me@zoikogroup.com" }],
+      requested_by_you: false, for_you: false, you_can_decide: true }] });
+    svc.approveRoleChange.mockResolvedValue({ message: "Approved: new@zoikogroup.com now holds auditor, tax_publisher." });
+    mount();
+    await screen.findByText("new@zoikogroup.com");
+    expect(within(rowOf("new@zoikogroup.com")).getByTestId("staff-pending-approval")).toHaveTextContent("Pending approval");
+    expect(within(rowOf("b@zoikogroup.com")).queryByTestId("staff-pending-approval")).toBeNull();
+    openMenu("b@zoikogroup.com");
+    expect(screen.queryByRole("menuitem", { name: "Review pending change" })).toBeNull();
+    fireEvent.keyDown(document.activeElement || document.body, { key: "Escape" });
+    openMenu("new@zoikogroup.com");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Review pending change" }));
+    const dialog = await screen.findByRole("dialog", { name: "Review pending change" });
+    expect(within(dialog).getByTestId("role-change-details")).toHaveTextContent("Tax Publisher");
+    expect(within(dialog).getByText("Month-end cover")).toBeInTheDocument();
+    expect(within(dialog).getByText("Pat Admin can approve.")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Approve change" }));
+    await waitFor(() => expect(svc.approveRoleChange).toHaveBeenCalledWith(31, { code: "123456" }));
+    expect(run).toHaveBeenCalled();                                                              // through the MFA step-up
+    expect(await screen.findByText("Approved: new@zoikogroup.com now holds auditor, tax_publisher.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Review pending change" })).toBeNull();
   });
 
   it("only a platform administrator sees it", () => {

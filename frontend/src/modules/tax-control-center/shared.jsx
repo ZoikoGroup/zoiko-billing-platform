@@ -282,7 +282,9 @@ export function InlineError({ message, reference }) {
 
 export const STEP_UP_ERROR = "TAX_REGISTRY_STEP_UP_REQUIRED";
 
-function StepUpModal({ open, onCancel, onSubmit, busy, error }) {
+const TAX_STEP_UP_TEXT = "Approving and publishing tax registry changes needs a fresh authenticator code.";
+
+function StepUpModal({ open, onCancel, onSubmit, busy, error, description = TAX_STEP_UP_TEXT }) {
   const [useRecovery, setUseRecovery] = useState(false);
   const [value, setValue] = useState("");
   const inputId = useId();
@@ -293,7 +295,7 @@ function StepUpModal({ open, onCancel, onSubmit, busy, error }) {
       onClose={onCancel}
       onSubmit={() => onSubmit(useRecovery ? { recovery_code: value.trim() } : { code: value.trim() })}
       title="Confirm with MFA"
-      description="Approving and publishing tax registry changes needs a fresh authenticator code."
+      description={description}
       icon={KeyRound}
       busy={busy}
       error={error}
@@ -333,7 +335,8 @@ function StepUpModal({ open, onCancel, onSubmit, busy, error }) {
  * action once with it. Resolves with the action's result, or null when the
  * user cancels; other errors reject.
  */
-export function useStepUp() {
+/** `description` explains what the code confirms (default: tax registry approvals). */
+export function useStepUp(description) {
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -376,7 +379,7 @@ export function useStepUp() {
 
   // A new key per prompt gives the modal fresh state each time it opens (no reset-on-open effect that could
   // run after the user has typed and leave the required input empty).
-  const modal = <StepUpModal key={pending ? pending.id : "closed"} open={Boolean(pending)} onCancel={cancel} onSubmit={submit} busy={busy} error={error} />;
+  const modal = <StepUpModal key={pending ? pending.id : "closed"} open={Boolean(pending)} onCancel={cancel} onSubmit={submit} busy={busy} error={error} description={description} />;
   return { run, modal };
 }
 
