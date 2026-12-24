@@ -7,7 +7,7 @@ import io
 import json
 import os
 import re
-from datetime import date
+from datetime import datetime, date
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -112,6 +112,7 @@ def _non_uk_texts(db) -> dict:
             .replace(f"#{inv.id}", "#<invoice id>")
         q = make_quotation(db, w["org"].id, w["customer"].id, currency=inv.currency, quote_number=f"QUO-NUK-{key}")
         q.issue_date, q.valid_until = date(2026, 11, 2), date(2026, 12, 2)
+        q.created_at = datetime(2026, 12, 23, 12, 0, 0)   # the PDF's Issue Date; fixed so the snapshot never ages
         qi = make_quotation_item(db, w["org"].id, q.id, description="Consulting services", unit_price="1000.00",
                                  total_amount="1000.00")
         db.commit()
