@@ -1870,6 +1870,8 @@ class ContractCreate(BaseModel):
     billing_day: int = 1
     payment_terms: str = "net_30"
     value: Decimal = Decimal("0")
+    # UK Part C, C3: document-level discount in percent, applied to invoices generated from the contract.
+    discount_percentage: Decimal = Field(Decimal("0"), ge=0, le=100)
     currency: Optional[str] = None
     signed_by_customer: bool = False
     signed_by_org: bool = False
@@ -1891,6 +1893,7 @@ class ContractUpdate(BaseModel):
     billing_day: Optional[int] = None
     payment_terms: Optional[str] = None
     value: Optional[Decimal] = None
+    discount_percentage: Optional[Decimal] = Field(None, ge=0, le=100)
     currency: Optional[str] = None
     signed_by_customer: Optional[bool] = None
     signed_by_org: Optional[bool] = None
@@ -1924,6 +1927,7 @@ class ContractResponse(BaseModel):
     billing_day: Optional[int] = None
     payment_terms: Optional[str] = None
     value: Decimal
+    discount_percentage: Decimal = Decimal("0")
     currency: str
     signed_by_customer: bool
     signed_by_org: bool
@@ -1937,6 +1941,10 @@ class ContractResponse(BaseModel):
     updated_by: Optional[int]
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
+    # UK Part C, C4: set only on the activation response (None elsewhere). subscription_warning explains why no
+    # subscription was created, or that a UK VAT seller's contract without lines bills no VAT.
+    subscription_created: Optional[bool] = None
+    subscription_warning: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -4431,7 +4439,17 @@ class BillingConfigurationResponse(BaseModel):
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
 
+    # UK Part B, B2: read-only, from the tenant's billing.discount_before_tax rollout flag (not stored here), so the
+    # invoice, quote and contract screens preview totals the way the server will calculate them.
+    discount_before_tax: bool = False
+
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def _discount_before_tax(self):
+        from app.modules.billing.services.calculation_service import discount_before_tax_enabled
+        self.discount_before_tax = discount_before_tax_enabled(self.organization_id)
+        return self
 
     @field_validator("tax_number", "business_registration_number", "gst_number", "vat_number", "pan_number",
                      "tin_number", mode="before")

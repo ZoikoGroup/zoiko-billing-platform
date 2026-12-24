@@ -596,7 +596,8 @@ def test_context_builder_reads_only(w):
     assert (db.query(BillingAuditLog).count(), db.query(BillingCustomer).count()) == before
 
 
-def test_quote_context_works_and_reports_its_missing_tax_date(w):
+def test_quote_context_works_and_uses_the_quotation_date_as_tax_date(w):
+    """D-UKD-15: a quotation's tax date is the day it was made, so it is never missing."""
     db, org = w["db"], w["org"]
     customer = make_customer(db, org.id)
     quote = make_quotation(db, org.id, customer.id, quote_number="Q-CTX")
@@ -605,7 +606,8 @@ def test_quote_context_works_and_reports_its_missing_tax_date(w):
     db.commit()
     ctx = build_tax_context(db, org.id, "quote", quote.id)
     assert ctx["document"]["type"] == "quote"
-    assert "TAX_DATE_MISSING" in {i["code"] for i in ctx["issues"]}
+    assert ctx["document"]["tax_date"] == quote.created_at.date()
+    assert "TAX_DATE_MISSING" not in {i["code"] for i in ctx["issues"]}
 
 
 # ── Context fingerprint (change C) ──────────────────────────────────────

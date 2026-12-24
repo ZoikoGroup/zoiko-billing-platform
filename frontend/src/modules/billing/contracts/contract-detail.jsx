@@ -1,6 +1,6 @@
 import useCapabilities from "../../../hooks/useCapabilities";
 import { useState, useEffect, useCallback } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import {
   ArrowLeft, FileText, RefreshCw, AlertCircle, Loader2, Play, Ban, RotateCcw, FileText as FileTextIcon, User,
   Package, CreditCard, Clock, Activity, File, FileEdit, Calendar, Hash,
@@ -13,6 +13,8 @@ import { contractApi, customerApi, invoiceApi, subscriptionApi, auditApi } from 
 import { formatDisplayCurrency, formatDisplayDate, extractArray, deductionSign, parseInstant } from "../../../utils/billing-helpers";
 import { useTerminology } from "../utils/TerminologyContext";
 import InfoRow from "../utils/InfoRow";
+import { summarizeDocumentTotals } from "../utils/calculation-engine";
+import useDiscountBeforeTax from "../utils/useDiscountBeforeTax";
 
 function StatusBadge({ status }) {
   const icons = { active: Play, pending: Clock, draft: FileTextIcon, expired: Clock, terminated: XCircle, cancelled: Ban };
@@ -70,9 +72,11 @@ export default function ContractDetailPage() {
   const auditList = (query) => (can("audit_log.read") ? auditApi.list(query) : Promise.resolve([]));
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { singular } = useTerminology();
 
   const [contract, setContract] = useState(null);
+  const discountBeforeTax = useDiscountBeforeTax();
   const [customer, setCustomer] = useState(null);
   const [invoices, setInvoices] = useState([]);
   const [subscriptions, setSubscriptions] = useState([]);
@@ -81,6 +85,9 @@ export default function ContractDetailPage() {
   const [amendments, setAmendments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // UK Part C, C4: what the server said about the subscription when the contract was activated (also handed over
+  // by the create screen after "Create and activate").
+  const [subscriptionNotice, setSubscriptionNotice] = useState(location.state?.subscriptionWarning || null);
   const [actionLoading, setActionLoading] = useState(null);
   const [activeTab, setActiveTab] = useState("overview");
 
@@ -127,7 +134,8 @@ export default function ContractDetailPage() {
     try {
       setActionLoading(action);
       setError(null);
-      await actionFn();
+      const result = await actionFn();
+      if (action === "activate") setSubscriptionNotice(result?.subscription_warning || null);
       await fetchContract({ silent: true });
     } catch (err) {
       setError(err?.detail || err?.message || `Failed to ${action} contract`);
@@ -430,10 +438,13 @@ export default function ContractDetailPage() {
 
   const renderPricing = () => {
     const products = contractItems;
-    const subtotal = products.reduce((s, i) => s + parseFloat(i.quantity || 1) * parseFloat(i.unit_price || 0), 0);
-    const discAmt = products.reduce((s, i) => s + parseFloat(i.discount_amount || 0), 0);
-    const taxAmt = products.reduce((s, i) => s + parseFloat(i.tax_amount || 0), 0);
-    const total = subtotal - discAmt + taxAmt;
+    // UK Part C, C3: the shared document calculation with the contract discount (the figures behind contract.value).
+    const doc = summarizeDocumentTotals(products, contract.discount_percentage, { discountBeforeTax });
+    const subtotal = doc.grossSubtotal;
+    const discAmt = doc.discount;
+    const taxAmt = doc.tax;
+    const total = doc.total;
+    const contractDiscountPct = parseFloat(contract.discount_percentage || 0);
     return (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white rounded-3xl border border-slate-200 p-6">
@@ -447,13 +458,19 @@ export default function ContractDetailPage() {
               <span className="text-slate-500">Discount</span>
               <span className={`font-medium ${Number(discAmt) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(discAmt)}{formatDisplayCurrency(discAmt, contract.currency)}</span>
             </div>
+            {contractDiscountPct > 0 && (
+              <div data-testid="contract-discount-row" className="flex justify-between text-xs text-slate-500 -mt-2">
+                <span>incl. contract discount ({contractDiscountPct}%)</span>
+                <span>{deductionSign(doc.documentDiscount)}{formatDisplayCurrency(doc.documentDiscount, contract.currency)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-sm">
               <span className="text-slate-500">Tax</span>
               <span className="font-medium text-slate-800">{formatDisplayCurrency(taxAmt, contract.currency)}</span>
             </div>
             <div className="flex justify-between text-base font-bold text-slate-800 border-t border-slate-200 pt-3">
               <span>Total</span>
-              <span>{formatDisplayCurrency(total, contract.currency)}</span>
+              <span data-testid="pricing-total">{formatDisplayCurrency(total, contract.currency)}</span>
             </div>
           </div>
         </div>
@@ -461,6 +478,7 @@ export default function ContractDetailPage() {
           <h3 className="text-sm font-semibold text-slate-900 mb-4 flex items-center gap-2"><Hash size={16} className="text-brand-500" /> Details</h3>
           <div className="space-y-3">
             <InfoRow label="Currency" value={contract.currency} />
+            <InfoRow label="Contract Discount" value={contractDiscountPct > 0 ? `${contractDiscountPct}%` : "—"} />
             <InfoRow label="Billing Period" value={contract.billing_period?.replace(/_/g, " ")} />
             <InfoRow label="Billing Day" value={contract.billing_day ? `Day ${contract.billing_day}` : "—"} />
             <InfoRow label="Notice Period" value={`${contract.notice_period_days || 30} days`} />
@@ -715,6 +733,12 @@ export default function ContractDetailPage() {
       {error && (
         <div className="mb-6 p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 flex items-center gap-2">
           <AlertCircle className="h-4 w-4 flex-shrink-0" /> {error}
+        </div>
+      )}
+      {subscriptionNotice && (
+        <div role="status" data-testid="subscription-warning"
+          className="mb-6 p-4 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-800 flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 flex-shrink-0" /> {subscriptionNotice}
         </div>
       )}
 

@@ -1,0 +1,390 @@
+{
+  "name": "UK Part B draft golden fixtures, GB-VAT-DOMESTIC-SERVICES version 3",
+  "label": "DRAFT - engineering expectations for adviser review; not signed evidence; never read by golden_signed",
+  "fixtures": [
+    {
+      "id": "DRAFT-UKB5-001",
+      "title": "UK digital service to a UK consumer, standard rate",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "UK-01",
+        "UK-04"
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "20",
+          "valid_from": "2011-01-04",
+          "valid_to": null,
+          "origin": "UK-01 quote: Standard rate | 20%"
+        }
+      ],
+      "case": {
+        "id": "DRAFT-UKB5-001",
+        "pack": "GB-VAT-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "GB",
+        "buyer_country": "GB",
+        "buyer_postcode": null,
+        "business": false,
+        "currency": "GBP",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2C_DIGITAL",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "20.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "20",
+            "tax": "20.00"
+          }
+        ]
+      },
+      "note": "Adviser question: is the GB billing address enough location evidence for a UK digital sale to a consumer?"
+    },
+    {
+      "id": "DRAFT-UKB5-002",
+      "title": "UK digital service to a UK VAT-registered business, standard rate",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "UK-01",
+        "UK-04"
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "20",
+          "valid_from": "2011-01-04",
+          "valid_to": null,
+          "origin": "UK-01 quote: Standard rate | 20%"
+        }
+      ],
+      "case": {
+        "id": "DRAFT-UKB5-002",
+        "pack": "GB-VAT-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "GB",
+        "buyer_country": "GB",
+        "buyer_postcode": null,
+        "business": true,
+        "currency": "GBP",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2B_DIGITAL",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "20.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "20",
+            "tax": "20.00"
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-UKB5-003",
+      "title": "Reduced-rate digital item is held (not reviewed for digital supplies)",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "UK-04"
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "20",
+          "valid_from": "2011-01-04",
+          "valid_to": null,
+          "origin": "UK-01 quote: Standard rate | 20%"
+        }
+      ],
+      "case": {
+        "id": "DRAFT-UKB5-003",
+        "pack": "GB-VAT-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "GB",
+        "buyer_country": "GB",
+        "buyer_postcode": null,
+        "business": false,
+        "currency": "GBP",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2C_DIGITAL",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "REDUCED"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      },
+      "note": "Adviser question: are any reduced or zero-rated digital items in scope (e.g. e-publications)?"
+    },
+    {
+      "id": "DRAFT-UKB5-004",
+      "title": "Northern Ireland buyer (BT postcode), services: treated like the rest of the UK",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "UK-06"
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "20",
+          "valid_from": "2011-01-04",
+          "valid_to": null,
+          "origin": "UK-01 quote: Standard rate | 20%"
+        }
+      ],
+      "case": {
+        "id": "DRAFT-UKB5-004",
+        "pack": "GB-VAT-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "GB",
+        "buyer_country": "GB",
+        "buyer_postcode": "BT1 5GS",
+        "business": false,
+        "currency": "GBP",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "20.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "20",
+            "tax": "20.00"
+          }
+        ]
+      },
+      "note": "UK-06 para 2.5: 'The Northern Ireland Protocol only applies to goods. Services are outside the scope of the protocol'."
+    },
+    {
+      "id": "DRAFT-UKB5-005",
+      "title": "Northern Ireland buyer, goods: held",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "UK-06"
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "20",
+          "valid_from": "2011-01-04",
+          "valid_to": null,
+          "origin": "UK-01 quote: Standard rate | 20%"
+        }
+      ],
+      "case": {
+        "id": "DRAFT-UKB5-005",
+        "pack": "GB-VAT-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "GB",
+        "buyer_country": "GB",
+        "buyer_postcode": "BT1 5GS",
+        "business": false,
+        "currency": "GBP",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2C_GOODS",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    },
+    {
+      "id": "DRAFT-UKB5-006",
+      "title": "Jersey address entered with country GB: held",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "UK-06"
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "20",
+          "valid_from": "2011-01-04",
+          "valid_to": null,
+          "origin": "UK-01 quote: Standard rate | 20%"
+        }
+      ],
+      "case": {
+        "id": "DRAFT-UKB5-006",
+        "pack": "GB-VAT-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "GB",
+        "buyer_country": "GB",
+        "buyer_postcode": "JE2 4WE",
+        "business": false,
+        "currency": "GBP",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      },
+      "note": "UK-06 para 2.5: 'There is no VAT in the Channel Islands or Gibraltar, which are outside the UK for VAT purposes.'"
+    },
+    {
+      "id": "DRAFT-UKB5-007",
+      "title": "UK seller, French consumer, digital: held (cross-border)",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "UK-06"
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "20",
+          "valid_from": "2011-01-04",
+          "valid_to": null,
+          "origin": "UK-01 quote: Standard rate | 20%"
+        }
+      ],
+      "case": {
+        "id": "DRAFT-UKB5-007",
+        "pack": "GB-VAT-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "GB",
+        "buyer_country": "FR",
+        "buyer_postcode": null,
+        "business": false,
+        "currency": "GBP",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2C_DIGITAL",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    },
+    {
+      "id": "DRAFT-UKB5-008",
+      "title": "UK to UK priced in EUR: held",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "UK-04"
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "20",
+          "valid_from": "2011-01-04",
+          "valid_to": null,
+          "origin": "UK-01 quote: Standard rate | 20%"
+        }
+      ],
+      "case": {
+        "id": "DRAFT-UKB5-008",
+        "pack": "GB-VAT-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "GB",
+        "buyer_country": "GB",
+        "buyer_postcode": null,
+        "business": true,
+        "currency": "EUR",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2B_SERVICES",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    }
+  ]
+}

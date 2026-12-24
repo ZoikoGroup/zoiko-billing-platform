@@ -5,7 +5,8 @@ import HRPage from "../../../components/HRPage";
 import { Button, Modal, Stepper } from "../../../components/billing-ui";
 import { quoteApi, customerApi, productApi, pricingApi } from "../../../service/billingService";
 import { formatDisplayDate, formatDisplayCurrency, extractArray, deductionSign } from "../../../utils/billing-helpers";
-import { CalculationEngine } from "../utils/calculation-engine";
+import { CalculationEngine, summarizeDiscountBeforeTax } from "../utils/calculation-engine";
+import useDiscountBeforeTax from "../utils/useDiscountBeforeTax";
 import { ErrorState, EmptyState, PageSkeleton, DashboardStatCard, DASHBOARD_KPI_GRID, DashboardDateRangeFilter, Pagination, useConfirmationDialog, StatusBadge as SharedStatusBadge } from "../../../components/billing-shared";
 import { useCurrency } from "../utils/CurrencyContext";
 import { useTerminology } from "../utils/TerminologyContext";
@@ -461,8 +462,14 @@ export default function QuotationListPage() {
     };
   };
 
+  const discountBeforeTax = useDiscountBeforeTax();
   const calcWizardTotals = () => {
     const subtotal = wizardData.items.reduce((s, item) => s + item.quantity * item.unit_price, 0);
+    if (discountBeforeTax) {
+      // UK Part B, B2: the tenant's flag is on, so the quote discount reduces each line before tax (as the server does).
+      const doc = summarizeDiscountBeforeTax(wizardData.items, wizardData.discount_percentage);
+      return { subtotal, discount: doc.discount, taxAmount: doc.tax, total: doc.total };
+    }
     const discPct = parseFloat(wizardData.discount_percentage || 0);
     const itemDisc = wizardData.items.reduce((s, item) => s + calcItemTotal(item).discAmt, 0);
     const quoteDisc = subtotal * discPct / 100;

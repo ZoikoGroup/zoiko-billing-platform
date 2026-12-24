@@ -1277,6 +1277,8 @@ class Contract(Base):
     next_billing_date   = Column(Date, nullable=True)
     payment_terms       = Column(String(50), default="net_30")
     value               = Column(Money(15, 3), default=0)
+    # UK Part C, C3: document-level discount (percent, 0-100), passed to every invoice generated from the contract.
+    discount_percentage = Column(Numeric(5, 2), nullable=False, default=0, server_default="0")
     currency            = Column(String(3), nullable=False, server_default="USD")
     signed_by_customer  = Column(Boolean, default=False)
     signed_by_org       = Column(Boolean, default=False)
@@ -1300,6 +1302,8 @@ class Contract(Base):
 
     __table_args__ = (
         UniqueConstraint("organization_id", "contract_number", name="uq_contracts_org_number"),
+        CheckConstraint("discount_percentage >= 0 AND discount_percentage <= 100",
+                        name="ck_contracts_discount_percentage_range"),
     )
 
     @property
@@ -1433,6 +1437,14 @@ class Quotation(Base):
     @property
     def converted_to_invoice_number(self):
         return self.converted_invoice.invoice_number if self.converted_invoice else None
+
+    @property
+    def tax_date(self):
+        """D-UKD-15: the date governed VAT on a quotation is worked out for. A quotation has no tax point of its own (no
+        column, no migration): it is the day the quotation was made, so the estimate stays stable. The invoice made
+        from it has its own tax date and is worked out again."""
+        created = self.created_at
+        return created.date() if created is not None else None
 
     def __repr__(self):
         return f"<Quotation id={self.id} number={self.quote_number} status={self.status}>"

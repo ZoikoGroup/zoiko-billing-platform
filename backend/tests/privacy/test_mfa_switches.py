@@ -230,3 +230,165 @@ def test_the_release_evidence_bundle_and_gate_signing_fail_while_mfa_is_off(monk
     assert cs.mfa_off_problem()
     off(monkeypatch, staff=True, tenant=False)
     assert reb._mfa_check()["status"] == "FAIL"
+
+
+# ── UK Part C, C5: which privileged actions ask for a code, under the three settings states ──────────────────────
+# S1 "all off" (the shipped defaults), S2 TENANT_MFA_ENABLED + SUPER_ADMIN_MFA_REQUIRED on, S3 those two plus
+# MFA_STEP_UP_ENABLED. Each row of the table in PROGRESS.md (D-UKC) is proved here; nothing above is changed.
+
+STATES = {
+    "S1_all_off": dict(TENANT_MFA_ENABLED=False, SUPER_ADMIN_MFA_REQUIRED=False, MFA_STEP_UP_ENABLED=False),
+    "S2_tenant_and_staff_on": dict(TENANT_MFA_ENABLED=True, SUPER_ADMIN_MFA_REQUIRED=True, MFA_STEP_UP_ENABLED=False),
+    "S3_all_on": dict(TENANT_MFA_ENABLED=True, SUPER_ADMIN_MFA_REQUIRED=True, MFA_STEP_UP_ENABLED=True),
+}
+
+
+def _state(monkeypatch, name):
+    for key, value in STATES[name].items():
+        monkeypatch.setattr(settings, key, value, raising=False)
+    monkeypatch.setattr(settings, "MFA_STEP_UP_BYPASS", False, raising=False)
+
+
+def _outcome(db, fn):
+    """'no code (audited)', 'no code (silent)' or 'code asked' for a step-up call made without a code."""
+    before = len(_events(db, mfa_switch.STAFF_EVENT)) + len(_events(db, mfa_switch.TENANT_EVENT))
+    try:
+        fn()
+    except ZoikoException:
+        return "code asked"
+    after = len(_events(db, mfa_switch.STAFF_EVENT)) + len(_events(db, mfa_switch.TENANT_EVENT))
+    return "no code (audited)" if after > before else "no code (silent)"
+
+
+def _tax_step_up(db, user):
+    from app.modules.tax.registry_router import require_tax_step_up
+    from app.modules.tax.registry_schemas import StepUpRequest
+
+    return lambda: require_tax_step_up(db, user, StepUpRequest())
+
+
+# Tax rate and rule publishing, staff invitation approval, platform role changes, owner approval (role grant),
+# release gates (certification) and rollout controls all call require_tax_step_up.
+ROUTED_THROUGH_TAX_STEP_UP = [
+    ("tax rate / rule publishing", "app.modules.tax.registry_router"),
+    ("staff invitation approval", "app.modules.super_admin.staff_invite_router"),
+    ("platform role change / owner approval", "app.modules.super_admin.router"),
+    ("release gates", "app.modules.tax.certification_router"),
+    ("rollout controls", "app.modules.super_admin.rollout_router"),
+]
+
+
+@pytest.mark.parametrize("action,module", ROUTED_THROUGH_TAX_STEP_UP)
+def test_c5_these_actions_use_the_tax_step_up(action, module):
+    import importlib
+    import inspect
+
+    assert "require_tax_step_up(" in inspect.getsource(importlib.import_module(module)), action
+
+
+@pytest.mark.parametrize("state,expected", [("S1_all_off", "no code (audited)"), ("S2_tenant_and_staff_on", "code asked"),
+                                            ("S3_all_on", "code asked")])
+def test_c5_tax_publishing_roles_invites_gates_and_rollout(db_session, monkeypatch, state, expected):
+    _state(monkeypatch, state)
+    staff = make_super_admin(db_session, "pub@zoikogroup.com", R.TAX_PUBLISHER)
+    assert _outcome(db_session, _tax_step_up(db_session, staff)) == expected
+
+
+def test_c5_tax_publishing_asks_for_the_code_itself_when_enrolled(db_session, monkeypatch):
+    """Mutation target: the 'provide a code' refusal in require_tax_step_up (not a later enrolment error)."""
+    from app.modules.auth import mfa_service
+    from app.modules.tax.registry_router import TaxStepUpRequired
+
+    _state(monkeypatch, "S2_tenant_and_staff_on")
+    monkeypatch.setattr(mfa_service, "tax_step_up_usable_at", lambda db, uid: None)      # past the cooling-off
+    staff = make_super_admin(db_session, "pub2@zoikogroup.com", R.TAX_PUBLISHER)
+    _enrol(db_session, staff)
+    with pytest.raises(TaxStepUpRequired):
+        _tax_step_up(db_session, staff)()
+
+
+@pytest.mark.parametrize("state,expected", [("S1_all_off", "no code (silent)"), ("S2_tenant_and_staff_on", "no code (silent)"),
+                                            ("S3_all_on", "code asked")])
+def test_c5_break_glass_and_circuit_breakers(db_session, monkeypatch, state, expected):
+    """verify_step_up without enforce_when_retired: only MFA_STEP_UP_ENABLED switches it on. The request schemas agree."""
+    from app.modules.super_admin.schemas import BreakGlassRequest, CircuitBreakerToggleRequest
+
+    _state(monkeypatch, state)
+    staff = make_super_admin(db_session, "ops@zoikogroup.com", R.PLATFORM_ADMINISTRATOR)
+    assert _outcome(db_session, lambda: verify_step_up(db_session, staff, None, None)) == expected
+    for schema in (BreakGlassRequest, CircuitBreakerToggleRequest):
+        fields = {k: "x" * 20 for k, f in schema.model_fields.items()
+                  if f.is_required() and f.annotation is str}
+        if "organization_id" in schema.model_fields:
+            fields["organization_id"] = 1
+        if "enabled" in schema.model_fields:
+            fields["enabled"] = True
+        try:
+            schema(**fields)
+            asked = False
+        except Exception as exc:                                       # pydantic ValidationError
+            asked = "code" in str(exc).lower()
+        assert asked is (expected == "code asked"), schema.__name__
+
+
+@pytest.mark.parametrize("state,expected", [("S1_all_off", "no code (audited)"), ("S2_tenant_and_staff_on", "code asked"),
+                                            ("S3_all_on", "code asked")])
+def test_c5_webhook_replay_and_period_overrides(db_session, monkeypatch, state, expected):
+    """verify_step_up(enforce_when_retired=True): webhook replay, reconciliation and tenant period-close overrides."""
+    _state(monkeypatch, state)
+    staff = make_super_admin(db_session, "rec@zoikogroup.com", R.PLATFORM_ADMINISTRATOR)
+    assert _outcome(db_session, lambda: verify_step_up(db_session, staff, None, None, enforce_when_retired=True)) == expected
+
+
+def test_c5_webhook_replay_router_wants_a_code_even_with_staff_mfa_off():
+    """Finding, reported not changed: the replay and period-override routes refuse a request with no code before
+    verify_step_up can apply SUPER_ADMIN_MFA_REQUIRED=false. Any code text then passes (the skip is audited)."""
+    import inspect
+
+    from app.modules.super_admin import reconciliation_period_router, webhook_inbox_router
+    from app.modules.tax import tenant_period_close
+
+    for module in (webhook_inbox_router, reconciliation_period_router, tenant_period_close):
+        src = inspect.getsource(module)
+        assert "not step_up_bypass_active()" in src and "record_skip" not in src, module.__name__
+
+
+@pytest.mark.parametrize("state,expected", [("S1_all_off", "no code (audited)"), ("S2_tenant_and_staff_on", "code asked"),
+                                            ("S3_all_on", "code asked")])
+def test_c5_tenant_tax_approvals(db_session, monkeypatch, state, expected):
+    _state(monkeypatch, state)
+    tenant = _tenant(db_session)
+    assert _outcome(db_session, lambda: require_tenant_tax_step_up(db_session, tenant)) == expected
+
+
+@pytest.mark.parametrize("state", ["S1_all_off", "S2_tenant_and_staff_on", "S3_all_on"])
+def test_c5_tenant_role_change_never_asks_for_a_code(state):
+    """Changing a customer user's role (PUT /super-admin/users/{id}/role) has no step-up in any state."""
+    import inspect
+
+    from app.modules.super_admin import router
+
+    body = inspect.getsource(router.change_super_admin_user_role)
+    assert "step_up" not in body
+
+
+@pytest.mark.parametrize("state", ["S2_tenant_and_staff_on", "S3_all_on"])
+def test_c5_people_not_yet_enrolled_can_sign_in_and_enrol(db_session, monkeypatch, client_for, state):   # noqa: F811
+    _state(monkeypatch, state)
+    tenant = _tenant(db_session)
+    r = client_for(tenant).post("/api/auth/mfa/setup/start")
+    assert r.status_code == 200, r.text
+    staff = make_super_admin(db_session, "fresh@zoikogroup.com", R.AUDITOR)
+    assert client_for(staff).post("/api/auth/mfa/setup/start").status_code == 200
+    assert client_for(staff).get("/api/auth/mfa/status").status_code == 200
+
+
+def test_c5_mfa_encryption_key_is_required_outside_debug(monkeypatch):
+    from app.core import mfa_crypto
+
+    monkeypatch.setattr(mfa_crypto, "_fernet", None)
+    monkeypatch.setattr(settings, "MFA_ENCRYPTION_KEY", "", raising=False)
+    monkeypatch.setattr(settings, "DEBUG", False, raising=False)
+    with pytest.raises(RuntimeError, match="MFA_ENCRYPTION_KEY is not configured"):
+        mfa_crypto.get_fernet()
+    monkeypatch.setattr(mfa_crypto, "_fernet", None)

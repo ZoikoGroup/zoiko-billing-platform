@@ -35,6 +35,7 @@ export const GROUPS = [
     "india_sac_digits_by_turnover", "india_einvoice_exports", "india_2027_einvoice_notice"] },
   { name: "Customers & products", keys: ["customer.hard_delete", "product.bulk_delete", "invoice.bulk_delete_drafts"] },
   { name: "Finance Approver", keys: ["tax_registration.checker", "tax_activation.checker", "debit_note.approval", "tax_adjustment.approval", "export_setup.approval", "approval_threshold.apply"] },
+  { name: "Billing", keys: ["billing.discount_before_tax", "billing.contract_subscription_lines"] },
 ];
 export function groupFlags(flags) {
   const placed = new Set();

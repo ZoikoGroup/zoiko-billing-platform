@@ -1269,6 +1269,54 @@ def create_tax_quote(
     return view_quote(quote)
 
 
+@router.post("/invoices/{invoice_id}/ensure-quote", summary="Work out governed tax for a draft if it is not current",
+             dependencies=[Depends(get_current_billing_admin)])
+def ensure_invoice_tax_quote(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(get_current_user),
+):
+    """UK Part D, D2: called once after an invoice is saved. Same permission as POST /quotes. Nothing happens for a
+    manual-tax seller or an issued invoice; a current result is returned as is; provider tax is never requested
+    automatically (action "provider": use Re-quote)."""
+    from app.modules.tax.auto_quote import ensure_current_quote
+
+    result = ensure_current_quote(db, organization_id, current_user.id, invoice_id)
+    quote = result["quote"]
+    from app.modules.tax.enums import COMMITTABLE_QUOTE_STATUSES
+    from app.modules.tax.issuance_gate import plain_next_steps
+
+    held = quote is not None and quote.status not in COMMITTABLE_QUOTE_STATUSES
+    return {"action": result["action"], "quote": view_quote(quote) if quote is not None else None,
+            "freshness": result["freshness"], "next_steps": (plain_next_steps(quote) or None) if held else None}
+
+
+@router.post("/quotations/{quotation_id}/ensure-quote",
+             summary="Work out governed VAT for a draft quotation if it is not current",
+             dependencies=[Depends(get_current_billing_admin)])
+def ensure_quotation_tax_quote(
+    quotation_id: int,
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(get_current_user),
+):
+    """D-UKD-15: as /invoices/{id}/ensure-quote, for a quotation. Nothing happens for a manual-tax seller; a sent
+    quotation is never worked out again (its latest result is returned for display)."""
+    from app.modules.tax.auto_quote import ensure_quotation_quote
+    from app.modules.tax.enums import COMMITTABLE_QUOTE_STATUSES
+    from app.modules.tax.issuance_gate import plain_next_steps
+
+    result = ensure_quotation_quote(db, organization_id, current_user.id, quotation_id)
+    quote = result["quote"]
+    held = quote is None or quote.status not in COMMITTABLE_QUOTE_STATUSES
+    return {"action": result["action"], "quote": view_quote(quote) if quote is not None else None,
+            "freshness": result["freshness"],
+            "held": held and result["action"] != "not_governed",
+            "next_steps": (plain_next_steps(quote).replace("this invoice", "this quotation") or None)
+            if (held and quote is not None) else None}
+
+
 @router.get("/quotes", summary="Governed tax quotes for a document")
 def list_tax_quotes(
     document_type: str = Query(..., pattern="^(invoice|quote)$"),
@@ -2221,3 +2269,86 @@ def set_customer_sez(customer_id: int, data: SezAnswer, db: Session = Depends(ge
     _audit_india_evidence(db, organization_id, current_user, row)
     db.commit()
     return {"customer_id": customer_id, "is_sez": data.is_sez}
+
+
+# ── UK Part D, D3 and D4: "Set up a country" ─────────────────────────────────────────────────────────────────────────
+# Reads and calls the existing services only: every step keeps the approvals those services require.
+
+from typing import List  # noqa: E402
+from pydantic import BaseModel as _CSModel, Field as _CSField  # noqa: E402
+
+
+class CountrySetupRegistration(_CSModel):
+    seller_entity_id: int
+    registration_number: str = _CSField(..., min_length=1, max_length=40)
+    valid_from: date
+
+
+class CountrySetupActivations(_CSModel):
+    seller_entity_id: int
+    sale_types: List[str] = _CSField(..., min_length=1, max_length=10)
+    effective_from: date
+
+
+class CountrySetupBulk(_CSModel):
+    items: List[dict] = _CSField(..., min_length=1)
+
+
+@router.get("/country-setup/countries", summary="Countries this setup offers, with their status")
+def country_setup_countries(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax import country_setup
+
+    return {"items": country_setup.list_countries(db)}
+
+
+@router.get("/country-setup/tax-codes", summary="Published tax codes a person may choose for a product")
+def country_setup_tax_codes(db: Session = Depends(get_db), organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax import country_setup
+
+    return {"items": country_setup.published_tax_codes(db)}
+
+
+@router.post("/country-setup/products", summary="Propose tax codes for many products (at most 200)",
+             dependencies=[Depends(get_current_billing_admin)])
+def country_setup_products(data: CountrySetupBulk, db: Session = Depends(get_db),
+                           organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.tax import country_setup
+
+    return country_setup.bulk_propose_products(db, organization_id, current_user.id, data.items)
+
+
+@router.post("/country-setup/customers", summary="Confirm tax addresses for many customers (at most 200)",
+             dependencies=[Depends(get_current_billing_admin)])
+def country_setup_customers(data: CountrySetupBulk, db: Session = Depends(get_db),
+                            organization_id: int = Depends(get_organization_id), current_user=Depends(get_current_user)):
+    from app.modules.tax import country_setup
+
+    return country_setup.bulk_confirm_addresses(db, organization_id, current_user.id, data.items)
+
+
+@router.get("/country-setup/{country}", summary="Setup progress for one country and company")
+def country_setup_detail(country: str, seller_entity_id: Optional[int] = Query(None), db: Session = Depends(get_db),
+                         organization_id: int = Depends(get_organization_id)):
+    from app.modules.tax import country_setup
+
+    return country_setup.detail(db, organization_id, country, seller_entity_id)
+
+
+@router.post("/country-setup/{country}/registration", summary="Record the company's tax number (step 3)",
+             dependencies=[Depends(org_admin_only("tax_registration.write"))])
+def country_setup_registration(country: str, data: CountrySetupRegistration, db: Session = Depends(get_db),
+                               organization_id: int = Depends(get_organization_id),
+                               current_user=Depends(get_current_user)):
+    from app.modules.tax import country_setup
+
+    return country_setup.record_registration(db, organization_id, current_user.id, country, **data.model_dump())
+
+
+@router.post("/country-setup/{country}/activations", summary="Ask for tax on each kind of sale (step 4)",
+             dependencies=[Depends(org_admin_only("tax_activation.propose"))])
+def country_setup_activations(country: str, data: CountrySetupActivations, db: Session = Depends(get_db),
+                              organization_id: int = Depends(get_organization_id),
+                              current_user=Depends(get_current_user)):
+    from app.modules.tax import country_setup
+
+    return country_setup.request_sale_types(db, organization_id, current_user.id, country, **data.model_dump())

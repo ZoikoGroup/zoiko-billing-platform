@@ -56,6 +56,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Optional
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.modules.super_admin.models import BillingKillSwitch
@@ -195,9 +196,20 @@ class BillingKillSwitchService:
         existing = self.db.query(BillingKillSwitch).filter(BillingKillSwitch.scope == scope).first()
         if existing:
             return existing
+        # Two requests can both see no row and both insert (seen on PostgreSQL in
+        # test_payment_attempts_race_pg). Insert inside a SAVEPOINT: the loser's
+        # unique-key error rolls back only the savepoint, leaving the caller's
+        # transaction intact, and it then reads the row the winner created.
         switch = BillingKillSwitch(scope=scope, enabled=True)
-        self.db.add(switch)
-        self.db.flush()
+        try:
+            with self.db.begin_nested():
+                self.db.add(switch)
+                self.db.flush()
+        except IntegrityError:
+            existing = self.db.query(BillingKillSwitch).filter(BillingKillSwitch.scope == scope).first()
+            if existing is None:
+                raise
+            return existing
         return switch
 
     def _lift_expired_pause(self, switch: BillingKillSwitch) -> bool:

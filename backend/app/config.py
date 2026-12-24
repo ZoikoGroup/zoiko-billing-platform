@@ -344,6 +344,11 @@ class Settings(BaseSettings):
 
     # ── Public Links Security (FIN-07, AT-15, ZB-SEC-PRIV-001) ───────────
     PUBLIC_INVOICE_LINK_TTL_DAYS: int = 90
+    # Old-format public links ("{id}.{hmac}", before v2 links of 15 Oct 2026) are REJECTED unless this holds a valid
+    # YYYY-MM-DD date that is today or later; empty or badly written means rejected (UK Part B, B3). Keep it EMPTY:
+    # old invoice and quote links share one signature, so turning it on also lets an old quote link for id N open
+    # invoice N (possibly another tenant's), and the reverse. When on, old links count as version 1 (revoked
+    # documents never open).
     PUBLIC_INVOICE_LEGACY_TOKEN_UNTIL: Optional[str] = None
 
     # ── Privacy & Audit Detection Settings (AUD-03, GOV-08) ─────────────

@@ -126,6 +126,12 @@ describe("Rollout controls: intro, badges, groups, merged Summary tab", () => {
     expect(groups.find((g) => g.name === "Other").items.map((x) => x.key).sort()).toEqual(["accounting_export.use", "org_users.last_admin_guard", "tenant_period_close"]);
   });
 
+  it("puts the billing rules under a Billing area, not Other", () => {
+    const groups = groupFlags([f("billing.discount_before_tax"), f("billing.contract_subscription_lines"), f("brand_new_rule")]);
+    expect(groups.map((g) => g.name)).toEqual(["Billing", "Other"]);
+    expect(groups[0].items.map((x) => x.key)).toEqual(["billing.discount_before_tax", "billing.contract_subscription_lines"]);
+  });
+
   it("renames 'Would count' to 'Would have blocked (last N days)' on the card and the tenant table", async () => {
     getRolloutConsole.mockResolvedValue(data({ flags: [f("customer.hard_delete", "audit", { would_count: 2, tenants: [{ organization_id: 7, organization: "Pilot Ltd", organization_code: "PIL", mode: "audit", would_count: 1, reason: "r" }] })] }));
     renderPage();

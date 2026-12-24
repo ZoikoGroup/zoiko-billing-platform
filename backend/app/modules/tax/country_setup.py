@@ -1,0 +1,597 @@
+"""
+app/modules/tax/country_setup.py
+--------------------------------
+UK Part D, D3: "Set up a country". One guided page for an organization admin: choose a country, pick or add the company,
+record its tax number, choose what it sells, then products, customers, and the request to switch on governed tax.
+
+This module only READS state and calls the existing services (TenantTaxService, ClassificationService,
+BuyerEvidenceService, tenant_migration). It approves nothing, publishes nothing and adds no shortcut: every step still
+goes through the approvals those services already require.
+
+A country's status is worked out from real records, never stored:
+  ready            Zoiko has an active rule pack, active rates and an open market for every sale type offered
+  preparing        the country is offered here but one of those is still missing (the missing items are listed)
+  not_available    the country is not offered by this setup yet
+Only a country in COUNTRIES may go past step 1.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Dict, List, Optional
+
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import BadRequestException, NotFoundException
+from app.modules.tax.enums import (
+    PlatformVersionStatus, RateVersionStatus, RegistrationStatus, TaxOperatingMode, TenantApprovalStatus,
+    TransactionClass,
+)
+
+#: The countries this setup offers. Only what Zoiko has built a rule pack for. Goods, exports and foreign currency are
+#: outside this setup (they stay held on the invoice with a reason).
+COUNTRIES: Dict[str, dict] = {
+    "GB": {
+        "name": "United Kingdom",
+        "tax_type": "VAT",
+        "tax_label": "VAT",
+        "rule_pack": "GB-VAT-DOMESTIC-SERVICES",
+        "number_label": "VAT registration number",
+        "number_hint": "9 digits, or 12 for a group branch. The GB at the start is optional.",
+        "checker": "HMRC",
+        "sale_types": [
+            {"key": "B2B_SERVICES", "label": "Services to UK businesses"},
+            {"key": "B2C_SERVICES", "label": "Services to UK consumers"},
+            {"key": "B2B_DIGITAL", "label": "Digital services (such as software or SaaS) to UK businesses"},
+            {"key": "B2C_DIGITAL", "label": "Digital services (such as software or SaaS) to UK consumers"},
+        ],
+    },
+}
+
+#: Shown in the country list as "Not available yet", so admins can see they are planned. Nothing can be set up for them.
+LISTED_ONLY = {"AU": "Australia", "IN": "India", "US": "United States", "CA": "Canada", "IE": "Ireland"}
+
+READY, PREPARING, NOT_AVAILABLE = "ready", "preparing", "not_available"
+BULK_LIMIT = 200
+_LIVE_ACT = (TenantApprovalStatus.PROPOSED, TenantApprovalStatus.APPROVED)
+_GOODS = {TransactionClass.B2B_GOODS, TransactionClass.B2C_GOODS}
+
+
+# ── platform side ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _refs(db: Session, country: str):
+    from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
+
+    cfg = COUNTRIES[country]
+    j = db.query(TaxJurisdiction).filter(TaxJurisdiction.code == country).first()
+    t = db.query(TaxTypeDefinition).filter(TaxTypeDefinition.code == cfg["tax_type"]).first()
+    return j, t
+
+
+def platform_missing(db: Session, country: str, on_date: Optional[date] = None) -> List[str]:
+    """What Zoiko still has to do before this country is ready, in plain words. Empty = ready."""
+    from app.modules.tax.policy_models import TaxMarketAvailabilityVersion, TaxRulePackVersion
+    from app.modules.tax.registry_models import TaxComponent, TaxRateVersion
+
+    cfg = COUNTRIES[country]
+    j, t = _refs(db, country)
+    if j is None or t is None:
+        return [f"The {cfg['name']} tax registry is not loaded."]
+    day = on_date or date.today()
+    missing = []
+    pack = db.query(TaxRulePackVersion).filter(TaxRulePackVersion.code == cfg["rule_pack"],
+                                               TaxRulePackVersion.status == PlatformVersionStatus.ACTIVE).first()
+    if pack is None:
+        missing.append(f"Zoiko has not switched on the {cfg['name']} {cfg['tax_label']} rules yet.")
+    rate = (db.query(TaxRateVersion.id).join(TaxComponent, TaxComponent.id == TaxRateVersion.component_id)
+            .filter(TaxComponent.jurisdiction_id == j.id, TaxComponent.tax_type_id == t.id,
+                    TaxRateVersion.status == RateVersionStatus.ACTIVE, TaxRateVersion.valid_from <= day)
+            .filter((TaxRateVersion.valid_to.is_(None)) | (TaxRateVersion.valid_to > day)).first())
+    if rate is None:
+        missing.append(f"Zoiko has no approved {cfg['name']} {cfg['tax_label']} rates in force today.")
+    open_classes = {r.transaction_class for r in db.query(TaxMarketAvailabilityVersion).filter(
+        TaxMarketAvailabilityVersion.jurisdiction_id == j.id, TaxMarketAvailabilityVersion.tax_type_id == t.id,
+        TaxMarketAvailabilityVersion.status == PlatformVersionStatus.ACTIVE,
+        TaxMarketAvailabilityVersion.mode == TaxOperatingMode.NATIVE_RULEPACK_APPROVED).all()}
+    closed = [s["label"] for s in cfg["sale_types"] if TransactionClass[s["key"]] not in open_classes]
+    if closed:
+        missing.append("Zoiko has not opened these sale types yet: " + "; ".join(closed) + ".")
+    return missing
+
+
+def country_status(db: Session, country: str) -> dict:
+    country = (country or "").upper()
+    if country in COUNTRIES:
+        missing = platform_missing(db, country)
+        return {"country": country, "name": COUNTRIES[country]["name"], "status": PREPARING if missing else READY,
+                "missing": missing}
+    return {"country": country, "name": LISTED_ONLY.get(country, country), "status": NOT_AVAILABLE,
+            "missing": ["Zoiko does not work out tax for this country yet. You can keep entering tax yourself."]}
+
+
+def list_countries(db: Session) -> List[dict]:
+    rows = [country_status(db, c) for c in COUNTRIES] + [country_status(db, c) for c in LISTED_ONLY]
+    return sorted(rows, key=lambda r: ({READY: 0, PREPARING: 1}.get(r["status"], 2), r["name"]))
+
+
+def _supported(country: str) -> str:
+    country = (country or "").upper()
+    if country not in COUNTRIES:
+        raise BadRequestException(f"{LISTED_ONLY.get(country, country)} can't be set up here yet: Zoiko does not work "
+                                  "out tax for it. You can keep entering tax yourself.")
+    return country
+
+
+# ── the tenant's records ────────────────────────────────────────────────────────────────────────────────────────────
+
+def _entity(db: Session, organization_id: int, entity_id: int):
+    from app.modules.tax.models import SellerLegalEntity
+
+    e = db.query(SellerLegalEntity).filter(SellerLegalEntity.id == entity_id,
+                                           SellerLegalEntity.organization_id == organization_id).first()
+    if e is None:
+        raise NotFoundException("Company", entity_id)
+    return e
+
+
+def _masked(number: str) -> str:
+    n = re.sub(r"\s", "", number or "")
+    return ("•" * max(len(n) - 4, 0)) + n[-4:]
+
+
+def _registration(db: Session, organization_id: int, entity_id: int, j, t):
+    from app.modules.tax.models import EntityTaxRegistration as Reg
+
+    rows = db.query(Reg).filter(Reg.organization_id == organization_id, Reg.seller_entity_id == entity_id,
+                                Reg.jurisdiction_id == j.id, Reg.tax_type_id == t.id).order_by(Reg.id.desc()).all()
+    usable = [r for r in rows if r.status in (RegistrationStatus.ACTIVE, RegistrationStatus.PENDING)]
+    return usable[0] if usable else None
+
+
+def _activations(db: Session, organization_id: int, entity_id: int, j, t) -> Dict[str, object]:
+    """Newest activation per sale type for this company, country and tax type."""
+    from app.modules.tax.models import EntityTaxActivation as Act
+
+    out: Dict[str, object] = {}
+    for a in db.query(Act).filter(Act.organization_id == organization_id, Act.seller_entity_id == entity_id,
+                                  Act.jurisdiction_id == j.id, Act.tax_type_id == t.id).order_by(Act.id).all():
+        key = a.transaction_class.name
+        prev = out.get(key)
+        # a live one (proposed or approved) wins over an older rejected or withdrawn one
+        if prev is None or a.status in _LIVE_ACT or prev.status not in _LIVE_ACT:
+            out[key] = a
+    return out
+
+
+_ACT_WORD = {TenantApprovalStatus.PROPOSED: "waiting", TenantApprovalStatus.APPROVED: "approved",
+             TenantApprovalStatus.REJECTED: "rejected", TenantApprovalStatus.WITHDRAWN: "withdrawn",
+             TenantApprovalStatus.SUPERSEDED: "replaced"}
+
+
+def _activation_view(a) -> dict:
+    waiting_for = None
+    if a.status == TenantApprovalStatus.PROPOSED:
+        waiting_for = ("your Finance Approver" if getattr(a, "tenant_check_state", None) == "pending"
+                       else "Zoiko's tax approver")
+    return {"activation_id": a.id, "state": _ACT_WORD.get(a.status, a.status.name.lower()), "waiting_for": waiting_for,
+            "reason": getattr(a, "decision_reason", None) or getattr(a, "rejection_reason", None)}
+
+
+def unclassified_products(db: Session, organization_id: int, limit: int = BULK_LIMIT) -> dict:
+    from app.modules.billing.models import Product
+    from app.modules.tax.models import ProductTaxClassification as PTC
+
+    rows = {}
+    for c in db.query(PTC).filter(PTC.organization_id == organization_id,
+                                  PTC.status.in_(_LIVE_ACT)).order_by(PTC.id).all():
+        if c.status == TenantApprovalStatus.APPROVED or c.product_id not in rows:
+            rows[c.product_id] = c
+    prods = (db.query(Product.id, Product.name, Product.code).filter(
+        Product.organization_id == organization_id, Product.is_active.is_(True), Product.deleted_at.is_(None))
+        .order_by(Product.name, Product.id).all())
+    todo = [p for p in prods if p.id not in rows or rows[p.id].status != TenantApprovalStatus.APPROVED]
+    return {"total": len(prods), "missing": len(todo),
+            "items": [{"product_id": p.id, "name": p.name, "code": p.code,
+                       "state": "waiting" if p.id in rows else "missing",
+                       "proposal_id": rows[p.id].id if p.id in rows else None} for p in todo[:limit]]}
+
+
+def customers_without_tax_address(db: Session, organization_id: int, limit: int = BULK_LIMIT) -> dict:
+    """Customers with no structured tax address (CustomerTaxAddress). The billing country typed on a customer is
+    shown as a suggestion only: it is never treated as confirmed."""
+    from app.modules.billing.models import BillingCustomer as C
+    from app.modules.tax.models import CustomerTaxAddress as A
+
+    located = {cid for (cid,) in db.query(A.customer_id).filter(
+        A.organization_id == organization_id, A.superseded_at.is_(None), A.country_code.isnot(None)).all()}
+    custs = (db.query(C).filter(C.organization_id == organization_id, C.deleted_at.is_(None), C.is_active.is_(True))
+             .order_by(C.display_name, C.id).all())
+    todo = [c for c in custs if c.id not in located]
+
+    from app.modules.auth.country_currency import resolve_country_code
+
+    def suggestion(c):
+        raw = (c.billing_country or "").strip()
+        try:
+            code = resolve_country_code(raw) if raw else None
+        except Exception:
+            code = None
+        # the free-text address is shown to the person as a reminder only; nothing is copied without them
+        return {"country_code": code, "address_text": c.billing_address}
+
+    return {"total": len(custs), "missing": len(todo),
+            "items": [{"customer_id": c.id, "name": c.display_name, "suggested": suggestion(c)} for c in todo[:limit]]}
+
+
+def detail(db: Session, organization_id: int, country: str, seller_entity_id: Optional[int] = None) -> dict:
+    """Everything the setup page shows, for one country and (optionally) one company."""
+    from app.modules.tax import tenant_migration, verification_services as vs
+    from app.modules.tax.legal_entity_service import LegalEntityService
+
+    status = country_status(db, country)
+    country = status["country"]
+    out = {**status, "config": None, "companies": [], "company": None, "steps": None}
+    if country not in COUNTRIES:
+        return out
+    cfg = COUNTRIES[country]
+    out["config"] = {k: cfg[k] for k in ("name", "tax_label", "number_label", "number_hint", "checker", "sale_types")}
+    entities = LegalEntityService(db).list_entities(organization_id)
+    out["companies"] = [{"id": e.id, "name": e.display_name or e.legal_name, "legal_name": e.legal_name,
+                         "country_code": e.country_code, "tax_regime": e.tax_regime.name,
+                         "has_issued_invoices": LegalEntityService(db).has_issued_invoices(e.id, organization_id)}
+                        for e in entities]
+    if seller_entity_id is None:
+        return out
+    e = _entity(db, organization_id, seller_entity_id)
+    j, t = _refs(db, country)
+    missing_fields = [label for label, v in (("legal name", e.legal_name), ("address", e.address_line1),
+                                              ("town or city", e.city), ("postcode", e.postal_code))
+                      if not (v or "").strip()]
+    in_country = (e.country_code or "").upper() == country
+    company = {"id": e.id, "name": e.display_name or e.legal_name, "country_code": e.country_code,
+               "tax_regime": e.tax_regime.name, "missing_fields": missing_fields, "in_country": in_country}
+    out["company"] = company
+    reg = _registration(db, organization_id, e.id, j, t) if (j and t) else None
+    acts = _activations(db, organization_id, e.id, j, t) if (j and t) else {}
+    products = unclassified_products(db, organization_id)
+    customers = customers_without_tax_address(db, organization_id)
+    migrations = tenant_migration.list_for(db, organization_id, e.id)
+    latest = migrations[0] if migrations else None
+    governed = e.tax_regime.name == "GOVERNED"
+    migration_on = tenant_migration.enabled(organization_id)
+    printed = bool((e.primary_tax_id or "").strip())       # D-UKD-13: the number invoices print
+    out["steps"] = {
+        "company": {"done": in_country and not missing_fields},
+        "registration": {
+            "done": reg is not None and reg.status == RegistrationStatus.ACTIVE and printed,
+            "printed_on_invoices": printed,
+            "record": None if reg is None else {
+                "registration_id": reg.id, "number": _masked(reg.registration_number),
+                "state": "waiting" if reg.status == RegistrationStatus.PENDING else "recorded",
+                "waiting_for": "your Finance Approver" if reg.status == RegistrationStatus.PENDING else None,
+                "valid_from": reg.valid_from.isoformat()},
+            "checked_with": None,   # never verified automatically
+            "checker_on": vs.is_enabled(vs.HMRC) if country == "GB" else False,
+        },
+        "sale_types": {
+            "done": any(a.status == TenantApprovalStatus.APPROVED for a in acts.values()),
+            "items": [{**s, **(_activation_view(acts[s["key"]]) if s["key"] in acts else
+                               {"activation_id": None, "state": "not_requested", "waiting_for": None, "reason": None})}
+                      for s in cfg["sale_types"]],
+        },
+        "products": {"done": products["missing"] == 0, **products},
+        "customers": {"done": customers["missing"] == 0, "warning_only": True, **customers},
+        "review": {
+            "done": governed,
+            "migration_enabled": migration_on,
+            "migration": latest,
+            "governed": governed,
+            "numbering": _numbering(db, organization_id, e),
+            # D-UKD-13: the registration is recorded but the company record, which invoices print, has no number
+            "vat_number_missing": bool(reg is not None and reg.status == RegistrationStatus.ACTIVE and not printed),
+        },
+    }
+    return out
+
+
+def _numbering(db, organization_id: int, entity) -> dict:
+    """D-UKD-11: the series this company's governed invoices will use, and whether another governed company already uses
+    it (then every new invoice would be refused, so switching on is blocked until it has its own series)."""
+    from app.modules.billing.debit_note_models import DocumentNumberSeries
+    from app.modules.billing.services import document_numbering as dn
+    from app.modules.tax import tenant_migration
+
+    today = date.today()
+    started = db.query(DocumentNumberSeries.id).filter(
+        DocumentNumberSeries.organization_id == organization_id, DocumentNumberSeries.seller_entity_id == entity.id,
+        DocumentNumberSeries.document_type.in_(("invoice", "credit_note"))).first() is not None
+    clash = tenant_migration.numbering_clash(db, organization_id, entity)
+    return {"invoice_series": dn.series_for(entity, "invoice"), "credit_note_series": dn.series_for(entity, "credit_note"),
+            "example": dn.render_number(dn.series_for(entity, "invoice"), dn.period_for(entity, today), 1),
+            "can_change": not started, "clash_with": [c["name"] for c in clash],
+            "message": tenant_migration.clash_message(clash) if clash else None}
+
+
+# ── actions (each calls the existing service, so its approvals still apply) ─────────────────────────────────────────
+
+def check_number(country: str, number: str) -> str:
+    """Format check only. A number that passes is NOT verified: verification is a separate check with the tax office."""
+    from app.modules.tax import verification_services as vs
+
+    country = _supported(country)
+    if country == "GB":
+        v = vs.clean_vrn(number)
+        if not re.fullmatch(r"\d{9}(\d{3})?", v):
+            raise BadRequestException("A UK VAT registration number is 9 digits (or 12 for a group branch), "
+                                      "optionally starting with GB. Check the number and try again.")
+        return "GB" + v
+    return number.strip()
+
+
+def record_registration(db: Session, organization_id: int, actor_id: int, country: str, *, seller_entity_id: int,
+                        registration_number: str, valid_from: date) -> dict:
+    """Step 3. One registration per company, country and tax type: a second call returns the existing record."""
+    from app.modules.tax.tenant_tax_service import TenantTaxService
+
+    country = _supported(country)
+    e = _entity(db, organization_id, seller_entity_id)
+    if (e.country_code or "").upper() != country:
+        raise BadRequestException(f"This company is not based in the {COUNTRIES[country]['name']}. Choose or add a "
+                                  "company in that country first.")
+    number = check_number(country, registration_number)
+    j, t = _refs(db, country)
+    if j is None or t is None:
+        raise BadRequestException(f"The {COUNTRIES[country]['name']} tax registry is not loaded. Ask Zoiko.")
+    existing = _registration(db, organization_id, e.id, j, t)
+    if existing is not None:
+        try:
+            same = check_number(country, existing.registration_number or "") == number
+        except BadRequestException:
+            same = False
+        if not same:
+            # D-UKD-13: an existing registration is never changed here. Say so, instead of keeping the old number silently.
+            raise BadRequestException(
+                f"This company already has a {COUNTRIES[country]['number_label']} recorded ({_masked(existing.registration_number)}), "
+                "and it is different from the one you entered. To change it, end the old registration in Tax governance > "
+                "Registrations and record the new one; your Finance Approver approves it.")
+        _fill_printed_number(db, organization_id, actor_id, e, country, number)
+        return {"result": "exists", "registration_id": existing.id}
+    row = TenantTaxService(db).create_registration(organization_id, actor_id, seller_entity_id=e.id,
+                                                   jurisdiction_id=j.id, tax_type_id=t.id,
+                                                   registration_number=number, valid_from=valid_from)
+    _fill_printed_number(db, organization_id, actor_id, e, country, number)
+    return {"result": "created", "registration_id": row.id}
+
+
+def _fill_printed_number(db, organization_id: int, actor_id: int, e, country: str, number: str) -> None:
+    """Invoices print the seller's VAT number from the company record (UK Part A). Fill it in only when the company has
+    none: an existing number is never overwritten (D-UKD-5)."""
+    if (e.primary_tax_id or "").strip():
+        return
+    from app.modules.tax.legal_entity_service import LegalEntityService
+
+    LegalEntityService(db).update_entity(e.id, organization_id, actor_id, primary_tax_id=number,
+                                         primary_tax_id_type=f"{COUNTRIES[country]['tax_label']} Registration Number")
+
+
+def request_sale_types(db: Session, organization_id: int, actor_id: int, country: str, *, seller_entity_id: int,
+                       sale_types: List[str], effective_from: date) -> dict:
+    """Step 4. One request per sale type; a sale type that already has a live request (waiting or approved) is left
+    alone. Each row gets its own result, so one failure does not stop the rest."""
+    from app.modules.tax.tenant_tax_service import TenantTaxService
+
+    country = _supported(country)
+    cfg = COUNTRIES[country]
+    e = _entity(db, organization_id, seller_entity_id)
+    j, t = _refs(db, country)
+    offered = {s["key"] for s in cfg["sale_types"]}
+    if not sale_types:
+        raise BadRequestException("Choose at least one kind of sale.")
+    reg = _registration(db, organization_id, e.id, j, t) if (j and t) else None
+    if reg is None:
+        raise BadRequestException(f"Record the company's {cfg['number_label']} first (step 3).")
+    acts = _activations(db, organization_id, e.id, j, t)
+    service = TenantTaxService(db)
+    results = []
+    for key in dict.fromkeys(s.upper() for s in sale_types):
+        label = next((s["label"] for s in cfg["sale_types"] if s["key"] == key), key)
+        if key not in offered:
+            goods = key in {c.name for c in _GOODS}
+            results.append({"sale_type": key, "label": label, "result": "refused",
+                            "message": "Goods are not covered yet: invoices for goods stay held." if goods
+                            else "This kind of sale is not offered for this country."})
+            continue
+        current = acts.get(key)
+        if current is not None and current.status in _LIVE_ACT:
+            results.append({"sale_type": key, "label": label, "result": "exists", "activation_id": current.id})
+            continue
+        try:
+            row = service.propose_activation(organization_id, actor_id, seller_entity_id=e.id, jurisdiction_id=j.id,
+                                             tax_type_id=t.id, transaction_class=TransactionClass[key],
+                                             mode=TaxOperatingMode.NATIVE_RULEPACK_APPROVED,
+                                             effective_from=effective_from, registration_id=reg.id)
+            results.append({"sale_type": key, "label": label, "result": "created", "activation_id": row.id})
+        except Exception as exc:          # per-row result; the others still go ahead
+            db.rollback()
+            results.append({"sale_type": key, "label": label, "result": "error",
+                            "message": getattr(exc, "message", None) or getattr(exc, "detail", None) or str(exc)})
+    return {"items": results}
+
+
+# ── D4: products and customers in bulk (at most BULK_LIMIT rows, one result per row) ─────────────────────────────────
+
+def _limit(items: list) -> None:
+    if not items:
+        raise BadRequestException("Nothing was sent.")
+    if len(items) > BULK_LIMIT:
+        raise BadRequestException(f"Send at most {BULK_LIMIT} rows at a time.")
+
+
+def published_tax_codes(db: Session) -> List[dict]:
+    """The codes a person may choose from: the currently published set only. Nothing is suggested or guessed."""
+    from app.modules.tax.policy_service import active_code_set
+
+    cs = active_code_set(db)
+    if cs is None:
+        return []
+    return [{"tax_code_id": c.id, "code": c.code, "name": c.name,
+             "supply_category": getattr(c.supply_category, "name", str(c.supply_category))}
+            for c in sorted(cs.codes, key=lambda c: c.code)]
+
+
+def bulk_propose_products(db: Session, organization_id: int, actor_id: int, items: List[dict]) -> dict:
+    """Each row is a person's choice of tax code for a product. A product that already has an approved code or a
+    waiting proposal is left alone. The Finance Approver still approves each one."""
+    from app.modules.tax.classification_service import ClassificationService
+    from app.modules.tax.models import ProductTaxClassification as PTC
+
+    _limit(items)
+    svc = ClassificationService(db)
+    out = []
+    for item in items:
+        pid, code_id = item.get("product_id"), item.get("tax_code_id")
+        if not pid or not code_id:
+            out.append({"product_id": pid, "result": "error", "message": "Choose a tax code for this product."})
+            continue
+        live = db.query(PTC).filter(PTC.organization_id == organization_id, PTC.product_id == pid,
+                                    PTC.status.in_(_LIVE_ACT)).first()
+        if live is not None:
+            out.append({"product_id": pid, "result": "exists", "proposal_id": live.id,
+                        "state": "approved" if live.status == TenantApprovalStatus.APPROVED else "waiting"})
+            continue
+        try:
+            row = svc.propose(organization_id, actor_id, product_id=pid, tax_code_id=code_id,
+                              reason="Chosen in Set up a country")
+            out.append({"product_id": pid, "result": "created", "proposal_id": row.id})
+        except Exception as exc:
+            db.rollback()
+            out.append({"product_id": pid, "result": "error", "message": _message(exc)})
+    return {"items": out}
+
+
+def bulk_confirm_addresses(db: Session, organization_id: int, actor_id: int, items: List[dict]) -> dict:
+    """Each row is a person confirming a customer's tax address (country required). Recorded as the BILLING address
+    the person entered; never filled in from the free-text address without them. A missing UK region is a warning."""
+    from app.modules.tax.buyer_evidence_service import BuyerEvidenceService
+    from app.modules.tax.enums import AddressRole
+
+    _limit(items)
+    svc = BuyerEvidenceService(db)
+    out = []
+    for item in items:
+        cid = item.get("customer_id")
+        country = (item.get("country_code") or "").strip().upper()
+        if not cid or not country:
+            out.append({"customer_id": cid, "result": "error", "message": "Choose the customer's country."})
+            continue
+        try:
+            row = svc.record_address(organization_id, actor_id, cid, role=AddressRole.BILLING, country_code=country,
+                                     subdivision_code=item.get("subdivision_code") or None,
+                                     postal_code=item.get("postal_code") or None, city=item.get("city") or None,
+                                     line1=item.get("line1") or None)
+            warnings = []
+            if country == "GB" and not row.subdivision_code:
+                warnings.append("No UK region (England, Scotland, Wales or Northern Ireland). VAT is still worked "
+                                "out; add it when you can.")
+            out.append({"customer_id": cid, "result": "created", "address_id": row.id, "warnings": warnings})
+        except Exception as exc:
+            db.rollback()
+            out.append({"customer_id": cid, "result": "error", "message": _message(exc)})
+    return {"items": out}
+
+
+def _message(exc: Exception) -> str:
+    return getattr(exc, "message", None) or getattr(exc, "detail", None) or str(exc) or type(exc).__name__
+
+
+# ── D5: Zoiko's side. A read-only checklist for the Super Admin before a country is switched on ───────────────────────
+
+LAUNCH = {
+    "GB": {"sources": ("S11", "UK-04", "UK-06"), "pack_version": "3", "pilot_country": "UK"},
+}
+
+
+def _row(key, label, done, owner, link, detail=None):
+    return {"key": key, "label": label, "done": bool(done), "owner": owner, "link": link, "detail": detail}
+
+
+def country_launch(db: Session, country: str) -> Optional[dict]:
+    """What is done and not done before the country can be switched on. It approves nothing and shows no tenant tax
+    numbers or customer data: only counts, states and organization names of named pilot tenants."""
+    from app.config import settings
+    from app.modules.auth import mfa_switch
+    from app.modules.tax import certification_enforcement as cert
+    from app.modules.tax.certification_models import CapabilityFlag
+    from app.modules.tax.policy_models import TaxRulePackVersion
+    from app.modules.tax.policy_service import active_code_set, source_dependency_status
+
+    country = (country or "").upper()
+    if country in ("UK",):
+        country = "GB"
+    if country not in LAUNCH or country not in COUNTRIES:
+        return None
+    plan, cfg = LAUNCH[country], COUNTRIES[country]
+    missing = platform_missing(db, country)
+    rows = []
+    sources = [source_dependency_status(db, ref) for ref in plan["sources"]]
+    rows.append(_row("sources", "Sources " + ", ".join(plan["sources"]) + " approved", all(s["approved"] for s in sources),
+                     "Tax Reviewer", "/super-admin/tax/sources",
+                     "; ".join(f"{s['handoff_ref']}: {s['reason']}" for s in sources if not s["approved"]) or None))
+    rows.append(_row("rates", f"{cfg['name']} rates active", not any("rates" in m for m in missing), "Tax Publisher",
+                     "/super-admin/tax/rates"))
+    pack = db.query(TaxRulePackVersion).filter(TaxRulePackVersion.code == cfg["rule_pack"],
+                                               TaxRulePackVersion.version == plan["pack_version"],
+                                               TaxRulePackVersion.status == PlatformVersionStatus.ACTIVE).first()
+    rows.append(_row("rule_pack", f"Rule pack {cfg['rule_pack']} version {plan['pack_version']} active", pack is not None,
+                     "Tax Publisher", "/super-admin/tax/rule-packs"))
+    rows.append(_row("tax_codes", "Tax codes published", active_code_set(db) is not None, "Tax Publisher",
+                     "/super-admin/tax/tax-codes"))
+    closed = [m for m in missing if "sale types" in m]
+    rows.append(_row("market", "Market open for the four sale types", not closed, "Tax Publisher",
+                     "/super-admin/tax/availability", closed[0] if closed else None))
+    modes = {f.name: cert.get_mode(db, f) for f in (CapabilityFlag.TAX_NATIVE, CapabilityFlag.PAYMENTS)}
+    enforcing = [n for n, md in modes.items() if md == "enforce"]
+    rows.append(_row("certification", "Certification checks that could block issuing", not enforcing, "Release Manager",
+                     "/super-admin/certification-modes",
+                     ("Set to block: " + ", ".join(enforcing) + ". Issuing needs a certified scope for these.") if enforcing
+                     else "Audit only: nothing is blocked by certification today."))
+    mfa_on = mfa_switch.tenant_mfa_enabled() and mfa_switch.staff_mfa_required()
+    rows.append(_row("mfa", "MFA switched on for approvers", mfa_on, "Operations", "/super-admin/governance/configuration"))
+    stripe = bool((settings.STRIPE_CONNECT_CLIENT_ID or "").strip()) and bool((settings.STRIPE_WEBHOOK_CONNECT_SECRET or "").strip())
+    rows.append(_row("stripe_connect", "Stripe Connect configured", stripe, "Operations", "/super-admin/launch-readiness",
+                     "yes" if stripe else "no"))
+    from app.modules.tax import pilot_service
+
+    pilots = []
+    for scope in pilot_service._pilot_scopes(db, plan["pilot_country"]):
+        for p in pilot_service.list_pilot_tenants(db, scope.id):
+            pilots.append({"organization_id": p.get("organization_id"), "organization": _org_name(db, p.get("organization_id")),
+                           "status": p.get("status"), "progress": _org_progress(db, p.get("organization_id"), country)})
+    rows.append(_row("pilots", "Pilot organizations", any(p["status"] == "ACTIVE" for p in pilots), "Tax Lead + Release Manager",
+                     "/super-admin/pilot-readiness", f"{len(pilots)} named"))
+    return {"country": country, "name": cfg["name"], "rows": rows, "pilots": pilots,
+            "notice": "Information only. This list approves nothing and switches nothing on."}
+
+
+def _org_progress(db: Session, organization_id: Optional[int], country: str) -> Optional[dict]:
+    """Counts only: companies in the country, how many are on governed tax, approved sale types."""
+    if not organization_id:
+        return None
+    from app.modules.tax.models import EntityTaxActivation as Act, SellerLegalEntity as E
+
+    ents = db.query(E).filter(E.organization_id == organization_id, E.country_code == country).all()
+    j, t = _refs(db, country)
+    approved = 0
+    if j is not None and t is not None and ents:
+        approved = db.query(Act).filter(Act.organization_id == organization_id, Act.jurisdiction_id == j.id,
+                                        Act.tax_type_id == t.id, Act.status == TenantApprovalStatus.APPROVED,
+                                        Act.seller_entity_id.in_([e.id for e in ents])).count()
+    return {"companies": len(ents), "governed": sum(1 for e in ents if e.tax_regime.name == "GOVERNED"),
+            "approved_sale_types": approved}
+
+
+def _org_name(db: Session, organization_id: Optional[int]) -> Optional[str]:
+    from app.modules.organizations.models import Organization
+
+    org = db.get(Organization, organization_id) if organization_id else None
+    return getattr(org, "name", None)

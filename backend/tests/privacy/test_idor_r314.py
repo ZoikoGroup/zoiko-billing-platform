@@ -91,6 +91,10 @@ def world(db_session):
                                   last_run_at=datetime.now(timezone.utc))
     db.add(batch)
     pay = make_payment(db, w["org"].id, cust.id, amount="20.00", payment_number="PAY-IDOR-1", currency="GBP")
+    from app.modules.billing.models import Quotation                     # D-UKD-15: a quotation to probe
+    quo = Quotation(organization_id=w["org"].id, customer_id=cust.id, quote_number="QTE-IDOR-1", currency="GBP",
+                    seller_entity_id=w["entity"].id)
+    db.add(quo)
     db.commit()
 
     def first(model):
@@ -103,7 +107,7 @@ def world(db_session):
         "change_id": regime.id, "entity_id": w["entity"].id, "registration_id": first(EntityTaxRegistration).id,
         "activation_id": first(EntityTaxActivation).id, "connection_id": first(TaxProviderConnection).id,
         "operation_id": op.operation_id if op is not None else "00000000-0000-0000-0000-000000000000",
-        "batch_id": batch.id, "payment_id": pay.id,
+        "batch_id": batch.id, "payment_id": pay.id, "quotation_id": quo.id,
     }
     w["ids"], w["cust"], w["inv"], w["credit"] = ids, cust, inv, credit
     org_b = make_organization(db, code="IDORB", name="Tenant B")
@@ -124,6 +128,8 @@ ENDPOINTS = [
     ("tax context", "GET", T + "/context/invoice/{invoice_id}", None),
     ("tax summary", "GET", T + "/invoices/{invoice_id}/tax-summary", None),
     ("invoice pdf", "GET", T + "/invoices/{invoice_id}/pdf", None),
+    ("ensure quote", "POST", T + "/invoices/{invoice_id}/ensure-quote", None),          # UK Part D, D2
+    ("ensure quotation", "POST", T + "/quotations/{quotation_id}/ensure-quote", None),  # D-UKD-15
     ("creditable", "GET", T + "/invoices/{invoice_id}/credit-notes/creditable", None),
     ("credit preview", "POST", T + "/invoices/{invoice_id}/credit-notes/preview", LINE),
     ("credit create", "POST", T + "/invoices/{invoice_id}/credit-notes", LINE),
@@ -268,6 +274,12 @@ def test_platform_routes_refuse_tenant_users(client_for, world):
 
 # Tax routes with an id placeholder that this module does not drive, and why.
 COVERAGE_EXEMPT = {
+    "UK Part D set-up routes (23 Dec 2026): the path parameter is a country code such as GB, not a record id; the "
+    "seller_entity_id they take is looked up in the caller's organization (another tenant's company is 404), driven in "
+    "test_uk_d8_full_journey.py::test_another_tenant_sees_nothing": [
+        "/api/v1/tax/country-setup/{country}", "/api/v1/tax/country-setup/{country}/registration",
+        "/api/v1/tax/country-setup/{country}/activations",
+    ],
     "Finance Approver checker routes (15 Dec 2026): tenant-scoped getters; another tenant gets 404, driven in "
     "test_finance_checker.py": [
         "/api/v1/tax/registrations/{registration_id}/check/approve", "/api/v1/tax/registrations/{registration_id}/check/reject",

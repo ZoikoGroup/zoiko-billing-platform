@@ -299,7 +299,7 @@ class TestDisputeAttribution:
         svc = StripeService(db)
         # checkout.session.completed carries NO charge id...
         svc._handle_checkout_session_completed(
-            {"id": "cs9", "payment_status": "paid", "payment_intent": "pi_ck",
+            {"id": "cs9", "payment_status": "paid", "payment_intent": "pi_ck", "amount_total": 10000, "currency": "usd",
              "metadata": {"organization_id": "1", "invoice_id": "1"}},
             organization_id=1,
         )
@@ -307,7 +307,7 @@ class TestDisputeAttribution:
         assert payment.gateway_charge_id is None
         # ...payment_intent.succeeded then arrives with latest_charge → backfill.
         svc._handle_payment_intent_succeeded(
-            {"id": "pi_ck", "latest_charge": "ch_late", "amount_received": 10000,
+            {"id": "pi_ck", "latest_charge": "ch_late", "amount_received": 10000, "currency": "usd",
              "metadata": {"organization_id": "1", "invoice_id": "1"}},
             organization_id=1,
         )
@@ -319,7 +319,7 @@ class TestDisputeAttribution:
         _invoice(db, 1, 1, 1)
         svc = StripeService(db)
         svc._handle_checkout_session_completed(
-            {"id": "cs10", "payment_status": "paid", "payment_intent": "pi_dp",
+            {"id": "cs10", "payment_status": "paid", "payment_intent": "pi_dp", "amount_total": 10000, "currency": "usd",
              "metadata": {"organization_id": "1", "invoice_id": "1"}},
             organization_id=1,
         )
@@ -347,7 +347,11 @@ class TestOutboundIdempotencyAndRetries:
         ms.PaymentIntent.create.return_value = MagicMock(id="pi_k", client_secret="s")
         with patch(f"{MODULE}._stripe_module", return_value=ms):
             StripeService(db).create_payment_intent(1, 7)
-        assert ms.PaymentIntent.create.call_args.kwargs["idempotency_key"] == "pi-1-7"
+        # UK Part B, B4 (changed): the key identifies the attempt. Same request, same key; another amount, another key.
+        key = ms.PaymentIntent.create.call_args.kwargs["idempotency_key"]
+        svc = StripeService(db)
+        assert key == svc._payment_intent_key(1, 7, "usd", 10000, None, None)
+        assert key != svc._payment_intent_key(1, 7, "usd", 4000, None, None)
 
     def test_retry_reuses_same_idempotency_key(self, db):
         _org(db, 1); _connect(db, 1, "acct_A"); _customer(db, 1, 1); _invoice(db, 1, 1, 8)
@@ -356,11 +360,16 @@ class TestOutboundIdempotencyAndRetries:
 
         def _capture(**kwargs):
             keys.append(kwargs["idempotency_key"])
+            if len(keys) == 1:
+                # UK Part B, B4 (changed): the retry case is a first call whose answer was lost (timeout), so no
+                # attempt was stored; a second call after a STORED attempt now checks that attempt in Stripe first.
+                raise TimeoutError("response lost")
             return MagicMock(id=f"pi_try{len(keys)}", client_secret="s")
 
         ms.PaymentIntent.create.side_effect = _capture
         with patch(f"{MODULE}._stripe_module", return_value=ms):
-            StripeService(db).create_payment_intent(1, 8)
+            with pytest.raises(Exception):
+                StripeService(db).create_payment_intent(1, 8)
             StripeService(db).create_payment_intent(1, 8)
         assert len(keys) == 2 and keys[0] == keys[1]
 
@@ -458,7 +467,7 @@ class TestConnectWebhookRouting:
         svc = StripeService(db)
         good_event = {
             "id": "evt_retry", "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_r", "payment_status": "paid",
+            "data": {"object": {"id": "cs_r", "payment_status": "paid", "amount_total": 10000, "currency": "usd",
                                 "payment_intent": "pi_rt",
                                 "metadata": {"organization_id": "1", "invoice_id": "1"}}},
         }

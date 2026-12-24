@@ -74,6 +74,39 @@ def plan_for_term_is_aligned(service, sub, organization_id: int) -> bool:
     return service._calendar_aligned(organization_id) and (sub.next_billing_at or date.today()).day != 1
 
 
+CONTRACT_LINES_FLAG = "billing.contract_subscription_lines"
+_LIVE_SUBSCRIPTION_STATUSES = (BillingSubscriptionStatus.ACTIVE, BillingSubscriptionStatus.PAUSED,
+                               BillingSubscriptionStatus.PAST_DUE)
+
+
+def contract_lines_enabled(organization_id: int) -> bool:
+    """UK Part C, C4: the tenant's billing.contract_subscription_lines rollout flag (default off)."""
+    from app.core import rollout
+
+    return rollout.is_on(CONTRACT_LINES_FLAG, organization_id, False)
+
+
+def contract_without_items_warning(db: Session, organization_id: int) -> Optional[str]:
+    """C4: the warning for a contract with no line items when the seller prints UK VAT documents (a GB seller with a
+    VAT number, the Part A rule): its subscription can only bill one line at the contract value, with no VAT rate."""
+    from types import SimpleNamespace
+
+    from app.modules.billing.services import uk_vat_document
+    from app.modules.tax.legal_entity_service import LegalEntityService
+
+    try:
+        entity = LegalEntityService(db).ensure_default_entity(organization_id)
+        config = BillingConfigurationService(db).get_configuration(organization_id)
+        seller = uk_vat_document.seller(db, organization_id, SimpleNamespace(seller_entity_id=entity.id), config)
+    except Exception:                                          # a warning must never stop billing
+        logger.warning("C4: could not check the seller for organization %s", organization_id, exc_info=True)
+        return None
+    if not seller.uk_layout:
+        return None
+    return ("This contract has no line items, so its subscription bills one line at the contract value with no VAT "
+            "rate. You are a UK VAT seller: add the contract's line items so the right VAT is charged.")
+
+
 class SubscriptionService:
     def __init__(self, db: Session):
         self.db = db
@@ -950,20 +983,126 @@ class SubscriptionService:
             "latest_invoice": self._latest_invoice(sub) if reason else None,
         }
 
-    def _term_price(self, sub: Subscription, organization_id: int) -> tuple:
-        """(unit price, note) for the period about to be billed. With
-        calendar-month alignment the first term is a short one (start date to
-        the 1st) and is billed for the days it covers, not a full period."""
-        price = Decimal(str(sub.unit_price or 0))
+    def _term_fraction(self, sub: Subscription, organization_id: int) -> Optional[tuple]:
+        """(short days, full days, note) when the period about to be billed is a short first term (calendar-month
+        alignment: start date to the 1st), else None."""
         if sub.last_billed_at is None and plan_for_term_is_aligned(self, sub, organization_id):
             _b = sub.next_billing_at or date.today()
             _p = sub.plan.billing_period if sub.plan else BillingPeriod.MONTHLY
             _short = (self._compute_next_billing_date(_b, _p, organization_id) - _b).days
             _full = (self._anniversary_end(_b, _p) - _b).days
             if 0 < _short < _full:
-                price = (price * Decimal(_short) / Decimal(_full)).quantize(Decimal("0.0001"))
-                return price, f" (pro rata {_short}/{_full} days to align billing to the 1st)"
-        return price, ""
+                return _short, _full, f" (pro rata {_short}/{_full} days to align billing to the 1st)"
+        return None
+
+    @staticmethod
+    def _scaled(price: Any, fraction: Optional[tuple]) -> Decimal:
+        price = Decimal(str(price or 0))
+        if not fraction:
+            return price
+        return (price * Decimal(fraction[0]) / Decimal(fraction[1])).quantize(Decimal("0.0001"))
+
+    def _term_price(self, sub: Subscription, organization_id: int) -> tuple:
+        """(unit price, note) for the period about to be billed. With
+        calendar-month alignment the first term is a short one (start date to
+        the 1st) and is billed for the days it covers, not a full period."""
+        fraction = self._term_fraction(sub, organization_id)
+        return self._scaled(sub.unit_price, fraction), (fraction[2] if fraction else "")
+
+    # ── UK Part C, C4: a contract's own lines ──────────────────────────────
+
+    def _contract_billing(self, sub: Subscription, organization_id: int) -> Optional[tuple]:
+        """(contract, items) when the tenant's billing.contract_subscription_lines flag is on and the subscription
+        came from a contract; None otherwise (today's single line at the subscription price). Both reads are scoped
+        by organization_id."""
+        if not sub.contract_id or not contract_lines_enabled(organization_id):
+            return None
+        from app.modules.billing.models import Contract, ContractItem
+
+        contract = (self.db.query(Contract)
+                    .filter(Contract.id == sub.contract_id, Contract.organization_id == organization_id).first())
+        if contract is None:
+            return None
+        items = (self.db.query(ContractItem)
+                 .filter(ContractItem.contract_id == contract.id, ContractItem.organization_id == organization_id)
+                 .order_by(ContractItem.line_number).all())
+        return contract, items
+
+    def _contract_invoice_items(self, organization_id: int, invoice_id: Optional[int], items, fraction,
+                                currency: str) -> List[InvoiceItem]:
+        """One invoice line per contract item: its product, description, quantity, price (scaled for a short first
+        term like the subscription price), line discount, VAT rate, VAT-inclusive setting and price type. Amounts
+        are filled in by the shared invoice calculation."""
+        out = []
+        for n, ci in enumerate(items, start=1):
+            description = (ci.description or "") + (fraction[2] if fraction else "")
+            out.append(InvoiceItem(
+                organization_id=organization_id,
+                invoice_id=invoice_id,
+                line_number=n,
+                product_id=ci.product_id,
+                description=description[:1000],
+                quantity=Decimal(str(ci.quantity)),
+                unit_price=self._scaled(ci.unit_price, fraction),
+                discount_percentage=Decimal(str(ci.discount_percentage or 0)),
+                tax_percentage=Decimal(str(ci.tax_percentage or 0)),
+                is_tax_inclusive=bool(ci.is_tax_inclusive),
+                resolved_price_type=ci.resolved_price_type,
+                pricing_plan_id=ci.pricing_plan_id,
+                price_source=ci.price_source,
+                base_price=ci.base_price,
+                resolved_price=ci.resolved_price,
+                invoice_currency=currency,
+                total=Decimal("0"),
+            ))
+        return out
+
+    def _direct_contract_invoice(self, contract, organization_id: int) -> Optional[Invoice]:
+        """A non-cancelled invoice generated directly from the contract (not by a subscription)."""
+        return (self.db.query(Invoice)
+                .filter(Invoice.organization_id == organization_id, Invoice.contract_id == contract.id,
+                        Invoice.subscription_id.is_(None), Invoice.status != InvoiceStatus.CANCELLED)
+                .order_by(Invoice.id).first())
+
+    def _skip_period_invoiced_by_contract(self, sub: Subscription, contract, direct: Invoice, billing_date: date,
+                                          organization_id: int, created_by: Optional[int]) -> dict:
+        """C4: the contract was already invoiced directly for this first period. Nothing is billed; the period counts
+        as billed (the term advances exactly as after an invoice), and an event says why."""
+        plan = sub.plan
+        sub.current_term_start = billing_date
+        sub.current_term_end = self._compute_next_billing_date(
+            billing_date, plan.billing_period if plan else BillingPeriod.MONTHLY, organization_id)
+        sub.next_billing_at = sub.current_term_end if self.compute_next_billing(sub) is not None else None
+        sub.last_billed_at = utc_now_naive()
+        reason = (f"Not billed: contract {contract.contract_number} was already invoiced directly "
+                  f"(invoice {direct.invoice_number}) for the period starting {billing_date}.")
+        self.db.add(SubscriptionEvent(
+            organization_id=organization_id, subscription_id=sub.id, event_type="invoice_skipped", old_value=None,
+            new_value={"reason": "contract_already_invoiced", "contract_invoice_number": direct.invoice_number,
+                       "period_start": str(billing_date)},
+            created_by=created_by,
+        ))
+        try:
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        return {"skipped": True, "reason": reason, "subscription_id": sub.id,
+                "contract_invoice_number": direct.invoice_number, "next_billing_at": sub.next_billing_at}
+
+    def _contract_preview_totals(self, sub: Subscription, contract, items) -> Dict[str, Decimal]:
+        """The figures the contract-lines invoice will have, from the same calculation, without writing anything."""
+        from app.modules.billing.services.invoice_service import InvoiceService
+
+        currency = (sub.currency or contract.currency or "").upper()
+        draft = Invoice(organization_id=sub.organization_id, currency=currency, status=InvoiceStatus.DRAFT,
+                        discount_percentage=Decimal(str(contract.discount_percentage or 0)), paid_amount=Decimal("0"),
+                        shipping_amount=Decimal("0"), round_off=Decimal("0"))
+        draft.items = self._contract_invoice_items(sub.organization_id, None, items,
+                                                   self._term_fraction(sub, sub.organization_id), currency)
+        InvoiceService(self.db).apply_document_calculation(draft)
+        return {"subtotal": draft.total_amount - draft.tax_amount, "tax": draft.tax_amount,
+                "total": draft.total_amount}
 
     def backdated_periods(self, sub: Subscription, today: Optional[date] = None) -> int:
         """How many billing periods, starting at next_billing_at, have already
@@ -1008,6 +1147,12 @@ class SubscriptionService:
             tax_percentage=Decimal(str(sub.tax_percentage or 0)),
             is_tax_inclusive=getattr(sub, "is_tax_inclusive", False) or False,
         )
+        contract_billing = self._contract_billing(sub, sub.organization_id)
+        if contract_billing is not None and contract_billing[1]:
+            # C4: the invoice will bill the contract's lines; the preview shows the same figures.
+            return {"action": action, "billing_date": start, "period_start": start, "period_end": end,
+                    "backdated_periods": behind, "currency": sub.currency,
+                    **self._contract_preview_totals(sub, *contract_billing)}
         return {
             "action": action,
             "billing_date": start,
@@ -1175,6 +1320,30 @@ class SubscriptionService:
             )
             return {"skipped": True, "reason": "Invoice already exists for this billing period"}
 
+        # UK Part C, C4 (billing.contract_subscription_lines, default off): a subscription created from a contract
+        # bills the contract's own lines and discount, and never bills a first period the contract was already
+        # invoiced for directly. Off, or a contract without lines: exactly as before.
+        contract_billing = self._contract_billing(sub, organization_id)
+        warning = None
+        if contract_billing is not None:
+            contract, contract_items = contract_billing
+            if sub.last_billed_at is None:
+                direct = self._direct_contract_invoice(contract, organization_id)
+                if direct is not None:
+                    return self._skip_period_invoiced_by_contract(sub, contract, direct, billing_date,
+                                                                  organization_id, created_by)
+            if not contract_items:
+                warning = contract_without_items_warning(self.db, organization_id)
+                if warning:
+                    logger.warning("C4: subscription %s bills contract %s, which has no line items (UK VAT seller)",
+                                   sub.subscription_number, contract.contract_number)
+                contract_billing = None
+            elif (contract.currency or currency).upper().strip() != currency:
+                raise BadRequestException(
+                    f"Contract {contract.contract_number} is in {contract.currency} but subscription "
+                    f"{sub.subscription_number} bills in {currency}; their lines cannot be billed in another currency."
+                )
+
         # Issuing seller entity set at creation (ZB-TAX-ARCH-001 Phase 3a), so
         # a governed tax quote can be computed for this draft before issue.
         from app.modules.tax.legal_entity_service import LegalEntityService
@@ -1204,36 +1373,52 @@ class SubscriptionService:
         self.db.add(invoice)
         self.db.flush()
 
-        # Add invoice line item from subscription/plan data
         plan = sub.plan
-        plan_name = plan.plan_name if plan else f"Plan #{sub.plan_id}"
-        item_description = f"Subscription {sub.subscription_number} — {plan_name}"
-        if sub.quantity and sub.quantity > 1:
-            item_description += f" (x{sub.quantity})"
-        item_description += partial_note
+        if contract_billing is not None:
+            # C4: one line per contract item and the contract discount, calculated by the same code as every other
+            # invoice (recalculate_invoice's body, without its commit: this stays one transaction).
+            from app.modules.billing.services.invoice_service import InvoiceService
 
-        invoice_item = InvoiceItem(
-            organization_id=organization_id,
-            invoice_id=invoice.id,
-            line_number=1,
-            description=item_description,
-            quantity=qty,
-            unit_price=price,
-            discount_percentage=disc_pct,
-            tax_percentage=tax_pct,
-            total=round_money(calc["converted_line_total"], currency),
-            discount_amount=round_money(calc["converted_discount"], currency),
-            tax_amount=round_money(calc["converted_tax_amount"], currency),
-            is_tax_inclusive=is_tax_inclusive,
-            invoice_currency=currency,
-            converted_amount=round_money(calc["converted_line_total"], currency),
-            product_id=getattr(sub, 'product_id', None),
-            pricing_plan_id=getattr(sub, 'pricing_plan_id', None),
-            price_source=getattr(sub, 'price_source', None),
-            base_price=getattr(sub, 'base_price', None),
-            resolved_price=getattr(sub, 'resolved_price', None),
-        )
-        self.db.add(invoice_item)
+            contract, contract_items = contract_billing
+            invoice.discount_percentage = Decimal(str(contract.discount_percentage or 0))
+            for line in self._contract_invoice_items(organization_id, invoice.id, contract_items,
+                                                     self._term_fraction(sub, organization_id), currency):
+                self.db.add(line)
+            self.db.flush()
+            self.db.expire(invoice, ["items"])
+            InvoiceService(self.db).apply_document_calculation(invoice)
+            billed_amount = invoice.total_amount
+        else:
+            billed_amount = calc["converted_line_total"]
+            # Add invoice line item from subscription/plan data
+            plan_name = plan.plan_name if plan else f"Plan #{sub.plan_id}"
+            item_description = f"Subscription {sub.subscription_number} — {plan_name}"
+            if sub.quantity and sub.quantity > 1:
+                item_description += f" (x{sub.quantity})"
+            item_description += partial_note
+
+            invoice_item = InvoiceItem(
+                organization_id=organization_id,
+                invoice_id=invoice.id,
+                line_number=1,
+                description=item_description,
+                quantity=qty,
+                unit_price=price,
+                discount_percentage=disc_pct,
+                tax_percentage=tax_pct,
+                total=round_money(calc["converted_line_total"], currency),
+                discount_amount=round_money(calc["converted_discount"], currency),
+                tax_amount=round_money(calc["converted_tax_amount"], currency),
+                is_tax_inclusive=is_tax_inclusive,
+                invoice_currency=currency,
+                converted_amount=round_money(calc["converted_line_total"], currency),
+                product_id=getattr(sub, 'product_id', None),
+                pricing_plan_id=getattr(sub, 'pricing_plan_id', None),
+                price_source=getattr(sub, 'price_source', None),
+                base_price=getattr(sub, 'base_price', None),
+                resolved_price=getattr(sub, 'resolved_price', None),
+            )
+            self.db.add(invoice_item)
 
         # Advance the subscription term in the SAME transaction.
         sub.current_term_start = billing_date
@@ -1263,7 +1448,7 @@ class SubscriptionService:
             new_value={
                 "invoice_id": invoice.id,
                 "invoice_number": invoice.invoice_number,
-                "amount": str(calc["converted_line_total"]),
+                "amount": str(billed_amount),
             },
             created_by=created_by,
         ))
@@ -1283,12 +1468,20 @@ class SubscriptionService:
         except Exception as e:
             logger.warning("Could not write audit log for subscription invoice %s: %s", invoice.id, e)
 
-        return {
+        # UK Part D, D2: governed drafts with a tax date get their tax worked out (best effort). Subscription
+        # drafts have no tax date yet, so in practice this waits until a person sets one.
+        from app.modules.tax.auto_quote import auto_quote_new_draft
+
+        auto_quote_new_draft(self.db, organization_id, invoice.id, created_by)
+        result = {
             "invoice_id": invoice.id,
             "invoice_number": invoice.invoice_number,
-            "amount": money_json(calc["converted_line_total"], currency),
+            "amount": money_json(billed_amount, currency),
             "currency": currency,
         }
+        if warning:
+            result["warning"] = warning
+        return result
 
     def process_due_subscriptions(self, organization_id: int, billing_date: str, created_by: int) -> dict:
         """

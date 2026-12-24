@@ -30,6 +30,7 @@ import { useMfaSettings } from "../../service/mfaSettings";
 import { ShadowScreen } from "./ShadowScreen";
 import { RemediationScreen } from "./RemediationScreen";
 import { RetroScreen } from "./RetroScreen";
+import { CountrySetupScreen } from "./CountrySetupScreen";
 
 /* Tenant Settings → Taxes (ZB-TAX-ARCH-001 Phase 5b): T1–T8. Tenant data
  * only, through the tenant tax API. The existing Tax Rates and Tax
@@ -44,6 +45,7 @@ export const APPROVALS_PATH = "/billing/approvals";
 
 export const GOVERNANCE_SECTIONS = [
   { key: "overview", group: "Overview", label: "Overview", icon: LayoutDashboard, element: OverviewScreen },
+  { key: "country-setup", group: "Setup", label: "Set up a country", icon: Globe2, element: CountrySetupScreen },
   { key: "entities", group: "Setup", label: "Legal entities", icon: Building2, element: EntitiesScreen },
   { key: "registrations", group: "Setup", label: "Registrations", icon: FileCheck2, element: ObligationsScreen },
   { key: "classification", group: "Setup", label: "Product classification", icon: Package, element: ClassificationScreen },
@@ -116,6 +118,11 @@ function GovernanceShell({ user }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <HowTaxWorksButton onOpen={() => setHowOpen(true)} />
+          {onOverview ? (
+            <Link to="/billing/tax/governance/country-setup" data-testid="overview-country-setup" className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-blue-700 px-4 text-sm font-semibold text-blue-800 hover:bg-blue-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 dark:text-blue-300">
+              <Globe2 size={15} aria-hidden="true" /> Set up a country
+            </Link>
+          ) : null}
           {onOverview && canPropose(user?.role) ? (
             <Link to="/billing/tax/governance/entities" className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
               <Plus size={15} aria-hidden="true" /> Add a company

@@ -611,6 +611,13 @@ class PaymentService:
             new_values={"amount": str(amount), "payment_id": payment_id, "invoice_id": invoice_id},
         )
         self._sync_customer_balance(invoice.customer_id, organization_id)
+        # UK Part D, D6: a payment recorded another way (bank transfer, manual payment, credit balance) closes the
+        # invoice's open Stripe payment link. Not for a Stripe payment: that attempt is the one being paid.
+        if not (payment.stripe_payment_intent_id or payment.stripe_checkout_session_id) and (
+                invoice.stripe_checkout_session_id or invoice.stripe_payment_intent_id):
+            from app.modules.billing.services.stripe_service import close_payment_links
+
+            close_payment_links(self.db, organization_id, invoice.id, "paid another way (a payment was recorded)")
         if invoice.status == InvoiceStatus.PAID:
             from app.modules.notifications import in_app
 

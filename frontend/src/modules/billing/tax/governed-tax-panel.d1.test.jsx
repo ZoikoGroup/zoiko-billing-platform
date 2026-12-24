@@ -1,0 +1,87 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+// UK Part D, D1 and D2 on the draft page: the tax date can be seen and changed; a missing one needs a person to
+// choose it; an out-of-date result is worked out when the draft is opened.
+
+const m = vi.hoisted(() => ({ summary: vi.fn(), ensure: vi.fn(), update: vi.fn(), requestQuote: vi.fn() }));
+vi.mock("../../../service/billingService", () => ({
+  governedTaxApi: {
+    invoiceSummary: (...a) => m.summary(...a),
+    ensureQuote: (...a) => m.ensure(...a),
+    requestQuote: (...a) => m.requestQuote(...a),
+  },
+  invoiceApi: { update: (...a) => m.update(...a) },
+}));
+vi.mock("./india-statutory", () => ({ default: () => null, GstSplit: () => null, componentsOfSummary: () => [] }));
+
+import GovernedTaxPanel from "./governed-tax-panel";
+
+const base = { invoice_id: 7, governed: true, status: "DRAFT", currency: "GBP", blocking_reasons: [], warnings: [], lines: [] };
+const renderPanel = (props = {}) => render(<MemoryRouter><GovernedTaxPanel invoiceId={7} currency="GBP" issueDate="2026-12-23" {...props} /></MemoryRouter>);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  m.update.mockResolvedValue({});
+  m.ensure.mockResolvedValue({ action: "created" });
+});
+afterEach(() => cleanup());
+
+describe("Tax date on a governed draft", () => {
+  it("missing: says so, and only a click fills in the invoice date, then works the VAT out", async () => {
+    m.summary.mockResolvedValue({ ...base, tax_date: null, freshness: { status: "REFUSED" } });
+    renderPanel();
+    expect(await screen.findByText("This invoice needs a tax date")).toBeInTheDocument();
+    expect(m.update).not.toHaveBeenCalled();                              // never filled in automatically
+    expect(m.ensure).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /use the invoice date/i }));
+    await waitFor(() => expect(m.update).toHaveBeenCalledWith(7, { tax_date: "2026-12-23" }));
+    await waitFor(() => expect(m.ensure).toHaveBeenCalledWith(7));
+  });
+
+  it("present: shown in an editable field and saving it works the VAT out again", async () => {
+    m.summary.mockResolvedValue({ ...base, tax_date: "2026-12-01", freshness: { status: "FRESH" } });
+    renderPanel();
+    const input = await screen.findByLabelText("Tax date (tax point)");
+    expect(input).toHaveValue("2026-12-01");
+    expect(screen.queryByText("This invoice needs a tax date")).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "2026-12-02" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save tax date" }));
+    await waitFor(() => expect(m.update).toHaveBeenCalledWith(7, { tax_date: "2026-12-02" }));
+    await waitFor(() => expect(m.ensure).toHaveBeenCalledWith(7));
+  });
+
+  it("an out-of-date result is worked out when the draft is opened, once", async () => {
+    m.summary.mockResolvedValue({ ...base, tax_date: "2026-12-01", freshness: { status: "STALE" } });
+    renderPanel();
+    await waitFor(() => expect(m.ensure).toHaveBeenCalledTimes(1));
+  });
+
+  it("a current or refused result is not requested again on open", async () => {
+    m.summary.mockResolvedValue({ ...base, tax_date: "2026-12-01", freshness: { status: "REFUSED" } });
+    renderPanel();
+    await screen.findByLabelText("Tax date (tax point)");
+    expect(m.ensure).not.toHaveBeenCalled();
+  });
+
+  it("an issued invoice shows the tax date read-only", async () => {
+    m.summary.mockResolvedValue({ ...base, status: "SENT", tax_date: "2026-12-01", freshness: { status: "COMMITTED" } });
+    renderPanel();
+    expect(await screen.findByText("Tax date")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Tax date (tax point)")).not.toBeInTheDocument();
+  });
+});
+
+describe("Held invoice: plain next step (D-UKD-10)", () => {
+  it("each blocking reason shows what to do next when the server gives one", async () => {
+    m.summary.mockResolvedValue({ ...base, tax_date: "2026-12-01", freshness: { status: "REFUSED" }, blocking_reasons: [
+      { code: "PRODUCT_CLASSIFICATION_MISSING", reason: "Product 3 has no approved tax classification.", owner: "TENANT",
+        next_step: "A product on this invoice has no approved tax code. Give it one in Tax governance > Set up a country > Products, and ask your Finance Approver to approve it." },
+      { code: "OTHER", reason: "Something else.", owner: "TENANT" }] });
+    renderPanel();
+    const steps = await screen.findAllByTestId("blocking-next-step");
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toHaveTextContent("Set up a country > Products");
+  });
+});

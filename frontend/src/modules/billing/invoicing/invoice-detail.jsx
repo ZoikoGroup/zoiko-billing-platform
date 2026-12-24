@@ -123,6 +123,16 @@ export default function InvoiceDetailPage() {
       ? invoiceApi.finalize(invoiceId, { expectedRevision: invoice.revision })
       : invoiceApi.finalize(invoiceId);
 
+  // UK Part D, D2: at issue the VAT was worked out again and the total changed. Nothing was issued; the user sees
+  // both totals and confirms (issuing again uses the new, saved result).
+  const [taxChanged, setTaxChanged] = useState(null);
+  const showTaxChanged = (err, retry) => {
+    if (err?.code !== "TAX_CHANGED_REVIEW") return false;
+    setTaxChanged({ oldTotal: err.oldTotal, newTotal: err.newTotal, currency: err.currency, retry });
+    fetchInvoice({ silent: true });
+    return true;
+  };
+
   const handleAction = async (action, actionFn) => {
     if (actionLoading) return;
     setActionLoading(action);
@@ -138,6 +148,7 @@ export default function InvoiceDetailPage() {
       }
       await fetchInvoice({ silent: true });
     } catch (err) {
+      if (action === "finalize" && showTaxChanged(err, () => handleAction("finalize", () => finalizeWithRevision(id)))) return;
       // Part 3: another request finalized this invoice first (409). Not an error: show what happened.
       if (action === "finalize" && err?.code === "ALREADY_FINALIZED") {
         await fetchInvoice({ silent: true });
@@ -236,6 +247,7 @@ export default function InvoiceDetailPage() {
       await fetchInvoice({ silent: true });
     } catch (err) {
       setShowSendModal(false);
+      if (showTaxChanged(err, () => handleSendEmail())) return;
       setFlashMessage({ type: "warning", text: err?.detail || err?.message || "Failed to send invoice email" });
     } finally {
       setActionLoading(null);
@@ -709,7 +721,7 @@ export default function InvoiceDetailPage() {
         </div>
 
         {/* ── GOVERNED TAX (ZB-TAX-ARCH-001 §11; renders nothing for legacy invoices) ── */}
-        <GovernedTaxPanel invoiceId={id} currency={currency} onSummary={setGovSummary} onQuoted={() => fetchInvoice({ silent: true })} />
+        <GovernedTaxPanel invoiceId={id} currency={currency} issueDate={invoice?.issue_date} onSummary={setGovSummary} onQuoted={() => fetchInvoice({ silent: true })} />
 
         {/* ── FINANCIAL SUMMARY ── */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -1070,6 +1082,18 @@ export default function InvoiceDetailPage() {
           </div>
         </div>
       </Modal>
+
+      {taxChanged && (
+        <ConfirmDialog
+          title="The VAT was worked out again"
+          message={`The total changed from ${taxChanged.currency || ""} ${taxChanged.oldTotal ?? "?"} to ${taxChanged.currency || ""} ${taxChanged.newTotal ?? "?"}. Nothing has been issued yet. Check the new figures on this page, then confirm to issue with the new total.`}
+          confirmLabel="Issue with the new total"
+          tone="primary"
+          busy={Boolean(actionLoading)}
+          onClose={() => setTaxChanged(null)}
+          onConfirm={async () => { const retry = taxChanged.retry; setTaxChanged(null); await retry(); }}
+        />
+      )}
 
       {confirmFinalize && (
         <ConfirmDialog

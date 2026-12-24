@@ -24,12 +24,16 @@ def test_every_rule_is_draft_and_cites_existing_register_rows():
         assert all(s in src for s in r["sources"]), r["id"]
 
 
+#: A source was read: its page loaded (14 Dec) or its official original was ingested (23 Dec).
+READ = ("VERIFIED", "ORIGINAL_PDF")
+
+
 def test_a_value_is_cited_only_from_verified_sources():
     src = _src()
     for r in dr.DRAFT_RULES:
         if r["cited_value"] is not None:
-            assert all(src[s]["retrieval"] == "VERIFIED" for s in r["sources"]), r["id"]
-        if any(src[s]["retrieval"] != "VERIFIED" for s in r["sources"]):
+            assert all(src[s]["retrieval"] in READ for s in r["sources"]), r["id"]
+        if any(src[s]["retrieval"] not in READ for s in r["sources"]):
             assert r["cited_value"] is None, r["id"]
 
 

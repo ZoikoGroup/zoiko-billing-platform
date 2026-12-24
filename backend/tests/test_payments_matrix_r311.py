@@ -4,6 +4,8 @@ from __future__ import annotations
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from app.modules.billing.models import (
     InvoiceStatus, Payment, PaymentAllocation, PaymentStatus,
 )
@@ -73,22 +75,30 @@ def test_p11_payment_after_invoice_already_settled_is_all_unapplied(db):
     assert inv.balance_due == 0
 
 
-def test_p11_session_without_total_keeps_balance_behaviour(db):
+def test_p11_session_without_total_is_held_not_booked_at_the_balance(db):
+    # UK Part B, B1 (changed): a missing amount used to book the whole invoice balance; it is now held.
+    from app.modules.billing.services.stripe_service import PaymentHold
+
     _seed(db, 100.0)
-    StripeService(db)._handle_checkout_session_completed(_session("c1", "p1"), 1)
-    assert db.query(Payment).one().amount == Decimal("100")
+    with pytest.raises(PaymentHold, match="amount is missing"):
+        StripeService(db)._handle_checkout_session_completed(_session("c1", "p1"), 1)
+    assert db.query(Payment).count() == 0
 
 
-def test_p11_session_in_other_currency_is_not_trusted(db):
+def test_p11_session_in_other_currency_is_held_not_booked(db):
+    # UK Part B, B1 (changed): another currency used to book the invoice balance in the invoice currency.
+    from app.modules.billing.services.stripe_service import PaymentHold
+
     _seed(db, 100.0)
-    StripeService(db)._handle_checkout_session_completed(_session("c1", "p1", 99999, "eur"), 1)
-    assert db.query(Payment).one().amount == Decimal("100")
+    with pytest.raises(PaymentHold, match="EUR does not match"):
+        StripeService(db)._handle_checkout_session_completed(_session("c1", "p1", 99999, "eur"), 1)
+    assert db.query(Payment).count() == 0
 
 
 def test_p11_payment_intent_overpayment_also_leaves_unapplied(db):
     _seed(db, 100.0)
     StripeService(db)._handle_payment_intent_succeeded(
-        {"id": "pi_x", "amount_received": 12000,
+        {"id": "pi_x", "amount_received": 12000, "currency": "usd",
          "metadata": {"organization_id": "1", "invoice_id": "1"}}, 1)
     assert _unapplied(db, db.query(Payment).one()) == Decimal("20")
 
@@ -138,7 +148,7 @@ def test_p08_old_failure_after_newer_success_does_not_regress_cleared_payment(db
 def test_p08_late_duplicate_success_events_add_no_duplicate_effect(db):
     inv = _seed(db, 100.0)
     svc = StripeService(db)
-    pi_event = {"id": "pi_1", "amount_received": 10000,
+    pi_event = {"id": "pi_1", "amount_received": 10000, "currency": "usd",
                 "metadata": {"organization_id": "1", "invoice_id": "1"}}
     svc._handle_payment_intent_succeeded(pi_event, 1)
     svc._handle_checkout_session_completed(_session("cs_1", "pi_1", 10000), 1)  # delivered late

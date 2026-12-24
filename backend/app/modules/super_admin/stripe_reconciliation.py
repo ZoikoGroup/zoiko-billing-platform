@@ -530,12 +530,19 @@ def recover_missing_payment_intent(
     # module lives in super_admin — importing at call time (not module
     # level) avoids creating a hard import-time coupling between the two
     # modules for what is a rare, explicitly-invoked admin action.
-    from app.modules.billing.services.stripe_service import StripeService
+    from app.modules.billing.services.stripe_service import PaymentHold, StripeService
 
     service = StripeService(db)
-    handler_result = service._handle_payment_intent_succeeded(
-        data_object, organization_id, account_row.connected_account_id,
-    )
+    try:
+        handler_result = service._handle_payment_intent_succeeded(
+            data_object, organization_id, account_row.connected_account_id,
+        )
+    except PaymentHold as hold:
+        # UK Part B, B1: the same hold as the webhook path: nothing recorded, a person is alerted.
+        db.rollback()
+        service._report_payment_hold_attention(organization_id, f"recover:{payment_intent_id}",
+                                               "payment_intent.recover", hold)
+        raise RuntimeError(f"Payment held, nothing recorded: {hold.reason}")
     db.commit()
     logger.info(
         "[stripe-reconciliation] Recovered PaymentIntent %s for organization %s: %s",
