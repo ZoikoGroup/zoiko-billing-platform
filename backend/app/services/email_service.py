@@ -85,7 +85,7 @@ def _get_smtp_settings(db=None) -> dict:
 
         own_session = False
         if db is None:
-            from app.database import SessionLocal
+            from app.database import email_session as SessionLocal
             db = SessionLocal()
             own_session = True
         try:
@@ -161,7 +161,7 @@ def _get_org_branding(organization_id=None, db=None) -> dict:
 
         own_session = False
         if db is None:
-            from app.database import SessionLocal
+            from app.database import email_session as SessionLocal
             db = SessionLocal()
             own_session = True
         try:
@@ -241,7 +241,7 @@ def _platform_reply_to(db=None) -> str:
 
         own_session = False
         if db is None:
-            from app.database import SessionLocal
+            from app.database import email_session as SessionLocal
             db = SessionLocal()
             own_session = True
         try:
@@ -311,7 +311,7 @@ def _organization_display_name(organization_id=None, db=None) -> str:
 
         own_session = False
         if db is None:
-            from app.database import SessionLocal
+            from app.database import email_session as SessionLocal
             db = SessionLocal()
             own_session = True
         try:
@@ -847,7 +847,7 @@ def send_approval_email(
         CommunicationAuditLogger,
         submit_email_task,
     )
-    from app.database import SessionLocal
+    from app.database import email_session as SessionLocal
 
     template_id = context.get("template_id") or TEMPLATE_NAME_TO_ID.get(template_name, "ZB-GEN-000")
     template_def = get_template_definition(template_id)
@@ -1476,7 +1476,7 @@ def _get_platform_commercial_from_email(db=None):
 
         own_session = False
         if db is None:
-            from app.database import SessionLocal
+            from app.database import email_session as SessionLocal
             db = SessionLocal()
             own_session = True
         try:

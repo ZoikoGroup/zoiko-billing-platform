@@ -312,7 +312,7 @@ def _execute_send(
     """Runs the blocking SMTP call. Opens its OWN db session — a request-
     scoped session is long closed by the time BackgroundTasks runs (same
     idiom as auth/service.py's _send_registration_emails)."""
-    from app.database import SessionLocal
+    from app.database import email_session as SessionLocal
     from app.services.email_service import send_approval_email
 
     db = SessionLocal()
