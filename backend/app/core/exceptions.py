@@ -208,6 +208,13 @@ class BadRequestException(ZoikoException):
         super().__init__(status_code=400, error_code="BAD_REQUEST", message=message)
 
 
+class PayloadTooLargeException(ZoikoException):
+    """413 - an uploaded file is over the limit. The message names the limit."""
+
+    def __init__(self, message: str = "File too large."):
+        super().__init__(status_code=413, error_code="FILE_TOO_LARGE", message=message)
+
+
 class ServiceUnavailableException(ZoikoException):
     """Use when a downstream dependency (e.g. the database) is temporarily
     unreachable (503). Deliberately distinct from a 500: it tells the caller

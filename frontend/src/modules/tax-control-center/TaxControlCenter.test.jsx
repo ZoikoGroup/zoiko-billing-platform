@@ -184,33 +184,159 @@ describe("source register", () => {
                    permanent_url: "https://www.gov.uk/vat-rates", citation: "HMRC", language: "en",
                    evidence_status: "NOT_CAPTURED", redistribution_permission: "UNKNOWN", sha256: null,
                    created_at: "2026-11-05T09:00:00Z" };
-
-  it("registers a source and captures its evidence", async () => {
+  const capturedSource = { ...source, evidence_status: "CAPTURED", redistribution_permission: "PERMITTED", sha256: "ab".repeat(32),
+                           artifact_media_type: "application/pdf", artifact_size_bytes: 2400000, reviewer_user_id: 2,
+                           reviewed_by: "Rhea Reviewer", retrieved_at: "2026-12-24T10:00:00Z" };
+  const pdf = (name = "S11 VAT rates.pdf", size = null) => {
+    const f = new File(["%PDF-1.7"], name, { type: "application/pdf" });
+    if (size != null) Object.defineProperty(f, "size", { value: size });
+    return f;
+  };
+  async function openSource(src = source) {
     current.user = { id: 2, role: "super_admin", platform_role: "tax_reviewer" };
-    svc.listSourceRevisions.mockImplementation(() => page([source]));
-    svc.registerSourceRevision.mockResolvedValue({ ...source, id: 5 });
-    svc.attachSourceEvidence.mockResolvedValue({ ...source, evidence_status: "CAPTURED", sha256: "ab".repeat(32) });
+    svc.listSourceRevisions.mockImplementation(() => page([src]));
     renderAt("/super-admin/tax/sources");
-    expect(await screen.findByText("Evidence not captured")).toBeInTheDocument();     // icon + text badge
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${src.title}` }));
+    return screen.findByRole("dialog");
+  }
+  const choose = (detail, file) => fireEvent.change(within(detail).getByLabelText(/Evidence file/), { target: { files: [file] } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Register source" }));
+  it("registers a source with the API's lower-case tier and method", async () => {
+    current.user = { id: 2, role: "super_admin", platform_role: "tax_reviewer" };
+    svc.registerSourceRevision.mockResolvedValue({ ...source, id: 5 });
+    renderAt("/super-admin/tax/sources");
+    fireEvent.click(await screen.findByRole("button", { name: "Register source" }));
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(within(dialog).getByRole("option", { name: "GB-HMRC — HM Revenue & Customs" })).toBeInTheDocument());
+    expect(within(within(dialog).getByLabelText(/^Source tier/)).getByRole("option", { name: "Licensed provider" })).toHaveValue("licensed_provider");
     fireEvent.change(within(dialog).getByLabelText(/^Authority/), { target: { value: "1" } });
     fireEvent.change(within(dialog).getByLabelText(/^Title/), { target: { value: "VAT Act 1994" } });
     fireEvent.change(within(dialog).getByLabelText(/^Citation/), { target: { value: "VATA 1994 s.2" } });
     fireEvent.change(within(dialog).getByLabelText(/Permanent URL/), { target: { value: "https://www.legislation.gov.uk/ukpga/1994/23" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Register" }));
     await waitFor(() => expect(svc.registerSourceRevision).toHaveBeenCalled());
-    expect(svc.registerSourceRevision.mock.calls[0][0]).toMatchObject({ authority_id: 1, title: "VAT Act 1994" });
+    // The API enums are lower case: upper case was refused with a 422.
+    expect(svc.registerSourceRevision.mock.calls[0][0]).toMatchObject({
+      authority_id: 1, title: "VAT Act 1994", source_tier: "primary_legal_instrument", acquisition_method: "official_publication",
+    });
+  });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open VAT rates" }));
-    const detail = await screen.findByRole("dialog");
-    const file = new File(["%PDF-1.7"], "vat.pdf", { type: "application/pdf" });
-    fireEvent.change(within(detail).getByLabelText(/Evidence file/), { target: { files: [file] } });
+  it("puts capture first, confirms, sends \"permitted\" and shows the captured evidence", async () => {
+    svc.attachSourceEvidence.mockResolvedValue(capturedSource);
+    const detail = await openSource();
+    const capture = within(detail).getByRole("region", { name: "Capture evidence" });
+    expect(detail.textContent.indexOf("Capture evidence")).toBeLessThan(detail.textContent.indexOf("Source details"));
+    expect(within(capture).getByText("HM Revenue & Customs")).toBeInTheDocument();
+    expect(within(capture).getByText(/Upload the official copy of this page/)).toBeInTheDocument();
+    expect(within(capture).getByText(/max 25 MB/)).toBeInTheDocument();
+    expect(within(capture).getByLabelText(/Evidence file/)).toHaveAttribute("accept", expect.stringContaining(".pdf"));
+    expect(within(capture).getByRole("radio", { name: /Permitted/ })).toBeChecked();      // gov.uk: Open Government Licence
+    expect(within(capture).getByText(/Open Government Licence/)).toBeInTheDocument();
+
+    const file = pdf();
+    choose(detail, file);
+    expect(within(capture).getByTestId("chosen-file")).toHaveTextContent(/S11 VAT rates\.pdf.*bytes.*application\/pdf/);
+    fireEvent.click(within(capture).getByRole("button", { name: "Capture evidence" }));
+    expect(svc.attachSourceEvidence).not.toHaveBeenCalled();
+    expect(within(capture).getByText(/Evidence is permanent \(write-once\)\./)).toBeInTheDocument();
+    expect(within(capture).getByText(/Attach S11 VAT rates\.pdf to Source #4: VAT rates\?/)).toBeInTheDocument();
+    fireEvent.click(within(capture).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(svc.attachSourceEvidence).toHaveBeenCalledWith(4, file, "permitted"));
+
+    const done = await within(detail).findByRole("region", { name: "Evidence captured" });
+    expect(within(done).getByText("ab".repeat(32))).toBeInTheDocument();
+    expect(within(done).getByRole("button", { name: "Copy SHA-256" })).toBeInTheDocument();
+    expect(within(done).getByText(/S11 VAT rates\.pdf/)).toBeInTheDocument();
+    expect(within(done).getByText(/by Rhea Reviewer/)).toBeInTheDocument();
+    expect(within(done).getByText(/Waiting for a second person to approve/)).toBeInTheDocument();
+    await waitFor(() => expect(within(done).getByText(/Chen Checker/)).toBeInTheDocument());   // the other Tax Publisher
+    expect(within(detail).queryByRole("region", { name: "Capture evidence" })).not.toBeInTheDocument();
+  });
+
+  it("cancelling the confirm step uploads nothing", async () => {
+    const detail = await openSource();
+    choose(detail, pdf());
     fireEvent.click(within(detail).getByRole("button", { name: "Capture evidence" }));
-    await waitFor(() => expect(svc.attachSourceEvidence).toHaveBeenCalledWith(4, file, "PERMITTED"));
-    expect(await within(detail).findByText("ab".repeat(32))).toBeInTheDocument();     // server SHA-256 shown
+    fireEvent.click(within(detail).getByRole("button", { name: "Cancel" }));
+    expect(within(detail).queryByText(/write-once\)\./)).not.toBeInTheDocument();
+    expect(svc.attachSourceEvidence).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file over 25 MB in the browser, before any upload", async () => {
+    const detail = await openSource();
+    choose(detail, pdf("S11.pdf", 26 * 1024 * 1024));
+    expect(within(detail).getByRole("alert")).toHaveTextContent("File too large (max 25 MB). This file is 26.0 MB.");
+    expect(within(detail).getByRole("button", { name: "Capture evidence" })).toBeDisabled();
+    expect(svc.attachSourceEvidence).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file that isn't PDF, HTML or PNG", async () => {
+    const detail = await openSource();
+    choose(detail, new File(["x"], "S11.docx", { type: "application/msword" }));
+    expect(within(detail).getByRole("alert")).toHaveTextContent("Use a PDF, HTML or PNG file.");
+    expect(within(detail).getByRole("button", { name: "Capture evidence" })).toBeDisabled();
+  });
+
+  it("warns (without blocking) when the file name doesn't match the source", async () => {
+    const detail = await openSource();
+    choose(detail, pdf("scan0001.pdf"));
+    expect(within(detail).getByText(/The file name doesn't mention "S11" or words from "VAT rates"/)).toBeInTheDocument();
+    expect(within(detail).getByRole("button", { name: "Capture evidence" })).toBeEnabled();
+    choose(detail, pdf("hmrc-vat-rates.pdf"));
+    expect(within(detail).queryByText(/The file name doesn't mention/)).not.toBeInTheDocument();
+  });
+
+  it("needs an explicit permission for a non-gov.uk source and sends the choice in lower case", async () => {
+    svc.attachSourceEvidence.mockResolvedValue({ ...capturedSource, redistribution_permission: "DENIED" });
+    const detail = await openSource({ ...source, permanent_url: "https://example.org/vat" });
+    choose(detail, pdf());
+    for (const r of within(detail).getAllByRole("radio")) expect(r).not.toBeChecked();
+    expect(within(detail).getByRole("button", { name: "Capture evidence" })).toBeDisabled();
+    fireEvent.click(within(detail).getByRole("radio", { name: /Denied/ }));
+    fireEvent.click(within(detail).getByRole("button", { name: "Capture evidence" }));
+    fireEvent.click(within(detail).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(svc.attachSourceEvidence).toHaveBeenCalledWith(4, expect.any(File), "denied"));
+  });
+
+  it("explains a 413 in plain English with what to do, details collapsed", async () => {
+    svc.attachSourceEvidence.mockRejectedValue(Object.assign(new Error("File too large (max 25 MB)."),
+      { status: 413, code: "FILE_TOO_LARGE", correlationId: "req-abc" }));
+    const detail = await openSource();
+    choose(detail, pdf());
+    fireEvent.click(within(detail).getByRole("button", { name: "Capture evidence" }));
+    fireEvent.click(within(detail).getByRole("button", { name: "Confirm" }));
+    const alert = await within(detail).findByRole("alert");
+    expect(alert).toHaveTextContent("File too large (max 25 MB).");
+    expect(alert).toHaveTextContent(/What to do: Save a smaller copy/);
+    expect(alert).not.toHaveTextContent("Couldn't reach the server");
+    const details = alert.querySelector("details");
+    expect(details).not.toHaveAttribute("open");
+    expect(details).toHaveTextContent(/HTTP 413.*FILE_TOO_LARGE.*Reference: req-abc/);
+  });
+
+  it("explains a cut-off upload of a large file as a likely server upload limit", async () => {
+    svc.attachSourceEvidence.mockRejectedValue(Object.assign(new Error("Couldn't reach the server."), { status: 0 }));
+    const detail = await openSource();
+    choose(detail, pdf("S11.pdf", Math.round(2.3 * 1024 * 1024)));
+    fireEvent.click(within(detail).getByRole("button", { name: "Capture evidence" }));
+    fireEvent.click(within(detail).getByRole("button", { name: "Confirm" }));
+    const alert = await within(detail).findByRole("alert");
+    expect(alert).toHaveTextContent("The upload didn't reach the server.");
+    expect(alert).toHaveTextContent(/upload limit is lower than 25 MB/);
+  });
+
+  it("doesn't show a redistribution value before evidence is captured", async () => {
+    const detail = await openSource();
+    expect(within(detail).queryByText("Redistribution")).not.toBeInTheDocument();
+    const row = screen.getAllByRole("row").find((r) => r.textContent.includes("VAT rates"));
+    expect(row).not.toHaveTextContent("Unknown");
+  });
+
+  it("has no axe violations in the capture panel", async () => {
+    const detail = await openSource();
+    choose(detail, pdf("scan0001.pdf"));
+    fireEvent.click(within(detail).getByRole("button", { name: "Capture evidence" }));
+    expect(await axe(detail)).toHaveNoViolations();
   });
 
   it("hides registration from a publisher", async () => {
@@ -304,7 +430,7 @@ describe("market availability", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(svc.draftAvailability).toHaveBeenCalled());
     const body = svc.draftAvailability.mock.calls[0][0];
-    expect(body).toMatchObject({ jurisdiction_id: 1, tax_type_id: 2, mode: "PROVIDER_APPROVED" });
+    expect(body).toMatchObject({ jurisdiction_id: 1, tax_type_id: 2, mode: "provider_approved", transaction_class: "b2b_services" });
     expect(Object.keys(body.gates)).toHaveLength(7);
   });
 
@@ -442,7 +568,22 @@ describe("names and pickers (G-5a-1, G-5a-3)", () => {
     fireEvent.change(within(dialog).getByLabelText(/^Legal source/), { target: { value: "4" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Stage rate" }));
     await waitFor(() => expect(svc.stageRate).toHaveBeenCalled());
-    expect(svc.stageRate.mock.calls[0][0]).toMatchObject({ component_id: 1, source_revision_id: 4, tax_code: "standard" });
+    expect(svc.stageRate.mock.calls[0][0]).toMatchObject({ component_id: 1, source_revision_id: 4, tax_code: "standard",
+                                                            rate_kind: "standard" });
+  });
+
+  it("filters rates and markets by status in the API's lower case", async () => {
+    current.user = { id: 2, role: "super_admin", platform_role: "tax_reviewer" };
+    renderAt("/super-admin/tax/rates");
+    fireEvent.change(await screen.findByLabelText("Filter by status"), { target: { value: "PENDING_REVIEW" } });
+    await waitFor(() => expect(svc.listStagedRates).toHaveBeenLastCalledWith(expect.objectContaining({ status: "pending_review" })));
+  });
+
+  it("filters market availability by status in the API's lower case", async () => {
+    current.user = { id: 2, role: "super_admin", platform_role: "tax_reviewer" };
+    renderAt("/super-admin/tax/availability");
+    fireEvent.change(await screen.findByLabelText("Filter by status"), { target: { value: "APPROVED" } });
+    await waitFor(() => expect(svc.listMarketAvailability).toHaveBeenLastCalledWith(expect.objectContaining({ status: "approved" })));
   });
 });
 
