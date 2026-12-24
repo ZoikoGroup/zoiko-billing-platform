@@ -13,7 +13,7 @@ import {
 } from "./taxRegistryService";
 import {
   ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge,
-  TaxTable, ValidationList, VersionTimeline, humanize, useApprovalVerdict, useCursorList, useReferenceList,
+  TaxTable, ValidationList, VersionTimeline, apiEnum, humanize, useApprovalVerdict, useCursorList, useReferenceList,
   useStepUp,
 } from "./shared";
 
@@ -120,13 +120,13 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
     const gates = Object.fromEntries(Object.entries(form.gates).map(([k, v]) => [k, {
       status: v.status, ...(v.evidence_ref ? { evidence_ref: v.evidence_ref } : {}), ...(v.notes ? { notes: v.notes } : {}),
     }]));
-    const common = { mode: form.mode, tenant_config_permitted: Boolean(form.tenant_config_permitted), gates,
+    const common = { mode: apiEnum(form.mode), tenant_config_permitted: Boolean(form.tenant_config_permitted), gates,
                      ...(form.notes ? { notes: form.notes } : {}) };
     try {
       const saved = existing
         ? await amendAvailability(existing.id, common)
         : await draftAvailability({ ...common, jurisdiction_id: Number(form.jurisdiction_id),
-                                    tax_type_id: Number(form.tax_type_id), transaction_class: form.transaction_class });
+                                    tax_type_id: Number(form.tax_type_id), transaction_class: apiEnum(form.transaction_class) });
       onDone(saved);
     } catch (err) {
       setError(err?.message || "Couldn't save the availability version.");
@@ -276,7 +276,7 @@ function AvailabilityDetail({ version, user, onChanged, onEdit }) {
 
 export default function MarketAvailabilityScreen({ user }) {
   const [status, setStatus] = useState("");
-  const list = useCursorList(({ cursor }) => listMarketAvailability({ status: status || undefined, cursor }), [status]);
+  const list = useCursorList(({ cursor }) => listMarketAvailability({ status: apiEnum(status) || undefined, cursor }), [status]);
   const [open, setOpen] = useState(null);
   const [form, setForm] = useState(null);
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));

@@ -16,7 +16,23 @@ rate, and nothing in this module offers a conversion from it to one.
 import enum
 
 
-class TaxOutcome(str, enum.Enum):
+class _CaseInsensitiveStrEnum(str, enum.Enum):
+    """Accepts a member's value or name in any case ("PERMITTED",
+    "permitted", " Permitted ") and normalises it to the member. Old clients
+    sent the upper-case name; the API value is lower case. Anything else is
+    still refused."""
+
+    @classmethod
+    def _missing_(cls, value):
+        if isinstance(value, str):
+            low = value.strip().lower()
+            for member in cls:
+                if member.value == low or member.name.lower() == low:
+                    return member
+        return None
+
+
+class TaxOutcome(_CaseInsensitiveStrEnum):
     """The explicit legal treatment of a taxed line (§08.2).
 
     Zero-rated, exempt, out-of-scope, reverse-charged and non-taxable are
@@ -52,7 +68,7 @@ def is_determined(outcome: "TaxOutcome") -> bool:
     return outcome != TaxOutcome.NOT_DETERMINED
 
 
-class TaxQuoteStatus(str, enum.Enum):
+class TaxQuoteStatus(_CaseInsensitiveStrEnum):
     """Tax quote lifecycle (§08.2).
 
     Happy path: DRAFT -> QUOTED -> VALIDATED -> COMMITTED.
@@ -74,7 +90,7 @@ class TaxQuoteStatus(str, enum.Enum):
 ISSUABLE_QUOTE_STATUSES = frozenset({TaxQuoteStatus.VALIDATED, TaxQuoteStatus.COMMITTED})
 
 
-class TaxOperatingMode(str, enum.Enum):
+class TaxOperatingMode(_CaseInsensitiveStrEnum):
     """Per jurisdiction + tax type + transaction class + seller entity
     activation mode (§05). Reference availability and production
     calculation availability are DIFFERENT flags: only the *_APPROVED
@@ -95,7 +111,7 @@ CALCULATING_MODES = frozenset({
 })
 
 
-class EntityTaxRegime(str, enum.Enum):
+class EntityTaxRegime(_CaseInsensitiveStrEnum):
     """Which tax pipeline a seller legal entity's invoices go through.
 
     LEGACY_MANUAL: pre-framework behaviour (tenant-entered TaxRate rows and a
@@ -114,7 +130,7 @@ class EntityTaxRegime(str, enum.Enum):
 # Platform-level reference vocabulary. None of these values ever appear on
 # tenant-private rows; registry tables carry no organization_id (§12.1).
 
-class JurisdictionLevel(str, enum.Enum):
+class JurisdictionLevel(_CaseInsensitiveStrEnum):
     SUPRANATIONAL  = "supranational"   # e.g. EU: harmonising law, not a rate-setting authority
     COUNTRY        = "country"
     STATE_PROVINCE = "state_province"
@@ -124,20 +140,20 @@ class JurisdictionLevel(str, enum.Enum):
     SPECIAL_ZONE   = "special_zone"
 
 
-class ComponentCombination(str, enum.Enum):
+class ComponentCombination(_CaseInsensitiveStrEnum):
     """How a component combines with others in the same jurisdiction chain."""
     ADDITIVE       = "additive"        # computed on the same base, summed
     COMPOUND       = "compound"        # computed on base + prior components
     INTERDEPENDENT = "interdependent"  # requires a rule pack; never auto-combined
 
 
-class TaxableBaseRule(str, enum.Enum):
+class TaxableBaseRule(_CaseInsensitiveStrEnum):
     NET_AMOUNT                = "net_amount"
     NET_PLUS_PRIOR_COMPONENTS = "net_plus_prior_components"
     RULE_PACK_DEFINED         = "rule_pack_defined"
 
 
-class SourceTier(str, enum.Enum):
+class SourceTier(_CaseInsensitiveStrEnum):
     """Ranked source hierarchy (§06.1). SECONDARY_COMMENTARY is a research
     signal only and can never back a published rate on its own."""
     PRIMARY_LEGAL_INSTRUMENT = "primary_legal_instrument"
@@ -147,7 +163,7 @@ class SourceTier(str, enum.Enum):
     SECONDARY_COMMENTARY     = "secondary_commentary"
 
 
-class AcquisitionMethod(str, enum.Enum):
+class AcquisitionMethod(_CaseInsensitiveStrEnum):
     """Approved acquisition methods (§06.2). Crawling is not authorized by
     default and AI is a change detector, not an acquisition method, so
     neither is representable here."""
@@ -157,19 +173,19 @@ class AcquisitionMethod(str, enum.Enum):
     COMMERCIAL_FEED            = "commercial_feed"
 
 
-class RedistributionPermission(str, enum.Enum):
+class RedistributionPermission(_CaseInsensitiveStrEnum):
     UNKNOWN    = "unknown"
     PERMITTED  = "permitted"
     RESTRICTED = "restricted"
     DENIED     = "denied"
 
 
-class EvidenceStatus(str, enum.Enum):
+class EvidenceStatus(_CaseInsensitiveStrEnum):
     NOT_CAPTURED = "not_captured"
     CAPTURED     = "captured"
 
 
-class RateKind(str, enum.Enum):
+class RateKind(_CaseInsensitiveStrEnum):
     STANDARD      = "standard"
     REDUCED       = "reduced"
     SUPER_REDUCED = "super_reduced"
@@ -177,7 +193,7 @@ class RateKind(str, enum.Enum):
     ZERO_RATED    = "zero_rated"
 
 
-class StagingOrigin(str, enum.Enum):
+class StagingOrigin(_CaseInsensitiveStrEnum):
     """Who/what proposed a staged change (the §07 ChangeApproval 'detector')."""
     SEED          = "seed"
     MANUAL        = "manual"
@@ -186,7 +202,7 @@ class StagingOrigin(str, enum.Enum):
     AI_PROPOSAL   = "ai_proposal"
 
 
-class StagedRateStatus(str, enum.Enum):
+class StagedRateStatus(_CaseInsensitiveStrEnum):
     """Staging pipeline (§10.1): nothing here is visible on reference reads.
 
     PENDING_REVIEW -> VALIDATED -> IN_APPROVAL -> APPROVED -> PUBLISHED
@@ -214,21 +230,21 @@ AMENDABLE_STAGED_STATUSES = frozenset({
 OPEN_STAGED_STATUSES = AMENDABLE_STAGED_STATUSES | {StagedRateStatus.IN_APPROVAL, StagedRateStatus.APPROVED}
 
 
-class RateVersionStatus(str, enum.Enum):
+class RateVersionStatus(_CaseInsensitiveStrEnum):
     """Published rate versions only ever move ACTIVE -> SUPERSEDED. Any
     other change is a new version (T04)."""
     ACTIVE     = "active"
     SUPERSEDED = "superseded"
 
 
-class ChangeKind(str, enum.Enum):
+class ChangeKind(_CaseInsensitiveStrEnum):
     NEW         = "new"
     SUPERSEDING = "superseding"   # correction / retroactive notice / end-dating
 
 
 # ── Phase 2: policy, activation and tax context (§05, §07, §08.1, §13.2) ─
 
-class TransactionClass(str, enum.Enum):
+class TransactionClass(_CaseInsensitiveStrEnum):
     """Routing categories for activation and availability. NOT a legal
     characterization of a supply: that belongs to rule packs (Phase 3+).
     B2B vs B2C is derived from buyer evidence (a verified tax ID), never
@@ -241,7 +257,7 @@ class TransactionClass(str, enum.Enum):
     B2C_GOODS    = "b2c_goods"
 
 
-class SupplyCategory(str, enum.Enum):
+class SupplyCategory(_CaseInsensitiveStrEnum):
     """What a platform tax code classifies (combined with buyer status to
     pick a TransactionClass)."""
     SERVICES = "services"
@@ -254,7 +270,7 @@ def transaction_class_for(is_business_buyer: bool, category: SupplyCategory) -> 
     return TransactionClass[f"{prefix}_{category.name}"]
 
 
-class MarketGate(str, enum.Enum):
+class MarketGate(_CaseInsensitiveStrEnum):
     """The seven market launch gates of §13.2 — all must pass before a
     market is made available in a calculating mode."""
     LEGAL_AUTHORITY_AND_USAGE_RIGHTS   = "legal_authority_and_usage_rights"
@@ -266,7 +282,7 @@ class MarketGate(str, enum.Enum):
     AVAILABILITY_REGISTRY_UPDATED      = "availability_registry_updated"
 
 
-class GateStatus(str, enum.Enum):
+class GateStatus(_CaseInsensitiveStrEnum):
     NOT_STARTED    = "not_started"
     PASSED         = "passed"
     FAILED         = "failed"
@@ -288,7 +304,7 @@ PLATFORM_AVAILABILITY_MODES = frozenset({
 TENANT_ACTIVATION_MODES = CALCULATING_MODES
 
 
-class PlatformVersionStatus(str, enum.Enum):
+class PlatformVersionStatus(_CaseInsensitiveStrEnum):
     """Lifecycle of versioned platform policy records (market availability,
     tax-code sets). Content is frozen from IN_APPROVAL onward."""
     PENDING_REVIEW    = "pending_review"
@@ -308,7 +324,7 @@ EDITABLE_PLATFORM_STATUSES = frozenset({
 })
 
 
-class TenantApprovalStatus(str, enum.Enum):
+class TenantApprovalStatus(_CaseInsensitiveStrEnum):
     """Tenant maker-checker lifecycle (activations, legal bases, product
     classifications). APPROVED is the live version; changes are new rows."""
     PROPOSED   = "proposed"
@@ -318,14 +334,14 @@ class TenantApprovalStatus(str, enum.Enum):
     WITHDRAWN  = "withdrawn"
 
 
-class RegistrationStatus(str, enum.Enum):
+class RegistrationStatus(_CaseInsensitiveStrEnum):
     ACTIVE        = "active"
     PENDING       = "pending"
     SUSPENDED     = "suspended"
     DEREGISTERED  = "deregistered"
 
 
-class VerificationStatus(str, enum.Enum):
+class VerificationStatus(_CaseInsensitiveStrEnum):
     UNVERIFIED = "unverified"
     VERIFIED   = "verified"
     INVALID    = "invalid"          # legacy value, kept for existing rows; new records use NOT_VALID
@@ -336,31 +352,31 @@ class VerificationStatus(str, enum.Enum):
     REVIEW_REQUIRED = "review_required"  # the answer conflicts with what we hold (e.g. cancelled, name mismatch)
 
 
-class AddressRole(str, enum.Enum):
+class AddressRole(_CaseInsensitiveStrEnum):
     BILLING          = "billing"
     SHIPPING         = "shipping"
     SERVICE_LOCATION = "service_location"     # Phase 4c: where a service is performed / used
 
 
-class AddressConfidence(str, enum.Enum):
+class AddressConfidence(_CaseInsensitiveStrEnum):
     VALIDATED = "validated"   # checked by an address validation service
     ENTERED   = "entered"     # structured fields entered by the tenant
     DERIVED   = "derived"     # derived from legacy free text (backfill)
 
 
-class EvidenceSource(str, enum.Enum):
+class EvidenceSource(_CaseInsensitiveStrEnum):
     TENANT_ENTERED = "tenant_entered"
     LEGACY_BACKFILL = "legacy_backfill"
     VERIFICATION_SERVICE = "verification_service"
 
 
-class CertificateStatus(str, enum.Enum):
+class CertificateStatus(_CaseInsensitiveStrEnum):
     ACTIVE     = "active"
     REVOKED    = "revoked"
     SUPERSEDED = "superseded"
 
 
-class ReviewItemKind(str, enum.Enum):
+class ReviewItemKind(_CaseInsensitiveStrEnum):
     REGISTRATION_EXPIRING = "registration_expiring"
     REGISTRATION_EXPIRED  = "registration_expired"
     CERTIFICATE_EXPIRING  = "certificate_expiring"
@@ -378,12 +394,12 @@ class ReviewItemKind(str, enum.Enum):
     TAX_RETRO_ANALYSIS      = "tax_retro_analysis"
 
 
-class ReviewItemStatus(str, enum.Enum):
+class ReviewItemStatus(_CaseInsensitiveStrEnum):
     OPEN     = "open"
     RESOLVED = "resolved"
 
 
-class ContextIssueKind(str, enum.Enum):
+class ContextIssueKind(_CaseInsensitiveStrEnum):
     MISSING     = "missing"
     EXPIRED     = "expired"
     AMBIGUOUS   = "ambiguous"
@@ -391,7 +407,7 @@ class ContextIssueKind(str, enum.Enum):
     NOT_PERMITTED = "not_permitted"   # e.g. no effective activation for the market
 
 
-class TaxContextStatus(str, enum.Enum):
+class TaxContextStatus(_CaseInsensitiveStrEnum):
     """Whether a quote's stored tax context still matches current facts."""
     CURRENT = "current"
     STALE   = "stale"
@@ -399,14 +415,14 @@ class TaxContextStatus(str, enum.Enum):
 
 # ── Phase 3a: governed determination (§08, §09) ──────────────────────────
 
-class EngineKind(str, enum.Enum):
+class EngineKind(_CaseInsensitiveStrEnum):
     """Which determination engine produced a quote line."""
     NATIVE_RULE_PACK = "native_rule_pack"
     PROVIDER         = "provider"
     TENANT_CONFIG    = "tenant_config"
 
 
-class RoundingRule(str, enum.Enum):
+class RoundingRule(_CaseInsensitiveStrEnum):
     """Where tax is rounded to the currency's minor unit (the level; the
     RoundingMode says how). Declared by the engine (rule packs per
     jurisdiction; tenant-config follows the org's tax_rounding_method)."""
@@ -414,7 +430,7 @@ class RoundingRule(str, enum.Enum):
     PER_DOCUMENT = "per_document"   # component tax summed unrounded, rounded once, allocated to lines
 
 
-class RoundingMode(str, enum.Enum):
+class RoundingMode(_CaseInsensitiveStrEnum):
     """How a value is rounded to the currency's minor unit (F4). Declared by
     the engine with its RoundingRule level; governed math has no default."""
     HALF_UP   = "half_up"     # ties away from zero
@@ -434,7 +450,7 @@ class RoundingMode(str, enum.Enum):
         }[self]
 
 
-class RemoteCommitState(str, enum.Enum):
+class RemoteCommitState(_CaseInsensitiveStrEnum):
     """State of a provider-side commit (Phase 4 outbox/saga seam). Native and
     tenant-config engines commit locally only (NOT_APPLICABLE)."""
     NOT_APPLICABLE = "not_applicable"
@@ -446,7 +462,7 @@ class RemoteCommitState(str, enum.Enum):
 
 # ── Phase 4a-1: provider issuance outbox (§09.3) ─────────────────────────
 
-class OutboxOperation(str, enum.Enum):
+class OutboxOperation(_CaseInsensitiveStrEnum):
     COMMIT = "commit"
     VOID   = "void"
     LINK   = "link"       # attach our invoice number after commit (KEY_ONLY)
@@ -454,7 +470,7 @@ class OutboxOperation(str, enum.Enum):
     ADJUST = "adjust"     # credit note / refund adjusting the original provider transaction (T15/T18)
 
 
-class OutboxState(str, enum.Enum):
+class OutboxState(_CaseInsensitiveStrEnum):
     """Provider issuance state machine. PENDING -> REMOTE_COMMITTED -> DONE is
     the happy path; UNCERTAIN means a timeout whose outcome must be looked up
     before anything else (T10)."""
@@ -478,7 +494,7 @@ TERMINAL_OUTBOX_STATES = frozenset({OutboxState.DONE, OutboxState.FAILED, Outbox
 LOCKING_OUTBOX_STATES = ACTIVE_OUTBOX_STATES | {OutboxState.REVIEW_REQUIRED}
 
 
-class OutboxReviewKind(str, enum.Enum):
+class OutboxReviewKind(_CaseInsensitiveStrEnum):
     """Why a row needs a person."""
     UNRESOLVED_COMMIT = "unresolved_commit"   # outcome unknown past the grace deadline; still polled
     DRIFT             = "drift"               # provider record differs from our quote
@@ -489,12 +505,12 @@ class OutboxReviewKind(str, enum.Enum):
     CERT_PARKED       = "cert_parked"         # R2-2: its certification flag went off mid-flight; resumes when restored
 
 
-class ProviderEnvironment(str, enum.Enum):
+class ProviderEnvironment(_CaseInsensitiveStrEnum):
     SANDBOX    = "sandbox"
     PRODUCTION = "production"
 
 
-class ConnectionStatus(str, enum.Enum):
+class ConnectionStatus(_CaseInsensitiveStrEnum):
     """A tenant's provider connection (Phase 4a-2). Proposed by a billing
     admin, approved by a different finance approver; SUSPENDED freezes it
     (credentials revoked, T16) until it is resumed by two people again."""
@@ -505,20 +521,20 @@ class ConnectionStatus(str, enum.Enum):
     SUSPENDED = "suspended"
 
 
-class PlaceOfSupplyRole(str, enum.Enum):
+class PlaceOfSupplyRole(_CaseInsensitiveStrEnum):
     """Which buyer address a quote was determined with."""
     SHIP_TO          = "ship_to"
     SERVICE_LOCATION = "service_location"
     BILLING_FALLBACK = "billing_fallback"
 
 
-class CircuitState(str, enum.Enum):
+class CircuitState(_CaseInsensitiveStrEnum):
     CLOSED    = "closed"
     OPEN      = "open"         # too many failures: PROVIDER_UNAVAILABLE until the cool-down ends
     SUSPENDED = "suspended"    # frozen by a person (contract ended, credentials revoked; T16)
 
 
-class DocumentReferencePolicy(str, enum.Enum):
+class DocumentReferencePolicy(_CaseInsensitiveStrEnum):
     """What identifies our invoice at the provider (tax lead decides)."""
     KEY_ONLY       = "key_only"         # send our key; link the invoice number after commit
     INVOICE_NUMBER = "invoice_number"   # send the reserved invoice number as the document code

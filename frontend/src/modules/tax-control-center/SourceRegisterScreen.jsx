@@ -1,14 +1,15 @@
 import { useId, useState } from "react";
-import { Plus, Upload } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import { canWriteTaxRegistry } from "./access";
 import {
-  attachSourceEvidence, getEvidenceBundle, listAuthorities, listSourceRevisions, registerSourceRevision,
+  getEvidenceBundle, listAuthorities, listSourceRevisions, registerSourceRevision,
 } from "./taxRegistryService";
+import EvidenceCapture, { EvidenceCaptured } from "./EvidenceCapture";
 import {
   DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, TaxTable,
-  formatDateTime, humanize, useCursorList, usePeopleNames, useReferenceList,
+  formatDateTime, humanize, useCursorList, usePeopleNames, useReferenceList, useTaxPeople,
 } from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
@@ -17,16 +18,16 @@ import { platformRolesOf } from "../../config/roles";
  * SHA-256 and records the redistribution permission). Evidence is
  * write-once on the backend. */
 
-const TIERS = ["PRIMARY_LEGAL_INSTRUMENT", "OFFICIAL_DATASET", "OFFICIAL_GUIDANCE", "LICENSED_PROVIDER", "SECONDARY_COMMENTARY"];
-const METHODS = ["OFFICIAL_API", "OFFICIAL_PUBLICATION", "MANUAL_VERIFIED_EXTRACTION", "COMMERCIAL_FEED"];
-const PERMISSIONS = ["PERMITTED", "RESTRICTED", "DENIED", "UNKNOWN"];
+// Values are the API enum values (lower case); the labels come from humanize.
+const TIERS = ["primary_legal_instrument", "official_dataset", "official_guidance", "licensed_provider", "secondary_commentary"];
+const METHODS = ["official_api", "official_publication", "manual_verified_extraction", "commercial_feed"];
 const opts = (values) => values.map((v) => ({ value: v, label: humanize(v) }));
 
 function RegisterSourceModal({ open, onClose, onDone }) {
   const authorities = useReferenceList(listAuthorities, open);
   const base = useId();
   const ids = Object.fromEntries(["a", "t", "m", "u", "ti", "c", "l", "h", "n"].map((k) => [k, `${base}-${k}`]));
-  const empty = { authority_id: "", source_tier: "PRIMARY_LEGAL_INSTRUMENT", acquisition_method: "OFFICIAL_PUBLICATION",
+  const empty = { authority_id: "", source_tier: "primary_legal_instrument", acquisition_method: "official_publication",
                   permanent_url: "https://", title: "", citation: "", language: "en", handoff_ref: "", internal_notes: "" };
   const [form, setForm] = useState(empty);
   const [busy, setBusy] = useState(false);
@@ -89,48 +90,20 @@ function RegisterSourceModal({ open, onClose, onDone }) {
   );
 }
 
-function EvidenceForm({ revision, onDone }) {
-  const fileId = useId();
-  const permId = useId();
-  const [file, setFile] = useState(null);
-  const [permission, setPermission] = useState("PERMITTED");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!file) return;
-    setBusy(true);
-    setError(null);
-    try {
-      onDone(await attachSourceEvidence(revision.id, file, permission));
-    } catch (err) {
-      setError(err?.message || "Couldn't capture the evidence.");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <form onSubmit={submit} className="space-y-3" aria-label="Capture evidence">
-      <InlineError message={error} />
-      <FormGrid>
-        <Field label="Evidence file" htmlFor={fileId} required hint="The captured page or document. The server computes its SHA-256.">
-          <input id={fileId} type="file" className="block w-full text-sm" onChange={(e) => setFile(e.target.files?.[0] || null)} aria-required="true" />
-        </Field>
-        <Field label="Redistribution permission" htmlFor={permId} required>
-          <Select id={permId} value={permission} onChange={setPermission} options={opts(PERMISSIONS)} placeholder="" />
-        </Field>
-      </FormGrid>
-      <Button type="submit" variant="primary" size="sm" icon={Upload} loading={busy} disabled={!file}>Capture evidence</Button>
-    </form>
-  );
-}
-
 export default function SourceRegisterScreen({ user }) {
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
   const list = useCursorList(({ cursor }) => listSourceRevisions({ cursor }), []);
   const [registering, setRegistering] = useState(false);
   const [open, setOpen] = useState(null);
   const nameOf = usePeopleNames();
+  const people = useTaxPeople();
+  const [capturedFile, setCapturedFile] = useState(null);     // { id, name } of the file just uploaded
+  const captured = open?.evidence_status === "CAPTURED";
+  // Approving a rate that cites this source needs a Tax Publisher other than you (maker != checker).
+  const approvers = people && people
+    .filter((p) => p.active && String(p.platform_role || "").toUpperCase() === "TAX_PUBLISHER" && p.id !== user?.id)
+    .map((p) => p.name);
+  const closeDetail = () => { setOpen(null); setCapturedFile(null); };
 
   const columns = [
     { key: "id", label: "#" },
@@ -139,7 +112,9 @@ export default function SourceRegisterScreen({ user }) {
     { key: "title", label: "Title" },
     { key: "source_tier", label: "Tier", render: (r) => humanize(r.source_tier) },
     { key: "evidence_status", label: "Evidence", render: (r) => <TaxStatusBadge status={r.evidence_status} /> },
-    { key: "redistribution_permission", label: "Redistribution", render: (r) => humanize(r.redistribution_permission) },
+    // Not meaningful until evidence is captured (it is recorded with the evidence).
+    { key: "redistribution_permission", label: "Redistribution",
+      render: (r) => (r.evidence_status === "CAPTURED" ? humanize(r.redistribution_permission) : "—") },
   ];
 
   return (
@@ -157,31 +132,43 @@ export default function SourceRegisterScreen({ user }) {
 
       <RegisterSourceModal open={registering} onClose={() => setRegistering(false)}
                            onDone={() => { setRegistering(false); list.reload(); }} />
-      <DetailModal open={Boolean(open)} onClose={() => setOpen(null)} title={open ? `Source #${open.id}: ${open.title}` : ""}>
+      <DetailModal open={Boolean(open)} onClose={closeDetail} title={open ? `Source #${open.id}: ${open.title}` : ""}>
         {open && (
           <>
-            <DefinitionList rows={[
-              ["Authority", open.authority], ["Handoff ref", open.handoff_ref],
-              ["Tier", humanize(open.source_tier)], ["Acquisition", humanize(open.acquisition_method)],
-              ["Permanent URL", <a key="u" href={open.permanent_url} target="_blank" rel="noreferrer" className="break-all text-brand-700 underline dark:text-brand-300">{open.permanent_url}</a>],
-              ["Citation", open.citation], ["Language", open.language],
-              ["Evidence", <TaxStatusBadge key="e" status={open.evidence_status} />],
-              ["Redistribution", humanize(open.redistribution_permission)],
-              ["SHA-256 (server)", open.sha256 ? <code key="s" className="break-all text-xs">{open.sha256}</code> : "—"],
-              ["Captured", formatDateTime(open.retrieved_at)],
-              ["Artifact", open.artifact_media_type ? `${open.artifact_media_type}, ${open.artifact_size_bytes} bytes` : "—"],
-              ["Reviewed by", open.reviewed_by || (open.reviewer_user_id ? nameOf(open.reviewer_user_id) : null)],
-              ["Registered", formatDateTime(open.created_at)],
-              ["Internal notes", open.internal_notes],
-            ]} />
-            {canWrite && open.evidence_status !== "CAPTURED" && (
-              <div>
-                <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>Capture evidence</h3>
-                <EvidenceForm revision={open} onDone={(updated) => { setOpen(updated); list.reload(); }} />
-              </div>
+            {canWrite && !captured && (
+              <EvidenceCapture key={open.id} revision={open}
+                               onDone={(updated, fileName) => { setCapturedFile({ id: updated.id, name: fileName }); setOpen(updated); list.reload(); }} />
             )}
-            {open.evidence_status === "CAPTURED" && (
-              <p className={`text-sm ${MUTED}`}>Evidence is captured and write-once. To withdraw a source, register a new revision and capture it with redistribution DENIED.</p>
+            {captured && (
+              <EvidenceCaptured revision={open} approvers={approvers}
+                                fileName={capturedFile?.id === open.id ? capturedFile.name : null}
+                                capturedBy={open.reviewed_by || (open.reviewer_user_id ? nameOf(open.reviewer_user_id) : null)} />
+            )}
+            {!canWrite && !captured && (
+              <p className={`text-sm ${MUTED}`}>Evidence isn't captured yet. A Tax Reviewer captures it.</p>
+            )}
+            <details open={!canWrite || captured} className="group">
+              <summary className={`cursor-pointer text-sm font-bold ${STRONG}`}>Source details</summary>
+              <div className="mt-3">
+                <DefinitionList rows={[
+                  ["Authority", open.authority], ["Handoff ref", open.handoff_ref],
+                  ["Tier", humanize(open.source_tier)], ["Acquisition", humanize(open.acquisition_method)],
+                  ["Permanent URL", <a key="u" href={open.permanent_url} target="_blank" rel="noreferrer" className="break-all text-brand-700 underline dark:text-brand-300">{open.permanent_url}</a>],
+                  ["Citation", open.citation], ["Language", open.language],
+                  ["Evidence", <TaxStatusBadge key="e" status={open.evidence_status} />],
+                  // Recorded with the evidence: hidden until then instead of a confusing "Unknown".
+                  captured && ["Redistribution", humanize(open.redistribution_permission)],
+                  captured && ["SHA-256 (server)", <code key="s" className="break-all text-xs">{open.sha256}</code>],
+                  captured && ["Captured", formatDateTime(open.retrieved_at)],
+                  captured && ["Artifact", open.artifact_media_type ? `${open.artifact_media_type}, ${open.artifact_size_bytes} bytes` : "—"],
+                  captured && ["Captured by", open.reviewed_by || (open.reviewer_user_id ? nameOf(open.reviewer_user_id) : null)],
+                  ["Registered", formatDateTime(open.created_at)],
+                  ["Internal notes", open.internal_notes],
+                ]} />
+              </div>
+            </details>
+            {captured && (
+              <p className={`text-sm ${MUTED}`}>To withdraw a source, register a new revision and capture it with redistribution Denied.</p>
             )}
             <EvidenceExport noun="source" filename={`tax-evidence-source-${open.id}`}
                             fetchBundle={(format) => getEvidenceBundle("source_revision", open.id, format)} />

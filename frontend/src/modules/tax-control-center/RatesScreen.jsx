@@ -9,7 +9,7 @@ import {
 } from "./taxRegistryService";
 import {
   ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge,
-  TaxTable, ValidationList, formatDateTime, humanize, useApprovalVerdict, useCursorList, usePeopleNames,
+  TaxTable, ValidationList, apiEnum, formatDateTime, humanize, useApprovalVerdict, useCursorList, usePeopleNames,
   useReferenceList, useStepUp,
 } from "./shared";
 import { RegressionPanel } from "./RegressionPanel";
@@ -56,7 +56,8 @@ function RateFormModal({ open, onClose, onDone, existing }) {
     for (const f of FIELDS) {
       const v = form[f];
       if (v === "" || v == null) continue;
-      body[f] = ["component_id", "source_revision_id", "supersedes_rate_version_id"].includes(f) ? Number(v) : v;
+      body[f] = ["component_id", "source_revision_id", "supersedes_rate_version_id"].includes(f) ? Number(v)
+        : f === "rate_kind" ? apiEnum(v) : v;
     }
     try {
       const saved = existing ? await amendStagedRate(existing.id, body) : await stageRate(body);
@@ -231,7 +232,7 @@ function RateDetail({ staged, user, onChanged, onEdit }) {
 
 export default function RatesScreen({ user }) {
   const [status, setStatus] = useState("");
-  const list = useCursorList(({ cursor }) => listStagedRates({ status: status || undefined, cursor }), [status]);
+  const list = useCursorList(({ cursor }) => listStagedRates({ status: apiEnum(status) || undefined, cursor }), [status]);
   const [open, setOpen] = useState(null);
   const [form, setForm] = useState(null);
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));

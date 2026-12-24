@@ -61,6 +61,7 @@ logger = logging.getLogger("zoiko_billing.tax.registry")
 
 APPROVAL_REQUEST_TYPE = "tax_rate_publish"
 MAX_ARTIFACT_BYTES = 25 * 1024 * 1024
+MAX_ARTIFACT_MESSAGE = f"File too large (max {MAX_ARTIFACT_BYTES // (1024 * 1024)} MB)."
 RATE_MAX = Decimal("100")
 RATE_QUANTUM = Decimal("0.000001")
 REFERENCE_DISCLAIMER = (
@@ -463,7 +464,9 @@ class TaxRegistryPipeline:
         if not content:
             raise BadRequestException("The evidence artifact is empty.")
         if len(content) > MAX_ARTIFACT_BYTES:
-            raise BadRequestException(f"The evidence artifact exceeds {MAX_ARTIFACT_BYTES // (1024 * 1024)} MB.")
+            from app.core.exceptions import PayloadTooLargeException
+
+            raise PayloadTooLargeException(MAX_ARTIFACT_MESSAGE)
 
         now = utcnow()
         digest = hashlib.sha256(content).hexdigest()

@@ -107,6 +107,12 @@ const TONES = {
   slate: "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200",
 };
 
+/** An enum value as the API takes it: lower case (the API answers with the
+ *  upper-case name, which the screens show and compare against). */
+export function apiEnum(value) {
+  return value ? String(value).trim().toLowerCase() : value;
+}
+
 export function humanize(value) {
   if (!value) return "—";
   const s = String(value).replace(/_/g, " ").toLowerCase();
@@ -170,6 +176,18 @@ const ROLE_NAMES = { TAX_REVIEWER: "Tax Reviewer", TAX_PUBLISHER: "Tax Publisher
  * /people lookup, fetched once and shared), else "user #id" until loaded or
  * when the id isn't tax staff.
  */
+/** All platform tax staff ({ id, name, platform_role, active }); null while loading. */
+export function useTaxPeople() {
+  const [people, setPeople] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (!peoplePromise) peoplePromise = fetchAllPages(listTaxPeople).catch(() => { peoplePromise = null; return []; });
+    peoplePromise.then((all) => { if (!cancelled) setPeople(all); });
+    return () => { cancelled = true; };
+  }, []);
+  return people;
+}
+
 export function usePeopleNames() {
   const [people, setPeople] = useState(null);
   useEffect(() => {

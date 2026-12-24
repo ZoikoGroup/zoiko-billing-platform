@@ -48,6 +48,17 @@ describe("api client error surface", () => {
   beforeEach(() => { clearSession(); setSession({ accessToken: futureJwt(), refreshToken: "r", user: { id: 1 } }); });
   afterEach(() => { vi.unstubAllGlobals(); clearSession(); });
 
+  it("a proxy's HTML 413 (nginx client_max_body_size) becomes a FILE_TOO_LARGE error, not a network error", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: false, status: 413, statusText: "Request Entity Too Large",
+      headers: { get: () => "text/html" }, json: () => Promise.reject(new SyntaxError("not json")) })));
+    const err = await api.post("/api/v1/x", new FormData()).catch((e) => e);
+    expect(err.status).toBe(413);
+    expect(err.code).toBe("FILE_TOO_LARGE");
+    expect(err.message).toBe("File too large for the server to accept.");
+    expect(err.message).not.toBe(NETWORK_ERROR);
+  });
+
+
   it("a raw 500 rejects with the generic message; raw text kept only on serverDetail", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(500, { detail: "Template generation failed: [Errno 2] No such file: /app/x.xlsx" })));
     const err = await api.get("/billing/customers/import/template").catch((e) => e);

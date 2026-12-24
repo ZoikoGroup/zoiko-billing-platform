@@ -268,11 +268,18 @@ def attach_source_evidence(
     current_user=Depends(require_capability("tax_registry.write")),
 ):
     """Upload the captured artifact. The server computes the SHA-256 and sets
-    retrieved_at and the storage location; no client-supplied hash exists."""
+    retrieved_at and the storage location; no client-supplied hash exists.
+    Over 25 MB is refused with 413 "File too large (max 25 MB)."; at most one
+    byte past the limit is read into memory."""
+    from app.core.exceptions import PayloadTooLargeException
+    from app.modules.tax.registry_service import MAX_ARTIFACT_BYTES, MAX_ARTIFACT_MESSAGE
+
     try:
-        content = file.file.read()
+        content = file.file.read(MAX_ARTIFACT_BYTES + 1)
     finally:
         file.file.seek(0)
+    if len(content) > MAX_ARTIFACT_BYTES:
+        raise PayloadTooLargeException(MAX_ARTIFACT_MESSAGE)
     revision = TaxRegistryPipeline(db).attach_evidence(
         actor_id=current_user.id, revision_id=revision_id, content=content,
         media_type=file.content_type or "application/octet-stream", filename=file.filename,
@@ -610,9 +617,15 @@ def list_rule_packs(page: PageParams = Depends(), db: Session = Depends(get_db),
 # platform records only (no tenant data).
 # ═════════════════════════════════════════════════════════════════════════
 
+# Every kind the inbox builds, so the screen's filter (incl. activation
+# cancellations and rollbacks) is never refused with a 422.
+from app.modules.tax.approvals_inbox import KINDS as _INBOX_KINDS  # noqa: E402
+_INBOX_KIND_PATTERN = "^(" + "|".join(_INBOX_KINDS) + ")$"
+
+
 @admin_router.get("/approvals-inbox", summary="Platform tax changes awaiting approval, with can_approve per item")
 def approvals_inbox(
-    kind: Optional[str] = Query(None, pattern="^(staged_rate|tax_code_set|rule_pack|market_availability)$"),
+    kind: Optional[str] = Query(None, pattern=_INBOX_KIND_PATTERN),
     page: PageParams = Depends(),
     db: Session = Depends(get_db),
     current_user=Depends(require_capability("tax_registry.read")),

@@ -235,7 +235,9 @@ async function executeRequest(path, { method = "GET", body, headers = {}, auth =
       if (data?.trial === true) extra.trial = true;
       if (data && typeof data.plan_name === "string") extra.planName = data.plan_name;
     } catch {
-      detail = res.status >= 500 ? GENERIC_SERVER_ERROR : res.statusText;
+      // A non-JSON 413 comes from a proxy (nginx client_max_body_size) before the API sees the upload.
+      if (res.status === 413) { detail = "File too large for the server to accept."; extra.code = "FILE_TOO_LARGE"; }
+      else detail = res.status >= 500 ? GENERIC_SERVER_ERROR : res.statusText;
     }
     const apiError = createApiError(detail, res.status, extra);
     rememberErrorReference(apiError.message, extra.correlationId);
