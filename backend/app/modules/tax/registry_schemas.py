@@ -220,7 +220,8 @@ class SubmitRateRequest(BaseModel):
 
 
 class RejectRateRequest(BaseModel):
-    reason: str = Field(..., min_length=3, max_length=2000)
+    # Required, at least 10 characters: checked by the route so the answer is a clear 400 (24 Dec 2026).
+    reason: Optional[str] = Field(None, max_length=2000)
 
 
 class StepUpRequest(BaseModel):
@@ -228,6 +229,8 @@ class StepUpRequest(BaseModel):
     registry; see settings.TAX_REGISTRY_STEP_UP_REQUIRED)."""
     code: Optional[str] = Field(None, min_length=6, max_length=8)
     recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+    # Approve / publish of a tax registry change: why (at least 10 characters; checked by the route, 24 Dec 2026).
+    reason: Optional[str] = Field(None, max_length=2000)
 
 
 class RegistryReadinessResponse(BaseModel):

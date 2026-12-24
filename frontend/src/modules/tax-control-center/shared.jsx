@@ -421,14 +421,26 @@ export function useApprovalVerdict(kind, version, fallbackReason) {
 
 // ── Reason prompt (submit / reject need a reason) ────────────────────────
 
-export function ReasonModal({ open, title, description, submitLabel, busy, error, onCancel, onSubmit, minLength = 1 }) {
+/** Approve, reject and publish of a tax change need a reason of at least this many characters (the backend says 400). */
+export const DECISION_REASON_MIN = 10;
+
+export function ReasonModal({ open, title, description, submitLabel, busy, error, onCancel, onSubmit, minLength = 1,
+                              children }) {
   const [reason, setReason] = useState("");
+  const [short, setShort] = useState(null);
   const id = useId();
-  useEffect(() => { if (open) setReason(""); }, [open]);
+  useEffect(() => { if (open) { setReason(""); setShort(null); } }, [open]);
+  const submit = () => {
+    const text = reason.trim();
+    if (text.length < minLength) { setShort(`Enter a reason of at least ${minLength} characters.`); return; }
+    onSubmit(text);
+  };
   return (
-    <FormModal open={open} onClose={onCancel} onSubmit={() => onSubmit(reason.trim())} title={title}
-               description={description} busy={busy} error={error} submitLabel={submitLabel}>
-      <Field label="Reason" htmlFor={id} required hint="Recorded in the approval record and the audit log.">
+    <FormModal open={open} onClose={onCancel} onSubmit={submit} title={title}
+               description={description} busy={busy} error={short || error} submitLabel={submitLabel}>
+      {children}
+      <Field label="Reason" htmlFor={id} required
+             hint={`Recorded in the approval record and the audit log${minLength > 1 ? ` (at least ${minLength} characters)` : ""}.`}>
         <textarea id={id} className={FORM_CONTROL_CLASS} rows={3} value={reason} minLength={minLength}
                   onChange={(e) => setReason(e.target.value)} required />
       </Field>

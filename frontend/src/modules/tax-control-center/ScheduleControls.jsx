@@ -4,7 +4,7 @@ import { CalendarClock } from "lucide-react";
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal } from "../../components/billing-ui";
 import { canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import { cancelScheduledActivation, decideActivationCancellation } from "./taxRegistryService";
-import { InlineError, MUTED, ReasonModal, STRONG, formatDateTime, usePeopleNames } from "./shared";
+import { DECISION_REASON_MIN, InlineError, MUTED, ReasonModal, STRONG, formatDateTime, usePeopleNames } from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 2: scheduled activation. A version can be published now or
@@ -42,15 +42,21 @@ export function PublishModal({ open, version, noun, busy, error, onCancel, onSub
   const [local, setLocal] = useState("");
   const [zone, setZone] = useState("");
   const [offset, setOffset] = useState("");
+  const [reason, setReason] = useState("");
+  const [short, setShort] = useState(null);
   useEffect(() => {
-    if (open) { setMode("now"); setLocal(""); setOffset(""); setZone(version?.default_timezone || ""); }
+    if (open) { setMode("now"); setLocal(""); setOffset(""); setReason(""); setShort(null); setZone(version?.default_timezone || ""); }
   }, [open, version]);
   const preview = mode === "schedule" ? previewUtc(local, zone) : null;
-  const submit = () => onSubmit(mode === "now" ? {} : {
-    activate_at_local: local, timezone: zone || undefined, ...(offset ? { utc_offset: offset } : {}),
-  });
+  const submit = () => {
+    const why = reason.trim();
+    if (why.length < DECISION_REASON_MIN) { setShort(`Enter a reason of at least ${DECISION_REASON_MIN} characters.`); return; }
+    onSubmit(mode === "now" ? { reason: why } : {
+      activate_at_local: local, timezone: zone || undefined, ...(offset ? { utc_offset: offset } : {}), reason: why,
+    });
+  };
   return (
-    <FormModal open={open} onClose={onCancel} onSubmit={submit} busy={busy} error={error} title={`Publish this ${noun}`}
+    <FormModal open={open} onClose={onCancel} onSubmit={submit} busy={busy} error={short || error} title={`Publish this ${noun}`}
                submitLabel={mode === "now" ? "Publish now" : "Schedule"}
                description="Publishing needs MFA. A scheduled version activates at that local time, after its checks run again.">
       <fieldset className="space-y-2">
@@ -84,6 +90,11 @@ export function PublishModal({ open, version, noun, busy, error, onCancel, onSub
           </p>
         </>
       )}
+      <Field label="Reason" htmlFor={`${base}-reason`} required
+             hint={`Recorded in the approval record and the audit log (at least ${DECISION_REASON_MIN} characters).`}>
+        <textarea id={`${base}-reason`} className={FORM_CONTROL_CLASS} rows={3} value={reason} required
+                  onChange={(e) => setReason(e.target.value)} />
+      </Field>
     </FormModal>
   );
 }

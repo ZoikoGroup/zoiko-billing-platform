@@ -97,6 +97,18 @@ def staged_view(row) -> dict:
     return data
 
 
+DECISION_REASON_MIN = 10
+
+
+def require_decision_reason(reason: Optional[str], action: str) -> str:
+    """Approve, reject and publish of a tax registry change need a reason (at least 10 characters), recorded on the
+    approval record and in the audit log. A clear 400 otherwise."""
+    text = (reason or "").strip()
+    if len(text) < DECISION_REASON_MIN:
+        raise BadRequestException(f"A reason of at least {DECISION_REASON_MIN} characters is required to {action} this change.")
+    return text
+
+
 class TaxStepUpRequired(BadRequestException):
     """400 with error code TAX_REGISTRY_STEP_UP_REQUIRED (Phase 5a): the
     Tax Control Center prompts for a code and retries the action once."""
@@ -413,8 +425,9 @@ def approve_staged_rate(
     db: Session = Depends(get_db),
     current_user=Depends(require_capability("tax_registry.approve")),
 ):
+    reason = require_decision_reason(data.reason, "approve")
     require_tax_step_up(db, current_user, data)
-    row = TaxRegistryPipeline(db).approve(actor_id=current_user.id, staged_id=staged_id)
+    row = TaxRegistryPipeline(db).approve(actor_id=current_user.id, staged_id=staged_id, reason=reason)
     db.commit()
     db.refresh(row)
     return staged_view(row)
@@ -427,7 +440,8 @@ def reject_staged_rate(
     db: Session = Depends(get_db),
     current_user=Depends(require_capability("tax_registry.approve")),
 ):
-    row = TaxRegistryPipeline(db).reject(actor_id=current_user.id, staged_id=staged_id, reason=data.reason)
+    reason = require_decision_reason(data.reason, "reject")
+    row = TaxRegistryPipeline(db).reject(actor_id=current_user.id, staged_id=staged_id, reason=reason)
     db.commit()
     db.refresh(row)
     return staged_view(row)
@@ -440,9 +454,10 @@ def publish_staged_rate(
     db: Session = Depends(get_db),
     current_user=Depends(require_capability("tax_registry.approve")),
 ):
+    reason = require_decision_reason(data.reason, "publish")
     require_tax_step_up(db, current_user, data)
     pipeline = TaxRegistryPipeline(db)
-    version = pipeline.publish(actor_id=current_user.id, staged_id=staged_id)
+    version = pipeline.publish(actor_id=current_user.id, staged_id=staged_id, reason=reason)
     db.commit()
     row = pipeline.get_staged(staged_id)
     return {"staged_rate": staged_view(row), "rate_version_id": version.id, "predecessor_id": version.predecessor_id}
@@ -501,14 +516,17 @@ def _availability_action(action: str, capability: str, step_up: bool):
         data: Optional[PolicyActionRequest] = None,
     ):
         data = data or PolicyActionRequest()
+        decision = require_decision_reason(data.reason, action) if action in ("approve", "reject", "publish") else None
         if step_up:
             require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
         svc = MarketAvailabilityService(db)
         kwargs = {"actor_id": current_user.id, "version_id": version_id}
-        if action in ("submit", "reject"):
+        if action == "submit":
             if not (data.reason or "").strip():
                 raise BadRequestException("A reason is required.")
             kwargs["reason"] = data.reason
+        if decision is not None:
+            kwargs["reason"] = decision
         if action == "publish":                     # Phase 8 PR 2: now, or scheduled
             kwargs.update(activate_at_local=data.activate_at_local, timezone=data.timezone,
                           utc_offset=data.utc_offset)
@@ -566,14 +584,17 @@ def _code_set_action(action: str, capability: str, step_up: bool):
         data: Optional[PolicyActionRequest] = None,
     ):
         data = data or PolicyActionRequest()
+        decision = require_decision_reason(data.reason, action) if action in ("approve", "reject", "publish") else None
         if step_up:
             require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
         svc = TaxCodeSetService(db)
         kwargs = {"actor_id": current_user.id, "version_id": version_id}
-        if action in ("submit", "reject"):
+        if action == "submit":
             if not (data.reason or "").strip():
                 raise BadRequestException("A reason is required.")
             kwargs["reason"] = data.reason
+        if decision is not None:
+            kwargs["reason"] = decision
         row = getattr(svc, action)(**kwargs)
         db.commit()
         return view_code_set(db, row)
@@ -748,14 +769,17 @@ def _rule_pack_action(action: str, capability: str, step_up: bool):
         data: Optional[PolicyActionRequest] = None,
     ):
         data = data or PolicyActionRequest()
+        decision = require_decision_reason(data.reason, action) if action in ("approve", "reject", "publish") else None
         if step_up:
             require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
         svc = RulePackService(db)
         kwargs = {"actor_id": current_user.id, "version_id": version_id}
-        if action in ("submit", "reject"):
+        if action == "submit":
             if not (data.reason or "").strip():
                 raise BadRequestException("A reason is required.")
             kwargs["reason"] = data.reason
+        if decision is not None:
+            kwargs["reason"] = decision
         if action == "publish":                     # Phase 8 PR 2: now, or scheduled
             kwargs.update(activate_at_local=data.activate_at_local, timezone=data.timezone,
                           utc_offset=data.utc_offset)

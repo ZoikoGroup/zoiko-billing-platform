@@ -148,6 +148,8 @@ class _VersionWorkflow:
         return row
 
     def _log(self, actor_id, action, row, **kw):
+        if kw.get("reason") is None and getattr(self, "_decision_reason", None):
+            kw["reason"] = self._decision_reason                  # the publisher's reason on the publish / schedule entries
         self.audit.log_no_commit(actor_id=actor_id, actor_role="super_admin" if actor_id else "system",
                                  action=action, entity_type=self.entity_type, entity_id=row.id, **kw)
 
@@ -204,7 +206,7 @@ class _VersionWorkflow:
         if actor_id in {row.maker_user_id, row.created_by_user_id} - {None}:
             raise MakerCheckerError(f"You prepared this version; a different person must {action} it.")
 
-    def approve(self, *, actor_id: int, version_id: int):
+    def approve(self, *, actor_id: int, version_id: int, reason: Optional[str] = None):
         row = self.get(version_id)
         if row.status != PlatformVersionStatus.IN_APPROVAL:
             raise RegistryStateError(f"{self.entity_type} {row.id} is {row.status.name}, not IN_APPROVAL.")
@@ -221,8 +223,11 @@ class _VersionWorkflow:
         row.checker_user_id = actor_id
         row.approved_at = utcnow()
         row.status = PlatformVersionStatus.APPROVED
+        from app.modules.tax.registry_service import record_decision
+
+        record_decision(request, "approve", actor_id, reason)
         self.db.flush()
-        self._log(actor_id, PlatformAuditAction.UPDATE, row, metadata={"approved": True})
+        self._log(actor_id, PlatformAuditAction.UPDATE, row, reason=reason, metadata={"approved": True})
         return row
 
     def _before_approve(self, row) -> None:
@@ -233,8 +238,11 @@ class _VersionWorkflow:
         if row.status == PlatformVersionStatus.IN_APPROVAL:
             self._assert_not_maker(row, actor_id, "reject")
             try:
-                self.approvals.reject(self.approvals.get_request(row.approval_request_id),
-                                      approver_user_id=actor_id, rejection_reason=reason)
+                request = self.approvals.get_request(row.approval_request_id)
+                self.approvals.reject(request, approver_user_id=actor_id, rejection_reason=reason)
+                from app.modules.tax.registry_service import record_decision
+
+                record_decision(request, "reject", actor_id, reason)
             except SelfApprovalError as exc:
                 raise MakerCheckerError(str(exc))
             row.checker_user_id = actor_id
@@ -249,7 +257,7 @@ class _VersionWorkflow:
         return row
 
     def publish(self, *, actor_id: int, version_id: int, activate_at_local: Optional[str] = None,
-                timezone: Optional[str] = None, utc_offset: Optional[str] = None):
+                timezone: Optional[str] = None, utc_offset: Optional[str] = None, reason: Optional[str] = None):
         """Publish now, or (Phase 8 PR 2) schedule: a future local activation
         time makes the version SCHEDULED until the activation job runs."""
         from app.modules.tax.activation import local_to_utc
@@ -262,6 +270,11 @@ class _VersionWorkflow:
         if errors:
             raise RegistryStateError("Validation no longer passes: " + "; ".join(errors))
         now = utcnow()
+        if reason:
+            from app.modules.tax.registry_service import record_decision
+
+            record_decision(self.approvals.get_request(row.approval_request_id), "publish", actor_id, reason)
+        self._decision_reason = reason
         tz = (timezone or "").strip() or self._timezone(row)
         if activate_at_local:
             if not hasattr(self.model, "activate_at"):

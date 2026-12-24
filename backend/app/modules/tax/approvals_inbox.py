@@ -13,6 +13,7 @@ approve; the inbox only reflects it.
 Platform data only: these records carry no organization, customer or
 invoice data.
 """
+from app.modules.tax.rate_format import rate_text
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -47,7 +48,7 @@ def _staged_rates(db: Session, user) -> list:
         maker = change.maker_user_id if change else None
         can, why = _verdict(user, {maker, row.created_by_user_id, row.adopted_by_user_id} - {None})
         component = row.component.code if row.component else f"component {row.component_id}"
-        rate = f"{row.rate_percent.normalize()}%" if row.rate_percent is not None else "no rate"
+        rate = rate_text(row.rate_percent, empty="no rate")                 # "20%", never "2E+1%"
         items.append({
             "kind": "staged_rate", "id": row.id,
             "title": f"{component} {row.tax_code}/{row.product_scope} {rate} from {row.valid_from or '?'}",

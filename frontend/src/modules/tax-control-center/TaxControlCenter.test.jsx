@@ -36,9 +36,19 @@ vi.mock("./taxRegistryService", async (importOriginal) => ({
 import TaxControlCenterPage from "./TaxControlCenterPage";
 import { gateProblems, mandatoryGates } from "./gates";
 import { previewUtc } from "./ScheduleControls";
+import { timelineEntries } from "./RatesScreen";
 import { resetPeopleCache } from "./shared";
 
 const STEP_UP = Object.assign(new Error("MFA step-up is required"), { code: "TAX_REGISTRY_STEP_UP_REQUIRED", status: 400 });
+const WHY = "Matches HMRC VAT notice 700";
+
+/** Approve / reject / publish of a tax change ask for a reason first (at least 10 characters). */
+async function giveReason(dialogName, button, reason = WHY) {
+  const dialog = await screen.findByRole("dialog", { name: dialogName }, { timeout: 5000 });
+  fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: reason } });
+  fireEvent.click(within(dialog).getByRole("button", { name: button }));
+  return dialog;
+}
 const page = (items, next_cursor = null) => Promise.resolve({ items, next_cursor });
 
 function renderAt(path) {
@@ -116,6 +126,7 @@ describe("approvals inbox", () => {
     svc.approveInboxItem.mockRejectedValueOnce(STEP_UP).mockResolvedValueOnce({ id: 31, status: "APPROVED" });
     renderAt("/super-admin/tax/inbox");
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await giveReason(/^Review and approve/, "Approve");
     // Under CI load the dialog and the retried call can take longer than the
     // 1 s defaults: wait for the MFA dialog itself and allow 5 s.
     const dialog = await screen.findByRole("dialog", { name: "Confirm with MFA" }, { timeout: 5000 });
@@ -124,8 +135,8 @@ describe("approvals inbox", () => {
     await waitFor(() => expect(confirm).toBeEnabled());
     fireEvent.click(confirm);
     await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledTimes(2), { timeout: 5000 });
-    expect(svc.approveInboxItem.mock.calls[0]).toEqual(["staged_rate", 31, {}]);
-    expect(svc.approveInboxItem.mock.calls[1]).toEqual(["staged_rate", 31, { code: "123456" }]);
+    expect(svc.approveInboxItem.mock.calls[0]).toEqual(["staged_rate", 31, { reason: WHY }]);
+    expect(svc.approveInboxItem.mock.calls[1]).toEqual(["staged_rate", 31, { reason: WHY, code: "123456" }]);
     expect(await screen.findByRole("status")).toHaveTextContent("Approved");
     expect(svc.listApprovalsInbox).toHaveBeenCalledTimes(2);                // reloaded
   });
@@ -135,6 +146,7 @@ describe("approvals inbox", () => {
     svc.approveInboxItem.mockRejectedValueOnce(STEP_UP).mockRejectedValueOnce(new Error("Invalid MFA code."));
     renderAt("/super-admin/tax/inbox");
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await giveReason(/^Review and approve/, "Approve");
     const dialog = await screen.findByRole("dialog", { name: "Confirm with MFA" }, { timeout: 5000 });
     fireEvent.change(await within(dialog).findByLabelText(/Authenticator code/), { target: { value: "000000" } });
     const confirm = within(dialog).getByRole("button", { name: "Confirm" });
@@ -149,7 +161,8 @@ describe("approvals inbox", () => {
     svc.approveInboxItem.mockRejectedValueOnce(STEP_UP);
     renderAt("/super-admin/tax/inbox");
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    const dialog = await screen.findByRole("dialog");
+    await giveReason(/^Review and approve/, "Approve");
+    const dialog = await screen.findByRole("dialog", { name: "Confirm with MFA" }, { timeout: 5000 });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(svc.approveInboxItem).toHaveBeenCalledTimes(1);
@@ -398,6 +411,89 @@ describe("rates and change review", () => {
     expect(within(dialog).getByText(/a different person must approve it/)).toBeInTheDocument();
     expect(svc.stagedRateAction).not.toHaveBeenCalled();
   });
+
+  // 24 Dec 2026, items 13-15: plain rates, a reason for every decision, a published proposal shown once
+  it("approves only after a reason of at least 10 characters, sent with the step-up", async () => {
+    svc.listStagedRates.mockImplementation(() => page([{ ...staged, rate_percent: "21.000000" }]));
+    svc.getStagedRateComparison.mockResolvedValue(comparison({ conflicts: [] }));
+    svc.listApprovalsInbox.mockImplementation(() => page([inboxItem({ id: 31 })]));
+    svc.stagedRateAction.mockResolvedValue({ ...staged, status: "APPROVED" });
+    renderAt("/super-admin/tax/rates");
+    expect(await screen.findAllByText("21%")).not.toHaveLength(0);              // not "21.000000%"
+    fireEvent.click(screen.getByRole("button", { name: "Open #31" }));
+    const detail = await screen.findByRole("dialog");
+    const approve = within(detail).getByRole("button", { name: "Approve" });
+    await waitFor(() => expect(approve).toBeEnabled());
+    fireEvent.click(approve);
+    const ask = await screen.findByRole("dialog", { name: "Approve this rate" });
+    fireEvent.change(within(ask).getByLabelText(/^Reason/), { target: { value: "looks ok" } });
+    fireEvent.click(within(ask).getByRole("button", { name: "Approve" }));
+    expect(await within(ask).findByText("Enter a reason of at least 10 characters.")).toBeInTheDocument();
+    expect(svc.stagedRateAction).not.toHaveBeenCalled();
+    fireEvent.change(within(ask).getByLabelText(/^Reason/), { target: { value: WHY } });
+    fireEvent.click(within(ask).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(svc.stagedRateAction).toHaveBeenCalledWith(31, "approve", { reason: WHY }));
+  });
+
+  it("rejects with a reason of at least 10 characters", async () => {
+    svc.listStagedRates.mockImplementation(() => page([staged]));
+    svc.getStagedRateComparison.mockResolvedValue(comparison());
+    svc.listApprovalsInbox.mockImplementation(() => page([inboxItem({ id: 31 })]));
+    svc.stagedRateAction.mockResolvedValue({ ...staged, status: "REJECTED" });
+    renderAt("/super-admin/tax/rates");
+    fireEvent.click(await screen.findByRole("button", { name: "Open #31" }));
+    const detail = await screen.findByRole("dialog");
+    fireEvent.click(within(detail).getByRole("button", { name: "Reject" }));
+    await giveReason("Reject this rate", "Reject", "Wrong rate for this period");
+    await waitFor(() => expect(svc.stagedRateAction).toHaveBeenCalledWith(31, "reject", { reason: "Wrong rate for this period" }));
+  });
+
+  it("lists a published proposal once in the timeline, not again as its own version", async () => {
+    const published = { ...staged, rate_percent: "20", status: "PUBLISHED", published_rate_version_id: 1 };
+    const own = { ...current, id: 1, rate_percent: "20.000000" };
+    svc.listStagedRates.mockImplementation(() => page([published]));
+    svc.getStagedRateComparison.mockResolvedValue(comparison({ staged: published, superseded: null, overlapping_active: [],
+      active_for_key: [own], published_version_id: 1, conflicts: [] }));
+    renderAt("/super-admin/tax/rates");
+    fireEvent.click(await screen.findByRole("button", { name: "Open #31" }));
+    const detail = await screen.findByRole("dialog");
+    expect(await within(detail).findByText(/Proposal #31, published as version #1/)).toBeInTheDocument();
+    expect(within(detail).queryByText(/\(Version #1\)/)).not.toBeInTheDocument();
+    expect(within(detail).queryByText(/duplicate/i)).not.toBeInTheDocument();
+    expect(timelineEntries({ active_for_key: [own, { ...current, id: 2 }], published_version_id: 1 }, published)
+      .map((e) => e.label)).toEqual(["Version #2", "Proposal #31, published as version #1"]);
+  });
+});
+
+describe("approvals inbox review before approving (24 Dec 2026)", () => {
+  it("shows the proposal, its source and evidence, the maker's reason and the checks before approving", async () => {
+    svc.listApprovalsInbox.mockImplementation(() => page([inboxItem({ reason: "New HMRC rate from notice 700" })]));
+    svc.getStagedRate.mockResolvedValue({ id: 31, tax_code: "standard", product_scope: "GENERAL", rate_percent: "2E+1",
+                                          valid_from: "2011-01-04", valid_to: null });
+    svc.getStagedRateComparison.mockResolvedValue({
+      component: { code: "GB-VAT", jurisdiction_code: "GB", jurisdiction_name: "United Kingdom" },
+      superseded: null, overlapping_active: [], active_for_key: [], errors: [], conflicts: [], warnings: [],
+      source: { id: 4, handoff_ref: "UK-01", title: "VAT rates", evidence_status: "CAPTURED" },
+    });
+    svc.approveInboxItem.mockResolvedValue({ id: 31, status: "APPROVED" });
+    renderAt("/super-admin/tax/inbox");
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    const review = await screen.findByRole("dialog", { name: /^Review and approve/ });
+    expect(await within(review).findByText("20%")).toBeInTheDocument();       // "2E+1" read as a plain number
+    expect(within(review).getByText("UK-01 · VAT rates")).toBeInTheDocument();
+    expect(within(review).getByText("Captured")).toBeInTheDocument();
+    expect(within(review).getByText("United Kingdom (GB) · GB-VAT")).toBeInTheDocument();
+    expect(within(review).getByText(/New HMRC rate from notice 700/)).toBeInTheDocument();
+    expect(within(review).getByText("Historical regression")).toBeInTheDocument();
+    expect(svc.approveInboxItem).not.toHaveBeenCalled();                      // nothing approved on the first click
+    fireEvent.change(within(review).getByLabelText(/^Reason/), { target: { value: "short" } });
+    fireEvent.click(within(review).getByRole("button", { name: "Approve" }));
+    expect(await within(review).findByText("Enter a reason of at least 10 characters.")).toBeInTheDocument();
+    expect(svc.approveInboxItem).not.toHaveBeenCalled();
+    fireEvent.change(within(review).getByLabelText(/^Reason/), { target: { value: WHY } });
+    fireEvent.click(within(review).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledWith("staged_rate", 31, { reason: WHY }));
+  });
 });
 
 // ── P6 market availability: gates and the G1 rule ───────────────────────
@@ -482,12 +578,14 @@ describe("rule packs", () => {
     const approve = within(dialog).getByRole("button", { name: "Approve" });
     await waitFor(() => expect(approve).toBeEnabled());
     fireEvent.click(approve);
+    await giveReason("Approve this rule pack", "Approve");
     const stepUp = await screen.findByRole("dialog", { name: "Confirm with MFA" });
     fireEvent.click(within(stepUp).getByRole("button", { name: "Use a recovery code instead" }));
     fireEvent.change(await within(stepUp).findByLabelText(/Recovery code/, {}, { timeout: 5000 }), { target: { value: "abcd-efgh" } });
     fireEvent.click(within(stepUp).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(svc.rulePackAction).toHaveBeenCalledTimes(2));
-    expect(svc.rulePackAction.mock.calls[1]).toEqual([12, "approve", { recovery_code: "abcd-efgh" }]);
+    expect(svc.rulePackAction.mock.calls[0]).toEqual([12, "approve", { reason: WHY }]);
+    expect(svc.rulePackAction.mock.calls[1]).toEqual([12, "approve", { reason: WHY, recovery_code: "abcd-efgh" }]);
     expect(await within(dialog).findByText("Approved")).toBeInTheDocument();
   });
 
@@ -703,9 +801,10 @@ describe("scheduled activation", () => {
     expect(within(modal).getByLabelText(/Time zone/)).toHaveValue("Europe/London");
     expect(within(modal).getByText("2030-06-01 08:00 UTC")).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+    fireEvent.change(within(modal).getByLabelText(/^Reason/), { target: { value: WHY } });
     fireEvent.click(within(modal).getByRole("button", { name: "Schedule" }));
     await waitFor(() => expect(svc.rulePackAction).toHaveBeenCalledWith(21, "publish",
-      { activate_at_local: "2030-06-01T09:00", timezone: "Europe/London" }));
+      { activate_at_local: "2030-06-01T09:00", timezone: "Europe/London", reason: WHY }));
     expect(await within(detail).findByText(/Activates 2030-06-01T09:00 \(Europe\/London\)/)).toBeInTheDocument();
   });
 
@@ -717,8 +816,13 @@ describe("scheduled activation", () => {
     const detail = await screen.findByRole("dialog", { name: "Rule pack #21" });
     fireEvent.click(within(detail).getByRole("button", { name: "Publish" }));
     const modal = await screen.findByRole("dialog", { name: "Publish this rule pack" });
+    fireEvent.change(within(modal).getByLabelText(/^Reason/), { target: { value: "too short" } });
     fireEvent.click(within(modal).getByRole("button", { name: "Publish now" }));
-    await waitFor(() => expect(svc.rulePackAction).toHaveBeenCalledWith(21, "publish", {}));
+    expect(await within(modal).findByText("Enter a reason of at least 10 characters.")).toBeInTheDocument();
+    expect(svc.rulePackAction).not.toHaveBeenCalled();                      // no reason, nothing sent
+    fireEvent.change(within(modal).getByLabelText(/^Reason/), { target: { value: WHY } });
+    fireEvent.click(within(modal).getByRole("button", { name: "Publish now" }));
+    await waitFor(() => expect(svc.rulePackAction).toHaveBeenCalledWith(21, "publish", { reason: WHY }));
   });
 
   it("shows a failed activation check and lets a publisher propose a cancellation", async () => {
@@ -772,9 +876,10 @@ describe("scheduled activation", () => {
     fireEvent.click(within(modal).getByLabelText("Schedule at a local date and time"));
     fireEvent.change(within(modal).getByLabelText(/Local date and time/), { target: { value: "2030-10-27T01:30" } });
     fireEvent.change(within(modal).getByLabelText(/UTC offset/), { target: { value: "+00:00" } });
+    fireEvent.change(within(modal).getByLabelText(/^Reason/), { target: { value: WHY } });
     fireEvent.click(within(modal).getByRole("button", { name: "Schedule" }));
     await waitFor(() => expect(svc.availabilityAction).toHaveBeenCalledWith(5, "publish",
-      { activate_at_local: "2030-10-27T01:30", timezone: "Europe/London", utc_offset: "+00:00" }));
+      { activate_at_local: "2030-10-27T01:30", timezone: "Europe/London", utc_offset: "+00:00", reason: WHY }));
   });
 
   it("lists cancellation requests in the approvals inbox with their reason", async () => {
