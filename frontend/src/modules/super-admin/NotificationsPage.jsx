@@ -72,7 +72,7 @@ function NotificationRow({ n, onOpen, onMarkRead, busy }) {
           {isAttention && n.status && <span className="text-[11px] font-medium text-slate-500">{humanize(n.status)}</span>}
         </span>
         {n.body && <span className="mt-0.5 block text-[12px] text-slate-500 line-clamp-2">{n.body}</span>}
-        <span className="mt-1 block text-[11px] text-slate-400">
+        <span className="mt-1 block text-[11px] text-slate-600">
           {isAttention ? "Attention item" : `Approval waiting for you${n.actor_email ? ` · requested by ${n.actor_email}` : ""}`}
           {" · "}
           <time dateTime={n.created_at || undefined} title={created ? formatDateTime(created) : undefined}>
