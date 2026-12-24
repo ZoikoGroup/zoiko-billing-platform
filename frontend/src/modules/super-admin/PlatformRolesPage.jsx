@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Lock, X } from "lucide-react";
+import { Check, Lock, X } from "lucide-react";
 import { Navigate, useSearchParams } from "react-router-dom";
 
 import { getStoredUser } from "../../api/client";
@@ -43,7 +43,7 @@ function RoleEditor({ target, onSaved, onClose }) {
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [done, setDone] = useState(null);
+  const saving = useRef(false);            // one save at a time: a second click while one runs does nothing
   const stepUp = useStepUp();
   const titleRef = useRef(null);
   const sectionRef = useRef(null);
@@ -54,7 +54,7 @@ function RoleEditor({ target, onSaved, onClose }) {
   useEffect(() => {
     let live = true;
     setRoles(heldOf(target));
-    setReason(""); setError(null); setDone(null);
+    setReason(""); setError(null);
     getPlatformRole(target.id).then((r) => {
       if (!live) return;
       setInfo(r);
@@ -84,22 +84,25 @@ function RoleEditor({ target, onSaved, onClose }) {
   const toggleGate = (g) => setGates((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g]));
 
   const [ownerOpen, setOwnerOpen] = useState(false);
+  // On success the page closes this editor, shows a toast and refreshes the row. On an error the editor stays open with
+  // the server's message and nothing else changes. Cancelling the MFA prompt just ends the save.
   const save = async (owner) => {
+    if (saving.current) return;
+    saving.current = true;
     setOwnerOpen(false);
-    setBusy(true); setError(null); setDone(null);
+    setBusy(true); setError(null);
+    let result = null;
     try {
       const body = { reason: (owner?.reason || reason).trim() || undefined, ...(owner ? { owner_self_approve: true } : {}) };
       if (signatory) body.gates = gates;
-      const result = await stepUp.run((factor) => setPlatformRoles(target.id, roles, { ...body, ...factor }));
-      if (result) {
-        setDone(result.message || "Platform roles saved.");
-        await onSaved();
-      }
+      result = await stepUp.run((factor) => setPlatformRoles(target.id, roles, { ...body, ...factor }));
     } catch (err) {
       setError(errText(err, "Could not save the platform role."));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
+    if (result) onSaved({ roles, message: result.message });
   };
 
   // Escape closes the editor, but not while a save is running, and not for
@@ -113,7 +116,7 @@ function RoleEditor({ target, onSaved, onClose }) {
   };
 
   return (
-    <section ref={sectionRef} onKeyDown={onKeyDown} aria-labelledby="role-editor-title"
+    <section ref={sectionRef} onKeyDown={onKeyDown} aria-labelledby="role-editor-title" aria-busy={busy}
              className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex items-start justify-between gap-3">
         <h2 id="role-editor-title" ref={titleRef} tabIndex={-1} className="text-base font-semibold text-slate-900 focus:outline-none">
@@ -125,7 +128,6 @@ function RoleEditor({ target, onSaved, onClose }) {
         </button>
       </div>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{String(error)}</p> : null}
-      {done ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{done}</p> : null}
       {info && info.pending_tenant_proposals > 0 && held.includes("tenant_tax_approver")
         && info.other_active_tenant_tax_approvers === 0 ? (
           <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
@@ -133,6 +135,8 @@ function RoleEditor({ target, onSaved, onClose }) {
             waiting. The role cannot be removed until another approver is assigned or the proposals are decided.
           </p>
         ) : null}
+      {/* While saving, every checkbox, gate, the reason and both buttons are disabled (one fieldset does it). */}
+      <fieldset disabled={busy} data-testid="role-editor-form" className="min-w-0 space-y-4">
       <fieldset>
         <legend className="mb-1 text-sm font-medium text-slate-700">Roles</legend>
         <p className="mb-2 text-xs text-slate-500">
@@ -191,14 +195,14 @@ function RoleEditor({ target, onSaved, onClose }) {
       ) : null}
       {needsMfa ? <p className="text-xs text-slate-500">Changing a tax role needs a fresh MFA code; you will be asked on save.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" onClick={() => (ownerNeeded ? setOwnerOpen(true) : save())} disabled={busy || roles.length === 0 || unchanged || selfBlocked}>
-          {busy ? "Saving" : "Save platform roles"}
+        <Button variant="primary" loading={busy} onClick={() => (ownerNeeded ? setOwnerOpen(true) : save())}
+                disabled={roles.length === 0 || unchanged || selfBlocked} className="min-h-11 gap-2">
+          {busy ? "Saving…" : "Save platform roles"}
         </Button>
-        {/* Discards any unsaved selection; after a save there is nothing to discard. */}
-        <Button variant="secondary" onClick={onClose} disabled={busy}>
-          {done ? "Close" : "Cancel"}
-        </Button>
+        {/* Discards any unsaved selection. */}
+        <Button variant="secondary" onClick={onClose} disabled={busy} className="min-h-11">Cancel</Button>
       </div>
+      </fieldset>
       <OwnerSelfApprovalDialog open={ownerOpen} busy={busy} what={`Your own platform roles: ${roles.map((r) => PLATFORM_ROLE_LABELS[r] || r).join(", ")}`}
         onCancel={() => setOwnerOpen(false)} onConfirm={(why) => save({ reason: why })} />
       {stepUp.modal}
@@ -212,13 +216,17 @@ export default function PlatformRolesPage() {
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState(null);
+  const [justSaved, setJustSaved] = useState(null);
   const allowed = canManagePlatformRoles(platformRolesOf(user));
   // ?user=<id>: opened from Zoiko staff's "Edit roles", so that person's editor is open straight away.
   const [params] = useSearchParams();
   const wanted = Number(params.get("user")) || null;
 
-  const load = useCallback(async () => {
-    setLoading(true); setError(null);
+  // quiet: refresh after a save without swapping the table for a spinner.
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setLoading(true);
+    setError(null);
     try {
       const res = await listPlatformUsers();
       const list = (res?.users || []).filter((u) => u.role === "super_admin");
@@ -233,17 +241,43 @@ export default function PlatformRolesPage() {
 
   useEffect(() => { if (allowed) load(); }, [allowed, load]);
 
+  // The toast and the row highlight fade after a few seconds.
+  useEffect(() => {
+    if (!toast) return undefined;
+    const t = setTimeout(() => { setToast(null); setJustSaved(null); }, 6000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
   if (!user) return <Navigate to="/login" replace />;
   if (!allowed) return <NoAccess />;
   const current = users.find((u) => u.id === selected) || null;
+
+  const focusRow = (id) => requestAnimationFrame(() => {
+    const row = document.querySelector(`[data-role-row="${id}"]`);
+    row?.scrollIntoView?.({ block: "nearest" });
+    row?.querySelector("button")?.focus();
+  });
 
   // Closing returns keyboard focus to the row's Change role button (2.4.3).
   const closeEditor = () => {
     const id = selected;
     setSelected(null);
-    requestAnimationFrame(() => {
-      document.querySelector(`[data-role-row="${id}"] button`)?.focus();
-    });
+    focusRow(id);
+  };
+
+  // A successful save: the editor closes, the row shows the new roles at once (the server keeps the old primary role
+  // when it is still held), a toast confirms, focus goes back to the row, and the list is re-read quietly.
+  const onSaved = ({ roles }) => {
+    const id = selected;
+    const who = users.find((u) => u.id === id);
+    setUsers((cur) => cur.map((u) => (u.id === id
+      ? { ...u, platform_roles: roles, platform_role: roles.includes(u.platform_role) ? u.platform_role : roles[0] }
+      : u)));
+    setSelected(null);
+    setJustSaved(id);
+    setToast(`Roles saved for ${who?.email || "this person"}`);
+    focusRow(id);
+    load({ quiet: true });
   };
 
   return (
@@ -266,8 +300,8 @@ export default function PlatformRolesPage() {
               {users.length === 0 ? (
                 <tr><td colSpan={3} className="p-4 text-slate-500">No Super Admin accounts.</td></tr>
               ) : users.map((u) => (
-                <tr key={u.id} data-role-row={u.id}
-                    className={`border-t border-slate-100 ${u.id === selected ? "bg-blue-50/60" : ""}`}
+                <tr key={u.id} data-role-row={u.id} data-just-saved={u.id === justSaved ? "true" : undefined}
+                    className={`border-t border-slate-100 transition-colors ${u.id === selected ? "bg-blue-50/60" : u.id === justSaved ? "bg-emerald-50" : ""}`}
                     aria-current={u.id === selected ? "true" : undefined}>
                   <td className="p-3">{u.email}</td>
                   <td className="p-3">
@@ -288,7 +322,20 @@ export default function PlatformRolesPage() {
           </table>
         </div>
       )}
-      {current ? <RoleEditor target={current} onSaved={load} onClose={closeEditor} /> : null}
+      {current ? <RoleEditor target={current} onSaved={onSaved} onClose={closeEditor} /> : null}
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex justify-center sm:inset-x-auto sm:right-6">
+        {toast ? (
+          <div role="status" data-testid="roles-toast"
+               className="pointer-events-auto flex max-w-md items-center gap-3 rounded-xl bg-slate-900 px-4 py-3 text-sm text-white shadow-lg">
+            <Check className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+            <span className="min-w-0 wrap-break-word">{toast}</span>
+            <button type="button" onClick={() => { setToast(null); setJustSaved(null); }} aria-label="Dismiss message"
+                    className="-m-2 ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-200 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60">
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

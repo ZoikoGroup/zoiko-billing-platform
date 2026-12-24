@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -158,12 +158,77 @@ describe("PlatformRolesPage (R2-1)", () => {
     expect(screen.queryByRole("heading", { name: /Platform roles for/ })).toBeNull();
   });
 
-  it("after a save the secondary button reads Close", async () => {
+  it("after a save the editor closes, a toast confirms, the row shows the new roles at once and gets focus", async () => {
+    let reread;
+    await open();
+    svc.listPlatformUsers.mockReturnValueOnce(new Promise((res) => { reread = res; }));      // the quiet re-read is still running
+    fireEvent.click(screen.getByRole("checkbox", { name: /Auditor/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
+    expect(await screen.findByTestId("roles-toast")).toHaveTextContent("Roles saved for sig@x.test");
+    expect(screen.queryByRole("heading", { name: /Platform roles for/ })).toBeNull();            // editor closed
+    expect(screen.queryByText("Editing")).toBeNull();
+    const row = document.querySelector('[data-role-row="2"]');
+    expect(row).toHaveTextContent("Support Operator, Auditor");                                  // refreshed before the re-read returns
+    expect(row).toHaveAttribute("data-just-saved", "true");
+    expect(screen.queryByRole("status", { name: /Loading/ })).toBeNull();                       // the table is not swapped for a spinner
+    const rowButton = screen.getByRole("button", { name: "Change platform role for sig@x.test" });
+    expect(rowButton).toBeEnabled();
+    await waitFor(() => expect(rowButton).toHaveFocus());
+    reread({ users: users.map((u) => (u.id === 2 ? { ...u, platform_roles: ["support_operator", "auditor"] } : u)) });
+    await waitFor(() => expect(svc.listPlatformUsers).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss message" }));
+    expect(screen.queryByTestId("roles-toast")).toBeNull();
+  });
+
+  it("while saving every control is disabled, the button reads Saving… and a second click sends nothing", async () => {
+    let finish;
+    svc.setPlatformRoles.mockReturnValueOnce(new Promise((res) => { finish = res; }));
+    await open();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Release Signatory/ }));
+    fireEvent.click(screen.getByLabelText(/^G1 /));
+    const save = screen.getByRole("button", { name: "Save platform roles" });
+    fireEvent.click(save);
+    const busy = await screen.findByRole("button", { name: "Saving…" });
+    expect(busy).toBeDisabled();
+    expect(screen.getByTestId("role-editor-form")).toBeDisabled();
+    for (const box of screen.getAllByRole("checkbox")) expect(box).toBeDisabled();             // roles and gates
+    expect(screen.getByLabelText("Reason (kept in the audit log)")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Close role editor" })).toBeDisabled();
+    fireEvent.click(busy);
+    fireEvent.click(busy);
+    expect(svc.setPlatformRoles).toHaveBeenCalledTimes(1);
+    finish({ message: "ok" });
+    expect(await screen.findByTestId("roles-toast")).toHaveTextContent("Roles saved for sig@x.test");
+    expect(svc.setPlatformRoles).toHaveBeenCalledTimes(1);
+  });
+
+  it("on an error the editor stays open with the server's message and nothing else changes", async () => {
+    svc.setPlatformRoles.mockRejectedValueOnce(Object.assign(new Error("Only one save at a time."), { code: "CONFLICT" }));
     await open();
     fireEvent.click(screen.getByRole("checkbox", { name: /Auditor/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
-    expect(await screen.findByRole("button", { name: "Close" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only one save at a time.");
+    expect(screen.getByRole("heading", { name: "Platform roles for sig@x.test" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Auditor/ })).toBeChecked();                     // the choice is kept
+    expect(screen.getByRole("checkbox", { name: /Auditor/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save platform roles" })).toBeEnabled();          // can try again
+    expect(document.querySelector('[data-role-row="2"]')).toHaveTextContent("Support Operator");
+    expect(document.querySelector('[data-role-row="2"]')).not.toHaveTextContent("Auditor");
+    expect(screen.queryByTestId("roles-toast")).toBeNull();
+    expect(svc.listPlatformUsers).toHaveBeenCalledTimes(1);                                      // no re-read
+  });
+
+  it("cancelling the MFA prompt keeps the editor open and shows no toast", async () => {
+    svc.setPlatformRoles.mockRejectedValueOnce(Object.assign(new Error("MFA step-up is required"), { code: "TAX_REGISTRY_STEP_UP_REQUIRED" }));
+    await open();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Tenant Tax Approver/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
+    const code = await screen.findByLabelText(/Authenticator code/);
+    fireEvent.click(within(code.closest("[role=dialog]")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save platform roles" })).toBeEnabled());
+    expect(screen.getByRole("heading", { name: "Platform roles for sig@x.test" })).toBeInTheDocument();
+    expect(screen.queryByTestId("roles-toast")).toBeNull();
   });
 
   it("does not offer a tax, security or administrator role you do not hold to yourself", async () => {

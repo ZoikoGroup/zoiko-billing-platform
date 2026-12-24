@@ -556,13 +556,13 @@ def _send_with_retry(smtp: dict, msg, envelope_from: str, recipient: str, smtp_c
             time.sleep(_RETRY_BACKOFF_SECONDS[attempt - 2])
         try:
             if use_tls and port != 465:
-                with smtplib.SMTP(smtp["host"], port, timeout=30) as server:
+                with _open_smtp(smtp["host"], port) as server:
                     server.starttls(context=context_ssl)
                     if smtp["username"] and smtp["password"]:
                         server.login(smtp["username"], smtp["password"])
                     server.sendmail(envelope_from, recipient, msg.as_string())
             else:
-                with smtplib.SMTP_SSL(smtp["host"], port, context=context_ssl, timeout=30) as server:
+                with _open_smtp(smtp["host"], port, ssl_context=context_ssl) as server:
                     if smtp["username"] and smtp["password"]:
                         server.login(smtp["username"], smtp["password"])
                     server.sendmail(envelope_from, recipient, msg.as_string())
@@ -577,6 +577,26 @@ def _send_with_retry(smtp: dict, msg, envelope_from: str, recipient: str, smtp_c
             if category == "permanent" or attempt >= _MAX_SMTP_ATTEMPTS:
                 raise
     raise last_exc
+
+
+# Reaching the mail server (TCP connect and its greeting) gets a SHORT timeout, so an unreachable or silent server fails
+# within seconds instead of holding the caller for 30 s per attempt. Every later step (STARTTLS, login, the message itself)
+# keeps the 30 s it had before, so a slow but working server behaves exactly as it did.
+SMTP_CONNECT_TIMEOUT_SECONDS = 10
+SMTP_IO_TIMEOUT_SECONDS = 30
+
+
+def _open_smtp(host, port, *, ssl_context=None):
+    """smtplib.SMTP (or SMTP_SSL when ssl_context is given) with the short connect timeout above."""
+    if ssl_context is not None:
+        server = smtplib.SMTP_SSL(host, port, context=ssl_context, timeout=SMTP_CONNECT_TIMEOUT_SECONDS)
+    else:
+        server = smtplib.SMTP(host, port, timeout=SMTP_CONNECT_TIMEOUT_SECONDS)
+    server.timeout = SMTP_IO_TIMEOUT_SECONDS
+    sock = getattr(server, "sock", None)
+    if sock is not None:
+        sock.settimeout(SMTP_IO_TIMEOUT_SECONDS)
+    return server
 
 
 # ── B4: SMTP connection reuse for bulk sends ────────────────────────────────
@@ -603,10 +623,10 @@ def open_bulk_smtp_connection(db=None):
         use_tls = str(smtp.get("use_tls", "true")).strip().lower() in ("1", "true", "yes")
         context_ssl = ssl.create_default_context(cafile=certifi.where())
         if use_tls and port != 465:
-            server = smtplib.SMTP(smtp["host"], port, timeout=30)
+            server = _open_smtp(smtp["host"], port)
             server.starttls(context=context_ssl)
         else:
-            server = smtplib.SMTP_SSL(smtp["host"], port, context=context_ssl, timeout=30)
+            server = _open_smtp(smtp["host"], port, ssl_context=context_ssl)
         if smtp["username"] and smtp["password"]:
             server.login(smtp["username"], smtp["password"])
         yield server
