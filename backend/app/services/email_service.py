@@ -301,6 +301,47 @@ def _branding_for(template_id, organization_id, context, db=None) -> tuple:
     return _get_org_branding(organization_id, db=db), False
 
 
+def _organization_display_name(organization_id=None, db=None) -> str:
+    """The organisation's own name for notices about a user (role or status changed). No organisation (a Zoiko staff
+    account) = "Zoiko Billing"."""
+    if not organization_id:
+        return PLATFORM_SENDER_NAME
+    try:
+        from app.modules.organizations.models import Organization
+
+        own_session = False
+        if db is None:
+            from app.database import SessionLocal
+            db = SessionLocal()
+            own_session = True
+        try:
+            with db.begin_nested():
+                org = db.query(Organization).filter(Organization.id == organization_id).first()
+                name = ((org.organization_name or org.display_name or "") if org else "").strip()
+        finally:
+            if own_session:
+                db.close()
+        return name or "your organization"
+    except Exception as exc:                                            # noqa: BLE001
+        logger.warning("[email] Could not read the organisation name: %s", type(exc).__name__)
+        return "your organization"
+
+
+def _template_switched_off(db, template_id: str) -> bool:
+    """The per-template switch (NotificationTemplateState) also governs mail sent straight through send_approval_email.
+    No row = the template's default (on, except DEFAULT_OFF_TEMPLATES). ZB-GEN-000 is the notification pipeline's carrier, which checks the real template id itself."""
+    if not template_id or template_id == "ZB-GEN-000":
+        return False
+    try:
+        from app.modules.notifications.template_state_service import NotificationTemplateStateService
+
+        with db.begin_nested():
+            return not NotificationTemplateStateService(db).is_enabled(template_id)
+    except Exception as exc:                                            # noqa: BLE001 - unreadable switch: treat as on
+        logger.warning("[email] Could not read the switch for %s: %s", template_id, type(exc).__name__)
+        return False
+
+
 TEMPLATE_NAME_TO_ID = {
     "invoice_sent.html": "ZB-INV-006",
     "platform_invoice_sent.html": "ZB-INV-006",
@@ -830,6 +871,16 @@ def send_approval_email(
         eff_event_id = event_id or context.get("event_id")
         eff_target_id = target_record_id or context.get("target_record_id")
         dedupe_key = IdempotencySupersessionEngine.generate_dedupe_key(eff_event_id, template_id, email)
+
+        # 0. Template switched off (Email templates switch): skipped and logged on the Email delivery page, never silent.
+        if _template_switched_off(db, template_id):
+            from app.modules.notifications.models import CommunicationLogStatus
+            from app.modules.notifications.service import record_direct_send
+            logger.info(f"[EMAIL_FOUNDATION] Template {template_id} is switched off; not sending to {email}")
+            record_direct_send(db, template_id=template_id, event_name=eff_event_name, organization_id=organization_id,
+                               recipient_email=email, ok=False, status=CommunicationLogStatus.SKIPPED_INACTIVE,
+                               reason="template switched off")
+            return False
 
         # 1. Consent & Suppression Check (recipient-level short-circuit: runs
         # before template render/validation so a suppressed recipient returns
@@ -1771,7 +1822,7 @@ def send_past_due_notice_email(
     db=None,
 ) -> bool:
     return send_approval_email(email, "past_due_notice.html", {
-        "subject": f"Invoice {subscription_number} from {{{{company_name}}}} is {days_overdue} days overdue",
+        "subject": f"Subscription {subscription_number} with {{{{company_name}}}} is {days_overdue} days overdue",
         "customer_name": customer_name,
         "subscription_number": subscription_number,
         "plan_name": plan_name,
@@ -2048,6 +2099,8 @@ def send_trial_ending_warning_email(
         "fact_2_label": "Trial ends",
         "fact_2_value": str(trial_ends_at),
         "template_id": "ZB-COM-003",
+        "organization_name": organization_name,          # the ZB-COM-003 variable contract
+        "days_remaining": days_remaining,
     }, db=db, organization_id=organization_id, event_name="commercial.trial_ending_soon",
         event_id=f"trial_ending:{organization_id}:{trial_ends_at}:{days_remaining}")
 
@@ -2084,6 +2137,7 @@ def send_trial_expired_email(
         "fact_2_label": "Recovery window",
         "fact_2_value": "14 days to view or export your data",
         "template_id": "ZB-COM-004",
+        "organization_name": organization_name,          # the ZB-COM-004 variable contract
     }, db=db, organization_id=organization_id, event_name="commercial.trial_expired",
         event_id=f"trial_expired:{organization_id}")
 
@@ -2126,6 +2180,7 @@ def send_recovery_window_expired_email(
         "fact_1_label": "Organization",
         "fact_1_value": org_label,
         "template_id": "ZB-COM-014",
+        "organization_name": organization_name,          # the ZB-COM-014 variable contract
     }, db=db, organization_id=organization_id, event_name="commercial.recovery_window_expired",
         event_id=f"recovery_window_expired:{organization_id}")
 
@@ -2161,6 +2216,8 @@ def send_trial_converted_email(
         "fact_2_label": "Plan",
         "fact_2_value": plan_name,
         "template_id": "ZB-COM-015",
+        "organization_name": organization_name,          # the ZB-COM-015 variable contract
+        "plan_name": plan_name,
     }, db=db, organization_id=organization_id, event_name="commercial.trial_converted",
         event_id=f"trial_converted:{organization_id}:{plan_name}")
 
@@ -2313,8 +2370,11 @@ def send_demo_request_received_email(
     recipient_first_name: str,
     organization_id=None,
     db=None,
+    *,
+    demo_request_id,
 ) -> bool:
-    """ZB-ACQ-001: Demo request received confirmation (T3 — consent-aware)."""
+    """ZB-ACQ-001: Demo request received confirmation (T3 — consent-aware). One email per demo request: the key is the
+    request's own id, so a retry of the same request is a duplicate and a new request sends."""
     from app.config import settings as _settings
 
     demo_url = f"{_settings.FRONTEND_URL.rstrip('/')}/demo"
@@ -2328,7 +2388,7 @@ def send_demo_request_received_email(
         "primary_action_label": "Explore the product",
         "template_id": "ZB-ACQ-001",
     }, db=db, organization_id=organization_id, event_name="commercial.demo_requested",
-        event_id=f"demo_request_received:{_occurrence_day()}")
+        event_id=f"demo_request_received:{demo_request_id}")
 
 
 def send_marketing_newsletter_email(
@@ -2506,6 +2566,7 @@ def send_plan_version_published_digest_email(
         "fact_2_label": "Version",
         "fact_2_value": str(version_number),
         "template_id": "ZB-GAP-004",
+        "plan_name": plan_name,                          # the ZB-GAP-004 variable contract
     }, db=db, organization_id=organization_id, event_name="commercial.plan_version_published",
         event_id=f"plan_version_published:{plan_name}:{version_number}")
 
@@ -2570,6 +2631,7 @@ def send_org_lifecycle_changed_email(
         "fact_3_label": "Reason",
         "fact_3_value": reason or "Administrative update",
         "template_id": "ZB-GAP-006",
+        "organization_name": organization_name,          # the ZB-GAP-006 variable contract
     }, db=db, organization_id=organization_id, event_name="organization.lifecycle_changed",
         event_id=f"org_lifecycle:{organization_id}:{target_state}:{_occurrence_day()}")
 
@@ -2599,6 +2661,7 @@ def send_user_role_changed_email(
         "fact_2_label": "New role",
         "fact_2_value": new_role,
         "template_id": "ZB-GAP-007",
+        "organization_name": _organization_display_name(organization_id, db),   # the ZB-GAP-007 variable contract
     }, db=db, organization_id=organization_id, event_name="user.role_changed_by_admin",
       event_id=_occurrence_id("user.role_changed_by_admin"))
 
@@ -2631,6 +2694,7 @@ def send_user_status_changed_email(
         "fact_3_label": "Reason",
         "fact_3_value": reason or "Administrative action",
         "template_id": "ZB-GAP-008",
+        "organization_name": _organization_display_name(organization_id, db),   # the ZB-GAP-008 variable contract
     }, db=db, organization_id=organization_id, event_name="user.status_changed_by_admin",
       event_id=_occurrence_id("user.status_changed_by_admin"))
 
@@ -2657,6 +2721,7 @@ def send_privileged_access_ended_email(
         "fact_1_label": "Organization",
         "fact_1_value": organization_name,
         "template_id": "ZB-GAP-009",
+        "organization_name": organization_name,          # the ZB-GAP-009 variable contract
     }, db=db, organization_id=organization_id, event_name="support.privileged_access_exited",
       event_id=_occurrence_id("support.privileged_access_exited"))
 

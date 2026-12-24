@@ -189,8 +189,9 @@ class EmailDeliveryService:
             )
         return {"items": items, "total": total}
 
-    # Templates and events behind password-reset and invitation mail (the "Password reset / invites" quick filter).
-    RESET_INVITE_TEMPLATES = ("ZB-SEC-003", "ZB-SEC-004", "ZB-SEC-005", "ZB-ORG-002", "ZB-ORG-003", "ZB-ORG-004", "ZB-ORG-005")
+    # Templates behind password-reset and invitation mail (the "Password reset / invites" quick filter): ZB-SEC-003 reset,
+    # ZB-SEC-004 password changed, ZB-ORG-002..005 invitations. (ZB-SEC-005 is "MFA enabled", not part of it.)
+    RESET_INVITE_TEMPLATES = ("ZB-SEC-003", "ZB-SEC-004", "ZB-ORG-002", "ZB-ORG-003", "ZB-ORG-004", "ZB-ORG-005")
 
     def list_recent(self, skip: int = 0, limit: int = 50, *, template_id: Optional[str] = None,
                     status: Optional[str] = None, group: Optional[str] = None) -> Dict[str, Any]:

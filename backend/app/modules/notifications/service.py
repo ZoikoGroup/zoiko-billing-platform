@@ -208,6 +208,7 @@ def _log(
 def record_direct_send(
     db: Session, *, template_id: str, event_name: str, organization_id: Optional[int], recipient_email: str,
     ok: bool, error_class: Optional[str] = None, reason: Optional[str] = None,
+    status: Optional[CommunicationLogStatus] = None,
 ) -> None:
     """For mail sent straight through email_service (not dispatch_email), e.g. the staff invitation: puts the outcome on
     the Email delivery page. A failure is recorded as FAILED with the error class only (never the message); it never
@@ -217,7 +218,7 @@ def record_direct_send(
         db.add(CommunicationLog(
             template_id=template_id, event_name=event_name, organization_id=organization_id,
             recipient_email=recipient_email,
-            status=CommunicationLogStatus.SENT if ok else CommunicationLogStatus.FAILED, reason=text,
+            status=status or (CommunicationLogStatus.SENT if ok else CommunicationLogStatus.FAILED), reason=text,
         ))
         db.commit()
     except Exception:                                                  # noqa: BLE001

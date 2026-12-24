@@ -75,7 +75,7 @@
     "preheader": "Your Zoiko Billing marketing subscription confirmation has been recorded.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nWe have recorded your marketing subscription confirmation.\nThe relevant Zoiko Billing team will use the information supplied to progress the request. No product availability, pricing, trial, integration, jurisdiction, or implementation commitment is created unless confirmed separately.",
     "primary_action": "Confirm subscription",
-    "control": "Marketing consent must remain separate from the underlying enquiry. Do not add a prospect to promotional lists solely because a form was submitted. SEC \u2014 Identity, Authentication and Security  (16)"
+    "control": "Marketing consent must remain separate from the underlying enquiry. Do not add a prospect to promotional lists solely because a form was submitted. SEC — Identity, Authentication and Security  (16)"
   },
   "ZB-SEC-001": {
     "template_id": "ZB-SEC-001",
@@ -93,14 +93,14 @@
   "ZB-SEC-002": {
     "template_id": "ZB-SEC-002",
     "tier": "T0",
-    "title": "Email address verified",
-    "trigger": "identity.email_verified",
+    "title": "Sign-in verification code",
+    "trigger": "identity.signin_code_issued",
     "recipient": "Account user or recovery contact",
     "sender": "Zoiko Billing Security",
-    "subject": "Your Zoiko Billing email address is verified",
+    "subject": "Your Zoiko Billing sign-in code",
     "preheader": "Review this Zoiko Billing security event.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nA Zoiko Billing security event was recorded for your account: email address verified.\nReview the event details below. If the activity was not authorized, secure the account immediately through the official Zoiko Billing application or support route.",
-    "primary_action": "Open Zoiko Billing",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nA Zoiko Billing security event was recorded for your account: sign-in verification code.\nReview the event details below. If the activity was not authorized, secure the account immediately through the official Zoiko Billing application or support route.",
+    "primary_action": "Continue sign-in",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
   "ZB-SEC-003": {
@@ -119,19 +119,6 @@
   "ZB-SEC-004": {
     "template_id": "ZB-SEC-004",
     "tier": "T0",
-    "title": "Password reset requested",
-    "trigger": "identity.password_reset_requested",
-    "recipient": "Account user or recovery contact",
-    "sender": "Zoiko Billing Security",
-    "subject": "Reset your Zoiko Billing password",
-    "preheader": "Review this Zoiko Billing security event.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nA Zoiko Billing security event was recorded for your account: password reset requested.\nReview the event details below. If the activity was not authorized, secure the account immediately through the official Zoiko Billing application or support route.",
-    "primary_action": "Reset password",
-    "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
-  },
-  "ZB-SEC-005": {
-    "template_id": "ZB-SEC-005",
-    "tier": "T0",
     "title": "Password changed",
     "trigger": "identity.password_changed",
     "recipient": "Account user or recovery contact",
@@ -142,8 +129,8 @@
     "primary_action": "Review security activity",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
-  "ZB-SEC-006": {
-    "template_id": "ZB-SEC-006",
+  "ZB-SEC-005": {
+    "template_id": "ZB-SEC-005",
     "tier": "T0",
     "title": "Multi-factor authentication enabled",
     "trigger": "identity.mfa_enabled",
@@ -155,8 +142,8 @@
     "primary_action": "Review security settings",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
-  "ZB-SEC-007": {
-    "template_id": "ZB-SEC-007",
+  "ZB-SEC-006": {
+    "template_id": "ZB-SEC-006",
     "tier": "T0",
     "title": "Multi-factor authentication disabled",
     "trigger": "identity.mfa_disabled",
@@ -168,8 +155,8 @@
     "primary_action": "Secure account",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
-  "ZB-SEC-008": {
-    "template_id": "ZB-SEC-008",
+  "ZB-SEC-007": {
+    "template_id": "ZB-SEC-007",
     "tier": "T0",
     "title": "Recovery codes regenerated",
     "trigger": "identity.recovery_codes_regenerated",
@@ -181,8 +168,8 @@
     "primary_action": "Review security activity",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
-  "ZB-SEC-009": {
-    "template_id": "ZB-SEC-009",
+  "ZB-SEC-008": {
+    "template_id": "ZB-SEC-008",
     "tier": "T0",
     "title": "New-device sign-in",
     "trigger": "identity.new_device_signin",
@@ -194,8 +181,8 @@
     "primary_action": "Review activity",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
-  "ZB-SEC-010": {
-    "template_id": "ZB-SEC-010",
+  "ZB-SEC-009": {
+    "template_id": "ZB-SEC-009",
     "tier": "T0",
     "title": "Suspicious sign-in blocked",
     "trigger": "identity.risky_signin_blocked",
@@ -207,8 +194,8 @@
     "primary_action": "Secure account",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
-  "ZB-SEC-011": {
-    "template_id": "ZB-SEC-011",
+  "ZB-SEC-010": {
+    "template_id": "ZB-SEC-010",
     "tier": "T0",
     "title": "Account temporarily locked",
     "trigger": "identity.account_locked",
@@ -220,8 +207,8 @@
     "primary_action": "Restore account access",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
-  "ZB-SEC-012": {
-    "template_id": "ZB-SEC-012",
+  "ZB-SEC-011": {
+    "template_id": "ZB-SEC-011",
     "tier": "T0",
     "title": "Email-address change requested",
     "trigger": "identity.email_change_requested",
@@ -233,8 +220,8 @@
     "primary_action": "Confirm change",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
-  "ZB-SEC-013": {
-    "template_id": "ZB-SEC-013",
+  "ZB-SEC-012": {
+    "template_id": "ZB-SEC-012",
     "tier": "T0",
     "title": "Email address changed",
     "trigger": "identity.email_changed",
@@ -246,8 +233,8 @@
     "primary_action": "Review security activity",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
-  "ZB-SEC-014": {
-    "template_id": "ZB-SEC-014",
+  "ZB-SEC-013": {
+    "template_id": "ZB-SEC-013",
     "tier": "T0",
     "title": "Account recovery started",
     "trigger": "identity.recovery_started",
@@ -259,8 +246,8 @@
     "primary_action": "Continue account recovery",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
-  "ZB-SEC-015": {
-    "template_id": "ZB-SEC-015",
+  "ZB-SEC-014": {
+    "template_id": "ZB-SEC-014",
     "tier": "T0",
     "title": "Account recovery completed",
     "trigger": "identity.recovery_completed",
@@ -270,6 +257,19 @@
     "preheader": "Review this Zoiko Billing security event.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nA Zoiko Billing security event was recorded for your account: account recovery completed.\nReview the event details below. If the activity was not authorized, secure the account immediately through the official Zoiko Billing application or support route.",
     "primary_action": "Review security settings",
+    "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
+  },
+  "ZB-SEC-015": {
+    "template_id": "ZB-SEC-015",
+    "tier": "T0",
+    "title": "Active session or trusted device revoked",
+    "trigger": "identity.session_revoked",
+    "recipient": "Account user or recovery contact",
+    "sender": "Zoiko Billing Security",
+    "subject": "A Zoiko Billing session or trusted device was revoked",
+    "preheader": "Review this Zoiko Billing security event.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nA Zoiko Billing security event was recorded for your account: active session or trusted device revoked.\nReview the event details below. If the activity was not authorized, secure the account immediately through the official Zoiko Billing application or support route.",
+    "primary_action": "Review active sessions",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
   "ZB-SEC-016": {
@@ -283,7 +283,7 @@
     "preheader": "Review this Zoiko Billing security event.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nA Zoiko Billing security event was recorded for your account: active session or trusted device revoked.\nReview the event details below. If the activity was not authorized, secure the account immediately through the official Zoiko Billing application or support route.",
     "primary_action": "Review active sessions",
-    "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe. ORG \u2014 Organization, Entity, Team and Access  (12)"
+    "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe. ORG — Organization, Entity, Team and Access  (12)"
   },
   "ZB-ORG-001": {
     "template_id": "ZB-ORG-001",
@@ -439,7 +439,7 @@
     "preheader": "Review the organization or access change.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following organization event was recorded: entity access or entity assignment changed.\nThe message identifies the organization, affected role or entity, initiating actor, effective time, and the action available to the recipient.",
     "primary_action": "Review entity access",
-    "control": "Resolve authority and tenant scope before rendering. Never expose another tenant, internal role identifier, hidden entity, or unverified actor data. ONB \u2014 Onboarding and Configuration  (12)"
+    "control": "Resolve authority and tenant scope before rendering. Never expose another tenant, internal role identifier, hidden entity, or unverified actor data. ONB — Onboarding and Configuration  (12)"
   },
   "ZB-ONB-001": {
     "template_id": "ZB-ONB-001",
@@ -595,7 +595,7 @@
     "preheader": "Complete or review this Zoiko Billing setup step.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nYour Zoiko Billing setup has reached this stage: core onboarding completed.\nReview the outstanding configuration, validation result, affected capability, and next safe action for {organization.name}.",
     "primary_action": "Open billing dashboard",
-    "control": "Release-state and market registries govern all wording. Do not imply that a feature, payment provider, tax service, or jurisdiction is available until verified. CUS \u2014 Customer Records and Billing Portal  (8)"
+    "control": "Release-state and market registries govern all wording. Do not imply that a feature, payment provider, tax service, or jurisdiction is available until verified. CUS — Customer Records and Billing Portal  (8)"
   },
   "ZB-CUS-001": {
     "template_id": "ZB-CUS-001",
@@ -699,7 +699,7 @@
     "preheader": "Review secure billing access or customer-record activity.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\n{organization.name} has recorded the following billing-account event: portal access revoked.\nUse the secure billing portal to review the affected customer record, invoice access, contact authority, or portal status.",
     "primary_action": "Contact billing support",
-    "control": "Tenant sender identity and reply-to must be resolved before sending. Portal links are signed, recipient-bound, revocable, and re-authenticated where risk requires it. CHG \u2014 Catalog, Charges, Estimates and Commercial Basis  (12)"
+    "control": "Tenant sender identity and reply-to must be resolved before sending. Portal links are signed, recipient-bound, revocable, and re-authenticated where risk requires it. CHG — Catalog, Charges, Estimates and Commercial Basis  (12)"
   },
   "ZB-CHG-001": {
     "template_id": "ZB-CHG-001",
@@ -855,7 +855,7 @@
     "preheader": "Review the charge, estimate, quote, or pricing event.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following commercial-basis event was recorded: charge generation or validation failed.\nReview the applicable customer, product or service, quantity, rate, discount, tax treatment, dates, terms, approval state, and supporting reference before further billing action.",
     "primary_action": "Resolve charge issue",
-    "control": "Email values are supplied by the authoritative billing service. Templates never calculate amounts, taxes, discounts, proration, or exchange conversions. INV \u2014 Invoices, Credits, Adjustments and Delivery  (22)"
+    "control": "Email values are supplied by the authoritative billing service. Templates never calculate amounts, taxes, discounts, proration, or exchange conversions. INV — Invoices, Credits, Adjustments and Delivery  (22)"
   },
   "ZB-INV-001": {
     "template_id": "ZB-INV-001",
@@ -929,7 +929,7 @@
     "trigger": "invoice.issued",
     "recipient": "Tenant customer billing contact or authorized tenant user",
     "sender": "Authenticated tenant billing sender; Zoiko Billing fallback only",
-    "subject": "Invoice {{invoice.number}} from {{organization.name}} \u2014 {{invoice.balance_due_formatted}} due {{invoice.due_date_local}}",
+    "subject": "Invoice {{invoice.number}} from {{organization.name}} — {{invoice.balance_due_formatted}} due {{invoice.due_date_local}}",
     "preheader": "Review the invoice or billing-document status.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\n{organization.name} has recorded the following billing-document event: invoice issued to customer.\nThe authoritative document reference, amount, currency, issue date, due date, balance, status, and available next action are shown below.",
     "primary_action": "View invoice",
@@ -1141,7 +1141,7 @@
     "preheader": "Review the invoice or billing-document status.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\n{organization.name} has recorded the following billing-document event: recurring invoice generation failed.\nThe authoritative document reference, amount, currency, issue date, due date, balance, status, and available next action are shown below.",
     "primary_action": "Resolve billing issue",
-    "control": "Use the immutable issued-document version. Delivery acceptance is not proof of reading. Corrections, credits, debit notes, voids, and replacements must preserve history and jurisdictional rules. PAY \u2014 Payments, Refunds, Disputes and Reconciliation  (22)"
+    "control": "Use the immutable issued-document version. Delivery acceptance is not proof of reading. Corrections, credits, debit notes, voids, and replacements must preserve history and jurisdictional rules. PAY — Payments, Refunds, Disputes and Reconciliation  (22)"
   },
   "ZB-PAY-001": {
     "template_id": "ZB-PAY-001",
@@ -1159,26 +1159,26 @@
   "ZB-PAY-002": {
     "template_id": "ZB-PAY-002",
     "tier": "T1",
-    "title": "Payment received \u2014 payer confirmation",
+    "title": "Payment received — payer confirmation",
     "trigger": "payment.completed_payer",
     "recipient": "Payer, tenant finance user, or authorized dispute owner",
     "sender": "Authenticated tenant billing sender or Zoiko Billing Notifications",
     "subject": "Payment received by {{organization.name}}",
     "preheader": "Review the payment, refund, dispute, or reconciliation status.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following payment lifecycle event was recorded: payment received \u2014 payer confirmation.\nReview the confirmed provider or record-of-system status, reference, amount, currency, allocation, effective date, and any required action.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following payment lifecycle event was recorded: payment received — payer confirmation.\nReview the confirmed provider or record-of-system status, reference, amount, currency, allocation, effective date, and any required action.",
     "primary_action": "View receipt",
     "control": "Never include complete payment credentials or raw provider payloads. A provider-pending state is not a completed payment; a refund is not complete until confirmed."
   },
   "ZB-PAY-003": {
     "template_id": "ZB-PAY-003",
     "tier": "T1",
-    "title": "Payment received \u2014 tenant notification",
+    "title": "Payment received — tenant notification",
     "trigger": "payment.completed_tenant",
     "recipient": "Payer, tenant finance user, or authorized dispute owner",
     "sender": "Authenticated tenant billing sender or Zoiko Billing Notifications",
     "subject": "Payment received: {{payment.amount_formatted}} from {{customer.name}}",
     "preheader": "Review the payment, refund, dispute, or reconciliation status.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following payment lifecycle event was recorded: payment received \u2014 tenant notification.\nReview the confirmed provider or record-of-system status, reference, amount, currency, allocation, effective date, and any required action.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following payment lifecycle event was recorded: payment received — tenant notification.\nReview the confirmed provider or record-of-system status, reference, amount, currency, allocation, effective date, and any required action.",
     "primary_action": "Review payment",
     "control": "Never include complete payment credentials or raw provider payloads. A provider-pending state is not a completed payment; a refund is not complete until confirmed."
   },
@@ -1198,26 +1198,26 @@
   "ZB-PAY-005": {
     "template_id": "ZB-PAY-005",
     "tier": "T1",
-    "title": "Payment failed \u2014 payer",
+    "title": "Payment failed — payer",
     "trigger": "payment.failed_payer",
     "recipient": "Payer, tenant finance user, or authorized dispute owner",
     "sender": "Authenticated tenant billing sender or Zoiko Billing Notifications",
     "subject": "Your payment to {{organization.name}} was unsuccessful",
     "preheader": "Review the payment, refund, dispute, or reconciliation status.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following payment lifecycle event was recorded: payment failed \u2014 payer.\nReview the confirmed provider or record-of-system status, reference, amount, currency, allocation, effective date, and any required action.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following payment lifecycle event was recorded: payment failed — payer.\nReview the confirmed provider or record-of-system status, reference, amount, currency, allocation, effective date, and any required action.",
     "primary_action": "Try payment again",
     "control": "Never include complete payment credentials or raw provider payloads. A provider-pending state is not a completed payment; a refund is not complete until confirmed."
   },
   "ZB-PAY-006": {
     "template_id": "ZB-PAY-006",
     "tier": "T1",
-    "title": "Payment failed \u2014 tenant",
+    "title": "Payment failed — tenant",
     "trigger": "payment.failed_tenant",
     "recipient": "Payer, tenant finance user, or authorized dispute owner",
     "sender": "Authenticated tenant billing sender or Zoiko Billing Notifications",
     "subject": "Payment failed for {{customer.name}}",
     "preheader": "Review the payment, refund, dispute, or reconciliation status.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following payment lifecycle event was recorded: payment failed \u2014 tenant.\nReview the confirmed provider or record-of-system status, reference, amount, currency, allocation, effective date, and any required action.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following payment lifecycle event was recorded: payment failed — tenant.\nReview the confirmed provider or record-of-system status, reference, amount, currency, allocation, effective date, and any required action.",
     "primary_action": "Review payment",
     "control": "Never include complete payment credentials or raw provider payloads. A provider-pending state is not a completed payment; a refund is not complete until confirmed."
   },
@@ -1427,7 +1427,7 @@
     "preheader": "Review the payment, refund, dispute, or reconciliation status.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following payment lifecycle event was recorded: reconciliation completed.\nReview the confirmed provider or record-of-system status, reference, amount, currency, allocation, effective date, and any required action.",
     "primary_action": "Review reconciliation",
-    "control": "Never include complete payment credentials or raw provider payloads. A provider-pending state is not a completed payment; a refund is not complete until confirmed. SUB \u2014 Recurring Billing, Subscriptions and Usage  (14)"
+    "control": "Never include complete payment credentials or raw provider payloads. A provider-pending state is not a completed payment; a refund is not complete until confirmed. SUB — Recurring Billing, Subscriptions and Usage  (14)"
   },
   "ZB-SUB-001": {
     "template_id": "ZB-SUB-001",
@@ -1609,7 +1609,7 @@
     "preheader": "Review the subscription, renewal, usage, or recurring-billing event.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\n{organization.name} has recorded the following recurring-billing event: recurring billing schedule failed or paused.\nReview the plan or billing schedule, effective date, period, expected charge, usage basis, authorization, and post-event treatment.",
     "primary_action": "Resolve schedule issue",
-    "control": "State clearly whether a charge is automatic. Estimates must be labeled as estimates. Do not create or imply consent, renewal authority, or cancellation rights that are not recorded. COL \u2014 Receivables, Collections and Billing Disputes  (12)"
+    "control": "State clearly whether a charge is automatic. Estimates must be labeled as estimates. Do not create or imply consent, renewal authority, or cancellation rights that are not recorded. COL — Receivables, Collections and Billing Disputes  (12)"
   },
   "ZB-COL-001": {
     "template_id": "ZB-COL-001",
@@ -1765,7 +1765,7 @@
     "preheader": "Review the outstanding-balance or collections event.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following receivables event was recorded: billing dispute raised or resolved.\nReview the invoice, outstanding balance, aging, dispute status, commitment, owner, next action, and deadline shown below.",
     "primary_action": "Review billing dispute",
-    "control": "Tenant-approved, jurisdiction-reviewed wording only. Never threaten an action the tenant is not authorized and prepared to take. Respect holds, disputes, vulnerability, quiet hours, and communication caps. GLB \u2014 Global Billing, Tax and Electronic Invoicing  (10)"
+    "control": "Tenant-approved, jurisdiction-reviewed wording only. Never threaten an action the tenant is not authorized and prepared to take. Respect holds, disputes, vulnerability, quiet hours, and communication caps. GLB — Global Billing, Tax and Electronic Invoicing  (10)"
   },
   "ZB-GLB-001": {
     "template_id": "ZB-GLB-001",
@@ -1895,7 +1895,7 @@
     "preheader": "Review the market, tax, or electronic-invoicing status.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following jurisdictional billing event was recorded: market or jurisdiction availability changed.\nReview the affected entity, jurisdiction, document, network or authority, validation result, reference, deadline, and permitted next action.",
     "primary_action": "Review market status",
-    "control": "Capability must be market-registry and provider-registry gated. Do not claim universal tax compliance, authority approval, clearance, or legal validity without confirmed evidence. INT \u2014 Integrations, APIs, Webhooks and Data Operations  (14)"
+    "control": "Capability must be market-registry and provider-registry gated. Do not claim universal tax compliance, authority approval, clearance, or legal validity without confirmed evidence. INT — Integrations, APIs, Webhooks and Data Operations  (14)"
   },
   "ZB-INT-001": {
     "template_id": "ZB-INT-001",
@@ -2077,7 +2077,7 @@
     "preheader": "Review the integration, API, webhook, import, export, or data event.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nZoiko Billing recorded the following technical event: sandbox, environment, or endpoint status changed.\nReview the environment, tenant, integration or endpoint, event time, affected scope, safe error category, retry state, and required action.",
     "primary_action": "Review environment",
-    "control": "No secrets, complete payloads, raw tokens, customer financial data, or exploitable diagnostics in email. Environment and tenant scope must be explicit. RPT \u2014 Reporting and Insights  (6)"
+    "control": "No secrets, complete payloads, raw tokens, customer financial data, or exploitable diagnostics in email. Environment and tenant scope must be explicit. RPT — Reporting and Insights  (6)"
   },
   "ZB-RPT-001": {
     "template_id": "ZB-RPT-001",
@@ -2155,7 +2155,7 @@
     "preheader": "Your Zoiko Billing report or summary is available.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following reporting event was recorded: data quality or exception summary.\nOpen Zoiko Billing to review the authorized report, period, filters, entities, currencies, status definitions, and source timestamp.",
     "primary_action": "Review exceptions",
-    "control": "Sensitive reports require authenticated retrieval. Do not call operational billing measures recognized revenue, cash, or accounting balances unless the approved definition supports it. COM \u2014 Zoiko Billing Subscription and Commercial Account  (12)"
+    "control": "Sensitive reports require authenticated retrieval. Do not call operational billing measures recognized revenue, cash, or accounting balances unless the approved definition supports it. COM — Zoiko Billing Subscription and Commercial Account  (12)"
   },
   "ZB-COM-001": {
     "template_id": "ZB-COM-001",
@@ -2168,7 +2168,7 @@
     "preheader": "Review your Zoiko Billing commercial account.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following Zoiko Billing commercial-account event was recorded: zoiko billing account or trial created.\nReview the plan, entitlement, billing date, amount, payment status, service state, contract treatment, and available action for {organization.name}.",
     "primary_action": "Open Zoiko Billing",
-    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant\u2019s own invoices."
+    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant’s own invoices."
   },
   "ZB-COM-002": {
     "template_id": "ZB-COM-002",
@@ -2181,7 +2181,7 @@
     "preheader": "Review your Zoiko Billing commercial account.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following Zoiko Billing commercial-account event was recorded: trial progress or activation guidance.\nReview the plan, entitlement, billing date, amount, payment status, service state, contract treatment, and available action for {organization.name}.",
     "primary_action": "Continue setup",
-    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant\u2019s own invoices."
+    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant’s own invoices."
   },
   "ZB-COM-003": {
     "template_id": "ZB-COM-003",
@@ -2194,7 +2194,7 @@
     "preheader": "Review your Zoiko Billing commercial account.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following Zoiko Billing commercial-account event was recorded: zoiko billing trial ending.\nReview the plan, entitlement, billing date, amount, payment status, service state, contract treatment, and available action for {organization.name}.",
     "primary_action": "Review subscription",
-    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant\u2019s own invoices."
+    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant’s own invoices."
   },
   "ZB-COM-004": {
     "template_id": "ZB-COM-004",
@@ -2207,7 +2207,7 @@
     "preheader": "Review your Zoiko Billing commercial account.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following Zoiko Billing commercial-account event was recorded: zoiko billing trial expired.\nReview the plan, entitlement, billing date, amount, payment status, service state, contract treatment, and available action for {organization.name}.",
     "primary_action": "Review plan options",
-    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant\u2019s own invoices."
+    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant’s own invoices."
   },
   "ZB-COM-005": {
     "template_id": "ZB-COM-005",
@@ -2220,7 +2220,7 @@
     "preheader": "Review your Zoiko Billing commercial account.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following Zoiko Billing commercial-account event was recorded: paid zoiko billing subscription started.\nReview the plan, entitlement, billing date, amount, payment status, service state, contract treatment, and available action for {organization.name}.",
     "primary_action": "Manage subscription",
-    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant\u2019s own invoices."
+    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant’s own invoices."
   },
   "ZB-COM-006": {
     "template_id": "ZB-COM-006",
@@ -2233,7 +2233,7 @@
     "preheader": "Review your Zoiko Billing commercial account.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following Zoiko Billing commercial-account event was recorded: zoiko billing plan upgraded.\nReview the plan, entitlement, billing date, amount, payment status, service state, contract treatment, and available action for {organization.name}.",
     "primary_action": "Review subscription",
-    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant\u2019s own invoices."
+    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant’s own invoices."
   },
   "ZB-COM-007": {
     "template_id": "ZB-COM-007",
@@ -2246,7 +2246,7 @@
     "preheader": "Review your Zoiko Billing commercial account.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following Zoiko Billing commercial-account event was recorded: zoiko billing downgrade scheduled.\nReview the plan, entitlement, billing date, amount, payment status, service state, contract treatment, and available action for {organization.name}.",
     "primary_action": "Review plan change",
-    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant\u2019s own invoices."
+    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant’s own invoices."
   },
   "ZB-COM-008": {
     "template_id": "ZB-COM-008",
@@ -2259,7 +2259,7 @@
     "preheader": "Review your Zoiko Billing commercial account.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following Zoiko Billing commercial-account event was recorded: zoiko billing renewal upcoming.\nReview the plan, entitlement, billing date, amount, payment status, service state, contract treatment, and available action for {organization.name}.",
     "primary_action": "Review subscription",
-    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant\u2019s own invoices."
+    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant’s own invoices."
   },
   "ZB-COM-009": {
     "template_id": "ZB-COM-009",
@@ -2272,7 +2272,7 @@
     "preheader": "Review your Zoiko Billing commercial account.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following Zoiko Billing commercial-account event was recorded: zoiko billing subscription payment successful.\nReview the plan, entitlement, billing date, amount, payment status, service state, contract treatment, and available action for {organization.name}.",
     "primary_action": "View receipt",
-    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant\u2019s own invoices."
+    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant’s own invoices."
   },
   "ZB-COM-010": {
     "template_id": "ZB-COM-010",
@@ -2285,7 +2285,7 @@
     "preheader": "Review your Zoiko Billing commercial account.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following Zoiko Billing commercial-account event was recorded: zoiko billing subscription payment failed.\nReview the plan, entitlement, billing date, amount, payment status, service state, contract treatment, and available action for {organization.name}.",
     "primary_action": "Update payment method",
-    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant\u2019s own invoices."
+    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant’s own invoices."
   },
   "ZB-COM-011": {
     "template_id": "ZB-COM-011",
@@ -2298,7 +2298,7 @@
     "preheader": "Review your Zoiko Billing commercial account.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following Zoiko Billing commercial-account event was recorded: zoiko billing account past due or suspension warning.\nReview the plan, entitlement, billing date, amount, payment status, service state, contract treatment, and available action for {organization.name}.",
     "primary_action": "Resolve account",
-    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant\u2019s own invoices."
+    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant’s own invoices."
   },
   "ZB-COM-012": {
     "template_id": "ZB-COM-012",
@@ -2311,7 +2311,7 @@
     "preheader": "Review your Zoiko Billing commercial account.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following Zoiko Billing commercial-account event was recorded: zoiko billing cancellation, suspension, or reactivation confirmed.\nReview the plan, entitlement, billing date, amount, payment status, service state, contract treatment, and available action for {organization.name}.",
     "primary_action": "Review account status",
-    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant\u2019s own invoices. SUP \u2014 Support, Service Status and Maintenance  (8)"
+    "control": "This estate is separate from tenant-to-customer billing. Never use a tenant sender identity or confuse a Zoiko Billing subscription invoice with the tenant’s own invoices. SUP — Support, Service Status and Maintenance  (8)"
   },
   "ZB-SUP-001": {
     "template_id": "ZB-SUP-001",
@@ -2415,7 +2415,7 @@
     "preheader": "Review the support, incident, or maintenance update.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nZoiko Billing has recorded the following service event: scheduled maintenance announced, updated, or completed.\nReview the public or case-specific status, affected capability, confirmed impact, latest update, timing, and next expected communication.",
     "primary_action": "View maintenance details",
-    "control": "Public communications must use governed status content, not raw monitoring data. Do not expose internal systems, vulnerabilities, unverified causes, or confidential tenant details. LEG \u2014 Privacy, Legal and Data Lifecycle  (8)"
+    "control": "Public communications must use governed status content, not raw monitoring data. Do not expose internal systems, vulnerabilities, unverified causes, or confidential tenant details. LEG — Privacy, Legal and Data Lifecycle  (8)"
   },
   "ZB-LEG-001": {
     "template_id": "ZB-LEG-001",
@@ -2519,7 +2519,7 @@
     "preheader": "Review this legal, privacy, or data-lifecycle communication.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nZoiko Billing has recorded the following legal or data-lifecycle event: security or privacy incident notice.\nReview the scope, reference, effective date, verification requirement, retained-data treatment, deadline, and official contact route.",
     "primary_action": "Review official notice",
-    "control": "Controlled copy and Legal/Privacy approval required. Never promise complete deletion where lawful retention, fraud prevention, tax, accounting, legal hold, or contractual duties apply. MKT \u2014 Product Adoption, Education and Marketing  (8)"
+    "control": "Controlled copy and Legal/Privacy approval required. Never promise complete deletion where lawful retention, fraud prevention, tax, accounting, legal hold, or contractual duties apply. MKT — Product Adoption, Education and Marketing  (8)"
   },
   "ZB-MKT-001": {
     "template_id": "ZB-MKT-001",
@@ -2530,7 +2530,7 @@
     "sender": "Zoiko Billing Updates",
     "subject": "Create a clearer invoice-to-payment workflow",
     "preheader": "A relevant Zoiko Billing update or educational resource.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: activation guidance.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient\u2019s eligibility and preferences.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: activation guidance.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient’s eligibility and preferences.",
     "primary_action": "Continue setup",
     "control": "Run consent, suppression, frequency-cap, regional, and one-click unsubscribe checks. Marketing must use a separate reputation stream and cannot be inserted into security or mandatory transactional messages."
   },
@@ -2543,7 +2543,7 @@
     "sender": "Zoiko Billing Updates",
     "subject": "{{feature.name}} is available in Zoiko Billing",
     "preheader": "A relevant Zoiko Billing update or educational resource.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: feature education.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient\u2019s eligibility and preferences.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: feature education.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient’s eligibility and preferences.",
     "primary_action": "Explore feature",
     "control": "Run consent, suppression, frequency-cap, regional, and one-click unsubscribe checks. Marketing must use a separate reputation stream and cannot be inserted into security or mandatory transactional messages."
   },
@@ -2556,7 +2556,7 @@
     "sender": "Zoiko Billing Updates",
     "subject": "{{organization.name}} reached a Zoiko Billing milestone",
     "preheader": "A relevant Zoiko Billing update or educational resource.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: usage milestone.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient\u2019s eligibility and preferences.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: usage milestone.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient’s eligibility and preferences.",
     "primary_action": "View billing activity",
     "control": "Run consent, suppression, frequency-cap, regional, and one-click unsubscribe checks. Marketing must use a separate reputation stream and cannot be inserted into security or mandatory transactional messages."
   },
@@ -2569,7 +2569,7 @@
     "sender": "Zoiko Billing Updates",
     "subject": "Continue your Zoiko Billing setup",
     "preheader": "A relevant Zoiko Billing update or educational resource.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: inactivity re-engagement.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient\u2019s eligibility and preferences.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: inactivity re-engagement.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient’s eligibility and preferences.",
     "primary_action": "Return to Zoiko Billing",
     "control": "Run consent, suppression, frequency-cap, regional, and one-click unsubscribe checks. Marketing must use a separate reputation stream and cannot be inserted into security or mandatory transactional messages."
   },
@@ -2582,7 +2582,7 @@
     "sender": "Zoiko Billing Updates",
     "subject": "New in Zoiko Billing: {{release.public_title}}",
     "preheader": "A relevant Zoiko Billing update or educational resource.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: product-release announcement.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient\u2019s eligibility and preferences.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: product-release announcement.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient’s eligibility and preferences.",
     "primary_action": "Read release notes",
     "control": "Run consent, suppression, frequency-cap, regional, and one-click unsubscribe checks. Marketing must use a separate reputation stream and cannot be inserted into security or mandatory transactional messages."
   },
@@ -2595,7 +2595,7 @@
     "sender": "Zoiko Billing Updates",
     "subject": "{{event.public_title}}",
     "preheader": "A relevant Zoiko Billing update or educational resource.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: webinar or educational event.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient\u2019s eligibility and preferences.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: webinar or educational event.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient’s eligibility and preferences.",
     "primary_action": "Register",
     "control": "Run consent, suppression, frequency-cap, regional, and one-click unsubscribe checks. Marketing must use a separate reputation stream and cannot be inserted into security or mandatory transactional messages."
   },
@@ -2608,7 +2608,7 @@
     "sender": "Zoiko Billing Updates",
     "subject": "Review additional Zoiko Billing capacity for {{organization.name}}",
     "preheader": "A relevant Zoiko Billing update or educational resource.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: contextual plan or capacity recommendation.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient\u2019s eligibility and preferences.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: contextual plan or capacity recommendation.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient’s eligibility and preferences.",
     "primary_action": "Review plan options",
     "control": "Run consent, suppression, frequency-cap, regional, and one-click unsubscribe checks. Marketing must use a separate reputation stream and cannot be inserted into security or mandatory transactional messages."
   },
@@ -2621,9 +2621,9 @@
     "sender": "Zoiko Billing Updates",
     "subject": "Connect Zoiko Billing with more of your business workflow",
     "preheader": "A relevant Zoiko Billing update or educational resource.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: zoiko one pathway or cross-product education.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient\u2019s eligibility and preferences.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nThis communication relates to: zoiko one pathway or cross-product education.\nThe content must provide a clear, truthful reason for contact and a specific product, educational, event, or commercial benefit that matches the recipient’s eligibility and preferences.",
     "primary_action": "Explore Zoiko One",
-    "control": "Run consent, suppression, frequency-cap, regional, and one-click unsubscribe checks. Marketing must use a separate reputation stream and cannot be inserted into security or mandatory transactional messages. OPS \u2014 Internal Operations, Security and Compliance  (12)"
+    "control": "Run consent, suppression, frequency-cap, regional, and one-click unsubscribe checks. Marketing must use a separate reputation stream and cannot be inserted into security or mandatory transactional messages. OPS — Internal Operations, Security and Compliance  (12)"
   },
   "ZB-OPS-001": {
     "template_id": "ZB-OPS-001",
@@ -2779,7 +2779,7 @@
     "preheader": "Internal Zoiko Billing operational action may be required.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe platform recorded the following internal condition: security, privacy, or legal deadline alert.\nThe alert identifies severity, environment, region, affected services or tenants, first detected time, current evidence, owner, runbook, and escalation state.",
     "primary_action": "Open governed case",
-    "control": "Email supplements observability and paging; it is not the only alert channel for urgent incidents. Include minimum necessary data and label anomalies as signals, not confirmed fraud or breach. PRF \u2014 Preferences and Communications Administration  (6)"
+    "control": "Email supplements observability and paging; it is not the only alert channel for urgent incidents. Include minimum necessary data and label anomalies as signals, not confirmed fraud or breach. PRF — Preferences and Communications Administration  (6)"
   },
   "ZB-PRF-001": {
     "template_id": "ZB-PRF-001",
@@ -2857,6 +2857,6 @@
     "preheader": "Review the communications preference or sending-identity event.",
     "body": "Hello {{recipient.first_name | default:\"there\"}},\nThe following communications-administration event was recorded: recipient suppression or deliverability restriction applied.\nReview the affected topic, channel, sender identity, domain, recipient, effective time, and resulting delivery treatment.",
     "primary_action": "Review recipient status",
-    "control": "Mandatory security and service communications cannot be disabled. Marketing preference changes must take effect across suppression systems without weakening operational notifications. SECTION 13 Implementation Roadmap Launch in risk order: critical identity and financial communications first, then scale, enterprise, global, and lifecycle capabilities. PHASE SCOPE EXIT CONDITION 0 \u2014 Foundation Event gateway, schema registry, policy engine, template registry, sender/domain architecture, suppression, audit, preview, test-send, provider webhooks. Architecture security review; sender authentication validated; end-to-end synthetic send and audit pass. 1 \u2014 Launch-critical SEC, ORG core, ONB core, CUS portal, INV core, PAY core, COM, SUP, LEG essential, OPS communications health. Critical journeys pass 30 release gates; incident and rollback rehearsal complete. 2 \u2014 Billing scale CHG, complete INV, reconciliation, SUB, COL, RPT, imports/exports, integrations, digests, tenant-domain verification. Financial-state and idempotency tests pass under load; tenant isolation and sender failover verified. 3 \u2014 Global and enterprise GLB, multi-entity modules, e-invoicing states, regional legal modules, dedicated streams, advanced retention and audit exports. Market-by-market approval and provider certification; localized QA and jurisdictional controls pass. 4 \u2014 Lifecycle optimization MKT, advanced T3 lifecycle, experimentation, preference center, behavioral eligibility, content optimization. Consent, suppression, deliverability, experimentation, and claim governance operational; no impact on transactional reputation. Engineering handoff artifacts Versioned event schemas and event-to-template routing matrix. Template registry export with required and optional variables, conditions, locale variants, owners, approvals, and activation state. Sender identity, domain, provider stream, return path, DMARC, reply-to, and failover configuration. Consent, preference, suppression, frequency, collision, quiet-hour, and mandatory-purpose policy rules. Secure-link and document-generation contracts. Provider webhook normalization and delivery-state model. Synthetic test fixtures covering every template and edge condition. Observability dashboards, SLOs, alerts, runbooks, dead-letter and replay procedures. QA evidence pack, accessibility results, locale approvals, and release sign-off. SECTION 14 QA and Release Gates No template is production-ready until all applicable gates pass with evidence. GATE PASS STANDARD G01 Trigger integrity The message is generated only by the approved authoritative event and material state version. G02 Tenant isolation No data, brand, link, document, or recipient from another tenant can appear under normal, error, retry, replay, export, or support flows. G03 Recipient authority The recipient is currently authorized for the organization, entity, customer, record, and purpose. G04 Estate and tier Sender stream, urgency, suppression, unsubscribe, and promotional treatment match the classified estate and tier. G05 Idempotency Duplicate, retried, reordered, and replayed events do not create duplicate end-recipient communications. G06 Supersession Newer states suppress contradictory queued messages and preserve the correct audit outcome. G07 Financial accuracy Amount, currency, balance, tax, date, document version, allocation, and status match the source of truth. G08 No template calculation No amount, tax, proration, conversion, aging, or due date is computed in template code. G09 Product boundary Copy does not overstate payment, accounting, tax, collections, global, AI, certification, or compliance capability. G10 Sender identity From, Reply-To, return path, brand, legal entity, domain state, and fallback behavior are correct. G11 Authentication SPF, DKIM, DMARC alignment and provider stream configuration pass. G12 Link security Links are signed, scoped, expiring, revocable, non-forward-authorizing, and not open redirects. G13 Attachment integrity Document type, version, entity, tenant, recipient, hash, size, and malware scan pass. G14 Data minimization Subject, preheader, body, logs, analytics, and provider metadata expose only necessary data. G15 Secrets protection No secret, token, full card or bank data, raw payload, complete IP, or exploitable diagnostic appears. G16 Consent and suppression Marketing consent/lawful basis, unsubscribe, complaint, bounce, topic preference, and global suppression tests pass. G17 One-click unsubscribe Eligible messages contain valid one-click and visible unsubscribe mechanisms that work without sign-in. G18 Collision and frequency Digests, quiet hours, caps, role overlap, and event collision behave as specified. G19 Localization Language, directionality, date, time zone, currency, number, address, names, legal module, and fallback locale pass. G20 Accessibility Semantic order, contrast, links, alt text, zoom, dark mode, images-off, plain text, and assistive-technology review pass. G21 Rendering Gmail, Outlook, Apple Mail, Yahoo, common mobile clients, desktop, mobile, narrow viewport, long strings, and missing optional data pass. G22 Message size and performance HTML, CSS, image weight, attachment size, queue time, and provider acceptance remain within thresholds. G23 Bounce and complaint Soft/hard bounce, complaint, invalid recipient, deferral, retry, and suppression processing pass. G24 Provider failover Failover preserves identity, alignment, classification, suppression, idempotency, and audit. G25 Audit completeness Every decision, render, provider submission, webhook, retry, suppression, and user action is traceable. G26 Observability Metrics, logs, traces, dashboards, alerts, synthetic checks, ownership, and runbooks are operational. G27 Abuse resistance Enumeration, invitation flooding, malicious tenant content, unsafe URLs, sender spoofing, and mass-export abuse tests pass. G28 Rollback and withdrawal The template, locale, sender, policy, or campaign can be paused or rolled back without application deployment. G29 Legal and claim approval Required legal, privacy, security, tax, collections, marketing, and Claim Register approvals are current. G30 Production evidence Named owners sign the release record; test evidence, change record, activation window, monitoring plan, and rollback plan are attached. SECTION 15 Variable Dictionary Authoritative values are supplied by domain services, preformatted for the resolved locale, and filtered by recipient authority. DOMAIN APPROVED VARIABLE EXAMPLES Recipient recipient.first_name; recipient.full_name; recipient.email_masked; recipient.locale; recipient.time_zone; recipient.role_display Actor actor.full_name; actor.role_display; actor.action_time_local; actor.source_display Organization organization.name; organization.legal_name; organization.logo_url; organization.billing_sender_name; organization.billing_reply_to; organization.billing_address_formatted; organization.registration_display Entity entity.name; entity.legal_name; entity.market; entity.currency; entity.tax_identifier_masked; entity.address_formatted Customer customer.name; customer.reference; customer.billing_contact_display; customer.portal_url; customer.account_status_display Commercial basis catalog_item.name; price_rule.name; estimate.number; charge.reference; purchase_order.reference; agreement.reference Invoice invoice.number; invoice.status_display; invoice.issue_date_local; invoice.due_date_local; invoice.total_formatted; invoice.amount_paid_formatted; invoice.balance_due_formatted; invoice.view_url; invoice.payment_url; invoice.document_id Adjustment credit_note.number; debit_note.number; adjustment.amount_formatted; adjustment.reason_display; adjustment.related_invoice_number Payment payment.amount_formatted; payment.status_display; payment.reference; payment.date_local; payment.method_display; payment.method_masked; payment.failure_reason_safe; payment.receipt_url Refund / dispute refund.reference; refund.amount_formatted; refund.status_display; dispute.reference; dispute.amount_formatted; dispute.evidence_due_date_local; dispute.outcome_display Reconciliation reconciliation.period_display; reconciliation.status_display; allocation.summary; exception.reason_safe; unmatched_payment.reference Subscription subscription.name; subscription.reference; subscription.status_display; subscription.period_start_local; subscription.period_end_local; subscription.next_charge_formatted; subscription.cancellation_date_local Usage usage.meter_name; usage.quantity_formatted; usage.threshold_formatted; usage.estimated_charge_formatted; usage.final_charge_formatted; usage.billing_period_display Collections collection.stage_display; collection.balance_formatted; promise.amount_formatted; promise.due_date_local; payment_plan.installment_schedule; billing_dispute.reason_display Global billing jurisdiction.name; tax.validation_status_display; einvoice.network_display; einvoice.status_display; einvoice.submission_reference; withholding.amount_formatted Integration integration.name; integration.environment_display; integration.permission_summary; integration.failure_reason_safe; webhook.endpoint_display; webhook.next_retry_time_local Report / export report.name; report.period_display; report.generated_at_local; export.name; export.expiry_time_local; export.download_url Commercial account commercial_subscription.plan_name; commercial_subscription.renewal_date_local; commercial_subscription.balance_due_formatted; commercial_subscription.service_status_display Support / status support_case.reference; support_case.status_display; incident.public_title; incident.public_impact_summary; maintenance.start_time_local; maintenance.end_time_local Security security_event.time_local; security_event.location_approximate; security_event.device; security_event.browser; security_event.ip_masked; security_event.review_url Legal / privacy legal_notice.effective_date_local; privacy_request.reference; privacy_request.type_display; deletion.execution_date_local; deletion.retention_scope_summary Variable contract rules Formatted values are display-ready and carry no hidden HTML unless explicitly typed as approved rich content. Safe reason fields are customer-appropriate classifications, not raw infrastructure or provider errors. All URLs are generated by approved services and validated against allowlisted origins. Masked values reveal only the minimum characters required for recognition. Template preview tools identify missing required variables before activation and never silently coerce invalid data. Variable schemas are versioned with backward-compatibility and migration rules. SECTION 16 Standards Source Register Official external sources must be rechecked during implementation and before material policy changes. SOURCE APPLICATION OFFICIAL URL Google \u2014 Email sender guidelines Authentication, bulk-sender, spam-rate, unsubscribe, and delivery guidance. https://support.google.com/mail/answer/81126?hl=en-GB Yahoo \u2014 Sender Best Practices Authentication, complaint, unsubscribe, list hygiene, and sending practices. https://senders.yahooinc.com/best-practices/ Yahoo \u2014 Subscription Hub Subscribed-message and unsubscribe ecosystem context. https://senders.yahooinc.com/subhub/ Microsoft \u2014 Outlook high-volume sender requirements SPF, DKIM, DMARC and high-volume sender requirements. https://techcommunity.microsoft.com/blog/microsoftdefenderforoffice365blog/strengthening-email-ecosystem-outlook%E2%80%99s-new-requirements-for-high%E2%80%90volume-senders/4399730 RFC 8058 One-click unsubscribe mechanism for list email. https://www.rfc-editor.org/info/rfc8058/ UK ICO \u2014 Electronic mail marketing PECR electronic-mail requirements, identification, consent and opt-out guidance. https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guide-to-pecr/electronic-and-telephone-marketing/electronic-mail-marketing/ UK ICO \u2014 Business-to-business marketing B2B direct-marketing and data-protection guidance. https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/ US FTC \u2014 CAN-SPAM compliance guide Commercial-email identification, address, opt-out, and responsibility requirements. https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business EUR-Lex \u2014 General Data Protection Regulation European data-protection principles and rights. https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng PCI Security Standards Council \u2014 PCI DSS Payment-card data security standard and official resources. https://www.pcisecuritystandards.org/standards/pci-dss/ W3C \u2014 WCAG 2.2 Accessibility principles and success criteria. https://www.w3.org/TR/WCAG22/ SOURCE-CONTROL RULE External standards and mailbox-provider requirements change. The current official source and applicable law are authoritative. This document sets Zoiko Billing\u2019s internal baseline; it does not replace jurisdiction-specific legal advice. SECTION 17 Final Canonical Doctrine The communications system is part of the billing product, not a collection of disconnected HTML files. Approved final position Zoiko Billing communications must give each authorized recipient a precise, secure, and verifiable understanding of the relevant billing, account, product, service, or legal event. The message must identify the responsible organization, authoritative record, confirmed state, material amount or date, required action, safe route, and next expected outcome. The platform must preserve the distinction between Zoiko Billing and its tenants; between an invoice and a payment; between delivery and reading; between a pending and completed state; between configuration and legal compliance; between operational necessity and marketing; and between a human suggestion and an executed financial action. CANONICAL DOCTRINE Every charge has a basis. Every invoice has a history. Every payment has a record. Every balance has a status. Every communication must preserve that clarity. Final approval conditions The 220-template register is implemented through the governed Communications Platform and not copied into independent product services. Launch activates only the templates backed by released events, verified sender identities, current legal modules, and completed QA evidence. Every template remains immediately pausable, versioned, auditable, localizable, testable, and reversible. Product, Engineering, Security, Privacy/Legal, Deliverability, Support, Commercial, and QA complete their assigned release approvals. No exception weakens tenant isolation, recipient authority, financial accuracy, security, legal truth, or marketing suppression. ZOIKO BILLING Billing clarity from invoice to payment."
+    "control": "Mandatory security and service communications cannot be disabled. Marketing preference changes must take effect across suppression systems without weakening operational notifications. SECTION 13 Implementation Roadmap Launch in risk order: critical identity and financial communications first, then scale, enterprise, global, and lifecycle capabilities. PHASE SCOPE EXIT CONDITION 0 — Foundation Event gateway, schema registry, policy engine, template registry, sender/domain architecture, suppression, audit, preview, test-send, provider webhooks. Architecture security review; sender authentication validated; end-to-end synthetic send and audit pass. 1 — Launch-critical SEC, ORG core, ONB core, CUS portal, INV core, PAY core, COM, SUP, LEG essential, OPS communications health. Critical journeys pass 30 release gates; incident and rollback rehearsal complete. 2 — Billing scale CHG, complete INV, reconciliation, SUB, COL, RPT, imports/exports, integrations, digests, tenant-domain verification. Financial-state and idempotency tests pass under load; tenant isolation and sender failover verified. 3 — Global and enterprise GLB, multi-entity modules, e-invoicing states, regional legal modules, dedicated streams, advanced retention and audit exports. Market-by-market approval and provider certification; localized QA and jurisdictional controls pass. 4 — Lifecycle optimization MKT, advanced T3 lifecycle, experimentation, preference center, behavioral eligibility, content optimization. Consent, suppression, deliverability, experimentation, and claim governance operational; no impact on transactional reputation. Engineering handoff artifacts Versioned event schemas and event-to-template routing matrix. Template registry export with required and optional variables, conditions, locale variants, owners, approvals, and activation state. Sender identity, domain, provider stream, return path, DMARC, reply-to, and failover configuration. Consent, preference, suppression, frequency, collision, quiet-hour, and mandatory-purpose policy rules. Secure-link and document-generation contracts. Provider webhook normalization and delivery-state model. Synthetic test fixtures covering every template and edge condition. Observability dashboards, SLOs, alerts, runbooks, dead-letter and replay procedures. QA evidence pack, accessibility results, locale approvals, and release sign-off. SECTION 14 QA and Release Gates No template is production-ready until all applicable gates pass with evidence. GATE PASS STANDARD G01 Trigger integrity The message is generated only by the approved authoritative event and material state version. G02 Tenant isolation No data, brand, link, document, or recipient from another tenant can appear under normal, error, retry, replay, export, or support flows. G03 Recipient authority The recipient is currently authorized for the organization, entity, customer, record, and purpose. G04 Estate and tier Sender stream, urgency, suppression, unsubscribe, and promotional treatment match the classified estate and tier. G05 Idempotency Duplicate, retried, reordered, and replayed events do not create duplicate end-recipient communications. G06 Supersession Newer states suppress contradictory queued messages and preserve the correct audit outcome. G07 Financial accuracy Amount, currency, balance, tax, date, document version, allocation, and status match the source of truth. G08 No template calculation No amount, tax, proration, conversion, aging, or due date is computed in template code. G09 Product boundary Copy does not overstate payment, accounting, tax, collections, global, AI, certification, or compliance capability. G10 Sender identity From, Reply-To, return path, brand, legal entity, domain state, and fallback behavior are correct. G11 Authentication SPF, DKIM, DMARC alignment and provider stream configuration pass. G12 Link security Links are signed, scoped, expiring, revocable, non-forward-authorizing, and not open redirects. G13 Attachment integrity Document type, version, entity, tenant, recipient, hash, size, and malware scan pass. G14 Data minimization Subject, preheader, body, logs, analytics, and provider metadata expose only necessary data. G15 Secrets protection No secret, token, full card or bank data, raw payload, complete IP, or exploitable diagnostic appears. G16 Consent and suppression Marketing consent/lawful basis, unsubscribe, complaint, bounce, topic preference, and global suppression tests pass. G17 One-click unsubscribe Eligible messages contain valid one-click and visible unsubscribe mechanisms that work without sign-in. G18 Collision and frequency Digests, quiet hours, caps, role overlap, and event collision behave as specified. G19 Localization Language, directionality, date, time zone, currency, number, address, names, legal module, and fallback locale pass. G20 Accessibility Semantic order, contrast, links, alt text, zoom, dark mode, images-off, plain text, and assistive-technology review pass. G21 Rendering Gmail, Outlook, Apple Mail, Yahoo, common mobile clients, desktop, mobile, narrow viewport, long strings, and missing optional data pass. G22 Message size and performance HTML, CSS, image weight, attachment size, queue time, and provider acceptance remain within thresholds. G23 Bounce and complaint Soft/hard bounce, complaint, invalid recipient, deferral, retry, and suppression processing pass. G24 Provider failover Failover preserves identity, alignment, classification, suppression, idempotency, and audit. G25 Audit completeness Every decision, render, provider submission, webhook, retry, suppression, and user action is traceable. G26 Observability Metrics, logs, traces, dashboards, alerts, synthetic checks, ownership, and runbooks are operational. G27 Abuse resistance Enumeration, invitation flooding, malicious tenant content, unsafe URLs, sender spoofing, and mass-export abuse tests pass. G28 Rollback and withdrawal The template, locale, sender, policy, or campaign can be paused or rolled back without application deployment. G29 Legal and claim approval Required legal, privacy, security, tax, collections, marketing, and Claim Register approvals are current. G30 Production evidence Named owners sign the release record; test evidence, change record, activation window, monitoring plan, and rollback plan are attached. SECTION 15 Variable Dictionary Authoritative values are supplied by domain services, preformatted for the resolved locale, and filtered by recipient authority. DOMAIN APPROVED VARIABLE EXAMPLES Recipient recipient.first_name; recipient.full_name; recipient.email_masked; recipient.locale; recipient.time_zone; recipient.role_display Actor actor.full_name; actor.role_display; actor.action_time_local; actor.source_display Organization organization.name; organization.legal_name; organization.logo_url; organization.billing_sender_name; organization.billing_reply_to; organization.billing_address_formatted; organization.registration_display Entity entity.name; entity.legal_name; entity.market; entity.currency; entity.tax_identifier_masked; entity.address_formatted Customer customer.name; customer.reference; customer.billing_contact_display; customer.portal_url; customer.account_status_display Commercial basis catalog_item.name; price_rule.name; estimate.number; charge.reference; purchase_order.reference; agreement.reference Invoice invoice.number; invoice.status_display; invoice.issue_date_local; invoice.due_date_local; invoice.total_formatted; invoice.amount_paid_formatted; invoice.balance_due_formatted; invoice.view_url; invoice.payment_url; invoice.document_id Adjustment credit_note.number; debit_note.number; adjustment.amount_formatted; adjustment.reason_display; adjustment.related_invoice_number Payment payment.amount_formatted; payment.status_display; payment.reference; payment.date_local; payment.method_display; payment.method_masked; payment.failure_reason_safe; payment.receipt_url Refund / dispute refund.reference; refund.amount_formatted; refund.status_display; dispute.reference; dispute.amount_formatted; dispute.evidence_due_date_local; dispute.outcome_display Reconciliation reconciliation.period_display; reconciliation.status_display; allocation.summary; exception.reason_safe; unmatched_payment.reference Subscription subscription.name; subscription.reference; subscription.status_display; subscription.period_start_local; subscription.period_end_local; subscription.next_charge_formatted; subscription.cancellation_date_local Usage usage.meter_name; usage.quantity_formatted; usage.threshold_formatted; usage.estimated_charge_formatted; usage.final_charge_formatted; usage.billing_period_display Collections collection.stage_display; collection.balance_formatted; promise.amount_formatted; promise.due_date_local; payment_plan.installment_schedule; billing_dispute.reason_display Global billing jurisdiction.name; tax.validation_status_display; einvoice.network_display; einvoice.status_display; einvoice.submission_reference; withholding.amount_formatted Integration integration.name; integration.environment_display; integration.permission_summary; integration.failure_reason_safe; webhook.endpoint_display; webhook.next_retry_time_local Report / export report.name; report.period_display; report.generated_at_local; export.name; export.expiry_time_local; export.download_url Commercial account commercial_subscription.plan_name; commercial_subscription.renewal_date_local; commercial_subscription.balance_due_formatted; commercial_subscription.service_status_display Support / status support_case.reference; support_case.status_display; incident.public_title; incident.public_impact_summary; maintenance.start_time_local; maintenance.end_time_local Security security_event.time_local; security_event.location_approximate; security_event.device; security_event.browser; security_event.ip_masked; security_event.review_url Legal / privacy legal_notice.effective_date_local; privacy_request.reference; privacy_request.type_display; deletion.execution_date_local; deletion.retention_scope_summary Variable contract rules Formatted values are display-ready and carry no hidden HTML unless explicitly typed as approved rich content. Safe reason fields are customer-appropriate classifications, not raw infrastructure or provider errors. All URLs are generated by approved services and validated against allowlisted origins. Masked values reveal only the minimum characters required for recognition. Template preview tools identify missing required variables before activation and never silently coerce invalid data. Variable schemas are versioned with backward-compatibility and migration rules. SECTION 16 Standards Source Register Official external sources must be rechecked during implementation and before material policy changes. SOURCE APPLICATION OFFICIAL URL Google — Email sender guidelines Authentication, bulk-sender, spam-rate, unsubscribe, and delivery guidance. https://support.google.com/mail/answer/81126?hl=en-GB Yahoo — Sender Best Practices Authentication, complaint, unsubscribe, list hygiene, and sending practices. https://senders.yahooinc.com/best-practices/ Yahoo — Subscription Hub Subscribed-message and unsubscribe ecosystem context. https://senders.yahooinc.com/subhub/ Microsoft — Outlook high-volume sender requirements SPF, DKIM, DMARC and high-volume sender requirements. https://techcommunity.microsoft.com/blog/microsoftdefenderforoffice365blog/strengthening-email-ecosystem-outlook%E2%80%99s-new-requirements-for-high%E2%80%90volume-senders/4399730 RFC 8058 One-click unsubscribe mechanism for list email. https://www.rfc-editor.org/info/rfc8058/ UK ICO — Electronic mail marketing PECR electronic-mail requirements, identification, consent and opt-out guidance. https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guide-to-pecr/electronic-and-telephone-marketing/electronic-mail-marketing/ UK ICO — Business-to-business marketing B2B direct-marketing and data-protection guidance. https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/ US FTC — CAN-SPAM compliance guide Commercial-email identification, address, opt-out, and responsibility requirements. https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business EUR-Lex — General Data Protection Regulation European data-protection principles and rights. https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng PCI Security Standards Council — PCI DSS Payment-card data security standard and official resources. https://www.pcisecuritystandards.org/standards/pci-dss/ W3C — WCAG 2.2 Accessibility principles and success criteria. https://www.w3.org/TR/WCAG22/ SOURCE-CONTROL RULE External standards and mailbox-provider requirements change. The current official source and applicable law are authoritative. This document sets Zoiko Billing’s internal baseline; it does not replace jurisdiction-specific legal advice. SECTION 17 Final Canonical Doctrine The communications system is part of the billing product, not a collection of disconnected HTML files. Approved final position Zoiko Billing communications must give each authorized recipient a precise, secure, and verifiable understanding of the relevant billing, account, product, service, or legal event. The message must identify the responsible organization, authoritative record, confirmed state, material amount or date, required action, safe route, and next expected outcome. The platform must preserve the distinction between Zoiko Billing and its tenants; between an invoice and a payment; between delivery and reading; between a pending and completed state; between configuration and legal compliance; between operational necessity and marketing; and between a human suggestion and an executed financial action. CANONICAL DOCTRINE Every charge has a basis. Every invoice has a history. Every payment has a record. Every balance has a status. Every communication must preserve that clarity. Final approval conditions The 220-template register is implemented through the governed Communications Platform and not copied into independent product services. Launch activates only the templates backed by released events, verified sender identities, current legal modules, and completed QA evidence. Every template remains immediately pausable, versioned, auditable, localizable, testable, and reversible. Product, Engineering, Security, Privacy/Legal, Deliverability, Support, Commercial, and QA complete their assigned release approvals. No exception weakens tenant isolation, recipient authority, financial accuracy, security, legal truth, or marketing suppression. ZOIKO BILLING Billing clarity from invoice to payment."
   }
 }

@@ -16,6 +16,16 @@ from sqlalchemy.orm import Session
 from app.modules.notifications.models import NotificationTemplateState
 
 
+# Templates that are OFF until an operator switches them on (no state row = this default).
+# ZB-INV-013 past due notice goes to tenants' customers and never sent before 24 Dec 2026, so it
+# starts switched off rather than reaching existing tenants' customers unannounced.
+DEFAULT_OFF_TEMPLATES = frozenset({"ZB-INV-013"})
+
+
+def default_enabled(template_id: str) -> bool:
+    return template_id not in DEFAULT_OFF_TEMPLATES
+
+
 class NotificationTemplateStateService:
     def __init__(self, db: Session):
         self.db = db
@@ -27,7 +37,7 @@ class NotificationTemplateStateService:
             .first()
         )
         if row is None:
-            row = NotificationTemplateState(template_id=template_id, enabled=True)
+            row = NotificationTemplateState(template_id=template_id, enabled=default_enabled(template_id))
             self.db.add(row)
             self.db.flush()
         return row
@@ -38,9 +48,9 @@ class NotificationTemplateStateService:
             .filter(NotificationTemplateState.template_id == template_id)
             .first()
         )
-        # No row yet means no operator has ever toggled this template —
-        # default to enabled (code-level `active` is the real gate).
-        return True if row is None else bool(row.enabled)
+        # No row yet means no operator has ever toggled this template: use its default
+        # (on, except DEFAULT_OFF_TEMPLATES; code-level `active` is the real gate).
+        return default_enabled(template_id) if row is None else bool(row.enabled)
 
     def set_enabled(
         self,

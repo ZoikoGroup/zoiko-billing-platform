@@ -169,7 +169,8 @@ def test_reset_email_subject_and_catalogue_wording():
     assert meta.trigger_event_name == "identity.password_reset_requested" and meta.primary_action_label == "Reset password"
     text = " ".join([meta.subject, meta.preheader, meta.body_template, meta.primary_action_label]).lower()
     assert "sign-in" not in text and "signin" not in text
-    assert "identity.signin_code_issued" not in EVENT_REGISTRY and "identity.signin_code_issued" not in FOUNDATION_EVENTS
+    # identity.signin_code_issued belongs to ZB-SEC-002 (the sign-in code email), never to the reset email
+    assert "ZB-SEC-003" not in EVENT_REGISTRY.get("identity.signin_code_issued", []) + FOUNDATION_EVENTS.get("identity.signin_code_issued", [])
     assert FOUNDATION_EVENTS["identity.password_reset_requested"][0] == "ZB-SEC-003"
     subject, html = render_zb_sec_003({"recipient_first_name": "Sam", "reset_url": "https://x.test/reset?token=t"})
     assert subject == "Reset your Zoiko Billing password" and "sign-in" not in html.lower()
