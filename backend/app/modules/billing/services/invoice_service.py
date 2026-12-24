@@ -273,6 +273,15 @@ class InvoiceService:
             self.governed_gate = GovernedIssuanceGate(self.db)
         return self.governed_gate
 
+    def _close_payment_links(self, inv: Invoice, organization_id: int, reason: str) -> None:
+        """UK Part D, D6: after the commit, close the invoice's open Stripe Checkout Session / unpaid PaymentIntent.
+        Never raises: the cancellation or payment already stands. Nothing is called when no attempt is stored."""
+        if not (getattr(inv, "stripe_checkout_session_id", None) or getattr(inv, "stripe_payment_intent_id", None)):
+            return
+        from app.modules.billing.services.stripe_service import close_payment_links
+
+        close_payment_links(self.db, organization_id, inv.id, reason)
+
     def _stamp_issue_tax_context(self, inv: Invoice, organization_id: int) -> None:
         """Fix the tax context an invoice is issued under, at the moment it
         leaves DRAFT (ZB-TAX-ARCH-001 Phase 0).
@@ -320,6 +329,12 @@ class InvoiceService:
             if not items:
                 return
 
+            # UK Part B, B2: with billing.discount_before_tax on, the stored line already carries the invoice
+            # discount, so the taxable amount is the stored net (total - tax). Off: exactly as before.
+            from app.modules.billing.services.calculation_service import discount_before_tax_enabled
+
+            stored_net = discount_before_tax_enabled(organization_id)
+
             # Group line items by tax_rate_id for consolidated snapshots
             grouped: Dict[Optional[int], Dict[str, Any]] = {}
             for item in items:
@@ -327,12 +342,15 @@ class InvoiceService:
                 tax_amt = Decimal(str(item.tax_amount or 0))
                 if tax_pct <= 0 and tax_amt <= 0:
                     continue
-                taxable = Decimal(str(item.quantity or 0)) * Decimal(str(item.unit_price or 0))
-                taxable -= Decimal(str(item.discount_amount or 0))
-                if item.is_tax_inclusive:
-                    # Tax is already included in the line total; extract base
-                    if tax_pct > 0:
-                        taxable = (taxable * Decimal("100")) / (Decimal("100") + tax_pct)
+                if stored_net:
+                    taxable = Decimal(str(item.total or 0)) - tax_amt
+                else:
+                    taxable = Decimal(str(item.quantity or 0)) * Decimal(str(item.unit_price or 0))
+                    taxable -= Decimal(str(item.discount_amount or 0))
+                    if item.is_tax_inclusive:
+                        # Tax is already included in the line total; extract base
+                        if tax_pct > 0:
+                            taxable = (taxable * Decimal("100")) / (Decimal("100") + tax_pct)
 
                 rate_key = getattr(item, "tax_rate_id", None)
                 if rate_key not in grouped:
@@ -493,11 +511,13 @@ class InvoiceService:
         
         return item_data
 
-    def calculate_invoice_totals(self, items: List[Dict[str, Any]], discount_percentage: Decimal = Decimal("0"), currency: Optional[str] = None) -> Dict[str, Decimal]:
+    def calculate_invoice_totals(self, items: List[Dict[str, Any]], discount_percentage: Decimal = Decimal("0"), currency: Optional[str] = None,
+                                 discount_before_tax: bool = False) -> Dict[str, Decimal]:
         # Delegates to CalculationService.summarize_document_totals — the single
         # source of truth shared with QuoteService.calculate_totals, so an invoice
         # and the quote it was generated from can never drift on totals math.
-        totals = CalculationService.summarize_document_totals(items, discount_percentage, currency=currency)
+        totals = CalculationService.summarize_document_totals(items, discount_percentage, currency=currency,
+                                                              discount_before_tax=discount_before_tax)
         return {
             "subtotal": totals["subtotal"],
             "discount_amount": totals["discount_amount"],
@@ -1111,7 +1131,21 @@ class InvoiceService:
             raise BadRequestException("Cannot recalculate a finalized invoice. Only draft invoices can be recalculated.")
         self._lock_draft(invoice_id, organization_id)
         self.db.expire(inv)
-        
+        self.apply_document_calculation(inv)
+        safe_commit_and_refresh(self.db, inv)
+        return inv
+
+    def apply_document_calculation(self, inv: Invoice) -> None:
+        """The draft invoice's line and document amounts from its items (the body of recalculate_invoice), WITHOUT
+        committing, so a caller that builds an invoice inside its own transaction (UK Part C, C4: a subscription
+        billing a contract's lines) uses exactly the same calculation. recalculate_invoice = lock + this + commit."""
+        # UK Part B, B2: with the tenant's billing.discount_before_tax flag on, the invoice discount reduces each
+        # line before tax. Off (the default): exactly as before. Only drafts are ever recalculated.
+        from app.modules.billing.services.calculation_service import discount_before_tax_enabled
+
+        before_tax = discount_before_tax_enabled(inv.organization_id)
+        document_discount = Decimal(str(inv.discount_percentage or 0)) if before_tax else Decimal("0")
+
         items_data = []
         for item in inv.items:
             qty = Decimal(str(item.quantity))
@@ -1129,6 +1163,7 @@ class InvoiceService:
             res = CalculationService.calculate_line_item(
                 qty, price, disc_pct, tax_percentage=tax_pct, exchange_rate=rate,
                 is_tax_inclusive=is_tax_inclusive, price_semantics=semantics,
+                document_discount_percentage=document_discount,
             )
 
             # Sync individual item values in DB
@@ -1148,7 +1183,8 @@ class InvoiceService:
                 "price_semantics": semantics,
             })
             
-        totals = self.calculate_invoice_totals(items_data, inv.discount_percentage, currency=inv.currency)
+        totals = self.calculate_invoice_totals(items_data, inv.discount_percentage, currency=inv.currency,
+                                               discount_before_tax=before_tax)
 
         # Org rounding preferences (Payments: rounding method/precision; Tax: per
         # line / per invoice). Only for orgs whose document preferences apply;
@@ -1158,7 +1194,8 @@ class InvoiceService:
 
         prefs = get_document_prefs(self.db, inv.organization_id)
         if prefs.applied and items_data:
-            doc = compute_document(items_data, inv.discount_percentage, inv.currency, prefs)
+            doc = compute_document(items_data, inv.discount_percentage, inv.currency, prefs,
+                                   discount_before_tax=before_tax)
             for it, line in zip(inv.items, doc["lines"]):
                 it.tax_amount, it.discount_amount, it.total = line["tax_amount"], line["discount_amount"], line["total"]
             totals = {"subtotal": doc["subtotal"], "discount_amount": doc["discount_amount"],
@@ -1179,8 +1216,6 @@ class InvoiceService:
         inv.round_off = round_adjustment
         inv.total_amount = totals["total_amount"] + shipping + round_adjustment
         inv.balance_due = inv.total_amount - (inv.paid_amount or Decimal("0"))
-        safe_commit_and_refresh(self.db, inv)
-        return inv
 
     # ── Status Transitions ─────────────────────────────────────────────────
 
@@ -1290,7 +1325,7 @@ class InvoiceService:
             operations.begin(organization_id, "invoice", invoice_id, updated_by)
             gate = self._governed_gate()
             try:
-                quote = gate.prepare(inv)
+                quote = gate.prepare(inv, updated_by)
                 self._ensure_statutory_registration(inv, quote, operations, updated_by, gate.is_remote(quote))
                 if gate.is_remote(quote):
                     # Provider tax: transactional outbox (Phase 4a-1). Returns SENT,
@@ -1640,7 +1675,7 @@ class InvoiceService:
         governed_quote = None
         if inv.status == InvoiceStatus.DRAFT and self._is_governed(inv):
             gate = self._governed_gate()
-            governed_quote = gate.prepare(inv)
+            governed_quote = gate.prepare(inv, sent_by)
             if gate.is_remote(governed_quote):
                 # Provider tax: issue through the outbox first; no PDF or email
                 # until the invoice is SENT (Phase 4a-1).
@@ -1910,17 +1945,14 @@ class InvoiceService:
             elif len(parts) == 2 and parts[0].isdigit():
                 invoice_id_str, sig = parts
                 invoice_id = int(invoice_id_str)
-                version = None
+                # UK Part B, B3: old links are rejected unless PUBLIC_INVOICE_LEGACY_TOKEN_UNTIL is a valid date
+                # that is today or later (an old link cannot say whether it is an invoice or a quote link). When
+                # allowed they count as version 1, so a revoked document never opens.
+                from app.modules.billing.services.public_link_policy import legacy_public_links_allowed
 
-                # Check legacy cutoff date
-                cutoff_setting = getattr(settings, "PUBLIC_INVOICE_LEGACY_TOKEN_UNTIL", None)
-                if cutoff_setting:
-                    try:
-                        cutoff_date = date.fromisoformat(cutoff_setting) if isinstance(cutoff_setting, str) else cutoff_setting
-                        if date.today() > cutoff_date:
-                            raise NotFoundException("Invoice", 0)
-                    except (ValueError, TypeError):
-                        pass
+                if not legacy_public_links_allowed():
+                    raise ValueError("old-format public links are not accepted")
+                version = 1
 
                 expected = hmac.new(
                     secret.encode(),
@@ -1942,15 +1974,15 @@ class InvoiceService:
         ).filter(Invoice.id == invoice_id).first()
 
         if inv is None or inv.deleted_at is not None:
-            raise NotFoundException("Invoice", invoice_id)
+            raise NotFoundException("Invoice", 0)
 
         # Version match check (for v2 tokens)
         if version is not None and getattr(inv, "public_link_version", 1) != version:
-            raise NotFoundException("Invoice", invoice_id)
+            raise NotFoundException("Invoice", 0)
 
         # Voided / cancelled invoices cannot be resolved
         if inv.status == InvoiceStatus.CANCELLED or getattr(inv, "is_active", True) is False:
-            raise NotFoundException("Invoice", invoice_id)
+            raise NotFoundException("Invoice", 0)
 
         return inv
 
@@ -1978,6 +2010,7 @@ class InvoiceService:
             invoice_id,
             new_values={"public_link_version": inv.public_link_version},
         )
+        self._close_payment_links(inv, organization_id, "closed to payment (its link was revoked)")
         return {
             "invoice_id": invoice_id,
             "public_link_version": inv.public_link_version,
@@ -2046,7 +2079,7 @@ class InvoiceService:
         readiness = online_payment_readiness(self.db, inv.organization_id, log=payable)
         stripe_configured = readiness["available"]
 
-        return {
+        payload = {
             "id": inv.id,
             "invoice_number": inv.invoice_number,
             "invoice_type": inv.invoice_type.value if inv.invoice_type else "standard",
@@ -2133,6 +2166,23 @@ class InvoiceService:
                 },
             },
         }
+        return self._with_uk_vat(payload, inv, items, config, _money, _fmt_date)
+
+    def _with_uk_vat(self, payload: Dict[str, Any], inv, items, config, money, fmt_date) -> Dict[str, Any]:
+        """UK Part A: the UK VAT invoice fields for the public page. Only adds keys (none is removed or renamed);
+        for any invoice that does not get the UK VAT layout, uk_vat_layout is False and the new values are empty."""
+        from app.modules.billing.services import uk_vat_document as ukdoc
+
+        uk = ukdoc.invoice_facts(self.db, inv, items, config)
+        payload["uk_vat_layout"] = uk is not None
+        payload["tax_point"] = fmt_date(uk.tax_point) if uk is not None and uk.tax_point else None
+        payload["total_excluding_tax"] = money(uk.total_excluding_vat) if uk is not None else None
+        payload["seller_vat_number"] = uk.seller.vat_number if uk is not None else None
+        for item, row in zip(items, payload["items"]):
+            line = uk.lines.get(item.id) if uk is not None else None
+            row["net_amount"] = money(line.net) if line is not None else None
+            row["tax_rate_label"] = line.rate_label if line is not None else None
+        return payload
 
     def create_public_checkout_session(self, token: str) -> Dict[str, Any]:
         """Create a Stripe Checkout session from the public invoice link.
@@ -2223,6 +2273,7 @@ class InvoiceService:
             organization_id, updated_by, BillingAuditAction.PAY, "Invoice", invoice_id,
             new_values={"amount": str(amount), "balance_due": str(inv.balance_due), "status": inv.status.value},
         )
+        self._close_payment_links(inv, organization_id, "paid another way (a payment or credit was recorded)")
         return inv
 
     def record_refund(self, invoice_id: int, organization_id: int, amount: Decimal, updated_by: int) -> Invoice:
@@ -2293,6 +2344,7 @@ class InvoiceService:
             organization_id, updated_by, BillingAuditAction.WRITE_OFF, "Invoice", invoice_id,
             new_values={"amount": str(amount), "balance_due": str(inv.balance_due), "status": inv.status.value},
         )
+        self._close_payment_links(inv, organization_id, "written off")
         return inv
 
     def reverse_write_off(self, invoice_id: int, organization_id: int, amount: Decimal, updated_by: int) -> Invoice:
@@ -2338,6 +2390,7 @@ class InvoiceService:
         safe_commit_and_refresh(self.db, inv)
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.CANCELLED.value, updated_by, reason)
         self.audit.log(organization_id, updated_by, BillingAuditAction.CANCEL, "Invoice", invoice_id)
+        self._close_payment_links(inv, organization_id, "cancelled")
         return inv
 
     def void_invoice(self, invoice_id: int, organization_id: int, reason: Optional[str] = None, updated_by: int = None) -> Invoice:
@@ -2360,6 +2413,7 @@ class InvoiceService:
         safe_commit_and_refresh(self.db, inv)
         self._record_status_history(organization_id, invoice_id, old_status, InvoiceStatus.CANCELLED.value, updated_by, reason or "Voided")
         self.audit.log(organization_id, updated_by, BillingAuditAction.VOID, "Invoice", invoice_id)
+        self._close_payment_links(inv, organization_id, "voided")
 
         try:
             from app.services.email_service import send_invoice_voided_email

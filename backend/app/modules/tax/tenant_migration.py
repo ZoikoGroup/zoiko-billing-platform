@@ -168,10 +168,13 @@ def readiness(db: Session, organization_id: int, entity_id: int, effective_date:
     located = {cid for (cid,) in db.query(CustomerTaxAddress.customer_id).filter(
         CustomerTaxAddress.organization_id == organization_id, CustomerTaxAddress.superseded_at.is_(None),
         CustomerTaxAddress.country_code.isnot(None)).all()}
-    no_loc = [c for c in custs if c.id not in located and not (c.billing_country or "").strip()]
+    # UK Part D, D4: only a confirmed (structured) tax address counts. The free-text billing country is not evidence:
+    # a governed quote ignores it, so counting it here said "ready" when the invoice would be held.
+    no_loc = [c for c in custs if c.id not in located]
     items.append(_item("customers_tax_location", "Customers have a tax location", "warning" if no_loc else "ok", len(no_loc),
-                       "These customers have no country, so a governed quote for them would be NOT DETERMINED until it is added." if no_loc
-                       else "Every active customer has a location.", "/billing/customers",
+                       "These customers have no confirmed tax address, so a governed quote for them would be NOT DETERMINED until "
+                       "one is confirmed." if no_loc
+                       else "Every active customer has a confirmed tax address.", "/billing/tax/governance/country-setup",
                        [c.display_name for c in no_loc[:10]]))
 
     classified = {pid for (pid,) in db.query(ProductTaxClassification.product_id).filter(
@@ -196,10 +199,40 @@ def readiness(db: Session, organization_id: int, entity_id: int, effective_date:
     items.append(_item("renewals", "Subscriptions that renew on or after the effective date", "info", subs,
                        "Renewals on or after the effective date are taxed with governed tax; earlier ones keep legacy tax." if subs else "None.",
                        "/billing/subscriptions"))
+    clash = numbering_clash(db, organization_id, entity)
+    if clash:                                   # listed only when it applies, so other sellers see the same checks as before
+        items.append(_item("numbering_series", "Has its own invoice number series", "blocker", len(clash), clash_message(clash),
+                           "/billing/tax/governance/country-setup", [c["name"] for c in clash]))
     blockers = [i["key"] for i in items if i["status"] == "blocker"]
     return {"seller_entity_id": entity.id, "entity": entity.display_name or entity.legal_name, "current_regime": entity.tax_regime.name,
             "effective_date": effective.isoformat(), "ready": not blockers and entity.tax_regime != EntityTaxRegime.GOVERNED,
             "blockers": blockers, "items": items}
+
+
+def numbering_clash(db: Session, organization_id: int, entity) -> list:
+    """UK Part D (D-UKD-11): other governed companies of the organization that number with the same series. Two governed
+    sellers on one series draw the same number, so every new invoice of the second one is refused."""
+    from app.modules.billing.services import document_numbering as dn
+    from app.modules.tax.models import SellerLegalEntity
+
+    today = _now().date()
+    prefix = lambda e, t: (dn.series_for(e, t), dn.period_for(e, today))     # noqa: E731  (the number before the count)
+    mine = {t: prefix(entity, t) for t in ("invoice", "credit_note")}
+    others = db.query(SellerLegalEntity).filter(SellerLegalEntity.organization_id == organization_id,
+                                                SellerLegalEntity.id != entity.id, SellerLegalEntity.is_active.is_(True),
+                                                SellerLegalEntity.tax_regime == EntityTaxRegime.GOVERNED).all()
+    out = []
+    for other in others:
+        shared = [mine[t][0] for t in mine if prefix(other, t) == mine[t]]
+        if shared:
+            out.append({"entity_id": other.id, "name": other.display_name or other.legal_name, "series": shared})
+    return out
+
+
+def clash_message(clash: list) -> str:
+    first = clash[0]
+    return (f"{first['name']} already numbers its documents with the series {', '.join(first['series'])}. Give this company "
+            "its own series (for example UK2) in Set up a country > Review before switching it on.")
 
 
 # ── dry run: nothing is saved ────────────────────────────────────────────────────────────────────────────────────
@@ -297,7 +330,8 @@ def request(db: Session, organization_id: int, actor, entity_id: int, effective_
         raise ConflictException("A move to governed tax is already in progress for this seller.", error_code="MIGRATION_ALREADY_OPEN")
     ready = readiness(db, organization_id, entity.id, effective_date)
     if not ready["ready"]:
-        raise BadRequestException("Not ready: " + "; ".join(i["label"] for i in ready["items"] if i["status"] == "blocker") + ".")
+        raise BadRequestException("Not ready: " + "; ".join(f'{i["label"]} ({i["detail"]})' for i in ready["items"]
+                                                         if i["status"] == "blocker"))   # D-UKD-11: say what to fix
     ready = {**ready, "dry_run": dry_run_summary(db, organization_id, entity.id, actor)}     # kept for Zoiko's confirmation card
     row = TenantRegimeMigration(organization_id=organization_id, seller_entity_id=entity.id, status="REQUESTED",
                                 effective_date=effective_date, reason=reason.strip(), readiness=ready,

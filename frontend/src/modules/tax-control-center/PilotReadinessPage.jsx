@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 
 import { getStoredUser } from "../../api/client";
 import { PageHeader } from "../../components/billing-ui";
@@ -52,6 +52,7 @@ export default function PilotReadinessPage() {
         ))}
       </div>
       {data?.notice && <p className={`text-sm ${MUTED}`}>{data.notice}</p>}
+      {data?.launch && <CountryLaunch launch={data.launch} />}
       {data?.no_scope && <p className={MUTED}>{data.no_scope}</p>}
       {(data?.items || []).map((s) => (
         <section key={s.scope_id} className={PANEL} aria-label={`Scope ${s.title}`}>
@@ -102,5 +103,40 @@ export default function PilotReadinessPage() {
           <ul className="text-sm">{recs.map((r) => <li key={`${r.scope_id}-${r.day}`}>{r.day}, scope {r.scope_id}: {r.status}, {r.exceptions.length} exception(s)</li>)}</ul>)}
       </section>
     </div>
+  );
+}
+
+/* UK Part D, D5: what must be done on Zoiko's side before the country is switched on. Read-only; approves nothing. */
+function CountryLaunch({ launch }) {
+  const done = launch.rows.filter((r) => r.done).length;
+  return (
+    <section className={PANEL} aria-label="Country launch" data-testid="country-launch">
+      <h2 className={`text-base font-semibold ${STRONG}`}>Country launch: {launch.name} <span className={`text-xs ${MUTED}`}>{done} of {launch.rows.length} done</span></h2>
+      <p className={`text-xs ${MUTED}`}>{launch.notice}</p>
+      <table className="mt-2 w-full text-left text-sm">
+        <caption className="sr-only">Country launch checklist for {launch.name}</caption>
+        <thead><tr>
+          <th scope="col" className={`py-1 pr-3 ${STRONG}`}>Item</th><th scope="col" className={`px-2 py-1 ${STRONG}`}>Status</th>
+          <th scope="col" className={`px-2 py-1 ${STRONG}`}>Owner</th><th scope="col" className={`px-2 py-1 ${STRONG}`}>Detail</th></tr></thead>
+        <tbody>
+          {launch.rows.map((r) => (
+            <tr key={r.key} className="border-t border-slate-200 dark:border-slate-700">
+              <th scope="row" className={`py-1 pr-3 font-semibold ${STRONG}`}><Link className="underline" to={r.link}>{r.label}</Link></th>
+              <td className={`px-2 py-1 font-semibold ${r.done ? "text-emerald-800 dark:text-emerald-300" : "text-amber-900 dark:text-amber-300"}`}>{r.done ? "Done" : "Not done"}</td>
+              <td className="px-2 py-1">{r.owner}</td>
+              <td className="px-2 py-1">{r.detail || ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {launch.pilots?.length > 0 && (
+        <ul className="mt-3 text-sm" aria-label="Pilot organizations">
+          {launch.pilots.map((p) => (
+            <li key={p.organization_id}>{p.organization || `Organization ${p.organization_id}`}: {p.status}
+              {p.progress ? `, ${p.progress.companies} UK compan${p.progress.companies === 1 ? "y" : "ies"}, ${p.progress.governed} on governed tax, ${p.progress.approved_sale_types} sale type(s) approved` : ""}</li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

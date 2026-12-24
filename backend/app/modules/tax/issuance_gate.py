@@ -31,9 +31,61 @@ from app.modules.tax.determination_service import TaxDeterminationService, _roun
 from app.modules.tax.enums import COMMITTABLE_QUOTE_STATUSES, EntityTaxRegime, RemoteCommitState, TaxQuoteStatus
 from app.modules.tax.quote_models import TaxQuote
 
+# D-UKD-10: what a person sees when an invoice is held, and what to do next. Keyed by the quote's issue codes.
+NEXT_STEP = {
+    "TAX_DATE_MISSING": "This invoice needs a tax date. Open the invoice, set the tax date (or click "
+                        "\"Use the invoice date\"), save it and issue it again.",
+    "PRODUCT_CLASSIFICATION_MISSING": "A product on this invoice has no approved tax code. Give it one in Tax governance > "
+                                      "Set up a country > Products, and ask your Finance Approver to approve it.",
+    "LINE_PRODUCT_MISSING": "Every line needs a product from your catalogue, so its tax code is known. Choose a product "
+                            "for each line.",
+    "BUYER_COUNTRY_MISSING": "The customer's tax address is not confirmed. Confirm it in Tax governance > Set up a "
+                             "country > Customers.",
+    "BUYER_STREET_ADDRESS_MISSING": "The customer's tax address is incomplete. Complete it in Tax governance > Set up a "
+                                    "country > Customers.",
+    "BUYER_SUBDIVISION_MISSING": "The customer's tax address needs its region or state. Complete it in Tax governance > "
+                                 "Set up a country > Customers.",
+    "CUSTOMER_MISSING": "Choose a customer for this invoice.",
+    "CURRENCY_MISSING": "Choose the invoice currency.",
+    "SELLER_ENTITY_MISSING": "Choose the company that is selling.",
+    "SELLER_COUNTRY_MISSING": "The selling company has no country. Set it in Tax governance > Legal entities.",
+    "NO_ACTIVATION": "This company is not approved to charge tax on this kind of sale to this customer's country. "
+                     "Check the customer's tax address, or ask for the sale type in Tax governance > Set up a country.",
+}
+
+
+def plain_next_steps(quote) -> str:
+    """The quote's blocking issues in plain English, each with its next step (unknown codes keep their own text)."""
+    out = []
+    for issue in (getattr(quote, "issues", None) or []):
+        if not isinstance(issue, dict):
+            continue
+        text = NEXT_STEP.get(issue.get("code")) or issue.get("message")
+        if text and text not in out:
+            out.append(text)
+    return " ".join(out)
+
 
 class TaxIssuanceBlocked(BadRequestException):
     """Issuance refused by the governed tax gate (400, with the reason)."""
+
+
+class TaxChangedReview(TaxIssuanceBlocked):
+    """UK Part D, D2: the tax was worked out again at issue and the total is not the one the user last saw. The new
+    result is saved; nothing is issued. Issuing again (now with the fresh result) confirms it."""
+
+    def __init__(self, old_total, new_total, currency: str):
+        from app.core.exceptions import ZoikoException
+
+        message = (f"The tax was worked out again and the total changed from {currency} {old_total} to "
+                   f"{currency} {new_total}. Check the new figures and issue again to confirm.")
+        super().__init__(message)
+        try:
+            ZoikoException.__init__(self, status_code=400, error_code="TAX_CHANGED_REVIEW", message=message,
+                                    extra={"old_total": str(old_total), "new_total": str(new_total),
+                                           "currency": currency})
+        except TypeError:                                  # older ZoikoException without `extra`
+            ZoikoException.__init__(self, status_code=400, error_code="TAX_CHANGED_REVIEW", message=message)
 
 
 def _now() -> datetime:
@@ -112,14 +164,32 @@ class GovernedIssuanceGate:
         running = running_hash(row.code, code_version_of(row))
         return bool(quote.rule_pack_code_hash) and quote.rule_pack_code_hash == row.code_hash == running
 
-    def prepare(self, invoice: Invoice) -> TaxQuote:
+    def _auto_quote(self, invoice: Invoice, actor_id: Optional[int]) -> None:
+        """D2: before every issue, work the tax out again when the latest result is missing, stale or expired (never
+        for provider tax). A new total that differs from the one on the draft stops the issue for review."""
+        from app.modules.tax.auto_quote import CREATED, ensure_current_quote
+
+        seen_total = invoice.total_amount
+        result = ensure_current_quote(self.db, invoice.organization_id, actor_id, invoice.id, now=self.now)
+        quote = result["quote"]
+        if result["action"] != CREATED:
+            return                       # nothing was changed: leave the caller's invoice object exactly as it is
+        self.db.refresh(invoice)         # the new result was applied to the draft and committed
+        if (result["action"] == CREATED and quote is not None and quote.status in COMMITTABLE_QUOTE_STATUSES
+                and seen_total is not None and quote.total_amount != seen_total):
+            raise TaxChangedReview(seen_total, quote.total_amount, quote.currency or invoice.currency or "")
+
+    def prepare(self, invoice: Invoice, actor_id: Optional[int] = None, auto_quote: bool = True) -> TaxQuote:
+        if auto_quote:
+            self._auto_quote(invoice, actor_id)
         quote = self._latest_quote(invoice)
         if quote is None:
             self._refuse(None, None, "Tax is NOT_DETERMINED for this invoice: request a governed tax quote "
                                      "(POST /api/v1/tax/quotes) before issuing it.")
         if quote.status not in COMMITTABLE_QUOTE_STATUSES:
             reason = quote.refusal_reason or quote.stale_reason or f"the latest tax quote is {quote.status.name}"
-            self._refuse(None, None, f"Tax is NOT_DETERMINED for this invoice: {reason}")
+            steps = plain_next_steps(quote)
+            self._refuse(None, None, f"Tax is NOT_DETERMINED for this invoice: {reason}" + (f" {steps}" if steps else ""))
         if quote.expires_at is not None and _aware(quote.expires_at) <= self.now():
             self._refuse(quote, TaxQuoteStatus.EXPIRED, "The tax quote has expired; request a new quote.")
         fingerprint, doc_hash = self.determination.current_fingerprints(invoice.organization_id, "invoice", invoice.id)

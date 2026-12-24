@@ -513,7 +513,8 @@ def test_arch_t14_expired_registration_blocks_issue_and_raises_an_exception(uk):
     assert summary["freshness"]["status"] == "STALE" and summary["can_issue"] is False
     exc = TaxExceptionService(db).list_exceptions(w["org"].id)["items"]
     assert [e["invoice_id"] for e in exc] == [inv.id] and exc[0]["code"] == "QUOTE_STALE"
-    with pytest.raises(TaxIssuanceBlocked, match="Tax facts changed"):
+    # UK Part D, D2: the gate works the tax out again before issue, so the refusal names the real cause.
+    with pytest.raises(TaxIssuanceBlocked, match="no activation for B2C_SERVICES"):
         issue(w, inv)
 
     requote = quote(w, inv)                              # the Exceptions "re-quote" action

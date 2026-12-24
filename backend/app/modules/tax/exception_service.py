@@ -131,7 +131,7 @@ class TaxExceptionService:
                         TaxQuote.document_id == invoice_id)
                 .order_by(TaxQuote.id.desc()).first())
 
-    def freshness(self, invoice: Invoice, quote: Optional[TaxQuote]) -> dict:
+    def freshness(self, invoice: Invoice, quote: Optional[TaxQuote], document_type: str = "invoice") -> dict:
         """(status, blocking reasons), judged exactly as the issuance gate would."""
         if quote is None:
             return {"status": NONE, "code": "NO_TAX_QUOTE",
@@ -145,7 +145,7 @@ class TaxExceptionService:
                     "reasons": [quote.refusal_reason or quote.stale_reason or f"The tax quote is {quote.status.name}."]}
         if quote.expires_at is not None and _aware(quote.expires_at) <= self.now():
             return {"status": EXPIRED, "code": "QUOTE_EXPIRED", "reasons": ["The tax quote has expired."]}
-        fingerprint, doc_hash = self.determination.current_fingerprints(invoice.organization_id, "invoice", invoice.id)
+        fingerprint, doc_hash = self.determination.current_fingerprints(invoice.organization_id, document_type, invoice.id)
         if fingerprint != quote.context_fingerprint:
             return {"status": STALE, "code": "QUOTE_STALE",
                     "reasons": ["Tax facts changed since the quote (registrations, activations, buyer evidence, "
@@ -205,7 +205,10 @@ class TaxExceptionService:
         blocking = [] if fresh["status"] in (FRESH, COMMITTED) else [
             {"code": fresh["code"], "reason": r, **_owner(fresh["code"])} for r in fresh["reasons"]]
         if quote is not None and fresh["status"] == REFUSED:
+            from app.modules.tax.issuance_gate import NEXT_STEP     # D-UKD-10: plain next step for a person
+
             blocking += [{"code": i.get("code"), "reason": i.get("message"), "path": i.get("path"),
+                          "next_step": NEXT_STEP.get(i.get("code") or ""),
                           **_owner(i.get("code") or "")} for i in (quote.issues or [])]
         view = view_quote(quote) if quote is not None and quote.engine_kind is not None else None
         sources = self._sources(quote) if view else {}

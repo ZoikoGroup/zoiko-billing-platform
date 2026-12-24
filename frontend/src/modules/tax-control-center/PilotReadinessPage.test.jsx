@@ -35,4 +35,21 @@ describe("Pilot readiness", () => {
     expect(screen.getByText(/release signatories, the Tax Publisher and the Auditor/)).toBeInTheDocument();
     expect(getReadiness).not.toHaveBeenCalled();
   });
+  it("UK Part D: shows the country launch list, each row with status, owner and link, and approves nothing", async () => {
+    current.user = { platform_role: "auditor" };
+    getReadiness.mockResolvedValue({ items: [], launch: { country: "GB", name: "United Kingdom", notice: "Information only. This list approves nothing and switches nothing on.",
+      rows: [
+        { key: "rule_pack", label: "Rule pack GB-VAT-DOMESTIC-SERVICES version 3 active", done: false, owner: "Tax Publisher", link: "/super-admin/tax/rule-packs" },
+        { key: "stripe_connect", label: "Stripe Connect configured", done: true, owner: "Operations", link: "/super-admin/launch-readiness", detail: "yes" },
+      ],
+      pilots: [{ organization_id: 4, organization: "Pilot Org", status: "ACTIVE", progress: { companies: 1, governed: 0, approved_sale_types: 2 } }] } });
+    wrap();
+    const box = await screen.findByTestId("country-launch");
+    expect(box).toHaveTextContent("Country launch: United Kingdom");
+    expect(box).toHaveTextContent("1 of 2 done");
+    expect(screen.getByRole("link", { name: /version 3 active/ })).toHaveAttribute("href", "/super-admin/tax/rule-packs");
+    expect(screen.getByText("Not done")).toBeInTheDocument();
+    expect(screen.getByText(/approves nothing and switches nothing on/)).toBeInTheDocument();
+    expect(screen.getByText(/Pilot Org: ACTIVE, 1 UK company, 0 on governed tax, 2 sale type/)).toBeInTheDocument();
+  });
 });

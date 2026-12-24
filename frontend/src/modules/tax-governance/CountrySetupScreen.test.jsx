@@ -1,0 +1,239 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor, cleanup, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+// UK Part D, D3 and D4: the "Set up a country" page. Every action calls the existing endpoints; nothing approves.
+
+const m = vi.hoisted(() => ({
+  countries: vi.fn(), detail: vi.fn(), reg: vi.fn(), sale: vi.fn(), codes: vi.fn(), products: vi.fn(), customers: vi.fn(),
+  entity: vi.fn(), update: vi.fn(), numbering: vi.fn(),
+}));
+vi.mock("./governanceService", () => ({
+  listSetupCountries: (...a) => m.countries(...a),
+  getCountrySetup: (...a) => m.detail(...a),
+  recordSetupRegistration: (...a) => m.reg(...a),
+  requestSetupSaleTypes: (...a) => m.sale(...a),
+  listSetupTaxCodes: (...a) => m.codes(...a),
+  proposeSetupProducts: (...a) => m.products(...a),
+  confirmSetupCustomers: (...a) => m.customers(...a),
+  createLegalEntity: (...a) => m.entity(...a),
+  updateLegalEntity: (...a) => m.update(...a),
+  setEntityNumbering: (...a) => m.numbering(...a),
+  listLegalEntities: vi.fn().mockResolvedValue({ items: [] }),
+  listPeople: vi.fn().mockResolvedValue({ items: [] }),
+}));
+vi.mock("./MigrationPanel", () => ({ default: () => <div data-testid="migration-panel-stub" /> }));
+
+import { CountrySetupScreen } from "./CountrySetupScreen";
+
+const SALE = [
+  { key: "B2B_SERVICES", label: "Services to UK businesses" }, { key: "B2C_SERVICES", label: "Services to UK consumers" },
+  { key: "B2B_DIGITAL", label: "Digital services (such as software or SaaS) to UK businesses" },
+  { key: "B2C_DIGITAL", label: "Digital services (such as software or SaaS) to UK consumers" },
+];
+const CONFIG = { name: "United Kingdom", tax_label: "VAT", number_label: "VAT registration number", number_hint: "9 digits",
+  checker: "HMRC", sale_types: SALE };
+const COUNTRIES = { items: [
+  { country: "GB", name: "United Kingdom", status: "preparing", missing: ["Zoiko has not opened these sale types yet: Digital."] },
+  { country: "AU", name: "Australia", status: "not_available", missing: ["Zoiko does not work out tax for this country yet."] },
+] };
+
+function detail({ registration = null, saleStates = {}, migrationEnabled = true, products, customers } = {}) {
+  return {
+    country: "GB", name: "United Kingdom", status: "preparing", missing: [], config: CONFIG,
+    companies: [{ id: 7, name: "Albion UK Ltd", country_code: "GB", tax_regime: "LEGACY_MANUAL" },
+                { id: 8, name: "Albion Pty", country_code: "AU", tax_regime: "LEGACY_MANUAL" }],
+    company: { id: 7, name: "Albion UK Ltd", country_code: "GB", tax_regime: "LEGACY_MANUAL", missing_fields: [], in_country: true },
+    steps: {
+      company: { done: true },
+      registration: { done: !!registration, record: registration, checked_with: null, checker_on: false },
+      sale_types: { done: false, items: SALE.map((s) => ({ ...s, state: saleStates[s.key] || "not_requested", waiting_for: null, reason: null })) },
+      products: products || { done: true, total: 1, missing: 0, items: [] },
+      customers: customers || { done: true, total: 1, missing: 0, items: [], warning_only: true },
+      review: { done: false, migration_enabled: migrationEnabled, migration: null, governed: false },
+    },
+  };
+}
+
+const ADMIN = { role: "org_admin" };
+const renderScreen = (user = ADMIN) => render(<MemoryRouter><CountrySetupScreen user={user} /></MemoryRouter>);
+
+async function chooseUk() {
+  fireEvent.click(await screen.findByRole("radio", { name: /United Kingdom/ }));
+  const select = await screen.findByLabelText("Company");
+  fireEvent.change(select, { target: { value: "7" } });
+  await waitFor(() => expect(m.detail).toHaveBeenLastCalledWith("GB", "7"));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  m.countries.mockResolvedValue(COUNTRIES);
+  m.detail.mockResolvedValue(detail());
+  m.codes.mockResolvedValue({ items: [{ tax_code_id: 3, code: "DIG", name: "Digital services" }] });
+});
+afterEach(() => cleanup());
+
+describe("Set up a country", () => {
+  it("shows each country's status; one that is not available can't be chosen; preparing lists what is missing", async () => {
+    renderScreen();
+    const au = await screen.findByRole("radio", { name: /Australia/ });
+    expect(au).toBeDisabled();
+    expect(screen.getByText("Not available yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /United Kingdom/ }));
+    expect(await screen.findByText("Zoiko is still preparing this country.")).toBeInTheDocument();
+    expect(screen.getByText(/has not opened these sale types yet/)).toBeInTheDocument();
+  });
+
+  it("lists only companies in that country, with the country name", async () => {
+    renderScreen();
+    fireEvent.click(await screen.findByRole("radio", { name: /United Kingdom/ }));
+    const select = await screen.findByLabelText("Company");
+    const names = within(select).getAllByRole("option").map((o) => o.textContent);
+    expect(names).toEqual(["Choose a company", "Albion UK Ltd · United Kingdom"]);
+  });
+
+  it("saves the VAT number and says it was not checked with HMRC", async () => {
+    m.reg.mockResolvedValue({ result: "created", registration_id: 1 });
+    renderScreen();
+    await chooseUk();
+    fireEvent.change(screen.getByLabelText(/VAT registration number/, { selector: "input" }), { target: { value: "GB123456789" } });
+    fireEvent.change(screen.getByLabelText(/Registered from/), { target: { value: "2026-01-01" } });
+    m.detail.mockResolvedValue(detail({ registration: { registration_id: 1, number: "•••••6789", state: "waiting",
+      waiting_for: "your Finance Approver", valid_from: "2026-01-01" } }));
+    fireEvent.click(screen.getByRole("button", { name: "Save number" }));
+    await waitFor(() => expect(m.reg).toHaveBeenCalledWith("GB", { seller_entity_id: 7, registration_number: "GB123456789", valid_from: "2026-01-01" }));
+    expect(await screen.findByText(/Not checked with HMRC/)).toBeInTheDocument();
+    expect(screen.getByText(/Waiting for your Finance Approver/)).toBeInTheDocument();
+  });
+
+  it("asks for the chosen sale types only, and shows waiting ones as waiting", async () => {
+    m.detail.mockResolvedValue(detail({ registration: { registration_id: 1, number: "•••••6789", state: "recorded", valid_from: "2026-01-01" },
+      saleStates: { B2B_SERVICES: "waiting" } }));
+    m.sale.mockResolvedValue({ items: [{ sale_type: "B2C_DIGITAL", label: SALE[3].label, result: "created" }] });
+    renderScreen();
+    await chooseUk();
+    const waitingBox = screen.getByRole("checkbox", { name: SALE[0].label });
+    expect(waitingBox).toBeDisabled();
+    expect(screen.queryByText(/goods to/i)).not.toBeInTheDocument();
+    const send = screen.getByRole("button", { name: "Send for approval" });
+    expect(send).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: SALE[3].label }));
+    fireEvent.click(send);
+    await waitFor(() => expect(m.sale).toHaveBeenCalledWith("GB", expect.objectContaining({ seller_entity_id: 7, sale_types: ["B2C_DIGITAL"] })));
+  });
+
+  it("a customer's address is saved only after a person ticks Confirm", async () => {
+    m.detail.mockResolvedValue(detail({ customers: { done: false, total: 2, missing: 1, warning_only: true,
+      items: [{ customer_id: 31, name: "Acme Ltd", suggested: { country_code: "GB", address_text: "1 Road, Leeds" } }] } }));
+    m.customers.mockResolvedValue({ items: [{ customer_id: 31, result: "created", warnings: [] }] });
+    renderScreen();
+    await chooseUk();
+    const save = screen.getByRole("button", { name: /Save confirmed addresses/ });
+    expect(save).toBeDisabled();
+    expect(m.customers).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("UK region"), { target: { value: "ENG" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Confirm" }));
+    fireEvent.click(save);
+    await waitFor(() => expect(m.customers).toHaveBeenCalledWith([{ customer_id: 31, country_code: "GB", subdivision_code: "ENG",
+      postal_code: undefined, city: undefined, line1: undefined }]));
+  });
+
+  it("products get a code a person chose; nothing is pre-selected", async () => {
+    m.detail.mockResolvedValue(detail({ products: { done: false, total: 1, missing: 1,
+      items: [{ product_id: 5, name: "SaaS plan", code: "SAAS", state: "missing" }] } }));
+    m.products.mockResolvedValue({ items: [{ product_id: 5, result: "created" }] });
+    renderScreen();
+    await chooseUk();
+    const pick = await screen.findByLabelText("Tax code for SaaS plan");
+    expect(pick).toHaveValue("");
+    await screen.findByRole("option", { name: "DIG: Digital services" });
+    fireEvent.change(pick, { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send tax codes for approval" }));
+    await waitFor(() => expect(m.products).toHaveBeenCalledWith([{ product_id: 5, tax_code_id: 3 }]));
+  });
+
+  it("says to ask Zoiko when the switch to governed tax is not open", async () => {
+    m.detail.mockResolvedValue(detail({ migrationEnabled: false }));
+    renderScreen();
+    await chooseUk();
+    expect(screen.getByText(/Ask Zoiko to enable this/)).toBeInTheDocument();
+    expect(screen.queryByTestId("migration-panel-stub")).not.toBeInTheDocument();
+  });
+
+  it("is read-only for a finance approver", async () => {
+    m.detail.mockResolvedValue(detail({ customers: { done: false, total: 1, missing: 1, warning_only: true,
+      items: [{ customer_id: 31, name: "Acme Ltd", suggested: { country_code: "GB" } }] } }));
+    renderScreen({ role: "finance_approver" });
+    expect(await screen.findByText(/Only an organization admin or a billing admin can change it/)).toBeInTheDocument();
+    await chooseUk();
+    expect(screen.queryByRole("button", { name: "Save number" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Save confirmed addresses/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add a company/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("Set up a country: existing companies (D-UKD-11, D-UKD-12)", () => {
+  it("an existing company with missing details is completed on the page, only the missing fields", async () => {
+    const d = detail();
+    d.company = { ...d.company, missing_fields: ["address", "postcode"] };
+    d.steps.company = { done: false };
+    m.detail.mockResolvedValue(d);
+    m.update.mockResolvedValue({ id: 7 });
+    renderScreen();
+    await chooseUk();
+    const box = await screen.findByTestId("complete-company");
+    expect(within(box).getByText(/missing: address, postcode/)).toBeInTheDocument();
+    expect(within(box).queryByLabelText(/Legal name/)).not.toBeInTheDocument();
+    fireEvent.change(within(box).getByLabelText(/Address/), { target: { value: "1 Fleet Street" } });
+    fireEvent.change(within(box).getByLabelText(/Postcode/), { target: { value: "EC4Y 1AA" } });
+    fireEvent.click(within(box).getByRole("button", { name: "Save company details" }));
+    await waitFor(() => expect(m.update).toHaveBeenCalledWith(7, { address_line1: "1 Fleet Street", postal_code: "EC4Y 1AA" }));
+  });
+
+  it("a series that clashes with another governed company is explained, can be changed, and hides the switch request", async () => {
+    const d = detail();
+    d.steps.review.numbering = { invoice_series: "INV", credit_note_series: "CN", example: "INV/2026/00001", can_change: true,
+      clash_with: ["Albion Two Ltd"], message: "Albion Two Ltd already numbers its documents with the series INV. Give this company its own series (for example UK2) in Set up a country > Review before switching it on." };
+    m.detail.mockResolvedValue(d);
+    m.numbering.mockResolvedValue({});
+    renderScreen();
+    await chooseUk();
+    const box = await screen.findByTestId("setup-numbering");
+    expect(within(box).getByText("INV/2026/00001")).toBeInTheDocument();
+    expect(within(box).getByRole("alert")).toHaveTextContent("own series");
+    expect(screen.queryByTestId("migration-panel-stub")).not.toBeInTheDocument();
+    fireEvent.change(within(box).getByLabelText(/New invoice series/), { target: { value: "uk-2" } });
+    fireEvent.click(within(box).getByRole("button", { name: "Save series" }));
+    await waitFor(() => expect(m.numbering).toHaveBeenCalledWith(7, { invoice_series_code: "UK2", credit_note_series_code: "UK2C" }));
+  });
+
+  it("without a clash the example number is shown and the switch request is offered", async () => {
+    const d = detail();
+    d.steps.review.numbering = { invoice_series: "INV", credit_note_series: "CN", example: "INV/2026/00001", can_change: true,
+      clash_with: [], message: null };
+    m.detail.mockResolvedValue(d);
+    renderScreen();
+    await chooseUk();
+    expect(await screen.findByText("INV/2026/00001")).toBeInTheDocument();
+    expect(screen.getByTestId("migration-panel-stub")).toBeInTheDocument();
+  });
+});
+
+describe("Set up a country: number not on the company record (D-UKD-13)", () => {
+  it("asks for the same number once, hides the switch request, and sends it with the recorded date", async () => {
+    const d = detail({ registration: { registration_id: 4, number: "•••••6789", state: "recorded", waiting_for: null, valid_from: "2026-01-01" } });
+    d.steps.registration.done = false;
+    d.steps.registration.printed_on_invoices = false;
+    d.steps.review.vat_number_missing = true;
+    m.detail.mockResolvedValue(d);
+    m.reg.mockResolvedValue({ result: "exists", registration_id: 4 });
+    renderScreen();
+    await chooseUk();
+    expect(await screen.findByTestId("confirm-number")).toBeInTheDocument();
+    expect(screen.getByTestId("vat-number-missing")).toBeInTheDocument();
+    expect(screen.queryByTestId("migration-panel-stub")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/VAT registration number/, { selector: "input" }), { target: { value: "GB123456789" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm number" }));
+    await waitFor(() => expect(m.reg).toHaveBeenCalledWith("GB", { seller_entity_id: 7, registration_number: "GB123456789", valid_from: "2026-01-01" }));
+  });
+});

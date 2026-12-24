@@ -20,6 +20,7 @@ from app.modules.tax.rule_packs.eu_vat import EuB2bReverseCharge, EuOssB2cDigita
 from app.modules.tax.rule_packs.au_gst_v2 import AuGstDomesticServicesV2
 from app.modules.tax.rule_packs.gb_vat import UkVatDomesticServices
 from app.modules.tax.rule_packs.gb_vat_v2 import UkVatDomesticServicesV2
+from app.modules.tax.rule_packs.gb_vat_v3 import UkVatDomesticServicesV3
 from app.modules.tax.rule_packs.in_gst import IndiaGstDomesticServices
 
 NATIVE_PACKS = (UkVatDomesticServices, AuGstDomesticServices, IndiaGstDomesticServices, EuOssB2cDigitalServices,
@@ -32,3 +33,8 @@ for _pack in NATIVE_PACKS:
 # these codes stays version 1 until the Tax Lead approves the treatments and a reviewed change promotes them.
 for _pack in (UkVatDomesticServicesV2, AuGstDomesticServicesV2):
     register_rule_pack(_pack, catalogue_default=False)
+
+# UK Part B, B5/B6: version 3 (digital services within the UK, Northern Ireland services, Channel Islands/Gibraltar held),
+# registered by exact version only. Not the catalogue default and not in retention.json: it is a draft until the tax
+# adviser and Tax Lead review it and a reviewed change publishes it.
+register_rule_pack(UkVatDomesticServicesV3, catalogue_default=False)

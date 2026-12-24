@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { listLegalEntities } from "../../tax-governance/governanceService";
 import { fetchAllPages } from "../../tax-control-center/taxRegistryService";
+import { countryName } from "../../../utils/geo";
 
 // R2-10: "Issuing company" picker for invoices and quotations. Lists the
 // organization's ACTIVE seller legal entities (the tenant tax endpoint is
@@ -29,6 +30,10 @@ export function useSellerEntities() {
 
 export const hasChoice = (entities) => (entities?.length || 0) > 1;
 
+/** "Zoiko UK Ltd · United Kingdom" (UK Part D): the country decides which tax applies, so it is part of the name. */
+export const sellerLabel = (e) =>
+  `${e.legal_name || e.entity_code}${e.country_code ? ` · ${countryName(e.country_code) || e.country_code}` : ""}`;
+
 export default function SellerEntityPicker({ entities, value, onChange, disabled = false, className = "" }) {
   const id = useId();
   if (!hasChoice(entities)) return null;
@@ -44,7 +49,7 @@ export default function SellerEntityPicker({ entities, value, onChange, disabled
       >
         {entities.map((e) => (
           <option key={e.id} value={e.id}>
-            {e.legal_name || e.entity_code}{e.country_code ? ` (${e.country_code})` : ""}{e.is_default ? " - default" : ""}
+            {sellerLabel(e)}{e.is_default ? " - default" : ""}
           </option>
         ))}
       </select>

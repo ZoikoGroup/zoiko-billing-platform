@@ -105,6 +105,7 @@ jobs:
           STAGING_TAX_IDENTIFIER_HASH_KEY: ${{ secrets.STAGING_TAX_IDENTIFIER_HASH_KEY }}
           STAGING_STRIPE_SECRET_KEY: ${{ secrets.STAGING_STRIPE_SECRET_KEY }}
           STAGING_STRIPE_PUBLISHABLE_KEY: ${{ secrets.STAGING_STRIPE_PUBLISHABLE_KEY }}
+          STAGING_STRIPE_WEBHOOK_CONNECT_SECRET: ${{ secrets.STAGING_STRIPE_WEBHOOK_CONNECT_SECRET }}
           STAGING_SECURITY_CONTACT_EMAIL: ${{ vars.STAGING_SECURITY_CONTACT_EMAIL }}
           STAGING_TAX_PROVIDER_SECRET_STORE: ${{ vars.STAGING_TAX_PROVIDER_SECRET_STORE || 'fernet' }}
           STAGING_FRONTEND_URL: ${{ vars.STAGING_FRONTEND_URL }}
@@ -115,7 +116,7 @@ jobs:
           key: ${{ secrets.STAGING_SSH_KEY }}
           command_timeout: 20m  # same as production: smoke test wait plus frontend build
           timeout: 60s  # connection (dial) timeout; the default 30s is short for a busy VM
-          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,DEPLOY_REF,SEED_REHEARSAL,STAGING_BILLING_DATABASE_URL,STAGING_BILLING_SECRET_KEY,STAGING_MFA_ENCRYPTION_KEY,STAGING_TAX_PROVIDER_ENCRYPTION_KEY,STAGING_TAX_PROVIDER_PSEUDONYM_KEY,STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY,STAGING_TAX_IDENTIFIER_HASH_KEY,STAGING_STRIPE_SECRET_KEY,STAGING_STRIPE_PUBLISHABLE_KEY,STAGING_SECURITY_CONTACT_EMAIL,STAGING_TAX_PROVIDER_SECRET_STORE,STAGING_FRONTEND_URL,STAGING_API_BASE_URL
+          envs: DEPLOY_GIT_TOKEN,DEPLOY_REPO,DEPLOY_REF,SEED_REHEARSAL,STAGING_BILLING_DATABASE_URL,STAGING_BILLING_SECRET_KEY,STAGING_MFA_ENCRYPTION_KEY,STAGING_TAX_PROVIDER_ENCRYPTION_KEY,STAGING_TAX_PROVIDER_PSEUDONYM_KEY,STAGING_TAX_IDENTIFIER_ENCRYPTION_KEY,STAGING_TAX_IDENTIFIER_HASH_KEY,STAGING_STRIPE_SECRET_KEY,STAGING_STRIPE_PUBLISHABLE_KEY,STAGING_STRIPE_WEBHOOK_CONNECT_SECRET,STAGING_SECURITY_CONTACT_EMAIL,STAGING_TAX_PROVIDER_SECRET_STORE,STAGING_FRONTEND_URL,STAGING_API_BASE_URL
           script: |
             set -euo pipefail
             BASE=/var/www/zoiko-billing-staging
@@ -199,6 +200,11 @@ jobs:
               set_env STRIPE_SECRET_KEY "$STAGING_STRIPE_SECRET_KEY"
               set_env STRIPE_PUBLISHABLE_KEY "${STAGING_STRIPE_PUBLISHABLE_KEY:-}"
             fi
+            # UK Part D, D7: Connect webhook signing secret (test mode), only when set; never printed.
+            if [ -n "${STAGING_STRIPE_WEBHOOK_CONNECT_SECRET:-}" ]; then
+              set_env STRIPE_WEBHOOK_CONNECT_SECRET "$STAGING_STRIPE_WEBHOOK_CONNECT_SECRET"
+            fi
+            unset STAGING_STRIPE_WEBHOOK_CONNECT_SECRET
             echo "staging backend/.env written (values redacted)"
 
             [ -d venv ] || python3 -m venv venv
@@ -211,7 +217,7 @@ jobs:
             EXPECTED_HEAD="$(alembic heads | awk '{print $1}')"
             python -m scripts.seed_commercial_plans
             python -m scripts.seed_entitlement_definitions
-            python -m scripts.seed_tax_registry
+            python -m scripts.seed_tax_registry --apply   # without --apply it is a dry run
             if [ "${SEED_REHEARSAL}" = "true" ]; then
               ENVIRONMENT=staging python -m scripts.seed_tax_pilot_rehearsal --with-platform-staff
             fi

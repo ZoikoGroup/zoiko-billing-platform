@@ -8,6 +8,8 @@ import useMediaQuery, { BELOW_SM } from "../../../hooks/useMediaQuery";
 import { contractApi, productApi, pricingApi, settingsApi } from "../../../service/billingService";
 import { formatDisplayCurrency, extractArray, deductionSign } from "../../../utils/billing-helpers";
 import { getCurrencySelectOptions, amountInputProps, amountDecimalsError, currencyStep } from "../../../utils/currency";
+import { summarizeDocumentTotals } from "../utils/calculation-engine";
+import useDiscountBeforeTax from "../utils/useDiscountBeforeTax";
 
 const BILLING_PERIODS = [
   { value: "monthly", label: "Monthly" },
@@ -53,6 +55,7 @@ export default function ContractEditPage() {
     notes: "",
     terms: "",
     signed_by_customer: false,
+    discount_percentage: 0,
   });
   const [items, setItems] = useState([]);
   const [originalItems, setOriginalItems] = useState([]);
@@ -102,6 +105,7 @@ export default function ContractEditPage() {
         notes: cData.notes || "",
         terms: cData.terms || "",
         signed_by_customer: Boolean(cData.signed_by_customer),
+        discount_percentage: parseFloat(cData.discount_percentage || 0),
       };
       setForm(f);
       setOriginalForm(JSON.parse(JSON.stringify(f)));
@@ -128,30 +132,20 @@ export default function ContractEditPage() {
 
   useEffect(() => { fetchContract(); }, [fetchContract]);
 
+  const discountBeforeTax = useDiscountBeforeTax();
   const totals = useMemo(() => {
-    let subtotal = 0;
-    let totalDiscount = 0;
-    let totalTax = 0;
-    items.forEach((item) => {
-      const qty = parseFloat(item.quantity || 0);
-      const price = parseFloat(item.unit_price || 0);
-      const disc = parseFloat(item.discount_percentage || 0);
-      const tax = parseFloat(item.tax_percentage || 0);
-      const lineSubtotal = qty * price;
-      const lineDiscount = lineSubtotal * (disc / 100);
-      const lineNet = lineSubtotal - lineDiscount;
-      const lineTax = lineNet * (tax / 100);
-      subtotal += lineSubtotal;
-      totalDiscount += lineDiscount;
-      totalTax += lineTax;
-    });
+    // UK Part C, C3: the shared document calculation with the contract discount, the figures the server stores as
+    // the contract value (VAT-inclusive lines have their VAT taken out, never added again).
+    const doc = summarizeDocumentTotals(items, form.discount_percentage, { discountBeforeTax });
     return {
-      subtotal,
-      totalDiscount,
-      totalTax,
-      total: subtotal - totalDiscount + totalTax,
+      subtotal: doc.grossSubtotal,
+      lineDiscount: doc.lineDiscount,
+      documentDiscount: doc.documentDiscount,
+      totalDiscount: doc.discount,
+      totalTax: doc.tax,
+      total: doc.total,
     };
-  }, [items]);
+  }, [items, form.discount_percentage, discountBeforeTax]);
 
   useEffect(() => {
     setForm((p) => ({ ...p, value: totals.total }));
@@ -310,6 +304,7 @@ export default function ContractEditPage() {
     notes: form.notes || undefined,
     terms: form.terms || undefined,
     signed_by_customer: form.signed_by_customer,
+    discount_percentage: Math.min(Math.max(parseFloat(form.discount_percentage || 0) || 0, 0), 100),
   });
 
   const buildItemsPayload = () =>
@@ -534,6 +529,12 @@ export default function ContractEditPage() {
               <label className={labelClass}>Billing Day</label>
               <input type="number" value={form.billing_day} onChange={(e) => setForm((p) => ({ ...p, billing_day: e.target.value }))} className={inputClass} min="1" max="31" />
             </div>
+            <div>
+              <label htmlFor="contract-discount" className={labelClass}>Contract discount (%)</label>
+              <input id="contract-discount" data-testid="contract-discount" type="number" min="0" max="100" step="0.01"
+                value={form.discount_percentage}
+                onChange={(e) => setForm((p) => ({ ...p, discount_percentage: e.target.value }))} className={inputClass} />
+            </div>
             <div className="flex items-center gap-3 pt-6">
               <input type="checkbox" id="auto_renew" checked={form.auto_renew} onChange={(e) => setForm((p) => ({ ...p, auto_renew: e.target.checked }))} className="h-4 w-4 text-brand-600 border-slate-300 rounded" />
               <label htmlFor="auto_renew" className="text-sm text-slate-700">Auto-renew</label>
@@ -744,7 +745,8 @@ export default function ContractEditPage() {
             </div>
             <div className="bg-slate-50 rounded-xl p-4 text-center">
               <p className="text-xs text-slate-500 uppercase tracking-wider">Discount</p>
-              <p className={`text-lg font-bold ${Number(totals.totalDiscount) > 0 ? "text-red-500" : "text-slate-800"} mt-1`}>{deductionSign(totals.totalDiscount)}{formatDisplayCurrency(totals.totalDiscount, form.currency)}</p>
+              <p data-testid="total-discount" className={`text-lg font-bold ${Number(totals.totalDiscount) > 0 ? "text-red-500" : "text-slate-800"} mt-1`}>{deductionSign(totals.totalDiscount)}{formatDisplayCurrency(totals.totalDiscount, form.currency)}</p>
+              {Number(totals.documentDiscount) > 0 && <p className="text-xs text-slate-500 mt-1">incl. contract discount {form.discount_percentage}%</p>}
             </div>
             <div className="bg-slate-50 rounded-xl p-4 text-center">
               <p className="text-xs text-slate-500 uppercase tracking-wider">Tax</p>
@@ -752,7 +754,7 @@ export default function ContractEditPage() {
             </div>
             <div className="bg-brand-50 rounded-xl p-4 text-center border border-brand-200">
               <p className="text-xs text-brand-600 uppercase tracking-wider font-medium">Total</p>
-              <p className="text-xl font-bold text-brand-700 mt-1">{formatDisplayCurrency(totals.total, form.currency)}</p>
+              <p data-testid="grand-total" className="text-xl font-bold text-brand-700 mt-1">{formatDisplayCurrency(totals.total, form.currency)}</p>
             </div>
           </div>
         </div>

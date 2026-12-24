@@ -591,11 +591,13 @@ class QuoteService:
         self, items: List[Dict[str, Any]],
         discount_percentage: Decimal = Decimal("0"),
         currency: Optional[str] = None,
+        discount_before_tax: bool = False,
     ) -> Dict[str, Any]:
         # Delegates to CalculationService.summarize_document_totals — the single
         # source of truth shared with InvoiceService.calculate_invoice_totals, so a
         # quote and the invoice generated from it always agree on totals math.
-        return CalculationService.summarize_document_totals(items, discount_percentage, currency=currency)
+        return CalculationService.summarize_document_totals(items, discount_percentage, currency=currency,
+                                                            discount_before_tax=discount_before_tax)
 
     def recalculate_quote(self, quote_id: int, organization_id: int) -> Quotation:
         quote = self.repo.get_by_id(quote_id, organization_id)
@@ -615,14 +617,20 @@ class QuoteService:
                 entry["exchange_rate"] = Decimal("1")
             entry["price_semantics"] = getattr(item, "resolved_price_type", None) or "unit"
             items_data.append(entry)
-        totals = self.calculate_totals(items_data, quote.discount_percentage, currency=quote.currency)
+        # UK Part B, B2: the tenant's billing.discount_before_tax flag (default off), as for invoices.
+        from app.modules.billing.services.calculation_service import discount_before_tax_enabled
+
+        before_tax = discount_before_tax_enabled(quote.organization_id)
+        totals = self.calculate_totals(items_data, quote.discount_percentage, currency=quote.currency,
+                                       discount_before_tax=before_tax)
         # Org rounding preferences (see InvoiceService.recalculate_invoice).
         from app.modules.billing.services.calculation_service import compute_document
         from app.modules.billing.services.document_prefs import get_document_prefs
 
         prefs = get_document_prefs(self.db, quote.organization_id)
         if prefs.applied and items_data:
-            doc = compute_document(items_data, quote.discount_percentage, quote.currency, prefs)
+            doc = compute_document(items_data, quote.discount_percentage, quote.currency, prefs,
+                                   discount_before_tax=before_tax)
             totals = {
                 "subtotal": doc["subtotal"], "discount_amount": doc["discount_amount"],
                 "tax_amount": doc["tax_amount"], "total_amount": doc["total_amount"],
@@ -640,6 +648,22 @@ class QuoteService:
                 quote.items[idx].discount_amount = ci["discount_amount"]
                 quote.items[idx].tax_amount = ci["tax_amount"]
         safe_commit_and_refresh(self.db, quote)
+        # D-UKD-15: a GOVERNED seller's draft gets its VAT worked out from tax codes and the customer's tax address,
+        # replacing the typed rates. Manual sellers: nothing happens. Best effort: a failure never undoes the save.
+        from app.modules.tax.determination_service import entity_regime
+        from app.modules.tax.enums import EntityTaxRegime
+
+        if (quote.status == QuoteStatus.DRAFT
+                and entity_regime(self.db, organization_id, quote.seller_entity_id) == EntityTaxRegime.GOVERNED):
+            try:
+                from app.modules.tax.auto_quote import ensure_quotation_quote
+
+                ensure_quotation_quote(self.db, organization_id, None, quote_id)
+            except Exception:                               # noqa: BLE001 - never block saving a quotation
+                self.db.rollback()
+                logger.warning("D-UKD-15: automatic VAT failed for quotation %s", quote_id, exc_info=True)
+            quote = self.repo.get_by_id(quote_id, organization_id)
+            self.db.refresh(quote)
         return quote
 
     # ── Status Transitions ─────────────────────────────────────────────────
@@ -677,6 +701,13 @@ class QuoteService:
         quote = self.repo.get_by_id(quote_id, organization_id)
         if quote.status != QuoteStatus.DRAFT:
             raise BadRequestException("Only draft quotes can be sent")
+        # D-UKD-15: a GOVERNED seller's quotation is sent only with its VAT worked out (never 0% by default).
+        from app.modules.tax.auto_quote import quotation_vat_held
+
+        held = quotation_vat_held(self.db, organization_id, updated_by, quote_id)
+        if held:
+            raise BadRequestException(held)
+        quote = self.repo.get_by_id(quote_id, organization_id)
 
         # Discount Approval Threshold: a discount above the org's threshold
         # needs an Organization Admin (or Super Admin) to send it; billing
@@ -902,17 +933,14 @@ class QuoteService:
             elif len(parts) == 2 and parts[0].isdigit():
                 quote_id_str, sig = parts
                 quote_id = int(quote_id_str)
-                version = None
+                # UK Part B, B3: old links are rejected unless PUBLIC_INVOICE_LEGACY_TOKEN_UNTIL is a valid date
+                # that is today or later (an old link cannot say whether it is an invoice or a quote link). When
+                # allowed they count as version 1, so a revoked document never opens.
+                from app.modules.billing.services.public_link_policy import legacy_public_links_allowed
 
-                # Check legacy cutoff date
-                cutoff_setting = getattr(settings, "PUBLIC_INVOICE_LEGACY_TOKEN_UNTIL", None)
-                if cutoff_setting:
-                    try:
-                        cutoff_date = date.fromisoformat(cutoff_setting) if isinstance(cutoff_setting, str) else cutoff_setting
-                        if date.today() > cutoff_date:
-                            raise NotFoundException("Quotation", 0)
-                    except (ValueError, TypeError):
-                        pass
+                if not legacy_public_links_allowed():
+                    raise ValueError("old-format public links are not accepted")
+                version = 1
 
                 expected = hmac.new(
                     secret.encode(),
@@ -931,15 +959,15 @@ class QuoteService:
 
         quote = self.db.query(Quotation).filter(Quotation.id == quote_id).first()
         if quote is None or getattr(quote, "deleted_at", None) is not None:
-            raise NotFoundException("Quotation", quote_id)
+            raise NotFoundException("Quotation", 0)
 
         # Version match check (for v2 tokens)
         if version is not None and getattr(quote, "public_link_version", 1) != version:
-            raise NotFoundException("Quotation", quote_id)
+            raise NotFoundException("Quotation", 0)
 
         # Cancelled quotes cannot be resolved publicly
         if quote.status == QuoteStatus.CANCELLED:
-            raise NotFoundException("Quotation", quote_id)
+            raise NotFoundException("Quotation", 0)
 
         return quote
 

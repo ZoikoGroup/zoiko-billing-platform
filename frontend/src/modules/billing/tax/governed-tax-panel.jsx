@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, FileMinus, FilePlus2, RefreshCw, ShieldAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 import { getStoredUser } from "../../../api/client";
@@ -6,7 +6,7 @@ import { Button } from "../../../components/billing-ui";
 import GovernedCreditNoteModal from "./governed-credit-note";
 import GovernedDebitNoteModal from "./governed-debit-note";
 import EInvoicePanel, { GstSplit, componentsOfSummary } from "./india-statutory";
-import { governedTaxApi } from "../../../service/billingService";
+import { governedTaxApi, invoiceApi } from "../../../service/billingService";
 import { formatDisplayCurrency, formatDisplayDate } from "../../../utils/billing-helpers";
 import { TaxStatusBadge, ownerLabel } from "./governed-tax-status";
 
@@ -17,7 +17,60 @@ const titleize = (value) => String(value || "").replace(/_/g, " ").toLowerCase()
 // labels, quote freshness and the reasons issuing is blocked. It shows only
 // what the server decided; nothing here computes tax. Renders nothing for
 // invoices of a LEGACY_MANUAL seller entity.
-export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSummary }) {
+/** UK Part D, D1: the tax date of a governed DRAFT. Always visible and editable; when it is missing a person must
+ *  choose it (the invoice date is offered, never filled in automatically). Saving works the tax out again. */
+export function TaxDateEditor({ invoiceId, taxDate, issueDate, onSaved }) {
+  const [value, setValue] = useState(taxDate || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  useEffect(() => { setValue(taxDate || ""); }, [taxDate]);
+  const save = async (date) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await invoiceApi.update(invoiceId, { tax_date: date });
+      await governedTaxApi.ensureQuote(invoiceId);
+      await onSaved?.();
+    } catch (err) {
+      setError(err?.detail || err?.message || "Couldn't save the tax date.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const inputId = `tax-date-${invoiceId}`;
+  return (
+    <div className="space-y-1" data-testid="tax-date-editor">
+      {!taxDate && (
+        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-medium">This invoice needs a tax date</p>
+          <p className="text-xs mt-1">Without it, VAT can't be worked out and the invoice can't be issued.</p>
+          {issueDate && (
+            <button type="button" disabled={busy} onClick={() => save(issueDate)}
+              className="mt-2 inline-flex items-center rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50">
+              Use the invoice date ({formatDisplayDate(issueDate)})
+            </button>
+          )}
+        </div>
+      )}
+      <label htmlFor={inputId} className="block text-xs text-slate-500">Tax date (tax point)</label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input id={inputId} type="date" value={value} disabled={busy} onChange={(e) => setValue(e.target.value)}
+          aria-describedby={`${inputId}-help`}
+          className="rounded-lg border border-slate-200 px-2 py-1.5 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
+        <button type="button" disabled={busy || !value || value === (taxDate || "")} onClick={() => save(value)}
+          className="inline-flex items-center rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+          Save tax date
+        </button>
+      </div>
+      <p id={`${inputId}-help`} className="text-xs text-slate-500">
+        The date that decides which VAT rate applies. For most services it is the invoice date. Ask your accountant if you are unsure.
+      </p>
+      {error && <p role="alert" className="text-xs text-red-800">{error}</p>}
+    </div>
+  );
+}
+
+export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSummary, issueDate }) {
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState(null);
   const [quoting, setQuoting] = useState(false);
@@ -36,6 +89,18 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
   }, [invoiceId]);
 
   useEffect(() => { load(); }, [load]);
+  // D2: a governed draft whose result is missing or out of date is worked out when it is opened, the same way as
+  // after a save (the server returns the current result if nothing changed; provider tax is never requested).
+  const autoTried = useRef(false);
+  useEffect(() => {
+    const st = summary?.freshness?.status;
+    if (!summary?.governed || summary.status !== "DRAFT" || !summary.tax_date || autoTried.current) return;
+    if (!["NONE", "STALE", "EXPIRED"].includes(st)) return;
+    autoTried.current = true;
+    Promise.resolve().then(() => governedTaxApi.ensureQuote(invoiceId))
+      .then((res) => { if (res?.action === "created") { load(); onQuoted?.(); } })
+      .catch(() => {});
+  }, [summary, invoiceId, load, onQuoted]);
   useEffect(() => { onSummary?.(summary); }, [summary, onSummary]);
 
   const downloadPdf = async () => {
@@ -117,10 +182,17 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
 
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-        <div>
-          <dt className="text-xs text-slate-500">Tax date</dt>
-          <dd className="font-medium text-slate-900">{summary.tax_date ? formatDisplayDate(summary.tax_date) : "Not set"}</dd>
-        </div>
+        {summary.status === "DRAFT" ? (
+          <div className="col-span-2 sm:col-span-4">
+            <TaxDateEditor invoiceId={invoiceId} taxDate={summary.tax_date} issueDate={issueDate}
+              onSaved={async () => { await load(); onQuoted?.(); }} />
+          </div>
+        ) : (
+          <div>
+            <dt className="text-xs text-slate-500">Tax date</dt>
+            <dd className="font-medium text-slate-900">{summary.tax_date ? formatDisplayDate(summary.tax_date) : "Not set"}</dd>
+          </div>
+        )}
         <div>
           <dt className="text-xs text-slate-500">Net</dt>
           <dd className="font-medium text-slate-900">
@@ -193,6 +265,7 @@ export default function GovernedTaxPanel({ invoiceId, currency, onQuoted, onSumm
             {blocking.map((b, i) => (
               <li key={`${b.code}-${i}`}>
                 <span>{b.reason}</span>
+                {b.next_step && <span className="block text-sm font-medium" data-testid="blocking-next-step">{b.next_step}</span>}
                 <span className="block text-xs">
                   Who resolves it: {ownerLabel(b.owner)}. {b.resolution}
                 </span>

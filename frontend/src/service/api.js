@@ -233,6 +233,10 @@ async function executeRequest(path, { method = "GET", body, headers = {}, auth =
       if (data && typeof data.limit === "number") extra.limit = data.limit;
       if (data && typeof data.remaining === "number") extra.remaining = data.remaining;
       if (data?.trial === true) extra.trial = true;
+      // UK Part D, D2: TAX_CHANGED_REVIEW carries the total the user saw and the newly worked-out one.
+      if (data && typeof data.old_total === "string") extra.oldTotal = data.old_total;
+      if (data && typeof data.new_total === "string") extra.newTotal = data.new_total;
+      if (data && typeof data.currency === "string") extra.currency = data.currency;
       if (data && typeof data.plan_name === "string") extra.planName = data.plan_name;
     } catch {
       // A non-JSON 413 comes from a proxy (nginx client_max_body_size) before the API sees the upload.

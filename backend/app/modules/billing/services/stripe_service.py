@@ -18,7 +18,7 @@ from app.core.time_utils import utc_now_naive
 import logging
 import uuid
 from datetime import date, datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -84,10 +84,30 @@ def _to_cents(amount, currency: Optional[str] = None) -> int:
     return int((value * (Decimal(10) ** digits)).to_integral_value(rounding=ROUND_HALF_UP))
 
 
+class PaymentHold(Exception):
+    """UK Part B, B1: a money-movement event that must not be booked (wrong or missing currency, unusable amount).
+    The inbox row becomes `quarantined` and a person is alerted; nothing is recorded, converted or refunded."""
+
+    def __init__(self, reason: str, invoice_id: Optional[int] = None):
+        super().__init__(reason)
+        self.reason = reason
+        self.invoice_id = invoice_id
+
+
 def _from_cents(cents, currency: Optional[str] = None) -> Decimal:
     digits = get_currency_decimal_digits((currency or "USD").upper())
     amount = Decimal(str(cents)) / (Decimal(10) ** digits)
     return amount.quantize(Decimal(1).scaleb(-digits))
+
+
+def _stripe_object_id(value) -> Optional[str]:
+    """A Stripe reference that may be expanded (an object with .id) or a plain id string."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value or None
+    ref = getattr(value, "id", None)
+    return ref if isinstance(ref, str) and ref else None
 
 
 def _stripe_module():
@@ -264,6 +284,8 @@ class StripeService:
         if outcome.blocked:
             raise BadRequestException(outcome.message)
 
+    _PROCESSING_MESSAGE = "This invoice payment is processing. Refresh the invoice in a few moments."
+
     def create_checkout_session(
         self,
         organization_id: int,
@@ -281,72 +303,35 @@ class StripeService:
         self._require_payment_certification(invoice)
         self._validate_invoice_payable(invoice)
         currency = self._resolve_and_validate_currency(invoice.currency)
-        balance = Decimal(str(invoice.balance_due if invoice.balance_due is not None else invoice.total_amount or 0))
-        amount_in_minor_units = _to_cents(balance, currency)
-        if amount_in_minor_units <= 0:
-            raise BadRequestException("Invoice balance is below the minimum payable amount")
-
-        # Application-level idempotency for Checkout Sessions: if a previously
-        # created session for this invoice is still open, hand back the SAME
-        # session instead of minting a duplicate payable link (double-click /
-        # retry safety).  Expired or completed sessions fall through to a new
-        # creation — Checkout Sessions are single-use by design.
-        if invoice.stripe_checkout_session_id:
-            try:
-                existing_session = stripe.checkout.Session.retrieve(
-                    invoice.stripe_checkout_session_id,
-                    stripe_account=connected_account_id,
-                )
-                if (
-                    getattr(existing_session, "status", None) == "open"
-                    and getattr(existing_session, "amount_total", None) == amount_in_minor_units
-                    and str(getattr(existing_session, "currency", "")).lower() == currency
-                ):
-                    self.audit.log(
-                        organization_id, created_by, BillingAuditAction.SEND, "Invoice", invoice_id,
-                        new_values={"checkout_url": existing_session.url, "reused_open_session": True},
-                    )
-                    return {
-                        "checkout_url": existing_session.url,
-                        "session_id": existing_session.id,
-                        "invoice_id": invoice_id,
-                        "invoice_number": invoice.invoice_number,
-                        "reused": True,
-                    }
-            except Exception as exc:
-                if getattr(exc, "code", None) == "resource_missing":
-                    invoice.stripe_checkout_session_id = None
-                    self.db.commit()
-                    existing_session = None
-                else:
-                    # Creating a second open session when we cannot verify the
-                    # first one can expose two payable checkout links.
-                    raise BadRequestException(
-                        "We couldn't verify the existing checkout session. Please retry in a moment."
-                    ) from exc
-            if existing_session is not None:
-                session_status = getattr(existing_session, "status", None)
-                if session_status == "open":
-                    # The invoice balance or currency changed since this
-                    # session was created. Expire the stale amount before
-                    # issuing a checkout for the current balance.
-                    try:
-                        stripe.checkout.Session.expire(
-                            existing_session.id,
-                            stripe_account=connected_account_id,
-                        )
-                    except Exception as exc:
-                        raise BadRequestException(
-                            "We couldn't safely replace the existing checkout session. Please retry in a moment."
-                        ) from exc
-                elif session_status == "complete":
-                    raise BadRequestException(
-                        "This invoice payment is processing. Refresh the invoice in a few moments."
-                    )
-            # Expired sessions can be replaced safely; complete sessions are
-            # held above until webhook settlement refreshes the invoice.
-
+        self._payable_minor_units(invoice, currency)
+        # C2: ensure_customer commits, and a commit releases a row lock, so it runs BEFORE the invoice is locked.
         customer = self.ensure_customer(organization_id, invoice.customer_id, created_by)
+        invoice = self._lock_payable_invoice(organization_id, invoice_id)
+        currency = self._resolve_and_validate_currency(invoice.currency)
+        balance, amount_in_minor_units = self._payable_minor_units(invoice, currency)
+
+        # C2: one payable attempt per invoice. Both stored attempts (Checkout Session and PaymentIntent) are checked
+        # on the connected account; an open session for exactly this amount is reused (double-click / retry safety)
+        # only after any other payable attempt is retired. Checkout Sessions are single-use: an expired or
+        # completed-and-recorded one falls through to a new creation.
+        existing_session = self._single_payable_attempt(
+            stripe, organization_id, invoice, connected_account_id, "session", currency, amount_in_minor_units,
+            customer.stripe_customer_id,
+        )
+        if existing_session is not None:
+            self.db.commit()                    # releases the row lock; nothing pending
+            self.audit.log(
+                organization_id, created_by, BillingAuditAction.SEND, "Invoice", invoice_id,
+                new_values={"checkout_url": existing_session.url, "reused_open_session": True},
+            )
+            return {
+                "checkout_url": existing_session.url,
+                "session_id": existing_session.id,
+                "invoice_id": invoice_id,
+                "invoice_number": invoice.invoice_number,
+                "reused": True,
+            }
+
         # Charge the authoritative outstanding balance, not a sum of original
         # invoice lines. That keeps partial payments, credits, write-offs,
         # rounding, tax and shipping aligned with the amount shown publicly.
@@ -387,7 +372,7 @@ class StripeService:
             stripe_account=connected_account_id,
         )
         invoice.stripe_checkout_session_id = session.id
-        self.db.commit()
+        self.db.commit()                        # saves the new id and releases the row lock
         self.db.refresh(invoice)
         self.audit.log(
             organization_id, created_by, BillingAuditAction.SEND, "Invoice", invoice_id,
@@ -413,25 +398,52 @@ class StripeService:
         invoice = self.invoice_service.get_invoice(invoice_id, organization_id)
         self._require_payment_certification(invoice)
         self._validate_invoice_payable(invoice)
-        customer = self.ensure_customer(organization_id, invoice.customer_id, created_by)
-        balance = Decimal(str(invoice.balance_due if invoice.balance_due is not None else invoice.total_amount or 0))
         currency = self._resolve_and_validate_currency(invoice.currency)
+        self._payable_minor_units(invoice, currency)     # B4: same amount check as checkout
+        # C2: ensure_customer commits (which would release a row lock), so it runs BEFORE the invoice is locked.
+        customer = self.ensure_customer(organization_id, invoice.customer_id, created_by)
+        invoice = self._lock_payable_invoice(organization_id, invoice_id)
+        currency = self._resolve_and_validate_currency(invoice.currency)
+        balance, amount_in_minor_units = self._payable_minor_units(invoice, currency)
+
+        # B4 + C2: never two payable attempts for one invoice. The open Checkout Session is expired first, then the
+        # stored PaymentIntent is reused (same amount, currency and customer) or retired.
+        previous_id = invoice.stripe_payment_intent_id or None
+        reused = self._single_payable_attempt(
+            stripe, organization_id, invoice, connected_account_id, "intent", currency, amount_in_minor_units,
+            customer.stripe_customer_id,
+        )
+        if reused is not None:
+            self.db.commit()                    # releases the row lock; nothing pending
+            self.audit.log(
+                organization_id, created_by, BillingAuditAction.SEND, "Invoice", invoice_id,
+                new_values={"stripe_payment_intent_id": reused.id, "reused_open_payment_intent": True},
+            )
+            return {
+                "payment_intent_id": reused.id,
+                "client_secret": reused.client_secret,
+                "publishable_key": resolve_stripe_setting("STRIPE_PUBLISHABLE_KEY", settings),
+                "amount": str(balance),
+                "currency": currency,
+                "invoice_id": invoice_id,
+                "reused": True,
+            }
         metadata = {
             "organization_id": str(organization_id),
             "invoice_id": str(invoice_id),
             "invoice_number": invoice.invoice_number,
         }
         kwargs: Dict[str, Any] = {
-            "amount": _to_cents(balance, currency),
+            "amount": amount_in_minor_units,
             "currency": currency,
             "customer": customer.stripe_customer_id,
             "metadata": metadata,
             "description": f"Invoice {invoice.invoice_number}",
-            # Deterministic per business identity: an application-level retry
-            # (timeout, worker re-run) with the same org+invoice returns the
-            # SAME PaymentIntent instead of creating a duplicate chargeable
-            # intent.  Transport retries inside the SDK reuse it as well.
-            "idempotency_key": f"pi-{organization_id}-{invoice_id}",
+            # B4: deterministic per ATTEMPT (organization, invoice, currency, amount, payment method, previous
+            # attempt): a retry of the same attempt (timeout, double click) returns the SAME PaymentIntent, and a
+            # new amount never reuses a key Stripe has seen with other parameters.
+            "idempotency_key": self._payment_intent_key(organization_id, invoice_id, currency, amount_in_minor_units,
+                                                        payment_method_id, previous_id),
             "stripe_account": connected_account_id,
         }
         if payment_method_id:
@@ -443,7 +455,7 @@ class StripeService:
                 raise
             raise _translate_stripe_error(e)
         invoice.stripe_payment_intent_id = payment_intent.id
-        self.db.commit()
+        self.db.commit()                        # saves the new id and releases the row lock
         self.db.refresh(invoice)
         self.audit.log(
             organization_id, created_by, BillingAuditAction.SEND, "Invoice", invoice_id,
@@ -457,6 +469,167 @@ class StripeService:
             "currency": currency,
             "invoice_id": invoice_id,
         }
+
+    @staticmethod
+    def _payable_minor_units(invoice: Invoice, currency: str):
+        """(balance, amount in minor units) to charge; refuses an amount below one minor unit."""
+        balance = Decimal(str(invoice.balance_due if invoice.balance_due is not None else invoice.total_amount or 0))
+        amount = _to_cents(balance, currency)
+        if amount <= 0:
+            raise BadRequestException("Invoice balance is below the minimum payable amount")
+        return balance, amount
+
+    def _lock_payable_invoice(self, organization_id: int, invoice_id: int) -> Invoice:
+        """C2: lock the invoice row (SELECT ... FOR UPDATE) so two payment requests for one invoice run one after
+        the other, and re-read it after the lock (the balance or stored attempts may have changed meanwhile).
+        Nothing may commit between here and saving the new attempt id: a commit releases the lock."""
+        from app.core.exceptions import NotFoundException
+
+        invoice = (
+            self.db.query(Invoice)
+            .filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id)
+            .populate_existing()
+            .with_for_update()
+            .one_or_none()
+        )
+        if invoice is None:
+            raise NotFoundException("Invoice not found")
+        self._validate_invoice_payable(invoice)
+        return invoice
+
+    def _single_payable_attempt(self, stripe, organization_id: int, invoice: Invoice, connected_account_id: str,
+                                want: str, currency: str, amount_minor: int, stripe_customer_id: Optional[str]):
+        """C2: the one shared step before a Checkout Session (want="session") or PaymentIntent (want="intent") is
+        created or reused. It looks at BOTH stored attempts on the connected account, the session FIRST: Stripe does
+        not let a session's own PaymentIntent be cancelled while unpaid ("you must expire the Checkout Session").
+
+        - an open attempt of the requested type with this amount and currency is returned for reuse, but only after
+          the other type is retired;
+        - an open session is expired, an unpaid PaymentIntent cancelled; if that fails, refuse;
+        - a processing attempt, or one complete but not recorded here, refuses;
+        - succeeded and recorded, expired, cancelled or missing: continue;
+        - anything that cannot be checked refuses. Never risk two payable attempts.
+        Nothing is committed here; the caller holds the invoice row lock."""
+        reusable_session = None
+        session_intent_id = None
+        session_id = invoice.stripe_checkout_session_id or None
+        if session_id:
+            try:
+                session = stripe.checkout.Session.retrieve(session_id, stripe_account=connected_account_id)
+            except Exception as exc:
+                if getattr(exc, "code", None) != "resource_missing":
+                    raise BadRequestException(
+                        "We couldn't verify the existing checkout session. Please retry in a moment."
+                    ) from exc
+                session = None
+                invoice.stripe_checkout_session_id = None     # saved with the next attempt id, never on its own
+            if session is not None:
+                status = getattr(session, "status", None)
+                session_intent_id = _stripe_object_id(getattr(session, "payment_intent", None))
+                if status == "open":
+                    if (want == "session"
+                            and getattr(session, "amount_total", None) == amount_minor
+                            and str(getattr(session, "currency", "")).lower() == currency):
+                        reusable_session = session
+                    else:
+                        # Another type is wanted, or the balance or currency changed since it was created.
+                        try:
+                            stripe.checkout.Session.expire(session.id, stripe_account=connected_account_id)
+                        except Exception as exc:
+                            raise BadRequestException(
+                                "We couldn't safely replace the existing checkout session. Please retry in a moment."
+                            ) from exc
+                elif status == "complete":
+                    # Stripe: "Payment processing may still be in progress". Continue only once it is recorded here.
+                    if not (session_intent_id and self._intent_recorded(organization_id, session_intent_id)):
+                        raise BadRequestException(self._PROCESSING_MESSAGE)
+                elif status != "expired":
+                    raise BadRequestException(
+                        "We couldn't verify the existing checkout session. Please retry in a moment."
+                    )
+
+        intent_id = invoice.stripe_payment_intent_id or None
+        reusable_intent = None
+        if intent_id:
+            session_owned = bool(session_intent_id) and intent_id == session_intent_id
+            if not (session_owned and reusable_session is not None):     # the reused session's own attempt stays
+                # Read AFTER the session was dealt with: expiring a session ends its PaymentIntent too.
+                reusable_intent = self._reuse_or_retire_payment_intent(
+                    stripe, organization_id, invoice, intent_id, connected_account_id, currency, amount_minor,
+                    stripe_customer_id, may_reuse=(want == "intent" and not session_owned),
+                    may_cancel=not session_owned,
+                )
+        return reusable_session if want == "session" else reusable_intent
+
+    def _intent_recorded(self, organization_id: int, payment_intent_id: str) -> bool:
+        return (
+            self.db.query(Payment.id)
+            .filter(Payment.organization_id == organization_id, Payment.stripe_payment_intent_id == payment_intent_id)
+            .first()
+            is not None
+        )
+
+    _UNPAID_INTENT_STATUSES = ("requires_payment_method", "requires_confirmation", "requires_action")
+
+    @staticmethod
+    def _payment_intent_key(organization_id: int, invoice_id: int, currency: str, amount_minor: int,
+                            payment_method_id: Optional[str], previous_intent_id: Optional[str]) -> str:
+        """B4: idempotency key of one payment attempt. The variable part is hashed: short, and it carries no
+        payment method id or other identifier in clear."""
+        import hashlib
+
+        material = "|".join([str(currency).lower(), str(int(amount_minor)), payment_method_id or "",
+                             previous_intent_id or "first"])
+        return f"pi-{organization_id}-{invoice_id}-{hashlib.sha256(material.encode()).hexdigest()[:32]}"
+
+    def _reuse_or_retire_payment_intent(self, stripe, organization_id: int, invoice: Invoice, previous_id: str,
+                                        connected_account_id: str, currency: str, amount_minor: int,
+                                        stripe_customer_id: Optional[str], *, may_reuse: bool = True,
+                                        may_cancel: bool = True):
+        """B4: the stored attempt, returned when it can still be paid for exactly this amount; otherwise retired
+        (cancelled) or refused so that two payable attempts never exist. Returns the reusable PaymentIntent or None
+        (create a new one).
+
+        C2: may_reuse is False when a Checkout Session is wanted. may_cancel is False for a Checkout Session's own
+        PaymentIntent: Stripe does not allow cancelling it, and once its session has expired it cannot be paid
+        ("You can't confirm or cancel the PaymentIntent for a Checkout Session"), so an unpaid one is left as it is."""
+        try:
+            existing = stripe.PaymentIntent.retrieve(previous_id, stripe_account=connected_account_id)
+        except Exception as exc:
+            if getattr(exc, "code", None) == "resource_missing":
+                return None
+            raise BadRequestException(
+                "We couldn't verify the existing payment attempt. Please retry in a moment."
+            ) from exc
+        status = getattr(existing, "status", None)
+        if status in self._UNPAID_INTENT_STATUSES:
+            existing_customer = getattr(existing, "customer", None)
+            existing_customer = getattr(existing_customer, "id", existing_customer)
+            if (may_reuse
+                    and getattr(existing, "amount", None) == amount_minor
+                    and str(getattr(existing, "currency", "")).lower() == currency
+                    and existing_customer == stripe_customer_id):
+                return existing
+            if not may_cancel:
+                return None
+            try:
+                stripe.PaymentIntent.cancel(previous_id, stripe_account=connected_account_id)
+            except Exception as exc:
+                raise BadRequestException(
+                    "We couldn't safely replace the existing payment attempt. Please retry in a moment."
+                ) from exc
+            return None
+        if status in ("processing", "requires_capture"):
+            raise BadRequestException(
+                "This invoice payment is already processing. Refresh the invoice in a few moments."
+            )
+        if status == "succeeded":
+            if not self._intent_recorded(organization_id, previous_id):
+                raise BadRequestException("Payment received for this invoice. Refresh it shortly.")
+            return None
+        if status == "canceled":
+            return None
+        raise BadRequestException("We couldn't verify the existing payment attempt. Please retry in a moment.")
 
     def list_payment_methods(self, organization_id: int, customer_id: int) -> Dict[str, Any]:
         # R3 follow-up 3: the customer is looked up (organization-scoped, 404 when it is another tenant's or does
@@ -1018,6 +1191,14 @@ class StripeService:
             return self._finalize_event(event_id, org_id, "processed", None, None, event_type, event_account)
         try:
             result = handler(data_object, org_id, event_account)
+        except PaymentHold as hold:
+            # B1: stored safely and acknowledged; quarantined (never `failed`, so it is not retried into a dead
+            # letter) and a person is alerted. An operator replay reaches the same hold again.
+            self.db.rollback()
+            logger.warning("[stripe] Webhook %s (%s) held: %s", event_id, event_type, hold.reason)
+            self._report_payment_hold_attention(org_id, event_id, event_type, hold)
+            return self._finalize_event(event_id, org_id, "quarantined", {"action": "held", "reason": hold.reason},
+                                        hold.reason, event_type, event_account)
         except Exception as e:
             logger.exception("[stripe] Webhook %s (%s) handler failed", event_id, event_type)
             self.db.rollback()
@@ -1316,6 +1497,142 @@ class StripeService:
 
     # ── Payment recording shared by the money-movement handlers ────────────
 
+    def _expected_currency(self, document_currency: Optional[str]) -> Optional[str]:
+        """The currency a payment for this document must be in: its own currency, else the same resolution that
+        creates the charge (_resolve_and_validate_currency). None when that resolution refuses."""
+        if document_currency and str(document_currency).strip():
+            return str(document_currency).strip().upper()
+        try:
+            return self._resolve_and_validate_currency(None).upper()
+        except BadRequestException:
+            return None
+
+    def _verified_payment_amount(self, document_currency: Optional[str], minor_amount: Any,
+                                 event_currency: Any, invoice_id: Optional[int] = None) -> Optional[Decimal]:
+        """B1: the amount a webhook may book, checked BEFORE any side effect. Returns the amount, None for a zero
+        amount (record nothing), or raises PaymentHold. Never converts a currency."""
+        expected = self._expected_currency(document_currency)
+        got = str(event_currency).strip().upper() if event_currency is not None else ""
+        if not got:
+            raise PaymentHold(f"Payment currency is missing (invoice currency {expected or 'unknown'})", invoice_id)
+        if expected is None:
+            raise PaymentHold(f"Invoice currency cannot be resolved; payment currency is {got}", invoice_id)
+        if got != expected:
+            raise PaymentHold(f"Payment currency {got} does not match invoice currency {expected}", invoice_id)
+        if minor_amount is None or (isinstance(minor_amount, str) and not minor_amount.strip()):
+            raise PaymentHold("Payment amount is missing", invoice_id)
+        if isinstance(minor_amount, bool):
+            raise PaymentHold("Payment amount is not a whole number of minor units", invoice_id)
+        try:
+            value = Decimal(str(minor_amount))
+        except (InvalidOperation, ValueError):
+            raise PaymentHold("Payment amount is not a whole number of minor units", invoice_id)
+        if not value.is_finite() or value != value.to_integral_value():
+            raise PaymentHold("Payment amount is not a whole number of minor units", invoice_id)
+        if value < 0:
+            raise PaymentHold("Payment amount is negative", invoice_id)
+        if value == 0:
+            return None
+        return _from_cents(int(value), expected)
+
+    # UK Part D, D6 (see close_payment_links at the end of this module)
+    def _close_payment_links(self, invoice: Invoice, reason: str) -> dict:
+        organization_id = invoice.organization_id
+        closed, problems = [], []
+        try:
+            account = self._connected_account_id(organization_id)
+            stripe = _stripe_module()
+        except Exception:
+            problems.append(("connection", "the Stripe connection is not active, so the link could not be closed"))
+            account = stripe = None
+        session_id = invoice.stripe_checkout_session_id or None
+        session_intent = None
+        if stripe is not None and session_id:
+            try:
+                session = stripe.checkout.Session.retrieve(session_id, stripe_account=account)
+                status = getattr(session, "status", None)
+                session_intent = _stripe_object_id(getattr(session, "payment_intent", None))
+                if status == "open":
+                    stripe.checkout.Session.expire(session_id, stripe_account=account)
+                    closed.append("checkout_session")
+                elif status == "complete" and not (session_intent and self._intent_recorded(organization_id, session_intent)):
+                    problems.append((session_id, "a Checkout payment is already complete or processing in Stripe"))
+            except Exception as exc:
+                if getattr(exc, "code", None) != "resource_missing":
+                    problems.append((session_id, "the Checkout Session could not be checked or closed"))
+        intent_id = invoice.stripe_payment_intent_id or None
+        if stripe is not None and intent_id and intent_id != session_intent:
+            try:
+                intent = stripe.PaymentIntent.retrieve(intent_id, stripe_account=account)
+                status = getattr(intent, "status", None)
+                if status in self._UNPAID_INTENT_STATUSES:
+                    stripe.PaymentIntent.cancel(intent_id, stripe_account=account)
+                    closed.append("payment_intent")
+                elif status in ("processing", "requires_capture"):
+                    problems.append((intent_id, "a payment is already processing in Stripe"))
+                elif status == "succeeded" and not self._intent_recorded(organization_id, intent_id):
+                    problems.append((intent_id, "Stripe shows a payment that is not recorded here"))
+            except Exception as exc:
+                if getattr(exc, "code", None) != "resource_missing":
+                    problems.append((intent_id, "the payment attempt could not be checked or cancelled"))
+        for attempt, why in problems:
+            self._report_link_close_attention(organization_id, invoice, attempt, why, reason)
+        return {"result": "attention" if problems else ("closed" if closed else "nothing"), "closed": closed,
+                "problems": [why for _, why in problems]}
+
+    def _report_link_close_attention(self, organization_id: int, invoice: Invoice, attempt: str, why: str,
+                                     reason: str) -> None:
+        """One Attention item per invoice and attempt: a repeat updates it, never a duplicate. Invoice number, reason
+        and plain text only: no payment ids, tokens or customer data."""
+        import hashlib
+
+        try:
+            from app.modules.super_admin.attention_service import AttentionService
+            from app.modules.super_admin.models import AttentionSeverity
+
+            key = hashlib.sha256(f"{invoice.id}:{attempt}".encode()).hexdigest()[:24]
+            AttentionService(self.db).report_or_update(
+                source=LINK_CLOSE_ATTENTION_SOURCE,
+                source_key=f"{LINK_CLOSE_ATTENTION_SOURCE}:{key}",
+                title=f"Payment link still open: invoice {invoice.invoice_number}",
+                description=(
+                    f"Invoice {invoice.invoice_number} was {reason}, but {why}. The {reason} stands. A person must "
+                    "check the payment in Stripe and, if money is taken that is no longer due, refund it."
+                ),
+                base_severity=AttentionSeverity.P1,
+                organization_id=organization_id,
+            )
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            logger.exception("[stripe] Failed to report payment-link Attention item for invoice id %s", invoice.id)
+
+    def _report_payment_hold_attention(self, organization_id: Optional[int], event_id: Optional[str],
+                                       event_type: Optional[str], hold: "PaymentHold") -> None:
+        """B1: P1 Attention item for a held payment event (one per event; a replay counts another occurrence).
+        Only the event id, type, invoice id and the short reason: never the payload or any token."""
+        try:
+            from app.modules.super_admin.attention_service import AttentionService
+            from app.modules.super_admin.models import AttentionSeverity
+
+            where = f" for invoice id {hold.invoice_id}" if hold.invoice_id else ""
+            AttentionService(self.db).report_or_update(
+                source="stripe_payment_held",
+                source_key=f"stripe_payment_held:{event_id}",
+                title=f"Stripe payment held: {event_type} {event_id}",
+                description=(
+                    f"{hold.reason}{where}. Nothing was recorded, allocated, converted or refunded. "
+                    "The customer's money may already have been taken in Stripe: a person must review this payment "
+                    "and, if it should not stand, refund it in Stripe."
+                ),
+                base_severity=AttentionSeverity.P1,
+                organization_id=organization_id,
+            )
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            logger.exception("[stripe] Failed to report Attention item for held event %s", event_id)
+
     def _record_cleared_payment(
         self,
         organization_id: int,
@@ -1338,9 +1655,10 @@ class StripeService:
         hold a real `pi_...` id or NULL (other code, including the
         reconciliation engine, relies on that invariant).
         """
-        amount = amount or Decimal(str(invoice.balance_due if invoice.balance_due is not None else invoice.total_amount or 0))
-        if amount <= 0:
-            raise BadRequestException("Cannot record a zero-amount payment")
+        # B1: every caller is a webhook handler and passes the amount it verified (_verified_payment_amount). There
+        # is no fallback to the invoice balance: a missing amount must never book the whole balance.
+        if amount is None or Decimal(str(amount)) <= 0:
+            raise BadRequestException("Cannot record a payment without a verified positive amount")
         customer_id = invoice.customer_id
         payment_number = self.sequence_service.next_number(
             organization_id, "payment", "PAY-", NumberFormat.PREFIX_YYYY_SEQ, SequenceReset.ANNUALLY,
@@ -1453,6 +1771,11 @@ class StripeService:
         ).first()
         if invoice is None:
             return {"action": "ignored", "reason": "invoice not found for the given organization_id"}
+        # B1: verify currency and amount before any side effect (P11: what the customer actually paid).
+        paid_amount = self._verified_payment_amount(invoice.currency, data_object.get("amount_total"),
+                                                    data_object.get("currency"), invoice.id)
+        if paid_amount is None:
+            return {"action": "ignored", "reason": f"zero amount (payment_status={data_object.get('payment_status')})"}
         payment_intent_id = data_object.get("payment_intent")
         charge_id = None
         if payment_intent_id:
@@ -1467,16 +1790,9 @@ class StripeService:
         invoice.stripe_checkout_session_id = data_object.get("id")
         if data_object.get("invoice"):
             invoice.stripe_invoice_id = data_object.get("invoice")
-        # P11: record what the customer actually paid (amount_total), not the
-        # invoice balance at webhook time. If it exceeds the balance (credit note
-        # applied after the session was created, or PSP tax added by Stripe), the
-        # excess stays as an unapplied payment (never dropped, never auto-refunded).
-        # Only trusted when the session currency matches the invoice currency.
-        paid_amount = None
-        session_total = data_object.get("amount_total")
-        session_currency = str(data_object.get("currency") or "").upper()
-        if session_total and session_currency == str(invoice.currency or "").upper():
-            paid_amount = _from_cents(session_total, invoice.currency)
+        # P11: record what the customer actually paid (amount_total, verified above), not the invoice balance at
+        # webhook time. If it exceeds the balance (credit note applied after the session was created, or PSP tax
+        # added by Stripe), the excess stays as an unapplied payment (never dropped, never auto-refunded).
         payment = self._record_cleared_payment(
             organization_id=invoice.organization_id,
             invoice=invoice,
@@ -1518,11 +1834,18 @@ class StripeService:
             # identifier we ourselves stored on exactly one of our own
             # invoices — a trustworthy tenant-resolution path independent of
             # the (possibly missing/wrong) event metadata organization_id.
-            invoice = self.db.query(Invoice).filter(
-                Invoice.stripe_payment_intent_id == payment_intent_id,
-            ).first()
+            fallback = self.db.query(Invoice).filter(Invoice.stripe_payment_intent_id == payment_intent_id)
+            if organization_id:
+                # B1: when the event's tenant is known, the stored id may only find that tenant's invoice.
+                fallback = fallback.filter(Invoice.organization_id == int(organization_id))
+            invoice = fallback.first()
         if invoice is None:
             return {"action": "ignored", "reason": "no matching invoice"}
+        # B1: verify currency and amount before any side effect, including clearing a PROCESSING payment.
+        amount = self._verified_payment_amount(invoice.currency, data_object.get("amount_received"),
+                                               data_object.get("currency"), invoice.id)
+        if amount is None:
+            return {"action": "ignored", "reason": "zero amount received"}
 
         # The invoice fallback above may establish the tenant when legacy
         # processor metadata is absent. Use that trusted local ownership for
@@ -1553,8 +1876,6 @@ class StripeService:
 
         latest_charge = data_object.get("latest_charge")
         charge_id = latest_charge if isinstance(latest_charge, str) else None
-        amount_cents = data_object.get("amount_received")
-        amount = _from_cents(amount_cents, invoice.currency) if amount_cents else None
         pm_data = data_object.get("payment_method")
         pm_id = pm_data if isinstance(pm_data, str) else None
         payment = self._record_cleared_payment(
@@ -1615,9 +1936,11 @@ class StripeService:
                 Invoice.organization_id == int(organization_id),
             ).first()
         if invoice is None and data_object.get("id"):
-            invoice = self.db.query(Invoice).filter(
-                Invoice.stripe_invoice_id == data_object.get("id"),
-            ).first()
+            fallback = self.db.query(Invoice).filter(Invoice.stripe_invoice_id == data_object.get("id"))
+            if organization_id:
+                # B1: when the event's tenant is known, the stored id may only find that tenant's invoice.
+                fallback = fallback.filter(Invoice.organization_id == int(organization_id))
+            invoice = fallback.first()
         if invoice is None and metadata.get("subscription_id"):
             try:
                 sub_id = int(metadata["subscription_id"])
@@ -1626,11 +1949,20 @@ class StripeService:
             if sub_id and organization_id:
                 sub = self.subscription_service.get_subscription(sub_id, int(organization_id))
                 if sub:
+                    # B1: check the payment against the subscription's currency BEFORE generating an invoice.
+                    if self._verified_payment_amount(getattr(sub, "currency", None), data_object.get("amount_paid"),
+                                                     data_object.get("currency")) is None:
+                        return {"action": "ignored", "reason": "zero amount paid"}
                     result = self.subscription_service.generate_invoice(sub_id, int(organization_id), SYSTEM_ACTOR)
                     if not result.get("skipped"):
                         invoice = self.invoice_service.get_invoice(result["invoice_id"], int(organization_id))
         if invoice is None:
             return {"action": "ignored", "reason": "no matching local invoice"}
+        # B1: verify currency and amount before any side effect.
+        paid = self._verified_payment_amount(invoice.currency, data_object.get("amount_paid"),
+                                             data_object.get("currency"), invoice.id)
+        if paid is None:
+            return {"action": "ignored", "reason": "zero amount paid"}
         payment_intent_id = data_object.get("payment_intent")
         # WEB-4: some invoice.paid events carry NO PaymentIntent at all (e.g.
         # non-card subscription invoices paid via a source with no PI, such
@@ -1650,7 +1982,7 @@ class StripeService:
             organization_id=invoice.organization_id,
             invoice=invoice,
             payment_intent_id=payment_intent_id,
-            amount=_from_cents(data_object.get("amount_paid"), invoice.currency) if data_object.get("amount_paid") else None,
+            amount=paid,
             notes=f"Stripe invoice {data_object.get('id')} paid",
             idempotency_key=fallback_idempotency_key,
         )
@@ -2062,3 +2394,27 @@ class StripeService:
                 "[stripe] Failed to report Attention Engine item for lost dispute %s",
                 dispute.gateway_dispute_id,
             )
+
+
+# ── UK Part D, D6: close payment links when an invoice is no longer due ──────────────────────────────────────────────
+
+LINK_CLOSE_ATTENTION_SOURCE = "stripe_payment_link_close"
+
+
+def close_payment_links(db: Session, organization_id: int, invoice_id: int, reason: str) -> dict:
+    """Close the invoice's open Checkout Session and unpaid PaymentIntent, after it was cancelled, voided, written off,
+    paid another way (bank transfer, manual payment, credit note, credit balance) or its link was revoked.
+
+    Runs AFTER the caller's commit and never raises: a Stripe failure must not undo the cancellation or the payment.
+    A failure, or a payment already processing, raises one Attention item per attempt (a repeat updates it).
+    Not for the Stripe payment that paid the invoice: that attempt is the one being paid.
+    Returns {"result": "nothing" | "closed" | "attention", "closed": [...], "problems": [...]} (no ids or tokens)."""
+    try:
+        invoice = db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id).first()
+        if invoice is None or not (invoice.stripe_checkout_session_id or invoice.stripe_payment_intent_id):
+            return {"result": "nothing", "closed": [], "problems": []}          # no Stripe call at all
+        return StripeService(db)._close_payment_links(invoice, reason)
+    except Exception:
+        db.rollback()
+        logger.exception("[stripe] Closing payment links failed for invoice id %s", invoice_id)
+        return {"result": "attention", "closed": [], "problems": ["unexpected error"]}
