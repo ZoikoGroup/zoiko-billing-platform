@@ -63,7 +63,7 @@ approve anything: sign-offs are made by the people named, in the app. Longer pro
 
 Super Admin → **Tax Control Center**:
 
-- [ ] **Source register**: S11, UK-04 and UK-06 approved (two people).
+- [ ] **Source register**: UK-01 (gov.uk/vat-rates, the page that states 20%, 5% and 0%), S11, UK-04 and UK-06 approved (two people).
 - [ ] **Rates & change review**: the UK rates approved and published from the sources.
 - [ ] **Rule packs**: UK VAT rule version 3 (`UkVatDomesticServicesV3`) reviewed, golden cases signed, published.
 - [ ] **Tax codes**: the UK service and digital-service codes created.

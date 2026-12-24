@@ -507,7 +507,7 @@ def _message(exc: Exception) -> str:
 # ── D5: Zoiko's side. A read-only checklist for the Super Admin before a country is switched on ───────────────────────
 
 LAUNCH = {
-    "GB": {"sources": ("S11", "UK-04", "UK-06"), "pack_version": "3", "pilot_country": "UK"},
+    "GB": {"sources": ("UK-01", "S11", "UK-04", "UK-06"), "pack_version": "3", "pilot_country": "UK"},
 }
 
 

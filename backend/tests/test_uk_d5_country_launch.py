@@ -41,3 +41,12 @@ def test_reading_the_list_changes_nothing(db_session):
     snapshot = [(r.id, r.status) for r in db_session.query(TaxRulePackVersion).all()]
     country_launch(db_session, "GB")
     assert [(r.id, r.status) for r in db_session.query(TaxRulePackVersion).all()] == snapshot
+
+
+def test_the_sources_row_includes_uk01_the_page_that_states_the_rates(db_session):
+    """S11 lists what is zero-rated, reduced-rated or exempt but does not state the 20% / 5% / 0% figures; UK-01
+    (gov.uk/vat-rates) does, so the rates depend on it and the checklist names it."""
+    build_world(db_session, org_code="D5U")
+    row = {r["key"]: r for r in country_launch(db_session, "GB")["rows"]}["sources"]
+    assert row["label"].startswith("Sources UK-01, S11, UK-04, UK-06")
+    assert "UK-01" in (row["detail"] or "")
