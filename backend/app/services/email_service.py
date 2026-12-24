@@ -430,6 +430,10 @@ def _classify_smtp_exception(exc: Exception) -> str:
     # rather than relying on incidentally carrying a 5xx code.
     if isinstance(exc, _PERMANENT_SMTP_EXCEPTIONS):
         return "permanent"
+    # A provider sending limit lasts until its reset: re-sending seconds later only spends more of the quota, so it
+    # fails once (and is logged as "sending limit reached"). Other temporary errors keep their retries below.
+    if isinstance(exc, smtplib.SMTPException) and is_sending_limit_error(exc):
+        return "permanent"
     # SMTPConnectError is also an SMTPResponseException subclass but must
     # always be treated as transient regardless of the code it carries.
     if isinstance(exc, _TRANSIENT_SMTP_EXCEPTIONS):

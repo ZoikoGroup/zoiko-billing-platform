@@ -29,7 +29,8 @@ FROM = "info@zoikoone.test"
 PLATFORM_REPLY = "support@zoikobilling.test"
 ORG_NAME = "Acme Tenant Ltd"
 SENT = []                       # (mail_from, rcpt_to, message)
-REFUSE = {}                     # {"stage": "sender" | "recipient" | "limit", "limit_reply": (code, text)}
+REFUSE = {}                     # {"stage": "sender" | "recipient" | "limit" | "busy", "limit_reply": (code, text)}
+ATTEMPTS = []                   # every sendmail call, refused or not
 
 
 class FakeSMTP:
@@ -49,7 +50,10 @@ class FakeSMTP:
         pass
 
     def sendmail(self, frm, to, raw):
+        ATTEMPTS.append(to)
         stage = REFUSE.get("stage")
+        if stage == "busy" and len(ATTEMPTS) < 3:          # an ordinary temporary refusal, gone by the third attempt
+            raise smtplib.SMTPDataError(421, b"4.3.2 Service not available, closing transmission channel")
         if stage == "limit":
             code, text = REFUSE["limit_reply"]
             raise smtplib.SMTPDataError(code, text.encode())
@@ -81,6 +85,7 @@ def db_session():
 def _smtp(monkeypatch):
     SENT.clear()
     REFUSE.clear()
+    ATTEMPTS.clear()
     monkeypatch.setattr("smtplib.SMTP", FakeSMTP)
     monkeypatch.setattr("smtplib.SMTP_SSL", FakeSMTP)
     monkeypatch.setattr(email_service, "_RETRY_BACKOFF_SECONDS", (0, 0))
@@ -228,3 +233,42 @@ def test_the_24_hour_limit_reply_is_labelled_with_the_address_masked(db_session)
         db=db_session, organization_id=org.id, template_body="<p>Invoice</p>", event_id="inv-lim-1")
     message = _last_audit(db_session).error_message
     assert message == "sending limit reached: SMTP 421 4.7.0 Account <address> exceeded its 24-hour sending limit"
+
+
+def _invoice(db, code, event_id):
+    org = make_organization(db, code=code)
+    return email_service.send_approval_email(
+        "customer@example.com", None, {"subject": "Invoice", "template_id": "ZB-INV-006", "invoice_number": "INV-1",
+                                       "total_amount": "10.00"},
+        db=db, organization_id=org.id, template_body="<p>Invoice</p>", event_id=event_id)
+
+
+@pytest.mark.parametrize("reply", [LIMIT_24H, GMAIL_LIMIT, (421, "4.7.0 Temporary rate limit for this account")])
+def test_a_sending_limit_reply_is_tried_once_and_logged(db_session, reply):
+    REFUSE.update(stage="limit", limit_reply=reply)
+    assert not _invoice(db_session, "ONE", "inv-once-1")
+    assert len(ATTEMPTS) == 1                      # no quick re-sends, even for a 4xx limit reply
+    audit = _last_audit(db_session)
+    assert audit.status == "FAILED" and audit.error_message.startswith("sending limit reached: SMTP")
+
+
+def test_other_temporary_errors_keep_their_retries(db_session):
+    REFUSE.update(stage="busy")
+    assert _invoice(db_session, "BSY", "inv-busy-1")
+    assert len(ATTEMPTS) == 3 and len(SENT) == 1   # two temporary refusals, delivered on the third attempt
+    assert _last_audit(db_session).status == "SENT"
+
+
+def test_a_shared_bulk_connection_also_tries_a_sending_limit_once():
+    class Conn:
+        calls = 0
+
+        def sendmail(self, *a):
+            Conn.calls += 1
+            raise smtplib.SMTPDataError(421, b"4.7.0 Account exceeded its 24-hour sending limit")
+
+    with pytest.raises(smtplib.SMTPDataError):
+        email_service._send_with_retry({}, email_lib.message_from_string("Subject: x\n\nbody"), FROM, "a@example.com",
+                                       smtp_connection=Conn())
+    assert Conn.calls == 1
+    assert email_service._classify_smtp_exception(smtplib.SMTPDataError(421, b"4.3.2 Service not available")) == "transient"
