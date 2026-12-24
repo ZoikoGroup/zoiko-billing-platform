@@ -246,7 +246,7 @@ def dispatch_email(
         _log(
             db, meta, event_name, organization_id, recipient_email,
             CommunicationLogStatus.SKIPPED_INACTIVE, correlation_id,
-            reason="template not active",
+            reason="template not active" if not meta.active else "template switched off",
         )
         db.commit()
         return
