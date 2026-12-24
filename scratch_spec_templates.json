@@ -106,14 +106,14 @@
   "ZB-SEC-003": {
     "template_id": "ZB-SEC-003",
     "tier": "T0",
-    "title": "Sign-in verification code",
-    "trigger": "identity.signin_code_issued",
+    "title": "Password reset requested",
+    "trigger": "identity.password_reset_requested",
     "recipient": "Account user or recovery contact",
     "sender": "Zoiko Billing Security",
-    "subject": "Your Zoiko Billing sign-in code",
-    "preheader": "Review this Zoiko Billing security event.",
-    "body": "Hello {{recipient.first_name | default:\"there\"}},\nA Zoiko Billing security event was recorded for your account: sign-in verification code.\nReview the event details below. If the activity was not authorized, secure the account immediately through the official Zoiko Billing application or support route.",
-    "primary_action": "Continue sign-in",
+    "subject": "Reset your Zoiko Billing password",
+    "preheader": "Use the link in this email to reset your Zoiko Billing password.",
+    "body": "Hello {{recipient.first_name | default:\"there\"}},\nA password reset was requested for your Zoiko Billing account.\nUse the button below to choose a new password. The link works once and expires in 24 hours. If you did not ask for this, ignore this email; your password stays the same.",
+    "primary_action": "Reset password",
     "control": "No marketing, cross-sell, complete IP address, password, authentication secret, or sensitive recovery evidence. Links must be signed, single-purpose, short-lived, and anti-enumeration safe."
   },
   "ZB-SEC-004": {
