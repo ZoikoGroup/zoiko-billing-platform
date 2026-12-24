@@ -217,7 +217,7 @@ def record_direct_send(
         text = None if ok else (reason or (f"send raised {error_class}" if error_class else "SMTP send returned False"))
         db.add(CommunicationLog(
             template_id=template_id, event_name=event_name, organization_id=organization_id,
-            recipient_email=recipient_email,
+            recipient_email=(recipient_email or "").strip().lower(),
             status=status or (CommunicationLogStatus.SENT if ok else CommunicationLogStatus.FAILED), reason=text,
         ))
         db.commit()
@@ -240,6 +240,7 @@ def dispatch_email(
     correlation_id: Optional[str] = None,
     idempotency_key: Optional[str] = None,
 ) -> None:
+    recipient_email = (recipient_email or "").strip().lower()    # stored and compared trimmed, lower-cased
     meta = get_template_meta(template_id)  # raises KeyError on unknown id
 
     if not meta.active or not NotificationTemplateStateService(db).is_enabled(template_id):
@@ -300,6 +301,23 @@ def dispatch_email(
         _execute_send(*args)
 
 
+def _legacy_failure_reason(db: Session, send_row_id: int) -> Optional[str]:
+    """What the legacy engine recorded for this send (SMTP stage, reply code and the server's short message, addresses
+    masked; see email_service.describe_smtp_error), or its status when it did not try (duplicate, suppressed)."""
+    try:
+        from app.services.email_foundation.models import CommunicationAuditLog
+
+        row = (db.query(CommunicationAuditLog)
+               .filter(CommunicationAuditLog.event_id == f"notification-send:{send_row_id}")
+               .order_by(CommunicationAuditLog.id.desc()).first())
+        if row is None:
+            return None
+        return row.error_message or row.suppression_reason or str(row.status)
+    except Exception:                                                  # noqa: BLE001 - the reason is a courtesy
+        db.rollback()
+        return None
+
+
 def _execute_send(
     send_row_id: int,
     template_id: str,
@@ -326,6 +344,7 @@ def _execute_send(
             # The legacy engine sees only the ZB-GEN-000 carrier, so the decision for the REAL template is passed explicitly,
             # True or False (a tenant's mail to its own customers keeps the tenant's branding).
             send_context[_PLATFORM_BRANDING_KEY] = uses_platform_branding(template_id, organization_id)
+            send_context["_audit_template_id"] = template_id     # the delivery page shows ZB-SEC-003, not the carrier
             ok = bool(send_approval_email(
                 recipient_email,
                 template_name=None,
@@ -339,7 +358,7 @@ def _execute_send(
                 event_id=f"notification-send:{send_row_id}",
             ))
             if not ok:
-                reason = "SMTP send returned False"
+                reason = _legacy_failure_reason(db, send_row_id) or "SMTP send returned False"
         except Exception as exc:
             db.rollback()
             logger.exception(

@@ -13,6 +13,16 @@ describe("explainFailure", () => {
     expect(explainFailure({ status: "SUPPRESSED", suppression_reason: "weird_reason" }).cause).toBe("Blocked: weird reason");
   });
 
+  it("tells a refused sender from a missing recipient (a 550 is not always the recipient)", () => {
+    const sender = explainFailure({ status: "FAILED", error_message: "sender refused: SMTP 550 5.7.60 SMTP; Client does not have permissions to send as this sender" });
+    expect(sender.key).toBe("sender_refused");
+    const rcpt = explainFailure({ status: "FAILED", error_message: "recipient refused: SMTP 550 5.1.10 RESOLVER.ADR.RecipientNotFound; Recipient not found" });
+    expect(rcpt.cause).toBe("Recipient address doesn't exist");
+    const content = explainFailure({ status: "FAILED", error_message: "message refused: SMTP 550 5.7.1 Message rejected" });
+    expect(content.key).toBe("smtp_refused");
+    expect(explainFailure({ status: "FAILED", error_message: "SMTP 550" }).key).toBe("smtp_refused");
+  });
+
   it("falls back without inventing a cause", () => {
     expect(explainFailure({ status: "FAILED", error_message: "kaboom" }).cause).toBe("Sending failed");
   });

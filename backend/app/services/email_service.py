@@ -444,6 +444,42 @@ def _classify_smtp_exception(exc: Exception) -> str:
     return "permanent"
 
 
+_EMAIL_IN_TEXT = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_AUDIT_TEMPLATE_KEY = "_audit_template_id"      # the real template behind the notification pipeline's ZB-GEN-000 carrier
+
+
+def normalize_recipient(email) -> str:
+    """Recipient addresses are sent and compared trimmed and lower-cased (a stray space or capital in a stored address
+    must never change where a mail goes or how it is de-duplicated)."""
+    return (email or "").strip().lower()
+
+
+def _smtp_text(value) -> str:
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    text = " ".join(str(value or "").split())
+    return _EMAIL_IN_TEXT.sub("<address>", text)[:200]
+
+
+def describe_smtp_error(exc: Exception) -> str:
+    """The SMTP stage, reply code and the server's short message, so the delivery page can tell "sender refused" from
+    "recipient refused" from "message refused". Addresses are masked and the text is cut to 200 characters; the SMTP
+    password never appears in a server reply or here."""
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        refused = list((exc.recipients or {}).values())
+        code, message = refused[0] if refused else (None, b"")
+        return f"recipient refused: SMTP {code} {_smtp_text(message)}".strip()
+    if isinstance(exc, smtplib.SMTPSenderRefused):
+        return f"sender refused: SMTP {exc.smtp_code} {_smtp_text(exc.smtp_error)}".strip()
+    if isinstance(exc, smtplib.SMTPDataError):
+        return f"message refused: SMTP {exc.smtp_code} {_smtp_text(exc.smtp_error)}".strip()
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return f"login refused: SMTP {exc.smtp_code} {_smtp_text(exc.smtp_error)}".strip()
+    if isinstance(exc, smtplib.SMTPResponseException):
+        return f"SMTP {exc.smtp_code} {_smtp_text(exc.smtp_error)}".strip()
+    return f"{type(exc).__name__}: {_smtp_text(exc)}"
+
+
 def _send_with_retry(smtp: dict, msg, envelope_from: str, recipient: str, smtp_connection=None, template_name: str = "") -> None:
     """Sends `msg` via SMTP. Raises the final exception if every attempt is
     exhausted (or immediately, for a permanent failure -- never retried).
@@ -717,7 +753,9 @@ def _deliver_smtp_standalone(
     from app.services.email_foundation import SendStatus, TemplateTier, CommunicationAuditLogger, get_template_definition
 
     context = context or {}
+    email = normalize_recipient(email)
     eff_template_id = template_id or context.get("template_id") or TEMPLATE_NAME_TO_ID.get(template_name, "ZB-GEN-000")
+    log_template_id = context.get(_AUDIT_TEMPLATE_KEY) or eff_template_id
     if tier is None:
         template_def = get_template_definition(eff_template_id)
         tier = template_def.tier if template_def else TemplateTier.T1
@@ -777,7 +815,7 @@ def _deliver_smtp_standalone(
                 dedupe_key=dedupe_key,
                 recipient=email,
                 organization_id=organization_id,
-                template_id=eff_template_id,
+                template_id=log_template_id,
                 event_name=eff_event_name,
                 event_id=event_id,
                 target_record_id=target_record_id,
@@ -787,21 +825,22 @@ def _deliver_smtp_standalone(
             _mark_outbox(SendStatus.SENT.value)
             return True
         except Exception as e:
-            logger.error(f"[email] Failed to send to {email} | template={template_name} | error={e}")
+            reason = describe_smtp_error(e)
+            logger.error(f"[email] Failed to send to {email} | template={template_name} | error={reason}")
             CommunicationAuditLogger.log_attempt(
                 db=db,
                 dedupe_key=dedupe_key,
                 recipient=email,
                 organization_id=organization_id,
-                template_id=eff_template_id,
+                template_id=log_template_id,
                 event_name=eff_event_name,
                 event_id=event_id,
                 target_record_id=target_record_id,
                 tier=tier,
                 status=SendStatus.FAILED,
-                error_message=str(e),
+                error_message=reason,
             )
-            _mark_outbox(SendStatus.FAILED.value, str(e))
+            _mark_outbox(SendStatus.FAILED.value, reason)
             return False
     except Exception as outer_exc:
         logger.error(
@@ -847,7 +886,9 @@ def send_approval_email(
     )
     from app.database import email_session as SessionLocal
 
+    email = normalize_recipient(email)
     template_id = context.get("template_id") or TEMPLATE_NAME_TO_ID.get(template_name, "ZB-GEN-000")
+    log_template_id = context.get(_AUDIT_TEMPLATE_KEY) or template_id     # shown on the Email delivery page
     template_def = get_template_definition(template_id)
     tier = template_def.tier if template_def else TemplateTier.T1
     family = template_def.family if template_def else "GEN"
@@ -893,7 +934,7 @@ def send_approval_email(
                 dedupe_key=dedupe_key,
                 recipient=email,
                 organization_id=organization_id,
-                template_id=template_id,
+                template_id=log_template_id,
                 event_name=eff_event_name,
                 event_id=eff_event_id,
                 target_record_id=eff_target_id,
@@ -911,7 +952,7 @@ def send_approval_email(
                 dedupe_key=dedupe_key,
                 recipient=email,
                 organization_id=organization_id,
-                template_id=template_id,
+                template_id=log_template_id,
                 event_name=eff_event_name,
                 event_id=eff_event_id,
                 target_record_id=eff_target_id,
