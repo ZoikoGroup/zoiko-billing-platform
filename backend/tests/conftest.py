@@ -87,6 +87,17 @@ def db_session():
         engine.dispose()
 
 
+@pytest.fixture(autouse=True)
+def _background_session_follows_test_db(request, monkeypatch):
+    """Applies background_session_on_test_db to EVERY test, lazily: the test's own database is only looked up if
+    something actually opens a background session, so tests that never send mail do not pay for one. A test that
+    patches app.database.SessionLocal itself still wins (its patch is applied later)."""
+    def _open(*args, **kwargs):
+        bind = request.getfixturevalue("db_session").get_bind()
+        return sessionmaker(bind=bind, autoflush=False, autocommit=False)(*args, **kwargs)
+    monkeypatch.setattr("app.database.SessionLocal", _open)
+
+
 @pytest.fixture()
 def background_session_on_test_db(db_session, monkeypatch):
     """The notification pipeline sends in its OWN session (app.database.SessionLocal), like a real background task. Under

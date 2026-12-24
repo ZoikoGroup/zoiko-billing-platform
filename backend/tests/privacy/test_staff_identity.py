@@ -23,7 +23,6 @@ from app.modules.super_admin.models import PlatformAuditLog
 from tests.conftest import make_organization
 from tests.privacy.conftest import make_super_admin  # noqa: F401
 
-pytestmark = pytest.mark.usefixtures("background_session_on_test_db")   # the pipeline's own session must see the test's rows
 
 EMAIL = "dual@zoikogroup.com"
 TENANT_PW, STAFF_PW = "Tenant-pass-123!", "Staff-pass-456!"

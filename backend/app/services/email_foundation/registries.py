@@ -209,7 +209,7 @@ TEMPLATE_REGISTRY: Dict[str, TemplateDefinition] = {
     "ZB-RPT-006": TemplateDefinition("ZB-RPT-006", TemplateTier.T2, "RPT", ['recipient_first_name'], ActivationState.STUB, 'Data quality or exception summary'),
     "ZB-SEC-001": TemplateDefinition("ZB-SEC-001", TemplateTier.T0, "SEC", ['recipient_first_name', 'verify_url'], ActivationState.STUB, 'Verify email address'),
     "ZB-SEC-002": TemplateDefinition("ZB-SEC-002", TemplateTier.T0, "SEC", ['recipient_first_name', 'signin_code'], ActivationState.STUB, 'Email address verified'),
-    "ZB-SEC-003": TemplateDefinition("ZB-SEC-003", TemplateTier.T0, "SEC", ['recipient_first_name', 'reset_url'], ActivationState.ACTIVE, 'Sign-in verification code'),
+    "ZB-SEC-003": TemplateDefinition("ZB-SEC-003", TemplateTier.T0, "SEC", ['recipient_first_name', 'reset_url'], ActivationState.ACTIVE, 'Password reset requested'),
     "ZB-SEC-004": TemplateDefinition("ZB-SEC-004", TemplateTier.T0, "SEC", ['recipient_first_name'], ActivationState.ACTIVE, 'Password reset requested'),
     "ZB-SEC-005": TemplateDefinition("ZB-SEC-005", TemplateTier.T0, "SEC", ['recipient_first_name'], ActivationState.ACTIVE, 'Password changed'),
     "ZB-SEC-006": TemplateDefinition("ZB-SEC-006", TemplateTier.T0, "SEC", ['recipient_first_name'], ActivationState.ACTIVE, 'Multi-factor authentication enabled'),

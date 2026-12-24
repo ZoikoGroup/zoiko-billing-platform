@@ -8,6 +8,8 @@ PY="${PYTHON:-.venv/Scripts/python.exe}"; [ -x "$PY" ] || PY=".venv/bin/python"
 rm -f "$DB"
 export BILLING_DATABASE_URL="sqlite:///$DB" PYTHONUTF8=1 ENVIRONMENT=development DEBUG=true
 export STRIPE_SECRET_KEY=sk_test_e2e_placeholder STRIPE_PUBLISHABLE_KEY=pk_test_e2e_placeholder
+# never send real mail from a local e2e run: a backend/.env may hold SMTP settings, and env vars win over it
+export SMTP_HOST="" SMTP_USERNAME="" SMTP_PASSWORD=""
 export MFA_ENCRYPTION_KEY="$($PY -c 'from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())')"
 export TAX_IDENTIFIER_ENCRYPTION_KEY="$($PY -c 'from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())')"
 export TAX_IDENTIFIER_HASH_KEY="$($PY -c 'import secrets;print(secrets.token_urlsafe(32))')"

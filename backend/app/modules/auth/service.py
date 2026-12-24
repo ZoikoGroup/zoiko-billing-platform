@@ -968,16 +968,26 @@ def _send_invite_email(db: Session, user: User, actor, link: str) -> bool:
     """Returns whether the SMTP send actually succeeded (send_approval_email's
     own bool) — callers must not report "invitation sent" without checking
     this; a failed send is logged (email_service) but never raises."""
+    from app.modules.notifications.service import record_direct_send
     from app.services.email_service import send_user_invite_email
 
-    return send_user_invite_email(
-        db=db,
-        email=user.email,
-        first_name=user.first_name,
-        invite_link=link,
-        invited_by=actor.full_name,
-        organization_id=user.organization_id,
-    )
+    error_class = None
+    try:
+        ok = bool(send_user_invite_email(
+            db=db,
+            email=user.email,
+            first_name=user.first_name,
+            invite_link=link,
+            invited_by=actor.full_name,
+            organization_id=user.organization_id,
+        ))
+    except Exception as exc:                                       # noqa: BLE001 - recorded below, then re-raised
+        record_direct_send(db, template_id="ZB-ORG-002", event_name="identity.invite_sent", organization_id=user.organization_id,
+                           recipient_email=user.email, ok=False, error_class=type(exc).__name__)
+        raise
+    record_direct_send(db, template_id="ZB-ORG-002", event_name="identity.invite_sent", organization_id=user.organization_id,
+                       recipient_email=user.email, ok=ok, error_class=error_class)
+    return ok
 
 
 # ── One sign-in for every account (23 Dec 2026) ─────────────────────────────

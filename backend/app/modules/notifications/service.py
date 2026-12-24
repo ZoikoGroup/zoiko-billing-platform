@@ -205,6 +205,26 @@ def _log(
     )
 
 
+def record_direct_send(
+    db: Session, *, template_id: str, event_name: str, organization_id: Optional[int], recipient_email: str,
+    ok: bool, error_class: Optional[str] = None, reason: Optional[str] = None,
+) -> None:
+    """For mail sent straight through email_service (not dispatch_email), e.g. the staff invitation: puts the outcome on
+    the Email delivery page. A failure is recorded as FAILED with the error class only (never the message); it never
+    raises, so logging can not undo the caller's work."""
+    try:
+        text = None if ok else (reason or (f"send raised {error_class}" if error_class else "SMTP send returned False"))
+        db.add(CommunicationLog(
+            template_id=template_id, event_name=event_name, organization_id=organization_id,
+            recipient_email=recipient_email,
+            status=CommunicationLogStatus.SENT if ok else CommunicationLogStatus.FAILED, reason=text,
+        ))
+        db.commit()
+    except Exception:                                                  # noqa: BLE001
+        db.rollback()
+        logger.exception("[notifications] could not record the outcome of a direct send (%s)", template_id)
+
+
 def dispatch_email(
     *,
     template_id: str,
@@ -300,13 +320,21 @@ def _execute_send(
         ok, reason = False, None
         try:
             subject, html_body = render_notification(meta, render_context)
+            from app.services.email_service import _PLATFORM_BRANDING_KEY, uses_platform_branding
+            send_context = {"subject": subject, **render_context}
+            if uses_platform_branding(template_id, organization_id):
+                send_context[_PLATFORM_BRANDING_KEY] = True      # security mail / staff mail: Zoiko Billing branding
             ok = bool(send_approval_email(
                 recipient_email,
                 template_name=None,
-                context={"subject": subject, **render_context},
+                context=send_context,
                 db=db,
                 organization_id=organization_id,
                 template_body=html_body,
+                # The legacy engine below de-duplicates on (template, recipient) when it has no event id, and here the
+                # template is always ZB-GEN-000: every later mail to the same address was dropped as a DUPLICATE. The
+                # notification layer already de-duplicates (reserve_send), so each send row gets its own legacy id.
+                event_id=f"notification-send:{send_row_id}",
             ))
             if not ok:
                 reason = "SMTP send returned False"

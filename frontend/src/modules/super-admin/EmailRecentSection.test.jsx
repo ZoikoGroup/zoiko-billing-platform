@@ -9,14 +9,14 @@ vi.mock("../../service/commandCenterService", () => ({ listEmailDeliveryRecent: 
 import EmailRecentSection from "./EmailRecentSection";
 
 const ROWS = [
-  { id: 3, template_id: "ZB-SEC-003", template_name: "Sign-in verification code", event_name: "identity.password_reset_requested", status: "deduplicated",
+  { id: 3, template_id: "ZB-SEC-003", template_name: "Password reset requested", event_name: "identity.password_reset_requested", status: "deduplicated",
     recipient: "info@example.test", reason: "same message already sent (dedupe key matched)", created_at: "2026-12-23T06:54:00" },
-  { id: 2, template_id: "ZB-SEC-003", template_name: "Sign-in verification code", event_name: "identity.password_reset_requested", status: "sent",
+  { id: 2, template_id: "ZB-SEC-003", template_name: "Password reset requested", event_name: "identity.password_reset_requested", status: "sent",
     recipient: "info@example.test", reason: null, created_at: "2026-12-23T06:50:00" },
   { id: 1, template_id: "ZB-SEC-005", template_name: "Password changed", event_name: "identity.password_changed", status: "suppressed",
     recipient: "x@example.test", reason: "hard_bounce", created_at: "2026-12-22T10:00:00" },
 ];
-const TEMPLATES = [{ template_id: "ZB-SEC-003", template_name: "Sign-in verification code" }, { template_id: "ZB-SEC-005", template_name: "Password changed" }];
+const TEMPLATES = [{ template_id: "ZB-SEC-003", template_name: "Password reset requested" }, { template_id: "ZB-SEC-005", template_name: "Password changed" }];
 
 beforeEach(() => {
   listRecent.mockReset();
@@ -28,7 +28,7 @@ beforeEach(() => {
 describe("Email delivery: recent emails", () => {
   it("shows template id and name, status, recipient, time and reason", async () => {
     render(<EmailRecentSection />);
-    expect((await screen.findAllByText("ZB-SEC-003 Sign-in verification code")).length).toBe(3);   // two rows + the template filter option
+    expect((await screen.findAllByText("ZB-SEC-003 Password reset requested")).length).toBe(3);   // two rows + the template filter option
     expect(screen.getByTestId("recent-status-3")).toHaveTextContent("Already sent");
     expect(screen.getByTestId("recent-status-2")).toHaveTextContent("Sent");
     expect(screen.getByTestId("recent-status-1")).toHaveTextContent("Blocked");

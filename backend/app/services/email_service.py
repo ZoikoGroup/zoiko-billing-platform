@@ -221,6 +221,86 @@ def _get_org_branding(organization_id=None, db=None) -> dict:
         return dict(_BRANDING_DEFAULTS)
 
 
+# ── Platform branding ───────────────────────────────────────────────────────
+# Security mail (family SEC), ops alerts (OPS) and every mail with no organisation (Zoiko staff accounts) is sent AS
+# Zoiko Billing: sender name "Zoiko Billing", the platform reply-to, the Zoiko logo. It never borrows a tenant's name,
+# reply-to or footer. Business mail (invoices, receipts, quotes, dunning, statements) keeps the organisation's branding.
+PLATFORM_SENDER_NAME = "Zoiko Billing"
+PLATFORM_BRANDED_FAMILIES = ("SEC", "OPS")
+_PLATFORM_BRANDING_KEY = "_platform_branding"          # carried in the send context so the outbox/recovery path keeps it
+
+
+def _platform_reply_to(db=None) -> str:
+    """Platform support address: PlatformSetting (category "email", key support_email / reply_to_email), else the env
+    default PLATFORM_SUPPORT_EMAIL, else none (no Reply-To header)."""
+    from app.config import settings as _settings
+
+    value = ""
+    try:
+        from app.modules.super_admin.models import PlatformSetting
+
+        own_session = False
+        if db is None:
+            from app.database import SessionLocal
+            db = SessionLocal()
+            own_session = True
+        try:
+            with db.begin_nested():
+                rows = db.query(PlatformSetting).filter(PlatformSetting.category == "email").all()
+                mapping = {r.key: r.value for r in rows if r.value}
+            value = (mapping.get("support_email") or mapping.get("reply_to_email") or "").strip()
+        finally:
+            if own_session:
+                db.close()
+    except Exception as exc:                                        # noqa: BLE001 - fall back to the env default
+        logger.warning("[email] Could not read the platform support address, using the default: %s", type(exc).__name__)
+    return value or (getattr(_settings, "PLATFORM_SUPPORT_EMAIL", "") or "").strip()
+
+
+def uses_platform_branding(template_id=None, organization_id=None, context=None) -> bool:
+    """True when this mail must carry Zoiko Billing branding, whoever the recipient belongs to."""
+    if organization_id in (None, 0):
+        return True
+    if context and context.get(_PLATFORM_BRANDING_KEY):
+        return True
+    family = None
+    if template_id:
+        try:
+            from app.services.email_foundation import get_template_definition
+            definition = get_template_definition(template_id)
+            family = definition.family if definition else None
+        except Exception:                                           # noqa: BLE001
+            family = None
+        if family is None and template_id.startswith("ZB-"):
+            parts = template_id.split("-")
+            family = parts[1] if len(parts) > 2 else None
+    return family in PLATFORM_BRANDED_FAMILIES
+
+
+def _platform_branding(db=None) -> dict:
+    branding = dict(_BRANDING_DEFAULTS)
+    branding["company_name"] = PLATFORM_SENDER_NAME
+    branding["support_email"] = _platform_reply_to(db)
+    return branding
+
+
+def _merge_context(branding: dict, context: dict, is_platform: bool) -> dict:
+    """branding < context, except that a platform mail's name, reply-to and logo can never be overridden by the caller's
+    context (some callers pass an empty support_email)."""
+    merged = {**branding, **context}
+    if is_platform:
+        for key in ("company_name", "support_email", "logo_url"):
+            merged[key] = branding.get(key, "")
+    return merged
+
+
+def _branding_for(template_id, organization_id, context, db=None) -> tuple:
+    """(branding dict, is_platform). The ONE place that decides whose name and reply-to a mail carries."""
+    if uses_platform_branding(template_id, organization_id, context):
+        return _platform_branding(db), True
+    return _get_org_branding(organization_id, db=db), False
+
+
 TEMPLATE_NAME_TO_ID = {
     "invoice_sent.html": "ZB-INV-006",
     "platform_invoice_sent.html": "ZB-INV-006",
@@ -629,9 +709,9 @@ def _deliver_smtp_standalone(
             _mark_outbox(SendStatus.FAILED.value, "template not found")
             return False
 
-        branding = _get_org_branding(organization_id, db=db)
+        branding, is_platform = _branding_for(eff_template_id, organization_id, context, db=db)
         from app.config import settings as _settings
-        full_context = {**branding, "login_url": _settings.FRONTEND_URL.rstrip("/") + "/login", **context}
+        full_context = _merge_context({**branding, "login_url": _settings.FRONTEND_URL.rstrip("/") + "/login"}, context, is_platform)
         body = _render_template(template, full_context)
 
         subject = context.get("subject", "Zoiko Billing — Notification")
@@ -641,8 +721,12 @@ def _deliver_smtp_standalone(
         smtp = _get_smtp_settings(db=db)
         envelope_from = smtp["from_email"]
         header_from = from_email_override or envelope_from
-        sender_name = from_display_name_override or full_context.get("company_name") or "Zoiko Billing"
-        reply_to = full_context.get("support_email")
+        if is_platform:
+            sender_name = PLATFORM_SENDER_NAME                    # never a tenant's name, never "... Security"
+            reply_to = branding.get("support_email") or None
+        else:
+            sender_name = from_display_name_override or full_context.get("company_name") or PLATFORM_SENDER_NAME
+            reply_to = full_context.get("support_email")
 
         msg = _build_email_message(subject, header_from, sender_name, email, reply_to, body, attachments)
 
@@ -799,8 +883,8 @@ def send_approval_email(
             logger.warning(f"Cannot send email to {email}: template {template_name} not found")
             return False
 
-        branding = _get_org_branding(organization_id, db=db)
-        full_context = {**branding, "login_url": _settings.FRONTEND_URL.rstrip("/") + "/login", **context}
+        branding, _is_platform = _branding_for(template_id, organization_id, context, db=db)
+        full_context = _merge_context({**branding, "login_url": _settings.FRONTEND_URL.rstrip("/") + "/login"}, context, _is_platform)
         body = _render_template(template, full_context)
 
         # 5. Variable Contract Validation (after branding merge so templates
@@ -884,6 +968,13 @@ def send_approval_email(
 SECURITY_SENDER = "Zoiko Billing Security"
 
 
+def _occurrence_id(kind: str) -> str:
+    """A fresh event id for a notice that is a new occurrence every time (role changed, password reset, access revoked).
+    Without one the legacy engine's fallback key is (template, recipient) and every later notice to the same address is
+    dropped as a DUPLICATE."""
+    return f"{kind}:{uuid.uuid4().hex}"
+
+
 def send_registration_received(email: str, org_name: str, db=None):
     return send_approval_email(email, "registration_received.html", {
         "subject": f"Registration Received — {org_name} | Zoiko Billing",
@@ -939,7 +1030,8 @@ def send_org_admin_password_reset_email(
         "timezone": "UTC",
         "action_url": reset_link,
         "support_email": "",
-    }, db=db, organization_id=organization_id, from_display_name_override=SECURITY_SENDER)
+    }, db=db, organization_id=organization_id, from_display_name_override=SECURITY_SENDER,
+      event_id=_occurrence_id("org_admin_password_reset"))
 
 
 # ── Organization lifecycle emails (ZB-ORG-001, ZB-ONB-001) ──────────────────
@@ -2465,7 +2557,8 @@ def send_user_role_changed_email(
         "fact_2_label": "New role",
         "fact_2_value": new_role,
         "template_id": "ZB-GAP-007",
-    }, db=db, organization_id=organization_id, event_name="user.role_changed_by_admin")
+    }, db=db, organization_id=organization_id, event_name="user.role_changed_by_admin",
+      event_id=_occurrence_id("user.role_changed_by_admin"))
 
 
 def send_user_status_changed_email(
@@ -2496,7 +2589,8 @@ def send_user_status_changed_email(
         "fact_3_label": "Reason",
         "fact_3_value": reason or "Administrative action",
         "template_id": "ZB-GAP-008",
-    }, db=db, organization_id=organization_id, event_name="user.status_changed_by_admin")
+    }, db=db, organization_id=organization_id, event_name="user.status_changed_by_admin",
+      event_id=_occurrence_id("user.status_changed_by_admin"))
 
 
 def send_privileged_access_ended_email(
@@ -2521,7 +2615,8 @@ def send_privileged_access_ended_email(
         "fact_1_label": "Organization",
         "fact_1_value": organization_name,
         "template_id": "ZB-GAP-009",
-    }, db=db, organization_id=organization_id, event_name="support.privileged_access_exited")
+    }, db=db, organization_id=organization_id, event_name="support.privileged_access_exited",
+      event_id=_occurrence_id("support.privileged_access_exited"))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
