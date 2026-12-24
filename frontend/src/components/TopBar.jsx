@@ -79,7 +79,7 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
   const { user, role, logout } = useAuth();
   const commandCenter = useCommandCenter({ required: false });
   // Super Admin bell: unread platform notifications (open attention items and
-  // other admins' audit events) from /api/super-admin/notifications/unread-count,
+  // approvals waiting for this user) from /api/super-admin/notifications/unread-count,
   // polled by the Command Center shell and updated as soon as the
   // Notifications page marks items read.
   const superAdminUnread = role === "super_admin" ? Number(commandCenter?.notificationUnreadCount) || 0 : 0;
@@ -168,8 +168,8 @@ export default function TopBar({ menuOpen = false, onMenuClick, sidebarCollapsed
 
         {/* Notification Icon — links to each role's real (non-fabricated)
             notifications feed: the org-scoped billing feed for org_admin /
-            billing_admin, and the platform feed (open attention items + audit
-            events) for super_admin. The badge is the real unread in-app
+            billing_admin, and the platform feed (open attention items + approvals waiting
+            for the user) for super_admin. The badge is the real unread in-app
             notification count for org users and the unread platform-notification
             count for super_admin; there is never a fake "unread" dot (ORG-01). Roles without a feed get an inert placeholder. */}
         {LIVE_BELL_ROLES.includes(role) ? (

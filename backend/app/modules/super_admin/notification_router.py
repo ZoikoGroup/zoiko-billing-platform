@@ -26,12 +26,14 @@ router = APIRouter(prefix="/super-admin/notifications", tags=["Super Admin"])
 class PlatformNotificationUnreadCounts(BaseModel):
     unread_count: int
     attention_unread: int
-    audit_unread: int
+    approval_unread: int = 0
+    audit_unread: int = 0          # always 0: audit rows stay on the Audit page
 
 
 class PlatformNotificationItem(BaseModel):
     key: str
     source: str
+    category: str = "attention"    # attention | approval
     id: int
     title: str
     body: Optional[str] = None
@@ -80,7 +82,7 @@ def mark_all_platform_notifications_read(
 
 @router.post("/{source}/{item_id}/read", response_model=PlatformNotificationUnreadCounts)
 def mark_platform_notification_read(
-    source: str = Path(..., pattern="^(attention|audit)$"),
+    source: str = Path(..., pattern="^(attention|audit|role_change|staff_invite|tx_[a-z]{3,10})$"),
     item_id: int = Path(..., ge=1),
     current_user=Depends(require_capability("triage.read")),
     db: Session = Depends(get_db),
