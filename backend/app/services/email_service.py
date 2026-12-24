@@ -461,10 +461,45 @@ def _smtp_text(value) -> str:
     return _EMAIL_IN_TEXT.sub("<address>", text)[:200]
 
 
+# The provider's own sending limit (per-account daily / hourly quota), e.g. Gmail "550 5.4.5 Daily user sending limit
+# exceeded", "exceeded its 24-hour sending limit", Microsoft "SubmissionQuotaExceeded", "4.7.0 ... rate limit".
+_SENDING_LIMIT_TEXT = re.compile(
+    r"sending limit|sending quota|send(?:ing)? rate|message (?:rate|limit)|daily (?:user )?(?:sending )?limit"
+    r"|submission ?quota|submissionquotaexceeded|rate limit|rate-limit|ratelimit|too many messages"
+    r"|exceeded (?:its |the |your )?(?:\d+-hour |daily |hourly )(?:sending |message )?(?:limit|quota)"
+    r"|\b[45]\.4\.5\b",
+    re.IGNORECASE,
+)
+_SENDING_LIMIT_PREFIX = "sending limit reached"
+
+
+def _smtp_reply_parts(exc: Exception):
+    """(code, full server message) of an SMTP error, before masking or cutting."""
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        refused = list((exc.recipients or {}).values())
+        code, message = refused[0] if refused else (None, b"")
+    elif isinstance(exc, smtplib.SMTPResponseException):
+        code, message = exc.smtp_code, exc.smtp_error
+    else:
+        code, message = None, str(exc)
+    if isinstance(message, bytes):
+        message = message.decode("utf-8", "replace")
+    return code, " ".join(str(message or "").split())
+
+
+def is_sending_limit_error(exc: Exception) -> bool:
+    """True when the server says OUR account hit its sending limit/quota (not a bad recipient, not a full mailbox)."""
+    _code, message = _smtp_reply_parts(exc)
+    return bool(message) and bool(_SENDING_LIMIT_TEXT.search(message))
+
+
 def describe_smtp_error(exc: Exception) -> str:
     """The SMTP stage, reply code and the server's short message, so the delivery page can tell "sender refused" from
     "recipient refused" from "message refused". Addresses are masked and the text is cut to 200 characters; the SMTP
     password never appears in a server reply or here."""
+    if is_sending_limit_error(exc):
+        code, message = _smtp_reply_parts(exc)
+        return f"{_SENDING_LIMIT_PREFIX}: SMTP {code} {_smtp_text(message)}".strip()
     if isinstance(exc, smtplib.SMTPRecipientsRefused):
         refused = list((exc.recipients or {}).values())
         code, message = refused[0] if refused else (None, b"")

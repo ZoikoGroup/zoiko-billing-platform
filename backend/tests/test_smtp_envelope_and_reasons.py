@@ -29,7 +29,7 @@ FROM = "info@zoikoone.test"
 PLATFORM_REPLY = "support@zoikobilling.test"
 ORG_NAME = "Acme Tenant Ltd"
 SENT = []                       # (mail_from, rcpt_to, message)
-REFUSE = {}                     # {"stage": "sender" | "recipient" | "data"}
+REFUSE = {}                     # {"stage": "sender" | "recipient" | "limit", "limit_reply": (code, text)}
 
 
 class FakeSMTP:
@@ -50,6 +50,9 @@ class FakeSMTP:
 
     def sendmail(self, frm, to, raw):
         stage = REFUSE.get("stage")
+        if stage == "limit":
+            code, text = REFUSE["limit_reply"]
+            raise smtplib.SMTPDataError(code, text.encode())
         if stage == "sender":
             raise smtplib.SMTPSenderRefused(550, b"5.7.60 SMTP; Client does not have permissions to send as this sender", frm)
         if stage == "recipient":
@@ -174,3 +177,54 @@ def test_the_failure_reason_names_the_stage_and_the_server_reply(db_session, cli
     assert "@" not in audit.error_message and "p" != audit.error_message            # addresses masked; never the password
     log = db_session.query(CommunicationLog).order_by(CommunicationLog.id.desc()).first()
     assert log.template_id == "ZB-SEC-003" and log.reason.startswith(prefix)
+
+
+# -- Provider sending limit ---------------------------------------------------------------------------------------------
+
+GMAIL_LIMIT = (550, "5.4.5 Daily user sending limit exceeded. For more information on Gmail sending limits go to "
+                    "https://support.google.com/a/answer/166852")
+LIMIT_24H = (421, "4.7.0 Account info@zoikoone.test exceeded its 24-hour sending limit")
+
+
+def _last_audit(db):
+    return db.query(CommunicationAuditLog).order_by(CommunicationAuditLog.id.desc()).first()
+
+
+@pytest.mark.parametrize("reply", [
+    "5.4.5 Daily user sending limit exceeded",
+    "Account exceeded its 24-hour sending limit",
+    "4.7.0 Temporary rate limit for this account",
+    "5.2.0 STOREDRV.Submission.Exception:SubmissionQuotaExceededException",
+    "Daily user sending quota exceeded",
+])
+def test_provider_sending_limit_replies_are_recognised(reply):
+    assert email_service.is_sending_limit_error(smtplib.SMTPDataError(550, reply.encode()))
+    assert email_service.describe_smtp_error(smtplib.SMTPDataError(550, reply.encode())).startswith("sending limit reached: SMTP 550")
+
+
+@pytest.mark.parametrize("reply", ["5.2.2 Mailbox quota exceeded", "5.1.1 User unknown", "5.7.1 Message rejected as spam"])
+def test_a_full_mailbox_or_bad_recipient_is_not_a_sending_limit(reply):
+    assert not email_service.is_sending_limit_error(smtplib.SMTPDataError(552, reply.encode()))
+
+
+def test_a_sending_limit_is_labelled_on_the_staff_reset(db_session, client):
+    REFUSE.update(stage="limit", limit_reply=GMAIL_LIMIT)
+    staff = _staff(db_session)
+    _reset(client, staff.email)
+    audit = _last_audit(db_session)
+    assert audit.status == "FAILED" and audit.template_id == "ZB-SEC-003"
+    assert audit.error_message.startswith("sending limit reached: SMTP 550 5.4.5 Daily user sending limit exceeded")
+    assert "@" not in audit.error_message
+    log = db_session.query(CommunicationLog).order_by(CommunicationLog.id.desc()).first()
+    assert log.reason.startswith("sending limit reached: SMTP 550 5.4.5")
+
+
+def test_the_24_hour_limit_reply_is_labelled_with_the_address_masked(db_session):
+    REFUSE.update(stage="limit", limit_reply=LIMIT_24H)
+    org = make_organization(db_session, code="LIM")
+    assert not email_service.send_approval_email(
+        "customer@example.com", None, {"subject": "Invoice", "template_id": "ZB-INV-006", "invoice_number": "INV-1",
+                                       "total_amount": "10.00"},
+        db=db_session, organization_id=org.id, template_body="<p>Invoice</p>", event_id="inv-lim-1")
+    message = _last_audit(db_session).error_message
+    assert message == "sending limit reached: SMTP 421 4.7.0 Account <address> exceeded its 24-hour sending limit"

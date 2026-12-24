@@ -7,6 +7,14 @@
 // still shown in the detail view for whoever has to debug it.
 
 const ERROR_RULES = [
+  // Our own account hit the provider's sending limit (stored as "sending limit reached: SMTP <code> <message>"). Checked
+  // first: these replies often carry 550/421 or the word "quota", which must not read as a bad recipient or a full mailbox.
+  {
+    test: /^sending limit reached|sending limit|daily (user )?(sending )?limit|sending quota|submission ?quota|submissionquotaexceeded|exceeded its \d+-hour|\b[45]\.4\.5\b/i,
+    key: "sending_limit",
+    cause: "Email provider daily sending limit reached",
+    fix: "Wait for the reset or use a dedicated sending account.",
+  },
   {
     test: /\b535\b|\b534\b|authenticat|username and password|bad credentials/i,
     key: "smtp_auth",
