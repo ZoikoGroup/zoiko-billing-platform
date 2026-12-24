@@ -4,10 +4,12 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PLATFORM_ROLE_LABELS } from "../../config/roles";
+import { axe } from "../../test/a11y";
 
 const { current, svc } = vi.hoisted(() => ({
   current: { user: { id: 1, platform_role: "platform_administrator" } },
-  svc: { listPlatformUsers: vi.fn(), getPlatformRole: vi.fn(), setPlatformRoles: vi.fn() },
+  svc: { listPlatformUsers: vi.fn(), getPlatformRole: vi.fn(), setPlatformRoles: vi.fn(), listRoleChanges: vi.fn(),
+         approveRoleChange: vi.fn(), rejectRoleChange: vi.fn(), withdrawRoleChange: vi.fn() },
 }));
 
 vi.mock("../../api/client", async (importOriginal) => ({ ...(await importOriginal()), getStoredUser: () => current.user }));
@@ -15,6 +17,10 @@ vi.mock("../../service/platformRoleService", () => ({
   listPlatformUsers: (...a) => svc.listPlatformUsers(...a),
   getPlatformRole: (...a) => svc.getPlatformRole(...a),
   setPlatformRoles: (...a) => svc.setPlatformRoles(...a),
+  listRoleChanges: (...a) => svc.listRoleChanges(...a),
+  approveRoleChange: (...a) => svc.approveRoleChange(...a),
+  rejectRoleChange: (...a) => svc.rejectRoleChange(...a),
+  withdrawRoleChange: (...a) => svc.withdrawRoleChange(...a),
 }));
 
 import PlatformRolesPage from "./PlatformRolesPage";
@@ -31,6 +37,7 @@ beforeEach(() => {
   svc.listPlatformUsers.mockResolvedValue({ users });
   svc.getPlatformRole.mockResolvedValue({ gates: [], pending_tenant_proposals: 0, other_active_tenant_tax_approvers: 0 });
   svc.setPlatformRoles.mockResolvedValue({ message: "Platform roles for sig@x.test set." });
+  svc.listRoleChanges.mockResolvedValue({ changes: [] });
   current.user = { id: 1, platform_role: "platform_administrator" };
 });
 afterEach(cleanup);
@@ -278,5 +285,116 @@ describe("PlatformRolesPage (R2-1)", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /Auditor/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
     expect(await screen.findByText(/last active tenant tax approver/)).toBeInTheDocument();
+  });
+});
+
+const HELD = {
+  id: 9, status: "pending", target_user_id: 2, target_email: "sig@x.test", grant_roles: ["tax_publisher"], gates: null,
+  remove_on_approval: [], reason: "Month-end cover", requested_by: 4, requested_by_label: "Multi (multi@x.test)",
+  requested_at: "2026-12-24T09:00:00Z", approvers: [{ name: "Ben Staff", email: "ben@x.test" }],
+  requested_by_you: false, for_you: false, you_can_decide: true,
+};
+const row = (id) => document.querySelector(`[data-role-row="${id}"]`);
+
+describe("held role changes (24 Dec 2026)", () => {
+  it("granting a sensitive role says it needs approval, then the toast names who can approve and the row shows Pending approval", async () => {
+    svc.setPlatformRoles.mockResolvedValueOnce({ message: "Change sent for approval", applied: false, platform_roles: ["support_operator"],
+      pending: { ...HELD, requested_by: 1, requested_by_you: true, you_can_decide: false }, held_roles: ["tax_publisher"] });
+    await open();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Tax Publisher/ }));
+    expect(screen.getByTestId("needs-approval-note")).toHaveTextContent("Adding Tax Publisher needs approval by another Platform Administrator.");
+    svc.listRoleChanges.mockResolvedValue({ changes: [HELD] });                                   // what the quiet re-read returns after the save
+    fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
+    expect(await screen.findByTestId("roles-toast")).toHaveTextContent("Change sent for approval — Ben Staff can approve");
+    expect(screen.queryByRole("heading", { name: /Platform roles for/ })).toBeNull();
+    expect(row(2)).toHaveTextContent("Support Operator");
+    expect(row(2)).not.toHaveTextContent("Tax Publisher,");
+    expect(within(row(2)).getByTestId("pending-approval")).toHaveTextContent("Pending approval");
+    expect(within(row(2)).getByTestId("pending-approval")).toHaveTextContent("Adds Tax Publisher · Ben Staff can approve");
+  });
+
+  it("a plain grant needs no approval note and the toast just says saved", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Auditor/ }));
+    expect(screen.queryByTestId("needs-approval-note")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
+    expect(await screen.findByTestId("roles-toast")).toHaveTextContent(/^Roles saved for sig@x\.test$/);
+  });
+
+  it("a mixed save: the plain part is saved now and the sensitive part is sent for approval (and the toast says so)", async () => {
+    svc.setPlatformRoles.mockResolvedValueOnce({ applied: true, platform_roles: ["auditor", "support_operator"], held_roles: ["tax_publisher"],
+      pending: { ...HELD, requested_by: 1, requested_by_you: true, you_can_decide: false }, message: "saved" });
+    await open();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Auditor/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Tax Publisher/ }));
+    svc.listRoleChanges.mockResolvedValue({ changes: [HELD] });
+    svc.listPlatformUsers.mockResolvedValue({ users: users.map((u) => (u.id === 2 ? { ...u, platform_roles: ["support_operator", "auditor"] } : u)) });
+    fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
+    expect(await screen.findByTestId("roles-toast"))
+      .toHaveTextContent("Roles saved for sig@x.test. Tax Publisher sent for approval — Ben Staff can approve");
+    expect(row(2)).toHaveTextContent("Auditor");
+    expect(within(row(2)).getByTestId("pending-approval")).toBeInTheDocument();
+  });
+
+  it("the other admin reviews it: Reject needs a reason of 5 characters, Approve goes through MFA and clears the badge", async () => {
+    svc.listRoleChanges.mockResolvedValue({ changes: [HELD] });
+    svc.rejectRoleChange.mockRejectedValueOnce(new Error("Give a reason (at least 5 characters) for rejecting the change."));
+    svc.approveRoleChange.mockResolvedValueOnce({ message: "Approved: sig@x.test now holds support_operator, tax_publisher." });
+    render(<MemoryRouter><PlatformRolesPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "Review pending change for sig@x.test" }));
+    let dialog = await screen.findByRole("dialog", { name: "Review pending change" });
+    expect(within(dialog).getByText("Month-end cover")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reject" }));
+    const why = within(dialog).getByLabelText(/Why are you rejecting it/);
+    fireEvent.change(why, { target: { value: "no" } });
+    expect(within(dialog).getByRole("button", { name: "Reject change" })).toBeDisabled();
+    fireEvent.change(why, { target: { value: "Needs finance sign-off" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reject change" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("at least 5 characters");               // the server's refusal stays in the dialog
+    expect(svc.rejectRoleChange).toHaveBeenCalledWith(9, "Needs finance sign-off");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
+    svc.listRoleChanges.mockResolvedValue({ changes: [] });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Approve change" }));
+    await waitFor(() => expect(svc.approveRoleChange).toHaveBeenCalledWith(9, {}));
+    expect(await screen.findByTestId("roles-toast")).toHaveTextContent("Approved: sig@x.test now holds support_operator, tax_publisher.");
+    expect(screen.queryByRole("dialog", { name: "Review pending change" })).toBeNull();
+    await waitFor(() => expect(within(row(2)).queryByTestId("pending-approval")).toBeNull());
+  });
+
+  it("the proposer can only withdraw; the person who gets the roles cannot decide", async () => {
+    svc.listRoleChanges.mockResolvedValue({ changes: [{ ...HELD, requested_by_you: true, you_can_decide: false }] });
+    svc.withdrawRoleChange.mockResolvedValueOnce({ message: "Withdrew the role change for sig@x.test." });
+    render(<MemoryRouter><PlatformRolesPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "Review pending change for sig@x.test" }));
+    let dialog = await screen.findByRole("dialog", { name: "Review pending change" });
+    expect(within(dialog).queryByRole("button", { name: "Approve change" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Reject" })).toBeNull();
+    expect(within(dialog).getByText(/You proposed this change/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Withdraw change" }));
+    await waitFor(() => expect(svc.withdrawRoleChange).toHaveBeenCalledWith(9));
+    expect(await screen.findByTestId("roles-toast")).toHaveTextContent("Withdrew the role change for sig@x.test.");
+    cleanup();
+
+    svc.listRoleChanges.mockResolvedValue({ changes: [{ ...HELD, for_you: true, you_can_decide: false }] });
+    render(<MemoryRouter><PlatformRolesPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "Review pending change for sig@x.test" }));
+    dialog = await screen.findByRole("dialog", { name: "Review pending change" });
+    expect(within(dialog).getByText(/gives roles to you/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Approve change" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Withdraw change" })).toBeNull();
+  });
+
+  it("the review dialog has no axe violations", async () => {
+    svc.listRoleChanges.mockResolvedValue({ changes: [HELD] });
+    render(<MemoryRouter><PlatformRolesPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "Review pending change for sig@x.test" }));
+    await screen.findByRole("dialog", { name: "Review pending change" });
+    expect(await axe(document.body)).toHaveNoViolations();
+  });
+
+  it("the editor says when a change for this person is already waiting", async () => {
+    svc.getPlatformRole.mockResolvedValue({ gates: [], pending_tenant_proposals: 0, other_active_tenant_tax_approvers: 0, pending_change: HELD });
+    await open();
+    expect(await screen.findByTestId("editor-pending-change")).toHaveTextContent("Waiting for approval: Adds Tax Publisher. Ben Staff can approve.");
   });
 });

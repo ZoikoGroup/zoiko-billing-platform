@@ -6,6 +6,10 @@ Notifications (and that visit zeroed it at once); the platform audit events
 the page lists were never counted, and nothing had a read state. The feed in
 super_admin/notification_feed.py gives each Super Admin a real unread count,
 per-item read and "Mark all as read".
+
+24 Dec 2026: the bell counts only real attention items and approvals waiting
+for the viewer; routine audit rows (bulk staging, source registration, role
+saves) stay on the Audit page only.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -31,6 +35,41 @@ from app.modules.super_admin.notification_router import (
     mark_all_platform_notifications_read,
     mark_platform_notification_read,
 )
+
+
+@pytest.fixture()
+def db_session():
+    """PostgreSQL when BILLING_DATABASE_URL points at one (one outer transaction,
+    rolled back), otherwise in-memory SQLite like the shared fixture."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from sqlalchemy.pool import StaticPool
+
+    from app.config import settings
+    from app.database import Base
+
+    url = settings.BILLING_DATABASE_URL or ""
+    if url.startswith("postgresql"):
+        engine = create_engine(url)
+        conn = engine.connect()
+        outer = conn.begin()
+        session = Session(bind=conn, join_transaction_mode="create_savepoint", autoflush=False)
+        try:
+            yield session
+        finally:
+            session.close()
+            outer.rollback()
+            conn.close()
+            engine.dispose()
+    else:
+        engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        Base.metadata.create_all(bind=engine)
+        session = Session(bind=engine, autoflush=False)
+        try:
+            yield session
+        finally:
+            session.close()
+            engine.dispose()
 
 
 def _now():
@@ -72,44 +111,93 @@ def _count(db, user):
     return get_platform_notification_unread_count(current_user=user, db=db)["unread_count"]
 
 
-def test_unread_count_counts_open_attention_and_others_audit_events(db_session):
+def _role_change(db, proposer, target, ago=timedelta(minutes=2), status="pending"):
+    from app.modules.super_admin.role_change_models import PlatformRoleChangeRequest
+
+    req = PlatformRoleChangeRequest(target_user_id=target.id, requested_by=proposer.id, grant_roles=["tax_publisher"],
+                                    status=status, reason="needs publishing", requested_at=datetime.now(timezone.utc) - ago)
+    db.add(req)
+    db.flush()
+    return req
+
+
+def _invite(db, requested_by, email="new@zoikogroup.com", ago=timedelta(minutes=3)):
+    from app.modules.super_admin.staff_invite_models import PlatformStaffInvite
+
+    inv = PlatformStaffInvite(email=email, first_name="New", last_name="Person", roles=["support_operator"], reason="hire",
+                              status="pending", requested_by=requested_by.id, requested_at=datetime.now(timezone.utc) - ago)
+    db.add(inv)
+    db.flush()
+    return inv
+
+
+def test_routine_audit_rows_are_not_notifications(db_session):
     me = _admin(db_session, "me@sa.example")
     other = _admin(db_session, "other@sa.example")
     _attention(db_session, "Payment job failing")
     _attention(db_session, "Old resolved", status=AttentionStatus.RESOLVED)
-    _audit(db_session, other.id)
-    _audit(db_session, None)  # system event
-    _audit(db_session, me.id)  # my own action: not a notification for me
-    _audit(db_session, other.id, ago=timedelta(days=FEED_WINDOW_DAYS + 1))  # outside the window
-
+    _audit(db_session, other.id)                                           # e.g. a role save or bulk staging
+    _audit(db_session, None, action=PlatformAuditAction.CREATE)          # system event
     counts = get_platform_notification_unread_count(current_user=me, db=db_session)
-    assert counts == {"unread_count": 3, "attention_unread": 1, "audit_unread": 2}
-    # The other admin sees my action, not their own.
-    assert _count(db_session, other) == 3
+    assert counts == {"unread_count": 1, "attention_unread": 1, "approval_unread": 0, "audit_unread": 0}
+    feed = list_platform_notifications(unread_only=False, limit=50, current_user=me, db=db_session)
+    assert [i["source"] for i in feed["items"]] == ["attention"]
+    assert feed["total"] == 1
 
 
-def test_feed_lists_newest_first_with_read_flags_and_unread_filter(db_session):
-    me = _admin(db_session, "me@sa.example")
-    other = _admin(db_session, "other@sa.example")
+def test_approvals_waiting_for_a_platform_administrator_are_counted_and_listed(db_session):
+    me = _admin(db_session, "me@sa.example", PlatformRole.PLATFORM_ADMINISTRATOR)
+    other = _admin(db_session, "other@sa.example", PlatformRole.PLATFORM_ADMINISTRATOR)
+    target = _admin(db_session, "target@sa.example")
     item = _attention(db_session, "Payment job failing", opened_ago=timedelta(minutes=10))
-    event = _audit(db_session, other.id, ago=timedelta(minutes=1))
+    change = _role_change(db_session, other, target)
+    invite = _invite(db_session, other)
+    _role_change(db_session, me, target, status="approved")              # decided: not waiting
+    _invite(db_session, me, email="mine@zoikogroup.com")                 # my own request: not for me to approve
 
     feed = list_platform_notifications(unread_only=False, limit=50, current_user=me, db=db_session)
-    assert [i["key"] for i in feed["items"]] == [f"audit:{event.id}", f"attention:{item.id}"]
-    assert feed["unread_count"] == 2 and feed["total"] == 2
-    audit_row = feed["items"][0]
-    assert audit_row["title"] == "Update"
-    assert audit_row["actor_email"] == "other@sa.example"
-    assert audit_row["link"] == "/super-admin/audit-logs"
-    assert audit_row["created_at"].endswith("Z")
-    assert all(i["read"] is False for i in feed["items"])
+    assert [i["key"] for i in feed["items"]] == [f"role_change:{change.id}", f"staff_invite:{invite.id}", f"attention:{item.id}"]
+    rc = feed["items"][0]
+    assert rc["category"] == "approval" and rc["status"] == "pending"
+    assert rc["title"] == "Role change waiting for your approval: target@sa.example"
+    assert rc["body"] == "Grant Tax publisher" and rc["actor_email"] == "other@sa.example"
+    assert rc["link"] == "/super-admin/platform-roles" and rc["created_at"].endswith("Z")
+    assert feed["items"][1]["link"] == "/super-admin/zoiko-staff"
+    assert feed["unread_count"] == 3 and feed["approval_unread"] == 2 and feed["total"] == 3
 
-    mark_platform_notification_read(source="audit", item_id=event.id, current_user=me, db=db_session)
-    feed = list_platform_notifications(unread_only=False, limit=50, current_user=me, db=db_session)
-    assert {i["key"]: i["read"] for i in feed["items"]} == {f"audit:{event.id}": True, f"attention:{item.id}": False}
+    counts = mark_platform_notification_read(source="role_change", item_id=change.id, current_user=me, db=db_session)
+    assert counts["unread_count"] == 2 and counts["approval_unread"] == 1
     unread = list_platform_notifications(unread_only=True, limit=50, current_user=me, db=db_session)
-    assert [i["key"] for i in unread["items"]] == [f"attention:{item.id}"]
-    assert unread["unread_count"] == 1
+    assert [i["key"] for i in unread["items"]] == [f"staff_invite:{invite.id}", f"attention:{item.id}"]
+    with pytest.raises(NotFoundException):            # an approval that isn't waiting for me
+        mark_platform_notification_read(source="role_change", item_id=change.id + 99, current_user=me, db=db_session)
+
+
+def test_the_proposer_and_the_target_get_no_approval_notification(db_session):
+    proposer = _admin(db_session, "p@sa.example", PlatformRole.PLATFORM_ADMINISTRATOR)
+    target = _admin(db_session, "t@sa.example", PlatformRole.PLATFORM_ADMINISTRATOR)
+    support = _admin(db_session, "s@sa.example")                          # not an administrator: can't approve
+    _role_change(db_session, proposer, target)
+    _invite(db_session, proposer)
+    assert _count(db_session, proposer) == 0
+    assert get_platform_notification_unread_count(current_user=target, db=db_session)["approval_unread"] == 1   # the invite only
+    assert _count(db_session, support) == 0
+
+
+def test_tax_changes_the_viewer_can_approve_are_approvals(db_session, monkeypatch):
+    publisher = _admin(db_session, "pub@sa.example", PlatformRole.TAX_PUBLISHER)
+    reviewer = _admin(db_session, "rev@sa.example", PlatformRole.TAX_REVIEWER)
+    items = [
+        {"kind": "rule_pack", "id": 4, "title": "GB-VAT pack v2", "submitted_by": reviewer.id,
+         "submitted_at": "2026-12-24T09:00:00Z", "can_approve": True, "reason_if_not": None},
+        {"kind": "staged_rate", "id": 5, "title": "GB-VAT 21%", "submitted_by": publisher.id,
+         "submitted_at": "2026-12-24T09:05:00Z", "can_approve": False, "reason_if_not": "You prepared it"},
+    ]
+    monkeypatch.setattr("app.modules.tax.approvals_inbox.approvals_inbox", lambda db, user, kind=None: items)
+    feed = list_platform_notifications(unread_only=False, limit=50, current_user=publisher, db=db_session)
+    assert [i["key"] for i in feed["items"]] == ["tx_pack:4"]                # the one they prepared is not theirs to approve
+    assert feed["items"][0]["link"] == "/super-admin/tax/inbox"
+    assert feed["items"][0]["actor_email"] == "rev@sa.example"
 
 
 def test_mark_one_read_returns_new_count_and_is_per_user(db_session):
@@ -143,7 +231,7 @@ def test_mark_all_read_clears_badge_and_new_items_count_again(db_session):
     me = _admin(db_session, "me@sa.example")
     other = _admin(db_session, "other@sa.example")
     first = _attention(db_session, "First")
-    _audit(db_session, other.id)
+    _attention(db_session, "Second")
     mark_platform_notification_read(source="attention", item_id=first.id, current_user=me, db=db_session)
 
     counts = mark_all_platform_notifications_read(current_user=me, db=db_session)
@@ -158,9 +246,9 @@ def test_mark_all_read_clears_badge_and_new_items_count_again(db_session):
         source="job_failure", source_key="k:new", title="New failure", severity=AttentionSeverity.P0,
         status=AttentionStatus.OPEN, correlation_id="c:new", opened_at=later, last_seen_at=later,
     ))
-    _audit(db_session, other.id, ago=timedelta(seconds=-5))
+    _audit(db_session, other.id, ago=timedelta(seconds=-5))              # routine: never counted
     db_session.flush()
-    assert _count(db_session, me) == 2
+    assert _count(db_session, me) == 1
 
 
 def test_feed_is_gated_by_triage_read():
@@ -198,14 +286,14 @@ def test_http_endpoints_end_to_end():
 
         r = client.get(f"{base}/unread-count")
         assert r.status_code == 200, r.text
-        assert r.json() == {"unread_count": 2, "attention_unread": 1, "audit_unread": 1}
+        assert r.json() == {"unread_count": 1, "attention_unread": 1, "approval_unread": 0, "audit_unread": 0}
 
         r = client.get(base, params={"unread_only": "true"})
         assert r.status_code == 200, r.text
-        assert r.json()["unread_count"] == 2 and len(r.json()["items"]) == 2
+        assert r.json()["unread_count"] == 1 and len(r.json()["items"]) == 1
 
         r = client.post(f"{base}/attention/{item.id}/read")
-        assert r.status_code == 200 and r.json()["unread_count"] == 1
+        assert r.status_code == 200 and r.json()["unread_count"] == 0
         assert client.post(f"{base}/bogus/{item.id}/read").status_code == 422
 
         r = client.post(f"{base}/read-all")

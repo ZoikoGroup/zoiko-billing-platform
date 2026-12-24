@@ -258,6 +258,21 @@ def render_zb_sec_019(context: dict):
     return subject, html
 
 
+def render_zb_sec_020(context: dict):
+    """24 Dec 2026: a held grant of a sensitive platform role, for the Platform Administrators who may approve it."""
+    subject = "A platform role change is waiting for your approval"
+    body = (
+        f"<p style=\"margin:0 0 16px 0;\">Hello {context['recipient_first_name']},</p>"
+        f"<p style=\"margin:0 0 16px 0;\">{context['proposer_label']} asked to change the platform roles of "
+        f"<strong style=\"color:#FFFFFF;\">{context['target_label']}</strong>: {context['change_summary']}.</p>"
+        f"<p style=\"margin:0;\">Nothing changes until another Platform Administrator approves it with MFA. "
+        f"If you don't expect this request, reject it and tell the security team.</p>"
+    )
+    html = render_t0_shell(eyebrow=_EYEBROW, heading="Platform role change waiting for approval", body_html=body,
+                           cta_label="Review the change", cta_url=context.get("review_url", "#"))
+    return subject, html
+
+
 RENDERERS = {
     "ZB-SEC-001": render_zb_sec_001,
     "ZB-SEC-002": render_zb_sec_002,
@@ -277,5 +292,6 @@ RENDERERS = {
     "ZB-SEC-016": render_zb_sec_016,
     "ZB-SEC-017": render_zb_sec_017,
     "ZB-SEC-019": render_zb_sec_019,
+    "ZB-SEC-020": render_zb_sec_020,
     "ZB-SEC-018": render_zb_sec_018,
 }

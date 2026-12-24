@@ -7,8 +7,13 @@ platform's real signals:
 
   - attention items that are still open (OPEN / ACKNOWLEDGED / ASSIGNED /
     MITIGATING / MONITORING), dated by when they opened or last reopened;
-  - platform audit events from the last FEED_WINDOW_DAYS days, except the
-    viewer's own actions (nobody needs to be notified of what they just did).
+  - approvals waiting for the viewer: held platform-role changes and staff
+    invitations another administrator asked for (Platform Administrators,
+    never their own request or a change to their own roles), and tax changes
+    in the approvals inbox the viewer can approve (maker != checker).
+
+Routine audit rows (bulk staging, source registration, role saves, ...) are
+NOT notifications: they stay on the Audit page only (24 Dec 2026).
 
 Read state lives in platform_notification_reads (models.PlatformNotificationRead):
 a row per item read plus one "all" row for the last "Mark all as read".
@@ -20,10 +25,10 @@ actor and reason only, like the triage summary.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import and_, exists, func, or_
+from sqlalchemy import and_, exists, func
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, NotFoundException
@@ -37,12 +42,23 @@ from app.modules.super_admin.models import (
 
 FEED_WINDOW_DAYS = 30
 ATTENTION = "attention"
-AUDIT = "audit"
+AUDIT = "audit"            # legacy: no longer listed; mark-read still accepted from old clients
 ALL = "all"
-SOURCES = (ATTENTION, AUDIT)
+ROLE_CHANGE = "role_change"
+STAFF_INVITE = "staff_invite"
+# Tax approvals inbox kinds -> read-state source (the column holds 20 characters).
+TAX_SOURCES = {
+    "staged_rate": "tx_rate", "tax_code_set": "tx_codes", "rule_pack": "tx_pack",
+    "market_availability": "tx_market", "activation_cancel": "tx_cancel", "rollback": "tx_rollback",
+}
+APPROVAL_SOURCES = (ROLE_CHANGE, STAFF_INVITE, *TAX_SOURCES.values())
+SOURCES = (ATTENTION, AUDIT, *APPROVAL_SOURCES)
 
 ATTENTION_LINK = "/super-admin/triage"
 AUDIT_LINK = "/super-admin/audit-logs"
+ROLE_CHANGE_LINK = "/super-admin/platform-roles"
+STAFF_INVITE_LINK = "/super-admin/zoiko-staff"
+TAX_INBOX_LINK = "/super-admin/tax/inbox"
 
 OPEN_LIKE_STATUSES = (
     AttentionStatus.OPEN,
@@ -124,21 +140,81 @@ class PlatformNotificationFeed:
             conditions.append(notified > read_all_at)
         return and_(*conditions)
 
-    def _audit_query(self, unread_only: bool, read_all_at: Optional[datetime]):
-        window_start = datetime.now(timezone.utc) - timedelta(days=FEED_WINDOW_DAYS)
-        q = self.db.query(PlatformAuditLog).filter(
-            PlatformAuditLog.created_at >= window_start,
-            or_(PlatformAuditLog.actor_id.is_(None), PlatformAuditLog.actor_id != self.user_id),
-        )
-        if unread_only:
-            q = q.filter(self._audit_unread(read_all_at))
-        return q
+    # ── approvals waiting for this user ───────────────────────────────
 
-    def _audit_unread(self, read_all_at: Optional[datetime]):
-        conditions = [~self._item_read(AUDIT, PlatformAuditLog.id)]
-        if read_all_at is not None:
-            conditions.append(PlatformAuditLog.created_at > _aware(read_all_at))
-        return and_(*conditions)
+    def _user(self):
+        return self.db.query(User).filter(User.id == self.user_id).first()
+
+    def _approvals(self) -> list:
+        """Live approvals the viewer can decide, newest first. Each is
+        {source, id, title, body, link, at (aware datetime), requested_by}."""
+        user = self._user()
+        if user is None:
+            return []
+        out = []
+        from app.modules.super_admin import owner_bootstrap as ob
+
+        if ob.is_platform_administrator(user):
+            from app.modules.super_admin.role_change_models import PENDING as RC_PENDING, PlatformRoleChangeRequest
+            from app.modules.super_admin.staff_invite_models import PlatformStaffInvite
+            from app.modules.super_admin.staff_invite_service import PENDING as INV_PENDING, _expired
+
+            changes = (self.db.query(PlatformRoleChangeRequest)
+                       .filter(PlatformRoleChangeRequest.status == RC_PENDING,
+                               PlatformRoleChangeRequest.requested_by != self.user_id,
+                               PlatformRoleChangeRequest.target_user_id != self.user_id).all())
+            people = {u.id: u for u in self.db.query(User).filter(
+                User.id.in_({c.target_user_id for c in changes} | {c.requested_by for c in changes})).all()} if changes else {}
+            for c in changes:
+                target = people.get(c.target_user_id)
+                roles = ", ".join(_humanize(r) for r in (c.grant_roles or [])) or "a role change"
+                out.append({"source": ROLE_CHANGE, "id": c.id, "link": ROLE_CHANGE_LINK, "at": _aware(c.requested_at),
+                            "title": f"Role change waiting for your approval: {target.email if target else 'a staff member'}",
+                            "body": f"Grant {roles}", "requested_by": people.get(c.requested_by)})
+            invites = (self.db.query(PlatformStaffInvite)
+                       .filter(PlatformStaffInvite.status == INV_PENDING, PlatformStaffInvite.requested_by != self.user_id).all())
+            askers = {u.id: u for u in self.db.query(User).filter(User.id.in_({i.requested_by for i in invites})).all()} if invites else {}
+            for i in invites:
+                if _expired(i):
+                    continue
+                roles = ", ".join(_humanize(r) for r in (i.roles or []))
+                out.append({"source": STAFF_INVITE, "id": i.id, "link": STAFF_INVITE_LINK, "at": _aware(i.requested_at),
+                            "title": f"Staff invitation waiting for your approval: {i.email}",
+                            "body": roles or None, "requested_by": askers.get(i.requested_by)})
+
+        from app.core.capabilities import has_capability
+
+        if has_capability(user, "tax_registry.read"):
+            from app.modules.tax.approvals_inbox import approvals_inbox
+
+            items = [i for i in approvals_inbox(self.db, user, None) if i.get("can_approve") and i.get("kind") in TAX_SOURCES]
+            askers = {u.id: u for u in self.db.query(User).filter(
+                User.id.in_({i["submitted_by"] for i in items if i.get("submitted_by")})).all()} if items else {}
+            for i in items:
+                at = None
+                if i.get("submitted_at"):
+                    try:
+                        at = _aware(datetime.fromisoformat(str(i["submitted_at"]).replace("Z", "+00:00")))
+                    except ValueError:
+                        at = None
+                out.append({"source": TAX_SOURCES[i["kind"]], "id": i["id"], "link": TAX_INBOX_LINK, "at": at,
+                            "title": f"Tax change waiting for your approval: {i.get('title') or _humanize(i['kind'])}",
+                            "body": _humanize(i["kind"]), "requested_by": askers.get(i.get("submitted_by"))})
+        return out
+
+    def _read_keys(self) -> set:
+        rows = (self.db.query(PlatformNotificationRead.source, PlatformNotificationRead.source_id)
+                .filter(PlatformNotificationRead.user_id == self.user_id,
+                        PlatformNotificationRead.source.in_(APPROVAL_SOURCES)).all())
+        return {(s, i) for s, i in rows}
+
+    @staticmethod
+    def _approval_unread(item: dict, read_keys: set, read_all_at: Optional[datetime]) -> bool:
+        if (item["source"], item["id"]) in read_keys:
+            return False
+        if read_all_at is not None and item["at"] is not None and item["at"] <= _aware(read_all_at):
+            return False
+        return True
 
     def _count(self, query) -> int:
         return query.order_by(None).with_entities(func.count()).scalar() or 0
@@ -146,8 +222,11 @@ class PlatformNotificationFeed:
     def unread_counts(self) -> dict:
         read_all_at = self._read_all_at()
         attention = self._count(self._attention_query(True, read_all_at))
-        audit = self._count(self._audit_query(True, read_all_at))
-        return {"unread_count": attention + audit, "attention_unread": attention, "audit_unread": audit}
+        read_keys = self._read_keys()
+        approvals = sum(1 for a in self._approvals() if self._approval_unread(a, read_keys, read_all_at))
+        # audit_unread stays in the response (always 0) for older clients.
+        return {"unread_count": attention + approvals, "attention_unread": attention, "approval_unread": approvals,
+                "audit_unread": 0}
 
     def list(self, unread_only: bool = False, limit: int = 50) -> dict:
         read_all_at = self._read_all_at()
@@ -159,18 +238,6 @@ class PlatformNotificationFeed:
             .limit(limit)
             .all()
         )
-        audit_rows = (
-            self._audit_query(unread_only, read_all_at)
-            .add_columns(self._audit_unread(read_all_at).label("unread"))
-            .order_by(PlatformAuditLog.created_at.desc(), PlatformAuditLog.id.desc())
-            .limit(limit)
-            .all()
-        )
-        actor_ids = {row[0].actor_id for row in audit_rows if row[0].actor_id}
-        emails = (
-            dict(self.db.query(User.id, User.email).filter(User.id.in_(actor_ids)).all()) if actor_ids else {}
-        )
-
         items = []
         for item, notified_at, unread in attention_rows:
             severity = getattr(item.severity, "value", item.severity)
@@ -178,6 +245,7 @@ class PlatformNotificationFeed:
             items.append({
                 "key": f"{ATTENTION}:{item.id}",
                 "source": ATTENTION,
+                "category": ATTENTION,
                 "id": item.id,
                 "title": item.title,
                 "body": item.description,
@@ -190,22 +258,28 @@ class PlatformNotificationFeed:
                 "read": not bool(unread),
                 "_sort": _aware(notified_at),
             })
-        for event, unread in audit_rows:
-            subject = f"{event.entity_type} #{event.entity_id}" if event.entity_id is not None else event.entity_type
+        read_keys = self._read_keys()
+        approvals = self._approvals()
+        for a in approvals:
+            unread = self._approval_unread(a, read_keys, read_all_at)
+            if unread_only and not unread:
+                continue
+            asker = a.get("requested_by")
             items.append({
-                "key": f"{AUDIT}:{event.id}",
-                "source": AUDIT,
-                "id": event.id,
-                "title": _humanize(event.action),
-                "body": f"{subject} · {event.reason}" if event.reason else subject,
+                "key": f"{a['source']}:{a['id']}",
+                "source": a["source"],
+                "category": "approval",
+                "id": a["id"],
+                "title": a["title"],
+                "body": a.get("body"),
                 "severity": None,
-                "status": None,
+                "status": "pending",
                 "occurrence_count": None,
-                "actor_email": emails.get(event.actor_id) if event.actor_id else None,
-                "link": AUDIT_LINK,
-                "created_at": _iso(event.created_at),
-                "read": not bool(unread),
-                "_sort": _aware(event.created_at),
+                "actor_email": asker.email if asker else None,
+                "link": a["link"],
+                "created_at": _iso(a["at"]),
+                "read": not unread,
+                "_sort": a["at"],
             })
         epoch = datetime.min.replace(tzinfo=timezone.utc)
         items.sort(key=lambda i: (i["_sort"] or epoch, i["source"] == ATTENTION, i["id"]), reverse=True)
@@ -213,9 +287,7 @@ class PlatformNotificationFeed:
             del i["_sort"]
 
         counts = self.unread_counts()
-        total = self._count(self._attention_query(False, read_all_at)) + self._count(
-            self._audit_query(False, read_all_at)
-        )
+        total = self._count(self._attention_query(False, read_all_at)) + len(approvals)
         return {
             "items": items[:limit],
             "total": total,
@@ -244,8 +316,11 @@ class PlatformNotificationFeed:
     def mark_read(self, source: str, item_id: int) -> dict:
         if source not in SOURCES:
             raise BadRequestException(f"Unknown notification source: {source}")
-        model = AttentionItem if source == ATTENTION else PlatformAuditLog
-        if self.db.query(model.id).filter(model.id == item_id).first() is None:
+        if source in (ATTENTION, AUDIT):
+            model = AttentionItem if source == ATTENTION else PlatformAuditLog
+            if self.db.query(model.id).filter(model.id == item_id).first() is None:
+                raise NotFoundException("Notification not found")
+        elif not any(a["source"] == source and a["id"] == item_id for a in self._approvals()):
             raise NotFoundException("Notification not found")
         self._upsert(source, item_id, _utcnow())
         return self.unread_counts()

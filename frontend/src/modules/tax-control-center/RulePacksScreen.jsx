@@ -8,7 +8,7 @@ import {
   getEvidenceBundle, amendRulePack, getRulePackCatalogue, listRulePacks, registerRulePack, rulePackAction,
 } from "./taxRegistryService";
 import {
-  ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge,
+  ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, DECISION_REASON_MIN, ReasonModal, STRONG, TaxStatusBadge,
   TaxTable, ValidationList, VersionTimeline, humanize, useApprovalVerdict, useCursorList, useStepUp,
 } from "./shared";
 import { RegressionPanel } from "./RegressionPanel";
@@ -224,7 +224,7 @@ function PackDetail({ pack, catalogueEntry, user, onChanged }) {
           onClick: () => setReasonFor("submit") },
         { key: "approve", label: "Approve", variant: "primary", hidden: !canApprove || s !== "IN_APPROVAL",
           reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading,
-          onClick: () => act("approve", () => stepUp.run((body) => rulePackAction(pack.id, "approve", body))) },
+          onClick: () => setReasonFor("approve") },
         { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => setReasonFor("reject") },
         { key: "publish", label: "Publish", variant: "primary", hidden: !canApprove || s !== "APPROVED", reason: fallback,
           onClick: () => setPublishing(true) },
@@ -236,10 +236,14 @@ function PackDetail({ pack, catalogueEntry, user, onChanged }) {
       <StartDateModal open={dating} pack={pack} onClose={() => setDating(false)}
                       onDone={(updated) => { setDating(false); onChanged(updated); }} />
       <ReasonModal open={Boolean(reasonFor)} busy={false} error={null}
-                   title={reasonFor === "reject" ? "Reject this rule pack" : "Submit for approval"}
-                   submitLabel={reasonFor === "reject" ? "Reject" : "Submit"} onCancel={() => setReasonFor(null)}
+                   minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
+                   title={{ reject: "Reject this rule pack", approve: "Approve this rule pack" }[reasonFor] || "Submit for approval"}
+                   description={reasonFor === "approve" ? "Check the details, the regression run and the retroactive preview on this page first. Approving needs MFA." : undefined}
+                   submitLabel={{ reject: "Reject", approve: "Approve" }[reasonFor] || "Submit"} onCancel={() => setReasonFor(null)}
                    onSubmit={(reason) => { const action = reasonFor; setReasonFor(null);
-                     act(action, () => rulePackAction(pack.id, action, { reason })); }} />
+                     act(action, () => (action === "approve"
+                       ? stepUp.run((body) => rulePackAction(pack.id, "approve", { reason, ...body }))
+                       : rulePackAction(pack.id, action, { reason }))); }} />
       <GoldenReportModal open={reporting} pack={pack} onClose={() => setReporting(false)}
                          onDone={(updated) => { setReporting(false); onChanged(updated); }} />
       <RegressionPanel kind="rule_pack" id={pack.id} user={user} />

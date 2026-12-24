@@ -9,7 +9,7 @@ import { regimeIs } from "./regime";
 import { pendingChange, setupSteps, trackSteps } from "./SetupStepper";
 import { introFor } from "../approvals/ApprovalsPage";
 import { firstSentence } from "../approvals/approvalsUi";
-import { getFailedCalculationsReport, getLiabilityReport, listFinanceApprovals } from "./governanceService";
+import { getFailedCalculationsReport, getHeldInvoicesReport, getLiabilityReport, listFinanceApprovals } from "./governanceService";
 import { formatMoney } from "./money";
 import { canReadTaxReports } from "./ReportsScreen";
 
@@ -112,13 +112,14 @@ function useLoaded(load, enabled) {
   return [state, useCallback(() => setTick((t) => t + 1), [])];
 }
 
-/** Held invoices has no tenant endpoint yet (needs backend), so it is not drawn. Open exceptions and tax collected come from the
- *  two tax reports (org admins and finance approvers only); a role that cannot read them does not see those two cards. */
+/** Held invoices, open exceptions and tax collected come from the tax reports (org admins and finance approvers only); a role
+ *  that cannot read them does not see those three cards. Held = draft invoices of a governed company with no tax determined. */
 export function KpiStrip({ entities, entitiesLoading, user }) {
   const reports = canReadTaxReports(user?.role);
   const [exc, retryExc] = useLoaded(() => getFailedCalculationsReport(), reports);
   const [from, to] = monthRange();
   const [tax, retryTax] = useLoaded(() => getLiabilityReport(from, to), reports);
+  const [held, retryHeld] = useLoaded(() => getHeldInvoicesReport(), reports);
   const governed = entities.filter((e) => regimeIs(e.tax_regime, "GOVERNED")).length;
   const cards = [];
 
@@ -127,6 +128,11 @@ export function KpiStrip({ entities, entitiesLoading, user }) {
       value={`${governed} of ${entities.length}`} helper={entities.length === 0 ? "Add a company to get started" : governed === entities.length ? "All companies use governed tax" : "The rest use manual tax"} />,
   );
   if (reports) {
+    const heldCount = held.data?.total ?? 0;
+    cards.push(
+      <StatCard key="held" testId="kpi-held" label="Held invoices" loading={held.loading} error={held.error} onRetry={retryHeld}
+        value={heldCount} helper={heldCount ? "Draft invoices waiting for tax to be determined" : "No invoices waiting for tax"} />,
+    );
     cards.push(
       <StatCard key="exc" testId="kpi-exceptions" label="Open exceptions" loading={exc.loading} error={exc.error} onRetry={retryExc}
         value={exc.data?.total ?? 0} helper={exc.data?.total ? "Tax calculations that could not complete" : "Nothing needs fixing"} />,
@@ -192,9 +198,11 @@ export function CompanyCard({ entity, name, incomplete, progress, eligibility })
               </Link>
             </div>
           ) : null}
+          {/* With a change waiting, the amber notice above already says governed tax is on: no second line saying it again. */}
+          {nextStep || primary || !pending ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
             <p className="min-w-0 text-sm text-slate-800 dark:text-slate-100" data-testid={`next-${entity.id}`}>
-              {nextStep ? <><span className="font-semibold">Next:</span> {nextStep.state === "waiting" ? `Waiting for ${nextStep.who}.` : nextStep.state === "unknown" ? "We couldn't check this step yet." : nextStep.hint}</> : "Governed tax is on for this company."}
+              {nextStep ? <><span className="font-semibold">Next:</span> {nextStep.state === "waiting" ? `Waiting for ${nextStep.who}.` : nextStep.state === "unknown" ? "We couldn't check this step yet." : nextStep.hint}</> : pending ? null : "Governed tax is on for this company."}
             </p>
             {primary ? (
               <Link to={primary.to} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
@@ -202,6 +210,7 @@ export function CompanyCard({ entity, name, incomplete, progress, eligibility })
               </Link>
             ) : null}
           </div>
+          ) : null}
         </div>
       ) : (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">

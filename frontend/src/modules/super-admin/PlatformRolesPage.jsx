@@ -9,10 +9,12 @@ import {
   PLATFORM_ROLE_DESCRIPTIONS, PLATFORM_ROLE_LABELS, RELEASE_GATES, SELF_ASSIGN_REFUSED_ROLES, SENSITIVE_PLATFORM_ROLES, TAX_PLATFORM_ROLES, canManagePlatformRoles,
   conflictingRolesOf, platformRolesOf,
 } from "../../config/roles";
-import { getPlatformRole, listPlatformUsers, setPlatformRoles } from "../../service/platformRoleService";
+import { getPlatformRole, listPlatformUsers, listRoleChanges, setPlatformRoles } from "../../service/platformRoleService";
 import { useStepUp } from "../tax-control-center/shared";
 import ApprovalReadinessPanel from "./ApprovalReadinessPanel";
 import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
+import RoleChangeReviewDialog from "./RoleChangeReviewDialog";
+import { APPROVAL_ROLES, changeSummary, roleLabel, saveToast, whoCanApprove } from "./roleChangeText";
 
 /* Platform Roles (R2-1): a platform administrator sets a Super Admin's platform
  * role. Every PlatformRole value is listed with a plain-language description.
@@ -44,7 +46,7 @@ function RoleEditor({ target, onSaved, onClose }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const saving = useRef(false);            // one save at a time: a second click while one runs does nothing
-  const stepUp = useStepUp();
+  const stepUp = useStepUp("Changing platform roles needs a fresh authenticator code.");
   const titleRef = useRef(null);
   const sectionRef = useRef(null);
 
@@ -102,8 +104,11 @@ function RoleEditor({ target, onSaved, onClose }) {
       saving.current = false;
       setBusy(false);
     }
-    if (result) onSaved({ roles, message: result.message });
+    if (result) onSaved({ roles, result });
   };
+  // Granting one of these to someone else waits for another Platform Administrator (the server decides; this only says so).
+  const needsApproval = !isSelf ? roles.filter((r) => !held.includes(r) && APPROVAL_ROLES.includes(r)) : [];
+  const waiting = info?.pending_change || null;
 
   // Escape closes the editor, but not while a save is running, and not for
   // keys pressed inside the MFA dialog (rendered in a portal, so its events
@@ -135,6 +140,12 @@ function RoleEditor({ target, onSaved, onClose }) {
             waiting. The role cannot be removed until another approver is assigned or the proposals are decided.
           </p>
         ) : null}
+      {waiting ? (
+        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" data-testid="editor-pending-change">
+          Waiting for approval: {changeSummary(waiting)}. {whoCanApprove(waiting.approvers).replace(/^./, (c) => c.toUpperCase())}.
+          Another sensitive role can be added once it is decided.
+        </p>
+      ) : null}
       {/* While saving, every checkbox, gate, the reason and both buttons are disabled (one fieldset does it). */}
       <fieldset disabled={busy} data-testid="role-editor-form" className="min-w-0 space-y-4">
       <fieldset>
@@ -194,6 +205,11 @@ function RoleEditor({ target, onSaved, onClose }) {
         <p className="text-sm text-amber-800">You cannot give yourself a tax, release, security or administrator role; another platform administrator must do it.</p>
       ) : null}
       {needsMfa ? <p className="text-xs text-slate-500">Changing a tax role needs a fresh MFA code; you will be asked on save.</p> : null}
+      {needsApproval.length ? (
+        <p className="text-xs text-slate-600" data-testid="needs-approval-note">
+          Adding {needsApproval.map(roleLabel).join(", ")} needs approval by another Platform Administrator. Anything else you changed is saved at once.
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" loading={busy} onClick={() => (ownerNeeded ? setOwnerOpen(true) : save())}
                 disabled={roles.length === 0 || unchanged || selfBlocked} className="min-h-11 gap-2">
@@ -218,6 +234,9 @@ export default function PlatformRolesPage() {
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
   const [justSaved, setJustSaved] = useState(null);
+  const [changes, setChanges] = useState([]);                 // held grants waiting for another Platform Administrator
+  const [reviewing, setReviewing] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);            // re-asks "Who can approve" after every change
   const allowed = canManagePlatformRoles(platformRolesOf(user));
   // ?user=<id>: opened from Zoiko staff's "Edit roles", so that person's editor is open straight away.
   const [params] = useSearchParams();
@@ -228,14 +247,16 @@ export default function PlatformRolesPage() {
     if (!quiet) setLoading(true);
     setError(null);
     try {
-      const res = await listPlatformUsers();
+      const [res, held] = await Promise.all([listPlatformUsers(), Promise.resolve().then(() => listRoleChanges()).catch(() => null)]);
       const list = (res?.users || []).filter((u) => u.role === "super_admin");
       setUsers(list);
+      if (held) setChanges(held.changes || []);
       if (wanted && list.some((u) => u.id === wanted)) setSelected((cur) => cur ?? wanted);
     } catch (err) {
       setError(errText(err, "Could not load platform users."));
     } finally {
       setLoading(false);
+      setRefreshKey((k) => k + 1);
     }
   }, [wanted]);
 
@@ -265,17 +286,32 @@ export default function PlatformRolesPage() {
     focusRow(id);
   };
 
-  // A successful save: the editor closes, the row shows the new roles at once (the server keeps the old primary role
-  // when it is still held), a toast confirms, focus goes back to the row, and the list is re-read quietly.
-  const onSaved = ({ roles }) => {
+  const pendingFor = (id) => changes.find((c) => c.target_user_id === id) || null;
+
+  // A successful save: the editor closes, the row shows what the server now holds at once (a held grant shows as "Pending
+  // approval"), a toast says saved or sent for approval, focus goes back to the row, and the list is re-read quietly.
+  const onSaved = ({ roles, result }) => {
     const id = selected;
     const who = users.find((u) => u.id === id);
+    const now = Array.isArray(result?.platform_roles) && result.platform_roles.length ? result.platform_roles : roles;
     setUsers((cur) => cur.map((u) => (u.id === id
-      ? { ...u, platform_roles: roles, platform_role: roles.includes(u.platform_role) ? u.platform_role : roles[0] }
+      ? { ...u, platform_roles: now, platform_role: now.includes(u.platform_role) ? u.platform_role : now[0] }
       : u)));
+    if (result?.pending) setChanges((cur) => [...cur.filter((c) => c.target_user_id !== id), result.pending]);
     setSelected(null);
     setJustSaved(id);
-    setToast(`Roles saved for ${who?.email || "this person"}`);
+    setToast(saveToast(who?.email || "this person", result));
+    focusRow(id);
+    load({ quiet: true });
+  };
+
+  // Approve / reject / withdraw from "Review pending change".
+  const onReviewed = (message) => {
+    const id = reviewing?.target_user_id;
+    setReviewing(null);
+    setChanges((cur) => cur.filter((c) => c.target_user_id !== id));
+    setJustSaved(id);
+    setToast(message);
     focusRow(id);
     load({ quiet: true });
   };
@@ -283,7 +319,7 @@ export default function PlatformRolesPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Platform Roles" description="Set what each Super Admin may do. Tax roles need MFA and cannot be given to yourself." />
-      <ApprovalReadinessPanel />
+      <ApprovalReadinessPanel refreshKey={refreshKey} />
       {error ? <ErrorState message={String(error)} onRetry={load} /> : null}
       {loading ? <Spinner /> : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} role="region" aria-label="Super Admin accounts (scrollable)">
@@ -309,12 +345,26 @@ export default function PlatformRolesPage() {
                       const all = heldOf(u);
                       return all.length ? all.map((r) => PLATFORM_ROLE_LABELS[r] || r).join(", ") : "None (no access)";
                     })()}
+                    {pendingFor(u.id) ? (
+                      <span className="mt-1 block" data-testid="pending-approval">
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900 ring-1 ring-inset ring-amber-200">Pending approval</span>
+                        <span className="mt-0.5 block text-xs text-slate-600">
+                          {changeSummary(pendingFor(u.id))} · {whoCanApprove(pendingFor(u.id).approvers)}
+                        </span>
+                      </span>
+                    ) : null}
                   </td>
                   <td className="p-3">
-                    <Button size="sm" variant="secondary" aria-label={`Change platform role for ${u.email}`}
-                            onClick={() => setSelected(u.id)} disabled={u.id === selected}>
-                      {u.id === selected ? "Editing" : "Change role"}
-                    </Button>
+                    <span className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="secondary" aria-label={`Change platform role for ${u.email}`}
+                              onClick={() => setSelected(u.id)} disabled={u.id === selected} className="min-h-11">
+                        {u.id === selected ? "Editing" : "Change role"}
+                      </Button>
+                      {pendingFor(u.id) ? (
+                        <Button size="sm" variant="secondary" aria-label={`Review pending change for ${u.email}`}
+                                onClick={() => setReviewing(pendingFor(u.id))} className="min-h-11">Review</Button>
+                      ) : null}
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -323,6 +373,8 @@ export default function PlatformRolesPage() {
         </div>
       )}
       {current ? <RoleEditor target={current} onSaved={onSaved} onClose={closeEditor} /> : null}
+      <RoleChangeReviewDialog change={reviewing} onClose={() => { const id = reviewing?.target_user_id; setReviewing(null); focusRow(id); }}
+                              onDone={onReviewed} />
       <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex justify-center sm:inset-x-auto sm:right-6">
         {toast ? (
           <div role="status" data-testid="roles-toast"

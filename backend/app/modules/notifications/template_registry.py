@@ -3840,6 +3840,24 @@ TEMPLATE_REGISTRY: Dict[str, TemplateMeta] = {
         active=True,
         owner_hook="auth/mfa_service.py:notify_mfa_change",
     ),
+    # 24 Dec 2026: a grant of a sensitive platform role waits for a DIFFERENT Platform Administrator (staff only).
+    "ZB-SEC-020": TemplateMeta(
+        template_id="ZB-SEC-020",
+        tier=NotificationTier.T0,
+        trigger_event_name="platform_role.change_requested",
+        title="Platform role change waiting for approval",
+        subject="A platform role change is waiting for your approval",
+        preheader="A platform role change is waiting for your approval.",
+        body_template="Hello {{recipient_first_name}},\n{{proposer_label}} asked to change the platform roles of {{target_label}}: {{change_summary}}.\nAnother Platform Administrator must approve or reject it.",
+        primary_action_label="Review the change",
+        sender_identity="Zoiko Billing Security",
+        control_rule="T0 security notification to Zoiko staff only; the change applies only after a different Platform Administrator approves it with MFA",
+        required_variables=("recipient_first_name", "target_label", "change_summary", "proposer_label"),
+        sender_identity_kind="platform",
+        control_rule_flags=_T0_MANDATORY_FLAGS,
+        active=True,
+        owner_hook="super_admin/role_change_service.py:propose",
+    ),
     # Phase 8 PR 3 (ZB-TAX-ARCH-001): an emergency tax rollback affected the organization.
     "ZB-TAX-001": TemplateMeta(
         template_id="ZB-TAX-001",

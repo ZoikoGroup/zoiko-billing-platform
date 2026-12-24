@@ -41,6 +41,7 @@ import {
 } from "./auditChangeSummary";
 import GovernancePage from "./GovernancePage";
 import ConfigurationGovernancePage from "./ConfigurationGovernancePage";
+import { plainRate } from "../../utils/rateFormat";
 
 // The audit feeds have no CSV/export endpoint server-side and cap a single
 // page at 200 rows, so export walks the paginated feed from the browser. Hard
@@ -55,7 +56,11 @@ const FOCUS_RING = "focus:outline-none focus-visible:ring-2 focus-visible:ring-b
  * Before/after evidence diff
  * ------------------------------------------------------------------ */
 
-function formatDiffValue(value) {
+// Tax rates read as plain numbers here too ("20", never "20.000000" or "2E+1"), whatever older records stored.
+const RATE_FIELDS = new Set(["rate_percent"]);
+
+function formatDiffValue(value, key) {
+  if (RATE_FIELDS.has(key) && value != null && plainRate(value) !== null) return plainRate(value);
   if (value === null) return "null";
   if (value === undefined) return "—";
   if (typeof value === "boolean") return value ? "true" : "false";
@@ -124,7 +129,7 @@ function AuditValueDiff({ oldValues, newValues }) {
                         <span className="italic text-slate-400">{meta.before}</span>
                       ) : (
                         <span className="break-words line-through decoration-slate-300">
-                          {formatDiffValue(row.oldValue)}
+                          {formatDiffValue(row.oldValue, row.key)}
                         </span>
                       )}
                     </td>
@@ -137,7 +142,7 @@ function AuditValueDiff({ oldValues, newValues }) {
                             {row.change !== "added" && (
                               <ArrowRight size={13} className="shrink-0 text-brand-500" aria-hidden="true" />
                             )}
-                            {formatDiffValue(row.newValue)}
+                            {formatDiffValue(row.newValue, row.key)}
                           </span>
                         </span>
                       )}

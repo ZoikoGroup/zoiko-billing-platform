@@ -343,11 +343,12 @@ def test_http_schedule_cancel_and_inbox(w, v2, client_for, monkeypatch):
     row = approved_pack(w, valid_from=BOUNDARY)
     db.commit()
     refused = client_for(w["publisher"]).post(f"{base}/rule-packs/{row.id}/publish",
-                                              json={"activate_at_local": "2030-06-01T09:00"})
+                                              json={"activate_at_local": "2030-06-01T09:00", "reason": "Scheduled HMRC change"})
     assert refused.json()["error"] == "TAX_REGISTRY_STEP_UP_REQUIRED"              # scheduling needs MFA too
     monkeypatch.setattr(settings, "TAX_REGISTRY_STEP_UP_REQUIRED", False)          # the rest is about the flow
     body = client_for(w["publisher"]).post(f"{base}/rule-packs/{row.id}/publish",
-                                           json={"activate_at_local": "2030-06-01T09:00", "timezone": "Europe/London"})
+                                           json={"activate_at_local": "2030-06-01T09:00", "timezone": "Europe/London",
+                                                 "reason": "Scheduled HMRC change"})
     assert body.status_code == 200, body.text
     assert body.json()["status"] == "SCHEDULED" and body.json()["activate_tz"] == "Europe/London"
     gap = client_for(w["publisher"]).post(f"{base}/rule-packs/{row.id}/cancel-schedule", json={"reason": "postponed"})

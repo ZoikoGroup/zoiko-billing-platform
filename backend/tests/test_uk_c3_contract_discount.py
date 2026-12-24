@@ -245,7 +245,9 @@ def test_migration_is_the_single_head_on_top_of_the_login_tokens():
     cfg = Config(str(BACKEND / "alembic.ini"))
     cfg.set_main_option("script_location", str(BACKEND / "alembic"))
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == [mod.revision]
+    heads = script.get_heads()
+    assert len(heads) == 1                                   # one head; later migrations may chain on top of this one
+    assert mod.revision in {r.revision for r in script.iterate_revisions(heads[0], "base")}   # an ancestor of the head
     assert mod.down_revision == "b2d6f8a0c4e1"
 
 

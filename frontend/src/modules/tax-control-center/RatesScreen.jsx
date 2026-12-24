@@ -8,12 +8,13 @@ import {
   stagedRateAction,
 } from "./taxRegistryService";
 import {
-  ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge,
+  ActionBar, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge,
   TaxTable, ValidationList, apiEnum, formatDateTime, humanize, useApprovalVerdict, useCursorList, usePeopleNames,
   useReferenceList, useStepUp,
 } from "./shared";
 import { RegressionPanel } from "./RegressionPanel";
 import { RetroPreviewPanel } from "./RetroScreens";
+import { formatRate } from "../../utils/rateFormat";
 
 import { platformRolesOf } from "../../config/roles";
 /* P3 Rates and change review: staged rates through validate, submit,
@@ -107,13 +108,25 @@ function RateFormModal({ open, onClose, onDone, existing }) {
   );
 }
 
+const REASON_TITLES = { reject: "Reject this rate", approve: "Approve this rate", publish: "Publish this rate" };
+const STEP_UP_ACTIONS = ["approve", "publish"];
+
+/** The key's timeline: a published proposal shows once (as the proposal), not again as the version it became. */
+export function timelineEntries(cmp, staged) {
+  const own = cmp?.published_version_id ?? staged.published_rate_version_id ?? null;
+  return [
+    ...(cmp?.active_for_key || []).filter((v) => v.id !== own).map((v) => ({ ...v, label: `Version #${v.id}` })),
+    { ...staged, label: own ? `Proposal #${staged.id}, published as version #${own}` : `Proposal #${staged.id}` },
+  ];
+}
+
 function RateCard({ title, rate, note }) {
   return (
     <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
       <p className={`text-xs font-semibold uppercase tracking-wider ${MUTED}`}>{title}</p>
       {rate ? (
         <DefinitionList rows={[
-          ["Rate", `${rate.rate_percent}%`], ["Kind", humanize(rate.rate_kind)],
+          ["Rate", formatRate(rate.rate_percent)], ["Kind", humanize(rate.rate_kind)],
           ["Valid from", rate.valid_from], ["Valid to", rate.valid_to || "Open-ended"],
           ["Status", <TaxStatusBadge key="s" status={rate.status} />],
           ["Source", rate.source ? `${rate.source.authority || ""} — ${rate.source.citation}` : rate.source_revision_id ? `Revision #${rate.source_revision_id}` : "—"],
@@ -176,12 +189,11 @@ function RateDetail({ staged, user, onChanged, onEdit }) {
             <div>
               <p className={`text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Timeline for this key</p>
               <ol className="mt-1 space-y-1 text-sm">
-                {[...cmp.active_for_key.map((v) => ({ ...v, label: `Version #${v.id}` })),
-                  { ...staged, label: `Proposal #${staged.id}` }]
+                {timelineEntries(cmp, staged)
                   .sort((a, b) => String(a.valid_from).localeCompare(String(b.valid_from)))
                   .map((v) => (
                     <li key={v.label} className={STRONG}>
-                      <strong>{v.valid_from || "no start date"}</strong> → {v.valid_to || "open"}: {v.rate_percent}% ({v.label})
+                      <strong>{v.valid_from || "no start date"}</strong> → {v.valid_to || "open"}: {formatRate(v.rate_percent)} ({v.label})
                     </li>
                   ))}
               </ol>
@@ -208,18 +220,24 @@ function RateDetail({ staged, user, onChanged, onEdit }) {
           onClick: () => setReasonFor("submit") },
         { key: "approve", label: "Approve", variant: "primary", hidden: !canApprove || s !== "IN_APPROVAL",
           reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading,
-          onClick: () => act("approve", () => stepUp.run((body) => stagedRateAction(staged.id, "approve", body))) },
+          onClick: () => setReasonFor("approve") },
         { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => setReasonFor("reject") },
         { key: "publish", label: "Publish", variant: "primary", hidden: !canApprove || s !== "APPROVED", reason: publishReason,
-          onClick: () => act("publish", () => stepUp.run((body) => stagedRateAction(staged.id, "publish", body))) },
+          onClick: () => setReasonFor("publish") },
       ]} />
       <ReasonModal
-        open={Boolean(reasonFor)} busy={busy === reasonFor} error={null} minLength={3}
-        title={reasonFor === "reject" ? "Reject this rate" : "Submit for approval"}
-        submitLabel={reasonFor === "reject" ? "Reject" : "Submit"}
+        open={Boolean(reasonFor)} busy={busy === reasonFor} error={null}
+        minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
+        title={REASON_TITLES[reasonFor] || "Submit for approval"}
+        description={STEP_UP_ACTIONS.includes(reasonFor)
+          ? "Check the rate, dates, source, evidence, regression run and retroactive preview on this page first. This needs MFA."
+          : undefined}
+        submitLabel={{ reject: "Reject", approve: "Approve", publish: "Publish" }[reasonFor] || "Submit"}
         onCancel={() => setReasonFor(null)}
         onSubmit={(reason) => { const action = reasonFor; setReasonFor(null);
-          act(action, () => stagedRateAction(staged.id, action, { reason })); }}
+          act(action, () => (STEP_UP_ACTIONS.includes(action)
+            ? stepUp.run((body) => stagedRateAction(staged.id, action, { reason, ...body }))
+            : stagedRateAction(staged.id, action, { reason }))); }}
       />
       <RegressionPanel kind="rate" id={staged.id} user={user} />
       {staged.status !== "PUBLISHED" && <RetroPreviewPanel kind="rate" id={staged.id} user={user} />}
@@ -249,7 +267,7 @@ export default function RatesScreen({ user }) {
   const columns = [
     { key: "id", label: "#" },
     { key: "tax_code", label: "Tax code" },
-    { key: "rate_percent", label: "Rate", render: (r) => (r.rate_percent != null ? `${r.rate_percent}%` : "—") },
+    { key: "rate_percent", label: "Rate", render: (r) => formatRate(r.rate_percent) },
     { key: "valid_from", label: "From", render: (r) => r.valid_from || "—" },
     { key: "origin", label: "Origin", render: (r) => humanize(r.origin) },
     { key: "status", label: "Status", render: (r) => <TaxStatusBadge status={r.status} /> },
@@ -275,7 +293,7 @@ export default function RatesScreen({ user }) {
       <LoadMore list={list} noun="staged rates" />
       <DetailModal open={Boolean(open)} onClose={() => setOpen(null)}
                    title={open ? `Staged rate #${open.id}` : ""}
-                   description={open ? `${open.tax_code} · ${open.rate_percent ?? "?"}% from ${open.valid_from || "?"}` : ""}>
+                   description={open ? `${open.tax_code} · ${formatRate(open.rate_percent)} from ${open.valid_from || "?"}` : ""}>
         {open && <RateDetail staged={open} user={user} onChanged={refreshOpen} onEdit={() => setForm({ existing: open })} />}
       </DetailModal>
       <RateFormModal open={Boolean(form)} existing={form?.existing} onClose={() => setForm(null)}

@@ -55,16 +55,27 @@ def test_only_platform_role_manage_can_assign(db_session, client_for, people, wh
     assert people["target"].platform_role == PlatformRole.SUPPORT_OPERATOR
 
 
+def approve_held(client_for, approver, response):
+    """24 Dec 2026: a grant of a sensitive role is held until a DIFFERENT Platform Administrator approves it."""
+    held = response.json().get("pending")
+    if held:
+        r = client_for(approver).post(f"/api/super-admin/platform-role-changes/{held['id']}/approve")
+        assert r.status_code == 200, r.text
+    return held
+
+
 def test_platform_administrator_assigns_every_role_with_a_description_target(db_session, client_for, people):
-    c = client_for(people["admin"])
     for role in PlatformRole:
         if role == PlatformRole.PLATFORM_ADMINISTRATOR:
             continue
-        r = put(c, people["target"].id, role.value)
+        r = put(client_for(people["admin"]), people["target"].id, role.value)
         assert r.status_code == 200, (role, r.text)
+        held = approve_held(client_for, people["admin2"], r)
+        assert bool(held) == (role.value in ("tax_reviewer", "tax_publisher", "tenant_tax_approver", "release_signatory",
+                                             "security_operator")), role
         db_session.refresh(people["target"])
         assert people["target"].platform_role == role
-    assert put(c, people["target"].id, "nonsense").status_code == 400
+    assert put(client_for(people["admin"]), people["target"].id, "nonsense").status_code == 400
 
 
 # ── self-assignment ─────────────────────────────────────────────────────
@@ -135,7 +146,10 @@ def test_an_inactive_second_approver_does_not_count(db_session, client_for, peop
 def test_release_signatory_gates_are_set_and_cleared(db_session, client_for, people):
     c = client_for(people["admin"])
     t = people["target"]
-    assert put(c, t.id, "release_signatory", {"gates": ["G2", "g5"]}).status_code == 200
+    r = put(c, t.id, "release_signatory", {"gates": ["G2", "g5"]})
+    assert r.status_code == 200 and r.json()["pending"]["gates"] == ["G2", "G5"]
+    approve_held(client_for, people["admin2"], r)
+    c = client_for(people["admin"])
     assert c.get(URL.format(t.id)).json()["gates"] == ["G2", "G5"]
     assert put(c, t.id, "release_signatory", {"gates": ["G9"]}).status_code == 400
     assert put(c, t.id, "auditor", {"gates": ["G1"]}).status_code == 400          # gates only for signatories
@@ -147,12 +161,14 @@ def test_release_signatory_gates_are_set_and_cleared(db_session, client_for, peo
 
 def test_full_audit_entry_actor_target_old_new_role_and_gates(db_session, client_for, people):
     t = people["target"]
-    put(client_for(people["admin"]), t.id, "release_signatory", {"gates": ["G1", "G8"], "reason": "go-live"})
+    approve_held(client_for, people["admin2"],
+                 put(client_for(people["admin"]), t.id, "release_signatory", {"gates": ["G1", "G8"], "reason": "go-live"}))
     put(client_for(people["admin"]), t.id, "auditor")
     rows = [r for r in audit(db_session) if (r.new_values or {}).get("platform_role") in ("release_signatory", "auditor")
             and r.entity_id == t.id]
     grant, removal = rows[0], rows[1]
-    assert grant.actor_id == people["admin"].id and grant.entity_id == t.id
+    assert grant.actor_id == people["admin2"].id and grant.entity_id == t.id     # applied by the approver (24 Dec 2026)
+    assert grant.reason.startswith("Approved role change #") and grant.reason.endswith("go-live")
     assert grant.old_values == {"platform_role": "support_operator", "gates": []}
     assert grant.new_values == {"platform_role": "release_signatory", "gates": ["G1", "G8"]}
     assert grant.action == PlatformAuditAction.UPDATE
@@ -260,9 +276,13 @@ def test_an_account_with_no_platform_role_is_an_administrator_and_may_save_that_
 
 @pytest.mark.parametrize("role", ["tax_reviewer", "security_operator"])
 def test_assigning_the_same_roles_to_another_user_still_works(db_session, client_for, people, role):
-    c = client_for(people["admin"])
-    assert put(c, people["target"].id, role).status_code == 200
-    assert put_many(c, people["admin2"].id, ["platform_administrator", role]).status_code == 200
+    third = make_super_admin(db_session, "adm3@r21.example", PlatformRole.PLATFORM_ADMINISTRATOR)
+    r = put(client_for(people["admin"]), people["target"].id, role)
+    assert r.status_code == 200
+    approve_held(client_for, people["admin2"], r)
+    r = put_many(client_for(people["admin"]), people["admin2"].id, ["platform_administrator", role])
+    assert r.status_code == 200
+    approve_held(client_for, third, r)                     # not the proposer, not admin2 who gets the role
     db_session.refresh(people["admin2"])
     assert PlatformRole(role) in people["admin2"].platform_roles
 

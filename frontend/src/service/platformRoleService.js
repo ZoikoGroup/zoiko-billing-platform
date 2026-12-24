@@ -17,3 +17,17 @@ export const setPlatformRoles = (userId, roles, body = {}) =>
 
 export const setPlatformRole = (userId, platformRole, body = {}) =>
   api.put(base(userId), body, { params: { platform_role: platformRole } });
+
+// Held grants of sensitive platform roles (24 Dec 2026): a DIFFERENT Platform Administrator approves (with MFA) or rejects.
+export const listRoleChanges = (status = "pending") =>
+  api.get("/api/super-admin/platform-role-changes", { params: { status } });
+
+// `body` may carry an MFA factor ({ code } or { recovery_code }) and a note.
+export const approveRoleChange = (id, body = {}) =>
+  api.post(`/api/super-admin/platform-role-changes/${id}/approve`, body);
+
+export const rejectRoleChange = (id, reason) =>
+  api.post(`/api/super-admin/platform-role-changes/${id}/reject`, { reason });
+
+export const withdrawRoleChange = (id) =>
+  api.post(`/api/super-admin/platform-role-changes/${id}/withdraw`, {});

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, AlertTriangle, ScrollText, HelpCircle, RefreshCw, CheckCheck, Check, Inbox, Loader2 } from "lucide-react";
+import { Bell, AlertTriangle, ClipboardCheck, HelpCircle, RefreshCw, CheckCheck, Check, Inbox, Loader2 } from "lucide-react";
 import {
   getPlatformNotifications,
   markAllPlatformNotificationsRead,
@@ -44,7 +44,7 @@ const capped = (n) => (n > 99 ? "99+" : String(n));
 
 function NotificationRow({ n, onOpen, onMarkRead, busy }) {
   const isAttention = n.source === "attention";
-  const Icon = isAttention ? AlertTriangle : ScrollText;
+  const Icon = isAttention ? AlertTriangle : ClipboardCheck;
   const created = n.created_at ? parseInstant(n.created_at) : null;
   return (
     <li
@@ -55,7 +55,7 @@ function NotificationRow({ n, onOpen, onMarkRead, busy }) {
     >
       {!n.read && <span className="absolute left-1.5 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-blue-600" aria-hidden="true" />}
       <span
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${isAttention ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-600"}`}
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${isAttention ? "bg-red-50 text-red-600" : "bg-amber-50 text-amber-700"}`}
         aria-hidden="true"
       >
         <Icon className="h-4 w-4" />
@@ -72,8 +72,8 @@ function NotificationRow({ n, onOpen, onMarkRead, busy }) {
           {isAttention && n.status && <span className="text-[11px] font-medium text-slate-500">{humanize(n.status)}</span>}
         </span>
         {n.body && <span className="mt-0.5 block text-[12px] text-slate-500 line-clamp-2">{n.body}</span>}
-        <span className="mt-1 block text-[11px] text-slate-400">
-          {isAttention ? "Attention item" : `Audit event · ${n.actor_email || "System"}`}
+        <span className="mt-1 block text-[11px] text-slate-600">
+          {isAttention ? "Attention item" : `Approval waiting for you${n.actor_email ? ` · requested by ${n.actor_email}` : ""}`}
           {" · "}
           <time dateTime={n.created_at || undefined} title={created ? formatDateTime(created) : undefined}>
             {formatRelativeTime(created)}
@@ -97,8 +97,9 @@ function NotificationRow({ n, onOpen, onMarkRead, busy }) {
   );
 }
 
-// The Super Admin's platform notifications: open attention items and other
-// admins' platform audit events (last 30 days), with a real per-user read
+// The Super Admin's platform notifications: open attention items and
+// approvals waiting for this user (routine audit rows stay on the Audit
+// page), with a real per-user read
 // state kept server-side (super_admin/notification_feed.py). The top-bar
 // bell shows the same unread count.
 export default function NotificationsPage() {
@@ -193,7 +194,6 @@ export default function NotificationsPage() {
   const items = feed?.items || [];
   const unread = Number(feed?.unread_count) || 0;
   const total = Number(feed?.total) || 0;
-  const windowDays = feed?.window_days || 30;
   const canLoadMore = items.length >= limit && limit < MAX_LIMIT;
 
   const title = (
@@ -217,7 +217,7 @@ export default function NotificationsPage() {
     <div>
       <PageHeader
         title={title}
-        description={`Open attention items and platform audit events from other admins (last ${windowDays} days). The bell in the top bar shows the same unread count.`}
+        description="Open attention items and approvals waiting for you. Routine changes are on the Audit page. The bell in the top bar shows the same unread count."
         icon={Bell}
         meta={feed ? `${unread} unread · ${total} notification${total === 1 ? "" : "s"}` : null}
         actions={
@@ -291,7 +291,7 @@ export default function NotificationsPage() {
                   <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
                     {tab === "unread"
                       ? "No unread notifications. New attention items and platform events appear here as they happen."
-                      : "No open attention items and no platform audit events from other admins in this window."}
+                      : "No open attention items and no approvals waiting for you."}
                   </p>
                 </div>
               ) : (

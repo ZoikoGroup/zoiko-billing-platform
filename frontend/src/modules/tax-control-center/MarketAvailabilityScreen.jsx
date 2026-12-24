@@ -12,7 +12,7 @@ import {
   getEvidenceBundle, amendAvailability, availabilityAction, draftAvailability, listJurisdictions, listMarketAvailability, listTaxTypes,
 } from "./taxRegistryService";
 import {
-  ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge,
+  ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, DECISION_REASON_MIN, ReasonModal, STRONG, TaxStatusBadge,
   TaxTable, ValidationList, VersionTimeline, apiEnum, humanize, useApprovalVerdict, useCursorList, useReferenceList,
   useStepUp,
 } from "./shared";
@@ -253,7 +253,7 @@ function AvailabilityDetail({ version, user, onChanged, onEdit }) {
           onClick: () => setReasonFor("submit") },
         { key: "approve", label: "Approve", variant: "primary", hidden: !canApprove || s !== "IN_APPROVAL",
           reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading,
-          onClick: () => act("approve", () => stepUp.run((body) => availabilityAction(version.id, "approve", body))) },
+          onClick: () => setReasonFor("approve") },
         { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => setReasonFor("reject") },
         { key: "publish", label: "Publish", variant: "primary", hidden: !canApprove || s !== "APPROVED", reason: fallback,
           onClick: () => setPublishing(true) },
@@ -263,10 +263,14 @@ function AvailabilityDetail({ version, user, onChanged, onEdit }) {
                     onSubmit={(when) => { setPublishing(false);
                       act("publish", () => stepUp.run((body) => availabilityAction(version.id, "publish", { ...when, ...body }))); }} />
       <ReasonModal open={Boolean(reasonFor)} busy={false} error={null}
-                   title={reasonFor === "reject" ? "Reject this availability version" : "Submit for approval"}
-                   submitLabel={reasonFor === "reject" ? "Reject" : "Submit"} onCancel={() => setReasonFor(null)}
+                   minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
+                   title={{ reject: "Reject this availability version", approve: "Approve this availability version" }[reasonFor] || "Submit for approval"}
+                   description={reasonFor === "approve" ? "Check the details, the regression run and the retroactive preview on this page first. Approving needs MFA." : undefined}
+                   submitLabel={{ reject: "Reject", approve: "Approve" }[reasonFor] || "Submit"} onCancel={() => setReasonFor(null)}
                    onSubmit={(reason) => { const action = reasonFor; setReasonFor(null);
-                     act(action, () => availabilityAction(version.id, action, { reason })); }} />
+                     act(action, () => (action === "approve"
+                       ? stepUp.run((body) => availabilityAction(version.id, "approve", { reason, ...body }))
+                       : availabilityAction(version.id, action, { reason }))); }} />
       <EvidenceExport noun="market availability" filename={`tax-evidence-market_availability-${version.id}`}
                       fetchBundle={(format) => getEvidenceBundle("market_availability", version.id, format)} />
       {stepUp.modal}

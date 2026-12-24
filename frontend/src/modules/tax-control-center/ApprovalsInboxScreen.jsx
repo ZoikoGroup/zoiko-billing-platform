@@ -1,11 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Button, Select } from "../../components/billing-ui";
-import { approveInboxItem, listApprovalsInbox } from "./taxRegistryService";
+import { approveInboxItem, getStagedRate, getStagedRateComparison, listApprovalsInbox } from "./taxRegistryService";
 import {
-  InlineError, LoadMore, MUTED, PANEL, STRONG, formatDateTime, humanize, useCursorList, usePeopleNames, useStepUp,
+  DECISION_REASON_MIN, DefinitionList, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG, ValidationList,
+  formatDateTime, humanize, useCursorList, usePeopleNames, useStepUp,
 } from "./shared";
+import { RegressionPanel } from "./RegressionPanel";
+import { RetroPreviewPanel } from "./RetroScreens";
+import { formatRate } from "../../utils/rateFormat";
 
 /* P8 Approvals inbox (B1): every platform change IN_APPROVAL. can_approve /
  * reason_if_not come from the backend for the current user; a disabled
@@ -20,7 +24,58 @@ const KINDS = [
   { value: "rollback", label: "Emergency rollbacks", section: null },
 ];
 
-export default function ApprovalsInboxScreen() {
+/** Tax changes whose Approve opens a review panel and needs a reason (at least 10 characters; the backend says 400). */
+export const REVIEWED_KINDS = ["staged_rate", "market_availability", "rule_pack", "tax_code_set"];
+const PANEL_KIND = { staged_rate: "rate", rule_pack: "rule_pack" };    // kinds with a regression run and retro preview
+
+/** What the approver checks before approving: the proposal, its source and evidence, the checks, the maker's reason. */
+export function InboxReview({ item, user }) {
+  const [rate, setRate] = useState(null);
+  const [cmp, setCmp] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    if (item.kind !== "staged_rate") return undefined;
+    let cancelled = false;
+    Promise.all([getStagedRate(item.id), getStagedRateComparison(item.id)])
+      .then(([r, c]) => { if (!cancelled) { setRate(r); setCmp(c); } })
+      .catch((err) => { if (!cancelled) setError(err?.message || "Couldn't load the proposal."); });
+    return () => { cancelled = true; };
+  }, [item.kind, item.id]);
+  const source = cmp?.source;
+  return (
+    <div className="space-y-3" data-testid="inbox-review">
+      <InlineError message={error} />
+      {item.kind === "staged_rate" && !rate && !error && <p className={`text-sm ${MUTED}`}>Loading the proposal…</p>}
+      {rate && (
+        <DefinitionList rows={[
+          ["Rate", formatRate(rate.rate_percent)],
+          cmp?.component && ["Where", `${cmp.component.jurisdiction_name} (${cmp.component.jurisdiction_code}) · ${cmp.component.code}`],
+          ["Tax code", `${rate.tax_code} · ${rate.product_scope}`],
+          ["Valid from", rate.valid_from || "Not set"], ["Valid to", rate.valid_to || "Open-ended"],
+          ["Source", source ? `${source.handoff_ref ? `${source.handoff_ref} · ` : ""}${source.title}` : "Not set"],
+          ["Evidence", source ? humanize(source.evidence_status) : "No source"],
+          cmp?.superseded && ["Replaces", `Version #${cmp.superseded.id} at ${formatRate(cmp.superseded.rate_percent)}`],
+        ]} />
+      )}
+      {cmp && (
+        <>
+          <ValidationList title="Errors" items={cmp.errors} />
+          <ValidationList title="Conflicts" items={cmp.conflicts} />
+          <ValidationList title="Warnings" items={cmp.warnings} tone="amber" />
+        </>
+      )}
+      <p className={`text-sm ${STRONG}`}><strong>Maker's reason:</strong> {item.reason || "None given"}</p>
+      {PANEL_KIND[item.kind] && (
+        <>
+          <RegressionPanel kind={PANEL_KIND[item.kind]} id={item.id} user={user} />
+          <RetroPreviewPanel kind={PANEL_KIND[item.kind]} id={item.id} user={user} />
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function ApprovalsInboxScreen({ user }) {
   const [kind, setKind] = useState("");
   const list = useCursorList(({ cursor }) => listApprovalsInbox({ kind: kind || undefined, cursor }), [kind]);
   const stepUp = useStepUp();
@@ -28,13 +83,14 @@ export default function ApprovalsInboxScreen() {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [reviewing, setReviewing] = useState(null);
 
-  const approve = async (item) => {
+  const approve = async (item, reason) => {
     setBusy(`${item.kind}-${item.id}`);
     setError(null);
     setNotice(null);
     try {
-      const result = await stepUp.run((body) => approveInboxItem(item.kind, item.id, body));
+      const result = await stepUp.run((body) => approveInboxItem(item.kind, item.id, reason ? { reason, ...body } : body));
       if (result) {
         setNotice(item.kind === "activation_cancel" ? `Approved: ${item.title}. The version is back to Approved.`
           : item.kind === "rollback" ? `Applied: ${item.title}.`
@@ -96,7 +152,7 @@ export default function ApprovalsInboxScreen() {
                     disabled={!item.can_approve}
                     loading={busy === key}
                     aria-describedby={item.can_approve ? undefined : `why-${key}`}
-                    onClick={() => approve(item)}
+                    onClick={() => (REVIEWED_KINDS.includes(item.kind) ? setReviewing(item) : approve(item))}
                   >
                     Approve
                   </Button>
@@ -107,6 +163,13 @@ export default function ApprovalsInboxScreen() {
         </ul>
       )}
       <LoadMore list={list} noun="items" />
+      <ReasonModal open={Boolean(reviewing)} busy={false} error={null} minLength={DECISION_REASON_MIN}
+                   title={reviewing ? `Review and approve: ${reviewing.title}` : ""} submitLabel="Approve"
+                   description="Check the proposal, its source and evidence, the regression run and the retroactive preview. Approving needs MFA."
+                   onCancel={() => setReviewing(null)}
+                   onSubmit={(reason) => { const item = reviewing; setReviewing(null); approve(item, reason); }}>
+        {reviewing && <InboxReview item={reviewing} user={user} />}
+      </ReasonModal>
       {stepUp.modal}
     </section>
   );

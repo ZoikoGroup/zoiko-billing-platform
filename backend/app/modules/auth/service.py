@@ -778,10 +778,14 @@ def request_password_reset(
     """account_type "staff" / "tenant" = that one account; None = every account for the email (the one forgot-password form):
     each gets its own link, bound to its own account id."""
     users = _accounts_for_email(db, email) if account_type is None else [u for u in [_account_by_email(db, email, account_type)] if u]
+    # Same token-hash work whatever the email has (0, 1 or 2 accounts, active or not): one per account slot the form covers,
+    # a throwaway hash for a slot with no account (no timing tell). The emails themselves go out in the background.
+    slots = ACCOUNT_SLOTS if account_type is None else 1
+    active = [u for u in users if u.is_active]
+    for _ in range(max(0, slots - len(active))):
+        _token_hash(secrets.token_urlsafe(32))
     sent = False
-    for user in users:
-        if not user.is_active:
-            continue
+    for user in active:
         raw_token, _, token_row = _issue_action_token_row(db, user.email, user.organization_id, SecurityActionPurpose.RESET, user_id=user.id)
         link = _action_link(SecurityActionPurpose.RESET, raw_token)
         token_id = token_row.id
@@ -993,6 +997,7 @@ def _send_invite_email(db: Session, user: User, actor, link: str) -> bool:
 # ── One sign-in for every account (23 Dec 2026) ─────────────────────────────
 
 CHOICE_TOKEN_MINUTES = 5
+ACCOUNT_SLOTS = 2              # an email has at most one staff and one customer account
 _DUMMY = []
 
 
@@ -1042,17 +1047,19 @@ def login_any_account(db: Session, email: str, password: str, background_tasks: 
 
     now = utc_now_naive()
     open_accounts, matches = [], []
+    # Exactly ACCOUNT_SLOTS password-hash checks whatever the email has (0, 1 or 2 accounts, locked or not): a locked account
+    # and a missing slot are checked against a throwaway hash, so the response time says nothing about the email.
     for user in accounts:
         if user.login_locked_until is not None:
             if user.login_locked_until > now:
-                continue                                    # locked: cannot match, and the attempt is not counted again
+                verify_password(password, _dummy_hash())    # locked: cannot match, and the attempt is not counted again
+                continue
             user.failed_login_attempts = 0
             user.login_locked_until = None
         open_accounts.append(user)
         if verify_password(password, user.hashed_password):
             matches.append(user)
-    if not accounts:
-        # Same work for an unknown email as for a known one with a wrong password (no timing tell).
+    for _ in range(max(0, ACCOUNT_SLOTS - len(accounts))):
         verify_password(password, _dummy_hash())
 
     if not matches:

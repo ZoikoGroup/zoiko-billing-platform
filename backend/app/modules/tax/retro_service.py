@@ -48,6 +48,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.exceptions import BadRequestException, NotFoundException
+from app.modules.tax.rate_format import plain_rate
 
 logger = logging.getLogger("zoiko_billing.tax.retro")
 
@@ -167,7 +168,7 @@ def rate_trigger(db: Session, *, staged=None, version=None, now=None) -> Trigger
     in_force = sorted(r.id for r in db.query(TaxRateVersion).filter(TaxRateVersion.component_id == component.id,
                                                                      TaxRateVersion.status == "ACTIVE"))
     used = {"component": component.code, "rate_versions_in_force": in_force,
-            "candidate": ({"staged_rate_id": staged.id, "rate_percent": str(staged.rate_percent),
+            "candidate": ({"staged_rate_id": staged.id, "rate_percent": plain_rate(staged.rate_percent),
                            "product_scope": staged.product_scope} if staged is not None else None),
             "published_rate_version_id": version.id if version is not None else None}
     if staged is not None:
