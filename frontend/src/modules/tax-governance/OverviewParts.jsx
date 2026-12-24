@@ -198,9 +198,11 @@ export function CompanyCard({ entity, name, incomplete, progress, eligibility })
               </Link>
             </div>
           ) : null}
+          {/* With a change waiting, the amber notice above already says governed tax is on: no second line saying it again. */}
+          {nextStep || primary || !pending ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
             <p className="min-w-0 text-sm text-slate-800 dark:text-slate-100" data-testid={`next-${entity.id}`}>
-              {nextStep ? <><span className="font-semibold">Next:</span> {nextStep.state === "waiting" ? `Waiting for ${nextStep.who}.` : nextStep.state === "unknown" ? "We couldn't check this step yet." : nextStep.hint}</> : "Governed tax is on for this company."}
+              {nextStep ? <><span className="font-semibold">Next:</span> {nextStep.state === "waiting" ? `Waiting for ${nextStep.who}.` : nextStep.state === "unknown" ? "We couldn't check this step yet." : nextStep.hint}</> : pending ? null : "Governed tax is on for this company."}
             </p>
             {primary ? (
               <Link to={primary.to} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
@@ -208,6 +210,7 @@ export function CompanyCard({ entity, name, incomplete, progress, eligibility })
               </Link>
             ) : null}
           </div>
+          ) : null}
         </div>
       ) : (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">

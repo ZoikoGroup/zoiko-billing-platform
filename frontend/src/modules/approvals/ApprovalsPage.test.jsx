@@ -346,7 +346,7 @@ describe("approval setup card (wording from approval_situation)", () => {
     listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: { mode: "finance_approver", has_finance_approver: true, link: "/x", message: null } });
     renderPage();
     const card = await screen.findByTestId("approval-setup");
-    expect(within(card).getByTestId("approval-setup-line")).toHaveTextContent("A Finance Approver decides these.");
+    expect(within(card).getByTestId("approval-setup-line")).toHaveTextContent("A Finance Approver decides credit notes, refunds, write-offs, debit notes and tax adjustments.");
     expect(within(card).queryByRole("link", { name: "Add a Finance Approver" })).toBeNull();
   });
 
@@ -384,7 +384,7 @@ describe("approval setup card (wording from approval_situation)", () => {
   it("firstSentence and the three intro texts", () => {
     expect(firstSentence("One. Two.")).toBe("One.");
     expect(firstSentence("No full stop")).toBe("No full stop");
-    expect(introFor("finance_approver")).toBe("A Finance Approver decides these.");
+    expect(introFor("finance_approver")).toBe("A Finance Approver decides credit notes, refunds, write-offs, debit notes and tax adjustments.");
     expect(introFor("org_admins")).toBe("Requests waiting for a decision.");
   });
 });

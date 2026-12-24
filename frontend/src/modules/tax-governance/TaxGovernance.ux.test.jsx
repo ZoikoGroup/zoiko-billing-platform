@@ -193,6 +193,10 @@ describe("Step track logic", () => {
     mount("overview");
     const notice = await screen.findByTestId("pending-1");
     expect(within(notice).getByRole("link", { name: /View request/ })).toHaveAttribute("href", "/billing/tax/governance/regime");
+    // The amber notice already says governed tax is on: no second "Governed tax is on for this company." line under it.
+    const card = screen.getByTestId("company-1");
+    await waitFor(() => expect(within(card).getAllByText(/Governed tax is on/)).toHaveLength(1));
+    expect(within(card).queryByText("Governed tax is on for this company.")).toBeNull();
   });
 
   it("governed with nothing waiting: five Done and no notice", async () => {
@@ -254,7 +258,7 @@ describe("Overview side column", () => {
   it("Who approves what shows for an Org Admin even when the organization has a Finance Approver (no server message)", async () => {
     approver.status.mockResolvedValue({ approval_situation: "finance_approver", message: null });
     mount("overview");
-    expect(await screen.findByTestId("approver-message")).toHaveTextContent("A Finance Approver decides these.");
+    expect(await screen.findByTestId("approver-message")).toHaveTextContent("A Finance Approver decides credit notes, refunds, write-offs, debit notes and tax adjustments.");
   });
 
   it("lists what needs attention with links to the existing screens, and shows the server's approver message", async () => {

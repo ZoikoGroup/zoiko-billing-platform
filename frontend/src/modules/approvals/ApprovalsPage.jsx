@@ -109,7 +109,7 @@ function DecisionDialog({ item, mode, busy, error, onCancel, onSubmit }) {
 // Who decides, by situation (the server says which one applies).
 export function introFor(mode) {
   if (mode === "org_admins" || mode === "sole_admin") return "Requests waiting for a decision.";
-  return "A Finance Approver decides these.";  // the other situations are explained once, in the message below (from the server)
+  return "A Finance Approver decides credit notes, refunds, write-offs, debit notes and tax adjustments.";  // the other situations are explained once, in the message below (from the server)
 }
 
 function SetupCard({ data, isFa, open, onToggle, forceOpen }) {
