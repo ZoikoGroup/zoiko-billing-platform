@@ -5,6 +5,7 @@ import { Eye, FileText, Lock } from "lucide-react";
 import { Button, DataTable, FORM_CONTROL_CLASS, PageHeader } from "../../components/billing-ui";
 import { ErrorState } from "../../components/billing-shared";
 import { listEmailTemplates, previewEmailTemplate, toggleEmailTemplate } from "../../service/emailTemplateService";
+import { useStepUp } from "../tax-control-center/shared";
 import { formatDateTime } from "./constants";
 import { PreviewTemplateDialog, ToggleTemplateDialog } from "./EmailTemplateDialogs";
 
@@ -33,6 +34,7 @@ export default function EmailTemplatesPage() {
   const [toggling, setToggling] = useState(null);
   const [notice, setNotice] = useState("");
   const [preview, setPreview] = useState({ data: null, loading: false, error: "" });
+  const stepUp = useStepUp();                     // asks for an authenticator code when the server requires one
 
   const load = useCallback(() => {
     setLoading(true);
@@ -66,7 +68,8 @@ export default function EmailTemplatesPage() {
   };
 
   const confirmToggle = async (t, enabled, reason) => {
-    await toggleEmailTemplate(t.template_id, enabled, reason);
+    const out = await stepUp.run((factor) => toggleEmailTemplate(t.template_id, enabled, reason, factor));
+    if (out === null) throw new Error("Cancelled: the template was not changed.");      // the code prompt was closed
     setToggling(null);
     setNotice(`${t.template_id} is now ${enabled ? "on" : "off"}.`);
     await load();
@@ -167,6 +170,7 @@ export default function EmailTemplatesPage() {
         )}
       </section>
       <ToggleTemplateDialog template={toggling} onClose={() => setToggling(null)} onConfirm={confirmToggle} />
+      {stepUp.modal}
       <PreviewTemplateDialog preview={preview.data} loading={preview.loading} error={preview.error}
                              onClose={() => setPreview({ data: null, loading: false, error: "" })} />
     </div>

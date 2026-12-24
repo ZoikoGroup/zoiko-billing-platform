@@ -222,11 +222,12 @@ def _get_org_branding(organization_id=None, db=None) -> dict:
 
 
 # ── Platform branding ───────────────────────────────────────────────────────
-# Security mail (family SEC), ops alerts (OPS) and every mail with no organisation (Zoiko staff accounts) is sent AS
-# Zoiko Billing: sender name "Zoiko Billing", the platform reply-to, the Zoiko logo. It never borrows a tenant's name,
-# reply-to or footer. Business mail (invoices, receipts, quotes, dunning, statements) keeps the organisation's branding.
+# Every mail Zoiko Billing sends to a tenant, a tenant user, a prospect or Zoiko staff about their Zoiko account (security,
+# trial, plan, Zoiko subscription billing, lifecycle, ops alerts ...) and every mail with no organisation is sent AS Zoiko
+# Billing: sender name "Zoiko Billing", the platform reply-to, the Zoiko logo. Only mail a tenant sends to its OWN customers
+# (invoices, receipts, quotes, dunning, statements, contracts) keeps the organisation's branding
+# (email_foundation.audience.tenant_branded).
 PLATFORM_SENDER_NAME = "Zoiko Billing"
-PLATFORM_BRANDED_FAMILIES = ("SEC", "OPS")
 _PLATFORM_BRANDING_KEY = "_platform_branding"          # carried in the send context so the outbox/recovery path keeps it
 
 
@@ -263,18 +264,13 @@ def uses_platform_branding(template_id=None, organization_id=None, context=None)
         return True
     if context and context.get(_PLATFORM_BRANDING_KEY):
         return True
-    family = None
-    if template_id:
-        try:
-            from app.services.email_foundation import get_template_definition
-            definition = get_template_definition(template_id)
-            family = definition.family if definition else None
-        except Exception:                                           # noqa: BLE001
-            family = None
-        if family is None and template_id.startswith("ZB-"):
-            parts = template_id.split("-")
-            family = parts[1] if len(parts) > 2 else None
-    return family in PLATFORM_BRANDED_FAMILIES
+    if not template_id or not str(template_id).startswith("ZB-") or template_id == "ZB-GEN-000":
+        # ZB-GEN-000 is the notification pipeline's carrier: _execute_send decides for the real template id and sets the
+        # context flag. A legacy mail with no template id keeps the organisation's branding, as before.
+        return False
+    from app.services.email_foundation.audience import tenant_branded
+
+    return not tenant_branded(template_id)
 
 
 def _platform_branding(db=None) -> dict:
@@ -1528,6 +1524,7 @@ def send_platform_invoice_email(
     cta_url = review_url or f"{_settings.FRONTEND_URL.rstrip('/')}/login"
     from_email_override = _get_platform_commercial_from_email(db=db)
     return send_approval_email(email, "platform_invoice_sent.html", {
+        _PLATFORM_BRANDING_KEY: True,          # Zoiko billing a tenant for its Zoiko subscription: platform branding
         "subject": f"Invoice {invoice_number} from Zoiko Billing — {currency} {balance_due} due {due_date}",
         "company_name": "Zoiko Billing Accounts",
         "recipient_org_name": recipient_org_name,
@@ -1574,6 +1571,7 @@ def send_platform_quote_email(
     cta_url = review_url or f"{_settings.FRONTEND_URL.rstrip('/')}/login"
     from_email_override = _get_platform_commercial_from_email(db=db)
     return send_approval_email(email, "platform_quote_sent.html", {
+        _PLATFORM_BRANDING_KEY: True,          # Zoiko billing a tenant for its Zoiko subscription: platform branding
         "subject": f"Quote {quote_number} from Zoiko Billing — {currency} {total_amount}",
         "recipient_org_name": recipient_org_name,
         "recipient_first_name": recipient_first_name or recipient_org_name,

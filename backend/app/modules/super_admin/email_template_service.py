@@ -25,6 +25,7 @@ from app.modules.notifications.template_state_service import (
     default_enabled,
     is_always_on,
 )
+from app.services.email_foundation.audience import RECIPIENT_LABELS, recipient_type, tenant_branded  # shared with the send code
 
 ENABLED_EVENT = "EMAIL_TEMPLATE_ENABLED"
 DISABLED_EVENT = "EMAIL_TEMPLATE_DISABLED"
@@ -34,32 +35,6 @@ TEMPLATE_NOTES = {
 }
 REASON_MIN = 10
 
-# Who receives each template. Family default first, then the templates whose catalogue title shows a different audience
-# (for example an invoice approval request goes to the tenant's own team, an issued invoice to the tenant's customer).
-STAFF, TENANT, CUSTOMERS, STAFF_AND_TENANT, PROSPECTS = "staff", "tenant", "tenant_customers", "staff_and_tenant", "prospects"
-RECIPIENT_LABELS = {
-    STAFF: "Zoiko staff",
-    TENANT: "Tenant",
-    CUSTOMERS: "Tenant's customers",
-    STAFF_AND_TENANT: "Staff and tenant users",
-    PROSPECTS: "Prospects",
-}
-_FAMILY_RECIPIENT = {
-    "SEC": STAFF_AND_TENANT, "OPS": STAFF, "TAX": STAFF, "ACQ": PROSPECTS,
-    "INV": TENANT, "PAY": TENANT, "CHG": TENANT, "COL": TENANT, "SUB": CUSTOMERS, "CUS": TENANT,
-}
-_TO_CUSTOMERS = {
-    "INV": (6, 11, 12, 13, 14, 15, 16, 17, 18, 19),
-    "PAY": (1, 2, 4, 5, 7, 8, 9, 10, 11, 12, 13),
-    "CHG": (6,),
-    "COL": (1, 3, 4, 5, 6, 7, 8, 12),
-    "CUS": (4, 5, 6, 7, 8),
-    "GAP": (2,),
-}
-_TO_TENANT_IN_CUSTOMER_FAMILY = {"SUB": (12, 13, 14)}
-_STAFF_AND_TENANT_IDS = {"ZB-GAP-007", "ZB-GAP-008"}        # role / status change: a staff or a tenant account
-
-PLATFORM_FAMILIES_BY_CODE = ("SEC", "OPS")                   # email_service.PLATFORM_BRANDED_FAMILIES
 _GENERIC_FILES = {"account_notification.html", "product_update_notification.html"}
 
 
@@ -72,30 +47,10 @@ def _family(template_id: str) -> str:
     return parts[1] if len(parts) > 2 else ""
 
 
-def _number(template_id: str) -> int:
-    try:
-        return int(template_id.split("-")[2])
-    except (IndexError, ValueError):
-        return 0
-
-
-def recipient_type(template_id: str) -> str:
-    if template_id in _STAFF_AND_TENANT_IDS:
-        return STAFF_AND_TENANT
-    fam, num = _family(template_id), _number(template_id)
-    if num in _TO_CUSTOMERS.get(fam, ()):
-        return CUSTOMERS
-    if num in _TO_TENANT_IN_CUSTOMER_FAMILY.get(fam, ()):
-        return TENANT
-    return _FAMILY_RECIPIENT.get(fam, TENANT)
-
-
 def branding(template_id: str) -> str:
-    """What the send code applies (email_service.uses_platform_branding): Zoiko Billing for security and ops mail and for mail
-    with no organisation (staff, prospects), otherwise the organisation's own branding."""
-    if recipient_type(template_id) in (STAFF, PROSPECTS) or _family(template_id) in PLATFORM_FAMILIES_BY_CODE:
-        return "zoiko_billing"
-    return "organisation"
+    """What the send code applies (email_service.uses_platform_branding): the organisation's branding only for mail a
+    tenant sends to its own customers, Zoiko Billing for everything else."""
+    return "organisation" if tenant_branded(template_id) else "zoiko_billing"
 
 
 @lru_cache(maxsize=1)

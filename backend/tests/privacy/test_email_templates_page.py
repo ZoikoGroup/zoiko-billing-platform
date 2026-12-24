@@ -1,9 +1,13 @@
 """Super Admin "Email templates" page (24 Dec 2026): list every ZB-* template with recipient, branding and on/off state;
 switch one on or off with a reason (audited EMAIL_TEMPLATE_ENABLED / EMAIL_TEMPLATE_DISABLED); security templates are always
 on; only a Platform Administrator may switch; ZB-INV-013 is off by default; a switched-off template is skipped and logged."""
+import pyotp
 import pytest
+from cryptography.fernet import Fernet
 
+from app.config import settings
 from app.core import auth_cache
+from app.modules.auth import mfa_service
 from app.modules.auth.models import PlatformRole
 from app.modules.notifications.models import CommunicationLog, CommunicationLogStatus, NotificationTemplateState
 from app.modules.notifications.template_state_service import AlwaysOnTemplateError, NotificationTemplateStateService
@@ -21,6 +25,9 @@ REASON = "Copy reviewed by the billing team"
 @pytest.fixture(autouse=True)
 def _no_user_cache(monkeypatch):
     monkeypatch.setattr(auth_cache, "user_cache_ttl", lambda: 0)
+    monkeypatch.setattr(settings, "SUPER_ADMIN_MFA_REQUIRED", False, raising=False)    # default; the step-up tests turn it on
+    monkeypatch.setattr(settings, "MFA_STEP_UP_BYPASS", False, raising=False)
+    monkeypatch.setattr(settings, "MFA_ENCRYPTION_KEY", Fernet.generate_key().decode(), raising=False)
 
 
 @pytest.fixture()
@@ -34,8 +41,9 @@ def operator(db_session):
 
 
 def _events(db):
+    """The template switch events (a "step-up skipped" row is written too while staff MFA is off; see the step-up tests)."""
     return [((a.metadata_ or {}).get("event"), (a.metadata_ or {}).get("template_id"), a.reason, a.actor_id)
-            for a in db.query(PlatformAuditLog).order_by(PlatformAuditLog.id).all()]
+            for a in db.query(PlatformAuditLog).order_by(PlatformAuditLog.id).all() if a.entity_type == "EmailTemplate"]
 
 
 def _row(items, tid):
@@ -55,6 +63,8 @@ def test_list_shows_every_template_with_recipient_branding_and_state(db_session,
     assert sec["note"] == "Security emails are always on"
     inv = _row(body["items"], "ZB-INV-006")
     assert inv["recipient_type"] == "tenant_customers" and inv["branding"] == "organisation"
+    for tid in ("ZB-COM-003", "ZB-COM-004", "ZB-GAP-004", "ZB-GAP-006", "ZB-ORG-001"):         # Zoiko writing about the Zoiko account
+        assert _row(body["items"], tid)["branding_label"] == "Zoiko Billing", tid
     assert _row(body["items"], "ZB-OPS-001")["recipient_type"] == "staff"
     assert _row(body["items"], "ZB-ACQ-001")["branding_label"] == "Zoiko Billing"          # prospects: no organisation
     assert {"SEC", "INV", "PAY", "COM"} <= set(body["families"])
@@ -86,7 +96,7 @@ def test_switch_off_and_on_with_a_reason_is_saved_and_audited(db_session, admin,
         ("EMAIL_TEMPLATE_DISABLED", "ZB-COM-003", REASON, admin.id),
         ("EMAIL_TEMPLATE_ENABLED", "ZB-COM-003", "Tenants agreed to receive it", admin.id),
     ]
-    audit = db_session.query(PlatformAuditLog).order_by(PlatformAuditLog.id).first()
+    audit = db_session.query(PlatformAuditLog).filter_by(entity_type="EmailTemplate").order_by(PlatformAuditLog.id).first()
     assert audit.entity_type == "EmailTemplate" and audit.metadata_["at"]
 
 
@@ -150,3 +160,41 @@ def test_a_switched_off_template_is_skipped_and_logged(db_session, admin, monkey
     assert ok is False and sent == []
     row = db_session.query(CommunicationLog).filter(CommunicationLog.template_id == "ZB-COM-004").one()
     assert row.status == CommunicationLogStatus.SKIPPED_INACTIVE and row.reason == "template switched off"
+
+
+# ── MFA step-up on the switch ────────────────────────────────────────────────────────────────────────
+def _enrol(db, user):
+    secret = mfa_service.start_enrollment(db, user)["secret"]
+    row = db.query(mfa_service.SuperAdminMFA).filter_by(user_id=user.id).one()
+    row.is_enabled = True
+    db.commit()
+    return pyotp.TOTP(secret)
+
+
+def test_step_up_is_required_when_staff_mfa_is_on(db_session, admin, client_for, monkeypatch):
+    monkeypatch.setattr(settings, "SUPER_ADMIN_MFA_REQUIRED", True, raising=False)
+    totp = _enrol(db_session, admin)
+    c = client_for(admin)
+    res = c.post(f"{URL}/ZB-COM-003/toggle", json={"enabled": False, "reason": REASON})
+    assert res.status_code == 400 and "TAX_REGISTRY_STEP_UP_REQUIRED" in res.text           # the page answers with its code prompt
+    assert db_session.query(NotificationTemplateState).count() == 0
+    wrong = c.post(f"{URL}/ZB-COM-003/toggle", json={"enabled": False, "reason": REASON, "code": "000000"})
+    assert wrong.status_code in (400, 401) and db_session.query(NotificationTemplateState).count() == 0
+    ok = c.post(f"{URL}/ZB-COM-003/toggle", json={"enabled": False, "reason": REASON, "code": totp.now()})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["enabled"] is False and _events(db_session)[-1][0] == "EMAIL_TEMPLATE_DISABLED"
+
+
+def test_step_up_is_skipped_and_audited_when_staff_mfa_is_off(db_session, admin, client_for):
+    res = client_for(admin).post(f"{URL}/ZB-COM-003/toggle", json={"enabled": False, "reason": REASON})
+    assert res.status_code == 200
+    events = [(a.metadata_ or {}).get("event") for a in db_session.query(PlatformAuditLog).order_by(PlatformAuditLog.id)]
+    skips = [a for a in db_session.query(PlatformAuditLog).all() if a.entity_type == "mfa_step_up"]
+    assert skips and skips[0].metadata_["step_up_action"] == "email_template_switch"
+    assert events[-1] == "EMAIL_TEMPLATE_DISABLED"
+
+
+def test_a_security_template_is_refused_before_any_code_is_asked(db_session, admin, client_for, monkeypatch):
+    monkeypatch.setattr(settings, "SUPER_ADMIN_MFA_REQUIRED", True, raising=False)
+    res = client_for(admin).post(f"{URL}/ZB-SEC-003/toggle", json={"enabled": False, "reason": REASON})
+    assert res.status_code == 403 and "Security emails are always on" in res.text

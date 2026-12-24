@@ -8,7 +8,8 @@ export const listEmailTemplates = () => api.get("/api/super-admin/email-template
 export const previewEmailTemplate = (templateId) =>
   api.get(`/api/super-admin/email-templates/${encodeURIComponent(templateId)}/preview`);
 
-export const toggleEmailTemplate = (templateId, enabled, reason) =>
-  api.post(`/api/super-admin/email-templates/${encodeURIComponent(templateId)}/toggle`, { enabled, reason });
+// factor: { code } or { recovery_code } from the step-up prompt (not needed while staff MFA is switched off on the server).
+export const toggleEmailTemplate = (templateId, enabled, reason, factor = {}) =>
+  api.post(`/api/super-admin/email-templates/${encodeURIComponent(templateId)}/toggle`, { enabled, reason, ...factor });
 
 export const emailTemplateHref = (templateId) => `/super-admin/email-templates?template=${encodeURIComponent(templateId)}`;

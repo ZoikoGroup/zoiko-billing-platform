@@ -170,9 +170,13 @@ def test_business_mail_keeps_the_organisation_branding(db_session):
 
 
 def test_every_security_template_uses_platform_branding_and_invoices_do_not():
+    """Platform branding for everything except mail a tenant sends to its own customers (branding rule, 24 Dec 2026)."""
+    from app.services.email_foundation.audience import tenant_branded
     from app.services.email_foundation.registries import TEMPLATE_REGISTRY
     for template_id, definition in TEMPLATE_REGISTRY.items():
-        expected = definition.family in ("SEC", "OPS")
+        expected = template_id != "ZB-GEN-000" and not tenant_branded(template_id)
+        if definition.family in ("SEC", "OPS"):
+            assert expected is True, template_id
         assert email_service.uses_platform_branding(template_id, 7) is expected, template_id
         assert email_service.uses_platform_branding(template_id, None) is True            # no organisation: always platform
     assert email_service.uses_platform_branding("ZB-INV-006", 7) is False

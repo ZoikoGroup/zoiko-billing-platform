@@ -106,9 +106,22 @@ describe("Email templates page", () => {
     expect(api.toggle).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "  Copy is being reviewed  " } });
     fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
-    await waitFor(() => expect(api.toggle).toHaveBeenCalledWith("ZB-COM-003", false, "Copy is being reviewed"));
+    await waitFor(() => expect(api.toggle).toHaveBeenCalledWith("ZB-COM-003", false, "Copy is being reviewed", {}));
     expect(await screen.findByText("ZB-COM-003 is now off.")).toBeInTheDocument();
     expect(api.list).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks for an authenticator code when the server requires step-up, then retries with it", async () => {
+    api.toggle.mockRejectedValueOnce({ code: "TAX_REGISTRY_STEP_UP_REQUIRED", message: "MFA step-up is required" }).mockResolvedValueOnce({});
+    show();
+    await screen.findByTestId("template-row-ZB-COM-003");
+    fireEvent.click(within(rowOf("ZB-COM-003")).getByRole("switch"));
+    fireEvent.change(await screen.findByLabelText(/Reason/), { target: { value: "Copy is being reviewed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    fireEvent.change(await screen.findByLabelText(/Authenticator code/), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(api.toggle).toHaveBeenLastCalledWith("ZB-COM-003", false, "Copy is being reviewed", { code: "123456" }));
+    expect(await screen.findByText("ZB-COM-003 is now off.")).toBeInTheDocument();
   });
 
   it("turning on the past due notice shows its note in the dialog", async () => {
