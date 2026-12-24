@@ -14,8 +14,7 @@ import {
 import {
   ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, DECISION_REASON_MIN, ReasonModal, STRONG, TaxStatusBadge,
   TaxTable, ValidationList, VersionTimeline, apiEnum, humanize, useApprovalVerdict, useCursorList, useReferenceList,
-  useStepUp,
-} from "./shared";
+  useStepUp, errorNode, CountryCell, CountryFilter, countryOfJurisdiction } from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* P6 Market availability: jurisdiction × tax type × transaction class -> the
@@ -136,7 +135,7 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
   };
 
   return (
-    <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} size="lg" icon={Plus}
+    <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={errorNode(error)} size="lg" icon={Plus}
                title={existing ? `Amend availability #${existing.id}` : "Draft market availability"}
                submitLabel={existing ? "Save changes" : "Save draft"}
                description="A draft changes nothing until it is validated, approved by a second person and published.">
@@ -284,9 +283,16 @@ export default function MarketAvailabilityScreen({ user }) {
   const [open, setOpen] = useState(null);
   const [form, setForm] = useState(null);
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
+  const [country, setCountry] = useState("");
+  const countryId = useId();
+  const rows = useMemo(() => list.items.filter((r) => !country || countryOfJurisdiction(r.jurisdiction_code) === country), [list.items, country]);
 
   const columns = [
     { key: "id", label: "#" },
+    { key: "country", label: "Country", render: (r) => (
+      <CountryCell code={countryOfJurisdiction(r.jurisdiction_code)}
+                   sub={r.jurisdiction_code && r.jurisdiction_code !== countryOfJurisdiction(r.jurisdiction_code) ? r.jurisdiction_code : null} />
+    ) },
     { key: "market", label: "Market", render: (r) => `${r.jurisdiction_code} · ${r.tax_type}` },
     { key: "transaction_class", label: "Class", render: (r) => humanize(r.transaction_class) },
     { key: "mode", label: "Mode", render: (r) => humanize(r.mode) },
@@ -302,6 +308,7 @@ export default function MarketAvailabilityScreen({ user }) {
           <p className={`text-sm ${MUTED}`}>Nothing calculates tax in a market until all seven gates pass and a second person publishes it.</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
+          <CountryFilter id={countryId} value={country} onChange={setCountry} codes={list.items.map((r) => countryOfJurisdiction(r.jurisdiction_code))} />
           <label className="w-48 text-sm">
             <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Status</span>
             <Select value={status} onChange={setStatus} options={opts(STATUSES)} placeholder="All statuses" aria-label="Filter by status" />
@@ -310,7 +317,8 @@ export default function MarketAvailabilityScreen({ user }) {
         </div>
       </div>
       <InlineError message={list.error} />
-      <TaxTable caption="Market availability versions" columns={columns} rows={list.items} onOpen={setOpen} empty="No availability versions." />
+      <TaxTable caption="Market availability versions" columns={columns} rows={rows} onOpen={setOpen}
+                empty={country ? "No availability versions for this country (in the rows loaded)." : "No availability versions."} />
       <LoadMore list={list} noun="versions" />
       <DetailModal open={Boolean(open)} onClose={() => setOpen(null)}
                    title={open ? `Availability #${open.id}` : ""}>

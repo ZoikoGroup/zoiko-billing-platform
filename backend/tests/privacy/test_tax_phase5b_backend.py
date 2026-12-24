@@ -2,8 +2,8 @@
 pickers and tax-staff names for the Tax Control Center.
 
 - /authorities, /tax-types, /components: tax roles only, paged (B3).
-- /people: only platform users holding a tax role, name and role only. No
-  email, no other platform users, no tenant users.
+- /people: only platform users holding a tax role: name, email, "Name (email)" label and role (the email was added on
+  24 Dec 2026 so two staff with the same name can be told apart). No other platform users, no tenant users.
 """
 import pytest
 
@@ -53,8 +53,11 @@ def test_people_lists_only_tax_staff_with_name_and_role(db_session, client_for, 
     assert ids == {people["maker"].id, people["maker2"].id, people["checker"].id}
     assert support.id not in ids and admin.id not in ids and tenant.id not in ids
     maker = next(p for p in body["items"] if p["id"] == people["maker"].id)
-    assert maker == {"id": people["maker"].id, "name": "Mara Maker", "platform_role": "TAX_REVIEWER", "active": True}
-    assert "@" not in str(body)                                              # no email addresses
+    email = people["maker"].email
+    assert maker == {"id": people["maker"].id, "name": "Mara Maker", "email": email, "label": f"Mara Maker ({email})",
+                     "platform_role": "TAX_REVIEWER", "active": True}
+    # Only tax staff emails: never a tenant user's, never another platform user's.
+    assert "tenant@p5b.example" not in str(body) and "support@p5b.example" not in str(body) and "admin@p5b.example" not in str(body)
 
 
 @pytest.mark.parametrize("role", [PlatformRole.PLATFORM_ADMINISTRATOR, PlatformRole.SUPPORT_OPERATOR,

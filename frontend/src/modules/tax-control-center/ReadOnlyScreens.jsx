@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { RateLookup } from "./RateLookup";
 import {
-  EvidenceExport, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useCursorList,
-} from "./shared";
+  EvidenceExport, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useCursorList, CountryCell, CountryFilter, countryOfJurisdiction } from "./shared";
 import {
   fetchAllPages, getEvidenceBundle, getProviderHealth, getReadiness, listApprovalsInbox, listCoverage,
   listJurisdictions, listTaxCodeSets, lookupReferenceRates,
@@ -84,6 +83,10 @@ export function OverviewScreen() {
 
 export function ExplorerScreen() {
   const list = useCursorList(({ cursor }) => listJurisdictions({ cursor }), []);
+  const [country, setCountry] = useState("");
+  const countryId = useId();
+  const countryOf = (j) => (j.country_code || countryOfJurisdiction(j.code) || "").toUpperCase() || null;
+  const rows = useMemo(() => list.items.filter((j) => !country || countryOf(j) === country), [list.items, country]);
   return (
     <section className={`${PANEL} space-y-5`} aria-labelledby="p4-title">
       <div>
@@ -92,19 +95,21 @@ export function ExplorerScreen() {
       </div>
       <RateLookup listJurisdictions={listJurisdictions} lookupRates={lookupReferenceRates} idPrefix="p4" />
       <InlineError message={list.error} />
+      <CountryFilter id={countryId} value={country} onChange={setCountry} codes={list.items.map(countryOf)} />
       <div className="overflow-x-auto">
         <table className="min-w-full text-left text-sm">
           <caption className={`mb-2 text-left text-sm font-bold ${STRONG}`}>Jurisdictions</caption>
           <thead>
             <tr className={`border-b border-slate-200 text-xs uppercase dark:border-slate-700 ${MUTED}`}>
-              {["Code", "Name", "Level", "Reference status", "Published rate versions", "Last published"].map((h) => (
+              {["Country", "Code", "Name", "Level", "Reference status", "Published rate versions", "Last published"].map((h) => (
                 <th key={h} scope="col" className="px-2 py-2 font-semibold">{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {list.items.map((j) => (
+            {rows.map((j) => (
               <tr key={j.id} className="border-b border-slate-100 dark:border-slate-800">
+                <td className={`px-2 py-2 ${STRONG}`}><CountryCell code={countryOf(j)} /></td>
                 <td className={`px-2 py-2 font-semibold ${STRONG}`}>{j.code}</td>
                 <td className={`px-2 py-2 ${STRONG}`}>{j.name}</td>
                 <td className={`px-2 py-2 ${STRONG}`}>{humanize(j.level)}</td>

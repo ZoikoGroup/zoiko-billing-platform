@@ -108,9 +108,12 @@ class RollbackService:
         return query.first()
 
     def _log(self, actor_id, request: TaxRollbackRequest, **meta):
+        step = meta.pop("step")
+        # Proposal: the proposer's reason; a decision: the decider's (optional on approve, 24 Dec 2026).
+        why = request.reason if step == "proposed" else request.decision_reason if step in ("applied", "rejected") else None
         self.audit.log_no_commit(actor_id=actor_id, actor_role="super_admin", action=PlatformAuditAction.UPDATE,
-                                 entity_type="TaxRollbackRequest", entity_id=request.id,
-                                 metadata={"rollback": meta.pop("step"), "kind": request.kind,
+                                 entity_type="TaxRollbackRequest", entity_id=request.id, reason=why,
+                                 metadata={"rollback": step, "kind": request.kind,
                                            "version_id": request.version_id, **meta})
 
     def get(self, request_id: int) -> TaxRollbackRequest:

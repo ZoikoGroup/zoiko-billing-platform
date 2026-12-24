@@ -18,7 +18,7 @@ export function pendingHints(readiness, invites) {
   return (readiness?.pending_invites || [])
     .filter((p) => p.gives_platform_administrator && (p.status === undefined || p.status === "pending") && !p.expired)
     .filter((p) => !current.has(p.id) || current.get(p.id) === "pending")
-    .map((p) => `${p.name || p.email} can approve this once their invite is accepted and they have Platform Administrator.`);
+    .map((p) => `${p.name ? `${p.name} (${p.email})` : p.email} can approve this once their invite is accepted and they have Platform Administrator.`);
 }
 
 // Held grants of sensitive platform roles (24 Dec 2026) and who can decide each one.
@@ -72,7 +72,7 @@ export default function ApprovalReadinessPanel({ compact = false, invites, refre
           <ul className="min-w-0 space-y-0.5" data-testid="approvers">
             {others.map((o) => (
               <li key={o.email} className="break-words text-sm font-medium text-emerald-900">
-                <span aria-hidden="true" className="font-bold">✓ </span>{o.email} can approve your requests
+                <span aria-hidden="true" className="font-bold">✓ </span>{o.label || o.email} can approve your requests
               </li>
             ))}
           </ul>
@@ -101,7 +101,7 @@ export default function ApprovalReadinessPanel({ compact = false, invites, refre
       {answered ? (
         <ul className="mt-1 space-y-0.5" data-testid="approvers">
           {others.map((o) => (
-            <li key={o.email} className="text-sm font-semibold text-emerald-900"><span aria-hidden="true">✓ </span><span className="sr-only">Can approve: </span>{o.email} can approve this.</li>
+            <li key={o.email} className="text-sm font-semibold text-emerald-900"><span aria-hidden="true">✓ </span><span className="sr-only">Can approve: </span>{o.label || o.email} can approve this.</li>
           ))}
         </ul>
       ) : allOk ? (

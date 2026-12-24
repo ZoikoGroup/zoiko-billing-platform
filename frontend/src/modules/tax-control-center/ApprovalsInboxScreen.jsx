@@ -4,8 +4,8 @@ import { Link } from "react-router-dom";
 import { Button, Select } from "../../components/billing-ui";
 import { approveInboxItem, getStagedRate, getStagedRateComparison, listApprovalsInbox } from "./taxRegistryService";
 import {
-  DECISION_REASON_MIN, DefinitionList, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG, ValidationList,
-  formatDateTime, humanize, useCursorList, usePeopleNames, useStepUp,
+  DECISION_REASON_MIN, DefinitionList, InlineError, LoadMore, MUTED, OptionalReasonInput, PANEL, ReasonModal, STRONG,
+  ValidationList, formatDateTime, humanize, optionalReasonBody, useCursorList, usePeopleNames, useStepUp,
 } from "./shared";
 import { RegressionPanel } from "./RegressionPanel";
 import { RetroPreviewPanel } from "./RetroScreens";
@@ -84,6 +84,7 @@ export default function ApprovalsInboxScreen({ user }) {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [reviewing, setReviewing] = useState(null);
+  const [whys, setWhys] = useState({});           // optional reasons for one-click emergency approvals, by row
 
   const approve = async (item, reason) => {
     setBusy(`${item.kind}-${item.id}`);
@@ -140,7 +141,12 @@ export default function ApprovalsInboxScreen({ user }) {
                     </p>
                   )}
                 </div>
-                <div className="flex shrink-0 gap-2">
+                <div className="flex shrink-0 flex-wrap items-end gap-2">
+                  {item.can_approve && !REVIEWED_KINDS.includes(item.kind) && (
+                    <div className="w-64">
+                      <OptionalReasonInput value={whys[key] || ""} onChange={(v) => setWhys((w) => ({ ...w, [key]: v }))} />
+                    </div>
+                  )}
                   {meta?.section && (
                     <Link to={`/super-admin/tax/${meta.section}`} className="inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300">
                       Review
@@ -152,7 +158,10 @@ export default function ApprovalsInboxScreen({ user }) {
                     disabled={!item.can_approve}
                     loading={busy === key}
                     aria-describedby={item.can_approve ? undefined : `why-${key}`}
-                    onClick={() => (REVIEWED_KINDS.includes(item.kind) ? setReviewing(item) : approve(item))}
+                    onClick={() => {
+                      if (REVIEWED_KINDS.includes(item.kind)) { setReviewing(item); return; }
+                      try { approve(item, optionalReasonBody(whys[key]).reason); } catch (err) { setError(err.message); }
+                    }}
                   >
                     Approve
                   </Button>

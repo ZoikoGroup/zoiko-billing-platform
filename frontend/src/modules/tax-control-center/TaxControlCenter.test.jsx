@@ -11,7 +11,7 @@ const { svc, current, mfaFlags } = vi.hoisted(() => ({
   mfaFlags: { staffRequired: true },
   svc: Object.fromEntries([
     "listApprovalsInbox", "approveInboxItem", "listSourceRevisions", "registerSourceRevision", "attachSourceEvidence",
-    "listStagedRates", "getStagedRateComparison", "stagedRateAction", "stageRate", "amendStagedRate",
+    "listStagedRates", "getStagedRateComparison", "stagedRateAction", "stageRate", "amendStagedRate", "listRateVersionsForKey",
     "listMarketAvailability", "draftAvailability", "amendAvailability", "availabilityAction", "listJurisdictions",
     "listRulePacks", "getRulePackCatalogue", "registerRulePack", "amendRulePack", "rulePackAction", "getStagedRate",
     "listAuthorities", "listTaxTypes", "listComponents", "listTaxPeople", "getEvidenceBundle", "getRegression", "runRegression",
@@ -82,9 +82,10 @@ beforeEach(() => {
   svc.getRegression.mockResolvedValue({ report: null, current_problem: "no regression report has been run" });
   svc.getRetroPreview.mockResolvedValue({ retroactive: false, preview: null, current_problem: "no retroactive analysis preview has been run" });
   svc.listTaxPeople.mockImplementation(() => page([
-    { id: 9, name: "Mara Maker", platform_role: "TAX_REVIEWER", active: true },
-    { id: 7, name: "Chen Checker", platform_role: "TAX_PUBLISHER", active: true },
+    { id: 9, name: "Mara Maker", email: "mara@tax.example", platform_role: "TAX_REVIEWER", active: true },
+    { id: 7, name: "Chen Checker", email: "chen@tax.example", platform_role: "TAX_PUBLISHER", active: true },
   ]));
+  svc.listRateVersionsForKey.mockResolvedValue({ items: [] });
   resetPeopleCache();
 });
 afterEach(cleanup);
@@ -379,7 +380,7 @@ describe("rates and change review", () => {
     svc.getStagedRateComparison.mockResolvedValue(comparison());
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem({ id: 31 })]));
     renderAt("/super-admin/tax/rates");
-    fireEvent.click(await screen.findByRole("button", { name: "Open #31" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Open .*#31$/ }));
     const dialog = await screen.findByRole("dialog");
     const pair = within(dialog).getByLabelText("Old and new side by side");
     expect(await within(pair).findByText("20%")).toBeInTheDocument();
@@ -394,7 +395,7 @@ describe("rates and change review", () => {
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem({ id: 31, can_approve: false,
       reason_if_not: "You prepared or submitted this change; a different person must approve it." })]));
     renderAt("/super-admin/tax/rates");
-    fireEvent.click(await screen.findByRole("button", { name: "Open #31" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Open .*#31$/ }));
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(within(dialog).getByText(/Approve unavailable/)).toBeInTheDocument());
     expect(within(dialog).getByRole("button", { name: "Approve" })).toBeDisabled();
@@ -405,7 +406,7 @@ describe("rates and change review", () => {
     svc.listStagedRates.mockImplementation(() => page([approved]));
     svc.getStagedRateComparison.mockResolvedValue(comparison({ staged: approved }));
     renderAt("/super-admin/tax/rates");
-    fireEvent.click(await screen.findByRole("button", { name: "Open #31" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Open .*#31$/ }));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByRole("button", { name: "Publish" })).toBeDisabled();
     expect(within(dialog).getByText(/a different person must approve it/)).toBeInTheDocument();
@@ -420,7 +421,7 @@ describe("rates and change review", () => {
     svc.stagedRateAction.mockResolvedValue({ ...staged, status: "APPROVED" });
     renderAt("/super-admin/tax/rates");
     expect(await screen.findAllByText("21%")).not.toHaveLength(0);              // not "21.000000%"
-    fireEvent.click(screen.getByRole("button", { name: "Open #31" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Open .*#31$/ }));
     const detail = await screen.findByRole("dialog");
     const approve = within(detail).getByRole("button", { name: "Approve" });
     await waitFor(() => expect(approve).toBeEnabled());
@@ -441,7 +442,7 @@ describe("rates and change review", () => {
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem({ id: 31 })]));
     svc.stagedRateAction.mockResolvedValue({ ...staged, status: "REJECTED" });
     renderAt("/super-admin/tax/rates");
-    fireEvent.click(await screen.findByRole("button", { name: "Open #31" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Open .*#31$/ }));
     const detail = await screen.findByRole("dialog");
     fireEvent.click(within(detail).getByRole("button", { name: "Reject" }));
     await giveReason("Reject this rate", "Reject", "Wrong rate for this period");
@@ -455,7 +456,7 @@ describe("rates and change review", () => {
     svc.getStagedRateComparison.mockResolvedValue(comparison({ staged: published, superseded: null, overlapping_active: [],
       active_for_key: [own], published_version_id: 1, conflicts: [] }));
     renderAt("/super-admin/tax/rates");
-    fireEvent.click(await screen.findByRole("button", { name: "Open #31" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Open .*#31$/ }));
     const detail = await screen.findByRole("dialog");
     expect(await within(detail).findByText(/Proposal #31, published as version #1/)).toBeInTheDocument();
     expect(within(detail).queryByText(/\(Version #1\)/)).not.toBeInTheDocument();
@@ -629,7 +630,7 @@ describe("names and pickers (G-5a-1, G-5a-3)", () => {
   it("shows the submitter's name and role in the inbox, not a user id", async () => {
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem({ submitted_by: 9 })]));
     renderAt("/super-admin/tax/inbox");
-    expect(await screen.findByText(/submitted by Mara Maker \(Tax Reviewer\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/submitted by Mara Maker \(mara@tax\.example\)/)).toBeInTheDocument();
     expect(screen.queryByText(/user #9/)).not.toBeInTheDocument();
   });
 
@@ -648,11 +649,12 @@ describe("names and pickers (G-5a-1, G-5a-3)", () => {
     renderAt("/super-admin/tax/availability");
     fireEvent.click(await screen.findByRole("button", { name: "Open #9" }));
     const history = await screen.findByRole("list", { name: "Version history" });
-    await waitFor(() => expect(within(history).getAllByText(/Mara Maker \(Tax Reviewer\)/).length).toBe(2));
+    await waitFor(() => expect(within(history).getAllByText(/Mara Maker \(mara@tax\.example\)/).length).toBe(2));
   });
 
   it("stages a rate by picking a component and a legal source", async () => {
-    current.user = { id: 2, role: "super_admin", platform_role: "tax_reviewer" };
+    current.user = { id: 2, role: "super_admin", platform_role: "tax_reviewer", first_name: "Rhea", last_name: "Reviewer",
+                     email: "rhea@tax.example" };
     svc.listSourceRevisions.mockImplementation(() => page([{ id: 4, handoff_ref: "S11", title: "VAT rates",
       evidence_status: "CAPTURED", source_tier: "OFFICIAL_GUIDANCE", redistribution_permission: "PERMITTED" }]));
     svc.stageRate.mockResolvedValue({ id: 50, status: "PENDING_REVIEW" });
@@ -662,12 +664,13 @@ describe("names and pickers (G-5a-1, G-5a-3)", () => {
     await waitFor(() => expect(within(dialog).getByRole("option", { name: "GB-VAT — UK VAT (GB VAT)" })).toBeInTheDocument());
     fireEvent.change(within(dialog).getByLabelText(/^Component/), { target: { value: "1" } });
     fireEvent.change(within(dialog).getByLabelText(/^Tax code/), { target: { value: "standard" } });
-    await waitFor(() => expect(within(dialog).getByRole("option", { name: "#4 S11 · VAT rates" })).toBeInTheDocument());
+    await waitFor(() => expect(within(dialog).getByRole("option", { name: "S11 · VAT rates" })).toBeInTheDocument());
     fireEvent.change(within(dialog).getByLabelText(/^Legal source/), { target: { value: "4" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Stage rate" }));
     await waitFor(() => expect(svc.stageRate).toHaveBeenCalled());
     expect(svc.stageRate.mock.calls[0][0]).toMatchObject({ component_id: 1, source_revision_id: 4, tax_code: "standard",
-                                                            rate_kind: "standard" });
+                                                            rate_kind: "standard",
+                                                            owner: "Rhea Reviewer (rhea@tax.example)" });   // the signed-in reviewer
   });
 
   it("filters rates and markets by status in the API's lower case", async () => {
@@ -1121,5 +1124,48 @@ describe("header MFA words and the shared tab row (23 Dec 2026)", () => {
     const row = screen.getByTestId("scroll-row");
     expect(row).toContainElement(screen.getByRole("navigation", { name: "Tax Control Center sections" }));
     expect(row.querySelector('[aria-current="page"]')).not.toBeNull();
+  });
+});
+
+// ── emergency approvals: one click, with an optional reason (24 Dec 2026) ──
+
+describe("optional reason on emergency approvals", () => {
+  const pack = { id: 21, code: "GB-VAT-DOMESTIC-SERVICES", version: "2", status: "ACTIVE", markets: [{ jurisdiction_code: "GB", tax_type: "VAT" }],
+                 rounding_rule: "PER_LINE", rounding_mode: "HALF_UP", required_facts: [], source_dependencies: [],
+                 golden_test_report: { suite: "packs", commit: "abc1234", passed: 12, failed: 0 }, maker_user_id: 9,
+                 valid_from: "2031-01-01", valid_to: null, default_timezone: "Europe/London", pending_cancellation: null,
+                 integrity: "MATCH", created_at: "2026-11-05T09:00:00Z",
+                 rollback: { id: 4, kind: "rule_pack", version_id: 21, restore_to_id: 20, quarantine_only: false, severity: "SEV1",
+                             reason: "charges 25% instead of 20%", status: "PROPOSED", proposed_by: 9, cancel_schedule: false } };
+
+  it("approves a rollback in one click, and sends a reason only when one of 10+ characters is given", async () => {
+    svc.listRulePacks.mockImplementation(() => page([pack]));
+    svc.decideRollback.mockResolvedValue({ ...pack.rollback, status: "APPROVED", result: {} });
+    renderAt("/super-admin/tax/rule-packs");
+    fireEvent.click(await screen.findByRole("button", { name: "Open #21" }));
+    const detail = await screen.findByRole("dialog", { name: "Rule pack #21" });
+    fireEvent.change(within(detail).getByLabelText("Reason (optional)"), { target: { value: "urgent" } });
+    fireEvent.click(within(detail).getByRole("button", { name: "Approve rollback" }));
+    expect(await within(detail).findByText(/at least 10 characters \(or leave it empty\)/)).toBeInTheDocument();
+    expect(svc.decideRollback).not.toHaveBeenCalled();
+    fireEvent.change(within(detail).getByLabelText("Reason (optional)"), { target: { value: "SEV1 confirmed with the tax lead" } });
+    fireEvent.click(within(detail).getByRole("button", { name: "Approve rollback" }));
+    await waitFor(() => expect(svc.decideRollback).toHaveBeenCalledWith(4, "approve", { reason: "SEV1 confirmed with the tax lead" }));
+  });
+
+  it("the inbox approves a cancellation in one click, with an optional reason", async () => {
+    svc.listApprovalsInbox.mockImplementation(() => page([
+      inboxItem({ kind: "activation_cancel", id: 4, title: "Cancel the scheduled activation", reason: "law postponed" }),
+      inboxItem({ kind: "rollback", id: 5, title: "Roll back rule pack v2" }),
+    ]));
+    svc.approveInboxItem.mockResolvedValue({ id: 4, status: "APPROVED" });
+    renderAt("/super-admin/tax/inbox");
+    const boxes = await screen.findAllByLabelText("Reason (optional)");
+    expect(boxes).toHaveLength(2);
+    fireEvent.change(boxes[0], { target: { value: "HMRC postponed it to April" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
+    await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledWith("activation_cancel", 4, { reason: "HMRC postponed it to April" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[1]);           // no reason: still one click
+    await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledWith("rollback", 5, {}));
   });
 });

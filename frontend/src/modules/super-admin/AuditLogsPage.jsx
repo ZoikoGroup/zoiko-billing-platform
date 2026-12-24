@@ -928,7 +928,7 @@ export default function AuditLogsPage() {
         key: "actor",
         label: "Actor",
         render: (row) => (
-          <span className="text-xs font-medium text-slate-700">{row.actor_email || "System"}</span>
+          <span className="text-xs font-medium text-slate-700">{row.actor_label || row.actor_email || "System"}</span>
         ),
       },
       {
@@ -1052,7 +1052,7 @@ export default function AuditLogsPage() {
       {
         key: "actor",
         label: "Actor",
-        render: (row) => <span className="text-xs font-medium text-slate-700">{row.actor_email || "System"}</span>,
+        render: (row) => <span className="text-xs font-medium text-slate-700">{row.actor_label || row.actor_email || "System"}</span>,
       },
       {
         key: "event",
@@ -1485,7 +1485,7 @@ export default function AuditLogsPage() {
               <span><span className="font-semibold text-slate-700">Action:</span> <AuditActionBadge value={selected.action} /></span>
               <span><span className="font-semibold text-slate-700">Entity:</span> {selected.entity_type}{selected.entity_id ? ` #${selected.entity_id}` : ""}</span>
               <span><span className="font-semibold text-slate-700">Organization:</span> {selected.organization_name || "Platform"}</span>
-              <span><span className="font-semibold text-slate-700">Actor:</span> {selected.actor_email || "System"}{selected.actor_role ? ` (${selected.actor_role})` : ""}</span>
+              <span><span className="font-semibold text-slate-700">Actor:</span> {selected.actor_label || selected.actor_email || "System"}{selected.actor_role ? ` (${selected.actor_role})` : ""}</span>
               <span><span className="font-semibold text-slate-700">Timestamp:</span> {formatDateTime(selected.created_at)}</span>
               {selected.correlation_id && <span><span className="font-semibold text-slate-700">Correlation ID:</span> {selected.correlation_id}</span>}
             </DetailSummary>
@@ -1527,7 +1527,7 @@ export default function AuditLogsPage() {
               <span><span className="font-semibold text-slate-700">Event:</span> <SubscriptionLifecycleBadge value={subSelected.lifecycle_event} /></span>
               <span><span className="font-semibold text-slate-700">Subscription:</span> {subSelected.subscription_id ? `#${subSelected.subscription_id}` : "—"}</span>
               <span><span className="font-semibold text-slate-700">Organization:</span> {subSelected.organization_name || "—"}{subSelected.organization_code ? ` (${subSelected.organization_code})` : ""}</span>
-              <span><span className="font-semibold text-slate-700">Actor:</span> {subSelected.actor_email || "System"}</span>
+              <span><span className="font-semibold text-slate-700">Actor:</span> {subSelected.actor_label || subSelected.actor_email || "System"}</span>
               <span><span className="font-semibold text-slate-700">Timestamp:</span> {formatDateTime(subSelected.created_at)}</span>
             </DetailSummary>
             <AuditValueDiff oldValues={subSelected.old_values} newValues={subSelected.new_values} />

@@ -97,13 +97,13 @@ describe("Zoiko staff page (team layout)", () => {
       { id: 11, name: "Bo Li", email: "bo@zoikogroup.com", gives_platform_administrator: true, status: "pending" },
     ] });
     mount();
-    expect(await screen.findByText(/Bo Li can approve this once/)).toBeInTheDocument();
-    expect(screen.queryByText(/Wes Drawn can approve/)).toBeNull();
+    expect(await screen.findByText(/Bo Li \(bo@zoikogroup\.com\) can approve this once/)).toBeInTheDocument();
+    expect(screen.queryByText(/Wes Drawn \(wes@zoikogroup\.com\) can approve/)).toBeNull();
     const calls = svc.getApprovalReadiness.mock.calls.length;
     svc.withdrawStaffInvite.mockResolvedValue({});
     svc.listStaffInvites.mockResolvedValue({ invites: INVITES.map((i) => (i.id === 11 ? { ...i, status: "withdrawn" } : i)) });
     fireEvent.click(screen.getByRole("button", { name: "Withdraw invitation for bo@zoikogroup.com" }));
-    await waitFor(() => expect(screen.queryByText(/Bo Li can approve/)).toBeNull());     // gone without a page reload
+    await waitFor(() => expect(screen.queryByText(/Bo Li \(bo@zoikogroup\.com\) can approve/)).toBeNull());     // gone without a page reload
     await waitFor(() => expect(svc.getApprovalReadiness.mock.calls.length).toBeGreaterThan(calls));   // re-asked after the reload
   });
 
@@ -363,7 +363,7 @@ describe("Zoiko staff page (team layout)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Review pending change" });
     expect(within(dialog).getByTestId("role-change-details")).toHaveTextContent("Tax Publisher");
     expect(within(dialog).getByText("Month-end cover")).toBeInTheDocument();
-    expect(within(dialog).getByText("Pat Admin can approve.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Pat Admin (me@zoikogroup.com) can approve.")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Approve change" }));
     await waitFor(() => expect(svc.approveRoleChange).toHaveBeenCalledWith(31, { code: "123456" }));
     expect(run).toHaveBeenCalled();                                                              // through the MFA step-up

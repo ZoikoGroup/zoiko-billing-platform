@@ -17,7 +17,8 @@ const listOf = (items, last = "and") => (items.length <= 1 ? items.join("")
 
 // "Ben Staff can approve" / "Ben Staff or Cy Staff can approve" / none.
 export function whoCanApprove(approvers) {
-  const names = (approvers || []).map((a) => a.name || a.email).filter(Boolean);
+  // "Name (email)", or the email when the account has no name: two administrators named alike stay distinguishable.
+  const names = (approvers || []).map((a) => a.label || (a.name && a.email && a.name !== a.email ? `${a.name} (${a.email})` : a.email || a.name)).filter(Boolean);
   if (!names.length) return "no other active Platform Administrator can approve it yet";
   return `${listOf(names, "or")} can approve`;
 }

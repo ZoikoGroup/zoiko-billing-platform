@@ -89,11 +89,87 @@ reference_router = APIRouter(prefix="/api/v1/tax", tags=["🧾 Tax Reference Reg
 admin_router = APIRouter(prefix="/api/v1/super-admin/tax-registry", tags=["🧾 Tax Reference Registry (admin)"])
 
 
-def staged_view(row) -> dict:
+#: Plain names for the rate keys a staged row carries (tax_code), shown beside the code.
+TAX_CODE_NAMES = {
+    "STANDARD": "Standard rate", "REDUCED": "Reduced rate", "SUPER_REDUCED": "Super-reduced rate", "PARKING": "Parking rate",
+    "ZERO": "Zero rate", "ZERO_RATED": "Zero rate", "EXEMPT": "Exempt", "OUT_OF_SCOPE": "Out of scope",
+}
+STAGED_RATE_EVENTS = "TaxRateStaging"
+
+
+def _country_of(jurisdiction) -> Optional[str]:
+    if jurisdiction is None:
+        return None
+    code = jurisdiction.country_code or (jurisdiction.code or "")[:2]
+    return code.upper() if code else None
+
+
+def _staged_context(db: Session, rows) -> dict:
+    """Read-only context per staged row id: jurisdiction and country, component, a plain tax-code name, the cited source and
+    the last audited change (who and when). One query per kind, whatever the number of rows."""
+    from app.core.people import person_label
+    from app.modules.auth.models import User
+    from app.modules.super_admin.models import PlatformAuditLog
+    from app.modules.tax.registry_models import TaxJurisdiction
+
+    rows = list(rows)
+    if not rows:
+        return {}
+    countries = {_country_of(r.component.jurisdiction) for r in rows if r.component is not None}
+    country_names = dict(db.query(TaxJurisdiction.code, TaxJurisdiction.name)
+                         .filter(TaxJurisdiction.code.in_({c for c in countries if c})).all()) if countries else {}
+    latest = {}
+    for log in (db.query(PlatformAuditLog)
+                .filter(PlatformAuditLog.entity_type == STAGED_RATE_EVENTS,
+                        PlatformAuditLog.entity_id.in_([r.id for r in rows]))
+                .order_by(PlatformAuditLog.created_at, PlatformAuditLog.id).all()):
+        latest[log.entity_id] = log                                   # ascending: the last one wins
+    actor_ids = {log.actor_id for log in latest.values() if log.actor_id}
+    actors = {u.id: u for u in db.query(User).filter(User.id.in_(actor_ids)).all()} if actor_ids else {}
+    out = {}
+    for r in rows:
+        comp = r.component
+        jur = comp.jurisdiction if comp is not None else None
+        country = _country_of(jur)
+        tax_type = comp.tax_type.code if comp is not None and comp.tax_type is not None else None
+        plain = TAX_CODE_NAMES.get((r.tax_code or "").upper()) or (r.tax_code or "").replace("_", " ").capitalize()
+        src = r.source_revision
+        log = latest.get(r.id)
+        out[r.id] = {
+            "jurisdiction_code": jur.code if jur else None,
+            "jurisdiction_name": jur.name if jur else None,
+            "country_code": country,
+            "country_name": country_names.get(country) if country else None,
+            "component_code": comp.code if comp else None,
+            "component_name": comp.name if comp else None,
+            "tax_type": tax_type,
+            "tax_code_name": f"{plain} ({tax_type})" if plain and tax_type else plain or None,
+            "source": {
+                "id": src.id, "handoff_ref": src.handoff_ref, "title": src.title,
+                "evidence_status": getattr(src.evidence_status, "name", src.evidence_status),
+                "redistribution_permission": getattr(src.redistribution_permission, "name", src.redistribution_permission),
+            } if src is not None else None,
+            "last_change": {
+                "at": log.created_at.isoformat() if log.created_at else None,
+                "action": getattr(log.action, "name", str(log.action)),
+                "by_user_id": log.actor_id,
+                "by": person_label(actors.get(log.actor_id)) if log.actor_id else None,   # None: the seed or a system job
+            } if log is not None else None,
+        }
+    return out
+
+
+def staged_view(row, context: Optional[dict] = None) -> dict:
     data = {c.key: getattr(row, c.key) for c in row.__table__.columns if c.key in StagedRateResponse.model_fields}
     for key in ("origin", "rate_kind", "status"):
         value = data.get(key)
         data[key] = value.name if hasattr(value, "name") else value
+    if context is None:
+        from sqlalchemy.orm import object_session
+
+        session = object_session(row)
+        context = _staged_context(session, [row]).get(row.id, {}) if session is not None else {}
+    data.update(context)
     return data
 
 
@@ -106,6 +182,18 @@ def require_decision_reason(reason: Optional[str], action: str) -> str:
     text = (reason or "").strip()
     if len(text) < DECISION_REASON_MIN:
         raise BadRequestException(f"A reason of at least {DECISION_REASON_MIN} characters is required to {action} this change.")
+    return text
+
+
+def optional_decision_reason(reason: Optional[str], action: str) -> Optional[str]:
+    """Emergency decisions (rollback, activation cancellation) stay one click: the reason is optional on approve, but
+    when one is given it must say something (at least 10 characters). It is kept on the request and in the audit log."""
+    text = (reason or "").strip()
+    if not text:
+        return None
+    if len(text) < DECISION_REASON_MIN:
+        raise BadRequestException(f"A reason to {action} this must be at least {DECISION_REASON_MIN} characters "
+                                  "(or leave it empty).")
     return text
 
 
@@ -307,6 +395,9 @@ def attach_source_evidence(
 @admin_router.get("/staged-rates", response_model=StagedRateListResponse)
 def list_staged_rates(
     status_filter: Optional[StagedRateStatus] = Query(None, alias="status"),
+    country: Optional[str] = Query(None, min_length=2, max_length=2, pattern="^[A-Za-z]{2}$",
+                                   description="ISO country code: rows whose component's jurisdiction is in that country"),
+    tax_code: Optional[str] = Query(None, max_length=50),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     cursor: Optional[str] = Query(None, max_length=512, description="next_cursor of the previous page"),
@@ -317,6 +408,19 @@ def list_staged_rates(
     query = db.query(TaxRateStaging)
     if status_filter is not None:
         query = query.filter(TaxRateStaging.status == status_filter)
+    if country or tax_code:
+        from sqlalchemy import func, or_
+
+        from app.modules.tax.registry_models import TaxComponent, TaxJurisdiction
+
+        if country:
+            cc = country.upper()
+            query = (query.join(TaxComponent, TaxComponent.id == TaxRateStaging.component_id)
+                     .join(TaxJurisdiction, TaxJurisdiction.id == TaxComponent.jurisdiction_id)
+                     .filter(or_(func.upper(TaxJurisdiction.country_code) == cc, TaxJurisdiction.code == cc,
+                                 TaxJurisdiction.code.like(f"{cc}-%"))))
+        if tax_code:
+            query = query.filter(func.upper(TaxRateStaging.tax_code) == tax_code.strip().upper())
     total = query.count()
     after = decode_cursor(cursor)
     query = query.order_by(TaxRateStaging.id)
@@ -324,8 +428,22 @@ def list_staged_rates(
     rows = query.limit(limit + 1).all()
     more = len(rows) > limit
     rows = rows[:limit]
-    return {"items": [staged_view(r) for r in rows], "total": total,
+    context = _staged_context(db, rows)
+    return {"items": [staged_view(r, context.get(r.id, {})) for r in rows], "total": total,
             "next_cursor": encode_cursor(rows[-1].id) if more and rows else None}
+
+
+@admin_router.get("/rate-versions/for-key", summary="Published versions of one rate key (for the Supersedes picker)")
+def rate_versions_for_key(
+    component_id: int = Query(..., ge=1),
+    tax_code: str = Query(..., min_length=1, max_length=50),
+    product_scope: str = Query("GENERAL", max_length=100),
+    db: Session = Depends(get_db),
+    _user=Depends(require_capability("tax_registry.read")),
+):
+    """Read-only. Every published version of the key (component + tax code + product scope), newest first; an empty list
+    means the change would be the first rate for this key."""
+    return {"items": TaxRegistryPipeline(db).versions_for_key(component_id, tax_code, product_scope)}
 
 
 @admin_router.get("/staged-rates/{staged_id}", response_model=StagedRateResponse)
@@ -723,8 +841,10 @@ def platform_evidence_bundle(kind: str, record_id: int, format: str = Query("jso
 @admin_router.get("/people", summary="Names of the platform tax staff (for inbox and history)")
 def list_tax_people(page: PageParams = Depends(), db: Session = Depends(get_db),
                     _user=Depends(require_capability("tax_registry.read"))):
-    """Only platform users holding a tax role (TAX_REVIEWER / TAX_PUBLISHER):
-    id, name and role. No email, no other platform users, no tenant users."""
+    """Only platform users holding a tax role (TAX_REVIEWER / TAX_PUBLISHER): id, name, email, label ("Name (email)", or the
+    email when there is no name: two staff named alike stay distinguishable, 24 Dec 2026) and role. Staff only: no other
+    platform users, no tenant users."""
+    from app.core.people import person_label
     from sqlalchemy import or_
 
     from app.modules.auth.models import PlatformRole, User, UserRole
@@ -738,7 +858,8 @@ def list_tax_people(page: PageParams = Depends(), db: Session = Depends(get_db),
         or_(User.holds_platform_role(PlatformRole.TAX_REVIEWER), User.holds_platform_role(PlatformRole.TAX_PUBLISHER)),
     ).order_by(User.id).all()
     rows, next_cursor = paginate(rows, page)
-    return {"items": [{"id": u.id, "name": f"{u.first_name or ''} {u.last_name or ''}".strip() or f"User {u.id}",
+    return {"items": [{"id": u.id, "name": f"{u.first_name or ''} {u.last_name or ''}".strip() or u.email or f"User {u.id}",
+                       "email": u.email, "label": person_label(u, f"User {u.id}"),
                        "platform_role": _tax_role_name(u), "active": bool(u.is_active)} for u in rows],
             "next_cursor": next_cursor}
 
@@ -832,10 +953,11 @@ def _decide_cancellation(approve: bool):
     def handler(cancellation_id: int, data: Optional[PolicyActionRequest] = None, db: Session = Depends(get_db),
                 current_user=Depends(require_capability("tax_registry.approve"))):
         data = data or PolicyActionRequest()
+        reason = optional_decision_reason(data.reason, "approve") if approve else require_decision_reason(data.reason, "reject")
         if approve:
             require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
         c = ActivationCancellationService(db).decide(actor_id=current_user.id, cancellation_id=cancellation_id,
-                                                     approve=approve, reason=data.reason)
+                                                     approve=approve, reason=reason)
         db.commit()
         return view_cancellation(c)
     return handler
@@ -890,10 +1012,12 @@ def _decide_rollback(action: str):
         data = data or PolicyActionRequest()
         svc = RollbackService(db)
         if action == "approve":
+            reason = optional_decision_reason(data.reason, "approve")
             require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
-            row = svc.decide(actor_id=current_user.id, request_id=request_id, approve=True, reason=data.reason)
+            row = svc.decide(actor_id=current_user.id, request_id=request_id, approve=True, reason=reason)
         elif action == "reject":
-            row = svc.decide(actor_id=current_user.id, request_id=request_id, approve=False, reason=data.reason)
+            reason = require_decision_reason(data.reason, "reject")
+            row = svc.decide(actor_id=current_user.id, request_id=request_id, approve=False, reason=reason)
         else:
             row = svc.withdraw(actor_id=current_user.id, request_id=request_id)
         db.commit()

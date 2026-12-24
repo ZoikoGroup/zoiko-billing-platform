@@ -281,6 +281,32 @@ def test_http_rollback_needs_mfa_and_a_different_publisher(w, client_for, monkey
     assert client_for(w["reviewer"]).get(f"{base}/rollbacks").json()["items"][0]["id"] == rid
 
 
+def test_rollback_decision_reason_is_optional_but_kept_and_ten_characters_when_given(w, client_for, monkeypatch):
+    """24 Dec 2026: approving an emergency rollback stays one click (no reason needed), but a reason given must be at
+    least 10 characters, and it is kept on the request and in the audit log. Rejecting needs one."""
+    base = "/api/v1/super-admin/tax-registry"
+    body = {"kind": "rule_pack", "version_id": w["v"].id, "restore_to_id": w["p"].id, "reason": "wrong rate",
+            "severity": "SEV1"}
+    rid = client_for(w["publisher"]).post(f"{base}/rollbacks", json=body).json()["id"]
+    monkeypatch.setattr(settings, "TAX_REGISTRY_STEP_UP_REQUIRED", False)
+    monkeypatch.setattr(rb, "utcnow", at(datetime(2031, 3, 1, 12, 0, tzinfo=UTC)))
+    decider = client_for(w["publisher2"])
+    short = decider.post(f"{base}/rollbacks/{rid}/approve", json={"reason": "urgent"})
+    assert short.status_code == 400 and "at least 10 characters" in short.json()["message"]
+    assert decider.post(f"{base}/rollbacks/{rid}/reject", json={"reason": "no"}).status_code == 400
+    assert decider.post(f"{base}/rollbacks/{rid}/reject", json={}).status_code == 400
+    why = "SEV1 confirmed with the on-call tax lead"
+    done = decider.post(f"{base}/rollbacks/{rid}/approve", json={"reason": why})
+    assert done.status_code == 200, done.text
+    assert done.json()["status"] == "APPROVED" and done.json()["decision_reason"] == why
+    w["db"].expire_all()
+    assert w["db"].get(TaxRollbackRequest, rid).decision_reason == why
+    applied = [r for r in w["db"].query(PlatformAuditLog).filter(PlatformAuditLog.entity_type == "TaxRollbackRequest",
+                                                                 PlatformAuditLog.entity_id == rid).all()
+               if (r.metadata_ or {}).get("rollback") == "applied"]
+    assert len(applied) == 1 and applied[0].reason == why
+
+
 # ── a pending schedule is cancelled inside the approval ─────────────────
 
 def test_pending_schedule_needs_acknowledgement_and_is_cancelled_by_approval(w, monkeypatch):

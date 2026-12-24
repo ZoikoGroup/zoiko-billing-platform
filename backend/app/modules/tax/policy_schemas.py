@@ -66,8 +66,10 @@ class TaxCodeUpsertRequest(_Strict):
 
 
 class PolicyActionRequest(_Strict):
-    """Body for validate/submit/approve/reject/publish. submit and reject need
-    a reason; approve and publish need a fresh MFA factor."""
+    """Body for validate/submit/approve/reject/publish (and the rollback / activation-cancellation decisions).
+    Submit needs a reason; approve, reject and publish of a version need one of at least 10 characters. An emergency
+    rollback or activation-cancellation approval stays one click: its reason is optional, at least 10 characters when
+    given, and kept on the request and in the audit log. Approve and publish need a fresh MFA factor."""
     reason: Optional[str] = Field(None, max_length=2000)
     code: Optional[str] = Field(None, min_length=6, max_length=8)
     recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)

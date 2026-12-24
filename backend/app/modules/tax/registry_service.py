@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import BadRequestException, NotFoundException, ZoikoException
 from app.modules.super_admin.approval_service import ApprovalService, SelfApprovalError
 from app.modules.tax.rate_format import plain_rate, rate_text
+from app.core.people import person_label
 from app.modules.super_admin.audit_service import PlatformAuditService
 from app.modules.super_admin.models import ApprovalRequest, AttentionSeverity, PlatformAuditAction
 from app.modules.tax.enums import (
@@ -196,6 +197,15 @@ def record_decision(request, action: str, actor_id: Optional[int], reason: Optio
     request.evidence = evidence                                  # a new dict, so the JSON change is saved
 
 
+def _authority_country(authority) -> Optional[str]:
+    """ISO country of the authority's jurisdiction ("GB" for HMRC, "CA" for a Canadian province); None if supranational."""
+    j = getattr(authority, "jurisdiction", None) if authority is not None else None
+    if j is None:
+        return None
+    code = j.country_code or (j.code or "")[:2]
+    return code.upper() if code else None
+
+
 def _user_display_name(user) -> Optional[str]:
     if user is None:
         return None
@@ -247,7 +257,8 @@ def privileged_source_view(revision: TaxLegalSourceRevision) -> dict:
         "artifact_media_type": revision.artifact_media_type,
         "artifact_size_bytes": revision.artifact_size_bytes,
         "reviewer_user_id": revision.reviewer_user_id,
-        "reviewed_by": _user_display_name(revision.reviewer),
+        "reviewed_by": person_label(revision.reviewer),                # staff screen: "Name (email)" (24 Dec 2026)
+        "country_code": _authority_country(revision.authority),
         "reviewed_at": revision.reviewed_at,
         "created_at": revision.created_at,
     }
@@ -534,6 +545,7 @@ class TaxRegistryPipeline:
         external_ref: Optional[str] = None, reviewer_notes: Optional[str] = None,
     ) -> TaxRateStaging:
         self._component(component_id)
+        self._check_supersedes(supersedes_rate_version_id, component_id, tax_code, product_scope)
         now = utcnow()
         row = TaxRateStaging(
             origin=origin, external_ref=external_ref, component_id=component_id,
@@ -550,6 +562,26 @@ class TaxRegistryPipeline:
                   new={"origin": origin.name, "component_id": component_id, "tax_code": row.tax_code,
                        "rate_percent": plain_rate(rate_percent)})
         return row
+
+    def _check_supersedes(self, version_id: Optional[int], component_id: int, tax_code: Optional[str],
+                          product_scope: Optional[str]) -> None:
+        """A clear 400 instead of a database error when the version a change says it supersedes does not exist or belongs
+        to another rate key (component + tax code + product scope)."""
+        if version_id is None:
+            return
+        version = self.db.get(TaxRateVersion, version_id)
+        key = (component_id, (tax_code or "").strip().upper(), (product_scope or "GENERAL").strip().upper())
+        if version is None or (version.component_id, version.tax_code, version.product_scope) != key:
+            raise BadRequestException(f"Version {version_id} does not exist for this key.")
+
+    def versions_for_key(self, component_id: int, tax_code: str, product_scope: str = "GENERAL") -> list:
+        """Published versions of one rate key, newest first: what a staged change can say it supersedes."""
+        rows = self.db.query(TaxRateVersion).filter(
+            TaxRateVersion.component_id == component_id,
+            TaxRateVersion.tax_code == (tax_code or "").strip().upper(),
+            TaxRateVersion.product_scope == (product_scope or "GENERAL").strip().upper(),
+        ).order_by(TaxRateVersion.valid_from.desc(), TaxRateVersion.id.desc()).all()
+        return [RegistryReadService._version_view(v) for v in rows]
 
     def _reset_review(self, row: TaxRateStaging) -> None:
         row.status = StagedRateStatus.PENDING_REVIEW
@@ -572,6 +604,9 @@ class TaxRegistryPipeline:
             raise BadRequestException(f"Cannot clear required fields: {', '.join(required)}")
         if "component_id" in changes:
             self._component(changes["component_id"])
+        if changes.get("supersedes_rate_version_id") is not None:
+            self._check_supersedes(changes["supersedes_rate_version_id"], changes.get("component_id", row.component_id),
+                                   changes.get("tax_code", row.tax_code), changes.get("product_scope", row.product_scope))
         before = {k: getattr(row, k) for k in changes}
         for key, value in changes.items():
             if key in ("tax_code", "product_scope") and value is not None:

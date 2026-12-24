@@ -25,8 +25,12 @@ export const listApprovalsInbox = ({ kind, cursor } = {}) =>
 export const listSourceRevisions = ({ cursor } = {}) =>
   api.get(`${BASE}/source-revisions`, { params: { cursor } });
 
-export const listStagedRates = ({ status, cursor } = {}) =>
-  api.get(`${BASE}/staged-rates`, { params: { status, cursor } });
+export const listStagedRates = ({ status, country, taxCode, cursor } = {}) =>
+  api.get(`${BASE}/staged-rates`, { params: { status, country: country || undefined, tax_code: taxCode || undefined, cursor } });
+
+/** Published versions of one rate key (component + tax code + scope), newest first: the Supersedes picker. */
+export const listRateVersionsForKey = ({ componentId, taxCode, productScope }) =>
+  api.get(`${BASE}/rate-versions/for-key`, { params: { component_id: componentId, tax_code: taxCode, product_scope: productScope || "GENERAL" } });
 
 export const listMarketAvailability = ({ status, cursor } = {}) =>
   api.get(`${BASE}/market-availability`, { params: { status, cursor } });

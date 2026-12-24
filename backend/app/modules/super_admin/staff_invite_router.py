@@ -56,7 +56,7 @@ def approval_readiness(db: Session = Depends(get_db), user=Depends(get_current_s
     role_changes = [{"id": c["id"], "target_email": c["target_email"], "target_label": c["target_label"],
                      "grant_roles": c["grant_roles"], "gates": c["gates"], "requested_by_you": c["requested_by_you"],
                      "for_you": c["for_you"], "you_can_decide": c["you_can_decide"],
-                     "approvers": [{"name": a["name"], "email": a["email"]} for a in c["approvers"]]}
+                     "approvers": [{"name": a["name"], "email": a["email"], "label": a.get("label")} for a in c["approvers"]]}
                     for c in rcs.list_changes(db, user, rcs.PENDING)]
     return {**out, "pending_invites": pending, "pending_role_changes": role_changes}
 

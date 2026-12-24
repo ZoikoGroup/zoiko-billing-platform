@@ -46,10 +46,9 @@ def _now() -> datetime:
 
 
 def _label(user: Optional[User]) -> str:
-    if user is None:
-        return "a removed account"
-    name = " ".join(x for x in (user.first_name, user.last_name) if x).strip()
-    return f"{name} ({user.email})" if name else user.email
+    from app.core.people import person_label
+
+    return person_label(user, "a removed account")
 
 
 def _sorted_values(roles) -> list:
@@ -79,7 +78,7 @@ def approvers(db: Session, req: PlatformRoleChangeRequest) -> list:
         if u.id in (req.requested_by, req.target_user_id):
             continue
         out.append({"id": u.id, "name": " ".join(x for x in (u.first_name, u.last_name) if x).strip() or u.email,
-                    "email": u.email, "mfa_ready": mfa_off or is_mfa_enabled(db, u.id)})
+                    "email": u.email, "label": _label(u), "mfa_ready": mfa_off or is_mfa_enabled(db, u.id)})
     return sorted(out, key=lambda a: a["name"].lower())
 
 

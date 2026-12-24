@@ -120,6 +120,7 @@ class SourceRevisionDetail(BaseModel):
     reviewed_by: Optional[str] = None
     reviewed_at: Optional[datetime] = None
     created_at: datetime
+    country_code: Optional[str] = None          # read-only: the authority's country ("GB"), for the register's Country column
 
 
 class SourceRevisionListResponse(BaseModel):
@@ -207,6 +208,18 @@ class StagedRateResponse(BaseModel):
     created_by_user_id: Optional[int] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
+    # Read-only context for the review table (24 Dec 2026): where the rate applies, what the code means, what backs it and
+    # who touched it last. Derived from the component, the source revision and the platform audit trail; never stored.
+    jurisdiction_code: Optional[str] = None
+    jurisdiction_name: Optional[str] = None
+    country_code: Optional[str] = None
+    country_name: Optional[str] = None
+    component_code: Optional[str] = None
+    component_name: Optional[str] = None
+    tax_type: Optional[str] = None
+    tax_code_name: Optional[str] = None
+    source: Optional[dict] = None
+    last_change: Optional[dict] = None
 
 
 class StagedRateListResponse(BaseModel):

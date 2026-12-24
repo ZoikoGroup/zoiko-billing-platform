@@ -3,8 +3,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import { canApproveTaxRegistry, ROLE_REASON } from "./access";
 import {
-  ActionBar, InlineError, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useReferenceList, useStepUp,
-} from "./shared";
+  ActionBar, InlineError, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useReferenceList, useStepUp, errorNode} from "./shared";
 import {
   chooseShadowSelection, endShadowSelection, getShadowAggregate, listRulePacks, listShadowSelections,
 } from "./taxRegistryService";
@@ -38,7 +37,7 @@ function ChooseModal({ open, onClose, onDone }) {
   };
   return (
     <>
-      <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} size="lg"
+      <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={errorNode(error)} size="lg"
                  title="Choose the pack for shadows" submitLabel="Choose"
                  description="Shadows compare tenants' legacy invoices with this pack. A draft pack is allowed: shadows never issue anything. The exit threshold is advice to tenants, never an automatic switch.">
         <FormGrid>

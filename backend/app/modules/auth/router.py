@@ -17,6 +17,7 @@ from typing import Union
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -297,6 +298,48 @@ def refresh_token(request: Request, data: RefreshRequest, db: Session = Depends(
 
 @router.get("/me", response_model=UserResponse, summary="Get current logged-in user")
 def get_me(current_user=Depends(get_current_user_for_enrolment)):
+    return current_user
+
+
+class DisplayNameRequest(BaseModel):
+    first_name: str = Field(..., min_length=1, max_length=100)
+    last_name: str = Field("", max_length=100)
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def _plain(cls, v: str) -> str:
+        v = " ".join((v or "").split())                           # trim and collapse whitespace
+        if any(ord(ch) < 32 or ch in "<>" for ch in v):
+            raise ValueError("Use letters, spaces and ordinary punctuation only.")
+        return v
+
+
+@router.patch("/me/display-name", response_model=UserResponse, summary="Zoiko staff: set your own display name (audited)")
+@limiter.limit("10/minute")
+def set_my_display_name(request: Request, data: DisplayNameRequest, db: Session = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    """Zoiko staff only (Super Admin without an organization): changes the caller's own first and last name, nothing else and
+    nobody else. Recorded on the platform audit trail with the old and new name. Tenant users are refused (their names are
+    managed by their Org Admin)."""
+    from app.core.exceptions import ForbiddenException
+    from app.modules.super_admin.audit_service import PlatformAuditService
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    if current_user.role != UserRole.SUPER_ADMIN or current_user.organization_id is not None:
+        raise ForbiddenException("Only Zoiko staff can change their display name here.")
+    if not data.first_name:
+        raise BadRequestException("Enter a first name.")
+    old = {"first_name": current_user.first_name or "", "last_name": current_user.last_name or ""}
+    new = {"first_name": data.first_name, "last_name": data.last_name}
+    if old != new:
+        current_user.first_name, current_user.last_name = data.first_name, data.last_name
+        PlatformAuditService(db).log_no_commit(
+            actor_id=current_user.id, actor_role="super_admin", action=PlatformAuditAction.UPDATE,
+            entity_type="User", entity_id=current_user.id, old_values=old, new_values=new,
+            metadata={"event": "display_name_changed", "self_service": True},
+        )
+        db.commit()
+        db.refresh(current_user)
     return current_user
 
 

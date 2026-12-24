@@ -68,7 +68,7 @@ describe("Why can't I approve?", () => {
   it("a pending Platform Administrator invite: says they can approve once accepted", async () => {
     get.mockResolvedValue(withFail("only_platform_administrator", "x", { pending_invites: [{ id: 1, name: "Rugvedh", email: "r@example.test", gives_platform_administrator: true }] }));
     show();
-    expect(await screen.findByText("Rugvedh can approve this once their invite is accepted and they have Platform Administrator.")).toBeInTheDocument();
+    expect(await screen.findByText("Rugvedh (r@example.test) can approve this once their invite is accepted and they have Platform Administrator.")).toBeInTheDocument();
   });
 
   it("SUPER_ADMIN_MFA_REQUIRED=false: MFA shows as Off (server setting), not a blocker, and no MFA setup link", async () => {
@@ -120,8 +120,8 @@ describe("Why can't I approve?", () => {
     const inv = (id, extra) => ({ id, name: `P${id}`, email: `p${id}@example.test`, gives_platform_administrator: true, ...extra });
     get.mockResolvedValue(withFail("only_platform_administrator", "x", { pending_invites: [inv(1, { status: "pending" }), inv(2, { status: "withdrawn" }), inv(3, { status: "rejected" }), inv(4, { status: "pending", expired: true })] }));
     show();
-    expect(await screen.findByText(/P1 can approve this once/)).toBeInTheDocument();
-    for (const n of [2, 3, 4]) expect(screen.queryByText(new RegExp(`P${n} can approve`))).toBeNull();
+    expect(await screen.findByText(/P1 \(.+\) can approve this once/)).toBeInTheDocument();
+    for (const n of [2, 3, 4]) expect(screen.queryByText(new RegExp(`P${n} \\(p${n}@example\\.test\\) can approve`))).toBeNull();
   });
 
   it("a WITHDRAWN invite never shows the hint, also when the page's fresher list says it was withdrawn a moment ago", async () => {
@@ -140,9 +140,9 @@ describe("Why can't I approve?", () => {
     get.mockResolvedValueOnce(withFail("only_platform_administrator", "x", { pending_invites: [pending] }))
        .mockResolvedValueOnce(withFail("only_platform_administrator", "x", { pending_invites: [] }));
     const { rerender } = render(<MemoryRouter><ApprovalReadinessPanel refreshKey={0} /></MemoryRouter>);
-    expect(await screen.findByText(/Rae can approve this once/)).toBeInTheDocument();
+    expect(await screen.findByText(/Rae \(rae@example\.test\) can approve this once/)).toBeInTheDocument();
     rerender(<MemoryRouter><ApprovalReadinessPanel refreshKey={1} /></MemoryRouter>);
-    await waitFor(() => expect(screen.queryByText(/Rae can approve/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Rae \(rae@example\.test\) can approve/)).toBeNull());
     expect(get).toHaveBeenCalledTimes(2);
   });
 
@@ -162,7 +162,7 @@ describe("Why can't I approve?", () => {
       ] });
     render(<MemoryRouter><ApprovalReadinessPanel compact /></MemoryRouter>);
     const list = await screen.findByTestId("pending-role-changes");
-    expect(list).toHaveTextContent("Role change for tess@x.test (Adds Tax Publisher): you proposed it; Ben Staff or Cy Staff can approve.");
+    expect(list).toHaveTextContent("Role change for tess@x.test (Adds Tax Publisher): you proposed it; Ben Staff (b@x.test) or Cy Staff (c@x.test) can approve.");
     expect(list).toHaveTextContent("Role change for gil@x.test (gates G1, G3): you can approve it.");
   });
 });

@@ -41,6 +41,7 @@ class PlatformNotificationItem(BaseModel):
     status: Optional[str] = None
     occurrence_count: Optional[int] = None
     actor_email: Optional[str] = None
+    actor_label: Optional[str] = None
     link: str
     created_at: Optional[str] = None
     read: bool
@@ -82,7 +83,7 @@ def mark_all_platform_notifications_read(
 
 @router.post("/{source}/{item_id}/read", response_model=PlatformNotificationUnreadCounts)
 def mark_platform_notification_read(
-    source: str = Path(..., pattern="^(attention|audit|role_change|staff_invite|tx_[a-z]{3,10})$"),
+    source: str = Path(..., pattern="^(attention|audit|role_change|staff_invite|tx_[a-z]{3,10}|catalog_publish|breaker_change|entitle_override)$"),
     item_id: int = Path(..., ge=1),
     current_user=Depends(require_capability("triage.read")),
     db: Session = Depends(get_db),
