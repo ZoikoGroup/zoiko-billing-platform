@@ -3,7 +3,7 @@
 Additive: one new table. Nothing existing is touched. Idempotent upgrade; the downgrade drops only this table.
 
 Revision ID: c3e7a9b1d5f2
-Revises: b2d6f8a0c4e1
+Revises: c3e9a1b5d7f3
 Create Date: 2026-12-24
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "c3e7a9b1d5f2"
-down_revision: Union[str, Sequence[str], None] = "b2d6f8a0c4e1"
+down_revision: Union[str, Sequence[str], None] = "c3e9a1b5d7f3"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
