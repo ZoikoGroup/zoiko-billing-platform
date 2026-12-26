@@ -379,6 +379,7 @@ def test_06_customer_uk_vat_number_is_labelled_vat_and_gstin_appears_nowhere(uk)
     cfg = _uk_seller(uk)
     buyer = uk["gb_business"]
     buyer.vat_number = "GB 123 4567 89"
+    buyer.billing_address = "1 Synthetic Street, London"    # reg 14(1)(e): required to issue to a VAT-registered buyer
     uk["db"].commit()
     inv = _governed_invoice(uk, [(uk["svc"], 100, 1)], buyer=buyer)
     t = _pdf(uk, inv, cfg, buyer=buyer)
@@ -609,6 +610,7 @@ def test_20_no_tax_number_is_logged(uk, caplog):
     cfg = _uk_seller(uk, entity_address=False, vat_number=SELLER_VAT)
     buyer = uk["gb_business"]
     buyer.vat_number = "GB555666777"
+    buyer.billing_address = "1 Synthetic Street, London"    # reg 14(1)(e): required to issue to a VAT-registered buyer
     uk["db"].commit()
     with caplog.at_level(logging.DEBUG):
         inv = _governed_invoice(uk, [(uk["svc"], 100, 1)], buyer=buyer)
