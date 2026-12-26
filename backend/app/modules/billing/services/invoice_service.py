@@ -1312,6 +1312,7 @@ class InvoiceService:
         self._validate_status_transition(inv.status, InvoiceStatus.SENT)
         self._require_line_items(invoice_id, organization_id)
         self._require_customer_tax_id(inv, organization_id)
+        self._require_uk_buyer_name_and_address(inv, organization_id)
         self._refuse_missing_seller(inv, organization_id, updated_by)
         self._apply_period_close(inv, organization_id)
         old_status = inv.status.value
@@ -1417,6 +1418,17 @@ class InvoiceService:
                 f"Customer {name} has no tax ID, and the organization requires one on every invoice. "
                 "Add a tax ID to the customer, or turn off \"Require tax ID\" in Billing Configuration."
             )
+
+    def _require_uk_buyer_name_and_address(self, inv: Invoice, organization_id: int) -> None:
+        """VAT Regulations 1995 reg 14(1)(e): a UK VAT invoice to a VAT-registered business buyer is not issued
+        without the buyer's name and address (uk_vat_document.missing_buyer_particular). Every issue path calls this
+        before the invoice leaves DRAFT; nothing has changed when it refuses."""
+        from app.modules.billing.services import uk_vat_document as ukdoc
+
+        message = ukdoc.missing_buyer_particular(self.db, organization_id, inv, inv.customer,
+                                                 self.config_service.get_configuration(organization_id))
+        if message:
+            raise BadRequestException(message)
 
     def _notify_invoice_event(self, inv: Invoice, kind: str, title: str, body: str) -> None:
         """Bell notification for the org's admins, committed on its own
@@ -1670,6 +1682,7 @@ class InvoiceService:
 
         self._require_line_items(invoice_id, organization_id)
         if inv.status == InvoiceStatus.DRAFT:
+            self._require_uk_buyer_name_and_address(inv, organization_id)
             self._refuse_missing_seller(inv, organization_id, sent_by)
             self._enforce_credit_limit(inv)  # emailing a draft issues it
         governed_quote = None

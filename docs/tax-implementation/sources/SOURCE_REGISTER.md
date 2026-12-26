@@ -10,7 +10,7 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 
 | Market | ORIGINAL_PDF | VERIFIED | NOT_ACCESSIBLE | NOT_RETRIEVED |
 |---|---|---|---|---|
-| GB | 20 | 0 | 0 | 0 |
+| GB | 25 | 0 | 0 | 4 |
 | AU | 4 | 0 | 7 | 0 |
 | EU | 0 | 4 | 1 | 0 |
 | IN | 16 | 2 | 2 | 0 |
@@ -127,7 +127,57 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 - Governs: standard rate; place of supply of services; reverse charge on services from abroad; value of supply
 - Effective date: UK-11c p.1, s 3(3): "on or after 4 January 2011"
 - Retrieved: 2026-12-26 (ORIGINAL_PDF)
-- Facts / what to fetch: UK-11a p.1, s 2(1): "VAT shall be charged at the rate of [F320 per cent]" (F3 is the annotation marker) || UK-11a p.2, note F3: "Words in s. 2(1) substituted (27.7.2010) by Finance (No. 2) Act 2010 (c. 31), s. 3(1)" || UK-11a p.1: "up to date with all changes known to be in force on or before 24 December 2026" || UK-11b p.1: "Point in time view as at 04/01/2011. This version of this provision has been superseded." || UK-11c p.1, s 3(1): "In section 2(1) of VATA 1994 (rate of VAT), for “17.5 per cent” substitute “ 20 per cent ”." || UK-11c p.1, s 3(3): "The amendment made by subsection (1) has effect in relation to any supply made on or after 4 January 2011 and any acquisition or importation taking place on or after that date." || UK-11d p.1, s 7A(2): "A supply of services is to be treated as made— (a) in a case in which the person to whom the services are supplied is a relevant business person, in the country in which the recipient belongs, and (b) otherwise, in the country in which the supplier belongs." || UK-11d p.1, s 7A(4): "a person is a relevant business person in relation to a supply of services if— (a) the person carries on a business, and (b) the services are not received by the person wholly for private purposes" || UK-11e p.1, s 8(2): "(a) the recipient is a relevant business person who belongs in the United Kingdom, and (b) the place of supply of the services is inside the United Kingdom" || UK-11f p.1, s 19(2): "If the supply is for a consideration in money its value shall be taken to be such amount as, with the addition of the VAT chargeable, is equal to the consideration." || Still to fetch: VATA 1994 Sch 1 para 1 and Sch 6 para 11 (legislation.gov.uk had not generated the PDFs on 26 Dec 2026; retry).
+- Facts / what to fetch: UK-11a p.1, s 2(1): "VAT shall be charged at the rate of [F320 per cent]" (F3 is the annotation marker) || UK-11a p.2, note F3: "Words in s. 2(1) substituted (27.7.2010) by Finance (No. 2) Act 2010 (c. 31), s. 3(1)" || UK-11a p.1: "up to date with all changes known to be in force on or before 24 December 2026" || UK-11b p.1: "Point in time view as at 04/01/2011. This version of this provision has been superseded." || UK-11c p.1, s 3(1): "In section 2(1) of VATA 1994 (rate of VAT), for “17.5 per cent” substitute “ 20 per cent ”." || UK-11c p.1, s 3(3): "The amendment made by subsection (1) has effect in relation to any supply made on or after 4 January 2011 and any acquisition or importation taking place on or after that date." || UK-11d p.1, s 7A(2): "A supply of services is to be treated as made— (a) in a case in which the person to whom the services are supplied is a relevant business person, in the country in which the recipient belongs, and (b) otherwise, in the country in which the supplier belongs." || UK-11d p.1, s 7A(4): "a person is a relevant business person in relation to a supply of services if— (a) the person carries on a business, and (b) the services are not received by the person wholly for private purposes" || UK-11e p.1, s 8(2): "(a) the recipient is a relevant business person who belongs in the United Kingdom, and (b) the place of supply of the services is inside the United Kingdom" || UK-11f p.1, s 19(2): "If the supply is for a consideration in money its value shall be taken to be such amount as, with the addition of the VAT chargeable, is equal to the consideration." || Still to fetch: VATA 1994 Sch 1 para 1 and Sch 6 para 11 (legislation.gov.uk had not generated the PDFs on 26 Dec 2026; retry). To collect as rows UK-11g and UK-11h; per-file rows UK-11d to UK-11f carry each file's hash.
+- Status: DRAFT; reviewer: (empty)
+
+### UK-11d Value Added Tax Act 1994, s 7A Place of supply of services
+- Authority: The National Archives (legislation.gov.uk)
+- URL: https://www.legislation.gov.uk/ukpga/1994/23/section/7A
+- Section: s 7A
+- Governs: place of supply of services
+- Effective date: (empty)
+- Retrieved: 2026-12-26 (ORIGINAL_PDF)
+- Facts / what to fetch: Same original file as UK-11 (its page-referenced quotes for s 7A are in the UK-11 row) || File: UK-11d_VATA1994_s7A_2026-12-26.pdf (kept in git-ignored specs/originals/, never committed) || Download: https://www.legislation.gov.uk/ukpga/1994/23/section/7A/data.pdf || Retrieved (UTC): 2026-12-26T04:22:33Z || Server Last-Modified: Mon, 21 Dec 2026 08:21:14 GMT || Size: 265371 bytes || SHA-256: 0b7cf97384dc6520f351510fb25d808ca8547b86a46ef7e30cbbc13fdb08361a (matches MANIFEST_UK-11_UK-12_part2.csv and the file on disk, checked 26 Dec 2026) || Retrieval: ORIGINAL_PDF (site's own PDF; unchanged bytes) || Licence: Open Government Licence v3.0
+- Status: DRAFT; reviewer: (empty)
+
+### UK-11e Value Added Tax Act 1994, s 8 Reverse charge on supplies received from abroad
+- Authority: The National Archives (legislation.gov.uk)
+- URL: https://www.legislation.gov.uk/ukpga/1994/23/section/8
+- Section: s 8
+- Governs: reverse charge on services received from abroad
+- Effective date: (empty)
+- Retrieved: 2026-12-26 (ORIGINAL_PDF)
+- Facts / what to fetch: Same original file as UK-11 (its page-referenced quotes for s 8 are in the UK-11 row) || File: UK-11e_VATA1994_s8_2026-12-26.pdf (kept in git-ignored specs/originals/, never committed) || Download: https://www.legislation.gov.uk/ukpga/1994/23/section/8/data.pdf || Retrieved (UTC): 2026-12-26T04:22:33Z || Server Last-Modified: Mon, 21 Dec 2026 08:21:05 GMT || Size: 286556 bytes || SHA-256: 1fa5768b8db31cf06a5589dcd43d410efe4ee5cce61ebe1dad387f3293bd33d0 (matches MANIFEST_UK-11_UK-12_part2.csv and the file on disk, checked 26 Dec 2026) || Retrieval: ORIGINAL_PDF (site's own PDF; unchanged bytes) || Licence: Open Government Licence v3.0
+- Status: DRAFT; reviewer: (empty)
+
+### UK-11f Value Added Tax Act 1994, s 19 Value of supply of goods or services
+- Authority: The National Archives (legislation.gov.uk)
+- URL: https://www.legislation.gov.uk/ukpga/1994/23/section/19
+- Section: s 19
+- Governs: value of supply
+- Effective date: (empty)
+- Retrieved: 2026-12-26 (ORIGINAL_PDF)
+- Facts / what to fetch: Same original file as UK-11 (its page-referenced quotes for s 19 are in the UK-11 row) || File: UK-11f_VATA1994_s19_2026-12-26.pdf (kept in git-ignored specs/originals/, never committed) || Download: https://www.legislation.gov.uk/ukpga/1994/23/section/19/data.pdf || Retrieved (UTC): 2026-12-26T04:22:34Z || Server Last-Modified: Wed, 23 Dec 2026 16:24:02 GMT || Size: 230458 bytes || SHA-256: 81c773c32ff37fa1b3c99e5a1887f10c93c02a0e030b545be9d76fdebf5a1e15 (matches MANIFEST_UK-11_UK-12_part2.csv and the file on disk, checked 26 Dec 2026) || Retrieval: ORIGINAL_PDF (site's own PDF; unchanged bytes) || Licence: Open Government Licence v3.0
+- Status: DRAFT; reviewer: (empty)
+
+### UK-11g Value Added Tax Act 1994, Sch 1 para 1
+- Authority: The National Archives (legislation.gov.uk)
+- URL: https://www.legislation.gov.uk/ukpga/1994/23/schedule/1/paragraph/1
+- Section: Sch 1 para 1
+- Governs: registration threshold / liability to register
+- Effective date: (empty)
+- Retrieved: (not retrieved) (NOT_RETRIEVED)
+- Facts / what to fetch: EMPTY. To collect (not captured): fetch the unchanged legislation.gov.uk PDF (https://www.legislation.gov.uk/ukpga/1994/23/schedule/1/paragraph/1/data.pdf). On 26 Dec 2026 the site had not generated it (HTTP 202); retry. Nothing is quoted or relied on until the original is saved and hashed. The title wording after the section number and the URL follow the site's pattern and must be confirmed against the original.
+- Status: DRAFT; reviewer: (empty)
+
+### UK-11h Value Added Tax Act 1994, Sch 6 para 11
+- Authority: The National Archives (legislation.gov.uk)
+- URL: https://www.legislation.gov.uk/ukpga/1994/23/schedule/6/paragraph/11
+- Section: Sch 6 para 11
+- Governs: conversion of foreign currency for VAT
+- Effective date: (empty)
+- Retrieved: (not retrieved) (NOT_RETRIEVED)
+- Facts / what to fetch: EMPTY. To collect (not captured): fetch the unchanged legislation.gov.uk PDF (https://www.legislation.gov.uk/ukpga/1994/23/schedule/6/paragraph/11/data.pdf). On 26 Dec 2026 the site had not generated it (HTTP 202); retry. Nothing is quoted or relied on until the original is saved and hashed. The title wording after the section number and the URL follow the site's pattern and must be confirmed against the original.
 - Status: DRAFT; reviewer: (empty)
 
 ### UK-12 Value Added Tax Regulations 1995 regs 13, 14
@@ -137,7 +187,47 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 - Governs: VAT invoice: when one is required; required contents
 - Effective date: UK-12a p.4: "Reg. 13 in force at 20.10.1995, see reg. 1"
 - Retrieved: 2026-12-26 (ORIGINAL_PDF)
-- Facts / what to fetch: UK-12a p.1, reg 13(1): "P must, unless paragraph (1ZA) applies, provide such persons as are mentioned above with a VAT invoice." || UK-12a p.3, reg 13(5): "shall be provided within 30 days of the time when the supply is treated as taking place under section 6 of the Act" || UK-12c p.1, reg 14(1): "a registered person providing a VAT invoice in accordance with regulation 13 shall state thereon the following particulars" || UK-12c p.1, reg 14(1)(l): "the total amount of VAT chargeable, expressed in sterling." || UK-12c p.1, reg 14(1)(o): "where a VAT invoice relates in whole or part to a supply where the person supplied is liable to pay the tax, the reference “reverse charge”" || Still to fetch: regs 13A and 15 (legislation.gov.uk had not generated the PDFs on 26 Dec 2026; retry).
+- Facts / what to fetch: UK-12a p.1, reg 13(1): "P must, unless paragraph (1ZA) applies, provide such persons as are mentioned above with a VAT invoice." || UK-12a p.3, reg 13(5): "shall be provided within 30 days of the time when the supply is treated as taking place under section 6 of the Act" || UK-12c p.1, reg 14(1): "a registered person providing a VAT invoice in accordance with regulation 13 shall state thereon the following particulars" || UK-12c p.1, reg 14(1)(l): "the total amount of VAT chargeable, expressed in sterling." || UK-12c p.1, reg 14(1)(o): "where a VAT invoice relates in whole or part to a supply where the person supplied is liable to pay the tax, the reference “reverse charge”" || Still to fetch: regs 13A and 15 (legislation.gov.uk had not generated the PDFs on 26 Dec 2026; retry). To collect as rows UK-12b and UK-12d; per-file rows UK-12a and UK-12c carry each file's hash.
+- Status: DRAFT; reviewer: (empty)
+
+### UK-12a Value Added Tax Regulations 1995, reg 13 Obligation to provide a VAT invoice
+- Authority: The National Archives (legislation.gov.uk)
+- URL: https://www.legislation.gov.uk/uksi/1995/2518/regulation/13
+- Section: reg 13
+- Governs: VAT invoice: when one is required
+- Effective date: (empty)
+- Retrieved: 2026-12-26 (ORIGINAL_PDF)
+- Facts / what to fetch: Same original file as UK-12 (its page-referenced quotes for reg 13 are in the UK-12 row) || File: UK-12a_VATR1995_reg13_2026-12-26.pdf (kept in git-ignored specs/originals/, never committed) || Download: https://www.legislation.gov.uk/uksi/1995/2518/regulation/13/data.pdf || Retrieved (UTC): 2026-12-26T04:22:37Z || Server Last-Modified: Mon, 21 Dec 2026 10:42:24 GMT || Size: 243550 bytes || SHA-256: 8b80b42e18da626b3c5c1497f116e106797310496ce830cffc084b1da7ec134d (matches MANIFEST_UK-11_UK-12_part2.csv and the file on disk, checked 26 Dec 2026) || Retrieval: ORIGINAL_PDF (site's own PDF; unchanged bytes) || Licence: Open Government Licence v3.0
+- Status: DRAFT; reviewer: (empty)
+
+### UK-12c Value Added Tax Regulations 1995, reg 14 Contents of VAT invoice
+- Authority: The National Archives (legislation.gov.uk)
+- URL: https://www.legislation.gov.uk/uksi/1995/2518/regulation/14
+- Section: reg 14
+- Governs: VAT invoice: required contents
+- Effective date: (empty)
+- Retrieved: 2026-12-26 (ORIGINAL_PDF)
+- Facts / what to fetch: Same original file as UK-12 (its page-referenced quotes for reg 14 are in the UK-12 row) || File: UK-12c_VATR1995_reg14_2026-12-26.pdf (kept in git-ignored specs/originals/, never committed) || Download: https://www.legislation.gov.uk/uksi/1995/2518/regulation/14/data.pdf || Retrieved (UTC): 2026-12-26T04:22:38Z || Server Last-Modified: Wed, 09 Dec 2026 03:00:45 GMT || Size: 288703 bytes || SHA-256: bd74ab279ad8184fea1a82e4c5db1d662452397a9d7189f4f29ce41a2d93d3ed (matches MANIFEST_UK-11_UK-12_part2.csv and the file on disk, checked 26 Dec 2026) || Retrieval: ORIGINAL_PDF (site's own PDF; unchanged bytes) || Licence: Open Government Licence v3.0
+- Status: DRAFT; reviewer: (empty)
+
+### UK-12b Value Added Tax Regulations 1995, reg 13A
+- Authority: The National Archives (legislation.gov.uk)
+- URL: https://www.legislation.gov.uk/uksi/1995/2518/regulation/13A
+- Section: reg 13A
+- Governs: VAT invoices (to confirm from the original)
+- Effective date: (empty)
+- Retrieved: (not retrieved) (NOT_RETRIEVED)
+- Facts / what to fetch: EMPTY. To collect (not captured): fetch the unchanged legislation.gov.uk PDF (https://www.legislation.gov.uk/uksi/1995/2518/regulation/13A/data.pdf). On 26 Dec 2026 the site had not generated it (HTTP 202); retry. Nothing is quoted or relied on until the original is saved and hashed. The title wording after the section number and the URL follow the site's pattern and must be confirmed against the original.
+- Status: DRAFT; reviewer: (empty)
+
+### UK-12d Value Added Tax Regulations 1995, reg 15
+- Authority: The National Archives (legislation.gov.uk)
+- URL: https://www.legislation.gov.uk/uksi/1995/2518/regulation/15
+- Section: reg 15
+- Governs: VAT invoices (to confirm from the original)
+- Effective date: (empty)
+- Retrieved: (not retrieved) (NOT_RETRIEVED)
+- Facts / what to fetch: EMPTY. To collect (not captured): fetch the unchanged legislation.gov.uk PDF (https://www.legislation.gov.uk/uksi/1995/2518/regulation/15/data.pdf). On 26 Dec 2026 the site had not generated it (HTTP 202); retry. Nothing is quoted or relied on until the original is saved and hashed. The title wording after the section number and the URL follow the site's pattern and must be confirmed against the original.
 - Status: DRAFT; reviewer: (empty)
 
 ### UK-13 The VAT rules if you supply digital services to private consumers

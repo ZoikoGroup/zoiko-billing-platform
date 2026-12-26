@@ -1,6 +1,7 @@
 # UK VAT invoice particulars — VAT Regulations 1995, reg 14 check (DRAFT)
 
-**Status: DRAFT, prepared by engineering — not tax advice — for tax adviser review.** No invoice code was changed.
+**Status: DRAFT, prepared by engineering — not tax advice — for tax adviser review.** One gap is fixed in code
+(14(1)(e), 26 Dec 2026, see below); every other gap is listed under "For tax adviser" and left as it is.
 
 - **Source:** The Value Added Tax Regulations 1995 (S.I. 1995/2518), regulation 14. Original file:
   `specs/originals/UK-12c_VATR1995_reg14_2026-12-26.pdf` (legislation.gov.uk PDF, "Document Generated: 2026-12-09",
@@ -24,7 +25,7 @@ particulars—"*
 | "the time of the supply" | 14(1)(b) | **Partly.** "Tax point (time of supply)" is printed only when `invoice.tax_date` differs from the issue date (`uk_vat_document.tax_point`, `pdf_service.py` ~1030). When they are equal, only "Issue Date" is printed. **Adviser to confirm** that one date is enough when they coincide. |
 | "the date of the issue of the document" | 14(1)(c) | **Shown.** "Issue Date" (`pdf_service.py` meta grid). |
 | "the name, address and registration number of the supplier" | 14(1)(d) | **Shown.** Seller block: legal name (seller entity `legal_name`, else company name), entity address (else billing configuration address), "VAT No." printed once (`uk_vat_document.seller`, `seller_block_lines`). |
-| "the name and address of the person to whom the goods or services are supplied" | 14(1)(e) | **Shown, not checked.** "Bill To": customer name and `customer.billing_address` (`pdf_service.py` `generate_invoice_pdf`, `customer_lines`). `billing_address` is a free-text field: nothing checks that an address is present before issue. Gap: an invoice can be issued with a name and no address. |
+| "the name and address of the person to whom the goods or services are supplied" | 14(1)(e) | **Shown; enforced for VAT-registered buyers (fixed 26 Dec 2026).** "Bill To": customer name and `customer.billing_address` (`pdf_service.py` `generate_invoice_pdf`, `customer_lines`). A UK VAT invoice (GB seller with a VAT number) to a VAT-registered business buyer (a VAT number, a tax ID typed VAT, or a current VAT entry in the tax-ID registry) is not issued without the buyer's name and billing address: "Add the customer's address — required on a UK VAT invoice" (`uk_vat_document.missing_buyer_particular`, called by `InvoiceService.finalize_invoice` and by emailing a draft; `tests/test_uk_reg14_buyer_address.py`). Not enforced for buyers with no VAT number on record; see "For tax adviser". |
 | (f) | 14(1)(f) | Omitted from the regulation (F4, 1.1.2004). Nothing required. |
 | "a description sufficient to identify the goods or services supplied" | 14(1)(g) | **Shown.** Line "Description" (`_uk_items_table`). Whether a description is "sufficient" is the tenant's input; not checked. |
 | "for each description, the quantity of the goods or the extent of the services, and the rate of VAT and the amount payable, excluding VAT, expressed in any currency" | 14(1)(h) | **Shown.** UK line table: Qty, VAT rate, Net amount (`_uk_items_table`; rate from `uk_vat_document.invoice_lines` / `governed_rate_label`). A governed draft whose VAT is held prints "Not worked out". |
@@ -49,11 +50,19 @@ particulars—"*
 | Batches of electronic invoices to one recipient: common details "need only be stated once for each batch file" | 14(7) | **Not used** (a relaxation, not a requirement). |
 | "relevant reference" means a reference to the Directive 2006/112/EC provision or "the corresponding provision of the Act" | 14(8) | Definition used by 14(2)(h). Our "Exempt" / "0% (zero-rated)" labels carry no legal reference; matters only for 14(2). |
 
-## Gaps to raise with the tax adviser (no code changed)
+## Fixed in code
+
+- **14(1)(e) buyer name and address** (26 Dec 2026): blocked before issue for a UK VAT invoice to a VAT-registered
+  business buyer, with the message "Add the customer's address — required on a UK VAT invoice" (or "Add the
+  customer's name — …" when the name is blank). Nothing else about the invoice changed.
+
+## For tax adviser (left as they are; no code changed)
 
 1. **14(1)(l) sterling VAT total:** a manual non-GBP invoice from a GB VAT-registered seller prints VAT only in the
    invoice currency.
-2. **14(1)(e) buyer address:** not required before issue; an invoice can go out with a name only.
+2. **14(1)(e) for buyers with no VAT number on record:** reg 14(1)(e) is not limited to business buyers, but the
+   block applies only when the buyer is VAT-registered on our records (as instructed). Confirm whether consumer or
+   unregistered business invoices also need the address enforced.
 3. **14(1)(b) time of supply:** printed only when it differs from the issue date. Confirm that's enough.
 4. **14(1)(o) reverse charge:** a line label only for governed lines; manual invoices can't mark it; no invoice-level
    wording.
