@@ -21,6 +21,9 @@ export const getEvidenceBundle = (kind, id, format = "json") =>
 // ── Lists (B3: limit + cursor) ──────────────────────────────────────────
 export const listApprovalsInbox = ({ kind, cursor } = {}) =>
   api.get(`${BASE}/approvals-inbox`, { params: { kind, cursor } });
+/** Decided platform tax changes, newest first: outcome, decided_by_label, decided_at, reason, value. */
+export const listApprovalsHistory = ({ kind, cursor } = {}) =>
+  api.get(`${BASE}/approvals-history`, { params: { kind, cursor } });
 
 export const listSourceRevisions = ({ cursor } = {}) =>
   api.get(`${BASE}/source-revisions`, { params: { cursor } });

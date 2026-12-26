@@ -6,7 +6,7 @@ import {
   checkSourceNow, closeSourceReview, createSourceMonitor, decideMonitorChange, listReviewDues, listSourceMonitors,
   listSourceReviews, markDueReviewed, proposeMonitorChange, raiseMonitorTier,
 } from "./taxRegistryService";
-import { InlineError, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatDateTime, humanize, usePeopleNames, errorNode} from "./shared";
+import { InlineError, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatShortDateTime, humanize, usePeopleNames, errorNode} from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 5: official source monitoring. Detection only: a change opens a
@@ -24,6 +24,9 @@ const WEAKEN = [
   { value: "CHANGE_URL", label: "Change the URL" }, { value: "DISABLE", label: "Disable" }, { value: "DELETE", label: "Delete (history kept)" },
 ];
 const RANK = { HIGH_VOLATILITY: 0, NATIONAL_VAT_GST: 1, RESEARCH_ONLY: 2 };
+/** "National VAT/GST", not "National vat gst". */
+export const TIER_LABEL = { HIGH_VOLATILITY: "High volatility", NATIONAL_VAT_GST: "National VAT/GST", RESEARCH_ONLY: "Research only" };
+const tierLabel = (t) => TIER_LABEL[t] || humanize(t);
 
 function AddMonitor({ onDone }) {
   const id = useId();
@@ -99,7 +102,7 @@ function ProposeChange({ monitor, onDone }) {
   );
 }
 
-function Monitors({ user, monitors, reload }) {
+function Monitors({ user, monitors, dueCount = 0, reload }) {
   const nameOf = usePeopleNames();
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -128,8 +131,8 @@ function Monitors({ user, monitors, reload }) {
                 {m.flapping && <TaxStatusBadge status="REVIEW_REQUIRED" />}
               </span>
             </div>
-            <p className={`text-xs ${MUTED}`}>{m.host} · {humanize(m.risk_tier)} (every {m.cadence_hours} h) · {m.access_mode === "MANUAL_CHECK" ? "manual checks" : "automated"}
-              {" "}· last {m.last_outcome ? humanize(m.last_outcome).toLowerCase() : "never checked"}{m.last_checked_at ? ` ${formatDateTime(m.last_checked_at)}` : ""} · next due {formatDateTime(m.next_check_due)}</p>
+            <p className={`text-xs ${MUTED}`}>{m.host} · {tierLabel(m.risk_tier)} (every {m.cadence_hours} h) · {m.access_mode === "MANUAL_CHECK" ? "manual checks" : "automated"}
+              {" "}· last {m.last_outcome ? humanize(m.last_outcome).toLowerCase() : "never checked"}{m.last_checked_at ? ` ${formatShortDateTime(m.last_checked_at)}` : ""} · next due {formatShortDateTime(m.next_check_due)}</p>
             {m.manual_reason && <p className="text-xs text-amber-900 dark:text-amber-200">Manual checks: {m.manual_reason}</p>}
             {m.flapping && (
               <p className="text-xs text-amber-900 dark:text-amber-200">
@@ -161,7 +164,13 @@ function Monitors({ user, monitors, reload }) {
           </li>
         ))}
       </ul>
-      {!monitors.length && <p className={`text-sm ${MUTED}`}>No source is monitored yet.</p>}
+      {/* 24 Dec 2026: scheduled revalidation reminders are not change monitoring; say so rather than "none". */}
+      {!monitors.length && (dueCount ? (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+          Revalidation reminders only — no automatic change monitoring set up yet. {dueCount} source(s) have a revalidation
+          date (listed under Revalidation due); none is checked for changes automatically.
+        </p>
+      ) : <p className={`text-sm ${MUTED}`}>No source is monitored yet.</p>)}
     </div>
   );
 }
@@ -188,7 +197,7 @@ function Reviews({ user, reviews, reload }) {
         {reviews.map((r) => (
           <li key={r.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
             <p className={`text-sm font-semibold ${STRONG}`}>{humanize(r.kind)} #{r.id}{r.monitor_id ? ` · monitor #${r.monitor_id}` : ""}{r.rate_version_id ? ` · rate version #${r.rate_version_id}` : ""}</p>
-            <p className={`text-xs ${MUTED}`}>Opened {formatDateTime(r.created_at)}</p>
+            <p className={`text-xs ${MUTED}`}>Opened {formatShortDateTime(r.created_at)}</p>
             {r.diff && (
               /* Untrusted fetched text: React renders it escaped, as plain text. */
               <pre aria-label={`Changes in review ${r.id}`} className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-2 text-xs text-slate-800 dark:bg-slate-900 dark:text-slate-200">{r.diff}</pre>
@@ -234,7 +243,7 @@ function Dues({ user, dues, reload }) {
       <ul className="space-y-1">
         {dues.map((d) => (
           <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span className={STRONG}>{d.label} <span className={MUTED}>({humanize(d.tier)}; due {formatDateTime(d.next_review_due)})</span></span>
+            <span className={STRONG}>{d.label} <span className={MUTED}>({tierLabel(d.tier)}; due {formatShortDateTime(d.next_review_due)})</span></span>
             <span className="flex items-center gap-2">
               {d.overdue && <TaxStatusBadge status="REVIEW_REQUIRED" />}
               {reviewer && <Button size="sm" onClick={() => setMarking(d)}>Mark reviewed</Button>}
@@ -266,7 +275,7 @@ export default function SourceMonitoringScreen({ user }) {
         <p className={`text-sm ${MUTED}`}>Official sources are checked on their tier's cadence. A change opens a review; nothing is published from it. Capture the new evidence in the source register.</p>
       </div>
       <InlineError message={error} />
-      <Monitors user={user} monitors={data.monitors} reload={load} />
+      <Monitors user={user} monitors={data.monitors} dueCount={data.dues.length} reload={load} />
       <Reviews user={user} reviews={data.reviews} reload={load} />
       <Dues user={user} dues={data.dues} reload={load} />
     </section>

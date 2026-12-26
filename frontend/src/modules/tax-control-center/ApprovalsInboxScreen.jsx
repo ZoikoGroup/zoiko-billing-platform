@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Button, Select } from "../../components/billing-ui";
-import { approveInboxItem, getStagedRate, getStagedRateComparison, listApprovalsInbox } from "./taxRegistryService";
+import { approveInboxItem, getStagedRate, getStagedRateComparison, listApprovalsHistory, listApprovalsInbox } from "./taxRegistryService";
 import {
   DECISION_REASON_MIN, DefinitionList, InlineError, LoadMore, MUTED, OptionalReasonInput, PANEL, ReasonModal, STRONG,
-  ValidationList, formatDateTime, humanize, optionalReasonBody, useCursorList, usePeopleNames, useStepUp,
+  TaxStatusBadge, ValidationList, formatDateTime, formatShortDateTime, humanize, optionalReasonBody, useCursorList,
+  usePeopleNames, useStepUp,
 } from "./shared";
 import { RegressionPanel } from "./RegressionPanel";
 import { RetroPreviewPanel } from "./RetroScreens";
@@ -75,8 +76,51 @@ export function InboxReview({ item, user }) {
   );
 }
 
+/* 24 Dec 2026 (item 19): the decided history. Commit a98035b added one to the tenant Finance Approvals page
+ * (/approvals); this inbox (platform tax changes) had none. One row per decision, newest first. */
+function DecidedList({ kind }) {
+  const list = useCursorList(({ cursor }) => listApprovalsHistory({ kind: kind || undefined, cursor }), [kind]);
+  return (
+    <>
+      <InlineError message={list.error} />
+      {list.items.length === 0 && !list.loading ? (
+        <p className={`py-6 text-center text-sm ${MUTED}`}>No decisions yet.</p>
+      ) : (
+        <ul className="divide-y divide-slate-100 dark:divide-slate-800" aria-label="Decided changes">
+          {list.items.map((e) => {
+            const meta = KINDS.find((k) => k.value === e.kind);
+            return (
+              <li key={`${e.kind}-${e.id}-${e.outcome}`} className="space-y-1 py-3" data-testid="decided-item">
+                <div className="flex flex-wrap items-center gap-2">
+                  <TaxStatusBadge status={e.outcome} />
+                  {e.value && <span className={`text-base font-bold ${STRONG}`}>{e.value}</span>}
+                  <span className={`font-semibold ${STRONG}`}>{e.title}</span>
+                </div>
+                <p className={`text-xs ${MUTED}`}>
+                  {meta?.label || humanize(e.kind)} #{e.id} · {humanize(e.outcome)} by{" "}
+                  <span className={STRONG}>{e.decided_by_label || "an unknown account"}</span> · {formatShortDateTime(e.decided_at)}
+                  {e.submitted_by_label ? ` · submitted by ${e.submitted_by_label}` : ""}
+                </p>
+                <p className="text-sm">
+                  {e.reason ? <><span className={MUTED}>Reason:</span> <span className={STRONG}>{e.reason}</span></>
+                    : <span className={MUTED}>No reason recorded (decided before reasons were required).</span>}
+                </p>
+                {e.proposal_reason && <p className={`text-xs ${MUTED}`}>Proposed because: {e.proposal_reason}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <LoadMore list={list} noun="decisions" />
+    </>
+  );
+}
+
+const TABS = [{ key: "waiting", label: "Waiting" }, { key: "decided", label: "Decided" }];
+
 export default function ApprovalsInboxScreen({ user }) {
   const [kind, setKind] = useState("");
+  const [tab, setTab] = useState("waiting");
   const list = useCursorList(({ cursor }) => listApprovalsInbox({ kind: kind || undefined, cursor }), [kind]);
   const stepUp = useStepUp();
   const nameOf = usePeopleNames();
@@ -110,13 +154,30 @@ export default function ApprovalsInboxScreen({ user }) {
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="inbox-title" className={`text-lg font-bold ${STRONG}`}>Approvals inbox</h2>
-          <p className={`text-sm ${MUTED}`}>Oldest submission first. Items you prepared or submitted are read-only for you.</p>
+          <p className={`text-sm ${MUTED}`}>
+            {tab === "waiting" ? "Oldest submission first. Items you prepared or submitted are read-only for you."
+              : "Every decision, newest first: the outcome, who decided, when and why."}
+          </p>
         </div>
         <label className="w-56 text-sm">
           <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Kind</span>
           <Select value={kind} onChange={setKind} options={KINDS} placeholder="All kinds" aria-label="Filter by kind" />
         </label>
       </div>
+      <div role="tablist" aria-label="Approvals" className="mb-4 inline-flex rounded-xl border border-slate-200 p-1 dark:border-slate-700">
+        {TABS.map((t) => (
+          <button key={t.key} type="button" role="tab" id={`inbox-tab-${t.key}`} aria-selected={tab === t.key}
+            aria-controls={`inbox-panel-${t.key}`} onClick={() => setTab(t.key)}
+            className={`rounded-lg px-4 py-1.5 text-sm font-semibold ${tab === t.key
+              ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"}`}>
+            {t.label}{t.key === "waiting" && !list.loading ? ` (${list.items.length}${list.hasMore ? "+" : ""})` : ""}
+          </button>
+        ))}
+      </div>
+      {tab === "decided" ? (
+        <div role="tabpanel" id="inbox-panel-decided" aria-labelledby="inbox-tab-decided"><DecidedList kind={kind} /></div>
+      ) : (
+      <div role="tabpanel" id="inbox-panel-waiting" aria-labelledby="inbox-tab-waiting">
       <InlineError message={error || list.error} />
       {notice && <p role="status" className="mb-3 text-sm font-medium text-emerald-800 dark:text-emerald-200">{notice}</p>}
       {list.items.length === 0 && !list.loading ? (
@@ -172,6 +233,8 @@ export default function ApprovalsInboxScreen({ user }) {
         </ul>
       )}
       <LoadMore list={list} noun="items" />
+      </div>
+      )}
       <ReasonModal open={Boolean(reviewing)} busy={false} error={null} minLength={DECISION_REASON_MIN}
                    title={reviewing ? `Review and approve: ${reviewing.title}` : ""} submitLabel="Approve"
                    description="Check the proposal, its source and evidence, the regression run and the retroactive preview. Approving needs MFA."

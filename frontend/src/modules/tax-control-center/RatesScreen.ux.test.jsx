@@ -92,11 +92,14 @@ describe("rates table", () => {
     expect(within(table).getByText(/Mara Maker \(mara@tax\.example\)/)).toBeInTheDocument();
   });
 
-  it("an empty rate reads 'Not set — needs a value', never a dash or null%", async () => {
+  it("an empty rate reads 'Not set' (warning colour, full text as tooltip and for screen readers), never a dash or null%", async () => {
     svc.listStagedRates.mockImplementation(() => page([row({ origin: "SEED", rate_percent: null, last_change: null })]));
     renderAt("/super-admin/tax/rates");
     const table = await screen.findByRole("table", { name: "Staged rates" });
-    expect(within(table).getByText(EMPTY_RATE)).toBeInTheDocument();
+    const cell = within(table).getByTitle(EMPTY_RATE);
+    expect(cell).toHaveTextContent(EMPTY_RATE);                 // "Not set" + screen-reader-only " — needs a value"
+    expect(cell.className).toMatch(/amber/);
+    expect(cell.className).toMatch(/whitespace-nowrap/);
     expect(within(table).queryByText(/null%/)).toBeNull();
     expect(within(table).getByText("Seed (system)")).toBeInTheDocument();
   });
