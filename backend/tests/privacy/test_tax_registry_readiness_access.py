@@ -9,6 +9,7 @@ URL = "/api/v1/super-admin/tax-registry/readiness"
 EXPECTED_KEYS = {
     "step_up_required", "active_reviewers", "active_publishers",
     "publishers_with_mfa", "reviewers_with_mfa", "ready",
+    "staff_mfa_switched_off",                      # 24 Dec 2026: a server setting, not about any person
 }
 
 

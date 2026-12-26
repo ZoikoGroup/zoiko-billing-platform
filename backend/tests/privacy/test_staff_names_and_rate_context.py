@@ -224,6 +224,7 @@ def test_bell_lists_catalog_breaker_and_override_requests_to_people_who_can_deci
 
 STAFF_ONLY = (                     # every route that now returns a Zoiko staff email or "Name (email)"
     f"{BASE}/people", f"{BASE}/staged-rates", f"{BASE}/source-revisions", f"{BASE}/approvals-inbox",
+    f"{BASE}/approvals-history",
     "/api/v1/tax/source-revisions/1",
     "/api/super-admin/notifications", "/api/super-admin/audit-logs", "/api/super-admin/platform-role-changes",
     "/api/super-admin/staff-invites", "/api/super-admin/approvals/readiness",

@@ -198,3 +198,40 @@ def verify_rule_packs_at_startup() -> list:
         return []
     finally:
         db.close()
+
+
+# ── Code versions beside the registry (24 Dec 2026, item 23) ──────────────
+# Read-only: which coded pack a registry row runs, and which coded versions of a pack are newer than anything
+# registered. Nothing is registered or changed here; registering a draft stays an explicit reviewer action.
+
+def coded_versions(code: str) -> list:
+    """Every version of the pack shipped in the running code, oldest first, with its class and code hash."""
+    from app.modules.tax.engines import RULE_PACK_VERSIONS, _version_key, registered_rule_packs
+
+    default = registered_rule_packs().get(code)
+    versions = sorted((cls for (c, _v), cls in RULE_PACK_VERSIONS.items() if c == code),
+                      key=lambda cls: _version_key(cls.version))
+    return [{"version": str(cls.version), "class_name": cls.__name__, "code_hash": code_hash(cls),
+             "catalogue_default": cls is default} for cls in versions]
+
+
+def runs_view(row) -> dict:
+    """The coded pack a registry row runs: class, version and current code hash (None when not in the code)."""
+    from app.modules.tax.engines import rule_pack_class
+    from app.modules.tax.policy_models import code_version_of
+
+    version = str(code_version_of(row))
+    cls = rule_pack_class(row.code, version)
+    return {"class_name": cls.__name__ if cls else None, "code_version": version,
+            "running_code_hash": code_hash(cls) if cls else None}
+
+
+def newer_unregistered(code: str, registered: set) -> list:
+    """Coded versions of `code` newer than every registered version and not registered themselves."""
+    from app.modules.tax.engines import _version_key
+
+    if not registered:
+        return []
+    highest = max(registered, key=_version_key)
+    return [v["version"] for v in coded_versions(code)
+            if v["version"] not in registered and _version_key(v["version"]) > _version_key(highest)]

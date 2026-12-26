@@ -313,6 +313,7 @@ def registry_readiness(
     """/auth/mfa/status reports enabled=True while platform step-up is retired,
     so it cannot show whether a TAX_PUBLISHER can pass the registry's
     always-on step-up. This reports actual enrolment."""
+    from app.modules.auth import mfa_switch
     from app.modules.auth.models import PlatformRole, User, UserRole
     from app.modules.auth.mfa_service import is_mfa_enabled
 
@@ -332,6 +333,9 @@ def registry_readiness(
         "publishers_with_mfa": publishers_mfa,
         "reviewers_with_mfa": sum(1 for u in reviewers if is_mfa_enabled(db, u.id)),
         "ready": bool(reviewers) and (publishers_mfa > 0 if step_up else bool(publishers)),
+        # Informational (24 Dec 2026, item 20): the staff MFA switch is off on this server, so step-up is skipped and
+        # publishing works today. `ready` above is the go-live check and is not relaxed by this.
+        "staff_mfa_switched_off": not mfa_switch.staff_mfa_required(),
     }
 
 
@@ -465,7 +469,26 @@ def compare_staged_rate(
     """Phase 5a (P3 change review). Read-only; platform data only."""
     pipeline = TaxRegistryPipeline(db)
     row = pipeline.get_staged(staged_id)
-    return {"staged": staged_view(row), **pipeline.comparison(row)}
+    return {"staged": staged_view(row), **pipeline.comparison(row), "published_version": _published_version(db, row)}
+
+
+def _published_version(db: Session, row) -> Optional[dict]:
+    """For a published proposal (24 Dec 2026, item 16): the rate version it became, when, and who published it as
+    "Name (email)", so the panel can say "This is the active rate" instead of "No ACTIVE rate yet"."""
+    from app.core.people import person_label
+    from app.modules.auth.models import User
+    from app.modules.tax.registry_models import TaxChangeApproval, TaxRateVersion
+
+    if not row.published_rate_version_id:
+        return None
+    version = db.get(TaxRateVersion, row.published_rate_version_id)
+    if version is None:
+        return None
+    change = db.get(TaxChangeApproval, row.change_approval_id) if row.change_approval_id else None
+    by = db.get(User, change.publisher_user_id) if change is not None and change.publisher_user_id else None
+    return {"id": version.id, "status": version.status.name if version.status else None,
+            "published_at": version.published_at.isoformat() if version.published_at else None,
+            "published_by_label": person_label(by)}
 
 
 @admin_router.post("/staged-rates", response_model=StagedRateResponse, status_code=status.HTTP_201_CREATED)
@@ -736,10 +759,17 @@ for _action, _cap, _step_up in (("validate", "tax_registry.write", False), ("sub
 
 @admin_router.get("/rule-packs/catalogue", summary="Native rule packs available in code, with their declarations")
 def rule_pack_catalogue(db: Session = Depends(get_db), _user=Depends(require_capability("tax_registry.read"))):
+    from app.modules.tax.rule_pack_integrity import coded_versions
+
+    registered = {}
+    for code, version in db.query(TaxRulePackVersion.code, TaxRulePackVersion.version):
+        registered.setdefault(code, set()).add(str(version))
     items = []
     for code, pack in sorted(RulePackService.catalogue().items()):
         declared = pack.declaration()
         declared["source_dependencies"] = [source_dependency_status(db, ref) for ref in pack.source_refs]
+        # Every coded version (24 Dec 2026, item 23), and whether the registry has it yet.
+        declared["versions"] = [{**v, "registered": v["version"] in registered.get(code, set())} for v in coded_versions(code)]
         items.append(declared)
     return {"items": items}
 
@@ -747,8 +777,17 @@ def rule_pack_catalogue(db: Session = Depends(get_db), _user=Depends(require_cap
 @admin_router.get("/rule-packs", summary="List rule-pack registry versions")
 def list_rule_packs(page: PageParams = Depends(), db: Session = Depends(get_db),
                     _user=Depends(require_capability("tax_registry.read"))):
-    rows, next_cursor = paginate(db.query(TaxRulePackVersion).order_by(TaxRulePackVersion.id).all(), page)
-    return {"items": [view_rule_pack(r) for r in rows], "next_cursor": next_cursor}
+    from app.modules.tax.rule_pack_integrity import newer_unregistered, runs_view
+
+    all_rows = db.query(TaxRulePackVersion).order_by(TaxRulePackVersion.id).all()
+    registered = {}
+    for r in all_rows:
+        registered.setdefault(r.code, set()).add(str(r.version))
+    rows, next_cursor = paginate(all_rows, page)
+    # Item 23 (24 Dec 2026): which coded pack each row runs, and newer coded versions not registered yet. Read-only.
+    return {"items": [{**view_rule_pack(r), "runs": runs_view(r),
+                       "newer_code_versions": newer_unregistered(r.code, registered[r.code])} for r in rows],
+            "next_cursor": next_cursor}
 
 
 # ═════════════════════════════════════════════════════════════════════════
@@ -772,6 +811,29 @@ def approvals_inbox(
     from app.modules.tax.approvals_inbox import approvals_inbox as build, item_key
 
     items, next_cursor = paginate(build(db, current_user, kind), page, key=item_key)
+    return {"items": items, "next_cursor": next_cursor}
+
+
+@admin_router.get("/approvals-history", summary="Decided platform tax changes: outcome, who decided, when and why")
+def approvals_history(
+    kind: Optional[str] = Query(None, pattern=_INBOX_KIND_PATTERN),
+    page: PageParams = Depends(),
+    db: Session = Depends(get_db),
+    _user=Depends(require_capability("tax_registry.read")),
+):
+    """The inbox's "Decided" tab (24 Dec 2026): one entry per decision, newest first, with the decider as
+    "Name (email)" (staff only, like the rest of this router) and the value it was about ("20%")."""
+    from app.core.people import person_label
+    from app.modules.auth.models import User
+    from app.modules.tax.approvals_inbox import approvals_history as build
+
+    items, next_cursor = paginate(build(db, kind), page, key=lambda e: f"{e['kind']}:{e['id']}:{e['outcome']}")
+    ids = {e[k] for e in items for k in ("decided_by", "submitted_by") if e.get(k)}
+    users = {u.id: u for u in db.query(User).filter(User.id.in_(ids or [0]))}
+    for e in items:
+        e["decided_by_label"] = person_label(users.get(e["decided_by"]), "a removed account") if e.get("decided_by") else None
+        e["submitted_by_label"] = person_label(users.get(e.get("submitted_by")), "a removed account") \
+            if e.get("submitted_by") else None
     return {"items": items, "next_cursor": next_cursor}
 
 

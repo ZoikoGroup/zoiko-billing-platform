@@ -141,3 +141,120 @@ def approvals_inbox(db: Session, user, kind: Optional[str] = None) -> list:
 
 def item_key(item: dict) -> str:
     return f"{item['kind']}:{item['id']}"
+
+
+# ── Decided history (24 Dec 2026, item 19) ───────────────────────────────
+# One entry per decision (approved, rejected, published or scheduled, applied), newest first: who decided, when, why
+# and the value it was about. Reasons come from the approval record (ApprovalRequest.evidence["decisions"], kept
+# since 24 Dec 2026), a rejection reason, or a rollback / cancellation's own decision_reason. Platform records only.
+
+def _decisions(request) -> dict:
+    """The latest {by_user_id, at, reason} per action ("approve", "reject", "publish") on an approval record."""
+    out = {}
+    for d in ((request.evidence or {}).get("decisions") or []) if request is not None else []:
+        if isinstance(d, dict) and d.get("action"):
+            out[d["action"]] = d
+    return out
+
+
+def _event(kind, subject_id, title, value, outcome, by, at, reason, **extra) -> dict:
+    return {"kind": kind, "id": subject_id, "title": title, "value": value, "outcome": outcome,
+            "decided_by": by, "decided_at": at if isinstance(at, str) or at is None else _iso(at), "reason": reason, **extra}
+
+
+def _staged_history(db: Session) -> list:
+    rows = db.query(TaxRateStaging).filter(
+        TaxRateStaging.status.in_([StagedRateStatus.APPROVED, StagedRateStatus.REJECTED, StagedRateStatus.PUBLISHED]),
+        TaxRateStaging.change_approval_id.isnot(None),
+    ).all()
+    changes = {c.id: c for c in db.query(TaxChangeApproval).filter(
+        TaxChangeApproval.id.in_([r.change_approval_id for r in rows] or [0]))}
+    events = []
+    for row in rows:
+        change = changes.get(row.change_approval_id)
+        if change is None:
+            continue
+        said = _decisions(change.approval_request)
+        component = row.component.code if row.component else f"component {row.component_id}"
+        value = rate_text(row.rate_percent, empty="no rate")
+        title = f"{component} {row.tax_code}/{row.product_scope} {value} from {row.valid_from or '?'}"
+        if change.decided_at is not None and change.checker_user_id is not None:
+            rejected = row.status == StagedRateStatus.REJECTED
+            reason = (said.get("reject", {}).get("reason") or getattr(change.approval_request, "rejection_reason", None)) \
+                if rejected else said.get("approve", {}).get("reason")
+            events.append(_event("staged_rate", row.id, title, value, "REJECTED" if rejected else "APPROVED",
+                                 change.checker_user_id, change.decided_at, reason, submitted_by=change.maker_user_id))
+        if change.published_at is not None and change.publisher_user_id is not None:
+            events.append(_event("staged_rate", row.id, title, value, "PUBLISHED", change.publisher_user_id,
+                                 change.published_at, said.get("publish", {}).get("reason"),
+                                 submitted_by=change.maker_user_id, version_id=row.published_rate_version_id))
+    return events
+
+
+_DECIDED_VERSION_STATUSES = (PlatformVersionStatus.APPROVED, PlatformVersionStatus.SCHEDULED, PlatformVersionStatus.ACTIVE,
+                             PlatformVersionStatus.SUPERSEDED, PlatformVersionStatus.ROLLED_BACK, PlatformVersionStatus.REJECTED)
+
+
+def _version_history(db: Session, model, kind: str, title, value) -> list:
+    from app.modules.super_admin.models import ApprovalRequest
+
+    events = []
+    for row in db.query(model).filter(model.status.in_(_DECIDED_VERSION_STATUSES)).all():
+        request = db.get(ApprovalRequest, row.approval_request_id) if row.approval_request_id else None
+        said = _decisions(request)
+        if row.status == PlatformVersionStatus.REJECTED:
+            d = said.get("reject", {})
+            if d or row.checker_user_id is not None:
+                events.append(_event(kind, row.id, title(row), value(row), "REJECTED", d.get("by_user_id") or row.checker_user_id,
+                                     d.get("at") or getattr(request, "approved_at", None), d.get("reason") or row.rejection_reason,
+                                     submitted_by=row.maker_user_id))
+            continue
+        if row.approved_at is not None:
+            events.append(_event(kind, row.id, title(row), value(row), "APPROVED", row.checker_user_id, row.approved_at,
+                                 said.get("approve", {}).get("reason"), submitted_by=row.maker_user_id))
+        if row.published_at is not None or row.status == PlatformVersionStatus.SCHEDULED:
+            d = said.get("publish", {})
+            events.append(_event(kind, row.id, title(row), value(row),
+                                 "SCHEDULED" if row.status == PlatformVersionStatus.SCHEDULED else "PUBLISHED",
+                                 row.publisher_user_id or d.get("by_user_id"), row.published_at or d.get("at"),
+                                 d.get("reason"), submitted_by=row.maker_user_id))
+    return events
+
+
+def _proposal_history(db: Session, model, kind: str, approved_outcome: str) -> list:
+    events = []
+    for c in db.query(model).filter(model.status.in_(["APPROVED", "REJECTED"])).all():
+        version_kind = getattr(c, "version_kind", None) or getattr(c, "kind", None)
+        version_model = TaxRulePackVersion if version_kind == "rule_pack" else TaxMarketAvailabilityVersion
+        v = db.get(version_model, c.version_id)
+        subject = (f"rule pack {v.code} v{v.version}" if version_kind == "rule_pack" else _availability_title(v)) if v else \
+            f"{version_kind} {c.version_id}"
+        title = (f"Cancel the scheduled activation of {subject}" if kind == "activation_cancel"
+                 else f"{getattr(c, 'severity', '')} rollback of {subject}".strip())
+        events.append(_event(kind, c.id, title, None, approved_outcome if c.status == "APPROVED" else "REJECTED",
+                             c.decided_by, c.decided_at, c.decision_reason, submitted_by=c.proposed_by,
+                             proposal_reason=c.reason))
+    return events
+
+
+def approvals_history(db: Session, kind: Optional[str] = None) -> list:
+    """Every decision on a platform tax change, newest first (ties: kind, id)."""
+    from app.modules.tax.policy_models import TaxActivationCancellation, TaxRollbackRequest
+
+    sources = {
+        "staged_rate": lambda: _staged_history(db),
+        "tax_code_set": lambda: _version_history(db, TaxCodeSetVersion, "tax_code_set",
+                                                 lambda r: f"Tax codes {r.code} v{r.version}", lambda r: None),
+        "rule_pack": lambda: _version_history(db, TaxRulePackVersion, "rule_pack",
+                                              lambda r: f"Rule pack {r.code} v{r.version}", lambda r: f"v{r.version}"),
+        "market_availability": lambda: _version_history(db, TaxMarketAvailabilityVersion, "market_availability",
+                                                        _availability_title, lambda r: r.mode.name if r.mode else None),
+        "activation_cancel": lambda: _proposal_history(db, TaxActivationCancellation, "activation_cancel", "APPROVED"),
+        "rollback": lambda: _proposal_history(db, TaxRollbackRequest, "rollback", "APPLIED"),
+    }
+    events = []
+    for name in ([kind] if kind else KINDS):
+        events += sources[name]()
+    events.sort(key=lambda e: (e["kind"], e["id"]))
+    later = {"PUBLISHED": 1, "SCHEDULED": 1}                 # same instant: publishing follows approving
+    return sorted(events, key=lambda e: (e["decided_at"] or "", later.get(e["outcome"], 0)), reverse=True)
