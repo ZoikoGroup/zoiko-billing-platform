@@ -7,6 +7,7 @@ import { Button, Field, FORM_CONTROL_CLASS, FormModal, Modal } from "../../compo
 import { errorReferenceFor, formatReference } from "../../service/errorReference";
 import { fetchAllPages, listApprovalsInbox, listTaxPeople } from "./taxRegistryService";
 import { parseInstant } from "../../utils/billing-helpers";
+import { flagUrl } from "./flags";
 
 /* Shared foundations of the Tax Control Center (Phase 5a): cursor lists,
  * status badges (icon + text, never colour alone), the MFA step-up prompt
@@ -38,6 +39,7 @@ const STATUS_STYLES = {
   CONFLICT_ESCALATED: { icon: AlertTriangle, label: "Conflict escalated", tone: "red" },
   FAILED: { icon: XCircle, label: "Failed", tone: "red" },
   REJECTED: { icon: XCircle, label: "Rejected", tone: "red" },
+  APPLIED: { icon: CheckCircle2, label: "Applied", tone: "amber" },
   SUPERSEDED: { icon: Archive, label: "Superseded", tone: "slate" },
   // Tenant Settings → Taxes (Phase 5b)
   PROPOSED: { icon: Clock, label: "Proposed", tone: "amber" },
@@ -73,6 +75,7 @@ const STATUS_STYLES = {
   CLOSED: { icon: CheckCircle2, label: "Circuit closed (normal)", tone: "green" },
   HEALTHY: { icon: CheckCircle2, label: "Healthy", tone: "green" },
   UNHEALTHY: { icon: XCircle, label: "Health check failed", tone: "red" },
+  GO_LIVE_PENDING: { icon: AlertTriangle, label: "Must pass before go-live", tone: "amber" },
   UNCHECKED: { icon: Circle, label: "Not tested yet", tone: "slate" },
   ESTIMATE_ONLY: { icon: ShieldCheck, label: "Safe mode: estimate only", tone: "blue" },
   COMMIT: { icon: KeyRound, label: "Commit (issues invoices)", tone: "slate" },
@@ -147,6 +150,23 @@ export function formatDateTime(value) {
   if (!value) return "—";
   const d = parseInstant(value);                  // server times without a zone are UTC
   return d ? d.toLocaleString() : String(value);
+}
+
+/** "31 Dec 2026, 16:27": day, short month, year and 24-hour time, no seconds (local time). */
+export function formatShortDateTime(value) {
+  if (!value) return "—";
+  const d = parseInstant(value);
+  if (!d) return String(value);
+  const date = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+  return `${date}, ${time}`;
+}
+
+/** "31 Dec 2026": a date without time. */
+export function formatShortDate(value) {
+  if (!value) return "—";
+  const d = parseInstant(value);
+  return d ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : String(value);
 }
 
 // ── Reference lists and tax-staff names (Phase 5b) ───────────────────────
@@ -231,11 +251,22 @@ export function countryName(code) {
   }
 }
 
-/** Emoji flag for an ISO country code (decorative: always shown next to the code and name). */
-export function countryFlag(code) {
-  const c = String(code || "").toUpperCase();
-  if (!/^[A-Z]{2}$/.test(c)) return "";
-  return String.fromCodePoint(...[...c].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
+/** A country's flag as a bundled SVG (24 Dec 2026: Windows draws flag emojis as two letters, "GB GB United Kingdom").
+ * "EU" shows the EU flag. Without a flag, a small neutral badge with the code. Decorative: the name and code are always
+ * next to it, so the image has an empty alt. */
+export function CountryFlag({ code }) {
+  const c = String(code || "").trim().toUpperCase();
+  const url = flagUrl(c);
+  if (url) {
+    return <img src={url} alt="" width={20} height={15} data-flag={c}
+      className="inline-block h-[15px] w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-slate-300 dark:ring-white/20" />;
+  }
+  return (
+    <span aria-hidden="true" data-flag-fallback={c}
+      className="inline-flex h-[15px] w-5 shrink-0 items-center justify-center rounded-[2px] bg-slate-200 text-[9px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+      {c.slice(0, 2) || "?"}
+    </span>
+  );
 }
 
 /** The country of a jurisdiction code: "GB" for "GB", "CA" for "CA-ON". */
@@ -244,14 +275,18 @@ export function countryOfJurisdiction(code) {
   return m ? m[1].toUpperCase() : null;
 }
 
-/** Flag, code and name: "🇬🇧 GB United Kingdom". The flag is hidden from screen readers. */
+/** [flag] United Kingdom, then "GB" small and muted. One component for every screen that shows a country. */
 export function CountryCell({ code, name, sub }) {
   if (!code) return <span className={MUTED}>No country</span>;
+  const c = String(code).toUpperCase();
   return (
-    <span className="whitespace-nowrap">
-      <span aria-hidden="true">{countryFlag(code)} </span>
-      <span className="font-semibold">{code}</span> {name || countryName(code)}
-      {sub && <span className={`block text-xs ${MUTED}`}>{sub}</span>}
+    <span className="inline-flex items-start gap-2 whitespace-nowrap py-0.5 text-[0.95rem]">
+      <span className="mt-[3px]"><CountryFlag code={c} /></span>
+      <span>
+        <span className="font-medium">{name || countryName(c)}</span>{" "}
+        <span className={`text-xs ${MUTED}`}>{c}</span>
+        {sub && <span className={`block text-xs ${MUTED}`}>{sub}</span>}
+      </span>
     </span>
   );
 }
@@ -265,7 +300,8 @@ export function CountryFilter({ value, onChange, codes, id }) {
       <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Country</span>
       <select id={id} className={FORM_CONTROL_CLASS} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Filter by country">
         <option value="">All countries</option>
-        {unique.map((c) => <option key={c} value={c}>{`${countryFlag(c)} ${c} ${countryName(c)}`.trim()}</option>)}
+        {/* A native <select> cannot show images: "United Kingdom (GB)", no emoji (Windows shows those as letters). */}
+        {unique.map((c) => <option key={c} value={c}>{countryName(c) === c ? c : `${countryName(c)} (${c})`}</option>)}
       </select>
     </label>
   );

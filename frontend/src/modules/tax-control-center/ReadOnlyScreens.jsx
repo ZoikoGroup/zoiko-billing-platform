@@ -47,13 +47,20 @@ export function OverviewScreen() {
       {data && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Card title="Two-person publishing">
+            {/* The go-live check (r.ready) is unchanged. While MFA is switched off on purpose, a failing check is a
+                to-do before go-live (amber), not a failure today (red): step-up is skipped, so publishing works. */}
             <span className="flex flex-wrap items-center gap-2">
-              <TaxStatusBadge status={r.ready ? "HEALTHY" : "UNHEALTHY"} />
-              {r.ready ? "Ready" : "Not ready"}
+              <TaxStatusBadge status={r.ready ? "HEALTHY" : r.staff_mfa_switched_off ? "GO_LIVE_PENDING" : "UNHEALTHY"} />
+              {r.ready ? "Ready" : r.staff_mfa_switched_off ? "Not ready for go-live" : "Not ready"}
             </span>
+            {!r.ready && r.staff_mfa_switched_off && (
+              <p className="text-sm text-amber-800 dark:text-amber-200">
+                MFA is switched off on this server — publishing works now, but this check must pass before go-live.
+              </p>
+            )}
             <p className={`text-xs ${MUTED}`}>
               {r.active_reviewers} reviewer(s), {r.active_publishers} publisher(s), {r.publishers_with_mfa} publisher(s) with MFA
-              {r.step_up_required ? "; MFA step-up required" : "; step-up is OFF"}
+              {r.staff_mfa_switched_off ? "; MFA switched off on this server" : r.step_up_required ? "; MFA step-up required" : "; step-up is OFF"}
             </p>
           </Card>
           <Card title="Waiting for approval" to="/super-admin/tax/inbox">

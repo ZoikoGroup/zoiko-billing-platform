@@ -15,6 +15,7 @@ import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
 import { RollbackControls } from "./RollbackControls";
 import { RetroPreviewPanel } from "./RetroScreens";
 import { RulePackReviewPanel } from "./RulePackReviewPanel";
+import { MarketList, RequiredFacts, inForceText, marketsSummary } from "./rulePackLabels";
 
 import { platformRolesOf } from "../../config/roles";
 /* P7 Rule packs: the native packs available in code (their declarations,
@@ -42,7 +43,34 @@ function IntegrityBanner({ pack }) {
 const shortHash = (h) => (h ? `${h.slice(0, 12)}…` : "none");
 
 /* Phase 8 PR 2: packs are effective-dated; the quote's tax date picks the version. */
-const inForce = (p) => `${p.valid_from || "the start"} → ${p.valid_to ? `${p.valid_to} (exclusive)` : "open-ended"}`;
+const inForce = inForceText;
+
+/* Item 23 (24 Dec 2026): which coded pack a registry version runs, and a newer coded version nobody registered yet.
+ * Read-only: registering a draft stays an explicit click on "Register draft". */
+function RunsCode({ pack, compact = false }) {
+  const runs = pack.runs;
+  if (!runs) return null;
+  return (
+    <span className="text-xs">
+      {runs.class_name
+        ? <>Runs <span className="font-medium">{runs.class_name} v{runs.code_version}</span>{" "}
+            <code className={MUTED} title={runs.running_code_hash || ""}>{shortHash(runs.running_code_hash)}</code></>
+        : <span className="text-red-700 dark:text-red-300">Code v{runs.code_version} is not in the running code</span>}
+      {!compact && <NewerCode pack={pack} />}
+    </span>
+  );
+}
+
+function NewerCode({ pack }) {
+  const newer = pack.newer_code_versions || [];
+  if (!newer.length) return null;
+  const latest = newer[newer.length - 1];
+  return (
+    <span className="mt-1 block font-semibold text-amber-800 dark:text-amber-200" data-newer-code={latest}>
+      Newer code available: v{latest} — register a draft{newer.length > 1 ? ` (also in code: v${newer.slice(0, -1).join(", v")})` : ""}
+    </span>
+  );
+}
 
 function StartDateModal({ open, pack, onClose, onDone }) {
   const id = useId();
@@ -184,10 +212,11 @@ function PackDetail({ pack, catalogueEntry, user, onChanged }) {
         ["Code hash (approved)", <code key="h" className="break-all" title={pack.code_hash || ""}>{pack.code_hash || "Not recorded"}</code>],
         ["Code hash (running)", <code key="r" className="break-all">{pack.running_code_hash || "Not running"}</code>],
         ["Integrity", pack.integrity ? <TaxStatusBadge key="i" status={`INTEGRITY_${pack.integrity}`} /> : null],
-        ["Markets", (pack.markets || []).map((m) => `${m.jurisdiction_code} ${m.tax_type}`).join(", ")],
+        ["Runs code", pack.runs ? <RunsCode key="rc" pack={pack} /> : null],
+        ["Markets", <MarketList key="m" markets={pack.markets} />],
         ["Rounding", `${humanize(pack.rounding_rule)} · ${humanize(pack.rounding_mode)}`],
         ["In force for tax dates", inForce(pack)],
-        ["Required facts", (pack.required_facts || []).join(", ")], ["Notes", pack.notes],
+        ["Required facts", <RequiredFacts key="f" facts={pack.required_facts} />], ["Notes", pack.notes],
       ]} />
       <ValidationList title="Validation errors" items={pack.validation_errors} />
       <ScheduleInfo version={pack} />
@@ -269,11 +298,11 @@ export default function RulePacksScreen({ user }) {
     getRulePackCatalogue().then((d) => setCatalogue(d?.items || [])).catch((err) => setCatalogueError(err?.message));
   }, [list.items.length]);
 
-  const register = async (code) => {
-    setBusy(code);
+  const register = async (code, version) => {
+    setBusy(version ? `${code}@${version}` : code);
     setError(null);
     try {
-      setOpen(await registerRulePack({ code }));
+      setOpen(await registerRulePack(version ? { code, version } : { code }));
       list.reload();
     } catch (err) {
       setError(err?.message || "Couldn't register the pack.");
@@ -294,12 +323,16 @@ export default function RulePacksScreen({ user }) {
       return cs.length ? <span className="space-y-0.5">{cs.map((c) => <span key={c} className="block"><CountryCell code={c} /></span>)}</span> : "—";
     } },
     { key: "code", label: "Pack", render: (r) => `${r.code} v${r.version}` },
-    { key: "markets", label: "Markets", render: (r) => (r.markets || []).map((m) => `${m.jurisdiction_code} ${m.tax_type}`).join(", ") },
+    { key: "markets", label: "Markets", render: (r) => marketsSummary(r.markets) },
     { key: "in_force", label: "In force", render: inForce },
     { key: "report", label: "Golden tests", render: (r) => (r.golden_test_report ? `${r.golden_test_report.passed} passed / ${r.golden_test_report.failed} failed` : "Not attached") },
     { key: "status", label: "Status", render: (r) => <TaxStatusBadge status={r.status} /> },
     { key: "integrity", label: "Code hash", render: (r) => (r.integrity
       ? <span className="flex flex-wrap items-center gap-1"><TaxStatusBadge status={`INTEGRITY_${r.integrity}`} /><code className={`text-xs ${MUTED}`}>{shortHash(r.code_hash)}</code></span>
+      : "—") },
+    { key: "runs", label: "Runs code", render: (r) => (r.runs
+      ? <span className="block"><RunsCode pack={r} compact />{r.newer_code_versions?.length
+          ? <span className="block text-xs font-semibold text-amber-800 dark:text-amber-200">Newer code: v{r.newer_code_versions[r.newer_code_versions.length - 1]}</span> : null}</span>
       : "—") },
   ];
 
@@ -321,8 +354,28 @@ export default function RulePacksScreen({ user }) {
               )}
             </div>
             <p className={`mt-1 text-xs ${MUTED}`}>
-              {(p.markets || []).map((m) => `${m.jurisdiction_code} ${m.tax_type}`).join(", ")} · rounding {humanize(p.rounding_rule)} / {humanize(p.rounding_mode)}
+              {marketsSummary(p.markets)} · rounding {humanize(p.rounding_rule)} / {humanize(p.rounding_mode)}
             </p>
+            {p.versions?.length > 0 && (
+              <ul className="mt-2 space-y-1 text-xs" aria-label={`Coded versions of ${p.code}`}>
+                {p.versions.map((v) => (
+                  <li key={v.version} className="flex flex-wrap items-center gap-2">
+                    <span className={`font-medium ${STRONG}`}>v{v.version}</span>
+                    <span className={MUTED}>{v.class_name}</span>
+                    <code className={MUTED} title={v.code_hash || ""}>{shortHash(v.code_hash)}</code>
+                    {v.catalogue_default && <span className="rounded bg-slate-100 px-1.5 text-[11px] dark:bg-white/10">catalogue default</span>}
+                    <span className={v.registered ? "text-green-700 dark:text-green-300" : "text-amber-800 dark:text-amber-200"}>
+                      {v.registered ? "registered" : "not registered"}
+                    </span>
+                    {canWrite && !v.registered && !v.catalogue_default && (
+                      <Button size="sm" loading={busy === `${p.code}@${v.version}`} onClick={() => register(p.code, v.version)}>
+                        Register v{v.version} as a draft
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="mt-2"><SourceDependencies deps={p.source_dependencies} /></div>
           </li>
         ))}

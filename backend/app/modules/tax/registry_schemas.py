@@ -256,6 +256,7 @@ class RegistryReadinessResponse(BaseModel):
     publishers_with_mfa: int
     reviewers_with_mfa: int
     ready: bool
+    staff_mfa_switched_off: bool = False
 
 
 class PublishedRateResponse(BaseModel):

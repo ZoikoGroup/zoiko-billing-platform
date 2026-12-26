@@ -794,7 +794,7 @@ describe("scheduled activation", () => {
     svc.rulePackAction.mockResolvedValue({ ...base, status: "SCHEDULED", activate_at: "2030-06-01T08:00:00Z",
       activate_at_local: "2030-06-01T09:00", activate_tz: "Europe/London" });
     const { container } = renderAt("/super-admin/tax/rule-packs");
-    expect(await screen.findByText("2031-01-01 → open-ended")).toBeInTheDocument();
+    expect(await screen.findByText("From 2031-01-01 → open-ended")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open #21" }));
     const detail = await screen.findByRole("dialog", { name: "Rule pack #21" });
     fireEvent.click(within(detail).getByRole("button", { name: "Publish" }));

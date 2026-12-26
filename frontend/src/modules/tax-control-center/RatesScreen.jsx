@@ -11,7 +11,7 @@ import {
 import {
   ActionBar, CountryCell, CountryFilter, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL,
   ReasonModal, STRONG, StepLine, TaxStatusBadge, TaxTable, ValidationList, apiEnum, countryName, countryOfJurisdiction,
-  dateInWords, errorNode, formatDateTime, formatRate, humanize, personLabel, useApprovalVerdict, useCursorList,
+  dateInWords, errorNode, formatDateTime, formatRate, formatShortDateTime, humanize, personLabel, useApprovalVerdict, useCursorList,
   usePeopleNames, useReferenceList, useStepUp, useTaxPeople, withFieldLabels,
 } from "./shared";
 import { RegressionPanel } from "./RegressionPanel";
@@ -291,6 +291,29 @@ function RateCard({ title, rate, note }) {
   );
 }
 
+/** "This is the active rate — version #1, published 24 Dec 2026, 10:00 by Chen Publisher (chen@…)" (24 Dec 2026). */
+export function activeRateText(pv) {
+  if (!pv) return null;
+  const when = pv.published_at ? ` ${formatShortDateTime(pv.published_at)}` : "";
+  const by = pv.published_by_label ? ` by ${pv.published_by_label}` : "";
+  return `This is the active rate — version #${pv.id}, published${when}${by}`;
+}
+
+function PublishedCard({ pv, replaced }) {
+  return (
+    <div className="rounded-xl border border-green-200 bg-green-50/60 p-3 dark:border-green-500/30 dark:bg-green-500/10" data-testid="published-card">
+      <p className={`text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Current</p>
+      <p className="mt-2 text-sm font-medium text-green-900 dark:text-green-100">{activeRateText(pv)}</p>
+      {pv.status && pv.status !== "ACTIVE" && <p className="mt-1"><TaxStatusBadge status={pv.status} /></p>}
+      {replaced && (
+        <p className={`mt-2 text-xs ${MUTED}`}>
+          It replaced version #{replaced.id} ({formatRate(replaced.rate_percent)} from {dateInWords(replaced.valid_from) || replaced.valid_from}).
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** "Mara Maker (mara@…) · 24 Dec 2026, 10:00", "Seed (system)" for a row nobody has touched. */
 export function lastChange(row) {
   const c = row.last_change;
@@ -383,9 +406,13 @@ export function RateDetail({ staged, user, onChanged, onEdit, onFill }) {
         ["Last change by", lastChange(staged)],
       ]} />
       <div className="grid gap-3 md:grid-cols-2" aria-label="Old and new side by side">
-        <RateCard title="Current (replaced or overlapped)"
-                  rate={cmp?.superseded || cmp?.overlapping_active?.[0]}
-                  note={cmp ? "No ACTIVE rate for this key yet: this would be the first." : "Loading…"} />
+        {s === "PUBLISHED" && cmp?.published_version ? (
+          <PublishedCard pv={cmp.published_version} replaced={cmp.superseded} />
+        ) : (
+          <RateCard title="Current (replaced or overlapped)"
+                    rate={cmp?.superseded || cmp?.overlapping_active?.[0]}
+                    note={cmp ? "No ACTIVE rate for this key yet: this would be the first." : "Loading…"} />
+        )}
         <RateCard title="Proposed" rate={{ ...staged, status: s }} />
       </div>
       {stale ? (
@@ -482,18 +509,31 @@ export default function RatesScreen({ user }) {
                    sub={r.jurisdiction_code && r.jurisdiction_code !== r.country_code ? `${r.jurisdiction_name} (${r.jurisdiction_code})` : null} />
     ) },
     { key: "component", label: "Component", render: (r) => (
-      <span>{r.component_code || `#${r.component_id}`}{r.component_name && <span className={`block text-xs ${MUTED}`}>{r.component_name}</span>}</span>
+      <span className="whitespace-nowrap">{r.component_code || `#${r.component_id}`}{r.component_name && <span className={`block text-xs ${MUTED}`}>{r.component_name}</span>}</span>
     ) },
     { key: "tax_code", label: "Tax code", render: (r) => (
-      <span><span className="font-semibold">{r.tax_code}</span>{r.tax_code_name && <span className={`block text-xs ${MUTED}`}>{r.tax_code_name}</span>}</span>
+      <span className="whitespace-nowrap"><span className="font-semibold">{r.tax_code}</span>{r.tax_code_name && <span className={`block text-xs ${MUTED}`}>{r.tax_code_name}</span>}</span>
     ) },
+    // Item 17: one short word in the table, the full text as a tooltip (and for screen readers).
     { key: "rate_percent", label: "Rate", render: (r) => (r.rate_percent == null
-      ? <span className="font-medium text-amber-800 dark:text-amber-300">{EMPTY_RATE}</span> : formatRate(r.rate_percent)) },
+      ? <span className="whitespace-nowrap font-medium text-amber-800 dark:text-amber-300" title={EMPTY_RATE}>Not set<span className="sr-only"> — needs a value</span></span>
+      : <span className="whitespace-nowrap">{formatRate(r.rate_percent)}</span>) },
     { key: "valid_from", label: "Effective from", render: (r) => (r.valid_from ? dateInWords(r.valid_from) || r.valid_from : <span className={MUTED}>Not set</span>) },
-    { key: "source", label: "Source", render: (r) => (r.source ? sourceText(r.source, { rev: false }) : <span className={MUTED}>Not set</span>) },
+    { key: "source", label: "Source", render: (r) => (r.source
+      ? <span className="block max-w-[16rem] truncate" title={sourceText(r.source, { rev: false })}>{sourceText(r.source, { rev: false })}</span>
+      : <span className={MUTED}>Not set</span>) },
     { key: "origin", label: "Origin", render: (r) => humanize(r.origin) },
     { key: "status", label: "Status", render: (r) => <TaxStatusBadge status={r.status} /> },
-    { key: "last_change", label: "Last change by", render: (r) => <span className="text-xs">{lastChange(r)}</span> },
+    // Item 17: who on one line (cut with a tooltip), when on the next ("24 Dec 2026, 10:00"): two lines at most.
+    { key: "last_change", label: "Last change by", render: (r) => {
+      const who = r.last_change?.by || (r.origin === "SEED" ? "Seed (system)" : r.last_change ? "System" : "—");
+      return (
+        <span className="block max-w-[14rem] text-xs" title={lastChange(r)}>
+          <span className="block truncate">{who}</span>
+          {r.last_change?.at && <span className={`block whitespace-nowrap ${MUTED}`}>{formatShortDateTime(r.last_change.at)}</span>}
+        </span>
+      );
+    } },
   ];
 
   return (
