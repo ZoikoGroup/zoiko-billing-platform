@@ -99,7 +99,13 @@ AUTHORITIES = [
     ("AU-ATO", "Australian Taxation Office", "AU"),
     ("CA-CRA", "Canada Revenue Agency", "CA"),
     ("EU-EC", "European Commission", "EU"),
+    # 26 Dec 2026: the publisher of UK primary and secondary legislation (VAT Act 1994, Finance (No. 2) Act 2010,
+    # VAT Regulations 1995), so those instruments can be registered as PRIMARY_LEGAL_INSTRUMENT sources. Content on
+    # legislation.gov.uk is Crown copyright under the Open Government Licence v3.0.
+    ("GB-LEG", "UK Parliament (legislation.gov.uk)", "GB"),
 ]
+#: Optional official website per authority code (stored on tax_authorities.website_url when the row is created).
+AUTHORITY_WEBSITES = {"GB-LEG": "https://www.legislation.gov.uk"}
 
 TAX_TYPES = [
     ("VAT", "Value added tax"),
@@ -215,7 +221,8 @@ def seed_registry(db: Session) -> dict:
     for code, name, jurisdiction_code in AUTHORITIES:
         if _by_code(db, TaxAuthority, code):
             continue
-        db.add(TaxAuthority(code=code, name=name, jurisdiction_id=_by_code(db, TaxJurisdiction, jurisdiction_code).id))
+        db.add(TaxAuthority(code=code, name=name, jurisdiction_id=_by_code(db, TaxJurisdiction, jurisdiction_code).id,
+                            website_url=AUTHORITY_WEBSITES.get(code)))
         counts["authorities"] += 1
 
     for code, name in TAX_TYPES:
