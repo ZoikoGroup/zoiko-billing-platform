@@ -10,7 +10,7 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 
 | Market | ORIGINAL_PDF | VERIFIED | NOT_ACCESSIBLE | NOT_RETRIEVED |
 |---|---|---|---|---|
-| GB | 18 | 0 | 0 | 0 |
+| GB | 20 | 0 | 0 | 0 |
 | AU | 4 | 0 | 7 | 0 |
 | EU | 0 | 4 | 1 | 0 |
 | IN | 16 | 2 | 2 | 0 |
@@ -118,6 +118,26 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 - Effective date: p.1: "Version 1.0" "Last updated 09 December 2026"
 - Retrieved: 2026-12-23 (ORIGINAL_PDF)
 - Facts / what to fetch: p.1: "VAT (MTD) ... Version 1.0 ... Last updated 09 December 2026"
+- Status: DRAFT; reviewer: (empty)
+
+### UK-11 Value Added Tax Act 1994 ss 2, 7A, 8, 19; Finance (No. 2) Act 2010 s 3
+- Authority: The National Archives (legislation.gov.uk)
+- URL: https://www.legislation.gov.uk/ukpga/1994/23/section/2
+- Section: VATA 1994 s 2 (latest: UK-11a; as at 04/01/2011: UK-11b), s 7A (UK-11d), s 8 (UK-11e), s 19 (UK-11f); F(No.2)A 2010 s 3 (UK-11c)
+- Governs: standard rate; place of supply of services; reverse charge on services from abroad; value of supply
+- Effective date: UK-11c p.1, s 3(3): "on or after 4 January 2011"
+- Retrieved: 2026-12-26 (ORIGINAL_PDF)
+- Facts / what to fetch: UK-11a p.1, s 2(1): "VAT shall be charged at the rate of [F320 per cent]" (F3 is the annotation marker) || UK-11a p.2, note F3: "Words in s. 2(1) substituted (27.7.2010) by Finance (No. 2) Act 2010 (c. 31), s. 3(1)" || UK-11a p.1: "up to date with all changes known to be in force on or before 24 December 2026" || UK-11b p.1: "Point in time view as at 04/01/2011. This version of this provision has been superseded." || UK-11c p.1, s 3(1): "In section 2(1) of VATA 1994 (rate of VAT), for “17.5 per cent” substitute “ 20 per cent ”." || UK-11c p.1, s 3(3): "The amendment made by subsection (1) has effect in relation to any supply made on or after 4 January 2011 and any acquisition or importation taking place on or after that date." || UK-11d p.1, s 7A(2): "A supply of services is to be treated as made— (a) in a case in which the person to whom the services are supplied is a relevant business person, in the country in which the recipient belongs, and (b) otherwise, in the country in which the supplier belongs." || UK-11d p.1, s 7A(4): "a person is a relevant business person in relation to a supply of services if— (a) the person carries on a business, and (b) the services are not received by the person wholly for private purposes" || UK-11e p.1, s 8(2): "(a) the recipient is a relevant business person who belongs in the United Kingdom, and (b) the place of supply of the services is inside the United Kingdom" || UK-11f p.1, s 19(2): "If the supply is for a consideration in money its value shall be taken to be such amount as, with the addition of the VAT chargeable, is equal to the consideration." || Still to fetch: VATA 1994 Sch 1 para 1 and Sch 6 para 11 (legislation.gov.uk had not generated the PDFs on 26 Dec 2026; retry).
+- Status: DRAFT; reviewer: (empty)
+
+### UK-12 Value Added Tax Regulations 1995 regs 13, 14
+- Authority: The National Archives (legislation.gov.uk)
+- URL: https://www.legislation.gov.uk/uksi/1995/2518/regulation/14
+- Section: reg 13 (UK-12a), reg 14 (UK-12c); regs 13A and 15 still to fetch
+- Governs: VAT invoice: when one is required; required contents
+- Effective date: UK-12a p.4: "Reg. 13 in force at 20.10.1995, see reg. 1"
+- Retrieved: 2026-12-26 (ORIGINAL_PDF)
+- Facts / what to fetch: UK-12a p.1, reg 13(1): "P must, unless paragraph (1ZA) applies, provide such persons as are mentioned above with a VAT invoice." || UK-12a p.3, reg 13(5): "shall be provided within 30 days of the time when the supply is treated as taking place under section 6 of the Act" || UK-12c p.1, reg 14(1): "a registered person providing a VAT invoice in accordance with regulation 13 shall state thereon the following particulars" || UK-12c p.1, reg 14(1)(l): "the total amount of VAT chargeable, expressed in sterling." || UK-12c p.1, reg 14(1)(o): "where a VAT invoice relates in whole or part to a supply where the person supplied is liable to pay the tax, the reference “reverse charge”" || Still to fetch: regs 13A and 15 (legislation.gov.uk had not generated the PDFs on 26 Dec 2026; retry).
 - Status: DRAFT; reviewer: (empty)
 
 ### UK-13 The VAT rules if you supply digital services to private consumers
