@@ -4,7 +4,7 @@ import { ShieldCheck } from "lucide-react";
 import { canWriteTaxRegistry } from "./access";
 import { getRulePackCatalogue, listRulePacks, registerRulePack } from "./taxRegistryService";
 import {
-  CountryCell, CountryFilter, DetailModal, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, TaxTable, useCursorList,
+  CountryCell, CountryFilter, DetailModal, InlineError, LoadMore, MUTED, PANEL, STRONG, ShowWithdrawn, TaxStatusBadge, TaxTable, useCursorList,
 } from "./shared";
 import { CodeHash, PackDetail, PackStatus, PackTitle, RunsCode, packLabel } from "./RulePackDetail";
 import { RulePackCatalogue } from "./RulePackCatalogue";
@@ -49,7 +49,8 @@ const COLUMNS = [
 
 export default function RulePacksScreen({ user }) {
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
-  const list = useCursorList(({ cursor }) => listRulePacks({ cursor }), []);
+  const [showWithdrawn, setShowWithdrawn] = useState(false);
+  const list = useCursorList(({ cursor }) => listRulePacks({ includeWithdrawn: showWithdrawn, cursor }), [showWithdrawn]);
   const [catalogue, setCatalogue] = useState([]);
   const [catalogueError, setCatalogueError] = useState(null);
   const [open, setOpen] = useState(null);
@@ -90,7 +91,10 @@ export default function RulePacksScreen({ user }) {
       <InlineError message={error || catalogueError || list.error} />
       <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>Available in code</h3>
       <RulePackCatalogue items={catalogue} country={country} canWrite={canWrite} busy={busy} onRegister={register} />
-      <h3 className={`mb-2 mt-6 text-sm font-bold ${STRONG}`}>Registry versions</h3>
+      <div className="mb-2 mt-6 flex flex-wrap items-center justify-between gap-2">
+        <h3 className={`text-sm font-bold ${STRONG}`}>Registry versions</h3>
+        <ShowWithdrawn checked={showWithdrawn} onChange={setShowWithdrawn} />
+      </div>
       <TaxTable caption="Rule-pack registry versions" columns={COLUMNS} rows={rows} onOpen={setOpen} cards
                 empty={country ? "No pack for this country (in the rows loaded)." : "No pack is registered yet."} />
       <LoadMore list={list} noun="versions" />

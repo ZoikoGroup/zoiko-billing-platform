@@ -941,6 +941,18 @@ class TaxRegistryPipeline:
         self._log(actor_id, PlatformAuditAction.TAX_RATE_REJECTED, "TaxRateStaging", row.id, reason=reason)
         return row
 
+    def withdraw(self, *, actor, staged_id: int, reason: str) -> TaxRateStaging:
+        """28 Dec 2026, item 47: throw a never-submitted proposal away. The row stays, as WITHDRAWN."""
+        from app.modules.tax.draft_hygiene import withdraw
+
+        row = self.get_staged(staged_id)
+        withdraw(self.db, self.audit, actor=actor, row=row, reason=reason, entity_type="TaxRateStaging",
+                 editable=AMENDABLE_STAGED_STATUSES, withdrawn=StagedRateStatus.WITHDRAWN,
+                 submitted=row.change_approval_id is not None)
+        row.updated_at = utcnow()
+        self.db.flush()
+        return row
+
     # ── publish (§10.1 step 7) ──
     def _retro_gate(self, row) -> bool:
         """Phase 8 PR 4: a rate whose validity covers past dates needs a

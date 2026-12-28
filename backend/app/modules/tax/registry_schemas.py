@@ -220,6 +220,7 @@ class StagedRateResponse(BaseModel):
     tax_code_name: Optional[str] = None
     source: Optional[dict] = None
     last_change: Optional[dict] = None
+    withdrawal: Optional[dict] = None        # {by, at, reason} once withdrawn
 
 
 class StagedRateListResponse(BaseModel):

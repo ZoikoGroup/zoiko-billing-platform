@@ -12,7 +12,7 @@ const { svc, current, mfaFlags } = vi.hoisted(() => ({
   svc: Object.fromEntries([
     "listApprovalsInbox", "approveInboxItem", "listSourceRevisions", "registerSourceRevision", "attachSourceEvidence",
     "listStagedRates", "getStagedRateComparison", "stagedRateAction", "stageRate", "amendStagedRate", "listRateVersionsForKey",
-    "listMarketAvailability", "draftAvailability", "amendAvailability", "availabilityAction", "listJurisdictions",
+    "listMarketAvailability", "getClassSupport", "draftAvailability", "amendAvailability", "availabilityAction", "listJurisdictions",
     "listRulePacks", "getRulePackCatalogue", "registerRulePack", "amendRulePack", "rulePackAction", "getStagedRate",
     "listAuthorities", "listTaxTypes", "listComponents", "listTaxPeople", "getEvidenceBundle", "getRegression", "runRegression",
     "cancelScheduledActivation", "decideActivationCancellation",
@@ -56,6 +56,18 @@ async function giveReason(dialogName, button, reason = WHY) {
   fireEvent.click(within(dialog).getByRole("button", { name: button }));
   return dialog;
 }
+/** The inbox never approves from the list: open the review, continue, and only then confirm (28 Dec 2026, item 50). */
+async function reviewFirst(nth = 0) {
+  fireEvent.click((await screen.findAllByRole("button", { name: /^Review and approve/ }))[nth]);
+  const review = await screen.findByRole("dialog", { name: /^Review: / }, { timeout: 5000 });
+  expect(within(review).queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+  expect(within(review).queryByLabelText(/^Reason/)).not.toBeInTheDocument();
+  return review;
+}
+async function confirmStep(review) {
+  fireEvent.click(within(review).getByRole("button", { name: "Continue to approve" }));
+  return screen.findByRole("dialog", { name: /^Approve: / }, { timeout: 5000 });
+}
 const page = (items, next_cursor = null) => Promise.resolve({ items, next_cursor });
 
 function renderAt(path) {
@@ -80,6 +92,7 @@ beforeEach(() => {
   svc.listSourceRevisions.mockImplementation(() => page([]));
   svc.listStagedRates.mockImplementation(() => page([]));
   svc.listMarketAvailability.mockImplementation(() => page([]));
+  svc.getClassSupport.mockResolvedValue({ rule_packs: [], supply_category: "SERVICES", has_published_code: true });
   svc.listRulePacks.mockImplementation(() => page([]));
   svc.getRulePackCatalogue.mockResolvedValue({ items: [] });
   svc.listJurisdictions.mockImplementation(() => page([{ id: 1, code: "GB", name: "United Kingdom" }]));
@@ -123,7 +136,7 @@ describe("approvals inbox", () => {
       can_approve: false, reason_if_not: "You prepared or submitted this change; a different person must approve it.",
     })]));
     renderAt("/super-admin/tax/inbox");
-    const approve = await screen.findByRole("button", { name: "Approve" });
+    const approve = await screen.findByRole("button", { name: /^Review and approve/ });
     expect(approve).toBeDisabled();
     expect(screen.getByText(/a different person must approve it/)).toBeInTheDocument();
     expect(approve).toHaveAttribute("aria-describedby");
@@ -133,8 +146,8 @@ describe("approvals inbox", () => {
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem()]));
     svc.approveInboxItem.mockRejectedValueOnce(STEP_UP).mockResolvedValueOnce({ id: 31, status: "APPROVED" });
     renderAt("/super-admin/tax/inbox");
-    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    await giveReason(/^Review and approve/, "Approve");
+    await confirmStep(await reviewFirst());
+    await giveReason(/^Approve: /, "Approve");
     // Under CI load the dialog and the retried call can take longer than the
     // 1 s defaults: wait for the MFA dialog itself and allow 5 s.
     const dialog = await screen.findByRole("dialog", { name: "Confirm with MFA" }, { timeout: 5000 });
@@ -153,8 +166,8 @@ describe("approvals inbox", () => {
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem()]));
     svc.approveInboxItem.mockRejectedValueOnce(STEP_UP).mockRejectedValueOnce(new Error("Invalid MFA code."));
     renderAt("/super-admin/tax/inbox");
-    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    await giveReason(/^Review and approve/, "Approve");
+    await confirmStep(await reviewFirst());
+    await giveReason(/^Approve: /, "Approve");
     const dialog = await screen.findByRole("dialog", { name: "Confirm with MFA" }, { timeout: 5000 });
     fireEvent.change(await within(dialog).findByLabelText(/Authenticator code/), { target: { value: "000000" } });
     const confirm = within(dialog).getByRole("button", { name: "Confirm" });
@@ -168,8 +181,8 @@ describe("approvals inbox", () => {
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem()]));
     svc.approveInboxItem.mockRejectedValueOnce(STEP_UP);
     renderAt("/super-admin/tax/inbox");
-    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    await giveReason(/^Review and approve/, "Approve");
+    await confirmStep(await reviewFirst());
+    await giveReason(/^Approve: /, "Approve");
     const dialog = await screen.findByRole("dialog", { name: "Confirm with MFA" }, { timeout: 5000 });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -192,7 +205,7 @@ describe("approvals inbox", () => {
   it("has no axe violations", async () => {
     svc.listApprovalsInbox.mockImplementation(() => page([inboxItem(), inboxItem({ id: 32, can_approve: false, reason_if_not: "Your role cannot approve tax registry changes (TAX_PUBLISHER only)." })]));
     const { container } = renderAt("/super-admin/tax/inbox");
-    await screen.findAllByRole("button", { name: "Approve" });
+    await screen.findAllByRole("button", { name: /^Review and approve/ });
     expect(await axe(container)).toHaveNoViolations();
   });
 });
@@ -485,21 +498,21 @@ describe("approvals inbox review before approving (24 Dec 2026)", () => {
     });
     svc.approveInboxItem.mockResolvedValue({ id: 31, status: "APPROVED" });
     renderAt("/super-admin/tax/inbox");
-    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    const review = await screen.findByRole("dialog", { name: /^Review and approve/ });
+    const review = await reviewFirst();
     expect(await within(review).findByText("20%")).toBeInTheDocument();       // "2E+1" read as a plain number
     expect(within(review).getByText("UK-01 · VAT rates")).toBeInTheDocument();
     expect(within(review).getByText("Captured")).toBeInTheDocument();
     expect(within(review).getByText("United Kingdom (GB) · GB-VAT")).toBeInTheDocument();
     expect(within(review).getByText(/New HMRC rate from notice 700/)).toBeInTheDocument();
     expect(within(review).getByText("Historical regression")).toBeInTheDocument();
-    expect(svc.approveInboxItem).not.toHaveBeenCalled();                      // nothing approved on the first click
-    fireEvent.change(within(review).getByLabelText(/^Reason/), { target: { value: "short" } });
-    fireEvent.click(within(review).getByRole("button", { name: "Approve" }));
-    expect(await within(review).findByText("Enter a reason of at least 10 characters.")).toBeInTheDocument();
+    const confirm = await confirmStep(review);
+    expect(svc.approveInboxItem).not.toHaveBeenCalled();                      // nothing approved by reviewing
+    fireEvent.change(within(confirm).getByLabelText(/^Reason/), { target: { value: "short" } });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Approve" }));
+    expect(await within(confirm).findByText("Enter a reason of at least 10 characters.")).toBeInTheDocument();
     expect(svc.approveInboxItem).not.toHaveBeenCalled();
-    fireEvent.change(within(review).getByLabelText(/^Reason/), { target: { value: WHY } });
-    fireEvent.click(within(review).getByRole("button", { name: "Approve" }));
+    fireEvent.change(within(confirm).getByLabelText(/^Reason/), { target: { value: WHY } });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledWith("staged_rate", 31, { reason: WHY }));
   });
 });
@@ -902,7 +915,9 @@ describe("scheduled activation", () => {
     renderAt("/super-admin/tax/inbox");
     expect(await screen.findByText("Reason: law postponed")).toBeInTheDocument();
     expect(screen.getByText(/Activation cancellations #4/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const confirm = await confirmStep(await reviewFirst());
+    fireEvent.click(within(confirm).getByLabelText("I checked what this changes"));
+    fireEvent.click(within(confirm).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledWith("activation_cancel", 4, {}));
     expect(await screen.findByText(/The version is back to Approved/)).toBeInTheDocument();
   });
@@ -997,7 +1012,11 @@ describe("emergency rollback", () => {
     svc.approveInboxItem.mockResolvedValue({ id: 4, status: "APPROVED" });
     renderAt("/super-admin/tax/inbox");
     expect(await screen.findByText(/Emergency rollbacks #4/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const confirm = await confirmStep(await reviewFirst());
+    fireEvent.click(within(confirm).getByRole("button", { name: "Approve" }));
+    expect(svc.approveInboxItem).not.toHaveBeenCalled();                      // not without the tick box
+    fireEvent.click(within(confirm).getByLabelText("I checked what this changes"));
+    fireEvent.click(within(confirm).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledWith("rollback", 4, {}));
     expect(await screen.findByText(/Applied: SEV1 rollback/)).toBeInTheDocument();
   });
@@ -1162,19 +1181,22 @@ describe("optional reason on emergency approvals", () => {
     await waitFor(() => expect(svc.decideRollback).toHaveBeenCalledWith(4, "approve", { reason: "SEV1 confirmed with the tax lead" }));
   });
 
-  it("the inbox approves a cancellation in one click, with an optional reason", async () => {
+  it("the inbox reviews a cancellation first, then approves it with an optional reason", async () => {
     svc.listApprovalsInbox.mockImplementation(() => page([
       inboxItem({ kind: "activation_cancel", id: 4, title: "Cancel the scheduled activation", reason: "law postponed" }),
       inboxItem({ kind: "rollback", id: 5, title: "Roll back rule pack v2" }),
     ]));
     svc.approveInboxItem.mockResolvedValue({ id: 4, status: "APPROVED" });
     renderAt("/super-admin/tax/inbox");
-    const boxes = await screen.findAllByLabelText("Reason (optional)");
-    expect(boxes).toHaveLength(2);
-    fireEvent.change(boxes[0], { target: { value: "HMRC postponed it to April" } });
-    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
+    const approve = async (nth, reason) => {
+      const confirm = await confirmStep(await reviewFirst(nth));
+      if (reason) fireEvent.change(within(confirm).getByLabelText("Reason (optional)"), { target: { value: reason } });
+      fireEvent.click(within(confirm).getByLabelText("I checked what this changes"));
+      fireEvent.click(within(confirm).getByRole("button", { name: "Approve" }));
+    };
+    await approve(0, "HMRC postponed it to April");
     await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledWith("activation_cancel", 4, { reason: "HMRC postponed it to April" }));
-    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[1]);           // no reason: still one click
+    await approve(1);                                                                 // the reason stays optional
     await waitFor(() => expect(svc.approveInboxItem).toHaveBeenCalledWith("rollback", 5, {}));
   });
 });

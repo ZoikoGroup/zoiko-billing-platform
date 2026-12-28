@@ -89,7 +89,10 @@ def test_inbox_reflects_maker_checker_per_item(db_session, client_for, world):
     body = publisher.get(INBOX).json()
     items = _by_kind(body["items"])
     assert set(items) == {"staged_rate", "tax_code_set", "rule_pack", "market_availability"}
-    assert all(set(i) == ITEM_FIELDS for i in body["items"]) and body["next_cursor"] is None
+    assert body["next_cursor"] is None
+    for i in body["items"]:                                              # 28 Dec 2026, item 50: what is inside, and why
+        assert set(i) - {"changes"} == ITEM_FIELDS | {"summary", "reason"}
+        assert ("changes" in i) is (i["kind"] == "tax_code_set")
     for kind in ("tax_code_set", "market_availability"):
         assert items[kind]["can_approve"] is True and items[kind]["reason_if_not"] is None
     assert items["rule_pack"]["can_approve"] is False                    # its fixtures are not signed (28 Dec 2026)

@@ -9,7 +9,7 @@ import { getRulePackChecklist } from "./rulePackReviewService";
 import {
   ActionBar, CountryCell, CountryFlag, DECISION_REASON_MIN, DefinitionList, EvidenceExport, InlineError, MUTED, ReasonModal,
   STRONG, StepLine, TaxStatusBadge, ValidationList, VersionTimeline, errorNode, formatShortDateTime, humanize,
-  useApprovalVerdict, useStepUp, useSuccessToast,
+  WithdrawnNote, useApprovalVerdict, useStepUp, useSuccessToast, useWithdraw,
 } from "./shared";
 import { RegressionPanel } from "./RegressionPanel";
 import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
@@ -28,7 +28,7 @@ import { MarketList, RequiredFacts, inForceText, packCountry } from "./rulePackL
 
 const EDITABLE = ["PENDING_REVIEW", "VALIDATION_FAILED", "VALIDATED"];
 const OPEN = [...REVIEWABLE, "APPROVED"];
-const CLOSED = ["ACTIVE", "SUPERSEDED", "ROLLED_BACK", "REJECTED"];
+const CLOSED = ["ACTIVE", "SUPERSEDED", "ROLLED_BACK", "REJECTED", "WITHDRAWN"];
 
 /** The status chip; a draft beside a published version reads "Draft · not in use", so nobody takes it for the one in force. */
 export function PackStatus({ pack }) {
@@ -52,6 +52,7 @@ export function PackTitle({ pack }) {
 export const packLabel = (pack) => `${pack.code} v${pack.version} (rule pack #${pack.id})`;
 
 function ClosedBanner({ pack }) {
+  if (pack.status === "WITHDRAWN") return <div data-testid="closed-banner"><WithdrawnNote version={pack} /></div>;
   const by = (id) => (id == null ? "the system" : pack.people?.[id] || "an unknown account");
   const published = pack.published_at ? `published by ${by(pack.publisher_user_id)}` : null;
   const text = {
@@ -385,6 +386,8 @@ export function PackDetail({ pack, user, onChanged }) {
     } finally { setBusy(null); }
   };
 
+  const withdraw = useWithdraw({ version: pack, editable: EDITABLE, canWrite, user, noun: "rule pack version",
+    onWithdraw: (reason) => act("withdraw", () => rulePackAction(pack.id, "withdraw", { reason })) });
   const closed = CLOSED.includes(s);
   // The decisions on screen count at once; the checklist's own counts arrive a moment later.
   const counts = review.loaded && review.data.fixtures.length ? reviewSummary(review.data.fixtures, review.data.decisions) : live?.fixtures;
@@ -507,6 +510,7 @@ export function PackDetail({ pack, user, onChanged }) {
             { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => setReasonFor("reject") },
             { key: "publish", label: "Publish", variant: primary(PUBLISH), hidden: !canApprove || s !== "APPROVED", reason: fallback || unsigned("Publish"),
               onClick: () => setPublishing(true) },
+            withdraw.action,
           ]} />
         </div>
       )}
@@ -530,6 +534,7 @@ export function PackDetail({ pack, user, onChanged }) {
                        : rulePackAction(pack.id, action, { reason }))); }} />
       <GoldenReportModal open={reporting} pack={pack} onClose={() => setReporting(false)}
                          onDone={(updated) => { setReporting(false); onChanged(updated); }} />
+      {withdraw.modal}
       {stepUp.modal}
       {toast.element}
     </>

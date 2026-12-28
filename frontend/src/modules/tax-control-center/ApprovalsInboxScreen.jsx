@@ -1,23 +1,30 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { ArrowRight } from "lucide-react";
 
-import { Button, Select } from "../../components/billing-ui";
+import { Button, FormModal, Select } from "../../components/billing-ui";
 import {
-  approveInboxItem, fetchAllPages, getStagedRate, getStagedRateComparison, listApprovalsHistory, listApprovalsInbox, listTaxCodeSets,
+  approveInboxItem, fetchAllPages, getStagedRate, getStagedRateComparison, listApprovalsHistory, listApprovalsInbox, listMarketAvailability,
+  listRulePacks, listTaxCodeSets,
 } from "./taxRegistryService";
 import {
-  DECISION_REASON_MIN, DefinitionList, InlineError, LoadMore, MUTED, OptionalReasonInput, PANEL, ReasonModal, STRONG,
-  TaxStatusBadge, ValidationList, formatDateTime, formatShortDateTime, humanize, optionalReasonBody, useCursorList,
+  DECISION_REASON_MIN, DefinitionList, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG,
+  TaxStatusBadge, ValidationList, formatDateTime, formatShortDateTime, humanize, useCursorList,
   usePeopleNames, useStepUp,
 } from "./shared";
-import { CodesTable } from "./TaxCodesScreen";
+import { CodesTable, RemovedWarning, SetComparison } from "./TaxCodesScreen";
+import { AvailabilityFacts, GateList } from "./MarketAvailabilityScreen";
+import { CodeHash } from "./RulePackDetail";
+import { MarketList, inForceText } from "./rulePackLabels";
 import { RegressionPanel } from "./RegressionPanel";
 import { RetroPreviewPanel } from "./RetroScreens";
 import { formatRate } from "../../utils/rateFormat";
 
 /* P8 Approvals inbox (B1): every platform change IN_APPROVAL. can_approve /
  * reason_if_not come from the backend for the current user; a disabled
- * Approve shows that reason as text. */
+ * button shows that reason as text.
+ * 28 Dec 2026, item 50: nothing is approved from the list. Every kind opens its review first (what is inside, against what
+ * is published), and only then asks for the reason and the approval. */
 
 const KINDS = [
   { value: "staged_rate", label: "Rates", section: "rates" },
@@ -28,7 +35,8 @@ const KINDS = [
   { value: "rollback", label: "Emergency rollbacks", section: null },
 ];
 
-/** Tax changes whose Approve opens a review panel and needs a reason (at least 10 characters; the backend says 400). */
+/** Tax changes whose approval needs a reason (at least 10 characters; the backend says 400). For the two emergency kinds
+ *  the reason is optional. */
 export const REVIEWED_KINDS = ["staged_rate", "market_availability", "rule_pack", "tax_code_set"];
 const PANEL_KIND = { staged_rate: "rate", rule_pack: "rule_pack" };    // kinds with a regression run and retro preview
 
@@ -37,6 +45,8 @@ export function InboxReview({ item, user }) {
   const [rate, setRate] = useState(null);
   const [cmp, setCmp] = useState(null);
   const [codeSet, setCodeSet] = useState(null);
+  const [published, setPublished] = useState(null);
+  const [version, setVersion] = useState(null);               // the market availability or rule-pack version
   const [error, setError] = useState(null);
   useEffect(() => {
     if (item.kind !== "staged_rate") return undefined;
@@ -53,18 +63,46 @@ export function InboxReview({ item, user }) {
       .then((sets) => {
         const found = sets.find((s) => s.id === item.id);
         if (cancelled) return;
-        if (found) setCodeSet(found); else setError("Couldn't find this tax-code set.");
+        if (!found) { setError("Couldn't find this tax-code set."); return; }
+        setPublished(sets.find((s) => s.code === found.code && s.status === "ACTIVE") || null);
+        setCodeSet(found);
       })
       .catch((err) => { if (!cancelled) setError(err?.message || "Couldn't load the tax codes."); });
     return () => { cancelled = true; };
   }, [item.kind, item.id]);
+  useEffect(() => {
+    const list = { market_availability: listMarketAvailability, rule_pack: listRulePacks }[item.kind];
+    if (!list) return undefined;
+    let cancelled = false;
+    fetchAllPages(list)
+      .then((rows) => {
+        const found = rows.find((r) => r.id === item.id);
+        if (cancelled) return;
+        if (found) setVersion(found); else setError("Couldn't find this version. Open its own page to check it.");
+      })
+      .catch((err) => { if (!cancelled) setError(err?.message || "Couldn't load the details."); });
+    return () => { cancelled = true; };
+  }, [item.kind, item.id]);
   const source = cmp?.source;
+  const pack = item.kind === "rule_pack" ? version : null;
+  const report = pack?.golden_test_report;
   return (
     <div className="space-y-3" data-testid="inbox-review">
       <InlineError message={error} />
       {item.kind === "staged_rate" && !rate && !error && <p className={`text-sm ${MUTED}`}>Loading the proposal…</p>}
       {item.kind === "tax_code_set" && !codeSet && !error && <p className={`text-sm ${MUTED}`}>Loading the tax codes…</p>}
+      {["market_availability", "rule_pack"].includes(item.kind) && !version && !error && <p className={`text-sm ${MUTED}`}>Loading the details…</p>}
+      {codeSet && <SetComparison set={codeSet} published={published} />}
       {codeSet && <CodesTable set={codeSet} />}
+      {version && item.kind === "market_availability" && <><AvailabilityFacts version={version} /><GateList version={version} /></>}
+      {pack && (
+        <DefinitionList rows={[
+          ["Pack", `${pack.code} v${pack.version}`], ["Markets", <MarketList key="m" markets={pack.markets} />],
+          ["In force for tax dates", inForceText(pack)], ["Code hash", <CodeHash key="h" hash={pack.code_hash} />],
+          ["Golden tests", report ? `${report.passed} passed, ${report.failed} failed at ${report.commit}` : "Not attached"],
+          ["Notes", pack.notes || "None"],
+        ]} />
+      )}
       {codeSet?.notes && <p className={`text-sm ${STRONG}`}><strong>Notes:</strong> {codeSet.notes}</p>}
       {rate && (
         <DefinitionList rows={[
@@ -92,6 +130,46 @@ export function InboxReview({ item, user }) {
         </>
       )}
     </div>
+  );
+}
+
+/** "ZB-TC v2", "Market availability #3": the start of the row's text; the title for kinds that have no summary. */
+const itemName = (item) => (item.summary ? item.summary.split(" · ")[0] : item.title);
+
+/** The review, then the approval: the reason and the Approve button appear only after the content was shown. */
+function ReviewAndApprove({ item, user, onCancel, onApprove }) {
+  const [confirming, setConfirming] = useState(false);
+  const what = item.summary || item.title;
+  const optional = !REVIEWED_KINDS.includes(item.kind);
+  if (!confirming) {
+    return (
+      <FormModal open onClose={onCancel} onSubmit={() => setConfirming(true)} title={`Review: ${itemName(item)}`} submitLabel="Continue to approve"
+                 submitIcon={ArrowRight} size="lg"
+                 description="Check what this changes. The next step asks for your reason; nothing is approved yet.">
+        <p className={`text-sm font-semibold ${STRONG}`}>{what}</p>
+        <InboxReview item={item} user={user} />
+      </FormModal>
+    );
+  }
+  return (
+    <ReasonModal open busy={false} error={null} minLength={DECISION_REASON_MIN} optional={optional} title={`Approve: ${itemName(item)}`}
+                 submitLabel="Approve"
+                 description={item.kind === "rollback" ? "Approving applies the rollback at once. It needs MFA."
+                   : "Approving needs MFA. A second step on its own page publishes it."}
+                 onCancel={onCancel} onSubmit={onApprove}>
+      <p className={`text-sm font-semibold ${STRONG}`}>{what}</p>
+      <RemovedWarning codes={item.changes?.removed} />
+      <button type="button" className="text-sm font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300"
+              onClick={() => setConfirming(false)}>
+        Back to the review
+      </button>
+      {/* No reason is asked for here, so a double click on Continue must not approve. */}
+      {optional && (
+        <label className={`flex items-start gap-2 text-sm ${STRONG}`}>
+          <input type="checkbox" required className="mt-0.5 h-4 w-4 shrink-0" /> I checked what this changes
+        </label>
+      )}
+    </ReasonModal>
   );
 }
 
@@ -147,7 +225,6 @@ export default function ApprovalsInboxScreen({ user }) {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [reviewing, setReviewing] = useState(null);
-  const [whys, setWhys] = useState({});           // optional reasons for one-click emergency approvals, by row
 
   const approve = async (item, reason) => {
     setBusy(`${item.kind}-${item.id}`);
@@ -158,7 +235,7 @@ export default function ApprovalsInboxScreen({ user }) {
       if (result) {
         setNotice(item.kind === "activation_cancel" ? `Approved: ${item.title}. The version is back to Approved.`
           : item.kind === "rollback" ? `Applied: ${item.title}.`
-            : `Approved: ${item.title}. Publish it from its screen.`);
+            : `Approved: ${itemName(item)}. Publish it from its screen.`);
         list.reload();
       }
     } catch (err) {
@@ -209,7 +286,8 @@ export default function ApprovalsInboxScreen({ user }) {
             return (
               <li key={key} className="flex flex-wrap items-start justify-between gap-3 py-3">
                 <div className="min-w-0">
-                  <p className={`font-semibold ${STRONG}`}>{item.title}</p>
+                  <p className={`break-words font-semibold ${STRONG}`} data-testid="inbox-row-title">{item.summary || item.title}</p>
+                  <RemovedWarning codes={item.changes?.removed} />
                   <p className={`text-xs ${MUTED}`}>
                     {meta?.label || humanize(item.kind)} #{item.id} · submitted by {nameOf(item.submitted_by)} ·{" "}
                     {formatDateTime(item.submitted_at)}
@@ -222,14 +300,9 @@ export default function ApprovalsInboxScreen({ user }) {
                   )}
                 </div>
                 <div className="flex shrink-0 flex-wrap items-end gap-2">
-                  {item.can_approve && !REVIEWED_KINDS.includes(item.kind) && (
-                    <div className="w-64">
-                      <OptionalReasonInput value={whys[key] || ""} onChange={(v) => setWhys((w) => ({ ...w, [key]: v }))} />
-                    </div>
-                  )}
                   {meta?.section && (
                     <Link to={`/super-admin/tax/${meta.section}`} className="inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-300">
-                      Review
+                      Open page<span className="sr-only"> of {meta.label}</span>
                     </Link>
                   )}
                   <Button
@@ -238,12 +311,9 @@ export default function ApprovalsInboxScreen({ user }) {
                     disabled={!item.can_approve}
                     loading={busy === key}
                     aria-describedby={item.can_approve ? undefined : `why-${key}`}
-                    onClick={() => {
-                      if (REVIEWED_KINDS.includes(item.kind)) { setReviewing(item); return; }
-                      try { approve(item, optionalReasonBody(whys[key]).reason); } catch (err) { setError(err.message); }
-                    }}
+                    onClick={() => setReviewing(item)}
                   >
-                    Approve
+                    Review and approve<span className="sr-only">: {itemName(item)}</span>
                   </Button>
                 </div>
               </li>
@@ -254,13 +324,10 @@ export default function ApprovalsInboxScreen({ user }) {
       <LoadMore list={list} noun="items" />
       </div>
       )}
-      <ReasonModal open={Boolean(reviewing)} busy={false} error={null} minLength={DECISION_REASON_MIN}
-                   title={reviewing ? `Review and approve: ${reviewing.title}` : ""} submitLabel="Approve"
-                   description="Check the proposal, its source and evidence, the regression run and the retroactive preview. Approving needs MFA."
-                   onCancel={() => setReviewing(null)}
-                   onSubmit={(reason) => { const item = reviewing; setReviewing(null); approve(item, reason); }}>
-        {reviewing && <InboxReview item={reviewing} user={user} />}
-      </ReasonModal>
+      {reviewing && (
+        <ReviewAndApprove key={`${reviewing.kind}-${reviewing.id}`} item={reviewing} user={user} onCancel={() => setReviewing(null)}
+                          onApprove={(reason) => { const item = reviewing; setReviewing(null); approve(item, reason); }} />
+      )}
       {stepUp.modal}
     </section>
   );

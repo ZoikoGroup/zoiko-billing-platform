@@ -64,7 +64,8 @@ def panel_view(db: Session, row: TaxRulePackVersion, registered: Optional[set] =
     from app.modules.tax.rule_pack_integrity import newer_unregistered, runs_view
 
     if registered is None:
-        registered = {str(v) for (v,) in db.query(TaxRulePackVersion.version).filter(TaxRulePackVersion.code == row.code)}
+        registered = {str(v) for (v,) in db.query(TaxRulePackVersion.version).filter(
+            TaxRulePackVersion.code == row.code, TaxRulePackVersion.status != PlatformVersionStatus.WITHDRAWN)}
     view = view_rule_pack(row)
     return {**view, "people": _people(db, view), "versions_in_use": _versions_in_use(db, row), "runs": runs_view(row),
             "newer_code_versions": newer_unregistered(row.code, registered), "live_sources": live_sources(db, row)}

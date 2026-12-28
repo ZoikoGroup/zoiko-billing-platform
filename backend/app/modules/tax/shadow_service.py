@@ -187,7 +187,7 @@ class ShadowSelectionService:
         pack = self.db.get(TaxRulePackVersion, rule_pack_version_id)
         if pack is None:
             raise NotFoundException("Rule pack version", rule_pack_version_id)
-        if pack.status in (PlatformVersionStatus.SUPERSEDED, PlatformVersionStatus.REJECTED):
+        if pack.status in (PlatformVersionStatus.SUPERSEDED, PlatformVersionStatus.REJECTED, PlatformVersionStatus.WITHDRAWN):
             raise BadRequestException(f"A {pack.status.name} rule pack can't be used for shadows.")
         cls = rule_pack_class(pack.code, pack.version)
         if cls is None:

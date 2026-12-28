@@ -202,7 +202,9 @@ class TaxRulePackVersion(_ScheduleMixin, _PolicyApprovalMixin, Base):
     # overlap (Phase 8 PR 2): enforced in the service and, on Postgres, by
     # ex_tax_rule_pack_active_ranges.
     __table_args__ = (
-        UniqueConstraint("code", "version", name="uq_tax_rule_pack_versions_code_version"),
+        # 28 Dec 2026, item 47: a withdrawn draft does not use the version up; it may be registered again.
+        Index("uq_tax_rule_pack_versions_code_version", "code", "version", unique=True,
+              sqlite_where=text("status <> 'WITHDRAWN'"), postgresql_where=text("status <> 'WITHDRAWN'")),
     )
 
 

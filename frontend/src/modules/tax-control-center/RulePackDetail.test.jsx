@@ -127,7 +127,7 @@ describe("sticky actions (item 33)", () => {
   it("shows only what the role may do now", async () => {
     await show(REVIEWER, pack({ status: "VALIDATED" }));
     expect(bar().className).toMatch(/sticky -bottom-4/);
-    expect(names(bar())).toEqual(["Validate", "Run regression again", "Submit for approval"]);
+    expect(names(bar())).toEqual(["Validate", "Run regression again", "Submit for approval", "Withdraw draft"]);
     cleanup();
     await show(PUBLISHER, pack({ status: "APPROVED" }));
     expect(names(bar())).toEqual(["Publish"]);
