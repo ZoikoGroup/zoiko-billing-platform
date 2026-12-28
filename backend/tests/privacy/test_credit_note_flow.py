@@ -255,3 +255,64 @@ def test_101_the_fee_keeps_its_currency_when_the_base_currency_changes(uk):
     uk.db.expire_all()
     assert cfg.late_payment_fee_currency == "INR" and uk.db.get(DunningLevel, level.id).fee_currency == "INR"
     assert svc.update_configuration(uk.org_id, admin, late_payment_fee_flat=D(5)).late_payment_fee_currency == "GBP"
+
+
+# ── 100: the company's legal name heads every governed document ──────────────────────────────────────────────────
+
+@pytest.mark.parametrize("default_company", [False, True])
+def test_100_every_governed_document_is_headed_by_the_legal_name_never_by_na(uk, default_company):
+    """The organization's company name and the company's display name are both "NA"; its legal name is not."""
+    from app.modules.billing.models import BillingConfiguration, BillingCustomer, Refund, RefundMethod, RefundType
+    from app.modules.billing.services.pdf_service import generate_refund_pdf
+    from app.modules.tax.legal_entity_service import LegalEntityService
+    from tests.privacy.test_uk_vat_full_check import QUO, lines, pdf_text
+
+    cust = customer(uk)
+    c = uk.as_("maker")
+    inv_id = sent(uk, cust, [("SaaS", "100.00", "1")])
+    if default_company:
+        LegalEntityService(uk.db).get_default_entity(uk.org_id).is_default = False
+        uk.db.flush()
+        uk.uk1.is_default = True
+    uk.uk1.display_name = "NA"
+    config = uk.db.query(BillingConfiguration).filter_by(organization_id=uk.org_id).one()
+    config.company_name = "NA"
+    uk.db.commit()
+
+    def headed(pdf):
+        assert pdf.splitlines()[0].strip() == "Zoiko Test UK Ltd", pdf[:200]
+        assert "Zoiko Test UK Ltd via Zoiko Billing" in pdf or "via Zoiko Billing" not in pdf, pdf
+        assert "NA" not in [ln.strip() for ln in pdf.splitlines()] and "NA via" not in pdf and "from NA" not in pdf, pdf
+
+    headed(download(uk, "invoices", inv_id))
+
+    note = propose(uk, inv_id, "0.5")
+    headed(download(uk, "credit-notes", note["credit_note_id"]))
+    ok(uk.as_("finance").post(f"{CN}/{note['credit_note_id']}/approve", params={"reason": "Checked against the order"}))
+    ok(uk.as_("maker").post(f"{CN}/{note['credit_note_id']}/issue", params={"apply": True}))
+
+    item = ok(c.get(f"{INV}/{inv_id}/items"))[0]
+    debit = ok(uk.as_("maker").post(f"{T}/invoices/{inv_id}/debit-notes", json={
+        "lines": [{"invoice_item_id": item["id"], "net_amount": "10.00"}], "reason": "Additional usage"}), 201)
+    headed(download(uk, "debit-notes", debit["id"]))
+
+    c = uk.as_("maker")
+    q = ok(c.post(QUO, json={"customer_id": cust["id"], "seller_entity_id": uk.uk1.id, "currency": "GBP",
+                             "valid_until": (TODAY + timedelta(days=30)).isoformat()}), 201)
+    ok(c.post(f"{QUO}/{q['id']}/items/bulk", json={"items": lines(uk, ("SaaS", "100.00", "1"))}), 201)
+    ok(c.post(f"{QUO}/{q['id']}/recalculate"))
+    ok(c.post(f"{QUO}/{q['id']}/send"))
+    headed(uk.mails[-1].pdf)
+
+    pay(uk, cust, inv_id, "10.00")                                         # the receipt is an email
+    refund = Refund(organization_id=uk.org_id, customer_id=cust["id"], invoice_id=inv_id, refund_number="REF-1", amount=D("5"),
+                    currency="GBP", refund_method=RefundMethod.BANK_TRANSFER, refund_type=RefundType.PARTIAL,
+                    reason="Goodwill")
+    uk.db.add(refund)
+    uk.db.flush()
+    headed(pdf_text(generate_refund_pdf(refund, uk.db.get(BillingCustomer, cust["id"]), config)))
+
+    assert len(uk.mails) >= 4
+    for mail in uk.mails[1:]:                                              # credit note, quotation, receipt
+        assert mail.sender.startswith("Zoiko Test UK Ltd"), mail.sender
+        assert "from NA" not in mail.subject and "by NA" not in mail.subject and "Zoiko Test UK Ltd" in mail.text, mail.text

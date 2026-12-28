@@ -4,7 +4,7 @@ An organization can have several companies (seller legal entities). A customer m
 organization: on the PDF, in the email and on the public page. Billing Settings holds one set of details, those of the
 organization's own (default) company, so this module puts the issuing company's details over them:
 
-  * a further company (not the default), or any company on governed tax: its trading or legal name, address and tax number;
+  * a further company (not the default), or any company on governed tax: its name (the legal name on governed tax), address and tax number;
   * the default company on manual tax: Billing Settings as before (that is where its details are kept).
 
 Read-only. Nothing is stored: an issued invoice's record, amounts and tax are never touched.
@@ -65,10 +65,15 @@ def _country_name(code: Any) -> str:
     return name(_clean(code).upper())
 
 
-def _trading_name(entity) -> str:
-    """The company's own trading name, else its legal name. The default company's record starts with the organization's
+def _heading_name(entity) -> str:
+    """A company on governed tax: always its legal name, the name on its tax documents (item 100). Its display name can be
+    anything typed at sign-up ("NA"). A manual-tax company: its own trading name, else its legal name. The default company's record starts with the organization's
     name as its display name; that is not a trading name once the legal name says something else."""
     display, legal = _clean(entity.display_name), _clean(entity.legal_name)
+    from app.modules.tax.enums import EntityTaxRegime
+
+    if legal and entity.tax_regime == EntityTaxRegime.GOVERNED:
+        return legal
     if not display or display == legal or not legal:
         return display or legal
     from app.modules.organizations.models import Organization
@@ -85,7 +90,7 @@ def _details(entity) -> dict:
     label = _clean(entity.primary_tax_id_type)
     number = _clean(entity.primary_tax_id) or None
     kind = label.upper()
-    out = {"company_name": _trading_name(entity), "legal_name": _clean(entity.legal_name)}
+    out = {"company_name": _heading_name(entity), "legal_name": _clean(entity.legal_name)}
     if _clean(entity.address_line1) or not entity.is_default:
         out.update(address_line1=entity.address_line1, address_line2=entity.address_line2, city=entity.city, state=None,
                    postal_code=entity.postal_code, country=_country_name(entity.country_code) or None)
