@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.capabilities import require_any_capability, require_capability
 from app.core.dependencies import get_current_user
-from app.core.exceptions import BadRequestException, ForbiddenException
+from app.core.exceptions import BadRequestException, ConflictException, ForbiddenException
 from app.database import get_db
 from app.modules.tax.enums import JurisdictionLevel, RedistributionPermission, StagedRateStatus, StagingOrigin
 from app.modules.tax.pagination import PageParams, decode_cursor, encode_cursor, paginate
@@ -759,6 +759,7 @@ for _action, _cap, _step_up in (("validate", "tax_registry.write", False), ("sub
 
 @admin_router.get("/rule-packs/catalogue", summary="Native rule packs available in code, with their declarations")
 def rule_pack_catalogue(db: Session = Depends(get_db), _user=Depends(require_capability("tax_registry.read"))):
+    from app.modules.tax.engines import rule_pack_class
     from app.modules.tax.rule_pack_integrity import coded_versions
 
     registered = {}
@@ -769,7 +770,9 @@ def rule_pack_catalogue(db: Session = Depends(get_db), _user=Depends(require_cap
         declared = pack.declaration()
         declared["source_dependencies"] = [source_dependency_status(db, ref) for ref in pack.source_refs]
         # Every coded version (24 Dec 2026, item 23), and whether the registry has it yet.
-        declared["versions"] = [{**v, "registered": v["version"] in registered.get(code, set())} for v in coded_versions(code)]
+        declared["versions"] = [{**v, "registered": v["version"] in registered.get(code, set()),
+                                 "source_refs": list(getattr(rule_pack_class(code, v["version"]), "source_refs", ()) or ())}
+                                for v in coded_versions(code)]
         items.append(declared)
     return {"items": items}
 
@@ -1299,6 +1302,11 @@ def run_regression(subject_kind: str, subject_id: int, db: Session = Depends(get
                    current_user=Depends(require_capability("tax_registry.write"))):
     from app.modules.tax.regression.runner import build_report, currency_problem, view_report
 
+    if subject_kind == "rule_pack":                      # a published or closed version is read-only (item 45)
+        pack = RulePackService(db).get(subject_id)
+        if pack.status in (PlatformVersionStatus.ACTIVE, PlatformVersionStatus.SUPERSEDED,
+                           PlatformVersionStatus.ROLLED_BACK, PlatformVersionStatus.REJECTED):
+            raise ConflictException(f"This version is {pack.status.name}: its regression report can't be run again.")
     row = build_report(db, subject_kind, subject_id, current_user.id)
     db.commit()
     return {**view_report(row), "current_problem": currency_problem(db, subject_kind, subject_id)}

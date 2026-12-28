@@ -191,6 +191,8 @@ def decide_fixture(db: Session, *, actor, version_id: int, fixture_id: str, deci
     if decision not in ("sign", "reject"):
         raise BadRequestException("decision must be 'sign' or 'reject'.")
     row = _pack(db, version_id)
+    if row.status not in _UNPUBLISHED:
+        raise ConflictException(f"This version is {row.status.name}: its fixtures are decided and can't be signed or rejected.")
     if actor.id in _drafter_ids(row):
         raise ForbiddenException("The person who drafted this pack cannot sign or reject its fixtures (maker-checker).")
     name, full = next(((n, f) for n, f in _load() if f["id"] == fixture_id and _applies(f, row)), (None, None))

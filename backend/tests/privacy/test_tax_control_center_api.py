@@ -90,8 +90,11 @@ def test_inbox_reflects_maker_checker_per_item(db_session, client_for, world):
     items = _by_kind(body["items"])
     assert set(items) == {"staged_rate", "tax_code_set", "rule_pack", "market_availability"}
     assert all(set(i) == ITEM_FIELDS for i in body["items"]) and body["next_cursor"] is None
-    for kind in ("tax_code_set", "rule_pack", "market_availability"):
+    for kind in ("tax_code_set", "market_availability"):
         assert items[kind]["can_approve"] is True and items[kind]["reason_if_not"] is None
+    assert items["rule_pack"]["can_approve"] is False                    # its fixtures are not signed (28 Dec 2026)
+    assert items["rule_pack"]["reason_if_not"].startswith("Approve needs all fixtures signed · 0 signed · ")
+    for kind in ("tax_code_set", "rule_pack", "market_availability"):
         assert items[kind]["submitted_by"] == world["reviewer"].id and items[kind]["submitted_at"]
     assert items["staged_rate"]["can_approve"] is False                  # the publisher prepared it
     assert "different person" in items["staged_rate"]["reason_if_not"]

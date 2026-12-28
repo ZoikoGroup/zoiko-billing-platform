@@ -19,6 +19,7 @@ from app.modules.tax.enums import PlatformVersionStatus, TaxOperatingMode
 from app.modules.tax.policy_models import TaxMarketAvailabilityVersion, TaxRulePackVersion, code_version_of
 from app.modules.tax.policy_service import source_dependency_status, view_rule_pack
 from app.modules.tax.registry_models import TaxJurisdiction
+from app.modules.tax.rule_pack_signoff import fixture_counts
 
 OK, FAILED, MANUAL = "OK", "FAILED", "MANUAL"
 
@@ -39,14 +40,34 @@ def live_sources(db: Session, row: TaxRulePackVersion) -> list:
     return [source_dependency_status(db, ref) for ref in declared_sources(row)]
 
 
+def _people(db: Session, view: dict) -> dict:
+    """{user id: "Name (email)"} for everyone the version names, so the panel never shows a raw id. Someone who has left
+    the tax team is still named: the staff list the screen loads holds current tax staff only."""
+    from app.core.people import person_label
+    from app.modules.auth.models import User
+
+    ids = {view.get(k) for k in ("created_by_user_id", "maker_user_id", "checker_user_id", "publisher_user_id", "scheduled_by_user_id")}
+    for nested in (view.get("pending_cancellation"), view.get("rollback")):
+        ids |= {v for k, v in (nested or {}).items() if k in ("proposed_by", "decided_by")}
+    return {uid: person_label(db.get(User, uid), "a removed account") for uid in ids - {None}}
+
+
+def _versions_in_use(db: Session, row: TaxRulePackVersion) -> list:
+    """The other published versions of the same pack, so a draft beside them is never read as the one in force."""
+    return [v for (v,) in db.query(TaxRulePackVersion.version).filter(
+        TaxRulePackVersion.code == row.code, TaxRulePackVersion.status == PlatformVersionStatus.ACTIVE,
+        TaxRulePackVersion.id != row.id).order_by(TaxRulePackVersion.id)]
+
+
 def panel_view(db: Session, row: TaxRulePackVersion, registered: Optional[set] = None) -> dict:
     """The one shape every rule-pack response has, so nothing is blank after registering or validating."""
     from app.modules.tax.rule_pack_integrity import newer_unregistered, runs_view
 
     if registered is None:
         registered = {str(v) for (v,) in db.query(TaxRulePackVersion.version).filter(TaxRulePackVersion.code == row.code)}
-    return {**view_rule_pack(row), "runs": runs_view(row), "newer_code_versions": newer_unregistered(row.code, registered),
-            "live_sources": live_sources(db, row)}
+    view = view_rule_pack(row)
+    return {**view, "people": _people(db, view), "versions_in_use": _versions_in_use(db, row), "runs": runs_view(row),
+            "newer_code_versions": newer_unregistered(row.code, registered), "live_sources": live_sources(db, row)}
 
 
 # ── checklist ──────────────────────────────────────────────────────────
@@ -109,17 +130,6 @@ def _market_item(db: Session, row: TaxRulePackVersion) -> dict:
 def _label_class(name: str) -> str:
     side, _, what = str(name).partition("_")
     return f"{side} {_words(what)}"
-
-
-def fixture_counts(db: Session, row: TaxRulePackVersion) -> dict:
-    """Signed / rejected / pending over this version's fixtures (no case is run here)."""
-    from app.modules.tax import rule_pack_review as rpr
-
-    latest = rpr.counting_decisions(db, row)
-    ids = [f["fixture_id"] for f in rpr.signable_fixtures(row)]
-    signed = sum(1 for i in ids if latest.get(i, {}).get("decision") == "signed")
-    rejected = sum(1 for i in ids if latest.get(i, {}).get("decision") == "rejected")
-    return {"total": len(ids), "signed": signed, "rejected": rejected, "pending": len(ids) - signed - rejected}
 
 
 def _people_item(db: Session, row: TaxRulePackVersion) -> dict:
