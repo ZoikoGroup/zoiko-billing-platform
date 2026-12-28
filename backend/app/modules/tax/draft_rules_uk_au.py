@@ -4,7 +4,7 @@ Draft prepared by engineering - not tax advice - pending Tax Lead review.
 
 This is a REVIEW artifact, not an engine input. Nothing in the determination path imports it, so it can never change a
 calculation (a test proves that). The native packs it describes (``GB-VAT-DOMESTIC-SERVICES`` and
-``AU-GST-DOMESTIC-SERVICES``, GB versions 1 to 3, AU versions 1 and 2) already exist in ``rule_packs/``; they hold no rates, and they are
+``AU-GST-DOMESTIC-SERVICES``, GB versions 1 to 3, AU versions 1 to 3) already exist in ``rule_packs/``; they hold no rates, and they are
 unusable until the Tax Lead publishes them through the maker-checker flow (RulePackService).
 
 Every rule cites rows of ``docs/tax-implementation/sources/SOURCE_REGISTER.csv``. ``cited_value`` is copied only from a
@@ -54,19 +54,28 @@ DRAFT_RULES: List[dict] = [
     _r("UK-R12", "GB", "effective dates", "Rates and pack versions are effective-dated; the tax date selects the version.",
        "standard rate 20% from 4 January 2011", ["UK-01"], "registry rate versions and RulePackService (valid_from / valid_to)"),
     _r("UK-R13", "GB", "FX for VAT", "EMPTY", None, ["UK-09"], NI, "Source refused (403) and the old collection is withdrawn. Fetch the trade-tariff exchange rates page."),
-    # ── Australia: the ATO refused every fetch, so no value is cited ──
-    _r("AU-R01", "AU", "GST rate", "EMPTY", None, ["AU-01"], f"{AU_PACK} v1, v2 (rate comes from a published registry row)", "Fetch the ATO GST page."),
-    _r("AU-R02", "AU", "B2C imported services and digital products (non-resident regime)", "EMPTY", None, ["AU-02"], NI,
-       "Fetch the ATO page on GST on imported services and digital products."),
-    _r("AU-R03", "AU", "B2B, GST-registered business customer", "EMPTY", None, ["AU-02"], NI, "Same source as AU-R02."),
-    _r("AU-R04", "AU", "GST-free export of services", "EMPTY", None, ["AU-05"], f"{AU_PACK} v2 (GST_FREE row, only for domestic scope; exports are NOT_IMPLEMENTED)"),
-    _r("AU-R05", "AU", "tax invoice requirements", "EMPTY", None, ["AU-03"], NI),
-    _r("AU-R06", "AU", "registration threshold", "EMPTY", None, ["AU-04"], NI),
-    _r("AU-R07", "AU", "rounding", "EMPTY", None, ["AU-06"], f"{AU_PACK}: engineering PROPOSAL for the Tax Lead to confirm", "URL itself unconfirmed."),
-    _r("AU-R08", "AU", "FX for GST", "EMPTY", None, ["AU-07"], NI, "URL itself unconfirmed."),
-    _r("AU-R09", "AU", "ABN rules and lookup", "EMPTY", None, ["AU-08", "AU-09"], "vendor kit for ABN Lookup (needs a GUID)"),
+    # ── Australia: values copied from the originals captured on 28 Dec 2026 ──
+    _r("AU-R01", "AU", "GST rate", "Taxable sales are charged GST at the rate the Act states.", "10%", ["AU-01", "AU-10"],
+       f"{AU_PACK} v1, v2, v3 (rate comes from a published registry row)", "AU-10 s 9-70, Vol 1 p.56; the Act commences on 1 July 2000 (s 1-2)."),
+    _r("AU-R02", "AU", "B2C imported services and digital products (non-resident regime)",
+       "A non-resident's sales of digital products to Australian consumers can be subject to GST.", None, ["AU-02"], NI,
+       "Not the pilot: v3 covers an Australian seller only."),
+    _r("AU-R03", "AU", "B2B, GST-registered business customer",
+       "An Australian seller charges a GST-registered Australian business the same way as a consumer.", None, ["AU-01", "AU-10"],
+       f"{AU_PACK} v3 (same outcome for both)", "The exception on AU-02 p.14 is for non-resident sellers."),
+    _r("AU-R04", "AU", "GST-free export of services", "A service is usually GST-free if its recipient is outside Australia; conditions apply.",
+       None, ["AU-05"], f"{NI}: a buyer outside Australia is held (NOT_DETERMINED)", "AU-05 p.10 and p.11 word the conditions differently; the law is s 38-190."),
+    _r("AU-R05", "AU", "tax invoice requirements", "A tax invoice shows the 7 details, and the buyer's identity or ABN from $1,000.",
+       "$1,000", ["AU-03", "AU-10"], "au_gst_document.py (printed, and checked before issue)", "See docs/tax-implementation/AU_TAX_INVOICE_CHECK.md."),
+    _r("AU-R06", "AU", "registration threshold", "Registration is required from the GST turnover threshold.", "$75,000", ["AU-04", "AU-17"], NI,
+       "Information only; the engine does not test turnover."),
+    _r("AU-R07", "AU", "rounding", "GST is added up unrounded and rounded once per invoice, half a cent upwards (the total invoice rule).",
+       "rounding 0.5 cents upwards", ["AU-06", "AU-10"], f"{AU_PACK} v1, v2, v3: PER_DOCUMENT / HALF_UP", "s 9-90(2)(a), AU-10 Vol 1 p.59. The taxable supply rule is the other permitted choice."),
+    _r("AU-R08", "AU", "FX for GST", "The value of a taxable supply is expressed in Australian currency.", None, ["AU-07"], f"{NI}: a document not in AUD is held"),
+    _r("AU-R09", "AU", "ABN rules and lookup", "An ABN is 11 digits whose check digits pass the modulus 89 calculation.", None, ["AU-08", "AU-09"],
+       "check_abn (company setup and before issue); ABN Lookup itself is switched off"),
     _r("AU-R10", "AU", "registration dependency", "A seller entity with no approved AU activation gets NOT_DETERMINED, never 0%.",
-       None, ["AU-04"], f"{AU_PACK} (activation required) and the issuance gate", "The threshold value itself is EMPTY."),
+       None, ["AU-04"], f"{AU_PACK} (activation required) and the issuance gate", "The threshold is AU-R06."),
     _r("AU-R11", "AU", "effective dates", "Rates and pack versions are effective-dated; the tax date selects the version.", None,
        ["AU-01"], "registry rate versions and RulePackService (valid_from / valid_to)"),
 ]
