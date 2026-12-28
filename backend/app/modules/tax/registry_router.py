@@ -26,7 +26,7 @@ from app.core.capabilities import require_any_capability, require_capability
 from app.core.dependencies import get_current_user
 from app.core.exceptions import BadRequestException, ConflictException, ForbiddenException
 from app.database import get_db
-from app.modules.tax.enums import JurisdictionLevel, RedistributionPermission, StagedRateStatus, StagingOrigin
+from app.modules.tax.enums import JurisdictionLevel, RedistributionPermission, StagedRateStatus, StagingOrigin, TransactionClass
 from app.modules.tax.pagination import PageParams, decode_cursor, encode_cursor, paginate
 from app.modules.tax.registry_models import TaxLegalSourceRevision, TaxRateStaging
 from app.modules.tax.registry_schemas import (
@@ -170,6 +170,9 @@ def staged_view(row, context: Optional[dict] = None) -> dict:
         session = object_session(row)
         context = _staged_context(session, [row]).get(row.id, {}) if session is not None else {}
     data.update(context)
+    from app.modules.tax.draft_hygiene import withdrawal_of
+
+    data["withdrawal"] = withdrawal_of(row, "TaxRateStaging")
     return data
 
 
@@ -405,6 +408,7 @@ def list_staged_rates(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     cursor: Optional[str] = Query(None, max_length=512, description="next_cursor of the previous page"),
+    include_withdrawn: bool = False,
     db: Session = Depends(get_db),
     _user=Depends(require_capability("tax_registry.read")),
 ):
@@ -412,6 +416,8 @@ def list_staged_rates(
     query = db.query(TaxRateStaging)
     if status_filter is not None:
         query = query.filter(TaxRateStaging.status == status_filter)
+    elif not include_withdrawn:
+        query = query.filter(TaxRateStaging.status != StagedRateStatus.WITHDRAWN)
     if country or tax_code:
         from sqlalchemy import func, or_
 
@@ -588,6 +594,21 @@ def reject_staged_rate(
     return staged_view(row)
 
 
+@admin_router.post("/staged-rates/{staged_id}/withdraw", response_model=StagedRateResponse,
+                   summary="Withdraw a staged rate that was never submitted")
+def withdraw_staged_rate(
+    staged_id: int,
+    data: RejectRateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_capability("tax_registry.read")),
+):
+    reason = require_decision_reason(data.reason, "withdraw")
+    row = TaxRegistryPipeline(db).withdraw(actor=current_user, staged_id=staged_id, reason=reason)
+    db.commit()
+    db.refresh(row)
+    return staged_view(row)
+
+
 @admin_router.post("/staged-rates/{staged_id}/publish", response_model=PublishedRateResponse)
 def publish_staged_rate(
     staged_id: int,
@@ -613,6 +634,7 @@ def publish_staged_rate(
 @admin_router.get("/market-availability", summary="List market availability versions")
 def list_market_availability(
     status_filter: Optional[PlatformVersionStatus] = Query(None, alias="status"),
+    include_withdrawn: bool = False,
     page: PageParams = Depends(),
     db: Session = Depends(get_db),
     _user=Depends(require_capability("tax_registry.read")),
@@ -620,8 +642,19 @@ def list_market_availability(
     q = db.query(TaxMarketAvailabilityVersion)
     if status_filter is not None:
         q = q.filter(TaxMarketAvailabilityVersion.status == status_filter)
+    elif not include_withdrawn:
+        q = q.filter(TaxMarketAvailabilityVersion.status != PlatformVersionStatus.WITHDRAWN)
     rows, next_cursor = paginate(q.order_by(TaxMarketAvailabilityVersion.id).all(), page)
     return {"items": [view_availability(r) for r in rows], "next_cursor": next_cursor}
+
+
+@admin_router.get("/market-availability/class-support",
+                  summary="Which active rule pack and published tax code support a transaction class")
+def market_class_support(jurisdiction_id: int, tax_type_id: int, transaction_class: TransactionClass,
+                         db: Session = Depends(get_db), _user=Depends(require_capability("tax_registry.read"))):
+    from app.modules.tax.draft_hygiene import class_support
+
+    return class_support(db, jurisdiction_id=jurisdiction_id, tax_type_id=tax_type_id, transaction_class=transaction_class)
 
 
 @admin_router.post("/market-availability", status_code=status.HTTP_201_CREATED, summary="Draft a market availability version")
@@ -688,8 +721,11 @@ for _action, _cap, _step_up in (("validate", "tax_registry.write", False), ("sub
 
 @admin_router.get("/tax-code-sets", summary="List tax-code set versions")
 def list_tax_code_sets(page: PageParams = Depends(), db: Session = Depends(get_db),
-                       _user=Depends(require_capability("tax_registry.read"))):
-    rows, next_cursor = paginate(db.query(TaxCodeSetVersion).order_by(TaxCodeSetVersion.id).all(), page)
+                       _user=Depends(require_capability("tax_registry.read")), include_withdrawn: bool = False):
+    q = db.query(TaxCodeSetVersion)
+    if not include_withdrawn:
+        q = q.filter(TaxCodeSetVersion.status != PlatformVersionStatus.WITHDRAWN)
+    rows, next_cursor = paginate(q.order_by(TaxCodeSetVersion.id).all(), page)
     return {"items": [view_code_set(db, r) for r in rows], "next_cursor": next_cursor}
 
 
@@ -763,7 +799,8 @@ def rule_pack_catalogue(db: Session = Depends(get_db), _user=Depends(require_cap
     from app.modules.tax.rule_pack_integrity import coded_versions
 
     registered = {}
-    for code, version in db.query(TaxRulePackVersion.code, TaxRulePackVersion.version):
+    for code, version in db.query(TaxRulePackVersion.code, TaxRulePackVersion.version).filter(
+            TaxRulePackVersion.status != PlatformVersionStatus.WITHDRAWN):
         registered.setdefault(code, set()).add(str(version))
     items = []
     for code, pack in sorted(RulePackService.catalogue().items()):
@@ -779,12 +816,13 @@ def rule_pack_catalogue(db: Session = Depends(get_db), _user=Depends(require_cap
 
 @admin_router.get("/rule-packs", summary="List rule-pack registry versions")
 def list_rule_packs(page: PageParams = Depends(), db: Session = Depends(get_db),
-                    _user=Depends(require_capability("tax_registry.read"))):
+                    _user=Depends(require_capability("tax_registry.read")), include_withdrawn: bool = False):
     all_rows = db.query(TaxRulePackVersion).order_by(TaxRulePackVersion.id).all()
-    registered = {}
+    registered = {r.code: set() for r in all_rows}
     for r in all_rows:
-        registered.setdefault(r.code, set()).add(str(r.version))
-    rows, next_cursor = paginate(all_rows, page)
+        if r.status != PlatformVersionStatus.WITHDRAWN:
+            registered[r.code].add(str(r.version))
+    rows, next_cursor = paginate([r for r in all_rows if include_withdrawn or r.status != PlatformVersionStatus.WITHDRAWN], page)
     # Items 23 to 25: which coded pack each row runs, newer coded versions, and its own sources live. Read-only.
     return {"items": [panel_view(db, r, registered[r.code]) for r in rows], "next_cursor": next_cursor}
 
@@ -993,6 +1031,26 @@ for _action, _cap, _step_up in (("validate", "tax_registry.write", False), ("sub
 # submitting TAX_REVIEWER) proposes with a reason; a different TAX_PUBLISHER
 # approves with MFA step-up. Approving returns the version to APPROVED.
 # ═════════════════════════════════════════════════════════════════════════
+
+# 28 Dec 2026, item 47: withdraw a draft nobody submitted. Open to the person who drafted it and to Tax Reviewers, so the
+# route needs only the read capability; the service checks who. No MFA: nothing in force changes.
+def _withdraw(service, view):
+    def handler(version_id: int, data: Optional[PolicyActionRequest] = None, db: Session = Depends(get_db),
+                current_user=Depends(require_capability("tax_registry.read"))):
+        reason = require_decision_reason(data.reason if data else None, "withdraw")
+        row = service(db).withdraw(actor=current_user, version_id=version_id, reason=reason)
+        db.commit()
+        return view(db, row)
+    return handler
+
+
+for _path, _service, _view, _noun in (
+        ("tax-code-sets", TaxCodeSetService, view_code_set, "tax-code set version"),
+        ("market-availability", MarketAvailabilityService, lambda _db, row: view_availability(row), "market availability version"),
+        ("rule-packs", RulePackService, lambda db, row: panel_view(db, row), "rule-pack version")):
+    admin_router.add_api_route(f"/{_path}/{{version_id}}/withdraw", _withdraw(_service, _view), methods=["POST"],
+                               summary=f"Withdraw a {_noun} that was never submitted")
+
 
 def _cancel_schedule(kind: str):
     def handler(version_id: int, data: ActivationCancelRequest, db: Session = Depends(get_db),
@@ -1305,7 +1363,8 @@ def run_regression(subject_kind: str, subject_id: int, db: Session = Depends(get
     if subject_kind == "rule_pack":                      # a published or closed version is read-only (item 45)
         pack = RulePackService(db).get(subject_id)
         if pack.status in (PlatformVersionStatus.ACTIVE, PlatformVersionStatus.SUPERSEDED,
-                           PlatformVersionStatus.ROLLED_BACK, PlatformVersionStatus.REJECTED):
+                           PlatformVersionStatus.ROLLED_BACK, PlatformVersionStatus.REJECTED,
+                           PlatformVersionStatus.WITHDRAWN):
             raise ConflictException(f"This version is {pack.status.name}: its regression report can't be run again.")
     row = build_report(db, subject_kind, subject_id, current_user.id)
     db.commit()

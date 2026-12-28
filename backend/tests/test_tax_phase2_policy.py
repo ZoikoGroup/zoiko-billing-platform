@@ -300,7 +300,7 @@ def test_tenant_config_mode_fails_closed(w):
     with pytest.raises(BadRequestException, match="does not permit tenant-configured"):
         approve(w, act)                                                # record exists, flag false
     publish_availability(w, mode=TaxOperatingMode.REFERENCE_ONLY, permitted=True,
-                         gates={MarketGate.LEGAL_AUTHORITY_AND_USAGE_RIGHTS.name: {"status": "PASSED", "evidence_ref": "EV"}})
+                         gates={MarketGate.LEGAL_AUTHORITY_AND_USAGE_RIGHTS.name: {"status": "PASSED", "evidence_ref": "EV-LEGAL-1"}})
     approved = approve(w, act)
     assert view_activation(approved)["verification_label"] == TENANT_CONFIG_LABEL
     with pytest.raises(BadRequestException, match="own legal source"):

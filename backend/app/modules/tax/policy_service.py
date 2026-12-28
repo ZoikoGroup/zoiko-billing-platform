@@ -100,7 +100,8 @@ def _guard_policy_versions(session, flush_context, instances):
             old_status = _committed(obj, "status")
             if old_status not in EDITABLE_PLATFORM_STATUSES and changed & set(_CONTENT[type(obj)]):
                 raise RegistryImmutabilityError(f"{type(obj).__name__} {obj.id} content is frozen once submitted.")
-            if old_status in (PlatformVersionStatus.SUPERSEDED, PlatformVersionStatus.ROLLED_BACK) and changed:
+            if old_status in (PlatformVersionStatus.SUPERSEDED, PlatformVersionStatus.ROLLED_BACK,
+                              PlatformVersionStatus.WITHDRAWN) and changed:
                 raise RegistryImmutabilityError(
                     f"{type(obj).__name__} {obj.id} is {old_status.name.lower()} and immutable.")
             allowed = {"status", "superseded_at"}
@@ -156,6 +157,11 @@ class _VersionWorkflow:
     def errors(self, row) -> list[str]:
         raise NotImplementedError
 
+    def _draft_errors(self, row) -> list[str]:
+        """Checks for a version its maker can still correct: validate and submit only. A version already submitted is
+        frozen, so approving, publishing or a scheduled activation never fails on one of these."""
+        return []
+
     def describe(self, row) -> dict:
         raise NotImplementedError
 
@@ -173,7 +179,7 @@ class _VersionWorkflow:
     def validate(self, *, actor_id: Optional[int], version_id: int):
         row = self.get(version_id)
         self._require_editable(row)
-        errors = self.errors(row)
+        errors = self.errors(row) + self._draft_errors(row)
         row.validation_errors = errors or None
         row.status = PlatformVersionStatus.VALIDATION_FAILED if errors else PlatformVersionStatus.VALIDATED
         self.db.flush()
@@ -184,7 +190,7 @@ class _VersionWorkflow:
         row = self.get(version_id)
         if row.status != PlatformVersionStatus.VALIDATED:
             raise RegistryStateError(f"{self.entity_type} {row.id} is {row.status.name}; validate it before submitting.")
-        errors = self.errors(row)
+        errors = self.errors(row) + self._draft_errors(row)
         if errors:
             raise RegistryStateError("Validation no longer passes: " + "; ".join(errors))
         current = self.current_for(row)
@@ -200,6 +206,16 @@ class _VersionWorkflow:
         self.db.flush()
         self._log(actor_id, PlatformAuditAction.UPDATE, row, reason=reason,
                   metadata={"submitted": True, "approval_request_id": request.id})
+        return row
+
+    def withdraw(self, *, actor, version_id: int, reason: str):
+        """28 Dec 2026, item 47: throw a never-submitted draft away. The record stays, as WITHDRAWN."""
+        from app.modules.tax.draft_hygiene import withdraw
+
+        row = self.get(version_id)
+        withdraw(self.db, self.audit, actor=actor, row=row, reason=reason, entity_type=self.entity_type,
+                 editable=EDITABLE_PLATFORM_STATUSES, withdrawn=PlatformVersionStatus.WITHDRAWN,
+                 submitted=row.submitted_at is not None)
         return row
 
     def _assert_not_maker(self, row, actor_id: int, action: str):
@@ -479,6 +495,12 @@ class MarketAvailabilityService(_VersionWorkflow):
                 errors.append("tenant_config_permitted requires gate LEGAL_AUTHORITY_AND_USAGE_RIGHTS PASSED.")
         return errors
 
+    def _draft_errors(self, row: TaxMarketAvailabilityVersion) -> list[str]:
+        """Item 49: an evidence reference must be one. An empty one is already reported by ``errors``."""
+        from app.modules.tax.draft_hygiene import evidence_problems
+
+        return [p for p in evidence_problems(row.gates) if not p.endswith("without an evidence reference.")]
+
     def describe(self, row) -> dict:
         return {
             "id": row.id, "jurisdiction_id": row.jurisdiction_id, "tax_type_id": row.tax_type_id,
@@ -502,6 +524,13 @@ class TaxCodeSetService(_VersionWorkflow):
         code = (code or "").strip().upper()
         if not code:
             raise BadRequestException("A code-set name is required.")
+        # Item 46: a new draft starts from the PUBLISHED set, so codes in a set still open would be lost when both publish.
+        from app.modules.tax.draft_hygiene import open_code_set
+
+        still_open = open_code_set(self.db, code)
+        if still_open is not None:
+            raise RegistryStateError(f"{code} v{still_open.version} is still open: add codes to it, or wait until it is "
+                                     "published or rejected.")
         latest = self.db.query(func.max(TaxCodeSetVersion.version)).filter(TaxCodeSetVersion.code == code).scalar()
         row = TaxCodeSetVersion(code=code, version=(latest or 0) + 1, notes=notes, created_by_user_id=actor_id,
                                 created_at=utcnow(), status=PlatformVersionStatus.PENDING_REVIEW)
@@ -632,8 +661,9 @@ class RulePackService(_VersionWorkflow):
             raise BadRequestException(f"No native rule pack {code!r}{f' version {version}' if version else ''} "
                                       "is registered in code.")
         declared = pack.declaration()
-        existing = self.db.query(TaxRulePackVersion).filter(TaxRulePackVersion.code == pack.code,
-                                                            TaxRulePackVersion.version == pack.version).first()
+        existing = self.db.query(TaxRulePackVersion).filter(
+            TaxRulePackVersion.code == pack.code, TaxRulePackVersion.version == pack.version,
+            TaxRulePackVersion.status != PlatformVersionStatus.WITHDRAWN).first()      # a withdrawn draft may be redone
         if existing is not None:
             raise RegistryStateError(f"{pack.code} version {pack.version} is already registered (id {existing.id}).")
         row = TaxRulePackVersion(
@@ -867,6 +897,12 @@ def view_cancellation(c: TaxActivationCancellation) -> dict:
             "decision_reason": c.decision_reason, "created_at": c.created_at}
 
 
+def _withdrawal(row, entity_type: str) -> Optional[dict]:
+    from app.modules.tax.draft_hygiene import withdrawal_of
+
+    return withdrawal_of(row, entity_type)
+
+
 def view_rule_pack(row: TaxRulePackVersion) -> dict:
     from app.modules.tax.rule_pack_integrity import integrity_of
 
@@ -885,6 +921,7 @@ def view_rule_pack(row: TaxRulePackVersion) -> dict:
         "created_at": row.created_at, "submitted_at": row.submitted_at, "approved_at": row.approved_at,
         "published_at": row.published_at, "superseded_at": row.superseded_at,
         "rejection_reason": row.rejection_reason,
+        "withdrawal": _withdrawal(row, "TaxRulePackVersion"),
     }
 
 
@@ -955,6 +992,7 @@ def view_availability(row: TaxMarketAvailabilityVersion) -> dict:
         "published_at": row.published_at,
         "superseded_at": row.superseded_at,
         "rejection_reason": row.rejection_reason,
+        "withdrawal": _withdrawal(row, "TaxMarketAvailabilityVersion"),
     }
 
 
@@ -968,6 +1006,7 @@ def view_code_set(db: Session, row: TaxCodeSetVersion) -> dict:
         "submitted_at": row.submitted_at, "approved_at": row.approved_at,
         "published_at": row.published_at, "superseded_at": row.superseded_at,
         "rejection_reason": row.rejection_reason,
+        "withdrawal": _withdrawal(row, "TaxCodeSetVersion"),
         "codes": [view_tax_code(c) for c in db.query(TaxCode).filter(TaxCode.code_set_version_id == row.id)
                   .order_by(TaxCode.code)],
     }
