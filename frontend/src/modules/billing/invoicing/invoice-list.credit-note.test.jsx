@@ -15,7 +15,7 @@ const inv = (id, status, over = {}) => ({ id, invoice_number: `INV-${id}`, statu
 const Where = () => { const l = useLocation(); return <p>{l.pathname + l.search}</p>; };
 
 beforeEach(() => {
-  invoiceApi.list.mockResolvedValue({ items: [inv(1, "draft"), inv(2, "sent"), inv(3, "paid", { balance_due: 0, fully_credited: true }), inv(4, "cancelled")], total: 4 });
+  invoiceApi.list.mockResolvedValue({ items: [inv(1, "draft"), inv(2, "sent"), inv(3, "paid", { balance_due: 0, paid_amount: 99, fully_credited: true }), inv(4, "cancelled")], total: 4 });
   render(<MemoryRouter initialEntries={["/billing/invoices"]}><Routes><Route path="/billing/invoices" element={<InvoicingPage />} /><Route path="*" element={<Where />} /></Routes></MemoryRouter>);
 });
 
@@ -33,5 +33,6 @@ describe("credit note from the invoice list", () => {
     const table = within(await screen.findByRole("table"));
     expect(table.getByText("Credited")).toBeInTheDocument();
     expect(table.getAllByText("Paid")).toHaveLength(1);          // the column header, not a badge
+    expect(table.queryByText(/99\.00/)).not.toBeInTheDocument();       // no money came in
   });
 });
