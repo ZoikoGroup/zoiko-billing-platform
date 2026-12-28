@@ -8,7 +8,8 @@ The additional tax is computed from the ORIGINAL invoice's committed tax snapsho
 rates, the same currency decimals and rounding mode, never today's rates. Each line carries a positive
 additional net amount. The note is created ISSUED with its number allocated in the same transaction
 (document_numbering.allocate), so numbering is gap-free per seller entity, series and period; a failure
-before the commit gives the number back. Legacy (non-governed) invoices are refused here.
+before the commit gives the number back. An invoice rounded once per document (Australia, GST Act s 9-90(2)(a))
+rounds its debit note once too. Legacy (non-governed) invoices are refused here.
 Every read and write is scoped by organization_id.
 """
 from datetime import date, datetime, timezone
@@ -22,8 +23,8 @@ from app.modules.billing.debit_note_models import DebitNote, DebitNoteStatus, De
 from app.modules.billing.models import BillingAuditAction, Invoice, InvoiceItem, InvoiceStatus
 from app.modules.billing.services import document_numbering as numbering
 from app.modules.billing.services.audit_service import BillingAuditService
-from app.modules.tax.determination_service import _round
-from app.modules.tax.enums import TaxQuoteStatus
+from app.modules.tax.determination_service import _round, round_once
+from app.modules.tax.enums import RoundingRule, TaxQuoteStatus
 from app.modules.tax.models import SellerLegalEntity
 from app.modules.tax.quote_models import TaxQuote, TaxQuoteLine
 
@@ -84,7 +85,30 @@ class GovernedDebitService:
                 tax += t
             subtotal += net
             planned.append((qline, net, comps, getattr(items.get(item_id), "description", None)))
+        if quote.rounding_rule == RoundingRule.PER_DOCUMENT:             # Australia: added up unrounded, rounded once
+            by_code = {}
+            for qline, net, comps, _d in planned:
+                for comp, _t in comps:
+                    by_code.setdefault(comp.component_code, []).append(
+                        ((qline.id, comp.id), net * Decimal(comp.rate_percent) / HUNDRED))
+            shared = {}
+            for parts in by_code.values():
+                shared.update(zip([k for k, _ in parts],
+                                  round_once([t for _, t in parts], quote.currency_decimals, quote.rounding_mode)))
+            planned = [(q, net, [(c, shared[(q.id, c.id)]) for c, _ in comps], d) for q, net, comps, d in planned]
+            tax = sum(shared.values(), Decimal("0"))
         return inv, quote, planned, subtotal, tax
+
+    def require_adjustment_reason(self, organization_id: int, inv: Invoice, tax_amount, reason: str) -> None:
+        """Australia, automatic GST: a debit note that adds GST is an adjustment note and needs a brief reason (C7)."""
+        from app.modules.billing.services import au_gst_document as au
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+
+        message, blocks = au.adjustment_check(
+            self.db, organization_id, inv, BillingConfigurationService(self.db).get_configuration(organization_id),
+            tax_amount=tax_amount, reason=reason or "")
+        if message and blocks:
+            raise BadRequestException(message)
 
     def preview(self, organization_id: int, invoice_id: int, *, lines: list) -> dict:
         inv, quote, planned, subtotal, tax = self._plan(organization_id, invoice_id, lines)
@@ -99,6 +123,7 @@ class GovernedDebitService:
         if len((reason or "").strip()) < 3:
             raise BadRequestException("A debit note needs a reason.")
         inv, quote, planned, subtotal, tax = self._plan(organization_id, invoice_id, lines)
+        self.require_adjustment_reason(organization_id, inv, tax, reason)
         entity = self.db.query(SellerLegalEntity).filter(SellerLegalEntity.id == inv.seller_entity_id,
                                                          SellerLegalEntity.organization_id == organization_id).first()
         if entity is None:
