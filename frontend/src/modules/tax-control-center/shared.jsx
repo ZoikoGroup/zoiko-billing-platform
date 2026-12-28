@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  AlertCircle, AlertTriangle, Archive, BadgeCheck, CheckCircle2, Circle, Clock, FileEdit, Info, KeyRound, Lock, MinusCircle, ShieldCheck, XCircle,
+  AlertCircle, AlertTriangle, Archive, BadgeCheck, CheckCircle2, Circle, Clock, FileEdit, Info, KeyRound, Lock, MinusCircle, ShieldCheck, X, XCircle,
 } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, FormModal, Modal } from "../../components/billing-ui";
 import { errorReferenceFor, formatReference } from "../../service/errorReference";
 import { fetchAllPages, listApprovalsInbox, listTaxPeople } from "./taxRegistryService";
 import { parseInstant } from "../../utils/billing-helpers";
+import useMediaQuery from "../../hooks/useMediaQuery";
 import { flagUrl } from "./flags";
 
 /* Shared foundations of the Tax Control Center (Phase 5a): cursor lists,
@@ -124,13 +125,13 @@ export function humanize(value) {
 }
 
 /** A status as icon + text: the meaning never depends on colour. */
-export function TaxStatusBadge({ status }) {
+export function TaxStatusBadge({ status, note, title }) {
   const meta = STATUS_STYLES[status] || { icon: Circle, label: humanize(status), tone: "slate" };
   const Icon = meta.icon;
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${TONES[meta.tone]}`}>
-      <Icon size={13} aria-hidden="true" />
-      <span>{meta.label}</span>
+    <span title={title} className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${TONES[meta.tone]}`}>
+      <Icon size={13} className="shrink-0" aria-hidden="true" />
+      <span>{meta.label}{note ? ` · ${note}` : ""}</span>
     </span>
   );
 }
@@ -209,7 +210,9 @@ export function useTaxPeople() {
   return people;
 }
 
-export function usePeopleNames() {
+/** `labels` ({ id: "Name (email)" }, sent with a rule-pack version) comes first: it also names people who are no longer tax
+ *  staff, so a screen that has it never shows a raw id. */
+export function usePeopleNames(labels) {
   const [people, setPeople] = useState(null);
   useEffect(() => {
     let cancelled = false;
@@ -219,9 +222,11 @@ export function usePeopleNames() {
   }, []);
   return useCallback((id) => {
     if (id == null) return null;
+    if (labels?.[id]) return labels[id];
     const p = people?.get(id);
-    return p ? personLabel(p) : `user #${id}`;
-  }, [people]);
+    if (p) return personLabel(p);
+    return labels ? "an unknown account" : `user #${id}`;
+  }, [people, labels]);
 }
 
 // ── People, countries, rates and dates (24 Dec 2026) ─────────────────────
@@ -254,17 +259,19 @@ export function countryName(code) {
 
 /** A country's flag as a bundled SVG (24 Dec 2026: Windows draws flag emojis as two letters, "GB GB United Kingdom").
  * "EU" shows the EU flag. Without a flag, a small neutral badge with the code. Decorative: the name and code are always
- * next to it, so the image has an empty alt. */
+ * next to it, so the image has an empty alt.
+ * Always 20x15 (28 Dec 2026, item 40): Tailwind's `img { max-width: 100% }` made the image count as 0 wide in a table's
+ * column width, so a tight Country column squeezed it to a thin red sliver. `max-w-none` and `min-w-5` stop that. */
 export function CountryFlag({ code }) {
   const c = String(code || "").trim().toUpperCase();
   const url = flagUrl(c);
   if (url) {
     return <img src={url} alt="" width={20} height={15} data-flag={c}
-      className="inline-block h-[15px] w-5 shrink-0 rounded-[2px] object-cover ring-1 ring-slate-300 dark:ring-white/20" />;
+      className="inline-block h-[15px] w-5 min-w-5 max-w-none shrink-0 rounded-[2px] object-cover ring-1 ring-slate-300 dark:ring-white/20" />;
   }
   return (
     <span aria-hidden="true" data-flag-fallback={c}
-      className="inline-flex h-[15px] w-5 shrink-0 items-center justify-center rounded-[2px] bg-slate-200 text-[9px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+      className="inline-flex h-[15px] w-5 min-w-5 shrink-0 items-center justify-center rounded-[2px] bg-slate-200 text-[9px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
       {c.slice(0, 2) || "?"}
     </span>
   );
@@ -282,7 +289,7 @@ export function CountryCell({ code, name, sub }) {
   const c = String(code).toUpperCase();
   return (
     <span className="inline-flex items-start gap-2 whitespace-nowrap py-0.5 text-[0.95rem]">
-      <span className="mt-[3px]"><CountryFlag code={c} /></span>
+      <span className="mt-[3px] shrink-0"><CountryFlag code={c} /></span>
       <span>
         <span className="font-medium">{name || countryName(c)}</span>{" "}
         <span className={`text-xs ${MUTED}`}>{c}</span>
@@ -675,7 +682,7 @@ export function ActionBar({ actions, busyKey }) {
       {visible.filter((a) => a.reason).map((a) => (
         <p key={a.key} id={`why-${a.key}`} className={`flex items-start gap-1.5 text-xs ${MUTED}`}>
           <Lock size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span><strong>{a.label} unavailable:</strong> {a.reason}</span>
+          <span>{a.reason.startsWith(a.label) ? a.reason : <><strong>{a.label} unavailable:</strong> {a.reason}</>}</span>
         </p>
       ))}
     </div>
@@ -686,7 +693,7 @@ export function ActionBar({ actions, busyKey }) {
 
 /** The version's lifecycle from its own timestamps and people. */
 export function VersionTimeline({ version }) {
-  const nameOf = usePeopleNames();
+  const nameOf = usePeopleNames(version.people);
   const entries = [
     ["Drafted", version.created_at, version.created_by_user_id ?? version.maker_user_id],
     ["Submitted for approval", version.submitted_at, version.maker_user_id],
@@ -785,18 +792,19 @@ export function EvidenceExport({ fetchBundle, filename, noun = "record" }) {
 
 // ── Detail drawer and no-access page ─────────────────────────────────────
 
-export function DetailModal({ open, onClose, title, description, children }) {
+/** `size="drawer"` for long details; `label` names the dialog when the title is more than text. */
+export function DetailModal({ open, onClose, title, label, description, size = "lg", children }) {
   return (
-    <Modal open={open} onClose={onClose} title={title} description={description} size="lg" ariaLabel={title}>
+    <Modal open={open} onClose={onClose} title={title} description={description} size={size} ariaLabel={label || title}>
       {/* relative: screen-reader-only text stays inside the scrolling body instead of stretching the dialog */}
       <div className="relative space-y-5">{children}</div>
     </Modal>
   );
 }
 
-export function DefinitionList({ rows }) {
+export function DefinitionList({ rows, columns = 2 }) {
   return (
-    <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+    <dl className={`grid grid-cols-1 content-start gap-x-6 gap-y-2 ${columns === 2 ? "sm:grid-cols-2" : ""}`}>
       {rows.filter(Boolean).map(([term, value]) => (
         <div key={term} className="min-w-0">
           <dt className={`text-xs font-semibold uppercase tracking-wider ${MUTED}`}>{term}</dt>
@@ -821,28 +829,95 @@ export function NoAccess() {
   );
 }
 
-/** A simple accessible table: caption for screen readers, rows clickable via a button. */
-export function TaxTable({ caption, columns, rows, onOpen, empty = "Nothing here yet." }) {
+// ── Success toast ────────────────────────────────────────────────────────
+
+const TOAST_MS = 8000;
+/** `show("… published · now Active")` and the element to render. The live region is always there, so it is announced; render
+ *  it inside the open dialog, because assistive technology ignores what is outside one. */
+export function useSuccessToast() {
+  const [toast, setToast] = useState(null);
+  useEffect(() => {
+    if (!toast) return undefined;
+    const t = setTimeout(() => setToast(null), TOAST_MS);
+    return () => clearTimeout(t);
+  }, [toast]);
+  const element = (
+    <div role="status" aria-live="polite" data-testid="success-toast"
+      className="pointer-events-none fixed inset-x-0 bottom-28 z-[120] flex justify-center px-4 lg:left-auto lg:right-0 lg:w-[1040px]">
+      {toast && (
+        <div className="pointer-events-auto flex items-center gap-2 rounded-xl bg-emerald-800 py-2 pl-4 pr-2 text-sm font-semibold text-white shadow-lg">
+          <CheckCircle2 size={18} className="shrink-0" aria-hidden="true" />
+          <span>{toast.text}</span>
+          <button type="button" aria-label="Dismiss message" onClick={() => setToast(null)}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white">
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+  return { show: useCallback((text) => setToast({ text }), []), element };
+}
+
+const BELOW_LG = "(max-width: 1023.98px)";
+/** The Country column never gets narrower than a flag, a long name and its code. */
+export const COUNTRY_COLUMN = "min-w-[9.5rem]";
+const columnClass = (c) => `${c.key === "country" ? COUNTRY_COLUMN : ""} ${c.nowrap ? "whitespace-nowrap" : ""}`;
+
+/** One card per row, for screens too narrow for the columns. A column with `heading` goes on the card's first line. */
+function RowCards({ caption, columns, rows, onOpen, openLabel }) {
+  const value = (c, row) => (c.render ? c.render(row) : row[c.key] ?? "—");
+  return (
+    <ul className="space-y-3" aria-label={caption}>
+      {rows.map((row) => (
+        <li key={row.id ?? row.key} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <div className="flex items-start justify-between gap-3">
+            <div className={`min-w-0 break-words text-sm ${STRONG}`}>{columns.filter((c) => c.heading).map((c) => <div key={c.key}>{value(c, row)}</div>)}</div>
+            {onOpen && <Button size="sm" className="shrink-0" onClick={() => onOpen(row)} aria-label={openLabel(row)}>Open</Button>}
+          </div>
+          <dl className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-2">
+            {columns.filter((c) => !c.heading).map((c) => (
+              <div key={c.key} className="min-w-0">
+                <dt className={`text-xs font-semibold uppercase tracking-wider ${MUTED}`}>{c.label}</dt>
+                <dd className={`text-sm ${STRONG}`}>{value(c, row)}</dd>
+              </div>
+            ))}
+          </dl>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A simple accessible table: caption for screen readers, rows clickable via a button. Column options: `nowrap`, and with
+ *  `cards` (stacked cards below 1024px, tighter cells above it) `heading`. "Open" stays at the right edge while the rest
+ *  scrolls. */
+export function TaxTable({ caption, columns, rows, onOpen, empty = "Nothing here yet.", cards = false }) {
+  const narrow = useMediaQuery(BELOW_LG);
+  const openLabel = (row) => `Open ${row.title || `#${row.id}`}`;
   if (!rows.length) return <p className={`py-6 text-center text-sm ${MUTED}`}>{empty}</p>;
+  const cell = cards ? "px-1.5 py-2" : "px-3 py-2";
+  const pinned = `!sticky right-0 bg-white dark:bg-slate-900 ${cards ? "py-2" : cell}`;
+  if (cards && narrow) return <RowCards caption={caption} columns={columns} rows={rows} onOpen={onOpen} openLabel={openLabel} />;
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${caption} (scrollable)`}>
-      <table className="w-full min-w-[640px] text-left text-sm">
+      <table className={`w-full min-w-[640px] text-left ${cards ? "text-[13px]" : "text-sm"}`}>
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className={`border-b border-slate-200 text-xs uppercase tracking-wider dark:border-slate-700 ${MUTED}`}>
-            {columns.map((c) => <th key={c.key} scope="col" className="px-3 py-2 font-semibold">{c.label}</th>)}
-            {onOpen && <th scope="col" className="px-3 py-2"><span className="sr-only">Open</span></th>}
+            {columns.map((c) => <th key={c.key} scope="col" className={`${cell} font-semibold ${columnClass(c)}`}>{c.label}</th>)}
+            {onOpen && <th scope="col" className={pinned}><span className="sr-only">Open</span></th>}
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
             <tr key={row.id ?? row.key} className="border-b border-slate-100 dark:border-slate-800">
               {columns.map((c) => (
-                <td key={c.key} className={`px-3 py-2 align-top ${STRONG}`}>{c.render ? c.render(row) : row[c.key] ?? "—"}</td>
+                <td key={c.key} className={`${cell} align-top ${STRONG} ${columnClass(c)}`}>{c.render ? c.render(row) : row[c.key] ?? "—"}</td>
               ))}
               {onOpen && (
-                <td className="px-3 py-2 text-right">
-                  <Button size="sm" onClick={() => onOpen(row)} aria-label={`Open ${row.title || `#${row.id}`}`}>
+                <td className={`${pinned} text-right align-top`}>
+                  <Button size="sm" onClick={() => onOpen(row)} aria-label={openLabel(row)}>
                     Open
                   </Button>
                 </td>

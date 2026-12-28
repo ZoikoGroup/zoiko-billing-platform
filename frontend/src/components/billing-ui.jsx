@@ -1224,6 +1224,9 @@ export function StickyFooter({ children, className = "", contentClassName = "mx-
  * ------------------------------------------------------------------ */
 
 const MODAL_SIZES = { sm: "max-w-md", md: "max-w-lg", lg: "max-w-2xl", "3xl": "max-w-3xl", xl: "max-w-4xl" };
+// size="drawer": a full-height sheet on the right, 1040px wide from lg and the whole screen below it.
+const DRAWER_PANEL = "h-dvh max-h-dvh lg:max-w-[1040px]";
+const DIALOG_PANEL = "max-h-[92dvh] rounded-t-3xl sm:rounded-3xl";
 // Open Modals, oldest first (see the keyboard effect in Modal).
 const OPEN_MODALS = [];
 // Sizes that become a full-screen sheet on phones (forms and long content).
@@ -1332,7 +1335,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-end justify-center p-0 sm:items-center sm:p-6"
+      className={`fixed inset-0 z-[100] flex p-0 ${size === "drawer" ? "items-stretch justify-end" : "items-end justify-center sm:items-center sm:p-6"}`}
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel || title}
@@ -1348,9 +1351,9 @@ export function Modal({
         // Phones: a bottom sheet (sm/md sizes) or a full-screen sheet (lg/xl),
         // with the header and footer fixed and only the body scrolling, so the
         // footer's primary action is always visible. Unchanged from sm up.
-        className={`relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl outline-none sm:rounded-3xl ${
+        className={`relative flex w-full flex-col overflow-hidden bg-white shadow-2xl outline-none ${size === "drawer" ? DRAWER_PANEL : `${DIALOG_PANEL} ${
           FULLSCREEN_ON_PHONE.has(size) ? "max-sm:h-dvh max-sm:max-h-dvh max-sm:rounded-none" : ""
-        } ${MODAL_SIZES[size] || MODAL_SIZES.md}`}
+        } ${MODAL_SIZES[size] || MODAL_SIZES.md}`}`}
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:gap-4 sm:px-6 sm:py-5">
           <div className={`flex min-w-0 gap-3 ${showBack ? "items-center self-center" : "items-start"}`}>

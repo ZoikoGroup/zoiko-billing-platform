@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { MUTED, humanize } from "./shared";
+import { MUTED, countryOfJurisdiction, dateInWords, humanize } from "./shared";
 
 /* Rule-pack panel readability (24 Dec 2026, item 22): required facts in words with the code small after, the
  * in-force range in words, and long market lists collapsed ("27 EU markets") with a Show all toggle. */
@@ -50,13 +50,24 @@ export function RequiredFacts({ facts }) {
   );
 }
 
-/** "From the beginning → open-ended", "1 Jan 2026 → 1 Jan 2027 (exclusive)". */
+/** "2011-01-04" → "4 Jan 2011". */
+const shortDate = (v) => dateInWords(v)?.replace(/ ([A-Z][a-z]{2})[a-z]* /, " $1 ") || v;
+/** "Always · open-ended", "From 4 Jan 2011 · open-ended", "From 1 Jan 2026 · until 1 Jan 2027 (not included)". */
 export const inForceText = (p) =>
-  `${p.valid_from ? `From ${p.valid_from}` : "From the beginning"} → ${p.valid_to ? `${p.valid_to} (exclusive)` : "open-ended"}`;
+  `${p.valid_from ? `From ${shortDate(p.valid_from)}` : p.valid_to ? "From the beginning" : "Always"} · ${p.valid_to ? `until ${shortDate(p.valid_to)} (not included)` : "open-ended"}`;
 
 /** The 27 EU member states (ISO codes; Greece is "GR" in ISO, "EL" in EU usage: both accepted). */
 export const EU27 = new Set(["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "EL", "HU", "IE", "IT",
   "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"]);
+
+/** The countries a pack covers. */
+export const countriesOf = (markets) => [...new Set((markets || []).map((m) => countryOfJurisdiction(m.jurisdiction_code)).filter(Boolean))];
+/** The one country (or "EU") a pack belongs to; null when it covers several others. */
+export function packCountry(markets) {
+  const all = countriesOf(markets);
+  if (all.length === 1) return all[0];
+  return all.length > 1 && all.every((c) => EU27.has(c)) ? "EU" : null;
+}
 
 const marketText = (m) => `${m.jurisdiction_code} ${m.tax_type}`;
 const COLLAPSE_AFTER = 6;

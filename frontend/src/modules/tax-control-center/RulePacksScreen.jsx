@@ -1,19 +1,51 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 
-import { Button } from "../../components/billing-ui";
 import { canWriteTaxRegistry } from "./access";
 import { getRulePackCatalogue, listRulePacks, registerRulePack } from "./taxRegistryService";
 import {
-  CountryCell, CountryFilter, DetailModal, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, TaxTable,
-  countryOfJurisdiction, humanize, useCursorList,
+  CountryCell, CountryFilter, DetailModal, InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, TaxTable, useCursorList,
 } from "./shared";
-import { PackDetail, RunsCode, SourceDependencies, shortHash } from "./RulePackDetail";
-import { inForceText, marketsSummary } from "./rulePackLabels";
+import { CodeHash, PackDetail, PackStatus, PackTitle, RunsCode, packLabel } from "./RulePackDetail";
+import { RulePackCatalogue } from "./RulePackCatalogue";
+import { countriesOf, inForceText, marketsSummary, packCountry } from "./rulePackLabels";
 
 import { platformRolesOf } from "../../config/roles";
 /* P7 Rule packs: the native packs available in code (their declarations, live source status) and their registry versions.
- * One version's panel is in RulePackDetail.jsx. */
+ * One version's panel is in RulePackDetail.jsx, the cards of the coded packs in RulePackCatalogue.jsx. */
+
+/* The columns need about 1050px on one line each, so the row id and the golden tests sit under the pack name, and the
+ * markets under the country (item 41). Below 1024px each row is a card. */
+const COLUMNS = [
+  { key: "pack", label: "Pack", nowrap: true, heading: true, render: (r) => (
+    <>
+      <span className="font-semibold">{r.code} v{r.version}</span>
+      <span className={`block text-xs ${MUTED}`}>#{r.id} · {r.golden_test_report
+        ? `Golden tests: ${r.golden_test_report.passed} passed, ${r.golden_test_report.failed} failed` : "Golden tests: not attached"}</span>
+    </>
+  ) },
+  { key: "country", label: "Country", render: (r) => {
+    const country = packCountry(r.markets);
+    return country ? <span className="[&>span]:py-0 [&>span]:text-[13px]"><CountryCell code={country} sub={marketsSummary(r.markets)} /></span> : marketsSummary(r.markets) || "—";
+  } },
+  { key: "status", label: "Status", nowrap: true, render: (r) => <PackStatus pack={r} /> },
+  { key: "in_force", label: "In force", nowrap: true, render: inForceText },
+  { key: "integrity", label: "Code hash", nowrap: true, render: (r) => (
+    <>
+      <CodeHash hash={r.code_hash} label={`code hash of ${r.code} v${r.version}`} />
+      {r.integrity === "MATCH" && (
+        <span className="flex items-center gap-1 text-xs text-emerald-800 dark:text-emerald-300" title="The running code matches the approved hash">
+          <ShieldCheck size={13} aria-hidden="true" />Code matches
+        </span>
+      )}
+      {r.integrity && r.integrity !== "MATCH" && <span className="block"><TaxStatusBadge status={`INTEGRITY_${r.integrity}`} /></span>}
+    </>
+  ) },
+  { key: "runs", label: "Runs code", nowrap: true, render: (r) => (r.runs
+    ? <><RunsCode pack={r} compact />{r.newer_code_versions?.length
+        ? <span className="block text-xs font-semibold text-amber-800 dark:text-amber-200">Newer code: v{r.newer_code_versions[r.newer_code_versions.length - 1]}</span> : null}</>
+    : "—") },
+];
 
 export default function RulePacksScreen({ user }) {
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
@@ -43,81 +75,27 @@ export default function RulePacksScreen({ user }) {
 
   const [country, setCountry] = useState("");
   const countryId = useId();
-  const countriesOf = (r) => [...new Set((r.markets || []).map((m) => countryOfJurisdiction(m.jurisdiction_code)).filter(Boolean))];
-  const rows = useMemo(() => list.items.filter((r) => !country || countriesOf(r).includes(country)), [list.items, country]);
-
-  const columns = [
-    { key: "id", label: "#" },
-    { key: "country", label: "Country", render: (r) => {
-      const cs = countriesOf(r);
-      return cs.length ? <span className="space-y-0.5">{cs.map((c) => <span key={c} className="block"><CountryCell code={c} /></span>)}</span> : "—";
-    } },
-    { key: "code", label: "Pack", render: (r) => `${r.code} v${r.version}` },
-    { key: "markets", label: "Markets", render: (r) => marketsSummary(r.markets) },
-    { key: "in_force", label: "In force", render: inForceText },
-    { key: "report", label: "Golden tests", render: (r) => (r.golden_test_report ? `${r.golden_test_report.passed} passed / ${r.golden_test_report.failed} failed` : "Not attached") },
-    { key: "status", label: "Status", render: (r) => <TaxStatusBadge status={r.status} /> },
-    { key: "integrity", label: "Code hash", render: (r) => (r.integrity
-      ? <span className="flex flex-wrap items-center gap-1"><TaxStatusBadge status={`INTEGRITY_${r.integrity}`} /><code className={`text-xs ${MUTED}`}>{shortHash(r.code_hash)}</code></span>
-      : "—") },
-    { key: "runs", label: "Runs code", render: (r) => (r.runs
-      ? <span className="block"><RunsCode pack={r} compact />{r.newer_code_versions?.length
-          ? <span className="block text-xs font-semibold text-amber-800 dark:text-amber-200">Newer code: v{r.newer_code_versions[r.newer_code_versions.length - 1]}</span> : null}</span>
-      : "—") },
-  ];
+  const rows = useMemo(() => list.items.filter((r) => !country || countriesOf(r.markets).includes(country)), [list.items, country]);
+  const codes = useMemo(() => [...list.items, ...catalogue].flatMap((p) => countriesOf(p.markets)), [list.items, catalogue]);
 
   return (
     <section className={PANEL} aria-labelledby="packs-title">
-      <div className="mb-4">
-        <h2 id="packs-title" className={`text-lg font-bold ${STRONG}`}>Rule packs</h2>
-        <p className={`text-sm ${MUTED}`}>A coded pack stays a draft, ignored by the engine, until a second person approves and publishes it.</p>
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id="packs-title" className={`text-lg font-bold ${STRONG}`}>Rule packs</h2>
+          <p className={`text-sm ${MUTED}`}>A coded pack stays a draft, ignored by the engine, until a second person approves and publishes it.</p>
+        </div>
+        <CountryFilter id={countryId} value={country} onChange={setCountry} codes={codes} />
       </div>
       <InlineError message={error || catalogueError || list.error} />
       <h3 className={`mb-2 text-sm font-bold ${STRONG}`}>Available in code</h3>
-      <ul className="mb-5 space-y-3">
-        {catalogue.map((p) => (
-          <li key={p.code} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className={`font-semibold ${STRONG}`}>{p.code} v{p.version}</span>
-              {canWrite && (
-                <Button size="sm" icon={Plus} loading={busy === p.code} onClick={() => register(p.code)}>Register draft</Button>
-              )}
-            </div>
-            <p className={`mt-1 text-xs ${MUTED}`}>
-              {marketsSummary(p.markets)} · rounding {humanize(p.rounding_rule)} / {humanize(p.rounding_mode)}
-            </p>
-            {p.versions?.length > 0 && (
-              <ul className="mt-2 space-y-1 text-xs" aria-label={`Coded versions of ${p.code}`}>
-                {p.versions.map((v) => (
-                  <li key={v.version} className="flex flex-wrap items-center gap-2">
-                    <span className={`font-medium ${STRONG}`}>v{v.version}</span>
-                    <span className={MUTED}>{v.class_name}</span>
-                    <code className={MUTED} title={v.code_hash || ""}>{shortHash(v.code_hash)}</code>
-                    {v.catalogue_default && <span className="rounded bg-slate-100 px-1.5 text-[11px] dark:bg-white/10">catalogue default</span>}
-                    <span className={v.registered ? "text-green-700 dark:text-green-300" : "text-amber-800 dark:text-amber-200"}>
-                      {v.registered ? "registered" : "not registered"}
-                    </span>
-                    {canWrite && !v.registered && !v.catalogue_default && (
-                      <Button size="sm" loading={busy === `${p.code}@${v.version}`} onClick={() => register(p.code, v.version)}>
-                        Register v{v.version} as a draft
-                      </Button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="mt-2"><SourceDependencies deps={p.source_dependencies} /></div>
-          </li>
-        ))}
-      </ul>
-      <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
-        <h3 className={`text-sm font-bold ${STRONG}`}>Registry versions</h3>
-        <CountryFilter id={countryId} value={country} onChange={setCountry} codes={list.items.flatMap(countriesOf)} />
-      </div>
-      <TaxTable caption="Rule-pack registry versions" columns={columns} rows={rows} onOpen={setOpen}
+      <RulePackCatalogue items={catalogue} country={country} canWrite={canWrite} busy={busy} onRegister={register} />
+      <h3 className={`mb-2 mt-6 text-sm font-bold ${STRONG}`}>Registry versions</h3>
+      <TaxTable caption="Rule-pack registry versions" columns={COLUMNS} rows={rows} onOpen={setOpen} cards
                 empty={country ? "No pack for this country (in the rows loaded)." : "No pack is registered yet."} />
       <LoadMore list={list} noun="versions" />
-      <DetailModal open={Boolean(open)} onClose={() => setOpen(null)} title={open ? `Rule pack #${open.id}` : ""}>
+      <DetailModal open={Boolean(open)} onClose={() => setOpen(null)} size="drawer" title={open && <PackTitle pack={open} />}
+                   label={open ? packLabel(open) : ""}>
         {open && <PackDetail key={open.id} pack={open} user={user} onChanged={(updated) => { setOpen(updated); list.reload(); }} />}
       </DetailModal>
     </section>

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 
 import { RateLookup } from "./RateLookup";
 import {
-  InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useCursorList, CountryCell, CountryFilter, countryOfJurisdiction } from "./shared";
+  InlineError, LoadMore, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useCursorList, COUNTRY_COLUMN, CountryCell, CountryFilter, countryOfJurisdiction } from "./shared";
 import {
   fetchAllPages, getProviderHealth, getReadiness, listApprovalsInbox, listCoverage,
   listJurisdictions, lookupReferenceRates,
@@ -109,7 +109,7 @@ export function ExplorerScreen() {
           <thead>
             <tr className={`border-b border-slate-200 text-xs uppercase dark:border-slate-700 ${MUTED}`}>
               {["Country", "Code", "Name", "Level", "Reference status", "Published rate versions", "Last published"].map((h) => (
-                <th key={h} scope="col" className="px-2 py-2 font-semibold">{h}</th>
+                <th key={h} scope="col" className={`px-2 py-2 font-semibold ${h === "Country" ? COUNTRY_COLUMN : ""}`}>{h}</th>
               ))}
             </tr>
           </thead>

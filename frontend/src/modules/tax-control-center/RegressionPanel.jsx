@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "../../components/billing-ui";
 import { canWriteTaxRegistry } from "./access";
-import { InlineError, MUTED, STRONG, TaxStatusBadge, formatDateTime } from "./shared";
+import { InlineError, MUTED, STRONG, TaxStatusBadge, formatShortDateTime } from "./shared";
 import { getRegression, runRegression } from "./taxRegistryService";
 
 import { platformRolesOf } from "../../config/roles";
@@ -10,7 +10,18 @@ import { platformRolesOf } from "../../config/roles";
  * through the engine before and after this version and lists every change.
  * Approval is refused without a current report; the backend decides. */
 
-export function RegressionPanel({ kind, id, user, onStatus, reloadKey = 0, onRan, hideRun = false }) {
+const cases = (n) => `${n} case${n === 1 ? "" : "s"}`;
+/** Why cases count as "new", in plain words (28 Dec 2026, item 38). */
+export function newCasesText(report, kind) {
+  const n = report.new_cases.length;
+  if (!n) return null;
+  if (n < report.cases) return `${cases(n)} had no earlier result to compare with, so ${n === 1 ? "it is" : "they are"} new.`;
+  return `No earlier published ${kind === "rule_pack" ? "pack for this country" : "rate"} to compare with, so ${
+    n === 1 ? "the 1 case is" : `all ${n} cases are`} new.`;
+}
+
+/** `closed`: the version is already decided, so nothing asks for a new run. */
+export function RegressionPanel({ kind, id, user, onStatus, reloadKey = 0, onRan, hideRun = false, closed = false }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -30,18 +41,18 @@ export function RegressionPanel({ kind, id, user, onStatus, reloadKey = 0, onRan
   useEffect(() => { if (data && onStatus) onStatus(Boolean(current)); }, [data, current, onStatus]);
   return (
     <div className="space-y-2" aria-label="Regression report" role="group">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className={`text-sm font-bold ${STRONG}`}>Historical regression</h3>
-        {data && <TaxStatusBadge status={current ? "REGRESSION_CURRENT" : "REGRESSION_MISSING"} />}
-      </div>
+      <h3 className={`text-sm font-bold ${STRONG}`}>Historical regression</h3>
+      {/* On its own line: beside the text it covered the end of it on narrow panels. */}
+      {data && (current || !closed) && <p><TaxStatusBadge status={current ? "REGRESSION_CURRENT" : "REGRESSION_MISSING"} /></p>}
       <InlineError message={error} />
-      {data?.current_problem && <p className="text-xs text-amber-900 dark:text-amber-200">Approval is refused until it is current: {data.current_problem}.</p>}
+      {data?.current_problem && !closed && <p className="text-xs text-amber-900 dark:text-amber-200">Approval is refused until it is current: {data.current_problem}.</p>}
       {report && (
         <div className={`text-sm ${STRONG}`}>
-          <p>
-            {report.cases} case(s) from {(report.fixture_sets || []).join(", ")} · {report.changed.length} changed ·
-            {" "}{report.unchanged} unchanged · {report.new_cases.length} new · run {formatDateTime(report.generated_at)}
+          <p className="break-words">
+            {cases(report.cases)} from {(report.fixture_sets || []).join(", ")} · {report.changed.length} changed ·
+            {" "}{report.unchanged} unchanged · {report.new_cases.length} new · run {formatShortDateTime(report.generated_at)}
           </p>
+          {newCasesText(report, kind) && <p className={`mt-1 text-xs ${MUTED}`}>{newCasesText(report, kind)}</p>}
           {report.changed.length > 0 && (
             <ul className={`mt-1 text-xs ${MUTED}`} aria-label="Changed cases">
               {report.changed.map((c) => (
