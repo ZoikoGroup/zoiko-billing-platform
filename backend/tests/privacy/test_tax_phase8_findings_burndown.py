@@ -49,7 +49,8 @@ def test_public_reference_rates_name_the_team_never_a_person(db_session, registr
     assert public_source_summary(source)["reviewed_by"] == PUBLIC_REVIEWER
     privileged = privileged_source_view(source)                        # the console still knows who reviewed it
     assert privileged["reviewer_user_id"] == source.reviewer.id
-    assert privileged["reviewed_by"] == f"{source.reviewer.first_name} {source.reviewer.last_name}"
+    # Staff screens name people as "Name (email)" (24 Dec 2026); the public reference API above still names only the team.
+    assert privileged["reviewed_by"] == f"{source.reviewer.first_name} {source.reviewer.last_name} ({source.reviewer.email})"
 
 
 def test_an_unreviewed_source_claims_no_reviewer(registry):  # noqa: F811

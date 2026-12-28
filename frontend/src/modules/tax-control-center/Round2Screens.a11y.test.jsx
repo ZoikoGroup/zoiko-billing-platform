@@ -347,7 +347,7 @@ describe("open item 3 (screen reader): status changes are announced from live re
     fireEvent.click(await screen.findByRole("button", { name: "Change platform role for sig@x.test" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /Auditor/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Platform roles for sig@x.test set.");
+    expect(await screen.findByRole("status")).toHaveTextContent("Roles saved for sig@x.test");           // the toast (24 Dec 2026)
   });
 
   it("Stripe onboarding: the state section is a polite live region so a refreshed status is announced (fixed in R2-13)", async () => {

@@ -122,8 +122,8 @@ India rows depend on the caveat in section 2 (consolidated texts still needed be
 |---|---|---|
 | AU-01 to AU-07 | ATO pages: GST overview, imported services and digital products, tax invoices (incl. "what your tax invoice needs to include"), registering for GST, GST-free exports, rounding, foreign currency (FOREX 2018/1) | ato.gov.au refuses automated access (HTTP 403); save from a browser |
 | AU-11 to AU-16 | ATO rulings GSTR 2013/1, 2013/2, 2001/2, 2017/1 (updated draft flagged), 2003/7, 2004/7; accounting methods; BAS; record keeping | same (ato.gov.au) |
-| UK-11 | VAT Act 1994: s 2, s 7A, s 8, s 19, Sch 1 para 1, Sch 6 para 11 | legislation.gov.uk bot challenge; save from a browser |
-| UK-12 | VAT Regulations 1995 regs 13, 13A, 14, 15 | same |
+| UK-11 | VAT Act 1994: Sch 1 para 1, Sch 6 para 11 (s 2, s 7A, s 8, s 19 and F(No.2)A 2010 s 3 collected 26 Dec 2026 as UK-11a to UK-11f) | legislation.gov.uk had not generated these PDFs yet (HTTP 202); retry |
+| UK-12 | VAT Regulations 1995 regs 13A, 15 (regs 13 and 14 collected 26 Dec 2026 as UK-12a, UK-12c) | same (HTTP 202); retry |
 | UK-09 (page) | Trade Tariff exchange-rate web page | 403; the official CSV files were captured instead |
 | IN-01, IN-02, IN-08 | Current CGST, IGST and UTGST Acts (consolidated) | indiacode.nic.in 403; CBIC's Act files require login (401); public PDFs are 2020/2022 as-enacted versions |
 | IN-03 | Current CGST Rules (rules 34, 46, 48, 53, 96A) | same |

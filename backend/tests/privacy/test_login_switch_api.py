@@ -1,6 +1,6 @@
 """One sign-in page, two separate accounts (24 Dec 2026). The backend behaves exactly as before for both endpoints, the error text is
-identical for an unknown email and a wrong password on both, and the new public read-only login-options endpoint tells nothing
-about any account (only the staff email DOMAIN list)."""
+identical for an unknown email and a wrong password on both. The public login-options endpoint was removed (24 Dec 2026): nothing
+called it after the one sign-in form."""
 import pytest
 from fastapi.testclient import TestClient
 
@@ -54,10 +54,5 @@ def test_unknown_email_and_wrong_password_give_the_same_text_on_both_endpoints(c
     assert _msg(client.post("/api/auth/login", json={"email": "ghost@zoikogroup.com", "password": "x1234567"})) == MSG
 
 
-def test_login_options_is_public_read_only_and_lists_only_domains(client, db_session):
-    users_before = db_session.query(User).count()
-    r = client.get("/api/auth/login-options")                              # no token
-    assert r.status_code == 200 and r.json() == {"staff_email_domains": ["zoikogroup.com", "zoikobilling.com"]}
-    assert client.post("/api/auth/login-options").status_code == 405
-    assert db_session.query(User).count() == users_before
-    assert STAFF not in r.text and TENANT not in r.text
+def test_login_options_endpoint_is_gone(client):
+    assert client.get("/api/auth/login-options").status_code in (404, 405)

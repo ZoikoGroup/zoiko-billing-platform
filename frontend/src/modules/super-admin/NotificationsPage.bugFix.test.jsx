@@ -31,9 +31,11 @@ const attention = {
   severity: "p1", status: "open", occurrence_count: 1, link: "/super-admin/triage",
   created_at: new Date().toISOString(), read: false,
 };
+// Routine audit rows are no longer notifications (24 Dec 2026): the feed holds attention items and approvals.
 const audit = {
-  key: "audit:7", source: "audit", id: 7, title: "Update", body: "commercial_plan #7 · price change",
-  actor_email: "ops@example.com", link: "/super-admin/audit-logs", created_at: new Date().toISOString(), read: true,
+  key: "role_change:7", source: "role_change", category: "approval", id: 7, status: "pending",
+  title: "Role change waiting for your approval: tess@zoikogroup.com", body: "Grant Tax publisher",
+  actor_email: "ops@example.com", link: "/super-admin/platform-roles", created_at: new Date().toISOString(), read: true,
 };
 
 function feed(overrides = {}) {
@@ -53,6 +55,15 @@ describe("Super Admin NotificationsPage unread count", () => {
     expect(cc.setNotificationUnreadCount).toHaveBeenCalledWith(5);
     expect(screen.getByText("Database latency spike")).toBeInTheDocument();
     expect(screen.getByText("Open")).toBeInTheDocument();
+  });
+
+  it("shows an approval as waiting for you, with who asked, and says routine changes are on the Audit page", async () => {
+    svc.getPlatformNotifications.mockResolvedValue(feed());
+    renderPage();
+    expect(await screen.findByText("Role change waiting for your approval: tess@zoikogroup.com")).toBeInTheDocument();
+    expect(screen.getByText(/Approval waiting for you · requested by ops@example\.com/)).toBeInTheDocument();
+    expect(screen.queryByText(/Audit event/)).toBeNull();
+    expect(screen.getByText(/Routine changes are on the Audit page/)).toBeInTheDocument();
   });
 
   it("caps the header count at 99+", async () => {

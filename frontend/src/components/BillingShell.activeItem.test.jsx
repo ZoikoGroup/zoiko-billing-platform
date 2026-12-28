@@ -100,7 +100,7 @@ const SUPER_ADMIN_EXPECTED = {
   [`${SA}/production-readiness`]: `${SA}/reliability`, [`${SA}/launch-readiness`]: HUB,
   [`${SA}/webhook-inbox`]: `${SA}/webhook-inbox`, [`${SA}/ops-health`]: `${SA}/ops-health`, [`${SA}/role-alignment`]: `${SA}/rollout-controls`,
   [`${SA}/rollout-controls`]: `${SA}/rollout-controls`, [`${SA}/platform-roles`]: `${SA}/platform-roles`, [`${SA}/zoiko-staff`]: `${SA}/zoiko-staff`,
-  [`${SA}/certification-modes`]: `${SA}/certification-modes`, [`${SA}/email-delivery`]: `${SA}/email-delivery`,
+  [`${SA}/certification-modes`]: `${SA}/certification-modes`, [`${SA}/email-delivery`]: `${SA}/email-delivery`, [`${SA}/email-templates`]: `${SA}/email-templates`,
   [`${SA}/kill-switch`]: `${SA}/kill-switch`, [`${SA}/triage`]: `${SA}/triage`,
   [`${SA}/tax-approvals`]: `${SA}/tax-approvals`, [`${SA}/tax-compliance`]: `${SA}/tax-compliance`, [`${SA}/tax-certification`]: `${SA}/tax-certification`,
   [`${SA}/market-capabilities`]: `${SA}/market-capabilities`, [`${SA}/would-have-blocked`]: `${SA}/would-have-blocked`,

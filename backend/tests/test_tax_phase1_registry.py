@@ -634,10 +634,10 @@ def test_approve_requires_step_up_even_while_platform_step_up_is_retired(db_sess
     db_session.commit()
 
     with pytest.raises(BadRequestException, match="step-up is required"):
-        registry_router.approve_staged_rate(staged_id=row.id, data=StepUpRequest(), db=db_session,
+        registry_router.approve_staged_rate(staged_id=row.id, data=StepUpRequest(reason="Matches the HMRC VAT notice"), db=db_session,
                                             current_user=people["checker"])
     with pytest.raises(BadRequestException, match="MFA is not enabled"):
-        registry_router.approve_staged_rate(staged_id=row.id, data=StepUpRequest(code="123456"), db=db_session,
+        registry_router.approve_staged_rate(staged_id=row.id, data=StepUpRequest(code="123456", reason="Matches the HMRC VAT notice"), db=db_session,
                                             current_user=people["checker"])
     db_session.refresh(row)
     assert row.status == StagedRateStatus.IN_APPROVAL
@@ -651,7 +651,7 @@ def test_publish_requires_step_up(db_session, registry, people):
     p.approve(actor_id=people["checker"].id, staged_id=row.id)
     db_session.commit()
     with pytest.raises(BadRequestException, match="step-up is required"):
-        registry_router.publish_staged_rate(staged_id=row.id, data=StepUpRequest(), db=db_session,
+        registry_router.publish_staged_rate(staged_id=row.id, data=StepUpRequest(reason="Matches the HMRC VAT notice"), db=db_session,
                                             current_user=people["checker"])
     assert db_session.query(TaxRateVersion).count() == 0
 

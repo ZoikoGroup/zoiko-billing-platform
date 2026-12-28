@@ -795,6 +795,7 @@ import app.modules.tax.retro_models  # noqa: F401,E402  Phase 8 PR 4: retroactiv
 import app.modules.tax.source_monitor_models  # noqa: F401,E402  Phase 8 PR 5: source monitoring
 import app.modules.tax.certification_models  # noqa: F401,E402  P0-10: certification register (platform, non-tenant)
 import app.modules.super_admin.staff_invite_models  # noqa: F401,E402  Invite Zoiko staff (platform, maker-checker)
+import app.modules.super_admin.role_change_models  # noqa: F401,E402  Pending grants of sensitive platform roles (maker-checker)
 import app.modules.tax.ops_baseline_models  # noqa: F401,E402  T4: ops baseline samples, accepted thresholds, alert state (platform)
 import app.modules.tax.tenant_migration  # noqa: F401,E402  Part 3 (17 Dec 2026): legacy to governed tax migration records (tenant)
 import app.modules.zoikosuite.models  # noqa: F401,E402  ZoikoSuite integration records (Billing side only)

@@ -13,6 +13,31 @@ describe("explainFailure", () => {
     expect(explainFailure({ status: "SUPPRESSED", suppression_reason: "weird_reason" }).cause).toBe("Blocked: weird reason");
   });
 
+  it("tells a refused sender from a missing recipient (a 550 is not always the recipient)", () => {
+    const sender = explainFailure({ status: "FAILED", error_message: "sender refused: SMTP 550 5.7.60 SMTP; Client does not have permissions to send as this sender" });
+    expect(sender.key).toBe("sender_refused");
+    const rcpt = explainFailure({ status: "FAILED", error_message: "recipient refused: SMTP 550 5.1.10 RESOLVER.ADR.RecipientNotFound; Recipient not found" });
+    expect(rcpt.cause).toBe("Recipient address doesn't exist");
+    const content = explainFailure({ status: "FAILED", error_message: "message refused: SMTP 550 5.7.1 Message rejected" });
+    expect(content.key).toBe("smtp_refused");
+    expect(explainFailure({ status: "FAILED", error_message: "SMTP 550" }).key).toBe("smtp_refused");
+  });
+
+  it("labels the provider's sending limit, not a missing recipient or a full mailbox", () => {
+    for (const error_message of [
+      "sending limit reached: SMTP 550 5.4.5 Daily user sending limit exceeded",
+      "sending limit reached: SMTP 421 4.7.0 Account <address> exceeded its 24-hour sending limit",
+      "(550, b'5.4.5 Daily user sending quota exceeded')",
+      "SMTP 554 5.2.0 STOREDRV.Submission.Exception:SubmissionQuotaExceededException",
+    ]) {
+      const result = explainFailure({ status: "FAILED", error_message });
+      expect(result.key).toBe("sending_limit");
+      expect(result.cause).toBe("Email provider daily sending limit reached");
+      expect(result.fix).toMatch(/^Wait for the reset or use a dedicated sending account/);
+    }
+    expect(explainFailure({ status: "FAILED", error_message: "SMTP 552 5.2.2 Mailbox quota exceeded" }).key).toBe("mailbox_full");
+  });
+
   it("falls back without inventing a cause", () => {
     expect(explainFailure({ status: "FAILED", error_message: "kaboom" }).cause).toBe("Sending failed");
   });

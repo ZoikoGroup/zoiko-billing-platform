@@ -186,12 +186,14 @@ def test_the_endpoint_sets_several_roles_and_refuses_unknown_or_conflicting_ones
     from app.modules.super_admin.router import PlatformRolesBody, set_platform_roles
 
     admin, t = people
-    r = set_platform_roles(t.id, PlatformRolesBody(roles=["support_operator", "auditor"]), current_user=admin, db=db_session)
-    assert "auditor" in r["message"] and "support_operator" in r["message"]
+    from fastapi import BackgroundTasks
+
+    r = set_platform_roles(t.id, PlatformRolesBody(roles=["support_operator", "auditor"]), BackgroundTasks(), current_user=admin, db=db_session)
+    assert r["message"] == f"Roles saved for {t.email}." and r["platform_roles"] == ["auditor", "support_operator"]
     db_session.refresh(t)
     assert t.platform_roles == frozenset({R.SUPPORT_OPERATOR, R.AUDITOR})
     with pytest.raises(BadRequestException):
-        set_platform_roles(t.id, PlatformRolesBody(roles=["nonsense"]), current_user=admin, db=db_session)
+        set_platform_roles(t.id, PlatformRolesBody(roles=["nonsense"]), BackgroundTasks(), current_user=admin, db=db_session)
     with pytest.raises(BadRequestException) as e:
-        set_platform_roles(t.id, PlatformRolesBody(roles=["tax_reviewer", "tax_publisher"]), current_user=admin, db=db_session)
+        set_platform_roles(t.id, PlatformRolesBody(roles=["tax_reviewer", "tax_publisher"]), BackgroundTasks(), current_user=admin, db=db_session)
     assert e.value.error_code == "ROLE_CONFLICT"

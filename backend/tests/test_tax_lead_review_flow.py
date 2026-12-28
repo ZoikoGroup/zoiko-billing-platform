@@ -33,4 +33,7 @@ def test_approve_and_publish_require_mfa_and_reject_is_a_reasoned_return():
     from app.modules.tax import registry_router as rr
     src = inspect.getsource(rr)
     assert '("approve", "tax_registry.approve", True)' in src and '("publish", "tax_registry.approve", True)' in src
-    assert '("reject", "tax_registry.approve", False)' in src and 'if action in ("submit", "reject")' in src
+    assert '("reject", "tax_registry.approve", False)' in src
+    # Submit needs a reason; approve, reject and publish need one of at least 10 characters (24 Dec 2026).
+    assert 'if action == "submit":' in src
+    assert 'require_decision_reason(data.reason, action) if action in ("approve", "reject", "publish")' in src

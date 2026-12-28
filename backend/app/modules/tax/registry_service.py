@@ -28,6 +28,8 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, NotFoundException, ZoikoException
 from app.modules.super_admin.approval_service import ApprovalService, SelfApprovalError
+from app.modules.tax.rate_format import plain_rate, rate_text
+from app.core.people import person_label
 from app.modules.super_admin.audit_service import PlatformAuditService
 from app.modules.super_admin.models import ApprovalRequest, AttentionSeverity, PlatformAuditAction
 from app.modules.tax.enums import (
@@ -61,6 +63,7 @@ logger = logging.getLogger("zoiko_billing.tax.registry")
 
 APPROVAL_REQUEST_TYPE = "tax_rate_publish"
 MAX_ARTIFACT_BYTES = 25 * 1024 * 1024
+MAX_ARTIFACT_MESSAGE = f"File too large (max {MAX_ARTIFACT_BYTES // (1024 * 1024)} MB)."
 RATE_MAX = Decimal("100")
 RATE_QUANTUM = Decimal("0.000001")
 REFERENCE_DISCLAIMER = (
@@ -176,6 +179,33 @@ def legal_date_at(instant: datetime, timezone_name: str) -> date:
     return instant.astimezone(ZoneInfo(timezone_name)).date()
 
 
+def _plain_rates(values: Optional[dict]) -> Optional[dict]:
+    """Audit values with any rate written as a plain number ("20", never "20.000000")."""
+    if not values:
+        return values
+    return {k: (plain_rate(v) if k == "rate_percent" else v) for k, v in values.items()}
+
+
+def record_decision(request, action: str, actor_id: Optional[int], reason: Optional[str]) -> None:
+    """Append an approve / reject / publish decision and its reason to the approval record (ApprovalRequest.evidence
+    ["decisions"]), next to the platform audit entry that carries the same reason."""
+    if request is None or not reason:
+        return
+    evidence = dict(request.evidence or {})
+    evidence["decisions"] = [*(evidence.get("decisions") or []),
+                             {"action": action, "by_user_id": actor_id, "at": utcnow().isoformat(), "reason": reason}]
+    request.evidence = evidence                                  # a new dict, so the JSON change is saved
+
+
+def _authority_country(authority) -> Optional[str]:
+    """ISO country of the authority's jurisdiction ("GB" for HMRC, "CA" for a Canadian province); None if supranational."""
+    j = getattr(authority, "jurisdiction", None) if authority is not None else None
+    if j is None:
+        return None
+    code = j.country_code or (j.code or "")[:2]
+    return code.upper() if code else None
+
+
 def _user_display_name(user) -> Optional[str]:
     if user is None:
         return None
@@ -227,10 +257,23 @@ def privileged_source_view(revision: TaxLegalSourceRevision) -> dict:
         "artifact_media_type": revision.artifact_media_type,
         "artifact_size_bytes": revision.artifact_size_bytes,
         "reviewer_user_id": revision.reviewer_user_id,
-        "reviewed_by": _user_display_name(revision.reviewer),
+        "reviewed_by": person_label(revision.reviewer),                # staff screen: "Name (email)" (24 Dec 2026)
+        "country_code": _authority_country(revision.authority),
         "reviewed_at": revision.reviewed_at,
         "created_at": revision.created_at,
     }
+
+
+def _review_source(revision) -> Optional[dict]:
+    """What an approver checks about a proposal's source: which document, and whether its evidence is captured."""
+    if revision is None:
+        return None
+    return {"id": revision.id, "handoff_ref": revision.handoff_ref, "title": revision.title, "citation": revision.citation,
+            "authority": revision.authority.name if revision.authority else None,
+            "permanent_url": revision.permanent_url,
+            "evidence_status": _enum_name(revision.evidence_status),
+            "redistribution_permission": _enum_name(revision.redistribution_permission),
+            "retrieved_at": revision.retrieved_at}
 
 
 # ── Read side ────────────────────────────────────────────────────────────
@@ -463,7 +506,9 @@ class TaxRegistryPipeline:
         if not content:
             raise BadRequestException("The evidence artifact is empty.")
         if len(content) > MAX_ARTIFACT_BYTES:
-            raise BadRequestException(f"The evidence artifact exceeds {MAX_ARTIFACT_BYTES // (1024 * 1024)} MB.")
+            from app.core.exceptions import PayloadTooLargeException
+
+            raise PayloadTooLargeException(MAX_ARTIFACT_MESSAGE)
 
         now = utcnow()
         digest = hashlib.sha256(content).hexdigest()
@@ -500,6 +545,7 @@ class TaxRegistryPipeline:
         external_ref: Optional[str] = None, reviewer_notes: Optional[str] = None,
     ) -> TaxRateStaging:
         self._component(component_id)
+        self._check_supersedes(supersedes_rate_version_id, component_id, tax_code, product_scope)
         now = utcnow()
         row = TaxRateStaging(
             origin=origin, external_ref=external_ref, component_id=component_id,
@@ -514,8 +560,28 @@ class TaxRegistryPipeline:
         self.db.flush()
         self._log(actor_id, PlatformAuditAction.TAX_RATE_STAGED, "TaxRateStaging", row.id,
                   new={"origin": origin.name, "component_id": component_id, "tax_code": row.tax_code,
-                       "rate_percent": rate_percent})
+                       "rate_percent": plain_rate(rate_percent)})
         return row
+
+    def _check_supersedes(self, version_id: Optional[int], component_id: int, tax_code: Optional[str],
+                          product_scope: Optional[str]) -> None:
+        """A clear 400 instead of a database error when the version a change says it supersedes does not exist or belongs
+        to another rate key (component + tax code + product scope)."""
+        if version_id is None:
+            return
+        version = self.db.get(TaxRateVersion, version_id)
+        key = (component_id, (tax_code or "").strip().upper(), (product_scope or "GENERAL").strip().upper())
+        if version is None or (version.component_id, version.tax_code, version.product_scope) != key:
+            raise BadRequestException(f"Version {version_id} does not exist for this key.")
+
+    def versions_for_key(self, component_id: int, tax_code: str, product_scope: str = "GENERAL") -> list:
+        """Published versions of one rate key, newest first: what a staged change can say it supersedes."""
+        rows = self.db.query(TaxRateVersion).filter(
+            TaxRateVersion.component_id == component_id,
+            TaxRateVersion.tax_code == (tax_code or "").strip().upper(),
+            TaxRateVersion.product_scope == (product_scope or "GENERAL").strip().upper(),
+        ).order_by(TaxRateVersion.valid_from.desc(), TaxRateVersion.id.desc()).all()
+        return [RegistryReadService._version_view(v) for v in rows]
 
     def _reset_review(self, row: TaxRateStaging) -> None:
         row.status = StagedRateStatus.PENDING_REVIEW
@@ -538,6 +604,9 @@ class TaxRegistryPipeline:
             raise BadRequestException(f"Cannot clear required fields: {', '.join(required)}")
         if "component_id" in changes:
             self._component(changes["component_id"])
+        if changes.get("supersedes_rate_version_id") is not None:
+            self._check_supersedes(changes["supersedes_rate_version_id"], changes.get("component_id", row.component_id),
+                                   changes.get("tax_code", row.tax_code), changes.get("product_scope", row.product_scope))
         before = {k: getattr(row, k) for k in changes}
         for key, value in changes.items():
             if key in ("tax_code", "product_scope") and value is not None:
@@ -545,7 +614,8 @@ class TaxRegistryPipeline:
             setattr(row, key, value)
         self._reset_review(row)
         self.db.flush()
-        self._log(actor_id, PlatformAuditAction.TAX_RATE_AMENDED, "TaxRateStaging", row.id, old=before, new=changes)
+        self._log(actor_id, PlatformAuditAction.TAX_RATE_AMENDED, "TaxRateStaging", row.id,
+                  old=_plain_rates(before), new=_plain_rates(changes))
         return row
 
     def adopt(self, *, actor_id: int, staged_id: int) -> TaxRateStaging:
@@ -636,13 +706,15 @@ class TaxRegistryPipeline:
             for version in active:
                 if superseded is not None and version.id == superseded.id:
                     continue
+                if row.published_rate_version_id is not None and version.id == row.published_rate_version_id:
+                    continue                                    # the version this proposal itself became
                 if not _intervals_overlap(row.valid_from, row.valid_to, version.valid_from, version.valid_to):
                     continue
                 if rate is not None and Decimal(version.rate_percent) == rate:
                     errors.append(f"Overlaps active version {version.id} with the same rate (duplicate).")
                 else:
                     conflicts.append(
-                        f"Overlaps active version {version.id} ({version.rate_percent}%) with a different rate "
+                        f"Overlaps active version {version.id} ({rate_text(version.rate_percent)}) with a different rate "
                         "and does not declare it superseded."
                     )
 
@@ -660,7 +732,7 @@ class TaxRegistryPipeline:
                     continue
                 if other.rate_percent is not None and rate is not None and Decimal(other.rate_percent) != rate:
                     conflicts.append(
-                        f"Conflicts with staged proposal {other.id} ({other.rate_percent}%) for the same key and period."
+                        f"Conflicts with staged proposal {other.id} ({rate_text(other.rate_percent)}) for the same key and period."
                     )
                 elif other.rate_percent is not None and rate is not None:
                     errors.append(f"Duplicates staged proposal {other.id}.")
@@ -678,7 +750,9 @@ class TaxRegistryPipeline:
             TaxRateVersion.component_id == row.component_id, TaxRateVersion.tax_code == row.tax_code,
             TaxRateVersion.product_scope == row.product_scope, TaxRateVersion.status == RateVersionStatus.ACTIVE,
         ).order_by(TaxRateVersion.valid_from).all()
-        overlapping = [v for v in active if (superseded is None or v.id != superseded.id) and row.valid_from is not None
+        own = row.published_rate_version_id                     # a published proposal: its own version is not an overlap
+        overlapping = [v for v in active if (superseded is None or v.id != superseded.id) and v.id != own
+                       and row.valid_from is not None
                        and _intervals_overlap(row.valid_from, row.valid_to, v.valid_from, v.valid_to)]
         errors, conflicts, warnings = self._check(row)
         jurisdiction = component.jurisdiction
@@ -691,6 +765,8 @@ class TaxRegistryPipeline:
             "superseded": RegistryReadService._version_view(superseded) if superseded else None,
             "overlapping_active": [RegistryReadService._version_view(v) for v in overlapping],
             "active_for_key": [RegistryReadService._version_view(v) for v in active],
+            "published_version_id": own,                        # the timeline shows the proposal once, as this version
+            "source": _review_source(row.source_revision),     # for the approver's review panel (staff-only route)
             "errors": errors, "conflicts": conflicts, "warnings": warnings,
         }
 
@@ -781,7 +857,7 @@ class TaxRegistryPipeline:
         }
         before = None
         if superseded is not None:
-            before = {"rate_version_id": superseded.id, "rate_percent": str(superseded.rate_percent),
+            before = {"rate_version_id": superseded.id, "rate_percent": plain_rate(superseded.rate_percent),
                       "valid_from": superseded.valid_from.isoformat(),
                       "valid_to": superseded.valid_to.isoformat() if superseded.valid_to else None}
         request = self.approvals.create_request(
@@ -818,7 +894,7 @@ class TaxRegistryPipeline:
         if actor_id in involved:
             raise MakerCheckerError(f"You prepared this change; a different person must {action} it.")
 
-    def approve(self, *, actor_id: int, staged_id: int) -> TaxRateStaging:
+    def approve(self, *, actor_id: int, staged_id: int, reason: Optional[str] = None) -> TaxRateStaging:
         row = self.get_staged(staged_id)
         if row.status != StagedRateStatus.IN_APPROVAL:
             raise RegistryStateError(f"Staged rate {row.id} is {row.status.name}, not IN_APPROVAL.")
@@ -839,7 +915,8 @@ class TaxRegistryPipeline:
         row.status = StagedRateStatus.APPROVED
         row.updated_at = change.decided_at
         self.db.flush()
-        self._log(actor_id, PlatformAuditAction.TAX_RATE_APPROVED, "TaxRateStaging", row.id,
+        record_decision(change.approval_request, "approve", actor_id, reason)
+        self._log(actor_id, PlatformAuditAction.TAX_RATE_APPROVED, "TaxRateStaging", row.id, reason=reason,
                   metadata={"approval_request_id": change.approval_request_id})
         return row
 
@@ -854,6 +931,7 @@ class TaxRegistryPipeline:
                 raise MakerCheckerError(str(exc))
             change.checker_user_id = actor_id
             change.decided_at = utcnow()
+            record_decision(change.approval_request, "reject", actor_id, reason)
         elif row.status not in AMENDABLE_STAGED_STATUSES:
             raise RegistryStateError(f"Staged rate {row.id} is {row.status.name}; it cannot be rejected.")
         row.status = StagedRateStatus.REJECTED
@@ -874,7 +952,7 @@ class TaxRegistryPipeline:
         retro_service.require_current_preview(self.db, "rate", row.id)
         return True
 
-    def publish(self, *, actor_id: int, staged_id: int) -> TaxRateVersion:
+    def publish(self, *, actor_id: int, staged_id: int, reason: Optional[str] = None) -> TaxRateVersion:
         row = self.get_staged(staged_id)
         if row.status != StagedRateStatus.APPROVED:
             raise RegistryStateError(f"Staged rate {row.id} is {row.status.name}, not APPROVED.")
@@ -914,13 +992,14 @@ class TaxRegistryPipeline:
         row.updated_at = now
         change.publisher_user_id = actor_id
         change.published_at = now
+        record_decision(change.approval_request, "publish", actor_id, reason)
         self.db.flush()
 
         if predecessor is not None:
             self._log(actor_id, PlatformAuditAction.TAX_RATE_SUPERSEDED, "TaxRateVersion", predecessor.id,
                       old={"status": "ACTIVE"}, new={"status": "SUPERSEDED", "successor_id": version.id})
-        self._log(actor_id, PlatformAuditAction.TAX_RATE_PUBLISHED, "TaxRateVersion", version.id,
-                  new={"rate_percent": version.rate_percent, "valid_from": version.valid_from,
+        self._log(actor_id, PlatformAuditAction.TAX_RATE_PUBLISHED, "TaxRateVersion", version.id, reason=reason,
+                  new={"rate_percent": plain_rate(version.rate_percent), "valid_from": version.valid_from,
                        "valid_to": version.valid_to, "predecessor_id": version.predecessor_id},
                   metadata={"staged_rate_id": row.id, "approval_request_id": change.approval_request_id,
                             "retroactive": retroactive})

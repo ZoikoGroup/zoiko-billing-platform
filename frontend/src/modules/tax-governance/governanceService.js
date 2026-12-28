@@ -190,6 +190,8 @@ export const getLiabilityReport = (dateFrom, dateTo, format = "json") =>
 export const getRuleHistoryReport = (dateFrom, dateTo) =>
   api.get(`${T}/reports/rule-history`, { params: { date_from: dateFrom, date_to: dateTo } });
 export const getFailedCalculationsReport = () => api.get(`${T}/reports/failed-calculations`);
+/** Draft invoices of governed companies with no tax determined yet (counts only; org admins and finance approvers). */
+export const getHeldInvoicesReport = () => api.get(`${T}/reports/held-invoices`);
 
 // ── India supply evidence and the SEZ answer (org admin, finance approver) ──
 export const getIndiaNotices = () => api.get(`${T}/india-notices`);

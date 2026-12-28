@@ -159,6 +159,8 @@ def test_all_capability_names_are_declared_lowercase_dotted():
 
 def test_set_platform_role_updates_target_and_audits(db_session):
     from app.modules.super_admin.models import PlatformAuditLog
+    from fastapi import BackgroundTasks
+
     from app.modules.super_admin.router import set_platform_role
 
     admin = _super_admin("admin-router@cap.example")
@@ -167,9 +169,11 @@ def test_set_platform_role_updates_target_and_audits(db_session):
     db_session.commit()
 
     result = set_platform_role(
-        user_id=target.id, platform_role="auditor", data=None, current_user=admin, db=db_session,
+        user_id=target.id, platform_role="auditor", background_tasks=BackgroundTasks(), data=None, current_user=admin, db=db_session,
     )
-    assert "auditor" in result["message"]
+    # Auditor is not a held (two-person) role, so it applies at once (the reply names the account, 24 Dec 2026).
+    assert result["message"] == "Roles saved for target-router@cap.example."
+    assert result["applied"] is True and "auditor" in result["platform_roles"] and result["pending"] is None
     db_session.refresh(target)
     assert target.platform_role == PlatformRole.AUDITOR
 
@@ -185,6 +189,8 @@ def test_set_platform_role_updates_target_and_audits(db_session):
 
 def test_set_platform_role_rejects_non_super_admin_target(db_session):
     from app.core.exceptions import BadRequestException
+    from fastapi import BackgroundTasks
+
     from app.modules.super_admin.router import set_platform_role
 
     admin = _super_admin("admin-router2@cap.example")
@@ -196,11 +202,13 @@ def test_set_platform_role_rejects_non_super_admin_target(db_session):
     db_session.commit()
 
     with pytest.raises(BadRequestException):
-        set_platform_role(user_id=org_admin.id, platform_role="auditor", data=None, current_user=admin, db=db_session)
+        set_platform_role(user_id=org_admin.id, platform_role="auditor", background_tasks=BackgroundTasks(), data=None, current_user=admin, db=db_session)
 
 
 def test_set_platform_role_rejects_invalid_role_name(db_session):
     from app.core.exceptions import BadRequestException
+    from fastapi import BackgroundTasks
+
     from app.modules.super_admin.router import set_platform_role
 
     admin = _super_admin("admin-router3@cap.example")
@@ -209,7 +217,7 @@ def test_set_platform_role_rejects_invalid_role_name(db_session):
     db_session.commit()
 
     with pytest.raises(BadRequestException):
-        set_platform_role(user_id=target.id, platform_role="not_a_real_role", data=None, current_user=admin, db=db_session)
+        set_platform_role(user_id=target.id, platform_role="not_a_real_role", background_tasks=BackgroundTasks(), data=None, current_user=admin, db=db_session)
 
 
 def test_capability_revoked_immediately_on_role_change(db_session):

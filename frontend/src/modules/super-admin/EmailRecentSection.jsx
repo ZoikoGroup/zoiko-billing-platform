@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Inbox } from "lucide-react";
+import { Link } from "react-router-dom";
 import { listEmailDeliveryRecent } from "../../service/commandCenterService";
+import { emailTemplateHref } from "../../service/emailTemplateService";
 import { DataTable, SectionCard, FORM_CONTROL_CLASS } from "../../components/billing-ui";
 import { ErrorState, EmptyState, Pagination } from "../../components/billing-shared";
 import { formatDateTime } from "./constants";
@@ -64,7 +66,14 @@ export default function EmailRecentSection() {
     } },
     { key: "recipient", label: "To", render: (r) => <span className="break-all text-sm text-slate-700">{r.recipient}</span> },
     { key: "created_at", label: "When", width: 170, render: (r) => <span className="whitespace-nowrap text-xs text-slate-600">{formatDateTime(r.created_at)}</span> },
-    { key: "reason", label: "Why", render: (r) => <span className="text-xs text-slate-600">{r.reason || "—"}</span> },
+    { key: "reason", label: "Why", render: (r) => (
+      r.status === "skipped_inactive" && r.reason === "template switched off" ? (
+        <Link to={emailTemplateHref(r.template_id)} data-testid={`recent-template-link-${r.id}`}
+              className="text-xs font-semibold text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
+          Template switched off: open {r.template_id}
+        </Link>
+      ) : <span className="text-xs text-slate-600">{r.reason || "—"}</span>
+    ) },
   ];
 
   return (

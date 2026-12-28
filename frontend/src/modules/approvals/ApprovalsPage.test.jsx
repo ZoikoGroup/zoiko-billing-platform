@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 
 vi.mock("../../service/approvalsService", () => ({
-  listApprovals: vi.fn(), approveItem: vi.fn(), rejectItem: vi.fn(),
+  listApprovals: vi.fn(), listApprovalHistory: vi.fn(), approveItem: vi.fn(), rejectItem: vi.fn(),
 }));
 const who = { role: "finance_approver", id: 99 };
 vi.mock("../../context/AuthContext", () => ({ useAuth: () => ({ role: who.role, user: { id: who.id, role: who.role } }) }));
@@ -12,7 +12,7 @@ vi.mock("../../api/client", () => ({ getStoredUser: () => ({ role: who.role, id:
 
 import ApprovalsPage, { introFor } from "./ApprovalsPage";
 import { ageText, firstSentence } from "./approvalsUi";
-import { listApprovals, approveItem, rejectItem } from "../../service/approvalsService";
+import { listApprovals, listApprovalHistory, approveItem, rejectItem } from "../../service/approvalsService";
 
 const item = (over = {}) => ({
   key: "credit_note:1", type: "credit_note", id: "1", tab: "credit", title: "Credit note CN-1", summary: "Acme: Goodwill",
@@ -72,22 +72,65 @@ describe("tabs and filters", () => {
   const three = () => ({ items: [item(), item({ key: "refund:2", type: "refund", id: "2", tab: "credit", title: "Refund R-2", created_by_id: 99, created_by: "me@x.com", can_decide: false }),
     item({ key: "debit_note:3", type: "debit_note", id: "3", tab: "debit", title: "Debit D-3", summary: "Globex: late fee", created_at: "2026-12-10T10:00:00Z" })], counts: {} });
 
-  it("Waiting for me, Requested by me and All with counts; there is no Decided tab (needs backend)", async () => {
-    listApprovals.mockResolvedValue(three());
+  it("Waiting for me, Requested by me (asked of the server) and All with counts, plus a Decided tab", async () => {
+    listApprovals.mockImplementation(({ mine } = {}) => Promise.resolve(mine
+      ? { items: three().items.filter((i) => i.created_by_id === 99), counts: {} } : three()));
     renderPage();
     await screen.findByText("Credit note CN-1");
     expect(screen.getByTestId("tab-waiting")).toHaveTextContent("Waiting for me2");
     expect(screen.getByTestId("tab-mine")).toHaveTextContent("Requested by me1");
     expect(screen.getByTestId("tab-all")).toHaveTextContent("All3");
-    expect(screen.queryByRole("tab", { name: /Decided/ })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Decided" })).toBeInTheDocument();
     expect(screen.queryByText("Refund R-2")).toBeNull();
     await userEvent.click(screen.getByTestId("tab-mine"));
     expect(await screen.findByText("Refund R-2")).toBeInTheDocument();
+    expect(listApprovals).toHaveBeenCalledWith({ mine: true });
     expect(screen.queryByText("Credit note CN-1")).toBeNull();
     expect(loc).toBe("?tab=mine");
     await userEvent.click(screen.getByTestId("tab-all"));
     expect(await screen.findByText("Credit note CN-1")).toBeInTheDocument();
     expect(screen.getByText("Refund R-2")).toBeInTheDocument();
+  });
+
+  it("shows the customer in its own column", async () => {
+    const before = window.matchMedia;
+    window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });   // desktop: the table
+    try {
+    listApprovals.mockResolvedValue({ items: [item({ summary: "Goodwill", customer: { id: 3, name: "Acme Ltd" } })], counts: {} });
+    renderPage();
+    const table = await screen.findByTestId("approvals-table");
+    expect(within(table).getByRole("columnheader", { name: "Customer" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("approval-credit_note:1")).getByText("Acme Ltd")).toBeInTheDocument();
+    } finally { window.matchMedia = before; }
+  });
+
+  it("Decided lists approved and rejected items with who decided, when and why; 'Only my requests' asks the server", async () => {
+    const before = window.matchMedia;
+    window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });   // desktop: the table
+    try {
+    listApprovals.mockResolvedValue({ items: [item()], counts: {} });
+    listApprovalHistory.mockImplementation(({ mine } = {}) => Promise.resolve({ statuses: ["approved", "rejected", "expired"], items: [
+      { key: "refund:7", type: "refund", id: 7, tab: "credit", title: "Refund RF-7", summary: "Not owed", customer: { id: 3, name: "Acme Ltd" },
+        created_by: "maker@x.com", created_by_id: 5, status: "rejected", decided_by: "Fay Approver", decided_at: "2026-12-20T10:00:00Z",
+        decision_reason: "Duplicate request", amount: "40.00", currency: "USD", link: "/billing/refunds/7" },
+      ...(mine ? [] : [{ key: "credit_note:8", type: "credit_note", id: 8, tab: "credit", title: "Credit note CN-8", summary: "", customer: null,
+        created_by: "other@x.com", created_by_id: 6, status: "approved", decided_by: "Fay Approver", decided_at: "2026-12-19T10:00:00Z",
+        decision_reason: null, amount: null, currency: null, link: "/billing/credit-notes/8" }]),
+    ] }));
+    renderPage("/billing/approvals?tab=decided");
+    const table = await screen.findByTestId("decided-table");
+    const rejected = within(table).getByTestId("decided-refund:7");
+    expect(within(rejected).getByText("Rejected")).toBeInTheDocument();
+    expect(within(rejected).getByText("Fay Approver")).toBeInTheDocument();
+    expect(within(rejected).getByTestId("decision-reason")).toHaveTextContent("Duplicate request");
+    expect(within(rejected).getByText("Acme Ltd")).toBeInTheDocument();
+    expect(within(table).getByTestId("decided-credit_note:8")).toHaveTextContent("Approved");
+    expect(screen.queryByRole("button", { name: /Review Refund RF-7/ })).toBeNull();             // read-only
+    expect(listApprovalHistory).toHaveBeenLastCalledWith({ mine: false });
+    await userEvent.click(screen.getByLabelText("Only my requests"));
+    await waitFor(() => expect(listApprovalHistory).toHaveBeenLastCalledWith({ mine: true }));
+    await waitFor(() => expect(screen.queryByTestId("decided-credit_note:8")).toBeNull());
+    } finally { window.matchMedia = before; }
   });
 
   it("opens on All when nothing is for this person to decide but something waits", async () => {
@@ -303,7 +346,7 @@ describe("approval setup card (wording from approval_situation)", () => {
     listApprovals.mockResolvedValue({ items: [], counts: {}, approver_situation: { mode: "finance_approver", has_finance_approver: true, link: "/x", message: null } });
     renderPage();
     const card = await screen.findByTestId("approval-setup");
-    expect(within(card).getByTestId("approval-setup-line")).toHaveTextContent("A Finance Approver decides these.");
+    expect(within(card).getByTestId("approval-setup-line")).toHaveTextContent("A Finance Approver decides credit notes, refunds, write-offs, debit notes and tax adjustments.");
     expect(within(card).queryByRole("link", { name: "Add a Finance Approver" })).toBeNull();
   });
 
@@ -341,7 +384,7 @@ describe("approval setup card (wording from approval_situation)", () => {
   it("firstSentence and the three intro texts", () => {
     expect(firstSentence("One. Two.")).toBe("One.");
     expect(firstSentence("No full stop")).toBe("No full stop");
-    expect(introFor("finance_approver")).toBe("A Finance Approver decides these.");
+    expect(introFor("finance_approver")).toBe("A Finance Approver decides credit notes, refunds, write-offs, debit notes and tax adjustments.");
     expect(introFor("org_admins")).toBe("Requests waiting for a decision.");
   });
 });

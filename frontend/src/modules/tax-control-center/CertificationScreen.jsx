@@ -2,8 +2,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 
 import { Field, FORM_CONTROL_CLASS, FormModal } from "../../components/billing-ui";
 import {
-  ActionBar, InlineError, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useStepUp,
-} from "./shared";
+  ActionBar, InlineError, MUTED, PANEL, STRONG, TaxStatusBadge, formatDateTime, humanize, useStepUp, errorNode} from "./shared";
 import { canManageCertification, TAX_PUBLISHER } from "./access";
 import {
   createCertificationScope, getEnforcementModes, listCertificationScopes, listGrandfathers, setCertificationFlag,
@@ -30,7 +29,7 @@ function SignModal({ target, onClose, onSubmit, busy, error }) {
   const id = useId();
   useEffect(() => { if (target) { setResult("PASS"); setEvidence(""); setRationale(""); setNotes(""); setExpires(""); } }, [target]);
   return (
-    <FormModal open={Boolean(target)} onClose={onClose} busy={busy} error={error} submitLabel="Sign"
+    <FormModal open={Boolean(target)} onClose={onClose} busy={busy} error={errorNode(error)} submitLabel="Sign"
                title={target ? `Sign ${target.gate.gate}: ${target.gate.name}` : ""}
                description="Your decision is recorded with your name, the evidence and an expiry. It needs MFA."
                onSubmit={() => onSubmit({
@@ -80,7 +79,7 @@ function NewScopeModal({ open, onClose, onSubmit, busy, error }) {
     ["registration_entity_id", "Tax registration id (internal; leave empty for payment and export scopes)", false],
   ];
   return (
-    <FormModal open={open} onClose={onClose} busy={busy} error={error} submitLabel="Register scope" title="Register a release scope"
+    <FormModal open={open} onClose={onClose} busy={busy} error={errorNode(error)} submitLabel="Register scope" title="Register a release scope"
                description="One record per scope. All six capability flags start OFF."
                onSubmit={() => onSubmit(Object.fromEntries(Object.entries(form).filter(([, v]) => String(v || "").trim())))}>
       {fields.map(([key, label, required = true]) => (

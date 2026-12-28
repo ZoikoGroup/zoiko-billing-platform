@@ -152,6 +152,33 @@ def rule_history(db: Session, org: int, start: date, end: date) -> dict:
             "note": "Rates actually applied on issued documents in the period; a rate source of TENANT_CONFIG or PROVIDER has no registry version."}
 
 
+def held_invoices(db: Session, org: int) -> dict:
+    """Invoices held for tax (read-only, counts only, no customer data): draft, active invoices of a GOVERNED seller that have
+    no issuable tax determination yet (no quote that is VALIDATED or COMMITTED), so they cannot be issued until tax is
+    determined. Grouped by seller."""
+    from sqlalchemy import and_, exists
+
+    from app.modules.billing.models import Invoice, InvoiceStatus
+    from app.modules.tax.enums import ISSUABLE_QUOTE_STATUSES, EntityTaxRegime
+    from app.modules.tax.models import SellerLegalEntity
+    from app.modules.tax.quote_models import TaxQuote
+
+    determined = exists().where(and_(TaxQuote.organization_id == org, TaxQuote.document_type == "invoice",
+                                     TaxQuote.document_id == Invoice.id, TaxQuote.status.in_(list(ISSUABLE_QUOTE_STATUSES))))
+    rows = (db.query(Invoice.seller_entity_id, SellerLegalEntity.legal_name)
+            .join(SellerLegalEntity, SellerLegalEntity.id == Invoice.seller_entity_id)
+            .filter(Invoice.organization_id == org, SellerLegalEntity.organization_id == org,
+                    Invoice.status == InvoiceStatus.DRAFT, Invoice.is_active.isnot(False), Invoice.deleted_at.is_(None),
+                    SellerLegalEntity.tax_regime == EntityTaxRegime.GOVERNED, ~determined)
+            .all())
+    by_seller: dict = {}
+    for seller_id, name in rows:
+        row = by_seller.setdefault(seller_id, {"seller_entity_id": seller_id, "seller": name, "count": 0})
+        row["count"] += 1
+    return {"total": len(rows), "by_seller": sorted(by_seller.values(), key=lambda r: (-r["count"], r["seller_entity_id"])),
+            "note": "Draft invoices of governed companies with no tax determined yet. Determine tax to issue them."}
+
+
 def failed_calculations(db: Session, org: int, limit: int = 500) -> dict:
     """The failed-calculation queue grouped by reason, with owner and severity (counts only; no customer data)."""
     from app.modules.tax.exception_service import TaxExceptionService, _owner

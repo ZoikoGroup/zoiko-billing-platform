@@ -1591,6 +1591,17 @@ def tenant_rule_history(
     return lr.rule_history(db, organization_id, start, end)
 
 
+@router.get("/reports/held-invoices", summary="Invoices held for tax: governed seller, no tax determined yet (counts only)")
+def tenant_held_invoices(
+    db: Session = Depends(get_db),
+    organization_id: int = Depends(get_organization_id),
+    current_user=Depends(require_tax_report_role),
+):
+    from app.modules.tax import liability_report as lr
+
+    return lr.held_invoices(db, organization_id)
+
+
 @router.get("/reports/failed-calculations", summary="Failed tax calculation queue, grouped by reason with owner and severity")
 def tenant_failed_calculations(
     db: Session = Depends(get_db),

@@ -22,6 +22,19 @@ from app.modules.notifications.models import NotificationTemplateState
 DEFAULT_OFF_TEMPLATES = frozenset({"ZB-INV-013"})
 
 
+# Security emails (password reset, account locked, MFA changes ...) can never be switched off: a stale or stray
+# state row for them is ignored, and set_enabled refuses to turn one off.
+ALWAYS_ON_PREFIX = "ZB-SEC-"
+
+
+def is_always_on(template_id: str) -> bool:
+    return bool(template_id) and template_id.startswith(ALWAYS_ON_PREFIX)
+
+
+class AlwaysOnTemplateError(ValueError):
+    """Raised when something tries to switch off a security template."""
+
+
 def default_enabled(template_id: str) -> bool:
     return template_id not in DEFAULT_OFF_TEMPLATES
 
@@ -43,6 +56,8 @@ class NotificationTemplateStateService:
         return row
 
     def is_enabled(self, template_id: str) -> bool:
+        if is_always_on(template_id):
+            return True
         row = (
             self.db.query(NotificationTemplateState)
             .filter(NotificationTemplateState.template_id == template_id)
@@ -60,6 +75,8 @@ class NotificationTemplateStateService:
         reason: str,
         actor_id: Optional[int] = None,
     ) -> NotificationTemplateState:
+        if is_always_on(template_id) and not enabled:
+            raise AlwaysOnTemplateError("Security emails are always on.")
         row = self.ensure_row(template_id)
         row.enabled = enabled
         row.reason = reason

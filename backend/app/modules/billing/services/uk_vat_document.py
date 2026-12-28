@@ -271,6 +271,48 @@ def buyer_lines(db: Optional[Session], organization_id: Optional[int], customer)
     return out
 
 
+def buyer_vat_registered(db: Optional[Session], organization_id: Optional[int], customer) -> bool:
+    """Whether the buyer is a VAT-registered business on our records: a VAT number on the customer, a tax ID whose
+    type says VAT, or a current VAT entry in the governed tax-ID registry. Read-only."""
+    if customer is None:
+        return False
+    if _clean(getattr(customer, "vat_number", None)):
+        return True
+    if _clean(getattr(customer, "tax_id", None)) and _says_vat(getattr(customer, "tax_id_type", None)):
+        return True
+    if db is None or not organization_id or getattr(customer, "id", None) is None:
+        return False
+    from app.modules.tax.models import CustomerTaxId
+
+    rows = (db.query(CustomerTaxId.id_type)
+            .filter(CustomerTaxId.organization_id == organization_id, CustomerTaxId.customer_id == customer.id,
+                    CustomerTaxId.superseded_at.is_(None)).all())
+    return any(_says_vat(t) for (t,) in rows)
+
+
+#: VAT Regulations 1995 reg 14(1)(e) (UK-12c): a VAT invoice states "the name and address of the person to whom the
+#: goods or services are supplied". Shown to the person issuing the invoice.
+MISSING_BUYER_ADDRESS = "Add the customer's address — required on a UK VAT invoice"
+MISSING_BUYER_NAME = "Add the customer's name — required on a UK VAT invoice"
+
+
+def missing_buyer_particular(db: Optional[Session], organization_id: Optional[int], invoice, customer,
+                             org_config) -> Optional[str]:
+    """Reg 14(1)(e) before issue (26 Dec 2026): for an invoice that prints as a UK VAT invoice (GB seller with a VAT
+    number, the same test the PDF uses) to a VAT-registered business buyer, the message for a missing buyer name or
+    address; None when nothing is missing or the rule does not apply. The address is the customer's billing address,
+    because that is what the invoice prints."""
+    if customer is None or not buyer_vat_registered(db, organization_id, customer):
+        return None
+    if not seller(db, organization_id, invoice, org_config).uk_layout:
+        return None
+    if not (_clean(getattr(customer, "display_name", None)) or _clean(getattr(customer, "company_name", None))):
+        return MISSING_BUYER_NAME
+    if not _clean(getattr(customer, "billing_address", None)):
+        return MISSING_BUYER_ADDRESS
+    return None
+
+
 def without_number(lines: List[str], number: Any) -> List[str]:
     """Drop identifier lines ('Label: value') whose value is the given number, compared normalised."""
     key = normalise_vat(number)

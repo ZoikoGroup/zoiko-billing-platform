@@ -68,7 +68,7 @@ describe("Why can't I approve?", () => {
   it("a pending Platform Administrator invite: says they can approve once accepted", async () => {
     get.mockResolvedValue(withFail("only_platform_administrator", "x", { pending_invites: [{ id: 1, name: "Rugvedh", email: "r@example.test", gives_platform_administrator: true }] }));
     show();
-    expect(await screen.findByText("Rugvedh can approve this once their invite is accepted and they have Platform Administrator.")).toBeInTheDocument();
+    expect(await screen.findByText("Rugvedh (r@example.test) can approve this once their invite is accepted and they have Platform Administrator.")).toBeInTheDocument();
   });
 
   it("SUPER_ADMIN_MFA_REQUIRED=false: MFA shows as Off (server setting), not a blocker, and no MFA setup link", async () => {
@@ -120,7 +120,49 @@ describe("Why can't I approve?", () => {
     const inv = (id, extra) => ({ id, name: `P${id}`, email: `p${id}@example.test`, gives_platform_administrator: true, ...extra });
     get.mockResolvedValue(withFail("only_platform_administrator", "x", { pending_invites: [inv(1, { status: "pending" }), inv(2, { status: "withdrawn" }), inv(3, { status: "rejected" }), inv(4, { status: "pending", expired: true })] }));
     show();
-    expect(await screen.findByText(/P1 can approve this once/)).toBeInTheDocument();
-    for (const n of [2, 3, 4]) expect(screen.queryByText(new RegExp(`P${n} can approve`))).toBeNull();
+    expect(await screen.findByText(/P1 \(.+\) can approve this once/)).toBeInTheDocument();
+    for (const n of [2, 3, 4]) expect(screen.queryByText(new RegExp(`P${n} \\(p${n}@example\\.test\\) can approve`))).toBeNull();
+  });
+
+  it("a WITHDRAWN invite never shows the hint, also when the page's fresher list says it was withdrawn a moment ago", async () => {
+    const inv = (id, extra) => ({ id, name: `W${id}`, email: `w${id}@example.test`, gives_platform_administrator: true, ...extra });
+    get.mockResolvedValue(withFail("only_platform_administrator", "x", { pending_invites: [inv(1, { status: "withdrawn" }), inv(2, { status: "pending" }), inv(3, { status: "cancelled" })] }));
+    render(<MemoryRouter><ApprovalReadinessPanel invites={[{ id: 2, status: "withdrawn" }]} /></MemoryRouter>);
+    await screen.findByText("Why can't I approve?");
+    expect(screen.queryByText(/W1 can approve/)).toBeNull();          // withdrawn on the server
+    expect(screen.queryByText(/W2 can approve/)).toBeNull();          // stale answer, but the page knows it was withdrawn
+    expect(screen.queryByText(/W3 can approve/)).toBeNull();          // cancelled
+    expect(screen.queryByTestId("pending-hints")).toBeNull();
+  });
+
+  it("asks again when refreshKey changes, so a withdraw clears the hint without a reload", async () => {
+    const pending = { id: 9, name: "Rae", email: "rae@example.test", gives_platform_administrator: true, status: "pending" };
+    get.mockResolvedValueOnce(withFail("only_platform_administrator", "x", { pending_invites: [pending] }))
+       .mockResolvedValueOnce(withFail("only_platform_administrator", "x", { pending_invites: [] }));
+    const { rerender } = render(<MemoryRouter><ApprovalReadinessPanel refreshKey={0} /></MemoryRouter>);
+    expect(await screen.findByText(/Rae \(rae@example\.test\) can approve this once/)).toBeInTheDocument();
+    rerender(<MemoryRouter><ApprovalReadinessPanel refreshKey={1} /></MemoryRouter>);
+    await waitFor(() => expect(screen.queryByText(/Rae \(rae@example\.test\) can approve/)).toBeNull());
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("compact: one line per approver and the owner route collapsed", async () => {
+    get.mockResolvedValue({ ...base, can_approve_own_items: false, other_active_platform_admins: [{ email: "info@zoikobilling.test" }] });
+    render(<MemoryRouter><ApprovalReadinessPanel compact /></MemoryRouter>);
+    expect(await screen.findByTestId("approvers")).toHaveTextContent("✓ info@zoikobilling.test can approve your requests");
+    expect(screen.getByTestId("self-approval")).not.toHaveAttribute("open");
+  });
+
+  it("lists held platform-role changes and who can approve each (24 Dec 2026)", async () => {
+    get.mockResolvedValue({ ...base, can_approve_own_items: false, other_active_platform_admins: [{ email: "b@x.test" }],
+      pending_role_changes: [
+        { id: 1, target_email: "tess@x.test", grant_roles: ["tax_publisher"], gates: null, requested_by_you: true, you_can_decide: false,
+          approvers: [{ name: "Ben Staff", email: "b@x.test" }, { name: "Cy Staff", email: "c@x.test" }] },
+        { id: 2, target_email: "gil@x.test", grant_roles: [], gates: ["G1", "G3"], requested_by_you: false, you_can_decide: true, approvers: [] },
+      ] });
+    render(<MemoryRouter><ApprovalReadinessPanel compact /></MemoryRouter>);
+    const list = await screen.findByTestId("pending-role-changes");
+    expect(list).toHaveTextContent("Role change for tess@x.test (Adds Tax Publisher): you proposed it; Ben Staff (b@x.test) or Cy Staff (c@x.test) can approve.");
+    expect(list).toHaveTextContent("Role change for gil@x.test (gates G1, G3): you can approve it.");
   });
 });

@@ -235,6 +235,7 @@ class PlatformAuditLogResponse(BaseModel):
     id: int
     actor_id: Optional[int] = None
     actor_email: Optional[str] = None
+    actor_label: Optional[str] = None      # "Name (email)", or the email when there is no name
     actor_role: Optional[str] = None
     action: str
     entity_type: str
@@ -278,6 +279,7 @@ class SubscriptionAuditLogResponse(BaseModel):
     id: int
     actor_id: Optional[int] = None
     actor_email: Optional[str] = None
+    actor_label: Optional[str] = None      # "Name (email)", or the email when there is no name
     action: str
     lifecycle_event: str
     subscription_id: Optional[int] = None

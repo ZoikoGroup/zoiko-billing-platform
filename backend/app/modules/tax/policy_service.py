@@ -148,6 +148,8 @@ class _VersionWorkflow:
         return row
 
     def _log(self, actor_id, action, row, **kw):
+        if kw.get("reason") is None and getattr(self, "_decision_reason", None):
+            kw["reason"] = self._decision_reason                  # the publisher's reason on the publish / schedule entries
         self.audit.log_no_commit(actor_id=actor_id, actor_role="super_admin" if actor_id else "system",
                                  action=action, entity_type=self.entity_type, entity_id=row.id, **kw)
 
@@ -204,7 +206,7 @@ class _VersionWorkflow:
         if actor_id in {row.maker_user_id, row.created_by_user_id} - {None}:
             raise MakerCheckerError(f"You prepared this version; a different person must {action} it.")
 
-    def approve(self, *, actor_id: int, version_id: int):
+    def approve(self, *, actor_id: int, version_id: int, reason: Optional[str] = None):
         row = self.get(version_id)
         if row.status != PlatformVersionStatus.IN_APPROVAL:
             raise RegistryStateError(f"{self.entity_type} {row.id} is {row.status.name}, not IN_APPROVAL.")
@@ -221,8 +223,11 @@ class _VersionWorkflow:
         row.checker_user_id = actor_id
         row.approved_at = utcnow()
         row.status = PlatformVersionStatus.APPROVED
+        from app.modules.tax.registry_service import record_decision
+
+        record_decision(request, "approve", actor_id, reason)
         self.db.flush()
-        self._log(actor_id, PlatformAuditAction.UPDATE, row, metadata={"approved": True})
+        self._log(actor_id, PlatformAuditAction.UPDATE, row, reason=reason, metadata={"approved": True})
         return row
 
     def _before_approve(self, row) -> None:
@@ -233,8 +238,11 @@ class _VersionWorkflow:
         if row.status == PlatformVersionStatus.IN_APPROVAL:
             self._assert_not_maker(row, actor_id, "reject")
             try:
-                self.approvals.reject(self.approvals.get_request(row.approval_request_id),
-                                      approver_user_id=actor_id, rejection_reason=reason)
+                request = self.approvals.get_request(row.approval_request_id)
+                self.approvals.reject(request, approver_user_id=actor_id, rejection_reason=reason)
+                from app.modules.tax.registry_service import record_decision
+
+                record_decision(request, "reject", actor_id, reason)
             except SelfApprovalError as exc:
                 raise MakerCheckerError(str(exc))
             row.checker_user_id = actor_id
@@ -249,7 +257,7 @@ class _VersionWorkflow:
         return row
 
     def publish(self, *, actor_id: int, version_id: int, activate_at_local: Optional[str] = None,
-                timezone: Optional[str] = None, utc_offset: Optional[str] = None):
+                timezone: Optional[str] = None, utc_offset: Optional[str] = None, reason: Optional[str] = None):
         """Publish now, or (Phase 8 PR 2) schedule: a future local activation
         time makes the version SCHEDULED until the activation job runs."""
         from app.modules.tax.activation import local_to_utc
@@ -262,6 +270,11 @@ class _VersionWorkflow:
         if errors:
             raise RegistryStateError("Validation no longer passes: " + "; ".join(errors))
         now = utcnow()
+        if reason:
+            from app.modules.tax.registry_service import record_decision
+
+            record_decision(self.approvals.get_request(row.approval_request_id), "publish", actor_id, reason)
+        self._decision_reason = reason
         tz = (timezone or "").strip() or self._timezone(row)
         if activate_at_local:
             if not hasattr(self.model, "activate_at"):
@@ -592,6 +605,13 @@ class RulePackService(_VersionWorkflow):
         from app.modules.tax.regression.runner import require_current
 
         require_current(self.db, "rule_pack", row.id)       # Phase 7 PR 2: current regression report
+        self._require_signed_fixtures(row, "Approve")
+
+    def _require_signed_fixtures(self, row, action: str) -> None:
+        """28 Dec 2026, item 36: no approval and no publishing while a fixture is pending or rejected."""
+        from app.modules.tax.rule_pack_signoff import require_signed
+
+        require_signed(self.db, row, action)
 
     def _key_filter(self, row):
         return TaxRulePackVersion.code == row.code
@@ -726,6 +746,7 @@ class RulePackService(_VersionWorkflow):
         from app.modules.tax.activation import local_midnight_utc
 
         self._retention_check(row)
+        self._require_signed_fixtures(row, "Publish")        # publish now, schedule, and the scheduled activation
         pred = self.current_for(row)
         replacing = pred is not None and pred.valid_from == row.valid_from
         if pred is not None and not replacing and pred.valid_from is not None and (
@@ -943,7 +964,10 @@ def view_code_set(db: Session, row: TaxCodeSetVersion) -> dict:
         "validation_errors": row.validation_errors, "predecessor_id": row.predecessor_id,
         "approval_request_id": row.approval_request_id, "maker_user_id": row.maker_user_id,
         "checker_user_id": row.checker_user_id, "publisher_user_id": row.publisher_user_id,
-        "created_at": row.created_at, "published_at": row.published_at, "superseded_at": row.superseded_at,
+        "created_by_user_id": row.created_by_user_id, "created_at": row.created_at,
+        "submitted_at": row.submitted_at, "approved_at": row.approved_at,
+        "published_at": row.published_at, "superseded_at": row.superseded_at,
+        "rejection_reason": row.rejection_reason,
         "codes": [view_tax_code(c) for c in db.query(TaxCode).filter(TaxCode.code_set_version_id == row.id)
                   .order_by(TaxCode.code)],
     }

@@ -12,10 +12,9 @@ import {
   getEvidenceBundle, amendAvailability, availabilityAction, draftAvailability, listJurisdictions, listMarketAvailability, listTaxTypes,
 } from "./taxRegistryService";
 import {
-  ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge,
-  TaxTable, ValidationList, VersionTimeline, humanize, useApprovalVerdict, useCursorList, useReferenceList,
-  useStepUp,
-} from "./shared";
+  ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, DECISION_REASON_MIN, ReasonModal, STRONG, TaxStatusBadge,
+  TaxTable, ValidationList, VersionTimeline, apiEnum, humanize, useApprovalVerdict, useCursorList, useReferenceList,
+  useStepUp, errorNode, CountryCell, CountryFilter, countryOfJurisdiction } from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* P6 Market availability: jurisdiction × tax type × transaction class -> the
@@ -120,13 +119,13 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
     const gates = Object.fromEntries(Object.entries(form.gates).map(([k, v]) => [k, {
       status: v.status, ...(v.evidence_ref ? { evidence_ref: v.evidence_ref } : {}), ...(v.notes ? { notes: v.notes } : {}),
     }]));
-    const common = { mode: form.mode, tenant_config_permitted: Boolean(form.tenant_config_permitted), gates,
+    const common = { mode: apiEnum(form.mode), tenant_config_permitted: Boolean(form.tenant_config_permitted), gates,
                      ...(form.notes ? { notes: form.notes } : {}) };
     try {
       const saved = existing
         ? await amendAvailability(existing.id, common)
         : await draftAvailability({ ...common, jurisdiction_id: Number(form.jurisdiction_id),
-                                    tax_type_id: Number(form.tax_type_id), transaction_class: form.transaction_class });
+                                    tax_type_id: Number(form.tax_type_id), transaction_class: apiEnum(form.transaction_class) });
       onDone(saved);
     } catch (err) {
       setError(err?.message || "Couldn't save the availability version.");
@@ -136,7 +135,7 @@ function AvailabilityFormModal({ open, existing, onClose, onDone }) {
   };
 
   return (
-    <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} size="lg" icon={Plus}
+    <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={errorNode(error)} size="lg" icon={Plus}
                title={existing ? `Amend availability #${existing.id}` : "Draft market availability"}
                submitLabel={existing ? "Save changes" : "Save draft"}
                description="A draft changes nothing until it is validated, approved by a second person and published.">
@@ -253,7 +252,7 @@ function AvailabilityDetail({ version, user, onChanged, onEdit }) {
           onClick: () => setReasonFor("submit") },
         { key: "approve", label: "Approve", variant: "primary", hidden: !canApprove || s !== "IN_APPROVAL",
           reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading,
-          onClick: () => act("approve", () => stepUp.run((body) => availabilityAction(version.id, "approve", body))) },
+          onClick: () => setReasonFor("approve") },
         { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => setReasonFor("reject") },
         { key: "publish", label: "Publish", variant: "primary", hidden: !canApprove || s !== "APPROVED", reason: fallback,
           onClick: () => setPublishing(true) },
@@ -263,10 +262,14 @@ function AvailabilityDetail({ version, user, onChanged, onEdit }) {
                     onSubmit={(when) => { setPublishing(false);
                       act("publish", () => stepUp.run((body) => availabilityAction(version.id, "publish", { ...when, ...body }))); }} />
       <ReasonModal open={Boolean(reasonFor)} busy={false} error={null}
-                   title={reasonFor === "reject" ? "Reject this availability version" : "Submit for approval"}
-                   submitLabel={reasonFor === "reject" ? "Reject" : "Submit"} onCancel={() => setReasonFor(null)}
+                   minLength={reasonFor === "submit" ? 3 : DECISION_REASON_MIN}
+                   title={{ reject: "Reject this availability version", approve: "Approve this availability version" }[reasonFor] || "Submit for approval"}
+                   description={reasonFor === "approve" ? "Check the details, the regression run and the retroactive preview on this page first. Approving needs MFA." : undefined}
+                   submitLabel={{ reject: "Reject", approve: "Approve" }[reasonFor] || "Submit"} onCancel={() => setReasonFor(null)}
                    onSubmit={(reason) => { const action = reasonFor; setReasonFor(null);
-                     act(action, () => availabilityAction(version.id, action, { reason })); }} />
+                     act(action, () => (action === "approve"
+                       ? stepUp.run((body) => availabilityAction(version.id, "approve", { reason, ...body }))
+                       : availabilityAction(version.id, action, { reason }))); }} />
       <EvidenceExport noun="market availability" filename={`tax-evidence-market_availability-${version.id}`}
                       fetchBundle={(format) => getEvidenceBundle("market_availability", version.id, format)} />
       {stepUp.modal}
@@ -276,13 +279,20 @@ function AvailabilityDetail({ version, user, onChanged, onEdit }) {
 
 export default function MarketAvailabilityScreen({ user }) {
   const [status, setStatus] = useState("");
-  const list = useCursorList(({ cursor }) => listMarketAvailability({ status: status || undefined, cursor }), [status]);
+  const list = useCursorList(({ cursor }) => listMarketAvailability({ status: apiEnum(status) || undefined, cursor }), [status]);
   const [open, setOpen] = useState(null);
   const [form, setForm] = useState(null);
   const canWrite = canWriteTaxRegistry(platformRolesOf(user));
+  const [country, setCountry] = useState("");
+  const countryId = useId();
+  const rows = useMemo(() => list.items.filter((r) => !country || countryOfJurisdiction(r.jurisdiction_code) === country), [list.items, country]);
 
   const columns = [
     { key: "id", label: "#" },
+    { key: "country", label: "Country", render: (r) => (
+      <CountryCell code={countryOfJurisdiction(r.jurisdiction_code)}
+                   sub={r.jurisdiction_code && r.jurisdiction_code !== countryOfJurisdiction(r.jurisdiction_code) ? r.jurisdiction_code : null} />
+    ) },
     { key: "market", label: "Market", render: (r) => `${r.jurisdiction_code} · ${r.tax_type}` },
     { key: "transaction_class", label: "Class", render: (r) => humanize(r.transaction_class) },
     { key: "mode", label: "Mode", render: (r) => humanize(r.mode) },
@@ -298,6 +308,7 @@ export default function MarketAvailabilityScreen({ user }) {
           <p className={`text-sm ${MUTED}`}>Nothing calculates tax in a market until all seven gates pass and a second person publishes it.</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
+          <CountryFilter id={countryId} value={country} onChange={setCountry} codes={list.items.map((r) => countryOfJurisdiction(r.jurisdiction_code))} />
           <label className="w-48 text-sm">
             <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Status</span>
             <Select value={status} onChange={setStatus} options={opts(STATUSES)} placeholder="All statuses" aria-label="Filter by status" />
@@ -306,7 +317,8 @@ export default function MarketAvailabilityScreen({ user }) {
         </div>
       </div>
       <InlineError message={list.error} />
-      <TaxTable caption="Market availability versions" columns={columns} rows={list.items} onOpen={setOpen} empty="No availability versions." />
+      <TaxTable caption="Market availability versions" columns={columns} rows={rows} onOpen={setOpen}
+                empty={country ? "No availability versions for this country (in the rows loaded)." : "No availability versions."} />
       <LoadMore list={list} noun="versions" />
       <DetailModal open={Boolean(open)} onClose={() => setOpen(null)}
                    title={open ? `Availability #${open.id}` : ""}>

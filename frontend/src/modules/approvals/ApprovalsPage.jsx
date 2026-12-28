@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Clock, FileText, Info, RotateCw, Search, X } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Clock, FileText, Info, RotateCw, Search, X, XCircle } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { getStoredUser } from "../../api/client";
 import { SuccessMessage } from "../../components/billing-shared";
 import { EmptyState, Skeleton, StatusPill } from "../../components/billing-ui";
 import { ScrollRow } from "../../components/scroll-row";
-import { approveItem, listApprovals, rejectItem } from "../../service/approvalsService";
+import { approveItem, listApprovalHistory, listApprovals, rejectItem } from "../../service/approvalsService";
 import ReviewDrawer from "./ReviewDrawer";
 import { ageText, firstSentence, fullDate, money } from "./approvalsUi";
 
@@ -109,7 +109,7 @@ function DecisionDialog({ item, mode, busy, error, onCancel, onSubmit }) {
 // Who decides, by situation (the server says which one applies).
 export function introFor(mode) {
   if (mode === "org_admins" || mode === "sole_admin") return "Requests waiting for a decision.";
-  return "A Finance Approver decides these.";  // the other situations are explained once, in the message below (from the server)
+  return "A Finance Approver decides credit notes, refunds, write-offs, debit notes and tax adjustments.";  // the other situations are explained once, in the message below (from the server)
 }
 
 function SetupCard({ data, isFa, open, onToggle, forceOpen }) {
@@ -151,6 +151,58 @@ function SetupCard({ data, isFa, open, onToggle, forceOpen }) {
   );
 }
 
+const DECIDED = {
+  approved: { tone: "green", icon: CheckCircle2, label: "Approved" },
+  rejected: { tone: "red", icon: XCircle, label: "Rejected" },
+  expired: { tone: "neutral", icon: Clock, label: "Expired" },
+};
+
+function DecidedPill({ status }) {
+  const d = DECIDED[status] || DECIDED.expired;
+  return <StatusPill tone={d.tone} icon={d.icon}>{d.label}</StatusPill>;
+}
+
+const customerOf = (item) => item.customer?.name || null;
+
+/** A decided item (read-only): who decided, when and why. */
+function DecidedRow({ item, now }) {
+  return (
+    <tr data-testid={`decided-${item.key}`} className="border-t border-slate-100 align-middle">
+      <td className="max-w-xs py-3 pl-4 pr-3">
+        <p className="break-words text-sm font-semibold text-slate-900">{item.link ? <Link to={item.link} className="hover:underline">{item.title}</Link> : item.title}</p>
+        {item.summary ? <p className="line-clamp-2 break-words text-xs text-slate-600">{item.summary}</p> : null}
+      </td>
+      <td className="px-3 py-3 text-sm text-slate-800">{customerOf(item) || "—"}</td>
+      <td className="px-3 py-3 text-right text-sm font-medium tabular-nums text-slate-900">{item.amount != null ? money(item.amount, item.currency) : "—"}</td>
+      <td className="px-3 py-3 text-sm text-slate-800">{item.created_by || "—"}</td>
+      <td className="px-3 py-3"><DecidedPill status={item.status} /></td>
+      <td className="py-3 pl-3 pr-4 text-sm text-slate-800">
+        <span className="block">{item.decided_by || "—"}</span>
+        <span className="block text-xs text-slate-600" title={fullDate(item.decided_at)}>{ageText(item.decided_at, now)}</span>
+        {item.decision_reason ? <span className="mt-0.5 block text-xs text-slate-700" data-testid="decision-reason">“{item.decision_reason}”</span> : null}
+      </td>
+    </tr>
+  );
+}
+
+function DecidedCard({ item, now }) {
+  return (
+    <li data-testid={`decided-${item.key}`} className="rounded-2xl border border-slate-200 bg-white p-4">
+      <div className="flex items-start justify-between gap-3">
+        <p className="min-w-0 break-words text-sm font-semibold text-slate-900">{item.title}</p>
+        <DecidedPill status={item.status} />
+      </div>
+      {customerOf(item) ? <p className="mt-1 text-xs font-medium text-slate-800">Customer: {customerOf(item)}</p> : null}
+      {item.summary ? <p className="mt-1 line-clamp-2 break-words text-xs text-slate-600">{item.summary}</p> : null}
+      <p className="mt-2 text-xs text-slate-700">
+        {DECIDED[item.status]?.label || "Decided"} by {item.decided_by || "—"} · <span title={fullDate(item.decided_at)}>{ageText(item.decided_at, now)}</span>
+        {item.created_by ? ` · requested by ${item.created_by}` : ""}
+      </p>
+      {item.decision_reason ? <p className="mt-1 text-xs text-slate-700" data-testid="decision-reason">“{item.decision_reason}”</p> : null}
+    </li>
+  );
+}
+
 function Row({ item, onReview, now }) {
   return (
     <tr data-testid={`approval-${item.key}`} onClick={() => onReview(item)} className="cursor-pointer border-t border-slate-100 align-middle hover:bg-slate-50">
@@ -163,6 +215,7 @@ function Row({ item, onReview, now }) {
           </div>
         </div>
       </td>
+      <td className="px-3 py-3 text-sm text-slate-800">{customerOf(item) || "—"}</td>
       <td className="px-3 py-3 text-right text-sm font-medium tabular-nums text-slate-900">{item.amount != null ? money(item.amount, item.currency) : "—"}</td>
       <td className="px-3 py-3 text-sm text-slate-800">{item.created_by || "—"}</td>
       <td className="px-3 py-3 text-sm text-slate-700" title={fullDate(item.created_at)}>{ageText(item.created_at, now)}</td>
@@ -184,6 +237,7 @@ function Card({ item, onReview, now }) {
         <p className="min-w-0 break-words text-sm font-semibold text-slate-900">{item.title}</p>
         <StatusPill tone="amber" icon={Clock}>Waiting</StatusPill>
       </div>
+      {customerOf(item) ? <p className="mt-1 text-xs font-medium text-slate-800">Customer: {customerOf(item)}</p> : null}
       {item.summary ? <p className="mt-1 line-clamp-2 break-words text-xs text-slate-600">{item.summary}</p> : null}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
         <span>{item.created_by ? `By ${item.created_by} · ` : ""}<span title={fullDate(item.created_at)}>{ageText(item.created_at, now)}</span></span>
@@ -214,6 +268,10 @@ export default function ApprovalsPage({ onChanged }) {
   const [dialogError, setDialogError] = useState(null);
   const [done, setDone] = useState(null);
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [mineData, setMineData] = useState(null);   // "Requested by me": filtered on the server
+  const [decided, setDecided] = useState(null);     // the history of decided items
+  const [decidedMine, setDecidedMine] = useState(false);
+  const [sideError, setSideError] = useState(null);
   const desktop = useIsDesktop();
   const now = useMemo(() => Date.now(), [data]);    // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -254,10 +312,24 @@ export default function ApprovalsPage({ onChanged }) {
 
   const all = data?.items || [];
   const waiting = all.filter((i) => i.can_decide);
-  const mine = myId == null ? [] : all.filter((i) => i.created_by_id === myId);
+  const mine = mineData?.items || [];
   const requested = params.get("tab");
   // With nothing for this person to decide, open on "All" so a waiting request is never hidden behind an empty tab.
-  const tab = ["waiting", "mine", "all"].includes(requested) ? requested : (data && waiting.length === 0 && all.length > 0 ? "all" : "waiting");
+  const tab = ["waiting", "mine", "all", "decided"].includes(requested) ? requested : (data && waiting.length === 0 && all.length > 0 ? "all" : "waiting");
+  const mineCount = data?.counts?.mine ?? (myId == null ? 0 : all.filter((i) => i.created_by_id === myId).length);
+
+  // "Requested by me" and "Decided" ask the server (its own filter), and again after every decision.
+  useEffect(() => {
+    let live = true;
+    setSideError(null);
+    if (tab === "mine") {
+      listApprovals({ mine: true }).then((d) => { if (live) setMineData(d); }, (e) => { if (live) setSideError(e?.message || "Could not load your requests."); });
+    } else if (tab === "decided") {
+      setDecided(null);
+      listApprovalHistory({ mine: decidedMine }).then((d) => { if (live) setDecided(d); }, (e) => { if (live) setSideError(e?.message || "Could not load decided approvals."); });
+    }
+    return () => { live = false; };
+  }, [tab, decidedMine, data]);
   const type = TYPE_ORDER.includes(params.get("type")) ? params.get("type") : "";
   const q = params.get("q") || "";
   const from = params.get("from") || "";
@@ -265,14 +337,17 @@ export default function ApprovalsPage({ onChanged }) {
   const setParam = (k, v) => setParams((prev) => { const n = new URLSearchParams(prev); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
   const filtered = !!(type || q || from || to);
 
-  const base = tab === "waiting" ? waiting : tab === "mine" ? mine : all;
+  const isDecided = tab === "decided";
+  const base = tab === "waiting" ? waiting : tab === "mine" ? mine : isDecided ? (decided?.items || []) : all;
   const needle = q.trim().toLowerCase();
   const items = base.filter((i) => (!type || i.tab === type)
-    && (!needle || [i.title, i.summary, i.created_by, i.id].some((x) => String(x ?? "").toLowerCase().includes(needle)))
-    && (!from || dayOf(i.created_at) >= from) && (!to || dayOf(i.created_at) <= to));
+    && (!needle || [i.title, i.summary, customerOf(i), i.created_by, i.decided_by, i.id].some((x) => String(x ?? "").toLowerCase().includes(needle)))
+    && (!from || dayOf(isDecided ? i.decided_at : i.created_at) >= from) && (!to || dayOf(isDecided ? i.decided_at : i.created_at) <= to));
+  const listReady = isDecided ? Boolean(decided) : tab === "mine" ? Boolean(mineData) : Boolean(data);
   const isFa = role === "finance_approver";
   const hashOpen = location.hash === "#approval-setup";
-  const tabs = [["waiting", "Waiting for me", waiting.length], ["mine", "Requested by me", mine.length], ["all", "All", all.length]];
+  const tabs = [["waiting", "Waiting for me", waiting.length], ["mine", "Requested by me", mineCount], ["all", "All", all.length],
+    ["decided", "Decided", null]];
 
   useEffect(() => { if (hashOpen) document.getElementById("approval-setup")?.scrollIntoView?.(); }, [hashOpen, data]);
 
@@ -301,7 +376,7 @@ export default function ApprovalsPage({ onChanged }) {
             <button key={key} id={`approvals-tab-${key}`} role="tab" type="button" aria-selected={tab === key} aria-controls="approvals-panel" data-testid={`tab-${key}`}
               onClick={() => setParam("tab", key === "waiting" ? "" : key)}
               className={`inline-flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 px-4 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${tab === key ? "border-blue-700 text-blue-900" : "border-transparent text-slate-700 hover:text-slate-950"}`}>
-              {label}{data ? <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-800">{n}</span> : null}
+              {label}{data && n != null ? <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-800">{n}</span> : null}
             </button>
           ))}
         </div>
@@ -337,8 +412,16 @@ export default function ApprovalsPage({ onChanged }) {
         </button>
       </div>
 
-      <div id="approvals-panel" role="tabpanel" aria-labelledby={`approvals-tab-${tab}`} aria-busy={!data && !error}>
-        {!data && !error ? (
+      {isDecided ? (
+        <label className="inline-flex min-h-11 items-center gap-2 text-sm text-slate-800 md:min-h-9">
+          <input type="checkbox" checked={decidedMine} onChange={(e) => setDecidedMine(e.target.checked)} className="h-4 w-4" />
+          Only my requests
+        </label>
+      ) : null}
+
+      <div id="approvals-panel" role="tabpanel" aria-labelledby={`approvals-tab-${tab}`} aria-busy={!listReady && !error}>
+        {sideError ? <p role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">{sideError}</p> : null}
+        {!listReady && !error && !sideError ? (
           <div role="status" aria-label="Loading approvals" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4" data-testid="approvals-skeleton">
             {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
           </div>
@@ -349,7 +432,7 @@ export default function ApprovalsPage({ onChanged }) {
             <button type="button" onClick={load} className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-red-300 bg-white px-3 font-semibold text-red-900 md:min-h-9"><RotateCw size={14} aria-hidden="true" /> Retry</button>
           </div>
         ) : null}
-        {data && items.length === 0 ? (
+        {listReady && items.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white">
             {filtered ? (
               <EmptyState icon={Search} title="No requests match these filters"
@@ -358,18 +441,41 @@ export default function ApprovalsPage({ onChanged }) {
               </EmptyState>
             ) : tab === "waiting" ? (
               <EmptyState icon={CheckCircle2} title="You're all caught up">New requests from your team will appear here.</EmptyState>
+            ) : isDecided ? (
+              <EmptyState icon={Search} title="Nothing decided yet">Approved and rejected requests appear here, with who decided and why.</EmptyState>
             ) : (
               <EmptyState icon={Search} title="Nothing here">When your organization asks for something to be approved, it appears here.</EmptyState>
             )}
           </div>
         ) : null}
-        {data && items.length > 0 ? (desktop ? (
+        {listReady && items.length > 0 && isDecided ? (desktop ? (
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <table className="w-full text-left" data-testid="decided-table">
+              <caption className="sr-only">Decided approval requests</caption>
+              <thead className="bg-slate-50 text-xs text-slate-700">
+                <tr>
+                  <th scope="col" className="py-2.5 pl-4 pr-3 font-semibold">Request</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Customer</th>
+                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">Amount</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Requested by</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Status</th>
+                  <th scope="col" className="py-2.5 pl-3 pr-4 font-semibold">Decided by · when · reason</th>
+                </tr>
+              </thead>
+              <tbody>{items.map((i) => <DecidedRow key={i.key} item={i} now={now} />)}</tbody>
+            </table>
+          </div>
+        ) : (
+          <ul className="space-y-3" data-testid="decided-cards">{items.map((i) => <DecidedCard key={i.key} item={i} now={now} />)}</ul>
+        )) : null}
+        {listReady && items.length > 0 && !isDecided ? (desktop ? (
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <table className="w-full text-left" data-testid="approvals-table">
               <caption className="sr-only">Approval requests</caption>
               <thead className="bg-slate-50 text-xs text-slate-700">
                 <tr>
                   <th scope="col" className="py-2.5 pl-4 pr-3 font-semibold">Request</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Customer</th>
                   <th scope="col" className="px-3 py-2.5 text-right font-semibold">Amount</th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">Requested by</th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">Age</th>

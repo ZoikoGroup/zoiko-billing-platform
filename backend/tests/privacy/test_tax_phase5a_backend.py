@@ -26,7 +26,7 @@ def test_missing_step_up_has_its_own_error_code(db_session, registry, people):  
     p.submit(actor_id=people["maker"].id, staged_id=row.id, reason="r")
     db_session.commit()
     with pytest.raises(BadRequestException, match="step-up is required") as exc:
-        registry_router.approve_staged_rate(staged_id=row.id, data=StepUpRequest(), db=db_session,
+        registry_router.approve_staged_rate(staged_id=row.id, data=StepUpRequest(reason="Matches the HMRC VAT notice"), db=db_session,
                                             current_user=people["checker"])
     assert exc.value.status_code == 400 and exc.value.error_code == "TAX_REGISTRY_STEP_UP_REQUIRED"
 
@@ -38,7 +38,7 @@ def test_missing_step_up_over_http(db_session, client_for, registry, people):  #
     p.submit(actor_id=people["maker"].id, staged_id=row.id, reason="r")
     db_session.commit()
     response = client_for(people["checker"]).post(f"/api/v1/super-admin/tax-registry/staged-rates/{row.id}/approve",
-                                                  json={})
+                                                  json={"reason": "Matches the HMRC VAT notice"})
     assert response.status_code == 400 and response.json()["error"] == "TAX_REGISTRY_STEP_UP_REQUIRED"
 
 

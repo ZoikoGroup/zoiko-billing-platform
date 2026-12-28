@@ -41,6 +41,7 @@ import {
 } from "./auditChangeSummary";
 import GovernancePage from "./GovernancePage";
 import ConfigurationGovernancePage from "./ConfigurationGovernancePage";
+import { plainRate } from "../../utils/rateFormat";
 
 // The audit feeds have no CSV/export endpoint server-side and cap a single
 // page at 200 rows, so export walks the paginated feed from the browser. Hard
@@ -55,7 +56,11 @@ const FOCUS_RING = "focus:outline-none focus-visible:ring-2 focus-visible:ring-b
  * Before/after evidence diff
  * ------------------------------------------------------------------ */
 
-function formatDiffValue(value) {
+// Tax rates read as plain numbers here too ("20", never "20.000000" or "2E+1"), whatever older records stored.
+const RATE_FIELDS = new Set(["rate_percent"]);
+
+function formatDiffValue(value, key) {
+  if (RATE_FIELDS.has(key) && value != null && plainRate(value) !== null) return plainRate(value);
   if (value === null) return "null";
   if (value === undefined) return "—";
   if (typeof value === "boolean") return value ? "true" : "false";
@@ -124,7 +129,7 @@ function AuditValueDiff({ oldValues, newValues }) {
                         <span className="italic text-slate-400">{meta.before}</span>
                       ) : (
                         <span className="break-words line-through decoration-slate-300">
-                          {formatDiffValue(row.oldValue)}
+                          {formatDiffValue(row.oldValue, row.key)}
                         </span>
                       )}
                     </td>
@@ -137,7 +142,7 @@ function AuditValueDiff({ oldValues, newValues }) {
                             {row.change !== "added" && (
                               <ArrowRight size={13} className="shrink-0 text-brand-500" aria-hidden="true" />
                             )}
-                            {formatDiffValue(row.newValue)}
+                            {formatDiffValue(row.newValue, row.key)}
                           </span>
                         </span>
                       )}
@@ -923,7 +928,7 @@ export default function AuditLogsPage() {
         key: "actor",
         label: "Actor",
         render: (row) => (
-          <span className="text-xs font-medium text-slate-700">{row.actor_email || "System"}</span>
+          <span className="text-xs font-medium text-slate-700">{row.actor_label || row.actor_email || "System"}</span>
         ),
       },
       {
@@ -1047,7 +1052,7 @@ export default function AuditLogsPage() {
       {
         key: "actor",
         label: "Actor",
-        render: (row) => <span className="text-xs font-medium text-slate-700">{row.actor_email || "System"}</span>,
+        render: (row) => <span className="text-xs font-medium text-slate-700">{row.actor_label || row.actor_email || "System"}</span>,
       },
       {
         key: "event",
@@ -1480,7 +1485,7 @@ export default function AuditLogsPage() {
               <span><span className="font-semibold text-slate-700">Action:</span> <AuditActionBadge value={selected.action} /></span>
               <span><span className="font-semibold text-slate-700">Entity:</span> {selected.entity_type}{selected.entity_id ? ` #${selected.entity_id}` : ""}</span>
               <span><span className="font-semibold text-slate-700">Organization:</span> {selected.organization_name || "Platform"}</span>
-              <span><span className="font-semibold text-slate-700">Actor:</span> {selected.actor_email || "System"}{selected.actor_role ? ` (${selected.actor_role})` : ""}</span>
+              <span><span className="font-semibold text-slate-700">Actor:</span> {selected.actor_label || selected.actor_email || "System"}{selected.actor_role ? ` (${selected.actor_role})` : ""}</span>
               <span><span className="font-semibold text-slate-700">Timestamp:</span> {formatDateTime(selected.created_at)}</span>
               {selected.correlation_id && <span><span className="font-semibold text-slate-700">Correlation ID:</span> {selected.correlation_id}</span>}
             </DetailSummary>
@@ -1522,7 +1527,7 @@ export default function AuditLogsPage() {
               <span><span className="font-semibold text-slate-700">Event:</span> <SubscriptionLifecycleBadge value={subSelected.lifecycle_event} /></span>
               <span><span className="font-semibold text-slate-700">Subscription:</span> {subSelected.subscription_id ? `#${subSelected.subscription_id}` : "—"}</span>
               <span><span className="font-semibold text-slate-700">Organization:</span> {subSelected.organization_name || "—"}{subSelected.organization_code ? ` (${subSelected.organization_code})` : ""}</span>
-              <span><span className="font-semibold text-slate-700">Actor:</span> {subSelected.actor_email || "System"}</span>
+              <span><span className="font-semibold text-slate-700">Actor:</span> {subSelected.actor_label || subSelected.actor_email || "System"}</span>
               <span><span className="font-semibold text-slate-700">Timestamp:</span> {formatDateTime(subSelected.created_at)}</span>
             </DetailSummary>
             <AuditValueDiff oldValues={subSelected.old_values} newValues={subSelected.new_values} />

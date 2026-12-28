@@ -198,9 +198,12 @@ def assign(db: Session, actor: User, target: User, new_role: PlatformRole, *, ga
 
 
 def assign_roles(db: Session, actor: User, target: User, new_roles: list, *, gates: Optional[list] = None,
-                 reason: Optional[str] = None, step_up=None, owner_self_approve: bool = False) -> dict:
+                 reason: Optional[str] = None, step_up=None, owner_self_approve: bool = False,
+                 step_up_required: bool = False, before_commit=None) -> dict:
     """Set the COMPLETE list of platform roles the target holds. `step_up` is a zero-argument callable that
-    verifies a fresh MFA factor (it commits the session, so it runs after validation and before any change)."""
+    verifies a fresh MFA factor (it commits the session, so it runs after validation and before any change).
+    step_up_required asks for it even when this change alone would not (a held sensitive grant, an approval);
+    before_commit runs after the change and its audit entry, inside the same transaction (role_change_service)."""
     from app.modules.tax.certification_models import ReleaseGate, TaxReleaseSignatoryGate
     from app.modules.auth.models import UserPlatformRole
     from app.modules.super_admin.audit_service import PlatformAuditService
@@ -264,7 +267,7 @@ def assign_roles(db: Session, actor: User, target: User, new_roles: list, *, gat
     if removed:
         guard_last_holder(db, target, losing=removed)
 
-    if (touches_sensitive or owner_bootstrap) and step_up is not None:
+    if (touches_sensitive or owner_bootstrap or step_up_required) and step_up is not None:
         step_up()
 
     had_signatory = PlatformRole.RELEASE_SIGNATORY in old_set
@@ -298,9 +301,11 @@ def assign_roles(db: Session, actor: User, target: User, new_roles: list, *, gat
         metadata={"kind": "platform_role_change", "actor_user_id": actor.id, "target_user_id": target.id,
                   "old_roles": sorted(r.value for r in old_set), "new_roles": sorted(r.value for r in new_set),
                   "added": sorted(r.value for r in added), "removed": sorted(r.value for r in removed),
-                  "step_up": bool((touches_sensitive or owner_bootstrap) and step_up is not None),
+                  "step_up": bool((touches_sensitive or owner_bootstrap or step_up_required) and step_up is not None),
                   **({"event": ob.EVENT, "owner_bootstrap": True, "sole_platform_administrator": True} if owner_bootstrap else {})},
         reason=reason)
+    if before_commit is not None:
+        before_commit()
     if gates is not None:
         cs.set_signatory_gates(db, actor, target, new_gates)     # commits roles, audit and gates together
     else:

@@ -4,7 +4,10 @@ import { CalendarClock } from "lucide-react";
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal } from "../../components/billing-ui";
 import { canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import { cancelScheduledActivation, decideActivationCancellation } from "./taxRegistryService";
-import { InlineError, MUTED, ReasonModal, STRONG, formatDateTime, usePeopleNames } from "./shared";
+import {
+  DECISION_REASON_MIN, InlineError, MUTED, OptionalReasonInput, ReasonModal, STRONG, errorNode, formatDateTime, optionalReasonBody,
+  usePeopleNames,
+} from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
 /* Phase 8 PR 2: scheduled activation. A version can be published now or
@@ -42,15 +45,21 @@ export function PublishModal({ open, version, noun, busy, error, onCancel, onSub
   const [local, setLocal] = useState("");
   const [zone, setZone] = useState("");
   const [offset, setOffset] = useState("");
+  const [reason, setReason] = useState("");
+  const [short, setShort] = useState(null);
   useEffect(() => {
-    if (open) { setMode("now"); setLocal(""); setOffset(""); setZone(version?.default_timezone || ""); }
+    if (open) { setMode("now"); setLocal(""); setOffset(""); setReason(""); setShort(null); setZone(version?.default_timezone || ""); }
   }, [open, version]);
   const preview = mode === "schedule" ? previewUtc(local, zone) : null;
-  const submit = () => onSubmit(mode === "now" ? {} : {
-    activate_at_local: local, timezone: zone || undefined, ...(offset ? { utc_offset: offset } : {}),
-  });
+  const submit = () => {
+    const why = reason.trim();
+    if (why.length < DECISION_REASON_MIN) { setShort(`Enter a reason of at least ${DECISION_REASON_MIN} characters.`); return; }
+    onSubmit(mode === "now" ? { reason: why } : {
+      activate_at_local: local, timezone: zone || undefined, ...(offset ? { utc_offset: offset } : {}), reason: why,
+    });
+  };
   return (
-    <FormModal open={open} onClose={onCancel} onSubmit={submit} busy={busy} error={error} title={`Publish this ${noun}`}
+    <FormModal open={open} onClose={onCancel} onSubmit={submit} busy={busy} error={short || errorNode(error)} title={`Publish this ${noun}`}
                submitLabel={mode === "now" ? "Publish now" : "Schedule"}
                description="Publishing needs MFA. A scheduled version activates at that local time, after its checks run again.">
       <fieldset className="space-y-2">
@@ -84,6 +93,11 @@ export function PublishModal({ open, version, noun, busy, error, onCancel, onSub
           </p>
         </>
       )}
+      <Field label="Reason" htmlFor={`${base}-reason`} required
+             hint={`Recorded in the approval record and the audit log (at least ${DECISION_REASON_MIN} characters).`}>
+        <textarea id={`${base}-reason`} className={FORM_CONTROL_CLASS} rows={3} value={reason} required
+                  onChange={(e) => setReason(e.target.value)} />
+      </Field>
     </FormModal>
   );
 }
@@ -109,8 +123,9 @@ export function ScheduleInfo({ version }) {
 }
 
 export function CancelSchedule({ version, kind, user, stepUp, onChanged }) {
-  const nameOf = usePeopleNames();
+  const nameOf = usePeopleNames(version.people);
   const [asking, setAsking] = useState(null);
+  const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const pending = version.pending_cancellation;
@@ -150,9 +165,13 @@ export function CancelSchedule({ version, kind, user, stepUp, onChanged }) {
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
           <p><strong>Cancellation proposed</strong> by {nameOf(pending.proposed_by)}: {pending.reason}</p>
           {publisher && user?.id !== pending.proposed_by ? (
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2 flex flex-wrap items-end gap-2">
+              <OptionalReasonInput value={why} onChange={setWhy} />
               <Button size="sm" variant="primary" loading={busy}
-                      onClick={() => run(() => stepUp.run((body) => decideActivationCancellation(pending.id, true, body)))}>
+                      onClick={() => run(() => {
+                        const extra = optionalReasonBody(why);
+                        return stepUp.run((body) => decideActivationCancellation(pending.id, true, { ...extra, ...body }));
+                      })}>
                 Approve cancellation
               </Button>
               <Button size="sm" disabled={busy} onClick={() => setAsking("reject")}>Reject cancellation</Button>
@@ -164,7 +183,7 @@ export function CancelSchedule({ version, kind, user, stepUp, onChanged }) {
       ) : (publisher || submitter) && (
         <Button size="sm" loading={busy} onClick={() => setAsking("propose")}>Cancel scheduled activation</Button>
       )}
-      <ReasonModal open={Boolean(asking)} busy={false} error={null} minLength={3}
+      <ReasonModal open={Boolean(asking)} busy={false} error={null} minLength={asking === "reject" ? DECISION_REASON_MIN : 3}
                    title={asking === "reject" ? "Reject the cancellation" : "Propose cancelling this activation"}
                    description={asking === "reject" ? "The activation stays scheduled."
                      : "A different TAX_PUBLISHER must approve, with MFA. The version then returns to Approved."}

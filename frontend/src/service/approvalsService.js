@@ -7,7 +7,11 @@ import { api } from "./api";
 const A = "/api/v1/approvals";
 const F = "/api/v1/finance";
 
-export const listApprovals = ({ tab } = {}) => api.get(A, { params: tab && tab !== "all" ? { tab } : {} });
+export const listApprovals = ({ tab, mine } = {}) =>
+  api.get(A, { params: { ...(tab && tab !== "all" ? { tab } : {}), ...(mine ? { mine: true } : {}) } });
+/** Decided items (approved / rejected / expired) with who decided, when and why; `mine` = only my requests (server-side). */
+export const listApprovalHistory = ({ tab, mine } = {}) =>
+  api.get(`${A}/history`, { params: { ...(tab && tab !== "all" ? { tab } : {}), ...(mine ? { mine: true } : {}) } });
 export const getApprovalCounts = () => api.get(`${A}/counts`);
 export const approveItem = (type, id, body = {}) => api.post(`${A}/${type}/${id}/approve`, body);
 export const rejectItem = (type, id, reason, version) => api.post(`${A}/${type}/${id}/reject`, { reason, version });

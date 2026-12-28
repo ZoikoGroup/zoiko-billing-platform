@@ -182,6 +182,7 @@ const CertificationModesPage = lazyRoute(() => import("./modules/tax-control-cen
 const CertificationPage = lazyRoute(() => import("./modules/tax-control-center/TaxComplianceExtras").then((m) => ({ default: m.CertificationPage })));
 const LaunchReadinessPage = lazyRoute(() => import("./modules/super-admin/LaunchReadinessPage"));
 const EmailDeliveryPage = lazyRoute(() => import("./modules/super-admin/EmailDeliveryPage"));
+const EmailTemplatesPage = lazyRoute(() => import("./modules/super-admin/EmailTemplatesPage"));
 const TriagePage = lazyRoute(() => import("./modules/super-admin/TriagePage"));
 const CommandCenterHubPage = lazyRoute(() => import("./modules/super-admin/CommandCenterHubPage"));
 const FinancialOperationsPage = lazyRoute(() => import("./modules/super-admin/FinancialOperationsPage"));
@@ -343,6 +344,7 @@ const SUPER_ADMIN_ROUTES = [
   { path: "/super-admin/pilot-readiness", element: <PilotReadinessPage /> },
   { path: "/super-admin/certification-modes", element: <CertificationModesPage /> },
   { path: "/super-admin/email-delivery", element: <EmailDeliveryPage /> },
+  { path: "/super-admin/email-templates", element: <EmailTemplatesPage /> },
   { path: "/super-admin/reliability/incidents", element: <TriagePage /> },
   { path: "/super-admin/reliability/reprocessing", element: <TriagePage /> },
   { path: "/super-admin/kill-switch", element: <KillSwitchPage /> },

@@ -100,6 +100,26 @@ def test_uk_pack_end_to_end_on_postgres(pg, uk_issued):
     assert q.status == TaxQuoteStatus.COMMITTED and q.rounding_mode == RoundingMode.HALF_UP
 
 
+def _ukb5():
+    import json
+    import pathlib
+
+    path = pathlib.Path(__file__).resolve().parent / "fixtures" / "golden_draft" / "uk_b5_draft_v3.json"
+    return json.loads(path.read_text(encoding="utf-8"))["fixtures"]
+
+
+@pytest.mark.parametrize("fx", _ukb5(), ids=lambda f: f["id"])
+def test_ukb5_fixture_runs_on_version_three_on_postgres(pg, fx):
+    """The version 3 draft fixtures against version 3's code and the published 20% row, on PostgreSQL."""
+    from app.modules.tax.regression import runner
+    from app.modules.tax.rule_packs.gb_vat_v3 import UkVatDomesticServicesV3
+
+    build_world(pg, org_code=f"UKB5PG{id(pg) % 100000}")
+    got, exp = runner.run_case(pg, fx["case"], UkVatDomesticServicesV3), fx["expected"]
+    assert got["tax"] == exp["tax"], got
+    assert [l["outcome"] for l in got["lines"]] == [l["outcome"] for l in exp.get("lines") or [exp]], got
+
+
 def test_quote_rounding_mode_is_frozen(pg, uk_issued):
     _rejects(pg, "UPDATE tax_quotes SET rounding_mode = 'HALF_EVEN' WHERE id = :id", {"id": uk_issued["quote"].id})
 

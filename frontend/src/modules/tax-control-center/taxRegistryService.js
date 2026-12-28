@@ -21,12 +21,19 @@ export const getEvidenceBundle = (kind, id, format = "json") =>
 // ── Lists (B3: limit + cursor) ──────────────────────────────────────────
 export const listApprovalsInbox = ({ kind, cursor } = {}) =>
   api.get(`${BASE}/approvals-inbox`, { params: { kind, cursor } });
+/** Decided platform tax changes, newest first: outcome, decided_by_label, decided_at, reason, value. */
+export const listApprovalsHistory = ({ kind, cursor } = {}) =>
+  api.get(`${BASE}/approvals-history`, { params: { kind, cursor } });
 
 export const listSourceRevisions = ({ cursor } = {}) =>
   api.get(`${BASE}/source-revisions`, { params: { cursor } });
 
-export const listStagedRates = ({ status, cursor } = {}) =>
-  api.get(`${BASE}/staged-rates`, { params: { status, cursor } });
+export const listStagedRates = ({ status, country, taxCode, cursor } = {}) =>
+  api.get(`${BASE}/staged-rates`, { params: { status, country: country || undefined, tax_code: taxCode || undefined, cursor } });
+
+/** Published versions of one rate key (component + tax code + scope), newest first: the Supersedes picker. */
+export const listRateVersionsForKey = ({ componentId, taxCode, productScope }) =>
+  api.get(`${BASE}/rate-versions/for-key`, { params: { component_id: componentId, tax_code: taxCode, product_scope: productScope || "GENERAL" } });
 
 export const listMarketAvailability = ({ status, cursor } = {}) =>
   api.get(`${BASE}/market-availability`, { params: { status, cursor } });
@@ -135,7 +142,7 @@ export function approveInboxItem(kind, id, body) {
   if (kind === "staged_rate") return stagedRateAction(id, "approve", body);
   if (kind === "market_availability") return availabilityAction(id, "approve", body);
   if (kind === "rule_pack") return rulePackAction(id, "approve", body);
-  if (kind === "tax_code_set") return api.post(`${BASE}/tax-code-sets/${id}/approve`, body);
+  if (kind === "tax_code_set") return taxCodeSetAction(id, "approve", body);
   throw new Error(`Unknown approval kind: ${kind}`);
 }
 
@@ -151,6 +158,15 @@ export const getPlatformDuplicates = () => api.get(`${BASE}/reports/duplicate-ta
 const REF = "/api/v1/tax";            // reference reads: published data, any signed-in user
 export const getReadiness = () => api.get(`${BASE}/readiness`);
 export const listTaxCodeSets = ({ cursor } = {}) => api.get(`${BASE}/tax-code-sets`, { params: { cursor } });
+/** body: { code: "ZB-TC", notes }. The new version starts with the codes of the published one. */
+export const draftTaxCodeSet = (body) => api.post(`${BASE}/tax-code-sets`, body);
+/** Add a code, or replace the one with the same code: { code, name, supply_category, registry_product_scope, parent_code, description }. */
+export const upsertTaxCode = (setId, body) => api.put(`${BASE}/tax-code-sets/${setId}/codes`, body);
+export const removeTaxCode = (setId, code) => api.delete(`${BASE}/tax-code-sets/${setId}/codes/${encodeURIComponent(code)}`);
+/** action: validate | submit | approve | reject | publish */
+export function taxCodeSetAction(id, action, body = {}) {
+  return api.post(`${BASE}/tax-code-sets/${id}/${action}`, body);
+}
 export const listCoverage = ({ cursor } = {}) => api.get(`${REF}/coverage`, { params: { cursor, limit: 200 } });
 /** Published reference rates for one jurisdiction on a date: never an amount owed, never an implied 0%. */
 export const lookupReferenceRates = ({ jurisdiction_id, as_of }) =>

@@ -14,6 +14,7 @@ from app.modules.super_admin.models import ApprovalRequest
 from app.modules.tax.policy_service import RulePackService, TaxCodeSetService
 from app.modules.tax.registry_models import TaxChangeApproval, TaxRateStaging, TaxRateVersion
 from app.modules.tax.rule_packs import AuGstDomesticServicesV2, UkVatDomesticServicesV2
+from tests.pack_signatures import sign_all_fixtures
 from tests.test_tax_phase3b_packs import GOLDEN, build_world, draft, govern, product, quote
 
 NOW = datetime.now(timezone.utc)
@@ -46,6 +47,7 @@ def publish_v2(w, code):
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
     assert row.validation_errors is None, row.validation_errors
     svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="treatments")
+    sign_all_fixtures(w["db"], row, w["publisher"])
     svc.approve(actor_id=w["publisher"].id, version_id=row.id)
     svc.publish(actor_id=w["publisher"].id, version_id=row.id)
     w["db"].commit()

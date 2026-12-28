@@ -16,7 +16,7 @@ admin_router — /api/v1/super-admin/tax-registry
 """
 import logging
 from datetime import date, datetime
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from sqlalchemy.orm import Session
@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.capabilities import require_any_capability, require_capability
 from app.core.dependencies import get_current_user
-from app.core.exceptions import BadRequestException, ForbiddenException
+from app.core.exceptions import BadRequestException, ConflictException, ForbiddenException
 from app.database import get_db
 from app.modules.tax.enums import JurisdictionLevel, RedistributionPermission, StagedRateStatus, StagingOrigin
 from app.modules.tax.pagination import PageParams, decode_cursor, encode_cursor, paginate
@@ -75,8 +75,8 @@ from app.modules.tax.policy_service import (
     view_availability,
     view_cancellation,
     view_code_set,
-    view_rule_pack,
 )
+from app.modules.tax.rule_pack_panel import panel_view
 from app.modules.tax.registry_service import (
     RegistryReadService,
     TaxRegistryPipeline,
@@ -89,12 +89,112 @@ reference_router = APIRouter(prefix="/api/v1/tax", tags=["🧾 Tax Reference Reg
 admin_router = APIRouter(prefix="/api/v1/super-admin/tax-registry", tags=["🧾 Tax Reference Registry (admin)"])
 
 
-def staged_view(row) -> dict:
+#: Plain names for the rate keys a staged row carries (tax_code), shown beside the code.
+TAX_CODE_NAMES = {
+    "STANDARD": "Standard rate", "REDUCED": "Reduced rate", "SUPER_REDUCED": "Super-reduced rate", "PARKING": "Parking rate",
+    "ZERO": "Zero rate", "ZERO_RATED": "Zero rate", "EXEMPT": "Exempt", "OUT_OF_SCOPE": "Out of scope",
+}
+STAGED_RATE_EVENTS = "TaxRateStaging"
+
+
+def _country_of(jurisdiction) -> Optional[str]:
+    if jurisdiction is None:
+        return None
+    code = jurisdiction.country_code or (jurisdiction.code or "")[:2]
+    return code.upper() if code else None
+
+
+def _staged_context(db: Session, rows) -> dict:
+    """Read-only context per staged row id: jurisdiction and country, component, a plain tax-code name, the cited source and
+    the last audited change (who and when). One query per kind, whatever the number of rows."""
+    from app.core.people import person_label
+    from app.modules.auth.models import User
+    from app.modules.super_admin.models import PlatformAuditLog
+    from app.modules.tax.registry_models import TaxJurisdiction
+
+    rows = list(rows)
+    if not rows:
+        return {}
+    countries = {_country_of(r.component.jurisdiction) for r in rows if r.component is not None}
+    country_names = dict(db.query(TaxJurisdiction.code, TaxJurisdiction.name)
+                         .filter(TaxJurisdiction.code.in_({c for c in countries if c})).all()) if countries else {}
+    latest = {}
+    for log in (db.query(PlatformAuditLog)
+                .filter(PlatformAuditLog.entity_type == STAGED_RATE_EVENTS,
+                        PlatformAuditLog.entity_id.in_([r.id for r in rows]))
+                .order_by(PlatformAuditLog.created_at, PlatformAuditLog.id).all()):
+        latest[log.entity_id] = log                                   # ascending: the last one wins
+    actor_ids = {log.actor_id for log in latest.values() if log.actor_id}
+    actors = {u.id: u for u in db.query(User).filter(User.id.in_(actor_ids)).all()} if actor_ids else {}
+    out = {}
+    for r in rows:
+        comp = r.component
+        jur = comp.jurisdiction if comp is not None else None
+        country = _country_of(jur)
+        tax_type = comp.tax_type.code if comp is not None and comp.tax_type is not None else None
+        plain = TAX_CODE_NAMES.get((r.tax_code or "").upper()) or (r.tax_code or "").replace("_", " ").capitalize()
+        src = r.source_revision
+        log = latest.get(r.id)
+        out[r.id] = {
+            "jurisdiction_code": jur.code if jur else None,
+            "jurisdiction_name": jur.name if jur else None,
+            "country_code": country,
+            "country_name": country_names.get(country) if country else None,
+            "component_code": comp.code if comp else None,
+            "component_name": comp.name if comp else None,
+            "tax_type": tax_type,
+            "tax_code_name": f"{plain} ({tax_type})" if plain and tax_type else plain or None,
+            "source": {
+                "id": src.id, "handoff_ref": src.handoff_ref, "title": src.title,
+                "evidence_status": getattr(src.evidence_status, "name", src.evidence_status),
+                "redistribution_permission": getattr(src.redistribution_permission, "name", src.redistribution_permission),
+            } if src is not None else None,
+            "last_change": {
+                "at": log.created_at.isoformat() if log.created_at else None,
+                "action": getattr(log.action, "name", str(log.action)),
+                "by_user_id": log.actor_id,
+                "by": person_label(actors.get(log.actor_id)) if log.actor_id else None,   # None: the seed or a system job
+            } if log is not None else None,
+        }
+    return out
+
+
+def staged_view(row, context: Optional[dict] = None) -> dict:
     data = {c.key: getattr(row, c.key) for c in row.__table__.columns if c.key in StagedRateResponse.model_fields}
     for key in ("origin", "rate_kind", "status"):
         value = data.get(key)
         data[key] = value.name if hasattr(value, "name") else value
+    if context is None:
+        from sqlalchemy.orm import object_session
+
+        session = object_session(row)
+        context = _staged_context(session, [row]).get(row.id, {}) if session is not None else {}
+    data.update(context)
     return data
+
+
+DECISION_REASON_MIN = 10
+
+
+def require_decision_reason(reason: Optional[str], action: str) -> str:
+    """Approve, reject and publish of a tax registry change need a reason (at least 10 characters), recorded on the
+    approval record and in the audit log. A clear 400 otherwise."""
+    text = (reason or "").strip()
+    if len(text) < DECISION_REASON_MIN:
+        raise BadRequestException(f"A reason of at least {DECISION_REASON_MIN} characters is required to {action} this change.")
+    return text
+
+
+def optional_decision_reason(reason: Optional[str], action: str) -> Optional[str]:
+    """Emergency decisions (rollback, activation cancellation) stay one click: the reason is optional on approve, but
+    when one is given it must say something (at least 10 characters). It is kept on the request and in the audit log."""
+    text = (reason or "").strip()
+    if not text:
+        return None
+    if len(text) < DECISION_REASON_MIN:
+        raise BadRequestException(f"A reason to {action} this must be at least {DECISION_REASON_MIN} characters "
+                                  "(or leave it empty).")
+    return text
 
 
 class TaxStepUpRequired(BadRequestException):
@@ -213,6 +313,7 @@ def registry_readiness(
     """/auth/mfa/status reports enabled=True while platform step-up is retired,
     so it cannot show whether a TAX_PUBLISHER can pass the registry's
     always-on step-up. This reports actual enrolment."""
+    from app.modules.auth import mfa_switch
     from app.modules.auth.models import PlatformRole, User, UserRole
     from app.modules.auth.mfa_service import is_mfa_enabled
 
@@ -232,6 +333,9 @@ def registry_readiness(
         "publishers_with_mfa": publishers_mfa,
         "reviewers_with_mfa": sum(1 for u in reviewers if is_mfa_enabled(db, u.id)),
         "ready": bool(reviewers) and (publishers_mfa > 0 if step_up else bool(publishers)),
+        # Informational (24 Dec 2026, item 20): the staff MFA switch is off on this server, so step-up is skipped and
+        # publishing works today. `ready` above is the go-live check and is not relaxed by this.
+        "staff_mfa_switched_off": not mfa_switch.staff_mfa_required(),
     }
 
 
@@ -268,11 +372,18 @@ def attach_source_evidence(
     current_user=Depends(require_capability("tax_registry.write")),
 ):
     """Upload the captured artifact. The server computes the SHA-256 and sets
-    retrieved_at and the storage location; no client-supplied hash exists."""
+    retrieved_at and the storage location; no client-supplied hash exists.
+    Over 25 MB is refused with 413 "File too large (max 25 MB)."; at most one
+    byte past the limit is read into memory."""
+    from app.core.exceptions import PayloadTooLargeException
+    from app.modules.tax.registry_service import MAX_ARTIFACT_BYTES, MAX_ARTIFACT_MESSAGE
+
     try:
-        content = file.file.read()
+        content = file.file.read(MAX_ARTIFACT_BYTES + 1)
     finally:
         file.file.seek(0)
+    if len(content) > MAX_ARTIFACT_BYTES:
+        raise PayloadTooLargeException(MAX_ARTIFACT_MESSAGE)
     revision = TaxRegistryPipeline(db).attach_evidence(
         actor_id=current_user.id, revision_id=revision_id, content=content,
         media_type=file.content_type or "application/octet-stream", filename=file.filename,
@@ -288,6 +399,9 @@ def attach_source_evidence(
 @admin_router.get("/staged-rates", response_model=StagedRateListResponse)
 def list_staged_rates(
     status_filter: Optional[StagedRateStatus] = Query(None, alias="status"),
+    country: Optional[str] = Query(None, min_length=2, max_length=2, pattern="^[A-Za-z]{2}$",
+                                   description="ISO country code: rows whose component's jurisdiction is in that country"),
+    tax_code: Optional[str] = Query(None, max_length=50),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     cursor: Optional[str] = Query(None, max_length=512, description="next_cursor of the previous page"),
@@ -298,6 +412,19 @@ def list_staged_rates(
     query = db.query(TaxRateStaging)
     if status_filter is not None:
         query = query.filter(TaxRateStaging.status == status_filter)
+    if country or tax_code:
+        from sqlalchemy import func, or_
+
+        from app.modules.tax.registry_models import TaxComponent, TaxJurisdiction
+
+        if country:
+            cc = country.upper()
+            query = (query.join(TaxComponent, TaxComponent.id == TaxRateStaging.component_id)
+                     .join(TaxJurisdiction, TaxJurisdiction.id == TaxComponent.jurisdiction_id)
+                     .filter(or_(func.upper(TaxJurisdiction.country_code) == cc, TaxJurisdiction.code == cc,
+                                 TaxJurisdiction.code.like(f"{cc}-%"))))
+        if tax_code:
+            query = query.filter(func.upper(TaxRateStaging.tax_code) == tax_code.strip().upper())
     total = query.count()
     after = decode_cursor(cursor)
     query = query.order_by(TaxRateStaging.id)
@@ -305,8 +432,22 @@ def list_staged_rates(
     rows = query.limit(limit + 1).all()
     more = len(rows) > limit
     rows = rows[:limit]
-    return {"items": [staged_view(r) for r in rows], "total": total,
+    context = _staged_context(db, rows)
+    return {"items": [staged_view(r, context.get(r.id, {})) for r in rows], "total": total,
             "next_cursor": encode_cursor(rows[-1].id) if more and rows else None}
+
+
+@admin_router.get("/rate-versions/for-key", summary="Published versions of one rate key (for the Supersedes picker)")
+def rate_versions_for_key(
+    component_id: int = Query(..., ge=1),
+    tax_code: str = Query(..., min_length=1, max_length=50),
+    product_scope: str = Query("GENERAL", max_length=100),
+    db: Session = Depends(get_db),
+    _user=Depends(require_capability("tax_registry.read")),
+):
+    """Read-only. Every published version of the key (component + tax code + product scope), newest first; an empty list
+    means the change would be the first rate for this key."""
+    return {"items": TaxRegistryPipeline(db).versions_for_key(component_id, tax_code, product_scope)}
 
 
 @admin_router.get("/staged-rates/{staged_id}", response_model=StagedRateResponse)
@@ -328,7 +469,26 @@ def compare_staged_rate(
     """Phase 5a (P3 change review). Read-only; platform data only."""
     pipeline = TaxRegistryPipeline(db)
     row = pipeline.get_staged(staged_id)
-    return {"staged": staged_view(row), **pipeline.comparison(row)}
+    return {"staged": staged_view(row), **pipeline.comparison(row), "published_version": _published_version(db, row)}
+
+
+def _published_version(db: Session, row) -> Optional[dict]:
+    """For a published proposal (24 Dec 2026, item 16): the rate version it became, when, and who published it as
+    "Name (email)", so the panel can say "This is the active rate" instead of "No ACTIVE rate yet"."""
+    from app.core.people import person_label
+    from app.modules.auth.models import User
+    from app.modules.tax.registry_models import TaxChangeApproval, TaxRateVersion
+
+    if not row.published_rate_version_id:
+        return None
+    version = db.get(TaxRateVersion, row.published_rate_version_id)
+    if version is None:
+        return None
+    change = db.get(TaxChangeApproval, row.change_approval_id) if row.change_approval_id else None
+    by = db.get(User, change.publisher_user_id) if change is not None and change.publisher_user_id else None
+    return {"id": version.id, "status": version.status.name if version.status else None,
+            "published_at": version.published_at.isoformat() if version.published_at else None,
+            "published_by_label": person_label(by)}
 
 
 @admin_router.post("/staged-rates", response_model=StagedRateResponse, status_code=status.HTTP_201_CREATED)
@@ -406,8 +566,9 @@ def approve_staged_rate(
     db: Session = Depends(get_db),
     current_user=Depends(require_capability("tax_registry.approve")),
 ):
+    reason = require_decision_reason(data.reason, "approve")
     require_tax_step_up(db, current_user, data)
-    row = TaxRegistryPipeline(db).approve(actor_id=current_user.id, staged_id=staged_id)
+    row = TaxRegistryPipeline(db).approve(actor_id=current_user.id, staged_id=staged_id, reason=reason)
     db.commit()
     db.refresh(row)
     return staged_view(row)
@@ -420,7 +581,8 @@ def reject_staged_rate(
     db: Session = Depends(get_db),
     current_user=Depends(require_capability("tax_registry.approve")),
 ):
-    row = TaxRegistryPipeline(db).reject(actor_id=current_user.id, staged_id=staged_id, reason=data.reason)
+    reason = require_decision_reason(data.reason, "reject")
+    row = TaxRegistryPipeline(db).reject(actor_id=current_user.id, staged_id=staged_id, reason=reason)
     db.commit()
     db.refresh(row)
     return staged_view(row)
@@ -433,9 +595,10 @@ def publish_staged_rate(
     db: Session = Depends(get_db),
     current_user=Depends(require_capability("tax_registry.approve")),
 ):
+    reason = require_decision_reason(data.reason, "publish")
     require_tax_step_up(db, current_user, data)
     pipeline = TaxRegistryPipeline(db)
-    version = pipeline.publish(actor_id=current_user.id, staged_id=staged_id)
+    version = pipeline.publish(actor_id=current_user.id, staged_id=staged_id, reason=reason)
     db.commit()
     row = pipeline.get_staged(staged_id)
     return {"staged_rate": staged_view(row), "rate_version_id": version.id, "predecessor_id": version.predecessor_id}
@@ -494,14 +657,17 @@ def _availability_action(action: str, capability: str, step_up: bool):
         data: Optional[PolicyActionRequest] = None,
     ):
         data = data or PolicyActionRequest()
+        decision = require_decision_reason(data.reason, action) if action in ("approve", "reject", "publish") else None
         if step_up:
             require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
         svc = MarketAvailabilityService(db)
         kwargs = {"actor_id": current_user.id, "version_id": version_id}
-        if action in ("submit", "reject"):
+        if action == "submit":
             if not (data.reason or "").strip():
                 raise BadRequestException("A reason is required.")
             kwargs["reason"] = data.reason
+        if decision is not None:
+            kwargs["reason"] = decision
         if action == "publish":                     # Phase 8 PR 2: now, or scheduled
             kwargs.update(activate_at_local=data.activate_at_local, timezone=data.timezone,
                           utc_offset=data.utc_offset)
@@ -559,14 +725,17 @@ def _code_set_action(action: str, capability: str, step_up: bool):
         data: Optional[PolicyActionRequest] = None,
     ):
         data = data or PolicyActionRequest()
+        decision = require_decision_reason(data.reason, action) if action in ("approve", "reject", "publish") else None
         if step_up:
             require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
         svc = TaxCodeSetService(db)
         kwargs = {"actor_id": current_user.id, "version_id": version_id}
-        if action in ("submit", "reject"):
+        if action == "submit":
             if not (data.reason or "").strip():
                 raise BadRequestException("A reason is required.")
             kwargs["reason"] = data.reason
+        if decision is not None:
+            kwargs["reason"] = decision
         row = getattr(svc, action)(**kwargs)
         db.commit()
         return view_code_set(db, row)
@@ -590,10 +759,20 @@ for _action, _cap, _step_up in (("validate", "tax_registry.write", False), ("sub
 
 @admin_router.get("/rule-packs/catalogue", summary="Native rule packs available in code, with their declarations")
 def rule_pack_catalogue(db: Session = Depends(get_db), _user=Depends(require_capability("tax_registry.read"))):
+    from app.modules.tax.engines import rule_pack_class
+    from app.modules.tax.rule_pack_integrity import coded_versions
+
+    registered = {}
+    for code, version in db.query(TaxRulePackVersion.code, TaxRulePackVersion.version):
+        registered.setdefault(code, set()).add(str(version))
     items = []
     for code, pack in sorted(RulePackService.catalogue().items()):
         declared = pack.declaration()
         declared["source_dependencies"] = [source_dependency_status(db, ref) for ref in pack.source_refs]
+        # Every coded version (24 Dec 2026, item 23), and whether the registry has it yet.
+        declared["versions"] = [{**v, "registered": v["version"] in registered.get(code, set()),
+                                 "source_refs": list(getattr(rule_pack_class(code, v["version"]), "source_refs", ()) or ())}
+                                for v in coded_versions(code)]
         items.append(declared)
     return {"items": items}
 
@@ -601,8 +780,21 @@ def rule_pack_catalogue(db: Session = Depends(get_db), _user=Depends(require_cap
 @admin_router.get("/rule-packs", summary="List rule-pack registry versions")
 def list_rule_packs(page: PageParams = Depends(), db: Session = Depends(get_db),
                     _user=Depends(require_capability("tax_registry.read"))):
-    rows, next_cursor = paginate(db.query(TaxRulePackVersion).order_by(TaxRulePackVersion.id).all(), page)
-    return {"items": [view_rule_pack(r) for r in rows], "next_cursor": next_cursor}
+    all_rows = db.query(TaxRulePackVersion).order_by(TaxRulePackVersion.id).all()
+    registered = {}
+    for r in all_rows:
+        registered.setdefault(r.code, set()).add(str(r.version))
+    rows, next_cursor = paginate(all_rows, page)
+    # Items 23 to 25: which coded pack each row runs, newer coded versions, and its own sources live. Read-only.
+    return {"items": [panel_view(db, r, registered[r.code]) for r in rows], "next_cursor": next_cursor}
+
+
+@admin_router.get("/rule-packs/{version_id}/checklist", summary="Sign-off checklist of one version, from live data")
+def rule_pack_checklist(version_id: int, db: Session = Depends(get_db),
+                        _user=Depends(require_capability("tax_registry.read"))):
+    from app.modules.tax.rule_pack_panel import checklist
+
+    return checklist(db, RulePackService(db).get(version_id))
 
 
 # ═════════════════════════════════════════════════════════════════════════
@@ -610,9 +802,15 @@ def list_rule_packs(page: PageParams = Depends(), db: Session = Depends(get_db),
 # platform records only (no tenant data).
 # ═════════════════════════════════════════════════════════════════════════
 
+# Every kind the inbox builds, so the screen's filter (incl. activation
+# cancellations and rollbacks) is never refused with a 422.
+from app.modules.tax.approvals_inbox import KINDS as _INBOX_KINDS  # noqa: E402
+_INBOX_KIND_PATTERN = "^(" + "|".join(_INBOX_KINDS) + ")$"
+
+
 @admin_router.get("/approvals-inbox", summary="Platform tax changes awaiting approval, with can_approve per item")
 def approvals_inbox(
-    kind: Optional[str] = Query(None, pattern="^(staged_rate|tax_code_set|rule_pack|market_availability)$"),
+    kind: Optional[str] = Query(None, pattern=_INBOX_KIND_PATTERN),
     page: PageParams = Depends(),
     db: Session = Depends(get_db),
     current_user=Depends(require_capability("tax_registry.read")),
@@ -620,6 +818,29 @@ def approvals_inbox(
     from app.modules.tax.approvals_inbox import approvals_inbox as build, item_key
 
     items, next_cursor = paginate(build(db, current_user, kind), page, key=item_key)
+    return {"items": items, "next_cursor": next_cursor}
+
+
+@admin_router.get("/approvals-history", summary="Decided platform tax changes: outcome, who decided, when and why")
+def approvals_history(
+    kind: Optional[str] = Query(None, pattern=_INBOX_KIND_PATTERN),
+    page: PageParams = Depends(),
+    db: Session = Depends(get_db),
+    _user=Depends(require_capability("tax_registry.read")),
+):
+    """The inbox's "Decided" tab (24 Dec 2026): one entry per decision, newest first, with the decider as
+    "Name (email)" (staff only, like the rest of this router) and the value it was about ("20%")."""
+    from app.core.people import person_label
+    from app.modules.auth.models import User
+    from app.modules.tax.approvals_inbox import approvals_history as build
+
+    items, next_cursor = paginate(build(db, kind), page, key=lambda e: f"{e['kind']}:{e['id']}:{e['outcome']}")
+    ids = {e[k] for e in items for k in ("decided_by", "submitted_by") if e.get(k)}
+    users = {u.id: u for u in db.query(User).filter(User.id.in_(ids or [0]))}
+    for e in items:
+        e["decided_by_label"] = person_label(users.get(e["decided_by"]), "a removed account") if e.get("decided_by") else None
+        e["submitted_by_label"] = person_label(users.get(e.get("submitted_by")), "a removed account") \
+            if e.get("submitted_by") else None
     return {"items": items, "next_cursor": next_cursor}
 
 
@@ -689,8 +910,10 @@ def platform_evidence_bundle(kind: str, record_id: int, format: str = Query("jso
 @admin_router.get("/people", summary="Names of the platform tax staff (for inbox and history)")
 def list_tax_people(page: PageParams = Depends(), db: Session = Depends(get_db),
                     _user=Depends(require_capability("tax_registry.read"))):
-    """Only platform users holding a tax role (TAX_REVIEWER / TAX_PUBLISHER):
-    id, name and role. No email, no other platform users, no tenant users."""
+    """Only platform users holding a tax role (TAX_REVIEWER / TAX_PUBLISHER): id, name, email, label ("Name (email)", or the
+    email when there is no name: two staff named alike stay distinguishable, 24 Dec 2026) and role. Staff only: no other
+    platform users, no tenant users."""
+    from app.core.people import person_label
     from sqlalchemy import or_
 
     from app.modules.auth.models import PlatformRole, User, UserRole
@@ -704,7 +927,8 @@ def list_tax_people(page: PageParams = Depends(), db: Session = Depends(get_db),
         or_(User.holds_platform_role(PlatformRole.TAX_REVIEWER), User.holds_platform_role(PlatformRole.TAX_PUBLISHER)),
     ).order_by(User.id).all()
     rows, next_cursor = paginate(rows, page)
-    return {"items": [{"id": u.id, "name": f"{u.first_name or ''} {u.last_name or ''}".strip() or f"User {u.id}",
+    return {"items": [{"id": u.id, "name": f"{u.first_name or ''} {u.last_name or ''}".strip() or u.email or f"User {u.id}",
+                       "email": u.email, "label": person_label(u, f"User {u.id}"),
                        "platform_role": _tax_role_name(u), "active": bool(u.is_active)} for u in rows],
             "next_cursor": next_cursor}
 
@@ -715,7 +939,7 @@ def register_rule_pack(data: RulePackRegisterRequest, db: Session = Depends(get_
     row = RulePackService(db).register(actor_id=current_user.id, code=data.code, notes=data.notes,
                                        valid_from=data.valid_from, version=data.version)
     db.commit()
-    return view_rule_pack(row)
+    return panel_view(db, row)
 
 
 @admin_router.patch("/rule-packs/{version_id}", summary="Attach the golden-test report or notes to a draft pack")
@@ -724,7 +948,7 @@ def amend_rule_pack(version_id: int, data: RulePackAmendRequest, db: Session = D
     changes = data.model_dump(exclude_unset=True)
     row = RulePackService(db).amend(actor_id=current_user.id, version_id=version_id, changes=changes)
     db.commit()
-    return view_rule_pack(row)
+    return panel_view(db, row)
 
 
 def _rule_pack_action(action: str, capability: str, step_up: bool):
@@ -735,20 +959,23 @@ def _rule_pack_action(action: str, capability: str, step_up: bool):
         data: Optional[PolicyActionRequest] = None,
     ):
         data = data or PolicyActionRequest()
+        decision = require_decision_reason(data.reason, action) if action in ("approve", "reject", "publish") else None
         if step_up:
             require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
         svc = RulePackService(db)
         kwargs = {"actor_id": current_user.id, "version_id": version_id}
-        if action in ("submit", "reject"):
+        if action == "submit":
             if not (data.reason or "").strip():
                 raise BadRequestException("A reason is required.")
             kwargs["reason"] = data.reason
+        if decision is not None:
+            kwargs["reason"] = decision
         if action == "publish":                     # Phase 8 PR 2: now, or scheduled
             kwargs.update(activate_at_local=data.activate_at_local, timezone=data.timezone,
                           utc_offset=data.utc_offset)
         row = getattr(svc, action)(**kwargs)
         db.commit()
-        return view_rule_pack(row)
+        return panel_view(db, row)
     return handler
 
 
@@ -795,10 +1022,11 @@ def _decide_cancellation(approve: bool):
     def handler(cancellation_id: int, data: Optional[PolicyActionRequest] = None, db: Session = Depends(get_db),
                 current_user=Depends(require_capability("tax_registry.approve"))):
         data = data or PolicyActionRequest()
+        reason = optional_decision_reason(data.reason, "approve") if approve else require_decision_reason(data.reason, "reject")
         if approve:
             require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
         c = ActivationCancellationService(db).decide(actor_id=current_user.id, cancellation_id=cancellation_id,
-                                                     approve=approve, reason=data.reason)
+                                                     approve=approve, reason=reason)
         db.commit()
         return view_cancellation(c)
     return handler
@@ -853,10 +1081,12 @@ def _decide_rollback(action: str):
         data = data or PolicyActionRequest()
         svc = RollbackService(db)
         if action == "approve":
+            reason = optional_decision_reason(data.reason, "approve")
             require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
-            row = svc.decide(actor_id=current_user.id, request_id=request_id, approve=True, reason=data.reason)
+            row = svc.decide(actor_id=current_user.id, request_id=request_id, approve=True, reason=reason)
         elif action == "reject":
-            row = svc.decide(actor_id=current_user.id, request_id=request_id, approve=False, reason=data.reason)
+            reason = require_decision_reason(data.reason, "reject")
+            row = svc.decide(actor_id=current_user.id, request_id=request_id, approve=False, reason=reason)
         else:
             row = svc.withdraw(actor_id=current_user.id, request_id=request_id)
         db.commit()
@@ -1072,6 +1302,11 @@ def run_regression(subject_kind: str, subject_id: int, db: Session = Depends(get
                    current_user=Depends(require_capability("tax_registry.write"))):
     from app.modules.tax.regression.runner import build_report, currency_problem, view_report
 
+    if subject_kind == "rule_pack":                      # a published or closed version is read-only (item 45)
+        pack = RulePackService(db).get(subject_id)
+        if pack.status in (PlatformVersionStatus.ACTIVE, PlatformVersionStatus.SUPERSEDED,
+                           PlatformVersionStatus.ROLLED_BACK, PlatformVersionStatus.REJECTED):
+            raise ConflictException(f"This version is {pack.status.name}: its regression report can't be run again.")
     row = build_report(db, subject_kind, subject_id, current_user.id)
     db.commit()
     return {**view_report(row), "current_problem": currency_problem(db, subject_kind, subject_id)}
@@ -1297,6 +1532,13 @@ class _FixtureDecisionRequest(_LicBase):
     recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
 
 
+class _SignAllRequest(_LicBase):
+    fixture_ids: List[str] = Field(..., min_length=1, max_length=100)
+    reason: Optional[str] = Field(None, max_length=2000)
+    code: Optional[str] = Field(None, min_length=6, max_length=8)
+    recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+
+
 def _tax_role_name(user) -> str:
     from app.core.capabilities import has_capability
     return "tax_publisher" if has_capability(user, "tax_registry.approve") else "tax_reviewer"
@@ -1328,6 +1570,19 @@ def list_rule_pack_fixtures(version_id: int, db: Session = Depends(get_db),
     from app.modules.tax import rule_pack_review as rpr
     row = rpr._pack(db, version_id)
     return {"fixtures": rpr.signable_fixtures(row, db), "decisions": rpr.list_decisions(db, version_id=version_id)}
+
+
+@admin_router.post("/rule-packs/{version_id}/fixtures/sign-all", status_code=status.HTTP_201_CREATED,
+                   summary="Sign the listed pending fixtures with one reason (one audit entry each)")
+def sign_all_rule_pack_fixtures(version_id: int, data: _SignAllRequest, db: Session = Depends(get_db),
+                                current_user=Depends(require_capability("tax_registry.approve"))):
+    from app.modules.tax import rule_pack_review as rpr
+    reason = require_decision_reason(data.reason, "sign")
+    require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
+    out = rpr.sign_all(db, actor=current_user, version_id=version_id, fixture_ids=data.fixture_ids, reason=reason,
+                       actor_role="tax_publisher")
+    db.commit()
+    return {"items": out}
 
 
 @admin_router.post("/rule-packs/{version_id}/fixtures/{fixture_id}/decision", status_code=status.HTTP_201_CREATED,
