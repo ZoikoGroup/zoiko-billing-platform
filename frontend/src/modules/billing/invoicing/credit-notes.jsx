@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -540,14 +541,14 @@ export default function CreditNotesPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">{singular} *</label>
-              <select value={createForm.customer_id} onChange={(e) => setCreateForm((p) => ({ ...p, customer_id: e.target.value }))} className={inputClass}>
+              <FullLabelSelect value={createForm.customer_id} onChange={(e) => setCreateForm((p) => ({ ...p, customer_id: e.target.value }))} className={inputClass}>
                 <option value="">Select {getLabel("singularLower")}</option>
                 {customers.map((c) => <option key={c.id} value={c.id}>{c.display_name || c.company_name || c.name || c.customer_name || `#${c.id}`}</option>)}
-              </select>
+              </FullLabelSelect>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Invoice (optional)</label>
-              <select value={createForm.invoice_id} onChange={(e) => {
+              <FullLabelSelect value={createForm.invoice_id} onChange={(e) => {
                 const invoiceId = e.target.value;
                 const inv = invoices.find((item) => String(item.id) === invoiceId);
                 if (inv) applyInvoiceToCreateForm(inv);
@@ -555,15 +556,15 @@ export default function CreditNotesPage() {
               }} className={inputClass}>
                 <option value="">No invoice</option>
                 {invoices.map((inv) => <option key={inv.id} value={inv.id}>{inv.invoice_number || `#${inv.id}`} — {formatDisplayCurrency(inv.total_amount || inv.total, inv.currency)}</option>)}
-              </select>
+              </FullLabelSelect>
               {createForm.invoice_id && <p className="mt-1 text-xs text-slate-500">{singular}, amount, tax, and currency are filled from the selected invoice.</p>}
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Type *</label>
-                <select value={createForm.credit_note_type} onChange={(e) => setCreateForm((p) => ({ ...p, credit_note_type: e.target.value }))} className={inputClass}>
+                <FullLabelSelect value={createForm.credit_note_type} onChange={(e) => setCreateForm((p) => ({ ...p, credit_note_type: e.target.value }))} className={inputClass}>
                   {TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
+                </FullLabelSelect>
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Issue Date *</label>
@@ -652,10 +653,10 @@ export default function CreditNotesPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Invoice *</label>
-              <select value={applyForm.invoice_id} onChange={(e) => setApplyForm((p) => ({ ...p, invoice_id: e.target.value }))} className={inputClass}>
+              <FullLabelSelect value={applyForm.invoice_id} onChange={(e) => setApplyForm((p) => ({ ...p, invoice_id: e.target.value }))} className={inputClass}>
                 <option value="">Select invoice</option>
                 {invoices.map((inv) => <option key={inv.id} value={inv.id}>{inv.invoice_number || `#${inv.id}`} — {formatDisplayCurrency(inv.balance_due || inv.total_amount || inv.total, inv.currency)}</option>)}
-              </select>
+              </FullLabelSelect>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Amount *</label>

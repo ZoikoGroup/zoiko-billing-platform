@@ -197,9 +197,12 @@ describe("provider connections", () => {
     current.user = { id: 4, role: "finance_approver", organization_id: 5 };
     renderAt("providers");
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    // UX-002: approving asks first.
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(svc.decideProviderConnection).toHaveBeenCalledWith(40, true, {}));
+    {
+    const why = await screen.findByRole("dialog");
+    fireEvent.change(within(why).getByRole("textbox"), { target: { value: "Checked and agreed" } });
+    fireEvent.click(within(why).getByRole("button", { name: "Approve" }));
+    }
+    await waitFor(() => expect(svc.decideProviderConnection).toHaveBeenCalledWith(40, true, { reason: "Checked and agreed" }));
   });
 
   it("resume: the requester can't approve their own resume", async () => {
@@ -588,9 +591,12 @@ describe("shadow compare (tenant)", () => {
     current.user = APPROVER;
     renderAt("shadow");
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    // UX-002: approving asks first.
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(svc.decideShadow).toHaveBeenCalledWith(5, true, {}));
+    {
+    const why = await screen.findByRole("dialog");
+    fireEvent.change(within(why).getByRole("textbox"), { target: { value: "Checked and agreed" } });
+    fireEvent.click(within(why).getByRole("button", { name: "Approve" }));
+    }
+    await waitFor(() => expect(svc.decideShadow).toHaveBeenCalledWith(5, true, { reason: "Checked and agreed" }));
   });
 
   it("an auditor reads without propose or end controls", async () => {
@@ -656,9 +662,12 @@ describe("remediation", () => {
     current.user = APPROVER;
     renderAt("remediation");
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    // UX-002: approving asks first.
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(svc.decideRemediation).toHaveBeenCalledWith(4, true, {}));
+    {
+    const why = await screen.findByRole("dialog");
+    fireEvent.change(within(why).getByRole("textbox"), { target: { value: "Checked and agreed" } });
+    fireEvent.click(within(why).getByRole("button", { name: "Approve" }));
+    }
+    await waitFor(() => expect(svc.decideRemediation).toHaveBeenCalledWith(4, true, { reason: "Checked and agreed" }));
     expect(screen.getByText(/1 row\(s\) removed and archived · 1 not identical, left alone/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reverse from archive" })).not.toBeInTheDocument();   // finance can't
     cleanup();

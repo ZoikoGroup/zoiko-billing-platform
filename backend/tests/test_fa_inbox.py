@@ -159,7 +159,7 @@ def test_refund_and_write_off_approve_and_reject(world):
 
 def test_registration_approve_and_reject_through_the_inbox(world):
     reg = registration(world)
-    inbox.decide(world["db"], world["org"].id, world["approver"], "registration", reg.id, approve=True, reason=None)
+    inbox.decide(world["db"], world["org"].id, world["approver"], "registration", reg.id, approve=True, reason="Checked and agreed")
     world["db"].refresh(reg)
     assert reg.check_state == "approved" and reg.status.name == "ACTIVE"
     bad = registration(world)
@@ -242,7 +242,7 @@ def test_registration_credit_note_refund_and_write_off_notify_too(world):
     from app.modules.billing.services.refund_service import RefundService
 
     inbox.decide(world["db"], world["org"].id, world["approver"], "refund", rf.id, approve=True, reason=None)
-    inbox.decide(world["db"], world["org"].id, world["approver"], "registration", reg.id, approve=True, reason=None)
+    inbox.decide(world["db"], world["org"].id, world["approver"], "registration", reg.id, approve=True, reason="Checked and agreed")
     decided = _notes(world, world["proposer"], "approval_decided")
     assert {"Refund RF-1 was approved", "Tax registration was approved"} <= {n.title for n in decided}
     cn = _credit_note(world, number="CN-N")

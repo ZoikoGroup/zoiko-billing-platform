@@ -32,6 +32,7 @@ from app.modules.billing.repositories.payment import (
     PaymentMethodRepository,
     PaymentRepository,
 )
+from app.modules.billing.services.issuing_company import issuer_branding
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import safe_commit, safe_commit_and_refresh, filter_allowed
 from app.modules.billing.services.customer_service import CustomerService
@@ -248,6 +249,7 @@ class PaymentService:
             if send_receipt and customer and customer.email:
                 email_sent_to = customer.email
                 email_delivered = send_payment_receipt_email(
+                    issuer=issuer_branding(self.db, organization_id, payment),
                     email=customer.email,
                     customer_name=customer.display_name or customer.company_name,
                     payment_number=payment_number,

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { AlertTriangle, Building2, Plus } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { Button, EmptyState, Field, Skeleton, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "../../components/billing-ui";
 import {
@@ -242,12 +242,23 @@ export function EntitiesScreen({ user }) {
 
 // ── T5 Regime ───────────────────────────────────────────────────────────
 
+/** Why a company can't switch yet, in one line, with the way to fix it (items 69 and 70). */
+function NotQualified({ entity, eligibility, id }) {
+  return (
+    <p id={id} className="text-sm text-amber-900 dark:text-amber-200" data-testid="not-qualified">
+      {eligibility.unmet_conditions?.[0] || "This company doesn't qualify for governed tax yet."}{" "}
+      <Link to={setupLink(entity)} className="font-semibold underline">Request an activation for this company in Set up a country</Link>
+    </p>
+  );
+}
+
 function RegimeProposeModal({ open, entity, eligibility, onClose, onDone }) {
   const id = useId();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const target = regimeIs(entity?.tax_regime, "GOVERNED") ? "LEGACY_MANUAL" : "GOVERNED";
+  const blocked = target === "GOVERNED" && eligibility && !eligibility.would_qualify;
   useEffect(() => { if (open) { setReason(""); setError(null); } }, [open]);
   const submit = async () => {
     setBusy(true);
@@ -258,8 +269,8 @@ function RegimeProposeModal({ open, entity, eligibility, onClose, onDone }) {
   };
   return (
     <FormModal open={open} onClose={onClose} onSubmit={submit} busy={busy} error={error} icon={AlertTriangle}
-               title={`Propose switching ${entity?.entity_code} to ${target === "GOVERNED" ? "Governed" : "Legacy manual"}`}
-               submitLabel="Propose switch"
+               title={`Propose switching ${entity ? entityDisplayName(entity) : ""} to ${target === "GOVERNED" ? "governed" : "manual"} tax`}
+               submitLabel="Propose switch" submitDisabled={Boolean(blocked)}
                description="Zoiko's tax approver must approve it; nothing changes until then.">
       <div role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
         <p className="flex items-start gap-1.5 font-semibold"><AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />When it is approved:</p>
@@ -268,14 +279,7 @@ function RegimeProposeModal({ open, entity, eligibility, onClose, onDone }) {
           <li>invoices already issued never change.</li>
         </ul>
       </div>
-      {target === "GOVERNED" && eligibility && !eligibility.would_qualify && (
-        <div>
-          <p className={`text-sm font-semibold ${STRONG}`}>This entity doesn't qualify yet:</p>
-          <ul className="mt-1 list-disc pl-5 text-sm text-red-800 dark:text-red-200">
-            {eligibility.unmet_conditions.map((c) => <li key={c}>{c}</li>)}
-          </ul>
-        </div>
-      )}
+      {blocked && <NotQualified entity={entity} eligibility={eligibility} />}
       <Field label="Reason" htmlFor={id} hint="Recorded with the proposal.">
         <textarea id={id} rows={2} className={FORM_CONTROL_CLASS} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
@@ -283,17 +287,25 @@ function RegimeProposeModal({ open, entity, eligibility, onClose, onDone }) {
   );
 }
 
+const setupLink = (e) => `/billing/tax/governance/country-setup?country=${encodeURIComponent(e?.country_code || "")}&entity=${e?.id ?? ""}`;
+
 export function RegimeScreen({ user }) {
   const [reload, setReload] = useState(0);
   const { entities, error } = useLegalEntities(reload);
   const eligibility = useEligibility(entities);
-  const [entityId, setEntityId] = useState("");
-  const entity = entities.find((e) => String(e.id) === String(entityId)) || entities[0];
+  // ?entity= is the company whose card was clicked on the Overview (item 68).
+  const [params, setParams] = useSearchParams();
+  const entityId = params.get("entity") || "";
+  const setEntityId = (v) => setParams((p) => { const n = new URLSearchParams(p); n.set("entity", String(v)); return n; }, { replace: true });
+  const entity = entities.find((e) => String(e.id) === entityId) || entities[0];
   const changes = useCursorList(({ cursor }) => listRegimeChanges({ seller_entity_id: entity?.id, cursor }), [entity?.id, reload]);
   const [proposing, setProposing] = useState(false);
   const nameOf = useTenantNames();
   const el = entity ? eligibility[entity.id] : null;
   const open = changes.items.some((c) => c.status === "PROPOSED");
+  const governed = regimeIs(entity?.tax_regime, "GOVERNED");
+  const notQualified = !governed && Boolean(el) && !el.would_qualify;
+  const checking = !governed && entity != null && !(entity.id in eligibility);
   return (
     <section className={PANEL} aria-labelledby="t5-title">
       <SectionTitle id="t5-title" title="Regime">
@@ -301,9 +313,9 @@ export function RegimeScreen({ user }) {
       </SectionTitle>
       <InlineError message={error || changes.error} />
       <div className="mb-3 max-w-sm">
-        <Field label="Seller entity" htmlFor="t5-entity">
+        <Field label="Company" htmlFor="t5-entity">
           <Select id="t5-entity" value={entity?.id ?? ""} onChange={setEntityId} placeholder=""
-                  options={entities.map((e) => ({ value: e.id, label: `${e.entity_code} — ${e.legal_name}` }))} />
+                  options={entities.map((e) => ({ value: e.id, label: `${entityDisplayName(e)} (${e.entity_code})` }))} />
         </Field>
       </div>
       {entity && (
@@ -315,6 +327,8 @@ export function RegimeScreen({ user }) {
             <p className={`text-sm font-semibold ${STRONG}`}>Eligibility for governed tax</p>
             {el == null ? <p className={`text-sm ${MUTED}`}>Checking…</p> : el.would_qualify ? (
               <p className="text-sm text-emerald-800 dark:text-emerald-200">Qualifies: {el.backing_activations.length} activation(s) back it.</p>
+            ) : isOrgAdmin(user?.role) && notQualified && el.unmet_conditions.length <= 1 ? (
+              <p className={`text-sm ${MUTED}`}>Not yet.</p>
             ) : (
               <ul className="mt-1 list-disc pl-5 text-sm text-amber-900 dark:text-amber-200">
                 {el.unmet_conditions.map((c) => <li key={c}>{c}</li>)}
@@ -323,11 +337,12 @@ export function RegimeScreen({ user }) {
           </div>
           {isOrgAdmin(user?.role) && (
             <div className="mt-3">
-              <Button variant="primary" size="sm" disabled={open} onClick={() => setProposing(true)}
-                      aria-describedby={open ? "t5-open" : undefined}>
-                {regimeIs(entity.tax_regime, "GOVERNED") ? "Propose switch to legacy manual" : "Propose switch to governed"}
+              <Button variant="primary" size="sm" disabled={open || notQualified || checking} onClick={() => setProposing(true)}
+                      aria-describedby={open ? "t5-open" : notQualified ? "t5-why" : undefined}>
+                {governed ? "Propose switch to legacy manual" : "Propose switch to governed"}
               </Button>
               {open && <p id="t5-open" className={`mt-1 text-xs ${MUTED}`}>A regime change is already awaiting a decision.</p>}
+              {!open && notQualified && <div className="mt-1"><NotQualified id="t5-why" entity={entity} eligibility={el} /></div>}
             </div>
           )}
           <MigrationPanel key={entity.id} entity={entity} user={user} />

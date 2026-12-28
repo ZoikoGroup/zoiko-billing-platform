@@ -70,7 +70,7 @@ def test_a_pilot_code_from_the_staff_tab_charges_20_percent_on_a_uk_saas_line(v3
     code_id = next(x["id"] for x in listed["items"] if x["code"] == "DIG-STD")
     res = c.post(f"{TENANT}/product-classifications", json={"product_id": saas.id, "tax_code_id": code_id})
     assert res.status_code == 201, res.text
-    res = client_for(world["checker"]).post(f"{TENANT}/product-classifications/{res.json()['id']}/approve", json={})
+    res = client_for(world["checker"]).post(f"{TENANT}/product-classifications/{res.json()['id']}/approve", json={"reason": "checked and agreed"})
     assert res.status_code == 200, res.text
 
     quoted = q(world, saas, buyer_=world["gb_business"])

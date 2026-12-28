@@ -29,6 +29,7 @@ from app.modules.billing.repositories.credit import (
     CreditNoteStatusHistoryRepository,
 )
 from app.modules.billing.repositories.invoice import InvoiceRepository
+from app.modules.billing.services.issuing_company import issuer_branding
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import (
     filter_allowed, render_document_number, safe_commit_and_refresh, sequence_window_start,
@@ -179,8 +180,8 @@ class CreditNoteService:
             linked = self.invoice_service.get_invoice(data["invoice_id"], organization_id)
             if linked is not None and getattr(linked, "tax_quote_id", None) is not None:
                 raise BadRequestException(
-                    "This invoice's tax was determined by the governed tax engine. Create its credit note with "
-                    "POST /api/v1/tax/invoices/{id}/credit-notes so tax is reversed from the original snapshot."
+                    "This invoice's tax was determined by the governed tax engine. Create its credit note "
+                    "from the invoice page, so the tax is reversed from the original invoice."
                 )
 
         # Resolve currency from invoice if linked
@@ -495,6 +496,7 @@ class CreditNoteService:
         email_delivered = False
         try:
             email_delivered = send_credit_note_email(
+                issuer=issuer_branding(self.db, organization_id, cn),
                 email=email,
                 customer_name=customer.display_name or customer.company_name,
                 credit_note_number=cn.credit_note_number,

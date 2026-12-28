@@ -12,6 +12,8 @@ import { listActivations, listRegimeChanges, listRegistrations } from "./governa
 const DEAD = new Set(["WITHDRAWN", "REJECTED", "EXPIRED", "SUPERSEDED", "REVOKED", "CANCELLED", "CANCELED"]);
 const live = (rows) => (rows || []).filter((r) => !DEAD.has(String(r.status || "").toUpperCase()));
 const BASE = "/billing/tax/governance";
+/** The Regime page opened on this company (28 Dec 2026, item 68). */
+export const regimeLink = (entityId) => `${BASE}/regime?entity=${entityId}`;
 
 // Who acts on each step, in one or two words (for the compact step track).
 const ACTOR = ["You", "You", "You", "Zoiko", "You, then Zoiko"];
@@ -38,7 +40,7 @@ export function setupSteps(entity, { incomplete, progress }) {
       hint: "Ask Zoiko to turn tax on for a country, tax type and kind of sale." },
     { label: STEP_LABELS[3], done: approved, who: "Zoiko's tax approver", to: `${BASE}/activations`, action: "See activation status",
       hint: "Zoiko checks the registration and approves the activation." },
-    { label: STEP_LABELS[4], done: governed, who: "You request it; Zoiko's tax approver approves", to: `${BASE}/regime`, action: "Switch to Governed",
+    { label: STEP_LABELS[4], done: governed, who: "You request it; Zoiko's tax approver approves", to: regimeLink(entity.id), action: "Switch to Governed",
       hint: "Switch the entity to governed tax so invoices use the activation." },
   ];
   // A step is never Done after an earlier one that is not: a later "yes" is shown as to do (it would not mean anything yet).
@@ -68,7 +70,7 @@ export function setupSteps(entity, { incomplete, progress }) {
 export function pendingChange(entity, progress) {
   if (!regimeIs(entity.tax_regime, "GOVERNED") || !progress) return null;
   const proposed = (rows) => (rows || []).some((r) => String(r.status || "").toUpperCase() === "PROPOSED");
-  if (proposed(progress.changes)) return { to: `${BASE}/regime` };
+  if (proposed(progress.changes)) return { to: regimeLink(entity.id) };
   if (proposed(progress.activations)) return { to: `${BASE}/activations` };
   return null;
 }

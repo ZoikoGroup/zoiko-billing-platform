@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useState, useEffect, useCallback } from "react";
 import { Save, RefreshCw, AlertCircle, AlertTriangle, Percent, Calculator, Info } from "lucide-react";
 import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
@@ -239,14 +240,14 @@ export default function TaxSettingsPage() {
         <SettingsSection icon={Percent} title="Default rate" description="The fallback rate for new quote and invoice lines.">
           <SettingRow label="Default Tax Rate" htmlFor="tx-default-rate"
             hint="Applied to a new line that has no rate of its own. A rate on the product, or one mapped to the product or its category, always wins. Leave as None to use the rate marked default on the Tax Rates page.">
-            <select id="tx-default-rate" aria-label="Default Tax Rate" value={form.default_tax_rate_id}
+            <FullLabelSelect id="tx-default-rate" aria-label="Default Tax Rate" value={form.default_tax_rate_id}
               onChange={(e) => { setForm({ default_tax_rate_id: e.target.value }); setSaved(false); }}
               aria-invalid={errors.rate ? "true" : undefined} className={settingControlCls(errors.rate)}>
               <option value="">None</option>
               {options.map((r) => (
                 <option key={r.id} value={String(r.id)}>{rateLabel(r)}{isUsableRate(r) ? "" : " (not applied)"}</option>
               ))}
-            </select>
+            </FullLabelSelect>
             <FieldError>{errors.rate}</FieldError>
             {ratesError ? (
               <p className="mt-2 text-xs text-red-600">Couldn't load tax rates: {ratesError}</p>

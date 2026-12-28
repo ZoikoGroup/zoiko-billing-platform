@@ -2003,7 +2003,7 @@ export default function BillingSettingsPage() {
                 <Input id="invoice_logo_url" type="url" value={form.invoice_logo_url} onChange={(e) => update("invoice_logo_url", e.target.value)} ariaLabel="Invoice logo URL" placeholder="https://example.com/invoice-logo.png" />
               </Field>
               <Field id="invoice_watermark" label="Watermark (optional)"
-                description="Text printed diagonally across the PDF, e.g. COPY. Leave empty for none.">
+                description="Typed text prints on EVERY invoice, whatever its status, on the PDF and the public page (e.g. COPY). Leave empty to show DRAFT, PAID or VOID automatically; an issued invoice then has no watermark.">
                 <Input id="invoice_watermark" value={form.invoice_watermark} onChange={(e) => update("invoice_watermark", e.target.value)} ariaLabel="Invoice watermark" placeholder="e.g. COPY" />
               </Field>
             </div>

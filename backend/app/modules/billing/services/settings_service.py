@@ -581,6 +581,8 @@ class BillingConfigurationService:
                 data.pop(_field)      # a masked value echoed back by a form is never a new identifier
             elif isinstance(data.get(_field), str):
                 data[_field] = data[_field].strip() or None
+        if isinstance(data.get("invoice_watermark"), str):
+            data["invoice_watermark"] = data["invoice_watermark"].strip() or None     # empty = automatic, by status
         errors = self._validate_config_data(data)
         if errors:
             logger.warning("Validation failed for organization_id=%s: %s", organization_id, errors)
@@ -607,7 +609,8 @@ class BillingConfigurationService:
             current = self.get_configuration(organization_id)   # seeds it (new orgs apply the preferences)
         if current is not None and not getattr(current, "document_prefs_applied", False):
             def _norm(v):
-                return getattr(v, "value", v)
+                v = getattr(v, "value", v)
+                return None if v == "" else v            # an empty text field and no value are the same setting
             if any(f in data and _norm(data[f]) != _norm(getattr(current, f, None)) for f in DOCUMENT_PREF_FIELDS):
                 data["document_prefs_applied"] = True
 

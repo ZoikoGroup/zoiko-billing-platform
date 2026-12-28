@@ -61,11 +61,11 @@ def _go(m, effective=TODAY, requester="admin"):
 
 
 def _approve(m, row, by="checker"):
-    return tm.approve(m["db"], m["org"].id, m[by], row.id, approve_it=True)
+    return tm.approve(m["db"], m["org"].id, m[by], row.id, approve_it=True, reason="Checked and agreed")
 
 
 def _confirm(m, row):
-    return tm.confirm(m["db"], m["tta"], row.id, approve_it=True)
+    return tm.confirm(m["db"], m["tta"], row.id, approve_it=True, reason="Checked and agreed")
 
 
 def _audits(m):
@@ -189,16 +189,16 @@ def test_the_full_flow_switches_the_seller_and_leaves_issued_documents_untouched
 def test_the_requester_cannot_approve_and_a_billing_admin_cannot_either(m):
     row = _go(m)
     with pytest.raises(ForbiddenException):
-        tm.approve(m["db"], m["org"].id, m["checker"], row.id, approve_it=True) if False else tm.approve(m["db"], m["org"].id, m["maker"], row.id, approve_it=True)
+        tm.approve(m["db"], m["org"].id, m["checker"], row.id, approve_it=True, reason="Checked and agreed") if False else tm.approve(m["db"], m["org"].id, m["maker"], row.id, approve_it=True)
     with pytest.raises(ForbiddenException):
-        tm.approve(m["db"], m["org"].id, m["admin"], row.id, approve_it=True)      # an Org Admin cannot approve while a Finance Approver exists
+        tm.approve(m["db"], m["org"].id, m["admin"], row.id, approve_it=True, reason="Checked and agreed")      # an Org Admin cannot approve while a Finance Approver exists
 
 
 def test_without_a_finance_approver_another_org_admin_approves_and_a_sole_admin_confirms_first(m):
     m["checker"].is_active = False
     m["db"].commit()
     row = _go(m, requester="admin")
-    out = tm.approve(m["db"], m["org"].id, m["admin2"], row.id, approve_it=True)
+    out = tm.approve(m["db"], m["org"].id, m["admin2"], row.id, approve_it=True, reason="Checked and agreed")
     assert out.approval_route == "org_admin_fallback"
     # a sole Org Admin
     m["admin2"].is_active = False
@@ -206,8 +206,8 @@ def test_without_a_finance_approver_another_org_admin_approves_and_a_sole_admin_
     tm.cancel(m["db"], m["org"].id, m["admin"], row.id, "start again")
     row2 = _go(m, requester="admin")
     with pytest.raises(ConflictException, match="only admin"):
-        tm.approve(m["db"], m["org"].id, m["admin"], row2.id, approve_it=True)
-    out = tm.approve(m["db"], m["org"].id, m["admin"], row2.id, approve_it=True, confirm_self=True)
+        tm.approve(m["db"], m["org"].id, m["admin"], row2.id, approve_it=True, reason="Checked and agreed")
+    out = tm.approve(m["db"], m["org"].id, m["admin"], row2.id, approve_it=True, confirm_self=True, reason="Checked and agreed")
     assert out.approval_route == "single_user_self"
     audit = m["db"].query(BillingAuditLog).filter(BillingAuditLog.entity_type == "TenantRegimeMigration", BillingAuditLog.entity_id == row2.id).all()
     assert any((r.changes or {}).get("event") == fb.SELF_APPROVED for r in audit)
@@ -389,7 +389,7 @@ def test_another_tenant_cannot_see_or_decide_a_migration(m):
     outsider = _user(m["db"], "x@other.example", UserRole.FINANCE_APPROVER, other.id)
     m["db"].commit()
     with pytest.raises(NotFoundException):
-        tm.approve(m["db"], other.id, outsider, row.id, approve_it=True)
+        tm.approve(m["db"], other.id, outsider, row.id, approve_it=True, reason="Checked and agreed")
     with pytest.raises(NotFoundException):
         tm.cancel(m["db"], other.id, outsider, row.id, "not yours")
     with pytest.raises(NotFoundException):

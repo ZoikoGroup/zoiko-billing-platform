@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useState, useEffect, useRef } from "react";
 import { Save, RefreshCw, AlertCircle, Users, Hash, ShieldCheck, Info, CalendarClock, Wallet } from "lucide-react";
 import { SettingsPageShell, SettingsSaveBar, useUnsavedChangesGuard } from "../../../components/billing-ui";
@@ -278,14 +279,14 @@ export default function CustomerSettingsPage() {
 
         <SettingsSection icon={Users} title="New customer defaults" description="Pre-filled on the New Customer form. Whoever creates the customer can still change them.">
           <SettingRow label="Customer type" htmlFor="cs-type" hint="Selected automatically when a customer is created without choosing a type.">
-            <select id="cs-type" aria-label="Default customer type" value={form.default_customer_type} onChange={(e) => updateField("default_customer_type", e.target.value)} className={controlCls(false)}>
+            <FullLabelSelect id="cs-type" aria-label="Default customer type" value={form.default_customer_type} onChange={(e) => updateField("default_customer_type", e.target.value)} className={controlCls(false)}>
               {CUSTOMER_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
+            </FullLabelSelect>
           </SettingRow>
           <SettingRow label="Payment terms" htmlFor="cs-terms" hint="How long new customers have to pay an invoice. Sets each invoice's due date.">
-            <select id="cs-terms" aria-label="Default payment terms" value={form.default_payment_terms} onChange={(e) => updateField("default_payment_terms", e.target.value)} className={controlCls(false)}>
+            <FullLabelSelect id="cs-terms" aria-label="Default payment terms" value={form.default_payment_terms} onChange={(e) => updateField("default_payment_terms", e.target.value)} className={controlCls(false)}>
               {PAYMENT_TERMS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-            </select>
+            </FullLabelSelect>
           </SettingRow>
           <SettingRow label="Credit days" htmlFor="cs-days"
             hint={<>Optional. Leave empty to follow the payment terms{termDays != null ? <> (currently <strong className="text-slate-700">{termDays} {termDays === 1 ? "day" : "days"}</strong>)</> : null}. Set a number only if credit should differ from the terms.</>}>
@@ -318,10 +319,10 @@ export default function CustomerSettingsPage() {
             {prefixProblem && <p id="customer-prefix-hint" role="alert" className="mt-1 text-xs text-red-600">{prefixProblem}</p>}
           </SettingRow>
           <SettingRow label="Format" htmlFor="cs-format" hint="Whether the code includes the year or month the customer was created.">
-            <select id="cs-format" aria-label="Customer numbering format" value={form.customer_numbering_format} onChange={(e) => updateField("customer_numbering_format", e.target.value)}
+            <FullLabelSelect id="cs-format" aria-label="Customer numbering format" value={form.customer_numbering_format} onChange={(e) => updateField("customer_numbering_format", e.target.value)}
               aria-describedby="customer-format-example" className={controlCls(false)}>
               {NUMBER_FORMAT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
+            </FullLabelSelect>
             <p id="customer-format-example" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
               Next code looks like
               <span className="rounded-lg bg-slate-900 px-2 py-1 font-mono text-[12px] text-white shadow-sm">{exampleCode}</span>
@@ -331,23 +332,23 @@ export default function CustomerSettingsPage() {
 
         <SettingsSection icon={ShieldCheck} title="Required details and credit control" description="Checks made when a customer is saved and when an invoice is issued.">
           <SettingRow label="Billing address" htmlFor="cs-addr" hint="Required: a customer can't be created or saved without a billing address.">
-            <select id="cs-addr" aria-label="Require billing address" value={form.require_billing_address} onChange={(e) => updateField("require_billing_address", e.target.value)} className={controlCls(false)}>
+            <FullLabelSelect id="cs-addr" aria-label="Require billing address" value={form.require_billing_address} onChange={(e) => updateField("require_billing_address", e.target.value)} className={controlCls(false)}>
               <option value="no">Optional</option>
               <option value="yes">Required</option>
-            </select>
+            </FullLabelSelect>
           </SettingRow>
           <SettingRow label="Tax ID" htmlFor="cs-tax" hint="Required: a customer needs at least one tax identifier (Tax ID, GST, VAT, PAN or TIN).">
-            <select id="cs-tax" aria-label="Require tax ID" value={form.require_tax_id} onChange={(e) => updateField("require_tax_id", e.target.value)} className={controlCls(false)}>
+            <FullLabelSelect id="cs-tax" aria-label="Require tax ID" value={form.require_tax_id} onChange={(e) => updateField("require_tax_id", e.target.value)} className={controlCls(false)}>
               <option value="no">Optional</option>
               <option value="yes">Required</option>
-            </select>
+            </FullLabelSelect>
           </SettingRow>
           <SettingRow label="Over the credit limit" htmlFor="cs-block"
             hint="Warn only: invoice and quote forms show a warning and you can continue. Block: an invoice that takes a customer over their limit can't be issued (drafts can still be saved).">
-            <select id="cs-block" aria-label="Block invoices over credit limit" value={form.block_invoices_over_credit_limit} onChange={(e) => updateField("block_invoices_over_credit_limit", e.target.value)} className={controlCls(false)}>
+            <FullLabelSelect id="cs-block" aria-label="Block invoices over credit limit" value={form.block_invoices_over_credit_limit} onChange={(e) => updateField("block_invoices_over_credit_limit", e.target.value)} className={controlCls(false)}>
               <option value="no">Warn only</option>
               <option value="yes">Block the invoice</option>
-            </select>
+            </FullLabelSelect>
           </SettingRow>
         </SettingsSection>
       </div>

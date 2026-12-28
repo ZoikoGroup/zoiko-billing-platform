@@ -237,6 +237,46 @@ describe("CreateInvoiceWizard: governed tax (UK Part D)", () => {
     expect(screen.getByTestId("governed-line-vat-0")).toHaveTextContent("VAT is worked out automatically");
   });
 
+  it("shows no manual-tax warning on any step; a hand-typed line is warned about; the preview shows no total as final (76, 77)", async () => {
+    mockListLegalEntities.mockResolvedValue({ items: [{ ...GOV, address_line1: "1 Test Street", city: "London", postal_code: "EC1A 1AA",
+      primary_tax_id: "••••6789", primary_tax_id_type: "VAT" }] });
+    mockSettingsGetConfig.mockResolvedValue({ ...ORG_SETTINGS, company_name: "Parent Org India", address_line1: "9 Parent Road" });
+    renderWizard();
+    await goToDetailsStep();
+    clickNext();
+    await addLineItem({ description: "Consulting Services", quantity: "1", unitPrice: "100" });
+    expect(screen.getByTestId("governed-tax-note")).toHaveTextContent("VAT is worked out when you save");
+    expect(screen.getByTestId("typed-line-warning")).toHaveTextContent(/Line 1 was typed by hand, so it has no tax code and the VAT will be held/);
+    expect(screen.queryByText(/Default Tax Rate/i)).toBeNull();
+    clickNext(); await screen.findByLabelText(/global discount/i);
+    clickNext(); await screen.findByText(/Line Items \(1\)/i);
+    expect(screen.queryByText(/No default tax rate configured/)).toBeNull();
+    expect(screen.queryByText(/tax rates available/)).toBeNull();
+    clickNext();
+    expect(await screen.findByTestId("preview-vat-later")).toHaveTextContent("VAT is worked out when you save");
+    expect(screen.getByText("Total before VAT")).toBeInTheDocument();
+    expect(screen.getByText("Albion Cloud Ltd")).toBeInTheDocument();
+    expect(screen.getByText(/1 Test Street/)).toBeInTheDocument();
+    expect(screen.queryByText(/Parent Org India|9 Parent Road/)).toBeNull();
+  });
+
+  it("starts on the customer's Billed by company, and keeps what the user picks (82)", async () => {
+    const OTHER = E(2, { legal_name: "Harbour Pty Ltd", country_code: "AU" });
+    mockListLegalEntities.mockResolvedValue({ items: [GOV, OTHER] });
+    mockCustomerGet.mockResolvedValue({ ...CUSTOMER_FULL, billed_by_entity_id: 2 });
+    renderWizard();
+    await goToDetailsStep();
+    const picker = await screen.findByLabelText("Issuing company");
+    await waitFor(() => expect(picker).toHaveValue("2"));
+    fireEvent.change(picker, { target: { value: "1" } });
+    await waitFor(() => expect(picker).toHaveValue("1"));
+    clickBack(); clickNext();
+    expect(await screen.findByLabelText("Issuing company")).toHaveValue("1");
+    const body = await finishAndSave();
+    expect(body.seller_entity_id).toBe(1);
+    expect(JSON.stringify(body)).not.toMatch(/seller_picked|billed_by/);
+  });
+
   it("sends the tax date and works the VAT out once after the lines are saved", async () => {
     mockListLegalEntities.mockResolvedValue({ items: [GOV] });
     renderWizard();

@@ -12,6 +12,7 @@ from app.modules.billing.repositories.catalog import (
     ProductRepository,
 )
 from app.modules.billing.services.audit_service import BillingAuditService
+from app.modules.billing.services.issuing_company import check_own_company
 from app.modules.billing.services.base import filter_allowed
 from app.modules.billing.utils.validators import product_price_problem
 
@@ -22,6 +23,7 @@ PRODUCT_ALLOWED_FIELDS = {
     "cost_price", "unit_label", "tax_percentage", "tax_inclusive",
     "image_url", "brand", "billing_frequency", "default_discount",
     "invoice_description", "tax_category_id", "country", "gst_vat_group",
+    "sold_by_entity_id",
 }
 CATEGORY_ALLOWED_FIELDS = {
     "name", "code", "description", "parent_id",
@@ -30,7 +32,7 @@ CATEGORY_ALLOWED_FIELDS = {
 PRODUCT_NULLABLE_FIELDS = {
     "description", "category_id", "cost_price", "unit_label",
     "tax_percentage", "image_url", "brand", "invoice_description",
-    "tax_category_id", "country", "gst_vat_group",
+    "tax_category_id", "country", "gst_vat_group", "sold_by_entity_id",
     "default_discount", "original_price",
 }
 CATEGORY_NULLABLE_FIELDS = {"description", "parent_id", "icon", "color"}
@@ -122,6 +124,7 @@ class ProductService:
     def create_product(self, organization_id: int, created_by: int, **data: Any) -> Product:
         data = filter_allowed(data, PRODUCT_ALLOWED_FIELDS)
         self._apply_product_settings(organization_id, data)
+        check_own_company(self.db, organization_id, data.get("sold_by_entity_id"))
         code = data.get("code")
         name = data.get("name")
         # A soft-deleted product no longer counts as a live uniqueness
@@ -177,6 +180,8 @@ class ProductService:
             if field in raw_data and raw_data[field] is None:
                 data[field] = None
         product = self.repo.get_by_id(product_id, organization_id)
+        if data.get("sold_by_entity_id") != product.sold_by_entity_id:
+            check_own_company(self.db, organization_id, data.get("sold_by_entity_id"))
         if data.get("code") and data["code"] != product.code:
             if self.repo.exists(organization_id, code=data["code"]):
                 raise AlreadyExistsException("Product", "code")
@@ -309,6 +314,7 @@ class ProductService:
             "tax_category_id": product.tax_category_id,
             "country": product.country,
             "gst_vat_group": product.gst_vat_group,
+            "sold_by_entity_id": product.sold_by_entity_id,
             "tax_inclusive": product.tax_inclusive,
             "is_subscribable": product.is_subscribable,
             "is_usage_billable": product.is_usage_billable,

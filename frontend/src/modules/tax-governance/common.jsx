@@ -5,7 +5,7 @@ import ConfirmDialog from "../../components/ConfirmDialog";
 
 import { Button, Field, Select } from "../../components/billing-ui";
 import { fetchAllPages } from "../tax-control-center/taxRegistryService";
-import { ActionBar, EvidenceExport, InlineError, MUTED, ReasonModal, humanize, useStepUp } from "../tax-control-center/shared";
+import { ActionBar, DECISION_REASON_MIN, EvidenceExport, InlineError, MUTED, ReasonModal, humanize, useStepUp } from "../tax-control-center/shared";
 import { getTenantEvidenceBundle, listLegalEntities, listPeople, uploadEvidence } from "./governanceService";
 
 /* Shared pieces of tenant Settings → Taxes (Phase 5b). Roles mirror the
@@ -198,6 +198,7 @@ export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const [rejecting, setRejecting] = useState(false);
+  const [approving, setApproving] = useState(false);
   const stepUp = useStepUp();
   const confirm = useConfirm();
   if (record.status !== "PROPOSED") return null;
@@ -235,17 +236,19 @@ export function DecisionBar({ user, record, proposerId, decide, withdraw, onDone
       <InlineError message={error} />
       <ActionBar busyKey={busy} actions={[
         { key: `approve-${record.id}`, label: "Approve", variant: "primary", reason: blocked,
-          onClick: () => confirm.ask({ title: `Approve this ${noun}?`,
-            message: "Approving is a legal tax decision recorded under your name. It takes effect straight away and cannot be undone here; to reverse it you would have to propose a change.",
-            confirmLabel: "Approve" },
-            () => act(`approve-${record.id}`, () => stepUp.run((body) => decide(record.id, true, body)))) },
+          onClick: () => setApproving(true) },
         { key: `reject-${record.id}`, label: "Reject", reason: blocked, onClick: () => setRejecting(true) },
         { key: `withdraw-${record.id}`, label: "Withdraw", hidden: !withdraw || !withdrawRoles.includes(user?.role),
           onClick: () => confirm.ask({ title: `Withdraw this ${noun}?`, message: "The approver will no longer see it. You can propose it again later.", confirmLabel: "Withdraw" },
             () => act(`withdraw-${record.id}`, () => withdraw(record.id))) },
       ]} />
       {confirm.dialog}
-      <ReasonModal open={rejecting} title={`Reject this ${noun}`} submitLabel="Reject" busy={false} error={null}
+      <ReasonModal open={approving} title={`Approve this ${noun}`} submitLabel="Approve" busy={false} error={null} minLength={DECISION_REASON_MIN}
+                   description="Approving is a legal tax decision recorded under your name. It takes effect straight away and cannot be undone here; to reverse it you would have to propose a change."
+                   onCancel={() => setApproving(false)}
+                   onSubmit={(reason) => { setApproving(false);
+                     act(`approve-${record.id}`, () => stepUp.run((body) => decide(record.id, true, { ...body, reason }))); }} />
+      <ReasonModal open={rejecting} title={`Reject this ${noun}`} submitLabel="Reject" busy={false} error={null} minLength={DECISION_REASON_MIN}
                    onCancel={() => setRejecting(false)}
                    onSubmit={(reason) => { setRejecting(false);
                      act(`reject-${record.id}`, () => decide(record.id, false, { reason })); }} />

@@ -37,8 +37,8 @@ def test_manual_resolution_end_to_end_over_http(db_session, client_for, world):
                         files={"file": ("lookup.pdf", PDF, "application/pdf")},
                         data={"sha256": hashlib.sha256(PDF).hexdigest()})
     assert upload.status_code == 200 and upload.json()["evidence_attached"] is True
-    assert maker.post(f"/api/v1/tax/manual-resolutions/{rid}/approve", json={}).status_code == 403
-    approved = client_for(world["checker"]).post(f"/api/v1/tax/manual-resolutions/{rid}/approve", json={})
+    assert maker.post(f"/api/v1/tax/manual-resolutions/{rid}/approve", json={"reason": "checked and agreed"}).status_code == 403
+    approved = client_for(world["checker"]).post(f"/api/v1/tax/manual-resolutions/{rid}/approve", json={"reason": "checked and agreed"})
     assert approved.status_code == 200 and approved.json()["status"] == "APPROVED"
     maker = client_for(world["maker"])
     evidence = maker.get(f"/api/v1/tax/customers/{c.id}/tax-evidence").json()
@@ -66,7 +66,7 @@ def test_platform_roles_cannot_reach_manual_resolutions_or_the_remap(db_session,
     staff = client_for(make_super_admin(db_session, f"{role.value}@p4dapi.example", role))
     assert staff.get("/api/v1/tax/manual-resolutions").status_code == 403
     assert staff.get(f"/api/v1/tax/manual-resolutions/{rid}/evidence").status_code == 403
-    assert staff.post(f"/api/v1/tax/manual-resolutions/{rid}/approve", json={}).status_code == 403
+    assert staff.post(f"/api/v1/tax/manual-resolutions/{rid}/approve", json={"reason": "checked and agreed"}).status_code == 403
     assert staff.post("/api/v1/tax/pseudonym-key/remap-export").status_code == 403
 
 

@@ -1,3 +1,6 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
+import { hasChoice, useSellerEntities } from "../tax/seller-entity-picker";
+import { CompanyField } from "../products/ProductTaxFields";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import useCapabilities from '../../../hooks/useCapabilities';
@@ -272,10 +275,11 @@ export default function CustomerProfilePage() {
     billing_address: '', shipping_address: '', billing_country: '', shipping_country: '',
     shipping_same_as_billing: false,
     gst_number: '', vat_number: '', pan: '', tin: '', tax_id: '', tax_id_type: '', tax_category: '',
-    currency: '', payment_terms: 'net_30', credit_limit: '', credit_days: 30, price_list: '', price_list_id: '',
+    currency: '', payment_terms: 'net_30', credit_limit: '', credit_days: 30, price_list: '', price_list_id: '', billed_by_entity_id: null,
     tags: [], notes: '',
   });
   const [tagInput, setTagInput] = useState('');
+  const { entities: companies } = useSellerEntities();
 
   const [contactForm, setContactForm] = useState({ first_name: '', last_name: '', email: '', phone: '', job_title: '', department: '', is_primary: false });
   // BUG-14: emoji in a name field shows inline and keeps Save disabled.
@@ -369,6 +373,7 @@ export default function CustomerProfilePage() {
         credit_days: data.credit_days != null ? Number(data.credit_days) : 30,
         price_list: data.price_list || '',
         price_list_id: data.price_list_id || '',
+        billed_by_entity_id: data.billed_by_entity_id ?? null,
         tags: data.tags || [],
         notes: data.notes || '',
       });
@@ -1337,13 +1342,13 @@ export default function CustomerProfilePage() {
                 {editing ? (
                   <div>
                     <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Customer Type</label>
-                    <select value={editForm.customer_type}
+                    <FullLabelSelect value={editForm.customer_type}
                       onChange={(v) => setEditForm({ ...editForm, customer_type: v.target.value })}
                       className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                       {CUSTOMER_TYPES.map((t) => (
                         <option key={t} value={t}>{t.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}</option>
                       ))}
-                    </select>
+                    </FullLabelSelect>
                   </div>
                 ) : (
                   <InlineEditField label="Customer Type" value={customer?.customer_type ? customer.customer_type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '—'} editing={false} />
@@ -1392,18 +1397,18 @@ export default function CustomerProfilePage() {
                   <>
                     <div>
                       <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Default Currency</label>
-                      <select value={editForm.currency}
+                      <FullLabelSelect value={editForm.currency}
                         onChange={(v) => setEditForm({ ...editForm, currency: v.target.value })}
                         className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                         <option value="">Select currency</option>
                         {getCurrencySelectOptions().map((c) => (
                           <option key={c.value} value={c.value}>{c.value} - {c.label}</option>
                         ))}
-                      </select>
+                      </FullLabelSelect>
                     </div>
                     <div>
                       <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Payment Terms</label>
-                      <select value={editForm.payment_terms}
+                      <FullLabelSelect value={editForm.payment_terms}
                         onChange={(v) => {
                           const terms = v.target.value;
                           const TERMS_MAP = { due_on_receipt: 0, net_15: 15, net_30: 30, net_45: 45, net_60: 60, net_90: 90 };
@@ -1416,7 +1421,7 @@ export default function CustomerProfilePage() {
                         <option value="net_45">Net 45</option>
                         <option value="net_60">Net 60</option>
                         <option value="net_90">Net 90</option>
-                      </select>
+                      </FullLabelSelect>
                     </div>
                     <div>
                       <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Credit Limit</label>
@@ -1424,14 +1429,19 @@ export default function CustomerProfilePage() {
                         onChange={(v) => setEditForm({ ...editForm, credit_limit: v.target.value })}
                         className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                     </div>
+                    <CompanyField id="customer-billed-by" label="Billed by" entities={companies} value={editForm.billed_by_entity_id}
+                      onChange={(id) => setEditForm({ ...editForm, billed_by_entity_id: id })}
+                      labelClassName="text-xs font-medium text-slate-500 uppercase tracking-wider"
+                      className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30"
+                      hint="New invoices for this customer start on this company." />
                     <div>
                       <label htmlFor="customer-price-list" className="text-xs font-medium text-slate-500 uppercase tracking-wider">Price List</label>
-                      <select id="customer-price-list" value={editForm.price_list_id || ''}
+                      <FullLabelSelect id="customer-price-list" value={editForm.price_list_id || ''}
                         onChange={(v) => setEditForm({ ...editForm, price_list_id: v.target.value })}
                         className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                         <option value="">Organization default</option>
                         {priceLists.map((pl) => <option key={pl.id} value={pl.id}>{pl.name} ({pl.code})</option>)}
-                      </select>
+                      </FullLabelSelect>
                     </div>
                     <div>
                       <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Credit Days</label>
@@ -1447,6 +1457,7 @@ export default function CustomerProfilePage() {
                     <InlineEditField label="Credit Limit" value={customer?.credit_limit != null ? formatDisplayCurrency(customer.credit_limit, baseCurrency) : '—'} editing={false} />
                     <InlineEditField label="Credit Days" value={customer?.credit_days != null ? String(customer.credit_days) : '—'} editing={false} />
                     <InlineEditField label="Price List" value={priceLists.find((pl) => String(pl.id) === String(customer?.price_list_id))?.name || customer?.price_list || 'Organization default'} editing={false} />
+                    {hasChoice(companies) && <InlineEditField label="Billed by" value={companies.find((e) => e.id === customer?.billed_by_entity_id)?.legal_name || 'Not set'} editing={false} />}
                   </>
                 )}
               </div>
@@ -1465,11 +1476,11 @@ export default function CustomerProfilePage() {
                         className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                       <div className="mt-3">
                         <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Billing Country</label>
-                        <select value={editForm.billing_country || ''} onChange={(e) => { const country = e.target.value; const curInfo = getCurrencyForCountry(country); setEditForm((p) => ({ ...p, billing_country: country, shipping_country: p.shipping_same_as_billing ? country : p.shipping_country, currency: p.currency || (curInfo ? curInfo.code : p.currency) })); }}
+                        <FullLabelSelect value={editForm.billing_country || ''} onChange={(e) => { const country = e.target.value; const curInfo = getCurrencyForCountry(country); setEditForm((p) => ({ ...p, billing_country: country, shipping_country: p.shipping_same_as_billing ? country : p.shipping_country, currency: p.currency || (curInfo ? curInfo.code : p.currency) })); }}
                           className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                           <option value="">Select Country</option>
                           {getCountrySelectOptions().map((c) => (<option key={c.code} value={c.value}>{c.label}</option>))}
-                        </select>
+                        </FullLabelSelect>
                       </div>
                     </>
                   ) : (
@@ -1496,11 +1507,11 @@ export default function CustomerProfilePage() {
                             className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                           <div className="mt-3">
                             <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Shipping Country</label>
-                            <select value={editForm.shipping_country || ''} onChange={(e) => setEditForm((p) => ({ ...p, shipping_country: e.target.value }))}
+                            <FullLabelSelect value={editForm.shipping_country || ''} onChange={(e) => setEditForm((p) => ({ ...p, shipping_country: e.target.value }))}
                               className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                               <option value="">Select Country</option>
                               {getCountrySelectOptions().map((c) => (<option key={c.code} value={c.value}>{c.label}</option>))}
-                            </select>
+                            </FullLabelSelect>
                           </div>
                         </>
                       )}
@@ -1683,7 +1694,7 @@ export default function CustomerProfilePage() {
                 </div>
                 <div>
                   <label htmlFor="contact-department" className="block text-xs font-medium text-slate-700 mb-1">Department</label>
-                  <select id="contact-department" value={contactForm.department} onChange={(e) => setContactForm({ ...contactForm, department: e.target.value })}
+                  <FullLabelSelect id="contact-department" value={contactForm.department} onChange={(e) => setContactForm({ ...contactForm, department: e.target.value })}
                     className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                     <option value="">Select department</option>
                     <option value="Billing">Billing</option>
@@ -1692,7 +1703,7 @@ export default function CustomerProfilePage() {
                     <option value="Technical">Technical</option>
                     <option value="Management">Management</option>
                     <option value="Other">Other</option>
-                  </select>
+                  </FullLabelSelect>
                 </div>
               </div>
               <div className="flex items-center gap-2 mt-3">
@@ -1805,13 +1816,13 @@ export default function CustomerProfilePage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Type *</label>
-                  <select required value={pmForm.type} onChange={(e) => setPmForm({ ...pmForm, type: e.target.value })}
+                  <FullLabelSelect required value={pmForm.type} onChange={(e) => setPmForm({ ...pmForm, type: e.target.value })}
                     className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                     <option value="card">Card</option>
                     <option value="bank_account">Bank Account</option>
                     <option value="paypal">PayPal</option>
                     <option value="other">Other</option>
-                  </select>
+                  </FullLabelSelect>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Cardholder Name</label>
@@ -2495,6 +2506,7 @@ export default function CustomerProfilePage() {
             credit_days: customer?.credit_days != null ? customer.credit_days : 30,
             price_list: customer?.price_list || '',
             price_list_id: customer?.price_list_id || '',
+            billed_by_entity_id: customer?.billed_by_entity_id ?? null,
             tags: customer?.tags || [],
             notes: customer?.notes || '',
           }); }}

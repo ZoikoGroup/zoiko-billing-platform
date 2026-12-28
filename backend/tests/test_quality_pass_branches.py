@@ -38,7 +38,7 @@ def test_approve_refusals_wrong_state_and_a_rejection_needs_a_reason(m):
     out = tm.approve(m["db"], m["org"].id, m["checker"], row.id, approve_it=False, reason="Not this quarter")
     assert out.status == "REJECTED"
     with pytest.raises(BadRequestException):
-        tm.approve(m["db"], m["org"].id, m["checker"], row.id, approve_it=True)           # no longer waiting
+        tm.approve(m["db"], m["org"].id, m["checker"], row.id, approve_it=True, reason="Checked and agreed")           # no longer waiting
 
 
 def test_dry_run_refuses_a_governed_seller_and_zoiko_cannot_confirm_what_is_no_longer_ready(m):
@@ -69,7 +69,7 @@ def test_router_handlers_list_readiness_request_approve_cancel_and_rollback(m):
     cancelled = mr.post_cancel(made["id"], mr.ReasonBody(reason="Changed our mind"), db, org, m["admin"])
     assert cancelled["status"] == "CANCELLED"
     again = mr.post_request(mr.RequestBody(seller_entity_id=m["entity"].id, effective_date=TODAY, reason="Pilot move"), db, org, m["admin"])
-    approved = mr._approve(True)(again["id"], mr.DecideBody(), db, org, m["checker"])
+    approved = mr._approve(True)(again["id"], mr.DecideBody(reason="Checked and agreed"), db, org, m["checker"])
     assert approved["status"] == "APPROVED"
 
 

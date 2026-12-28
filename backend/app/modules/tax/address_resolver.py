@@ -25,6 +25,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException
+from app.modules.tax.decision_reason import require_decision_reason
 
 #: Countries whose buyer jurisdictions come from a resolved street address.
 ADDRESS_RESOLUTION_COUNTRIES = frozenset({"US"})
@@ -301,6 +302,7 @@ class ManualResolutionService:
             raise BadRequestException(f"Manual resolution {row.id} is {row.status.name}, not PROPOSED.")
         if row.proposed_by is not None and row.proposed_by == actor_id:
             raise ForbiddenException("You proposed this resolution; a different user must approve or reject it.")
+        reason = require_decision_reason(reason, approve)
         now = datetime.now(timezone.utc)
         if approve:
             if row.evidence_file_id is None:

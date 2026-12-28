@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../components/FullLabelSelect";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { Lock } from "lucide-react";
@@ -90,10 +91,10 @@ function PeriodClose({ canRequest }) {
             </div>
             <div>
               <label htmlFor={`${id}-entity`} className="block text-sm font-medium text-slate-800">Seller entity</label>
-              <select id={`${id}-entity`} value={entityId} onChange={(e) => setEntityId(e.target.value)} className="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
+              <FullLabelSelect id={`${id}-entity`} value={entityId} onChange={(e) => setEntityId(e.target.value)} className="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
                 <option value="">All seller entities</option>
                 {entities.map((e) => <option key={e.id} value={e.id}>{e.legal_name || e.name || `Entity #${e.id}`}</option>)}
-              </select>
+              </FullLabelSelect>
             </div>
             <div className="min-w-[14rem] flex-1">
               <label htmlFor={`${id}-note`} className="block text-sm font-medium text-slate-800">Note (optional)</label>

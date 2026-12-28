@@ -32,6 +32,7 @@ from app.modules.billing.repositories.invoice import InvoiceCommunicationReposit
 from app.modules.billing.repositories.payment import PaymentRepository
 from app.modules.billing.repositories.promise_to_pay import PromiseToPayRepository
 from app.modules.billing.repositories.settings import BillingConfigurationRepository
+from app.modules.billing.services.issuing_company import issuer_branding
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import safe_commit_and_refresh, filter_allowed
 from app.modules.billing.services.customer_service import CustomerService
@@ -265,6 +266,7 @@ class CollectionService:
             if customer and customer.email:
                 email_sent_to = customer.email
                 email_delivered = send_collections_notice_email(
+                    issuer=issuer_branding(self.db, organization_id, invoice),
                     email=customer.email,
                     customer_name=customer.display_name or customer.company_name,
                     invoice_number=invoice.invoice_number,

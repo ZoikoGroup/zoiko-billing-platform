@@ -122,7 +122,7 @@ def test_manual_resolution_is_frozen_and_its_evidence_write_once(pg, world):
                       jurisdiction_codes=["US", "US-CA", "US-CA-LA", "US-CA-LA-D2"], reason="county lookup")
     svc.attach_evidence(world["org"].id, world["maker"].id, row.id,
                         content=b"%PDF-1.7\n1 0 obj << >> endobj\n%%EOF\n", media_type="application/pdf")
-    svc.decide(world["org"].id, world["checker"].id, row.id, approve=True)
+    svc.decide(world["org"].id, world["checker"].id, row.id, approve=True, reason="checked against the county map")
     pg.flush()
     triggers = set(pg.execute(text("SELECT tgname FROM pg_trigger WHERE NOT tgisinternal")).scalars())
     assert {"trg_tax_manual_resolution_requests_guard",
