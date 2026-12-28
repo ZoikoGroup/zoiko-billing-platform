@@ -16,6 +16,7 @@ refused when the running code is not the code recorded on the row. A decision ma
 28 Dec 2026 the default version was always run) is kept in the log and marked ``stale``: it does not count.
 """
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -56,10 +57,26 @@ def _rules_of(row: TaxRulePackVersion) -> dict:
     return {r["id"]: r for r in DRAFT_RULES if r["market"] in markets}
 
 
+def implementation(row: TaxRulePackVersion, text: str) -> dict:
+    """Whether THIS version implements a draft rule, read from the rule's own "implemented by" text (item 31)."""
+    version, text = code_version_of(row), text or ""
+    if text.startswith("NOT_IMPLEMENTED"):
+        return {"state": "NOT_IMPLEMENTED", "label": "Not implemented"}
+    named = set(re.findall(r"\bv(\d+)\b", text))
+    if named:
+        inside = version in named
+        return {"state": "IMPLEMENTED" if inside else "OTHER_VERSION",
+                "label": f"Implemented by v{version}" if inside else "Not in this version"}
+    if row.code in text:                                    # the pack, whatever its version
+        return {"state": "IMPLEMENTED", "label": f"Implemented by v{version}"}
+    return {"state": "OUTSIDE_PACK", "label": "Handled outside the pack"}
+
+
 def rules_view(row: TaxRulePackVersion) -> list:
     """The draft rules a reviewer can comment on (this pack's markets), in the order of the review pack."""
     return [{"id": r["id"], "market": r["market"], "topic": r["topic"], "statement": r["statement"],
-             "cited_value": r["cited_value"], "sources": list(r["sources"]), "implemented_by": r["implemented_by"]}
+             "cited_value": r["cited_value"], "sources": list(r["sources"]), "implemented_by": r["implemented_by"],
+             "implementation": implementation(row, r["implemented_by"]), "note": r["note"]}
             for r in _rules_of(row).values()]
 
 
@@ -67,8 +84,14 @@ def commentable(row: TaxRulePackVersion) -> bool:
     return row.status in _UNPUBLISHED
 
 
-def _view(e: PlatformAuditLog) -> dict:
-    return {"id": e.id, "actor_id": e.actor_id, "actor_role": e.actor_role, "at": e.created_at,
+def _view(db: Session, e: PlatformAuditLog) -> dict:
+    """An entry as staff see it: the person as "Name (email)" (these routes are platform tax roles only)."""
+    from app.core.people import person_label
+    from app.modules.auth.models import User
+
+    who = db.get(User, e.actor_id) if e.actor_id else None
+    return {"id": e.id, "actor_id": e.actor_id, "actor_label": person_label(who, "a removed account"),
+            "actor_role": e.actor_role, "at": e.created_at, "reason": e.reason,
             "pack_version_id": e.entity_id, **(e.new_values or {})}
 
 
@@ -92,14 +115,14 @@ def add_comment(db: Session, *, actor, version_id: int, rule_id: str, text: str,
         actor_id=actor.id, actor_role=actor_role, action=PlatformAuditAction.COMMENT, entity_type=COMMENT_ENTITY,
         entity_id=row.id, new_values={"rule_id": rule_id, "text": text, "parent_id": parent_id,
                                       "pack_code": row.code, "pack_version": row.version})
-    return _view(e)
+    return _view(db, e)
 
 
 def list_comments(db: Session, *, version_id: int, rule_id: Optional[str] = None) -> list:
     _pack(db, version_id)
     q = db.query(PlatformAuditLog).filter(PlatformAuditLog.entity_type == COMMENT_ENTITY,
                                           PlatformAuditLog.entity_id == version_id)
-    out = [_view(e) for e in q.order_by(PlatformAuditLog.id.asc()).all()]
+    out = [_view(db, e) for e in q.order_by(PlatformAuditLog.id.asc()).all()]
     return [c for c in out if rule_id is None or c.get("rule_id") == rule_id]
 
 
@@ -198,7 +221,28 @@ def decide_fixture(db: Session, *, actor, version_id: int, fixture_id: str, deci
                     "pack_version": row.version, "pack_version_id": row.id, "code_hash": row.code_hash,
                     "code_version": code_version_of(row), "code_class": pack.__name__ if pack else None,
                     "pack_status_at_decision": row.status.name})
-    return _view(e)
+    return _view(db, e)
+
+
+def counting_decisions(db: Session, row: TaxRulePackVersion) -> dict:
+    """{fixture id: the latest decision that counts for this version}."""
+    return {d["fixture_id"]: d for d in list_decisions(db, version_id=row.id) if not d["stale"]}
+
+
+def sign_all(db: Session, *, actor, version_id: int, fixture_ids: list, reason: str, actor_role: str) -> list:
+    """Sign the listed pending fixtures with one reason: all of them or none (the route commits once), and still one
+    audit entry per fixture through the same checks as a single signature. The caller sends the ids the person saw and
+    confirmed, so a fixture that appeared since is never signed unseen."""
+    row = _pack(db, version_id)
+    if row.status not in _UNPUBLISHED:
+        raise ConflictException("This version is already decided; its fixtures can't be signed together.")
+    if len(set(fixture_ids)) != len(fixture_ids):
+        raise BadRequestException("A fixture is listed twice.")
+    done = sorted(set(fixture_ids) & set(counting_decisions(db, row)))
+    if done:
+        raise ConflictException(f"Already decided: {', '.join(done)}. Reload the panel and try again.")
+    return [decide_fixture(db, actor=actor, version_id=version_id, fixture_id=fid, decision="sign", reason=reason,
+                           actor_role=actor_role) for fid in fixture_ids]
 
 
 def _stale(decision: dict, row: TaxRulePackVersion) -> bool:
@@ -211,6 +255,6 @@ def list_decisions(db: Session, *, version_id: int, fixture_id: Optional[str] = 
     row = _pack(db, version_id)
     q = db.query(PlatformAuditLog).filter(PlatformAuditLog.entity_type == FIXTURE_ENTITY,
                                           PlatformAuditLog.entity_id == version_id)
-    out = [_view(e) for e in q.order_by(PlatformAuditLog.id.asc()).all()]
+    out = [_view(db, e) for e in q.order_by(PlatformAuditLog.id.asc()).all()]
     out = [{**d, "stale": _stale(d, row)} for d in out]
     return [d for d in out if fixture_id is None or d.get("fixture_id") == fixture_id]

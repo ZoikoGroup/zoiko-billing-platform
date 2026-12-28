@@ -16,7 +16,7 @@ admin_router — /api/v1/super-admin/tax-registry
 """
 import logging
 from datetime import date, datetime
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from sqlalchemy.orm import Session
@@ -75,8 +75,8 @@ from app.modules.tax.policy_service import (
     view_availability,
     view_cancellation,
     view_code_set,
-    view_rule_pack,
 )
+from app.modules.tax.rule_pack_panel import panel_view
 from app.modules.tax.registry_service import (
     RegistryReadService,
     TaxRegistryPipeline,
@@ -777,17 +777,21 @@ def rule_pack_catalogue(db: Session = Depends(get_db), _user=Depends(require_cap
 @admin_router.get("/rule-packs", summary="List rule-pack registry versions")
 def list_rule_packs(page: PageParams = Depends(), db: Session = Depends(get_db),
                     _user=Depends(require_capability("tax_registry.read"))):
-    from app.modules.tax.rule_pack_integrity import newer_unregistered, runs_view
-
     all_rows = db.query(TaxRulePackVersion).order_by(TaxRulePackVersion.id).all()
     registered = {}
     for r in all_rows:
         registered.setdefault(r.code, set()).add(str(r.version))
     rows, next_cursor = paginate(all_rows, page)
-    # Item 23 (24 Dec 2026): which coded pack each row runs, and newer coded versions not registered yet. Read-only.
-    return {"items": [{**view_rule_pack(r), "runs": runs_view(r),
-                       "newer_code_versions": newer_unregistered(r.code, registered[r.code])} for r in rows],
-            "next_cursor": next_cursor}
+    # Items 23 to 25: which coded pack each row runs, newer coded versions, and its own sources live. Read-only.
+    return {"items": [panel_view(db, r, registered[r.code]) for r in rows], "next_cursor": next_cursor}
+
+
+@admin_router.get("/rule-packs/{version_id}/checklist", summary="Sign-off checklist of one version, from live data")
+def rule_pack_checklist(version_id: int, db: Session = Depends(get_db),
+                        _user=Depends(require_capability("tax_registry.read"))):
+    from app.modules.tax.rule_pack_panel import checklist
+
+    return checklist(db, RulePackService(db).get(version_id))
 
 
 # ═════════════════════════════════════════════════════════════════════════
@@ -932,7 +936,7 @@ def register_rule_pack(data: RulePackRegisterRequest, db: Session = Depends(get_
     row = RulePackService(db).register(actor_id=current_user.id, code=data.code, notes=data.notes,
                                        valid_from=data.valid_from, version=data.version)
     db.commit()
-    return view_rule_pack(row)
+    return panel_view(db, row)
 
 
 @admin_router.patch("/rule-packs/{version_id}", summary="Attach the golden-test report or notes to a draft pack")
@@ -941,7 +945,7 @@ def amend_rule_pack(version_id: int, data: RulePackAmendRequest, db: Session = D
     changes = data.model_dump(exclude_unset=True)
     row = RulePackService(db).amend(actor_id=current_user.id, version_id=version_id, changes=changes)
     db.commit()
-    return view_rule_pack(row)
+    return panel_view(db, row)
 
 
 def _rule_pack_action(action: str, capability: str, step_up: bool):
@@ -968,7 +972,7 @@ def _rule_pack_action(action: str, capability: str, step_up: bool):
                           utc_offset=data.utc_offset)
         row = getattr(svc, action)(**kwargs)
         db.commit()
-        return view_rule_pack(row)
+        return panel_view(db, row)
     return handler
 
 
@@ -1520,6 +1524,13 @@ class _FixtureDecisionRequest(_LicBase):
     recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
 
 
+class _SignAllRequest(_LicBase):
+    fixture_ids: List[str] = Field(..., min_length=1, max_length=100)
+    reason: Optional[str] = Field(None, max_length=2000)
+    code: Optional[str] = Field(None, min_length=6, max_length=8)
+    recovery_code: Optional[str] = Field(None, min_length=6, max_length=20)
+
+
 def _tax_role_name(user) -> str:
     from app.core.capabilities import has_capability
     return "tax_publisher" if has_capability(user, "tax_registry.approve") else "tax_reviewer"
@@ -1551,6 +1562,19 @@ def list_rule_pack_fixtures(version_id: int, db: Session = Depends(get_db),
     from app.modules.tax import rule_pack_review as rpr
     row = rpr._pack(db, version_id)
     return {"fixtures": rpr.signable_fixtures(row, db), "decisions": rpr.list_decisions(db, version_id=version_id)}
+
+
+@admin_router.post("/rule-packs/{version_id}/fixtures/sign-all", status_code=status.HTTP_201_CREATED,
+                   summary="Sign the listed pending fixtures with one reason (one audit entry each)")
+def sign_all_rule_pack_fixtures(version_id: int, data: _SignAllRequest, db: Session = Depends(get_db),
+                                current_user=Depends(require_capability("tax_registry.approve"))):
+    from app.modules.tax import rule_pack_review as rpr
+    reason = require_decision_reason(data.reason, "sign")
+    require_tax_step_up(db, current_user, StepUpRequest(code=data.code, recovery_code=data.recovery_code))
+    out = rpr.sign_all(db, actor=current_user, version_id=version_id, fixture_ids=data.fixture_ids, reason=reason,
+                       actor_role="tax_publisher")
+    db.commit()
+    return {"items": out}
 
 
 @admin_router.post("/rule-packs/{version_id}/fixtures/{fixture_id}/decision", status_code=status.HTTP_201_CREATED,

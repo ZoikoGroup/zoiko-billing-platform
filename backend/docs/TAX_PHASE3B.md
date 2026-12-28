@@ -233,6 +233,9 @@ a rule-pack row without the now-required `rounding_mode`. Fixed in `c0c7005`.
 
 ## Draft-pack sign-off checklist (tax lead)
 
+The app shows a live checklist for the version being reviewed (28 Dec 2026,
+`rule_pack_panel.checklist`). The lists below are the version 1 record.
+
 Work through this for each pack before publishing it. The reviewer and the
 tax lead must be different people.
 

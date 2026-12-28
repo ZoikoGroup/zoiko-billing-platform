@@ -64,7 +64,10 @@ def test_the_engine_never_imports_the_draft_rules():
 def test_only_the_review_routes_import_the_review_module():
     importers = {p.name for p in APP.rglob("*.py")
                  if p.name != "rule_pack_review.py" and "rule_pack_review" in p.read_text(encoding="utf-8", errors="ignore")}
-    assert importers == {"registry_router.py"}, importers
+    assert importers == {"registry_router.py", "rule_pack_panel.py"}, importers
+    # The panel's read-only view (28 Dec 2026) is itself used by the staff routes only.
+    assert {p.name for p in APP.rglob("*.py") if p.name != "rule_pack_panel.py"
+            and "rule_pack_panel" in p.read_text(encoding="utf-8", errors="ignore")} == {"registry_router.py"}
 
 
 @pytest.mark.parametrize("pack", ["GB-VAT-DOMESTIC-SERVICES", "AU-GST-DOMESTIC-SERVICES"])
