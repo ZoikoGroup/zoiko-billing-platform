@@ -389,21 +389,38 @@ describe("approval setup card (wording from approval_situation)", () => {
   });
 });
 
-describe("tax governance row", () => {
-  it("points to the Tax overview and says Zoiko decides", async () => {
-    listApprovals.mockResolvedValue({ items: [], counts: {}, other_tax_approvals: { count: 2, label: "Other tax approvals", destination: "Tax governance", link: "/billing/tax/governance/overview" } });
+describe("item 57: what is waiting for Zoiko", () => {
+  const STRAIGHT = "Sent straight to Zoiko: you had no Finance Approver when this was requested.";
+  const zoiko = { count: 2, link: "/billing/tax/governance/activations", items: [
+    { key: "activation:1", type: "activation", id: 1, title: "Tax activation request", summary: "GB VAT, Digital services to businesses", created_by: "Nora Lind", created_at: "2026-12-28T10:00:00Z", note: STRAIGHT, link: "/billing/tax/governance/activations" },
+    { key: "regime_change:4", type: "regime_change", id: 4, title: "Tax regime change", summary: "From manual to governed", created_by: "Nora Lind", created_at: "2026-12-28T11:00:00Z", note: null, link: "/billing/tax/governance/regime" }] };
+
+  it("shows the real count, each request, and which one went straight to Zoiko", async () => {
+    listApprovals.mockResolvedValue({ items: [], counts: {}, waiting_for_zoiko: zoiko, other_tax_approvals: { count: 0, link: "/billing/tax/governance/overview" } });
     renderPage();
     const row = await screen.findByTestId("other-tax-approvals");
+    expect(within(row).getByRole("heading", { name: "Waiting for Zoiko: 2 tax setup requests" })).toBeInTheDocument();
     expect(row).toHaveTextContent("Tax setup requests (activations, regime changes) are decided by Zoiko.");
-    expect(within(row).getByRole("link", { name: /View status/ })).toHaveAttribute("href", "/billing/tax/governance/overview");
-    expect(row).toHaveTextContent("(2)");
-    expect(screen.queryByText(/Other tax approvals →/)).toBeNull();
+    expect(within(row).getByRole("link", { name: /View status/ })).toHaveAttribute("href", "/billing/tax/governance/activations");
+    expect(within(row).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByTestId("zoiko-activation:1")).toHaveTextContent(STRAIGHT);
+    expect(within(screen.getByTestId("zoiko-regime_change:4")).queryByTestId("routing-note")).toBeNull();
+    expect(screen.getByTestId("waiting-badge")).toHaveTextContent("0 waiting for you");       // Zoiko's queue is never added to yours
+  });
+
+  it("says zero when nothing waits, and approvals your organization decides stay apart", async () => {
+    listApprovals.mockResolvedValue({ items: [], counts: {}, waiting_for_zoiko: { count: 0, items: [], link: "/a" }, other_tax_approvals: { count: 1, destination: "Tax governance", link: "/b" } });
+    renderPage();
+    const row = await screen.findByTestId("other-tax-approvals");
+    expect(row).toHaveTextContent("Waiting for Zoiko: 0 tax setup requests");
+    expect(row).toHaveTextContent("1 other tax approval for your organization to decide.");
+    expect(within(row).getByRole("link", { name: "Open Tax governance" })).toHaveAttribute("href", "/b");
   });
 
   it("no count when the API gives none; no row when the API gives no link", async () => {
     listApprovals.mockResolvedValue({ items: [], counts: {}, other_tax_approvals: { label: "x", link: "/billing/tax/governance/overview" } });
     const { unmount } = renderPage();
-    expect(await screen.findByTestId("other-tax-approvals")).not.toHaveTextContent(/\(\d+\)/);
+    expect((await screen.findByTestId("other-tax-approvals")).textContent).not.toMatch(/\d/);
     unmount();
     listApprovals.mockResolvedValue({ items: [], counts: {} });
     renderPage();

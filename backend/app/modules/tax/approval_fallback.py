@@ -122,6 +122,36 @@ def situation_for(db: Session, organization_id: int, viewer) -> dict:
             "banner": MESSAGES.get(mode), "message": MESSAGES.get(mode)}
 
 
+STRAIGHT_TO_ZOIKO = "Sent straight to Zoiko: you had no Finance Approver when this was requested."
+MOVED_TO_ZOIKO = "Sent on to Zoiko: your last Finance Approver was removed while this was waiting."
+
+
+def routing_note(db: Session, activation) -> Optional[str]:
+    """Why an activation skipped the organization's own check (28 Dec 2026, item 57), or None when it did not, or when the
+    record can't tell. New requests store whether there was a Finance Approver; for older ones it is only said when it is
+    certain: the check was on, or nobody in the organization who is a Finance Approver today existed yet."""
+    if activation.tenant_check_state is not None:
+        return None
+    from app.core.role_alignment import current_mode
+    from app.modules.auth.models import User, UserRole
+    from app.modules.billing.models import BillingAuditAction, BillingAuditLog
+
+    org = activation.organization_id
+    logs = db.query(BillingAuditLog).filter(BillingAuditLog.organization_id == org,
+                                            BillingAuditLog.entity_type == "EntityTaxActivation",
+                                            BillingAuditLog.entity_id == activation.id).order_by(BillingAuditLog.id).all()
+    if any((r.changes or {}).get("event") == "REROUTED_NO_FINANCE_APPROVER" for r in logs):
+        return MOVED_TO_ZOIKO
+    created = next((r.new_values or {} for r in logs if r.action == BillingAuditAction.CREATE), {})
+    if "finance_approver_at_request" in created:
+        return None if created["finance_approver_at_request"] else STRAIGHT_TO_ZOIKO
+    if current_mode("tax_activation.checker", org) == "enforce":
+        return STRAIGHT_TO_ZOIKO
+    earlier = db.query(User.id).filter(User.organization_id == org, User.role == UserRole.FINANCE_APPROVER,
+                                       User.created_at <= activation.created_at).first()
+    return STRAIGHT_TO_ZOIKO if earlier is None else None
+
+
 def banner_for(db: Session, organization_id: int, viewer, items: list[dict]) -> Optional[dict]:
     if _role(viewer) != "org_admin" or has_finance_approver(db, organization_id):
         return None

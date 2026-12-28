@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -342,9 +343,9 @@ export default function BillingHistoryPage() {
           )}
           <span className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-slate-500">{view === "folders" ? "Activity" : tab === "invoices" ? "Issued" : "Paid"}</span>
-            <input type="date" value={dateStart} max={dateEnd || undefined} aria-label="Filter from date" onChange={(e) => { setDateStart(e.target.value); setCurrentPage(1); setFolderPage(1); }} className={inputCls} />
+            <DateInput compact value={dateStart} max={dateEnd || undefined} aria-label="Filter from date" onChange={(e) => { setDateStart(e.target.value); setCurrentPage(1); setFolderPage(1); }} className={inputCls} />
             <span className="text-sm text-slate-400">to</span>
-            <input type="date" value={dateEnd} min={dateStart || undefined} aria-label="Filter to date" onChange={(e) => { setDateEnd(e.target.value); setCurrentPage(1); setFolderPage(1); }} className={inputCls} />
+            <DateInput compact value={dateEnd} min={dateStart || undefined} aria-label="Filter to date" onChange={(e) => { setDateEnd(e.target.value); setCurrentPage(1); setFolderPage(1); }} className={inputCls} />
           </span>
         </div>
       )}

@@ -60,12 +60,12 @@ def _regime(w):
 def test_the_tenant_tax_approver_decides_and_the_org_comes_from_the_record(db_session, client_for, w):
     act = _activation(w)
     assert w["tta"].organization_id is None                      # a Super Admin has no organization
-    ok = client_for(w["tta"]).post(f"{T}/activations/{act.id}/approve", json={"reason": "checked"})
+    ok = client_for(w["tta"]).post(f"{T}/activations/{act.id}/approve", json={"reason": "checked and agreed"})
     assert ok.status_code == 200, ok.text
     db_session.refresh(act)
     assert act.status == TenantApprovalStatus.APPROVED and act.approved_by == w["tta"].id
     change = _regime(w)
-    ok = client_for(w["tta"]).post(f"{T}/regime-changes/{change.id}/reject", json={"reason": "not yet"})
+    ok = client_for(w["tta"]).post(f"{T}/regime-changes/{change.id}/reject", json={"reason": "not ready for this yet"})
     assert ok.status_code == 200 and ok.json()["status"] == "REJECTED"
 
 
@@ -116,7 +116,7 @@ def test_the_approver_cannot_decide_their_own_proposal(db_session, client_for, w
     act = _activation(w)
     act.proposed_by = w["tta"].id
     db_session.commit()
-    r = client_for(w["tta"]).post(f"{T}/activations/{act.id}/approve", json={})
+    r = client_for(w["tta"]).post(f"{T}/activations/{act.id}/approve", json={"reason": "checked and agreed"})
     assert r.status_code == 403 and "proposed" in r.text
     db_session.refresh(act)
     assert act.status == TenantApprovalStatus.PROPOSED
@@ -129,19 +129,20 @@ def test_the_approver_cannot_decide_for_a_market_they_authored_or_published(db_s
     query = db_session.query(TaxMarketAvailabilityVersion).filter(
         TaxMarketAvailabilityVersion.transaction_class == TransactionClass.B2B_SERVICES,
         TaxMarketAvailabilityVersion.status == "ACTIVE")
-    original = {c: getattr(query.one(), c) for c in ("maker_user_id", "checker_user_id", "created_by_user_id")}
+    original = {c: getattr(query.one(), c) for c in ("maker_user_id", "checker_user_id", "created_by_user_id",
+                                                      "publisher_user_id")}
     for column in original:
         query.update({column: w["tta"].id}, synchronize_session=False)   # bulk update: the ORM freeze guard is not the point here
         db_session.commit()
         db_session.expire_all()
-        r = client_for(w["tta"]).post(f"{T}/activations/{act.id}/approve", json={})
+        r = client_for(w["tta"]).post(f"{T}/activations/{act.id}/approve", json={"reason": "checked and agreed"})
         assert r.status_code == 403, column
         db_session.refresh(act)
         assert act.status == TenantApprovalStatus.PROPOSED
         query.update({column: original[column]}, synchronize_session=False)
         db_session.commit()
         db_session.expire_all()
-    assert client_for(w["tta"]).post(f"{T}/activations/{act.id}/approve", json={}).status_code == 200
+    assert client_for(w["tta"]).post(f"{T}/activations/{act.id}/approve", json={"reason": "checked and agreed"}).status_code == 200
 
 
 def test_every_decision_is_audited_for_the_org_and_the_platform(db_session, client_for, w):
@@ -162,14 +163,23 @@ def test_every_decision_is_audited_for_the_org_and_the_platform(db_session, clie
 
 # ── what the approver can see ───────────────────────────────────────────
 
+def _without_the_named_people(body):
+    """Item 55 (28 December 2026): a card names the person who asked and the staff who can decide it, for staff only. Those
+    are the only places an email may be; everything else is still redacted."""
+    import json
+
+    return json.dumps([{k: v for k, v in i.items() if k not in ("proposed_by_label", "who_can_decide", "market_people")}
+                       for i in body["items"]])
+
+
 def test_the_redacted_view_has_only_the_allowed_fields_and_a_masked_number(db_session, client_for, w):
     act = _activation(w)
     _regime(w)
     c = client_for(w["tta"])
     body = c.get(f"{SA}/tenant-tax-approvals")
     assert body.status_code == 200
-    raw = body.text
-    for secret in ("GB-FIXTURE", "buyer.example", "INV-", "@p09.example", "value_raw", "evidence_ref", "evidence_file", "invoice",
+    raw = _without_the_named_people(body.json())
+    for secret in ("GB-FIXTURE", "buyer.example", "INV-", "@p09.example", "value_raw", "evidence_file", "invoice",
                    "customer", "amount", "exemption"):
         assert secret.lower() not in raw.lower(), secret
     item = next(i for i in body.json()["items"] if i["kind"] == "activation" and i["id"] == act.id)
@@ -178,7 +188,8 @@ def test_the_redacted_view_has_only_the_allowed_fields_and_a_masked_number(db_se
     assert item["registration"]["registration_number"].endswith("TURE")
     assert set(item) == {"kind", "id", "status", "organization_name", "seller_entity", "market", "registration", "registrations",
                          "legal_basis", "market_published", "market_gates", "proposed_by", "proposed_at",
-                         "decision_reason", "decided_at", "can_decide", "reason_if_not"}
+                         "decision_reason", "decided_at", "can_decide", "reason_if_not", "proposed_by_label", "who_can_decide",
+                         "market_people", "market_gate_details"}
     assert item["market_published"] is True
     one = c.get(f"{SA}/tenant-tax-approvals/activation/{act.id}")
     assert one.status_code == 200 and "GB-FIXTURE" not in one.text

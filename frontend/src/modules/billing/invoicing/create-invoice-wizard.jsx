@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { User, Package, FileText, Calculator, Eye, Download, Send,
@@ -1466,7 +1467,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               <label className="block text-xs font-medium text-slate-600 mb-1">Invoice Date *</label>
               <div className="relative">
                 <Calendar size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-                <input type="date" value={form.issue_date}
+                <DateInput value={form.issue_date}
                   onChange={(e) => setForm((p) => ({ ...p, issue_date: e.target.value, due_date: calcDueDate(p.payment_terms, e.target.value) }))}
                   aria-label="Invoice date"
                   className="block w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
@@ -1477,7 +1478,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                 <label htmlFor="wizard-tax-date" className="block text-xs font-medium text-slate-600 mb-1">Tax date (tax point) *</label>
                 <div className="relative">
                   <Calendar size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-                  <input id="wizard-tax-date" type="date" value={effectiveTaxDate || ""}
+                  <DateInput id="wizard-tax-date" value={effectiveTaxDate || ""}
                     onChange={(e) => setTaxDateOverride(e.target.value || null)}
                     aria-describedby="wizard-tax-date-help"
                     className="block w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2.5 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
@@ -1491,7 +1492,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               <label className="block text-xs font-medium text-slate-600 mb-1">Due Date *</label>
               <div className="relative">
                 <Calendar size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-                <input type="date" value={form.due_date}
+                <DateInput value={form.due_date}
                   min={form.issue_date || undefined}
                   onChange={(e) => setForm((p) => ({ ...p, due_date: e.target.value }))}
                   aria-label="Due date"

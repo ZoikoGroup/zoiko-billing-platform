@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useCurrency } from "../utils/CurrencyContext";
@@ -292,7 +293,7 @@ export default function DunningCaseDetailPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Promise Date *</label>
-              <input type="date" value={promiseModal.date} onChange={(e) => setPromiseModal((p) => ({ ...p, date: e.target.value }))}
+              <DateInput value={promiseModal.date} onChange={(e) => setPromiseModal((p) => ({ ...p, date: e.target.value }))}
                 className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
             <div>

@@ -108,7 +108,7 @@ def set_up_uk(w, client_for, *, publish=True, approve_activations=True):
     if approve_activations:
         for i in items:
             ok(as_("checker").post(f"{T}/activations/{i['activation_id']}/check/approve", json={"reason": "ours"}))
-            ok(as_("tta").post(f"{T}/activations/{i['activation_id']}/approve", json={"reason": "checked"}))
+            ok(as_("tta").post(f"{T}/activations/{i['activation_id']}/approve", json={"reason": "checked and agreed"}))
     # 5. a product's tax code, chosen by a person and approved by the Finance Approver
     saas = _product(w, "SAASD8", "SaaS subscription")
     dig = next(c for c in ok(as_("maker").get(f"{CS}/tax-codes"))["items"] if c["code"] == "DIG")
@@ -250,7 +250,7 @@ def test_with_the_rule_pack_not_published_nothing_switches_on(j, client_for):
     s = set_up_uk(j, client_for, publish=False, approve_activations=False)
     acts = j["db"].query(EntityTaxActivation).filter(EntityTaxActivation.seller_entity_id == s["eid"]).all()
     ok(client_for(j["checker"]).post(f"{T}/activations/{acts[0].id}/check/approve", json={"reason": "ours"}))
-    ok(client_for(j["tta"]).post(f"{T}/activations/{acts[0].id}/approve", json={"reason": "checked"}))
+    ok(client_for(j["tta"]).post(f"{T}/activations/{acts[0].id}/approve", json={"reason": "checked and agreed"}))
     # approved, but nothing backs it: the switch to governed tax is refused
     ready = ok(client_for(j["admin"]).get(f"{MIG}/readiness/{s['eid']}"))
     item = next(i for i in ready["items"] if i["key"] == "activation_approved")
@@ -282,7 +282,7 @@ def test_the_same_person_cannot_request_and_approve(j, client_for):
     assert r.status_code in (400, 403)
     for a in acts:
         ok(client_for(j["checker"]).post(f"{T}/activations/{a.id}/check/approve", json={"reason": "ours"}))
-        ok(client_for(j["tta"]).post(f"{T}/activations/{a.id}/approve", json={"reason": "checked"}))
+        ok(client_for(j["tta"]).post(f"{T}/activations/{a.id}/approve", json={"reason": "checked and agreed"}))
     mig = ok(client_for(j["admin"]).post(MIG, json={"seller_entity_id": s["eid"], "effective_date": TODAY.isoformat(),
                                                     "reason": "UK pilot: governed VAT"}), 201)
     r = client_for(j["admin"]).post(f"{MIG}/{mig['id']}/approve", json={"reason": "mine"})

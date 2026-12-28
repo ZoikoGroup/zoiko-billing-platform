@@ -139,10 +139,10 @@ describe("Zoiko staff page (team layout)", () => {
     mount();
     await screen.findByRole("table", { name: "Zoiko staff accounts" });
     openMenu("me@zoikogroup.com");
-    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Edit roles"]);
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Edit roles", "Set display name"]);
     fireEvent.keyDown(document, { key: "Escape" });
     openMenu("new@zoikogroup.com");
-    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Copy password setup link", "Edit roles", "Deactivate"]);
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Copy password setup link", "Edit roles", "Set display name", "Deactivate"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit roles" }));
     expect(await screen.findByTestId("where")).toHaveTextContent("/super-admin/platform-roles?user=5");
   });
@@ -176,7 +176,7 @@ describe("Zoiko staff page (team layout)", () => {
     await screen.findByRole("table", { name: "Zoiko staff accounts" });
     openMenu("new@zoikogroup.com");
     fireEvent.click(screen.getByRole("menuitem", { name: "Deactivate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Deactivate Nia New?" });
+    const dialog = await screen.findByRole("dialog", { name: "Deactivate new@zoikogroup.com?" });
     const confirm = within(dialog).getByRole("button", { name: "Deactivate account" });
     expect(within(dialog).queryByTestId("reason-dialog-warning")).toBeNull();          // not an admin: no shortfall warning
     fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: "Too short" } });
@@ -188,7 +188,7 @@ describe("Zoiko staff page (team layout)", () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(svc.setStaffActive).toHaveBeenLastCalledWith(5, false, "Left the company today"));
     expect(await screen.findByText("Account deactivated.")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Deactivate Nia New?" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Deactivate new@zoikogroup.com?" })).toBeNull();
   });
 
   it("deactivate warns when it would leave fewer than 2 active Platform Administrators", async () => {
@@ -196,7 +196,7 @@ describe("Zoiko staff page (team layout)", () => {
     await screen.findByRole("table", { name: "Zoiko staff accounts" });
     openMenu("b@zoikogroup.com");
     fireEvent.click(screen.getByRole("menuitem", { name: "Deactivate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Deactivate Bea Admin?" });
+    const dialog = await screen.findByRole("dialog", { name: "Deactivate b@zoikogroup.com?" });
     expect(within(dialog).getByTestId("reason-dialog-warning")).toHaveTextContent("This would leave only 1 active Platform Administrator.");
   });
 
@@ -360,7 +360,7 @@ describe("Zoiko staff page (team layout)", () => {
     fireEvent.keyDown(document.activeElement || document.body, { key: "Escape" });
     openMenu("new@zoikogroup.com");
     fireEvent.click(screen.getByRole("menuitem", { name: "Review pending change" }));
-    const dialog = await screen.findByRole("dialog", { name: "Review pending change" });
+    const dialog = await screen.findByRole("dialog", { name: /^Review pending change for / });
     expect(within(dialog).getByTestId("role-change-details")).toHaveTextContent("Tax Publisher");
     expect(within(dialog).getByText("Month-end cover")).toBeInTheDocument();
     expect(within(dialog).getByText("Pat Admin (me@zoikogroup.com) can approve.")).toBeInTheDocument();
@@ -368,7 +368,7 @@ describe("Zoiko staff page (team layout)", () => {
     await waitFor(() => expect(svc.approveRoleChange).toHaveBeenCalledWith(31, { code: "123456" }));
     expect(run).toHaveBeenCalled();                                                              // through the MFA step-up
     expect(await screen.findByText("Approved: new@zoikogroup.com now holds auditor, tax_publisher.")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Review pending change" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /^Review pending change for / })).toBeNull();
   });
 
   it("only a platform administrator sees it", () => {
@@ -388,7 +388,7 @@ describe("Zoiko staff page (team layout)", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     openMenu("new@zoikogroup.com");
     fireEvent.click(screen.getByRole("menuitem", { name: "Deactivate" }));
-    await screen.findByRole("dialog", { name: "Deactivate Nia New?" });
+    await screen.findByRole("dialog", { name: "Deactivate new@zoikogroup.com?" });
     expect(await axe(document.body)).toHaveNoViolations();
   });
 });

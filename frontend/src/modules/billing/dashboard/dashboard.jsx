@@ -4,16 +4,18 @@ import { useNavigate } from "react-router-dom";
 import { DollarSign, TrendingUp, Receipt, Users, FileSignature, UserCheck, FileText, Clock,
   BarChart3, RefreshCw, Download, AlertCircle, CheckCircle, Activity,
   Wallet, ChevronRight, Settings2, ArrowUpRight, ArrowDownRight,
-  UserPlus, Package, CreditCard, PlusCircle } from "lucide-react"
+  UserPlus, Package, CreditCard, PlusCircle, ClipboardCheck } from "lucide-react"
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, AreaChart, Area
 } from "recharts";
 import {
   dashboardApi, invoiceApi, paymentApi, customerApi, subscriptionApi, contractApi, collectionApi, auditApi, settingsApi
 } from "../../../service/billingService";
-import { extractArray, formatDisplayCurrency, formatCompactMoney, formatDisplayDate, parseInstant } from "../../../utils/billing-helpers";
+import { extractArray, formatDisplayCurrency, formatCompactMoney, formatDisplayDate, formatPercent, parseInstant } from "../../../utils/billing-helpers";
 import { useCurrency } from "../utils/CurrencyContext";
 import { useBillingDateRange } from "../utils/DateRangeContext";
+import { listApprovalHistory, listApprovals } from "../../../service/approvalsService";
+import { ApprovalsWaiting, approvalActivity, rangeWords } from "./approvals-waiting";
 import {
   DashboardChartCard as ChartCard, DashboardEmptyPanel as EmptyStateWidget,
   DashboardChartCardSkeleton as SkeletonChart,
@@ -70,14 +72,6 @@ const formatNumber = (value) => {
   if (isNaN(num)) return "0";
   if (Number.isInteger(num)) return num.toLocaleString();
   return num.toLocaleString(undefined, { maximumFractionDigits: 0 });
-};
-
-// Percentages read naturally: 43 → "43%", 43.1 → "43.1%" (never "43.10%").
-const formatPercent = (value) => {
-  const num = Number(value);
-  if (Number.isNaN(num)) return "\u2014";
-  const rounded = Math.round(num * 10) / 10;
-  return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
 };
 
 // Signed percent for growth figures: "+12.3%", "-0.5%", "0%".
@@ -142,6 +136,11 @@ function ChartTooltip({ active, payload, label, format }) {
 
 export default function ZoikoBillingModule() {
   const { can: canDo } = useCapabilities();
+  // Items 59, 60 and 62 (28 Dec 2026): a Finance Approver decides, and cannot create billing documents (the server refuses it).
+  const canCreate = canDo("billing_document.write");
+  const seesApprovals = canDo("approvals.view");
+  const decides = canDo("approvals.decide");
+  const readsAudit = canDo("audit_log.read");
   const navigate = useNavigate();
   const { baseCurrency, currencySymbol, formatCurrency: ctxFormatCurrency } = useCurrency();
   const [error, setError] = useState(null);
@@ -187,6 +186,7 @@ export default function ZoikoBillingModule() {
     agingBuckets: [],
     auditLogs: [],
     paymentTrend: [],
+    approvals: null,
   });
 
   // Below-the-fold / secondary widgets are only fetched once triggered:
@@ -235,7 +235,11 @@ export default function ZoikoBillingModule() {
       reporting: [PRIORITY_CORE, () => subscriptionApi.getReporting(), (v) => setSubscriptionReporting(v)],
       agingBuckets: [PRIORITY_DEFERRED, () => collectionApi.getAgingBuckets(), setList("agingBuckets")],
       expiringContracts: [PRIORITY_DEFERRED, () => contractApi.listExpiring(30), setList("expiringContracts")],
-      auditLogs: [PRIORITY_DEFERRED, () => auditApi.list({ per_page: 10 }), setList("auditLogs")],
+      // Someone who may not read the audit log sees the approvals and requests of their organization instead (item 62).
+      auditLogs: readsAudit ? [PRIORITY_DEFERRED, () => auditApi.list({ per_page: 10 }), setList("auditLogs")]
+        : [PRIORITY_DEFERRED, () => (seesApprovals ? Promise.all([listApprovals({}), listApprovalHistory({})]) : Promise.resolve(null)),
+          (v) => setDashboardData((p) => ({ ...p, auditLogs: v ? approvalActivity(v[0], v[1]) : [] }))],
+      approvals: [PRIORITY_CORE, () => listApprovals({}), (v) => setDashboardData((p) => ({ ...p, approvals: v }))],
     };
     const [priority, call, apply] = defs[key];
     const id = (taskSeqRef.current[key] = (taskSeqRef.current[key] || 0) + 1);
@@ -247,7 +251,7 @@ export default function ZoikoBillingModule() {
       apply(v);
       markReady(key);
     });
-  }, [markReady]);
+  }, [markReady, readsAudit, seesApprovals]);
 
   const fetchDashboardData = useCallback(async () => {
     const currentRequestId = ++requestIdRef.current;
@@ -278,6 +282,7 @@ export default function ZoikoBillingModule() {
       // it was previously paid on every load/poll for a feature most page
       // views never use.
       const keys = [...coreKeys];
+      if (seesApprovals) keys.push("approvals");
       const deferred = deferredRef.current;
       if (deferred.aging) keys.push("agingBuckets");
       if (deferred.expiring) keys.push("expiringContracts");
@@ -294,7 +299,7 @@ export default function ZoikoBillingModule() {
         loadingRef.current = false;
       }
     }
-  }, [startTask, markReady]);
+  }, [startTask, markReady, seesApprovals]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -491,9 +496,10 @@ export default function ZoikoBillingModule() {
         <FileText size={32} />
       </div>
       <h3 className="text-xl font-bold text-slate-800 mb-2">No billing data yet</h3>
-      <p className="text-slate-600 mb-6 text-center max-w-md">Create an invoice to start billing customers — your revenue, collections, and activity analytics will appear here.</p>
+      <p className="text-slate-600 mb-6 text-center max-w-md">{canCreate ? "Create an invoice to start billing customers — your revenue, collections, and activity analytics will appear here."
+          : "Revenue, collections and activity appear here once your team starts billing customers."}</p>
       <div className="flex flex-wrap items-center justify-center gap-3">
-        <button onClick={() => navigate("/billing/invoices/create")}
+        {canCreate && <><button onClick={() => navigate("/billing/invoices/create")}
           className="px-6 py-3 bg-gradient-to-r from-[var(--color-brand)] to-[var(--color-brand-700)] text-white rounded-xl font-medium hover:shadow-lg transition-all flex items-center gap-2">
           <PlusCircle size={18} />
           Create Invoice
@@ -507,7 +513,7 @@ export default function ZoikoBillingModule() {
           className="px-5 py-3 bg-white border border-slate-200 text-slate-700 rounded-xl font-medium hover:bg-slate-50 transition-all flex items-center gap-2">
           <Package size={18} />
           Add Product
-        </button>
+        </button></>}
         <button onClick={handleRefresh}
           className="px-5 py-3 bg-white border border-slate-200 text-slate-500 rounded-xl font-medium hover:bg-slate-50 transition-all flex items-center gap-2">
           <RefreshCw size={18} />
@@ -554,6 +560,8 @@ export default function ZoikoBillingModule() {
   );
 
   const quickActions = useMemo(() => [
+    ...(decides ? [{ label: "Review approvals", hint: "Requests waiting for a decision", href: "/billing/approvals", icon: ClipboardCheck }] : []),
+    ...(canCreate ? [
     { label: "Create Invoice", hint: "Bill a customer", href: "/billing/invoices/create", icon: Receipt },
     { label: "Add Customer", hint: "Add a new customer", href: "/billing/customers", icon: UserPlus },
     { label: "New Subscription", hint: "Start a recurring plan", href: "/billing/subscriptions/create", icon: CreditCard },
@@ -561,8 +569,9 @@ export default function ZoikoBillingModule() {
     { label: "Add Product", hint: "Add a product or service", href: "/billing/products", icon: Package },
     { label: "Record Payment", hint: "Log an incoming payment", href: "/billing/payments", icon: Wallet },
     { label: "Send Quote", hint: "Create a quotation", href: "/billing/quotations/create", icon: FileSignature },
+    ] : []),
     { label: "View Reports", hint: "Revenue and collections", href: "/billing/reports", icon: BarChart3 },
-  ], []);
+  ], [canCreate, decides]);
 
   const insightItems = useMemo(() => {
     const items = [];
@@ -571,13 +580,13 @@ export default function ZoikoBillingModule() {
       items.push({
         icon: positive ? ArrowUpRight : ArrowDownRight,
         tone: positive ? "up" : "down",
-        text: `Revenue ${positive ? "grew" : "declined"} ${Math.abs(kpis.monthlyGrowth).toFixed(1)}% versus last month`,
+        text: `Revenue ${positive ? "grew" : "declined"} ${formatPercent(Math.abs(kpis.monthlyGrowth))} versus last month`,
       });
     }
     if (kpis.collectionRate >= 80) {
-      items.push({ icon: CheckCircle, tone: "up", text: `Collection is strong at ${kpis.collectionRate.toFixed(0)}% of billed revenue` });
+      items.push({ icon: CheckCircle, tone: "up", text: `Collection is strong at ${formatPercent(kpis.collectionRate)} of billed revenue` });
     } else if (kpis.collectionRate > 0) {
-      items.push({ icon: Activity, tone: "warning", text: `Collection rate of ${kpis.collectionRate.toFixed(0)}% needs attention` });
+      items.push({ icon: Activity, tone: "warning", text: `Collection rate of ${formatPercent(kpis.collectionRate)} needs attention` });
     }
     if (kpis.overdueAmount > 0) {
       items.push({ icon: AlertCircle, tone: "warning", text: `${formatDisplayCurrency(kpis.overdueAmount, baseCurrency)} is overdue and awaiting payment` });
@@ -675,6 +684,7 @@ export default function ZoikoBillingModule() {
 
   const activityColumns = useMemo(() => [
     { key: "action", label: "Activity", render: (r) => {
+      if (r.text) return <span className="font-medium text-slate-800">{r.text}</span>;
       const raw = r.action || r.event || r.description || "\u2014";
       if (raw === "\u2014") return raw;
       const entity = (r.entity_type || r.resource_type || "").replace(/BillingConfiguration/i, "Billing Configuration");
@@ -777,6 +787,7 @@ export default function ZoikoBillingModule() {
 
   const r = ready;
   const money = (v, cur = baseCurrency) => (v == null || Number.isNaN(Number(v)) ? "\u2014" : formatCompactMoney(Number(v), cur));
+  const period = rangeWords(dateRangeValue, dateRange);
   const exactMoney = (v) => formatDisplayCurrency(Number(v || 0), baseCurrency);
   const pctOf = (part, whole) => (Number(whole) > 0 ? Math.min(100, (Number(part || 0) / Number(whole)) * 100) : 0);
   const revenueSpark = revenueChartData.map((x) => Number(x.revenue) || 0);
@@ -831,9 +842,15 @@ export default function ZoikoBillingModule() {
                 )}
               </div>
 
-              <Button variant="primary" icon={Receipt} onClick={() => navigate("/billing/invoices/create")} aria-label="Create invoice" className="shrink-0 whitespace-nowrap">
-                Create Invoice
-              </Button>
+              {canCreate ? (
+                <Button variant="primary" icon={Receipt} onClick={() => navigate("/billing/invoices/create")} aria-label="Create invoice" className="shrink-0 whitespace-nowrap">
+                  Create Invoice
+                </Button>
+              ) : decides ? (
+                <Button variant="primary" icon={ClipboardCheck} onClick={() => navigate("/billing/approvals")} className="shrink-0 whitespace-nowrap">
+                  Review approvals
+                </Button>
+              ) : null}
             </div>
           }
         />
@@ -845,6 +862,8 @@ export default function ZoikoBillingModule() {
         </div>
       )}
 
+      {seesApprovals && <ApprovalsWaiting data={d.approvals} ready={!!r.approvals} decides={decides} />}
+
       {!hasData ? renderEmptyState() : (
         <div className="space-y-8">
           {insightsReady ? <BusinessInsights items={insightItems} /> : <SkeletonBlock className="h-28" />}
@@ -853,18 +872,18 @@ export default function ZoikoBillingModule() {
 
           <KpiSection title="Revenue & collections" description="Billed revenue and how much of it has been collected">
             <KpiGrid count={4}>
-              {r.full ? <KpiCard label="Total Revenue" value={money(kpis.totalRevenue)} exact={exactMoney(kpis.totalRevenue)} icon={DollarSign} tone="indigo"
-                hint="Billed in the selected range" to="/billing/reports" spark={revenueSpark}
+              {r.full ? <KpiCard label="Total Revenue" period={period} value={money(kpis.totalRevenue)} exact={exactMoney(kpis.totalRevenue)} icon={DollarSign} tone="indigo"
+                hint="Billed on issued invoices" to="/billing/reports" spark={revenueSpark}
                 trend={revenueSpark.length >= 2 ? { value: formatGrowth(kpis.monthlyGrowth), direction: kpis.monthlyGrowth < 0 ? "down" : "up" } : undefined}
                 tooltip="Issued invoices (not drafts or cancelled) in your base currency; the chip compares the last two months" /> : <KpiCardSkeleton />}
-              {r.full ? <KpiCard label="Outstanding" value={money(kpis.outstandingAmount)} exact={exactMoney(kpis.outstandingAmount)} icon={Wallet} tone="amber"
-                hint={kpis.overdueAmount > 0 ? `${money(kpis.overdueAmount)} of it overdue` : "Nothing overdue"} to="/billing/invoices"
+              {r.full ? <KpiCard label="Outstanding" period="All open invoices" value={money(kpis.outstandingAmount)} exact={exactMoney(kpis.outstandingAmount)} icon={Wallet} tone="amber"
+                hint={kpis.overdueAmount > 0 ? `${exactMoney(kpis.overdueAmount)} of it overdue` : "Nothing overdue"} to="/billing/invoices"
                 progress={pctOf(kpis.overdueAmount, kpis.outstandingAmount)} valueClassName={kpis.outstandingAmount > 0 ? "text-amber-700" : "text-slate-900"}
                 tooltip="Unpaid balance on open invoices; the bar is the overdue share" /> : <KpiCardSkeleton />}
-              {r.full ? <KpiCard label="Paid Amount" value={money(kpis.paidAmount)} exact={exactMoney(kpis.paidAmount)} icon={CheckCircle} tone="emerald"
+              {r.full ? <KpiCard label="Paid Amount" period={period} value={money(kpis.paidAmount)} exact={exactMoney(kpis.paidAmount)} icon={CheckCircle} tone="emerald"
                 hint="Settled on invoices" to="/billing/payments" spark={collectedSpark}
                 tooltip="Amount paid against invoices, in your base currency" /> : <KpiCardSkeleton />}
-              {r.full ? <KpiCard label="Collection Rate" value={formatPercent(kpis.collectionRate)} icon={Activity} tone={kpis.collectionRate >= 80 ? "emerald" : kpis.collectionRate >= 50 ? "sky" : "rose"}
+              {r.full ? <KpiCard label="Collection Rate" period={period} value={formatPercent(kpis.collectionRate)} icon={Activity} tone={kpis.collectionRate >= 80 ? "emerald" : kpis.collectionRate >= 50 ? "sky" : "rose"}
                 hint="Share of billed revenue collected" to="/billing/payments" progress={kpis.collectionRate}
                 tooltip="Cleared payments divided by billed revenue for the same range" /> : <KpiCardSkeleton />}
             </KpiGrid>
@@ -872,25 +891,25 @@ export default function ZoikoBillingModule() {
 
           <KpiSection title="Customers & subscriptions" description="Recurring revenue, relationships and what is waiting to be paid">
             <KpiGrid count={8}>
-              {!(r.reporting && r.full) ? <KpiCardSkeleton /> : <KpiCard label="MRR" value={money(subscriptionReporting?.mrr, reportingCurrency)}
+              {!(r.reporting && r.full) ? <KpiCardSkeleton /> : <KpiCard label="MRR" period="Right now" value={money(subscriptionReporting?.mrr, reportingCurrency)}
                 exact={subscriptionReporting?.mrr != null ? formatDisplayCurrency(subscriptionReporting.mrr, reportingCurrency) : undefined}
                 icon={RefreshCw} tone="violet" to="/billing/subscriptions/reports" spark={mrrSpark} hint="Monthly recurring revenue"
                 trend={mrrChange != null ? { value: `${formatGrowth(mrrChange)} MoM`, direction: mrrChange < 0 ? "down" : "up" } : undefined}
                 tooltip="Active subscriptions normalised to one month; the chip compares month-end MRR" />}
-              {!(r.reporting && r.full) ? <KpiCardSkeleton /> : <KpiCard label="ARR" value={money(subscriptionReporting?.arr, reportingCurrency)}
+              {!(r.reporting && r.full) ? <KpiCardSkeleton /> : <KpiCard label="ARR" period="Right now" value={money(subscriptionReporting?.arr, reportingCurrency)}
                 exact={subscriptionReporting?.arr != null ? formatDisplayCurrency(subscriptionReporting.arr, reportingCurrency) : undefined}
                 icon={TrendingUp} tone="indigo" to="/billing/subscriptions/reports" hint="MRR × 12" tooltip="Annual run rate of the current recurring revenue" />}
-              {r.full && r.customers ? <KpiCard label="Active Customers" value={formatNumber(kpis.activeCustomers)} icon={Users} tone="sky"
+              {r.full && r.customers ? <KpiCard label="Active Customers" period="Right now" value={formatNumber(kpis.activeCustomers)} icon={Users} tone="sky"
                 hint="With an active account" to="/billing/customers?status=active" /> : <KpiCardSkeleton />}
-              {r.activeContracts ? <KpiCard label="Active Contracts" value={formatNumber(kpis.activeContracts)} icon={FileSignature} tone="cyan"
+              {r.activeContracts ? <KpiCard label="Active Contracts" period="Right now" value={formatNumber(kpis.activeContracts)} icon={FileSignature} tone="cyan"
                 hint="Currently in force" to="/billing/contracts" /> : <KpiCardSkeleton />}
-              {r.full && r.activeSubscriptions ? <KpiCard label="Subscriptions" value={formatNumber(kpis.activeSubscriptions)} icon={UserCheck} tone="emerald"
+              {r.full && r.activeSubscriptions ? <KpiCard label="Subscriptions" period="Right now" value={formatNumber(kpis.activeSubscriptions)} icon={UserCheck} tone="emerald"
                 hint="Active right now" to="/billing/subscriptions" /> : <KpiCardSkeleton />}
-              {r.full ? <KpiCard label="Pending Payments" value={formatNumber(kpis.pendingPayments)} icon={Clock} tone="orange"
+              {r.full ? <KpiCard label="Pending Payments" period="All payments" value={formatNumber(kpis.pendingPayments)} icon={Clock} tone="orange"
                 hint={kpis.pendingPayments ? "Awaiting clearance" : "Nothing pending"} to="/billing/payments" /> : <KpiCardSkeleton />}
-              {r.full && r.invoices ? <KpiCard label="Avg Invoice" value={money(kpis.avgInvoiceValue)} exact={exactMoney(kpis.avgInvoiceValue)} icon={FileText} tone="slate"
+              {r.full && r.invoices ? <KpiCard label="Avg Invoice" period={period} value={money(kpis.avgInvoiceValue)} exact={exactMoney(kpis.avgInvoiceValue)} icon={FileText} tone="slate"
                 hint={`Across ${formatNumber(kpis.totalInvoices)} invoices`} to="/billing/invoices" tooltip="Billed revenue divided by the number of issued invoices" /> : <KpiCardSkeleton />}
-              {r.full ? <KpiCard label="Overdue" value={money(kpis.overdueAmount)} exact={exactMoney(kpis.overdueAmount)} icon={AlertCircle} tone={kpis.overdueAmount > 0 ? "rose" : "emerald"}
+              {r.full ? <KpiCard label="Overdue" period="All open invoices" value={money(kpis.overdueAmount)} exact={exactMoney(kpis.overdueAmount)} icon={AlertCircle} tone={kpis.overdueAmount > 0 ? "rose" : "emerald"}
                 hint={kpis.overdueAmount > 0 ? `${formatPercent(pctOf(kpis.overdueAmount, kpis.outstandingAmount))} of outstanding` : "All invoices on time"}
                 to="/billing/invoices?status=overdue" progress={pctOf(kpis.overdueAmount, kpis.outstandingAmount)}
                 valueClassName={kpis.overdueAmount > 0 ? "text-rose-700" : "text-slate-900"} /> : <KpiCardSkeleton />}
@@ -1040,8 +1059,8 @@ export default function ZoikoBillingModule() {
                       title="No invoices found"
                       message="There are no invoices for the selected period."
                       icon={FileText}
-                      ctaText="Create Invoice"
-                      onCtaClick={() => navigate("/billing/invoices/create")}
+                      ctaText={canCreate ? "Create Invoice" : undefined}
+                      onCtaClick={canCreate ? () => navigate("/billing/invoices/create") : undefined}
                     />
                   )}
                 </ChartErrorBoundary>
@@ -1141,7 +1160,7 @@ export default function ZoikoBillingModule() {
           {r.auditLogs ? (
 <WidgetErrorBoundary title="Recent Activities">
             <ChartCard title="Recent Activities">
-              <DataTable columns={activityColumns} data={d.auditLogs.slice(0, 10)} emptyTitle="No recent activity" emptyMessage={null} emptyIcon={FileText} />
+              <DataTable columns={activityColumns} data={d.auditLogs.slice(0, 10)} emptyTitle="No recent activity" emptyMessage={readsAudit ? null : "You'll see approvals and requests here."} emptyIcon={FileText} />
             </ChartCard>
           </WidgetErrorBoundary>
             ) : <div ref={auditDeferred.ref}><SkeletonTable /></div>}

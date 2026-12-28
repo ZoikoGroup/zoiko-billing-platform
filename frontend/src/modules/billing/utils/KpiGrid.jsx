@@ -8,7 +8,9 @@ import { ArrowUpRight, Check, TrendingDown, TrendingUp } from "lucide-react";
 // button whose accessible name is "Label: value[. tooltip]", lifts on hover,
 // shows an arrow, and an `active` card shows it is the filter in use.
 // Optional extras: `progress` (0-100 bar), `spark` (mini trend line), `trend`
-// ({ value, direction }) and `tooltip` (hover/focus bubble).
+// ({ value, direction }), `tooltip` (hover/focus bubble) and `period` ("Last 30 days", "All open invoices": what the
+// figure covers, shown under the label). An abbreviated `value` (₹5.8K) needs `exact` (₹5,800.00): it is the hover text and
+// what a screen reader says.
 
 export const KPI_TONES = {
   indigo: "#4f46e5",
@@ -70,7 +72,7 @@ function useSafeNavigate() {
 
 export function KpiCard({
   label, value, exact, hint, icon: Icon, tone = "slate", to, onClick, active, ariaLabel,
-  tooltip, progress, spark, trend, valueClassName = "", testId, featured = false,
+  tooltip, progress, spark, trend, valueClassName = "", testId, featured = false, period,
 }) {
   const navigate = useSafeNavigate();
   const handle = onClick || (to ? () => navigate(to) : undefined);
@@ -88,7 +90,7 @@ export function KpiCard({
     tabIndex: 0,
     onClick: handle,
     onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handle(); } },
-    "aria-label": ariaLabel || `${label}: ${full}${tooltip ? `. ${tooltip}` : ""}`,
+    "aria-label": ariaLabel || `${label}${period ? `, ${period}` : ""}: ${full}${tooltip ? `. ${tooltip}` : ""}`,
     "aria-pressed": active === undefined ? undefined : Boolean(active),
   } : {};
 
@@ -100,7 +102,10 @@ export function KpiCard({
         className={`kpi-card group flex h-full min-h-[132px] flex-col p-4 text-left ${look} ${interactive ? "is-link" : ""} ${active ? "is-active" : ""}`}
       >
         <div className="flex items-start justify-between gap-3">
-          <p className="kpi-label min-w-0 text-[11px] font-semibold uppercase leading-snug tracking-wider line-clamp-2" title={label}>{label}</p>
+          <div className="min-w-0">
+            <p className="kpi-label min-w-0 text-[11px] font-semibold uppercase leading-snug tracking-wider line-clamp-2" title={label}>{label}</p>
+            {period && <p className="kpi-sub mt-0.5 text-[11px] leading-snug" data-testid="kpi-period">{period}</p>}
+          </div>
           {active ? (
             <span className="kpi-icon" title="Filter applied"><Check size={18} strokeWidth={2.5} /></span>
           ) : ring ? (
@@ -111,7 +116,9 @@ export function KpiCard({
         </div>
 
         <div className="mt-1 flex items-end justify-between gap-2">
-          <p className={`kpi-value min-w-0 text-lg font-extrabold leading-tight wrap-anywhere sm:truncate sm:text-2xl ${valueClassName}`} title={full || undefined}>{value}</p>
+          <p className={`kpi-value min-w-0 text-lg font-extrabold leading-tight wrap-anywhere sm:truncate sm:text-2xl ${valueClassName}`} title={full || undefined}>
+            {exact && typeof value === "string" && exact !== value ? <><span aria-hidden="true">{value}</span><span className="sr-only">{exact}</span></> : value}
+          </p>
           {spark && <KpiSparkline data={spark} className="h-8 w-[84px] shrink-0 max-sm:hidden" />}
         </div>
 

@@ -94,13 +94,12 @@ describe("Draft invoice action bar", () => {
     await renderDraft();
     const bar = screen.getByText("Balance due").closest("div.fixed");
     fireEvent.click(within(bar).getByRole("button", { name: "More actions" }));
-    const menu = within(bar).getByRole("menu");
-    expect(menu.className).toMatch(/bottom-full/);
+    const menu = screen.getByRole("menu");              // drawn above the page; row-menu-select-date.test covers its place
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Recalculate" }));
     await waitFor(() => expect(invoiceApi.recalculate).toHaveBeenCalledWith("7"));
 
     fireEvent.click(within(bar).getByRole("button", { name: "More actions" }));
-    fireEvent.click(within(within(bar).getByRole("menu")).getByRole("menuitem", { name: "Cancel invoice" }));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Cancel invoice" }));
     expect(await screen.findByRole("dialog", { name: /Cancel Invoice/i })).toBeInTheDocument();
   });
 

@@ -102,7 +102,7 @@ def test_a_tenant_user_enrols_over_http_and_events_stay_in_their_org_log(db_sess
 def test_a_recovery_code_works_once_for_step_up(db_session, client_for, w):
     _secret, codes = enrol(db_session, w["tta"])
     change = _regime_change(w)
-    ok = client_for(w["tta"]).post(f"{T}/regime-changes/{change.id}/approve", json={"recovery_code": codes[0]})
+    ok = client_for(w["tta"]).post(f"{T}/regime-changes/{change.id}/approve", json={"reason": "checked and agreed", "recovery_code": codes[0]})
     assert ok.status_code == 200, ok.text
     from app.modules.auth.models import SuperAdminMFARecoveryCode
 
@@ -127,10 +127,11 @@ def _three_ways(db, client, url, w, approver_key="checker"):
 
 def _approver_steps(db, client, url, w):
     """Zoiko approver: no code -> step-up prompt; with a current code -> done."""
-    first = client.post(url, json={})
+    why = {"reason": "checked and agreed"}
+    first = client.post(url, json=why)
     assert first.status_code == 400 and first.json()["error"] == STEP, first.text
     secret, _codes = enrol(db, w["tta"])
-    third = client.post(url, json={"code": code(secret)})
+    third = client.post(url, json={**why, "code": code(secret)})
     assert third.status_code == 200, third.text
     return third.json()
 
@@ -151,7 +152,7 @@ def test_every_activation_approval_needs_step_up_native_and_provider(db_session,
                                     transaction_class=TransactionClass.B2B_SERVICES,
                                     mode=TaxOperatingMode.NATIVE_RULEPACK_APPROVED,
                                     effective_from=date(2027, 1, 1), registration_id=reg.id)
-    plain = client_for(w["tta"]).post(f"{T}/activations/{native.id}/approve", json={})
+    plain = client_for(w["tta"]).post(f"{T}/activations/{native.id}/approve", json={"reason": "checked and agreed"})
     assert plain.status_code == 400 and plain.json()["error"] == STEP        # P0-9: native needs it too now
     provider = svc.propose_activation(w["org"].id, w["maker"].id, seller_entity_id=w["entity"].id,
                                       jurisdiction_id=w["gb"].id, tax_type_id=w["vat"].id,
@@ -191,12 +192,12 @@ def test_zoiko_approver_decides_each_kind_with_a_valid_step_up_code(db_session, 
     proposal = _proposal(w, kind)
     url = f"{T}/{kind}/{proposal.id}/{verb}"
     client = client_for(w["tta"])
-    refused = client.post(url, json={"reason": "checked"})
+    refused = client.post(url, json={"reason": "checked and agreed"})
     assert refused.status_code == 400 and refused.json()["error"] == STEP, refused.text
     db_session.refresh(proposal)
     assert proposal.status.name == "PROPOSED"
     secret, _codes = enrol(db_session, w["tta"])
-    ok = client.post(url, json={"code": code(secret), "reason": "checked"})
+    ok = client.post(url, json={"code": code(secret), "reason": "checked and agreed"})
     assert ok.status_code == 200, ok.text
     assert ok.json()["status"] == final
     db_session.refresh(proposal)
@@ -247,7 +248,7 @@ def test_tenant_setting_off_does_not_turn_off_the_registry_and_vice_versa(db_ses
         require_tax_step_up(db_session, staff, StepUpRequest())                   # registry still enforced
     change = _regime_change(w)
     # The tenant setting being off does not weaken the Zoiko approver's step-up (registry setting).
-    assert client_for(w["tta"]).post(f"{T}/regime-changes/{change.id}/approve", json={}).status_code == 400
+    assert client_for(w["tta"]).post(f"{T}/regime-changes/{change.id}/approve", json={"reason": "checked and agreed"}).status_code == 400
 
     monkeypatch.setattr(settings, "TAX_TENANT_STEP_UP_REQUIRED", True)
     monkeypatch.setattr(settings, "TAX_REGISTRY_STEP_UP_REQUIRED", False)

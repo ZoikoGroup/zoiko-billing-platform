@@ -328,6 +328,7 @@ def list_platform_users(
 
     # ZB-SA-P3 (Phase 3B): evidence-based derived status for every row.
     user_admin = UserAdminService(db)
+    password_states = user_admin.password_states([u for u, _o in rows if u.role == UserRole.SUPER_ADMIN])
 
     users = []
     for u, o in rows:
@@ -348,6 +349,7 @@ def list_platform_users(
                 platform_role=(u.platform_role.value if u.platform_role else None) if u.role == UserRole.SUPER_ADMIN else None,
                 platform_roles=sorted(r.value for r in u.platform_roles) if u.role == UserRole.SUPER_ADMIN else [],
                 derived_status=user_admin.derived_status(u),
+                password_state=password_states.get(u.id),
                 last_login_at=u.last_login_at,
                 subscription_status=sub.status if sub else None,
                 subscription_plan_code=(sub.plan.plan_code if sub is not None and sub.plan else None),

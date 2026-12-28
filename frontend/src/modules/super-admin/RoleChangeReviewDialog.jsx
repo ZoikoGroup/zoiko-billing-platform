@@ -72,8 +72,8 @@ export default function RoleChangeReviewDialog({ change, onClose, onDone }) {
 
   return (
     <>
-      <Modal open onClose={busy ? () => {} : onClose} title="Review pending change" size="sm" footer={footer}
-             description={`Platform roles for ${change.target_email}`}>
+      <Modal open onClose={busy ? () => {} : onClose} title={`Review pending change for ${change.target_email}`} size="sm" footer={footer}
+             description="Platform roles. Nothing changes until this is approved.">
         <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_1fr]" data-testid="role-change-details">
           <dt className="font-medium text-slate-600">Change</dt>
           <dd className="text-slate-900">

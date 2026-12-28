@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback } from "react";
 import { Tag, Search, Plus, RefreshCw, CheckCircle, Clock } from "lucide-react";
 import HRPage from "../../../components/HRPage";
@@ -178,10 +179,10 @@ export default function PriceListsPage() {
               <textarea id="pl-description" rows={2} className={FORM_CONTROL_CLASS} value={form.description} onChange={e => set("description", e.target.value)} />
             </Field>
             <Field label="Effective From" htmlFor="pl-effective-from" required error={fieldErrors.effective_from}>
-              <input id="pl-effective-from" type="date" className={FORM_CONTROL_CLASS} aria-invalid={fieldErrors.effective_from ? true : undefined} value={form.effective_from} onChange={e => set("effective_from", e.target.value)} />
+              <DateInput id="pl-effective-from" className={FORM_CONTROL_CLASS} aria-invalid={fieldErrors.effective_from ? true : undefined} value={form.effective_from} onChange={e => set("effective_from", e.target.value)} />
             </Field>
             <Field label="Effective To" htmlFor="pl-effective-to" error={fieldErrors.effective_to} hint="Leave empty for no end date.">
-              <input id="pl-effective-to" type="date" min={form.effective_from || undefined} className={FORM_CONTROL_CLASS} aria-invalid={fieldErrors.effective_to ? true : undefined} value={form.effective_to} onChange={e => set("effective_to", e.target.value)} />
+              <DateInput id="pl-effective-to" min={form.effective_from || undefined} className={FORM_CONTROL_CLASS} aria-invalid={fieldErrors.effective_to ? true : undefined} value={form.effective_to} onChange={e => set("effective_to", e.target.value)} />
             </Field>
             <Field label="Currency" htmlFor="pl-currency">
               <Select id="pl-currency" placeholder="Organization default" options={CURRENCY_OPTIONS} value={form.currency} onChange={(v) => set("currency", v)} />

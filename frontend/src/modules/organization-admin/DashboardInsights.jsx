@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -161,10 +162,10 @@ export default function DashboardInsights() {
           </div>
           {preset === "custom" && (
             <>
-              <input type="date" aria-label="Start date" value={custom.from} max={custom.to || undefined}
+              <DateInput compact aria-label="Start date" value={custom.from} max={custom.to || undefined}
                 onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))}
                 className="rounded-lg border bg-white px-2 py-1 text-xs" style={{ borderColor: LINE }} />
-              <input type="date" aria-label="End date" value={custom.to} min={custom.from || undefined}
+              <DateInput compact aria-label="End date" value={custom.to} min={custom.from || undefined}
                 onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))}
                 className="rounded-lg border bg-white px-2 py-1 text-xs" style={{ borderColor: LINE }} />
               <button type="button" onClick={applyCustom} disabled={Boolean(customError)}

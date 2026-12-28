@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { BarChart3, RefreshCw, Zap, Calendar, Search, Plus, X, AlertCircle, CheckCircle, Settings2, FlaskConical, Download, Gauge, PauseCircle, Layers } from "lucide-react";
@@ -338,11 +339,11 @@ export default function UsageBillingPage() {
                     </button>
                   ))}
                 </div>
-                <input type="date" value={dateRange.from} max={dateRange.to || undefined} onChange={(e) => setDateRange((p) => ({ ...p, from: e.target.value }))}
+                <DateInput compact value={dateRange.from} max={dateRange.to || undefined} onChange={(e) => setDateRange((p) => ({ ...p, from: e.target.value }))}
                   aria-label="Created from date"
                   className="px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 <span className="text-slate-500 text-sm" aria-hidden="true">—</span>
-                <input type="date" value={dateRange.to} min={dateRange.from || undefined} onChange={(e) => setDateRange((p) => ({ ...p, to: e.target.value }))}
+                <DateInput compact value={dateRange.to} min={dateRange.from || undefined} onChange={(e) => setDateRange((p) => ({ ...p, to: e.target.value }))}
                   aria-label="Created to date"
                   className="px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 <button onClick={clearFilters} disabled={!hasActiveFilters}

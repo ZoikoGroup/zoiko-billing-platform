@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import useCapabilities from "../../../hooks/useCapabilities";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
@@ -890,7 +891,7 @@ export default function ContractDetailPage() {
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">New End Date</label>
-              <input type="date" value={renewForm.new_end_date}
+              <DateInput value={renewForm.new_end_date}
                 onChange={(e) => setRenewForm((f) => ({ ...f, new_end_date: e.target.value }))}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
               {renewForm.new_end_date && contract.end_date && parseInstant(renewForm.new_end_date) <= parseInstant(contract.end_date) && (
@@ -948,7 +949,7 @@ export default function ContractDetailPage() {
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">Effective Date</label>
-              <input type="date" value={amendmentForm.effective_date}
+              <DateInput value={amendmentForm.effective_date}
                 onChange={(e) => setAmendmentForm((f) => ({ ...f, effective_date: e.target.value }))}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>

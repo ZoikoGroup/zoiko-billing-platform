@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Search, CheckCircle, AlertCircle, FileText, User, Package, Eye,
@@ -475,7 +476,7 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Start Date</label>
-              <input type="date" aria-label="Start date" value={wizardData.start_date}
+              <DateInput aria-label="Start date" value={wizardData.start_date}
                 onChange={(e) => setWizardData((p) => ({ ...p, start_date: e.target.value }))}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
@@ -514,13 +515,13 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">First Billing Date</label>
-                    <input type="date" aria-label="First billing date" value={wizardData.start_date}
+                    <DateInput aria-label="First billing date" value={wizardData.start_date}
                       onChange={(e) => setWizardData((p) => ({ ...p, start_date: e.target.value }))}
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">Current Term End</label>
-                    <input type="date" aria-label="Current term end" value={wizardData.current_term_end || computeCurrentTermEnd(wizardData.start_date, wizardData.contract_billing_period)}
+                    <DateInput aria-label="Current term end" value={wizardData.current_term_end || computeCurrentTermEnd(wizardData.start_date, wizardData.contract_billing_period)}
                       onChange={(e) => setWizardData((p) => ({ ...p, current_term_end: e.target.value }))}
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>
@@ -555,13 +556,13 @@ export default function CreateSubscriptionWizardPage({ onClose, onCreated }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">First Billing Date</label>
-                    <input type="date" aria-label="First billing date" value={wizardData.start_date}
+                    <DateInput aria-label="First billing date" value={wizardData.start_date}
                       onChange={(e) => setWizardData((p) => ({ ...p, start_date: e.target.value }))}
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">Current Term End</label>
-                    <input type="date" aria-label="Current term end" value={wizardData.current_term_end || computeCurrentTermEnd(wizardData.start_date, wizardData.plan_billing_period)}
+                    <DateInput aria-label="Current term end" value={wizardData.current_term_end || computeCurrentTermEnd(wizardData.start_date, wizardData.plan_billing_period)}
                       onChange={(e) => setWizardData((p) => ({ ...p, current_term_end: e.target.value }))}
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                   </div>

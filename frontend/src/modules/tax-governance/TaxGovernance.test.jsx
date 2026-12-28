@@ -274,6 +274,13 @@ describe("activations (T4)", () => {
     }
   });
 
+  it("item 57: an activation says when it went straight to Zoiko", async () => {
+    const note = "Sent straight to Zoiko: you had no Finance Approver when this was requested.";
+    svc.listActivations.mockImplementation(() => page([{ ...proposed, routing_note: note }, { ...proposed, id: 51, routing_note: null }]));
+    renderAt("activations");
+    expect(await screen.findByTestId("routing-note")).toHaveTextContent(note);
+  });
+
   it("offers only the mode the platform published for the market", async () => {
     svc.listCoverage.mockImplementation(() => page([{ jurisdiction_code: "GB", tax_type: "VAT", transaction_class: "B2B_SERVICES",
       mode: "NATIVE_RULEPACK_APPROVED", state: "SUPPORTED" }]));

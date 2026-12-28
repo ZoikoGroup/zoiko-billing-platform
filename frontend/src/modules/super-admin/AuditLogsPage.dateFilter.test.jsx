@@ -1,3 +1,4 @@
+import { shortDate } from "../../utils/dateText";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -129,16 +130,14 @@ describe("Audit & Evidence date filters", () => {
     await waitFor(() => expect(callsWith((p) => p.date_from === "2026-12-04")).toHaveLength(1));
     const before = listPlatformAuditLogs.mock.calls.length;
 
-    // The operator clears the year segment to retype it: the browser reports
-    // "" with validity.badInput (day + month still filled in).
-    Object.defineProperty(from, "validity", { configurable: true, value: { badInput: true } });
-    fireEvent.change(from, { target: { value: "" } });
+    // The operator deletes the year to retype it: day and month are still there.
+    fireEvent.change(from, { target: { value: "4 Dec 20" } });
     fireEvent.blur(from);
 
     await new Promise((r) => setTimeout(r, 600));
     // No request — neither for the half date nor one dropping the filter.
     expect(listPlatformAuditLogs.mock.calls.length).toBe(before);
-    expect(screen.getByText(/enter a full date/i)).toBeInTheDocument();
+    expect(screen.getByText(/enter a date like 28 dec 2026/i)).toBeInTheDocument();
   });
 
   it("shows an inline message for From after To and does not send that range", async () => {
@@ -168,14 +167,14 @@ describe("Audit & Evidence date filters", () => {
     await screen.findByLabelText("From");
 
     fireEvent.click(screen.getByRole("button", { name: "Last 7 days" }));
-    expect(screen.getByLabelText("From")).toHaveValue(wantFrom);
-    expect(screen.getByLabelText("To")).toHaveValue(wantTo);
+    expect(screen.getByLabelText("From")).toHaveValue(shortDate(wantFrom));
+    expect(screen.getByLabelText("To")).toHaveValue(shortDate(wantTo));
     expect(screen.getByRole("button", { name: "Last 7 days" })).toHaveAttribute("aria-pressed", "true");
     await waitFor(() => expect(callsWith((p) => p.date_from === wantFrom && p.date_to === wantTo).length).toBeGreaterThan(0));
 
     // "Custom" keeps the bounds and the inputs.
     fireEvent.click(screen.getByRole("button", { name: "Custom" }));
-    expect(screen.getByLabelText("From")).toHaveValue(wantFrom);
+    expect(screen.getByLabelText("From")).toHaveValue(shortDate(wantFrom));
 
     fireEvent.click(screen.getByRole("button", { name: "Last 7 days" }));
     typeDateLikeChrome(screen.getByLabelText("From"), "2020-01-01");

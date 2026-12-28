@@ -305,6 +305,35 @@ def _reset_mail_sent(db: Session, token_id: int) -> bool:
     return row is not None and row.status == CommunicationSendStatus.SENT
 
 
+DISPLAY_NAME_EVENT = "STAFF_DISPLAY_NAME_SET"
+
+
+def set_display_name(db: Session, actor: User, user_id: int, first_name: str, last_name: str) -> dict:
+    """Item 53 (28 Dec 2026): the name shown for a Zoiko staff account. Names only: the email, roles and sign-in never change.
+    Audited with the old and the new name."""
+    from app.core.person_name import validate_person_name
+    from app.modules.super_admin.audit_service import PlatformAuditService
+    from app.modules.super_admin.models import PlatformAuditAction
+
+    target = db.query(User).filter(User.id == user_id, User.role == UserRole.SUPER_ADMIN).first()
+    if target is None:
+        raise NotFoundException("Zoiko staff account", "id")
+    try:
+        new = {"first_name": validate_person_name(first_name.strip(), "First name"),
+               "last_name": validate_person_name(last_name.strip(), "Last name")}
+    except ValueError as exc:
+        raise BadRequestException(str(exc)) from exc
+    old = {"first_name": target.first_name, "last_name": target.last_name}
+    if new != old:
+        target.first_name, target.last_name = new["first_name"], new["last_name"]
+        PlatformAuditService(db).log_no_commit(
+            actor_id=actor.id, actor_role="platform_administrator", action=PlatformAuditAction.UPDATE, entity_type="User",
+            entity_id=target.id, old_values=old, new_values=new,
+            metadata={"event": DISPLAY_NAME_EVENT, "target_user_id": target.id}, reason="Display name set")
+        db.commit()
+    return {"id": target.id, "email": target.email, **new}
+
+
 def issue_setup_link(db: Session, actor: User, user_id: int, send: Optional[Callable] = None) -> dict:
     """Existing staff account: a normal single-use RESET link (the forgot-password token system: 24 h, bound to that account id)
     that the administrator can hand over privately. It also goes out by email as usual. The link is returned ONCE and never

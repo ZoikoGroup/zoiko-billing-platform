@@ -79,6 +79,20 @@ class UserAdminService:
             return STATUS_INVITED
         return STATUS_ACTIVE
 
+    def password_states(self, users: list) -> dict:
+        """{user id: "never_set" | "reset_pending" | "set"} (28 Dec 2026, item 54). Facts only: an account that was never
+        verified and never signed in has not chosen a password; an unused, unexpired reset link means one is pending."""
+        from app.modules.auth.models import SecurityActionPurpose, SecurityActionToken
+
+        ids = [u.id for u in users]
+        if not ids:
+            return {}
+        pending = {uid for (uid,) in self.db.query(SecurityActionToken.user_id).filter(
+            SecurityActionToken.user_id.in_(ids), SecurityActionToken.purpose == SecurityActionPurpose.RESET,
+            SecurityActionToken.used_at.is_(None), SecurityActionToken.expires_at > utc_now_naive())}
+        return {u.id: "never_set" if not u.is_verified and u.last_login_at is None
+                else "reset_pending" if u.id in pending else "set" for u in users}
+
     def get_user(self, user_id: int) -> User:
         user = self.db.query(User).filter(User.id == user_id).first()
         if user is None:

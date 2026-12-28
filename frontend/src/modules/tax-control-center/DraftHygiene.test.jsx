@@ -157,7 +157,7 @@ describe("withdraw a draft (item 47)", () => {
     expect(await screen.findByRole("button", { name: "Withdraw draft" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Close/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Open #4" }));
-    await screen.findByRole("dialog", { name: "Availability #4" });
+    await screen.findByRole("dialog", { name: "GB VAT · Digital services to consumers (#4)" });
     expect(screen.queryByRole("button", { name: "Withdraw draft" })).not.toBeInTheDocument();
   });
 
@@ -199,7 +199,7 @@ describe("plain transaction classes (item 48)", () => {
     expect(within(table).getByRole("cell", { name: "Digital services (such as software or SaaS) to consumers B2C_DIGITAL" })).toBeInTheDocument();
     expect(within(table).getByRole("cell", { name: "Services to consumers B2C_SERVICES" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open #3" }));
-    const panel = await screen.findByRole("dialog", { name: "Availability #3" });
+    const panel = await screen.findByRole("dialog", { name: "GB VAT · Digital services to consumers (#3)" });
     expect(within(panel).getByText("B2C_DIGITAL").parentElement).toHaveTextContent("Digital services (such as software or SaaS) to consumers");
   });
 
@@ -327,5 +327,29 @@ describe("the inbox reviews first (item 50)", () => {
     const pack = await screen.findByRole("dialog", { name: "Review: GB-VAT-DOMESTIC-SERVICES v3" });
     expect(await within(pack).findByText("11 passed, 0 failed at abc1234")).toBeInTheDocument();
     expect(svc.approveInboxItem).not.toHaveBeenCalled();
+  });
+});
+
+describe("item 64: panel titles and the wide drawer", () => {
+  const wide = (dialog) => expect(dialog.innerHTML + dialog.className).toMatch(/1040px|lg:w-\[/);
+
+  it("market availability: the market in plain words, its number and its status", async () => {
+    svc.listMarketAvailability.mockImplementation(() => page([market({ id: 1, transaction_class: "B2B_DIGITAL" })]));
+    show("availability");
+    fireEvent.click(await screen.findByRole("button", { name: "Open #1" }));
+    const dialog = await screen.findByRole("dialog", { name: "GB VAT · Digital services to businesses (#1)" });
+    const title = within(dialog).getAllByRole("heading")[0];
+    expect(title).toHaveTextContent("GB VAT · Digital services to businesses (#1)Draft");
+    expect(title.querySelector("[data-flag='GB']")).toBeTruthy();
+    wide(dialog);
+  });
+
+  it("a tax-code set: ZB-TC v2, its status and number of codes", async () => {
+    svc.listTaxCodeSets.mockImplementation(() => page([setOf({ codes: [code("SVC-STD"), code("DIG-STD")] })]));
+    show("tax-codes");
+    fireEvent.click(await screen.findByRole("button", { name: "Open ZB-TC v2" }));
+    const dialog = await screen.findByRole("dialog", { name: "Tax-code set ZB-TC v2" });
+    expect(within(dialog).getAllByRole("heading")[0]).toHaveTextContent("ZB-TC v2Draft2 codes");
+    wide(dialog);
   });
 });

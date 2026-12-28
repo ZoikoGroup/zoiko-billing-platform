@@ -1,7 +1,8 @@
+import DateInput from "../../components/DateInput";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from "react";
 import { Check, ChevronDown, Clock, Lock } from "lucide-react";
 
-import { Button, Field, FORM_CONTROL_CLASS } from "../../components/billing-ui";
+import { Button, Field, FORM_CONTROL_CLASS, Select } from "../../components/billing-ui";
 import { InlineError, MUTED, STRONG } from "../tax-control-center/shared";
 import { canPropose, describeError, isOrgAdmin, SectionTitle } from "./common";
 import {
@@ -214,8 +215,8 @@ export function CountrySetupScreen({ user }) {
             <>
               <RegistrationStep id={id} data={data} country={country} entityId={entityId} editable={admin} onDone={refresh} />
               <SaleTypesStep id={id} data={data} country={country} entityId={entityId} editable={admin} onDone={refresh} />
-              <ProductsStep id={id} step={steps.products} editable={editable} onDone={refresh} />
-              <CustomersStep id={id} step={steps.customers} country={country} editable={editable} onDone={refresh} />
+              <ProductsStep key={`p-${entityId}`} id={id} step={steps.products} tax={`${data.config.name === "United Kingdom" ? "UK" : data.config.name} ${data.config.tax_label || "tax"}`} editable={editable} onDone={refresh} />
+              <CustomersStep key={`c-${entityId}`} id={id} step={steps.customers} tax={`${data.config.name === "United Kingdom" ? "UK" : data.config.name} ${data.config.tax_label || "tax"}`} country={country} editable={editable} onDone={refresh} />
               <ReviewStep id={id} data={data} user={user} editable={admin} onDone={refresh} />
             </>
           )}
@@ -249,10 +250,8 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
       <p className={MUTED}>The company that issues your invoices in the {name}.</p>
       {companies.length > 0 ? (
         <Field label="Company" htmlFor={`${id}-entity`}>
-          <select id={`${id}-entity`} className={FORM_CONTROL_CLASS} value={entityId} onChange={(e) => setEntityId(e.target.value)}>
-            <option value="">Choose a company</option>
-            {companies.map((c) => <option key={c.id} value={c.id}>{c.name} · {name}</option>)}
-          </select>
+          <Select id={`${id}-entity`} value={entityId} onChange={setEntityId} placeholder="Choose a company"
+            options={companies.map((c) => ({ value: c.id, label: `${c.name} · ${name}` }))} />
         </Field>
       ) : <p>You have no company in the {name} yet.</p>}
       {company?.missing_fields?.length > 0 && (
@@ -303,7 +302,7 @@ function RegistrationStep({ id, data, country, entityId, editable, onDone }) {
       </Field>
       {!rec && (
         <Field label="Registered from" htmlFor={`${id}-vfrom`} required hint="The date on your registration certificate.">
-          <input id={`${id}-vfrom`} type="date" className={FORM_CONTROL_CLASS} required value={from} max={today()} onChange={(e) => setFrom(e.target.value)} />
+          <DateInput id={`${id}-vfrom`} className={FORM_CONTROL_CLASS} required value={from} max={today()} onChange={(e) => setFrom(e.target.value)} />
         </Field>
       )}
       <div className="sm:col-span-2"><Button type="submit" variant="primary" loading={busy}>{rec ? "Confirm number" : "Save number"}</Button></div>
@@ -384,7 +383,7 @@ function SaleTypesStep({ id, data, country, entityId, editable, onDone }) {
           {editable && open.length > 0 && (
             <div className="flex flex-wrap items-end gap-3">
               <Field label="Start date" htmlFor={`${id}-afrom`} hint="Tax is worked out for invoices with a tax date on or after this.">
-                <input id={`${id}-afrom`} type="date" className={FORM_CONTROL_CLASS} value={from} onChange={(e) => setFrom(e.target.value)} />
+                <DateInput id={`${id}-afrom`} className={FORM_CONTROL_CLASS} value={from} onChange={(e) => setFrom(e.target.value)} />
               </Field>
               <Button variant="primary" onClick={send} loading={busy} disabled={picked.length === 0}>Send for approval</Button>
             </div>
@@ -397,45 +396,70 @@ function SaleTypesStep({ id, data, country, entityId, editable, onDone }) {
   );
 }
 
-function ProductsStep({ id, step, editable, onDone }) {
+/** Products or customers this company does not bill (28 Dec 2026, item 58): out of its count, shown on request, and never said
+ * to be another company's when nobody has billed them yet. */
+function OthersToggle({ noun, step, open, onToggle, tax }) {
+  const others = step.others;
+  if (!others?.total) return null;
+  const list = others.items || [];
+  const unbilled = list.some((i) => i.billed_by === "none");
+  const billedElsewhere = list.some((i) => i.billed_by === "other") || others.missing === 0;
+  return (
+    <div className="space-y-2" data-testid={`other-${noun}`}>
+      <button type="button" onClick={onToggle} aria-expanded={open}
+        className="text-left text-sm font-semibold text-blue-800 underline underline-offset-2">
+        {open ? `Show only this company's ${noun}` : `Show all organization ${noun}`} ({others.total} other{others.missing ? `, ${others.missing} not finished` : ""})
+      </button>
+      {open && billedElsewhere && <p role="note" className={MUTED}>These are billed by other companies and aren&apos;t affected by {tax}.</p>}
+      {open && unbilled && <p role="note" className={MUTED}>Not billed by any company yet: finish the ones this company will bill.</p>}
+    </div>
+  );
+}
+const BILLED_BY = { other: "Billed by another company", none: "Not billed yet" };
+const rowsOf = (step, all) => (all ? [...step.items, ...(step.others?.items || [])] : step.items);
+
+function ProductsStep({ id, step, tax, editable, onDone }) {
+  const [all, setAll] = useState(false);
+  const rows = rowsOf(step, all);
   const [codes, setCodes] = useState([]);
   const [choice, setChoice] = useState({});
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => { listSetupTaxCodes().then((r) => setCodes(r.items || [])).catch(() => setCodes([])); }, []);
-  const missing = step.items.filter((i) => i.state === "missing");
+  const missing = rows.filter((i) => i.state === "missing");
   const send = async () => {
     setBusy(true); setError(null);
     const items = missing.filter((i) => choice[i.product_id]).map((i) => ({ product_id: i.product_id, tax_code_id: Number(choice[i.product_id]) }));
     try {
       const r = await proposeSetupProducts(items);
-      const name = Object.fromEntries(step.items.map((i) => [i.product_id, i.name]));
+      const name = Object.fromEntries(rows.map((i) => [i.product_id, i.name]));
       setResults(r.items.map((x) => ({ ...x, name: name[x.product_id] }))); setChoice({}); onDone();
     } catch (e) { setError(describeError(e, "The tax codes could not be sent.")); }
     finally { setBusy(false); }
   };
   return (
-    <Step n={5} id={id} title="Products" done={step.done} waiting={!step.done && missing.length === 0}
-      summary={step.missing === 0 ? "Every product has a tax code" : `${step.missing} of ${step.total} need a tax code`}>
-      <p className={MUTED}>{step.missing === 0 ? "Every product has an approved tax code." :
-        `${step.missing} of ${step.total} products need a tax code. Choose one for each, and your Finance Approver approves it. Until then, invoices for these products are held.`}</p>
-      {step.items.length > 0 && (
+    <Step n={5} id={id} title="Products" done={step.done} waiting={!step.done && step.missing > 0 && !step.items.some((i) => i.state === "missing")}
+      summary={step.total === 0 ? "This company has not billed a product yet" : `Products this company sells: ${step.missing} need a tax code`}>
+      <p className={MUTED}>{step.total === 0 ? "This company has not billed a product yet. Open all products to give the ones it will sell a tax code." :
+        step.missing === 0 ? `Every product this company sells has an approved tax code (${step.total}).` :
+        `Products this company sells: ${step.missing} of ${step.total} need a tax code. Choose one for each, and your Finance Approver approves it. Until then, invoices for these products are held.`}</p>
+      <OthersToggle noun="products" step={step} open={all} onToggle={() => setAll((v) => !v)} tax={tax} />
+      {rows.length > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <caption className="sr-only">Products without an approved tax code</caption>
             <thead><tr className="text-left"><th scope="col" className="py-2 pr-3">Product</th><th scope="col" className="py-2">Tax code</th></tr></thead>
             <tbody>
-              {step.items.map((p) => (
+              {rows.map((p) => (
                 <tr key={p.product_id} className="border-t border-slate-200">
-                  <td className="py-2 pr-3">{p.name}{p.code ? <span className={`block text-xs ${MUTED}`}>{p.code}</span> : null}</td>
+                  <td className="py-2 pr-3">{p.name}{p.code ? <span className={`block text-xs ${MUTED}`}>{p.code}</span> : null}
+                    {p.billed_by ? <span className="block text-xs font-medium text-slate-700">{BILLED_BY[p.billed_by]}</span> : null}</td>
                   <td className="py-2">
                     {p.state === "waiting" ? <span className="text-amber-900">Waiting for approval</span> : (
-                      <select aria-label={`Tax code for ${p.name}`} className={FORM_CONTROL_CLASS} disabled={!editable}
-                        value={choice[p.product_id] || ""} onChange={(e) => setChoice((c) => ({ ...c, [p.product_id]: e.target.value }))}>
-                        <option value="">Choose a tax code</option>
-                        {codes.map((c) => <option key={c.tax_code_id} value={c.tax_code_id}>{c.code}: {c.name}</option>)}
-                      </select>
+                      <Select aria-label={`Tax code for ${p.name}`} disabled={!editable} placeholder="Choose a tax code"
+                        value={choice[p.product_id] || ""} onChange={(v) => setChoice((c) => ({ ...c, [p.product_id]: v }))}
+                        options={codes.map((c) => ({ value: c.tax_code_id, label: `${c.code}: ${c.name}` }))} />
                     )}
                   </td>
                 </tr>
@@ -453,14 +477,16 @@ function ProductsStep({ id, step, editable, onDone }) {
   );
 }
 
-function CustomersStep({ id, step, country, editable, onDone }) {
+function CustomersStep({ id, step, tax, country, editable, onDone }) {
+  const [all, setAll] = useState(false);
+  const shown = rowsOf(step, all);
   const [rows, setRows] = useState({});
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState(null);
   const [error, setError] = useState(null);
   const value = (c, k) => rows[c.customer_id]?.[k] ?? (k === "country_code" ? (c.suggested?.country_code || "") : "");
   const set = (cid, k, v) => setRows((r) => ({ ...r, [cid]: { ...r[cid], [k]: v } }));
-  const ticked = step.items.filter((c) => rows[c.customer_id]?.confirm);
+  const ticked = shown.filter((c) => rows[c.customer_id]?.confirm);
   const send = async () => {
     setBusy(true); setError(null);
     const items = ticked.map((c) => ({ customer_id: c.customer_id, country_code: value(c, "country_code"),
@@ -468,21 +494,23 @@ function CustomersStep({ id, step, country, editable, onDone }) {
       city: value(c, "city") || undefined, line1: value(c, "line1") || undefined }));
     try {
       const r = await confirmSetupCustomers(items);
-      const name = Object.fromEntries(step.items.map((i) => [i.customer_id, i.name]));
+      const name = Object.fromEntries(shown.map((i) => [i.customer_id, i.name]));
       setResults(r.items.map((x) => ({ ...x, name: name[x.customer_id] }))); setRows({}); onDone();
     } catch (e) { setError(describeError(e, "The addresses could not be saved.")); }
     finally { setBusy(false); }
   };
   return (
     <Step n={6} id={id} title="Customers" done={step.done}
-      summary={step.missing === 0 ? "Every customer has a confirmed address" : `${step.missing} of ${step.total} need a tax address`}>
-      <p className={MUTED}>{step.missing === 0 ? "Every customer has a confirmed tax address." :
-        `${step.missing} of ${step.total} customers need a confirmed tax address. Check each one and tick Confirm. Until then, their invoices are held.`}</p>
-      {step.items.length > 0 && (
+      summary={step.total === 0 ? "This company has not billed a customer yet" : `Customers of this company: ${step.missing} need a tax address`}>
+      <p className={MUTED}>{step.total === 0 ? "This company has not billed a customer yet. Open all customers to confirm the ones it will bill." :
+        step.missing === 0 ? `Every customer of this company has a confirmed tax address (${step.total}).` :
+        `Customers of this company: ${step.missing} of ${step.total} need a tax address. Check each one and tick Confirm. Until then, their invoices are held.`}</p>
+      <OthersToggle noun="customers" step={step} open={all} onToggle={() => setAll((v) => !v)} tax={tax} />
+      {shown.length > 0 && (
         <ul className="space-y-3">
-          {step.items.map((c) => (
+          {shown.map((c) => (
             <li key={c.customer_id} className="rounded-lg border border-slate-200 p-3">
-              <p className={`font-medium ${STRONG}`}>{c.name}</p>
+              <p className={`font-medium ${STRONG}`}>{c.name}{c.billed_by ? <span className="ml-2 text-xs font-medium text-slate-700">{BILLED_BY[c.billed_by]}</span> : null}</p>
               {c.suggested?.address_text && <p className={`text-xs ${MUTED}`}>On the customer: {c.suggested.address_text}</p>}
               <div className="mt-2 grid gap-2 sm:grid-cols-5">
                 <Field label="Country code" htmlFor={`${id}-cc-${c.customer_id}`}>
@@ -491,10 +519,8 @@ function CustomersStep({ id, step, country, editable, onDone }) {
                 </Field>
                 {value(c, "country_code") === "GB" && (
                   <Field label="UK region" htmlFor={`${id}-rg-${c.customer_id}`}>
-                    <select id={`${id}-rg-${c.customer_id}`} className={FORM_CONTROL_CLASS} disabled={!editable}
-                      value={value(c, "subdivision_code")} onChange={(e) => set(c.customer_id, "subdivision_code", e.target.value)}>
-                      {UK_REGIONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-                    </select>
+                    <Select id={`${id}-rg-${c.customer_id}`} disabled={!editable} placeholder={null} options={UK_REGIONS}
+                      value={value(c, "subdivision_code")} onChange={(v) => set(c.customer_id, "subdivision_code", v)} />
                   </Field>
                 )}
                 <Field label="Postcode" htmlFor={`${id}-pc-${c.customer_id}`}>

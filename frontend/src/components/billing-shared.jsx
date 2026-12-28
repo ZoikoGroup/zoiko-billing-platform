@@ -1,3 +1,4 @@
+import DateInput from "./DateInput";
 import { Component, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, AlertTriangle, ArrowUpRight, Check, CheckCircle, Minus, RefreshCw, Search, Star, Clock, X, ChevronDown, Calendar, Download, ChevronRight, ChevronLeft, TrendingUp, TrendingDown, FileText, Sparkles, Lock } from "lucide-react";
@@ -417,11 +418,11 @@ export function DashboardDateRangeFilter({
           {range === "custom" && (
             <div className="mt-1 border-t border-slate-100 pt-2">
               <div className="flex items-center gap-1.5 px-1">
-                <input type="date" value={draftStart} max={draftEnd || undefined} onChange={(e) => setDraftStart(e.target.value)}
+                <DateInput compact value={draftStart} max={draftEnd || undefined} onChange={(e) => setDraftStart(e.target.value)}
                   className="w-full min-w-0 rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
                   aria-label="Custom range start date" />
                 <span className="text-xs text-slate-500">to</span>
-                <input type="date" value={draftEnd} min={draftStart || undefined} onChange={(e) => setDraftEnd(e.target.value)}
+                <DateInput compact value={draftEnd} min={draftStart || undefined} onChange={(e) => setDraftEnd(e.target.value)}
                   className="w-full min-w-0 rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100"
                   aria-label="Custom range end date" />
               </div>
@@ -1686,10 +1687,10 @@ export function DateRangeFilter({ value, onChange, customStart, customEnd, onCus
       </div>
       {isCustom && (
         <>
-          <input type="date" value={customStart || ""} onChange={(e) => onCustomStartChange?.(e.target.value)}
+          <DateInput compact value={customStart || ""} onChange={(e) => onCustomStartChange?.(e.target.value)}
             className="rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" aria-label="Start date" />
           <span className="text-xs text-slate-500">to</span>
-          <input type="date" value={customEnd || ""} onChange={(e) => onCustomEndChange?.(e.target.value)}
+          <DateInput compact value={customEnd || ""} onChange={(e) => onCustomEndChange?.(e.target.value)}
             className="rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-100" aria-label="End date" />
         </>
       )}

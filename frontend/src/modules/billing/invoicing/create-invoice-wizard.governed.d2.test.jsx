@@ -1,3 +1,4 @@
+import { parseTypedDate } from "../../../utils/dateText";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent, cleanup, act } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -220,10 +221,10 @@ describe("CreateInvoiceWizard: governed tax (UK Part D)", () => {
     const issue = screen.getByLabelText(/invoice date/i);
     expect(taxDate).toHaveValue(issue.value);
     fireEvent.change(issue, { target: { value: "2026-12-01" } });
-    expect(taxDate).toHaveValue("2026-12-01");                         // follows the invoice date
-    fireEvent.change(taxDate, { target: { value: "2026-11-30" } });
+    expect(taxDate).toHaveValue("1 Dec 2026");                          // follows the invoice date
+    fireEvent.change(taxDate, { target: { value: "2026-11-30" } }); fireEvent.blur(taxDate);
     fireEvent.change(issue, { target: { value: "2026-12-05" } });
-    expect(taxDate).toHaveValue("2026-11-30");                         // the user's choice is kept
+    expect(taxDate).toHaveValue("30 Nov 2026");                         // the user's choice is kept
     expect(screen.getByText(/decides which VAT rate applies/i)).toBeInTheDocument();
   });
 
@@ -240,7 +241,7 @@ describe("CreateInvoiceWizard: governed tax (UK Part D)", () => {
     mockListLegalEntities.mockResolvedValue({ items: [GOV] });
     renderWizard();
     await goToDetailsStep();
-    const issueDate = screen.getByLabelText(/invoice date/i).value;
+    const issueDate = parseTypedDate(screen.getByLabelText(/invoice date/i).value).iso;
     const payload = await finishAndSave();
     expect(payload.tax_date).toBe(issueDate);
     await waitFor(() => expect(mockEnsureQuote).toHaveBeenCalledTimes(1));

@@ -56,6 +56,18 @@ export function currentStep(set) {
 
 const CONTENT = ["name", "description", "parent_code", "supply_category", "registry_product_scope"];
 
+/** "ZB-TC v3", its status and how many codes it has (28 Dec 2026, item 64). */
+export function SetTitle({ set }) {
+  const n = (set.codes || []).length;
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span>{set.code} v{set.version}</span>
+      <TaxStatusBadge status={set.status} />
+      <span className={`text-xs font-normal ${MUTED}`}>{n} code{n === 1 ? "" : "s"}</span>
+    </span>
+  );
+}
+
 /** What publishing `set` would change against the published set: { added, changed, removed } (codes). */
 export function codeChanges(set, published) {
   const before = new Map((published?.codes || []).map((c) => [c.code, c]));
@@ -436,7 +448,8 @@ export default function TaxCodesScreen({ user }) {
       <InlineError message={error} />
       <TaxTable caption="Tax-code sets" columns={columns} rows={rows} onOpen={setOpen}
                 empty={loading ? "Loading…" : error ? "The sets could not be loaded." : "No tax-code sets yet."} />
-      <DetailModal open={Boolean(open)} onClose={() => setOpen(null)} title={open ? `Tax-code set ${open.code} v${open.version}` : ""}>
+      <DetailModal open={Boolean(open)} onClose={() => setOpen(null)} size="drawer" title={open && <SetTitle set={open} />}
+                   label={open ? `Tax-code set ${open.code} v${open.version}` : ""}>
         {open && <SetDetail key={open.id} set={open} published={published} user={user} onChanged={changed}
                             onCode={(existing) => setCodeForm({ existing })} />}
       </DetailModal>

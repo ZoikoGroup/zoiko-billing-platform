@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 
-import { ActionBar, InlineError, MUTED, PANEL, ReasonModal, STRONG, formatDateTime, humanize, useStepUp } from "./shared";
+import { shortDate } from "../../utils/dateText";
+import { GATES, shortClassLabel } from "./gates";
+import {
+  ActionBar, DECISION_REASON_MIN, InlineError, MUTED, PANEL, ReasonModal, STRONG, TaxStatusBadge, formatDateTime, humanize, useStepUp,
+} from "./shared";
 import MigrationConfirmationCard from "./MigrationConfirmationCard";
 import { decideTenantProposal, getTenantEvidenceReference, listTenantApprovals, openTenantEvidenceDocument } from "./taxComplianceService";
 
 /* Tenant approvals (P0-9): Zoiko's Tenant Tax Approver decides a tenant's tax
  * activation, regime change or legal basis from a REDACTED view: organization name, seller
  * legal name and country, the market, registration status and dates (number
- * masked), who proposed it and when. No invoices, customers, tax IDs,
+ * masked), who proposed it and when, who made the market and which staff may decide (staff only). No invoices, customers, tax IDs,
  * certificates or amounts. The backend refuses the proposer, the market's
- * author or publisher, and every other role; Approve and Reject need MFA.
+ * author or publisher, and every other role; Approve and Reject need a reason of at least 10 characters and MFA.
  * D-R2-b: "View evidence" shows the evidence reference and supporting document of a
  * PENDING proposal, view-only; every view is audited and nothing is available after the decision. */
 
@@ -50,82 +54,168 @@ function EvidenceView({ item, onClose }) {
   );
 }
 
-function Facts({ item }) {
-  const market = item.market;
-  const reg = item.registration;
+const GATE_ORDER = GATES.map((g) => g.key);
+const GATE_WORDS = [["PASSED", "passed"], ["FAILED", "failed"], ["NOT_STARTED", "not started"], ["NOT_APPLICABLE", "not applicable"]];
+
+/** "7 gates: 6 passed, 1 not applicable". */
+export function gatesSummary(rows) {
+  const parts = GATE_WORDS.map(([status, word]) => [rows.filter((g) => g.status === status).length, word]).filter(([n]) => n > 0);
+  return `${rows.length} gate${rows.length === 1 ? "" : "s"}: ${parts.map(([n, word]) => `${n} ${word}`).join(", ")}`;
+}
+
+function gateRows(item) {
+  const details = item.market_gate_details || Object.fromEntries(Object.entries(item.market_gates || {}).map(([k, status]) => [k, { status }]));
+  const at = (key) => { const i = GATE_ORDER.indexOf(key); return i < 0 ? GATE_ORDER.length : i; };
+  return Object.entries(details).sort(([a], [b]) => at(a) - at(b)).map(([key, g]) => ({
+    key, label: GATES.find((x) => x.key === key)?.label || humanize(key), status: String(g?.status || "NOT_STARTED").toUpperCase(),
+    evidence: g?.evidence_ref || g?.notes || null,
+  }));
+}
+
+/** One line, and the gates themselves on request (28 Dec 2026, item 56). */
+function Gates({ item }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const rows = gateRows(item);
+  if (!rows.length) return null;
   return (
-    <dl className={`mt-1 grid gap-x-6 gap-y-0.5 text-xs sm:grid-cols-2 ${MUTED}`}>
-      <div><dt className="inline font-semibold">Organization: </dt><dd className="inline">{item.organization_name}</dd></div>
-      <div><dt className="inline font-semibold">Seller entity: </dt>
-        <dd className="inline">{item.seller_entity?.legal_name} ({item.seller_entity?.country_code || "—"})</dd></div>
-      {item.kind === "legal_basis" && (
-        <>
-          <div className="sm:col-span-2"><dt className="inline font-semibold">Legal basis: </dt>
-            <dd className="inline">{market?.jurisdiction_code} · {market?.tax_type} · valid from {market?.effective_from}
-              {market?.effective_to ? ` to ${market.effective_to}` : " (open-ended)"}</dd></div>
-          <div className="sm:col-span-2"><dt className="inline font-semibold">Basis stated: </dt>
-            <dd className="inline">{item.legal_basis}</dd></div>
-          <div><dt className="inline font-semibold">Supporting document: </dt>
-            <dd className="inline">{item.evidence_attached ? "attached" : "none attached"}</dd></div>
-          {item.replaces_id && (
-            <div><dt className="inline font-semibold">Replaces: </dt><dd className="inline">legal basis #{item.replaces_id}</dd></div>
-          )}
-        </>
+    <div className="mt-1">
+      <p className="flex flex-wrap items-center gap-x-2">
+        <span data-testid="gates-summary">{gatesSummary(rows)}</span>
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls={listId}
+                className="font-semibold text-sky-700 underline underline-offset-2 dark:text-sky-300">
+          {open ? "Hide gates" : "Show gates"}
+        </button>
+      </p>
+      {open && (
+        <ul id={listId} aria-label="Market gates" className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+          {rows.map((g) => (
+            <li key={g.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
+              <span className="min-w-0">
+                <span className={`block font-medium ${STRONG}`}>{g.label}</span>
+                <span className="block wrap-anywhere">{g.evidence || "No evidence reference"}</span>
+              </span>
+              <TaxStatusBadge status={g.status} />
+            </li>
+          ))}
+        </ul>
       )}
-      {item.kind === "einvoice_obligation" && (
-        <>
-          <div className="sm:col-span-2"><dt className="inline font-semibold">E-invoice obligation: </dt>
-            <dd className="inline">{(item.document_types || []).map(humanize).join(", ")} from {item.effective_from}
-              {item.effective_to ? ` to ${item.effective_to}` : " (open-ended)"}</dd></div>
-          <div><dt className="inline font-semibold">Turnover evidence: </dt>
-            <dd className="inline">{item.evidence_attached ? "reference attached" : "none"}</dd></div>
-        </>
-      )}
-      {item.kind !== "legal_basis" && market && (
-        <div className="sm:col-span-2"><dt className="inline font-semibold">Market: </dt>
-          <dd className="inline">
-            {market.jurisdiction_code} · {market.tax_type} · {humanize(market.transaction_class)} · {humanize(market.mode)} from {market.effective_from}
-            {market.effective_to ? ` to ${market.effective_to}` : ""}
-          </dd></div>
-      )}
-      {item.kind === "regime_change" && (
-        <div className="sm:col-span-2"><dt className="inline font-semibold">Regime: </dt>
-          <dd className="inline">{humanize(item.from_regime)} to {humanize(item.to_regime)}{item.reason ? ` · ${item.reason}` : ""}</dd></div>
-      )}
-      {reg && (
-        <div className="sm:col-span-2"><dt className="inline font-semibold">Registration: </dt>
-          <dd className="inline">
-            {reg.registration_number} · {humanize(reg.status)} · {humanize(reg.verification_status)} · valid {reg.valid_from}
-            {reg.valid_to ? ` to ${reg.valid_to}` : " (open-ended)"}
-          </dd></div>
-      )}
-      {item.kind === "activation" && item.registrations?.length > 0 && (
-        <div className="sm:col-span-2" data-testid="activation-registrations">
-          <dt className="font-semibold">Registrations for this seller and market</dt>
-          <dd>
-            <ul className="mt-0.5 space-y-0.5">
-              {item.registrations.map((r, i) => (
-                <li key={`${r.registration_number}-${i}`}>
-                  {r.registration_number} · {humanize(r.status)} · valid {r.valid_from}{r.valid_to ? ` to ${r.valid_to}` : " (open-ended)"}
-                  {" "}· <span className="font-medium">Approved by: {r.approved_by?.label}</span>
-                </li>
-              ))}
-            </ul>
-          </dd>
-        </div>
-      )}
-      {item.kind === "activation" && (
-        <div className="sm:col-span-2"><dt className="inline font-semibold">Market published: </dt>
-          <dd className="inline">
-            {item.market_published ? "yes" : "no"}
-            {item.market_gates ? ` · gates: ${Object.entries(item.market_gates).map(([g, s]) => `${humanize(g)} ${humanize(s)}`).join(", ")}` : ""}
-          </dd></div>
-      )}
-      <div className="sm:col-span-2"><dt className="inline font-semibold">Proposed: </dt>
-        <dd className="inline">user #{item.proposed_by} · {formatDateTime(item.proposed_at)}</dd></div>
-    </dl>
+    </div>
   );
 }
+
+const day = (iso) => shortDate(iso) || iso || "—";
+const period = (from, to) => `from ${day(from)}${to ? ` to ${day(to)}` : ""}`;
+
+function Section({ title, children }) {
+  return (
+    <section className="min-w-0 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+      <h4 className={`text-xs font-bold uppercase tracking-wide ${STRONG}`}>{title}</h4>
+      <div className={`mt-1.5 space-y-1 text-xs ${MUTED}`}>{children}</div>
+    </section>
+  );
+}
+
+function Fact({ label, children }) {
+  return <p className="wrap-anywhere"><span className="font-semibold">{label}: </span><span>{children}</span></p>;
+}
+
+/** The market in a few words: "GB VAT · Digital services to businesses". */
+const marketName = (m) => [`${m.jurisdiction_code || ""} ${m.tax_type || ""}`.trim(), m.transaction_class ? shortClassLabel(m.transaction_class) : null].filter(Boolean).join(" · ");
+
+function whoCanDecide(item) {
+  const who = item.who_can_decide;
+  if (!who) return null;
+  const rule = item.kind === "activation" && item.market
+    ? `${who.role}s who did not draft, submit or publish the ${marketName(item.market)} market` : `${who.role}s who did not make this request`;
+  return { rule, emails: who.emails || [], role: who.role };
+}
+
+function Facts({ item }) {
+  const { market, registration: reg, market_people: people } = item;
+  const who = whoCanDecide(item);
+  return (
+    <div className="mt-2 grid gap-2 lg:grid-cols-2">
+      <Section title="Organization and seller">
+        <p className={`text-sm font-semibold ${STRONG}`}>{item.organization_name}</p>
+        <Fact label="Seller">{item.seller_entity?.legal_name} ({item.seller_entity?.country_code || "—"})</Fact>
+        {item.kind === "regime_change" && (
+          <Fact label="Tax regime">{humanize(item.from_regime)} to {humanize(item.to_regime)}{item.reason ? ` · ${item.reason}` : ""}</Fact>
+        )}
+        {item.kind === "einvoice_obligation" && (
+          <>
+            <Fact label="E-invoice obligation">{(item.document_types || []).map(humanize).join(", ")} {period(item.effective_from, item.effective_to)}</Fact>
+            <Fact label="Turnover evidence">{item.evidence_attached ? "reference attached" : "none"}</Fact>
+          </>
+        )}
+      </Section>
+
+      {market && (
+        <Section title="Market">
+          <p className={`text-sm font-semibold ${STRONG}`}>{marketName(market)}</p>
+          {item.kind === "legal_basis" ? (
+            <>
+              <Fact label="Valid">{period(market.effective_from, market.effective_to)}</Fact>
+              <Fact label="Basis stated">{item.legal_basis}</Fact>
+              <Fact label="Supporting document">{item.evidence_attached ? "attached" : "none attached"}</Fact>
+              {item.replaces_id ? <Fact label="Replaces">legal basis #{item.replaces_id}</Fact> : null}
+            </>
+          ) : (
+            <>
+              <Fact label="Asked for">{humanize(market.mode)} {period(market.effective_from, market.effective_to)}</Fact>
+              <Fact label="Market published">{item.market_published ? "yes" : "no"}</Fact>
+              {people && (
+                <p data-testid="market-people" className="wrap-anywhere">
+                  Market drafted by {people.drafted_by || "an unknown account"}
+                  {people.submitted_by && people.submitted_by !== people.drafted_by ? `, submitted by ${people.submitted_by}` : ""}
+                  , published by {people.published_by || "an unknown account"}.
+                </p>
+              )}
+              <Gates item={item} />
+            </>
+          )}
+        </Section>
+      )}
+
+      {(reg || item.registrations?.length > 0) && (
+        <Section title="Registration">
+          {reg && <Fact label="Used for this request">{reg.registration_number} · {humanize(reg.status)} · {humanize(reg.verification_status)} · {period(reg.valid_from, reg.valid_to)}</Fact>}
+          {item.registrations?.length > 0 && (
+            <div data-testid="activation-registrations">
+              <p className="font-semibold">All registrations of this seller in this market</p>
+              <ul className="mt-0.5 space-y-0.5">
+                {item.registrations.map((r, i) => (
+                  <li key={`${r.registration_number}-${i}`} className="wrap-anywhere">
+                    {r.registration_number} · {humanize(r.status)} · {period(r.valid_from, r.valid_to)}
+                    {" "}· <span className="font-medium">Approved by: {r.approved_by?.label}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Section>
+      )}
+
+      <Section title="Approvals">
+        <p className="wrap-anywhere">
+          <span className="font-semibold">Proposed by </span>{item.proposed_by_label || "an unknown account"} · {formatDateTime(item.proposed_at)}
+        </p>
+        {who && (
+          <div data-testid="who-can-decide" className="wrap-anywhere">
+            <span className="font-semibold">Who can decide: </span>
+            {who.emails.length ? <>{who.rule}: <span className={`font-medium ${STRONG}`}>{who.emails.join(", ")}</span></>
+              : <span className="text-amber-900 dark:text-amber-200">None: give someone the {who.role} role. It must be a person who did not {item.kind === "activation" ? "draft, submit or publish this market, or " : ""}make this request.</span>}
+          </div>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+const DECISION = {
+  approve: { title: "Approve", submit: "Approve", text: "Approving needs MFA and takes effect at once. The organization's admins see your reason." },
+  reject: { title: "Reject", submit: "Reject", text: "Rejecting needs MFA. The organization's admins see your reason and can fix the proposal and propose again." },
+};
 
 export default function TenantApprovalsScreen() {
   const [items, setItems] = useState([]);
@@ -133,7 +223,7 @@ export default function TenantApprovalsScreen() {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(null);
-  const [rejecting, setRejecting] = useState(null);
+  const [deciding, setDeciding] = useState(null);       // { item, decision }: the confirm step, which asks for the reason (item 67)
   const [viewing, setViewing] = useState(null);
   const stepUp = useStepUp();
 
@@ -157,7 +247,7 @@ export default function TenantApprovalsScreen() {
     setError(null);
     setNotice(null);
     try {
-      const result = await stepUp.run((body) => decideTenantProposal(item, approve, { ...body, ...(reason ? { reason } : {}) }));
+      const result = await stepUp.run((body) => decideTenantProposal(item, approve, { ...body, reason }));
       if (result) {
         setNotice(`${approve ? "Approved" : "Rejected"} ${humanize(item.kind).toLowerCase()} #${item.id} for ${item.organization_name}.`);
         load();
@@ -185,7 +275,7 @@ export default function TenantApprovalsScreen() {
         <ul className="divide-y divide-slate-100 dark:divide-slate-800">
           {items.map((item) => (
             <li key={`${item.kind}-${item.id}`} className="py-3">
-              <p className={`font-semibold ${STRONG}`}>{humanize(item.kind)} #{item.id}</p>
+              <h3 className={`font-semibold ${STRONG}`}>{humanize(item.kind)} #{item.id}</h3>
               <Facts item={item} />
               {HAS_EVIDENCE.includes(item.kind) && (
                 <button type="button" className="mt-1 text-xs underline text-sky-700 dark:text-sky-300"
@@ -196,21 +286,29 @@ export default function TenantApprovalsScreen() {
               )}
               {viewing === `${item.kind}-${item.id}` && <EvidenceView item={item} onClose={() => setViewing(null)} />}
               <div className="mt-2">
+                {/* One reason for both buttons, not the same line twice. */}
                 <ActionBar busyKey={busy} actions={[
-                  { key: `approve-${item.kind}-${item.id}`, label: "Approve", variant: "primary", reason: item.can_decide ? null : item.reason_if_not,
-                    onClick: () => decide(item, true) },
-                  { key: `reject-${item.kind}-${item.id}`, label: "Reject", reason: item.can_decide ? null : item.reason_if_not,
-                    onClick: () => setRejecting(item) },
+                  { key: `approve-${item.kind}-${item.id}`, label: "Approve", variant: "primary",
+                    reason: item.can_decide ? null : `Approve and Reject unavailable: ${item.reason_if_not || "you can't decide this request."}`,
+                    onClick: () => setDeciding({ item, decision: "approve" }) },
+                  { key: `reject-${item.kind}-${item.id}`, label: "Reject", disabled: !item.can_decide,
+                    onClick: () => setDeciding({ item, decision: "reject" }) },
                 ]} />
               </div>
             </li>
           ))}
         </ul>
       )}
-      <ReasonModal open={Boolean(rejecting)} title="Reject this proposal" submitLabel="Reject" busy={false} error={null}
-                   description="The organization's admins see your reason and can fix the proposal and propose again."
-                   onCancel={() => setRejecting(null)}
-                   onSubmit={(reason) => { const item = rejecting; setRejecting(null); decide(item, false, reason); }} />
+      {deciding && (
+        <ReasonModal open busy={false} error={null} minLength={DECISION_REASON_MIN} submitLabel={DECISION[deciding.decision].submit}
+                     title={`${DECISION[deciding.decision].title}: ${humanize(deciding.item.kind)} #${deciding.item.id}`}
+                     description={DECISION[deciding.decision].text} onCancel={() => setDeciding(null)}
+                     onSubmit={(reason) => { const { item, decision } = deciding; setDeciding(null); decide(item, decision === "approve", reason); }}>
+          <p className={`text-sm font-semibold ${STRONG}`}>
+            {deciding.item.organization_name}{deciding.item.market ? ` · ${marketName(deciding.item.market)}` : ""}
+          </p>
+        </ReasonModal>
+      )}
       {stepUp.modal}
     </section>
   );

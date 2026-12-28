@@ -319,14 +319,7 @@ export function CountryFilter({ value, onChange, codes, id }) {
 // One rate formatter for the whole app (and the backend's tax/rate_format.py): "20%", never "2E+1%" or "20.000000%".
 export { formatRate } from "../../utils/rateFormat";
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-/** "2011-01-04" → "4 January 2011" (no time zone: a legal date stays the date it is). */
-export function dateInWords(value) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ""));
-  if (!m) return null;
-  const month = MONTHS[Number(m[2]) - 1];
-  return month ? `${Number(m[3])} ${month} ${m[1]}` : null;
-}
+export { dateInWords } from "../../utils/dateText";
 
 // Field names in server checks → the labels the form uses.
 const FIELD_LABELS = [

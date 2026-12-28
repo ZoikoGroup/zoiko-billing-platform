@@ -86,7 +86,7 @@ def test_each_view_writes_an_audit_entry_without_content(db_session, client_for,
 def test_no_access_after_the_decision(db_session, client_for, w):
     basis = _basis(w)
     c = client_for(w["tta"])
-    assert c.post(f"{T}/legal-bases/{basis.id}/approve", json={}).status_code == 200
+    assert c.post(f"{T}/legal-bases/{basis.id}/approve", json={"reason": "checked and agreed"}).status_code == 200
     n = len(_views(db_session))
     assert c.get(f"{SA}/tenant-tax-approvals/legal_basis/{basis.id}/evidence").status_code == 404
     assert c.get(f"{SA}/tenant-tax-approvals/legal_basis/{basis.id}/evidence/document").status_code == 404
@@ -126,7 +126,7 @@ def test_an_activation_shows_the_evidence_behind_it_and_nothing_after_the_decisi
     body = c.get(f"{SA}/tenant-tax-approvals/activation/{act.id}/evidence").json()
     assert body["sources"] == [{"source": "registration", "evidence_ref": "REG-PROOF-3", "document_attached": True}]
     assert c.get(f"{SA}/tenant-tax-approvals/activation/{act.id}/evidence/document").content == PDF
-    assert c.post(f"{T}/activations/{act.id}/reject", json={"reason": "no"}).status_code == 200
+    assert c.post(f"{T}/activations/{act.id}/reject", json={"reason": "not ready for this yet"}).status_code == 200
     assert c.get(f"{SA}/tenant-tax-approvals/activation/{act.id}/evidence").status_code == 404
 
 
@@ -137,7 +137,7 @@ def test_an_obligation_with_evidence_reference_is_viewable_while_pending_only(db
     assert body["sources"] == [{"source": "turnover_evidence", "evidence_ref": "TURNOVER-REF-7",
                                 "document_attached": False}]
     assert c.get(f"{SA}/tenant-tax-approvals/einvoice_obligation/{ob.id}/evidence/document").status_code == 404
-    assert c.post(f"{T}/einvoice-obligations/{ob.id}/approve", json={}).status_code == 200
+    assert c.post(f"{T}/einvoice-obligations/{ob.id}/approve", json={"reason": "checked and agreed"}).status_code == 200
     assert c.get(f"{SA}/tenant-tax-approvals/einvoice_obligation/{ob.id}/evidence").status_code == 404
 
 
