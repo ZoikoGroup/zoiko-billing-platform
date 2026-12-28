@@ -36,7 +36,7 @@ GATE = "gate-04"
 _UNPUBLISHED = {PlatformVersionStatus.PENDING_REVIEW, PlatformVersionStatus.VALIDATION_FAILED,
                 PlatformVersionStatus.VALIDATED, PlatformVersionStatus.IN_APPROVAL}
 _FIXTURE_DIR = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "golden_draft"
-_FIXTURE_FILES = ("uk_au_draft_v1", "uk_b5_draft_v3")
+_FIXTURE_FILES = ("uk_au_draft_v1", "uk_b5_draft_v3", "au_b5_draft_v3")
 #: The version every decision without a recorded code version was made on (the catalogue default at the time).
 _LEGACY_CODE_VERSION = "1"
 
