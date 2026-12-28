@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, FileSignature, RefreshCw, AlertCircle, Loader2, Send,
@@ -822,13 +823,13 @@ export default function QuotationDetailPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">Start Date</label>
-              <input type="date" value={convertContractForm.start_date}
+              <DateInput value={convertContractForm.start_date}
                 onChange={(e) => setConvertContractForm((f) => ({ ...f, start_date: e.target.value }))}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">End Date (optional)</label>
-              <input type="date" value={convertContractForm.end_date}
+              <DateInput value={convertContractForm.end_date}
                 onChange={(e) => setConvertContractForm((f) => ({ ...f, end_date: e.target.value }))}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
             </div>
@@ -870,13 +871,13 @@ export default function QuotationDetailPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">Issue Date</label>
-              <input type="date" value={convertForm.issue_date}
+              <DateInput value={convertForm.issue_date}
                 onChange={(e) => setConvertForm((f) => ({ ...f, issue_date: e.target.value }))}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">Due Date</label>
-              <input type="date" value={convertForm.due_date}
+              <DateInput value={convertForm.due_date}
                 onChange={(e) => setConvertForm((f) => ({ ...f, due_date: e.target.value }))}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>

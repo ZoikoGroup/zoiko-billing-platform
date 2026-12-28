@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 
@@ -75,9 +76,9 @@ export default function PilotReadinessPage() {
           </table>
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <label className={`text-sm ${STRONG}`}><span className="block">Period start</span>
-              <input type="date" className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={period.start} onChange={(e) => setPeriod({ ...period, start: e.target.value })} /></label>
+              <DateInput compact className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={period.start} onChange={(e) => setPeriod({ ...period, start: e.target.value })} /></label>
             <label className={`text-sm ${STRONG}`}><span className="block">Period end</span>
-              <input type="date" className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={period.end} onChange={(e) => setPeriod({ ...period, end: e.target.value })} /></label>
+              <DateInput compact className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={period.end} onChange={(e) => setPeriod({ ...period, end: e.target.value })} /></label>
             <button type="button" disabled={!period.start || !period.end} onClick={() => run(s.scope_id)}
               className="rounded-md border border-slate-300 px-3 py-1 text-sm font-medium">Preview filing period (simulation)</button>
           </div>

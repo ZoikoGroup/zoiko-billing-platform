@@ -296,6 +296,55 @@ def other_tax_approvals(db: Session, organization_id: int) -> dict:
             "destination": "Tax governance"}
 
 
+def waiting_for_zoiko(db: Session, organization_id: int) -> dict:
+    """Tax setup requests of this organization that Zoiko decides and has not decided yet (28 Dec 2026, item 57): activations
+    past (or without) the organization's own check, regime changes, legal bases, e-invoice obligations and approved moves to
+    governed tax. Read-only, never added to the inbox total. An activation still waiting for the Finance Approver is in the inbox."""
+    from app.modules.tax.approval_fallback import has_finance_approver, routing_note
+    from app.modules.tax.einvoice_models import EInvoiceObligation
+    from app.modules.tax.models import EntityTaxLegalBasis, TaxRegimeChange
+    from app.modules.tax.tenant_migration import TenantRegimeMigration
+
+    org, proposed = organization_id, TenantApprovalStatus.PROPOSED
+    gov = "/billing/tax/governance"
+    out: list[dict] = []
+
+    def add(kind, row, title, summary, by, at, link, note=None):
+        out.append({"key": f"{kind}:{row.id}", "type": kind, "id": row.id, "title": title, "summary": summary,
+                    "created_by_id": by, "created_at": _plain(at), "note": note, "link": link})
+
+    has_fa = has_finance_approver(db, org)
+    for a in db.query(EntityTaxActivation).filter(EntityTaxActivation.organization_id == org, EntityTaxActivation.status == proposed):
+        if a.tenant_check_state == "pending" and has_fa:
+            continue
+        v = view_activation(a)
+        add("activation", a, "Tax activation request",
+            f"{v['jurisdiction_code'] or ''} {v['tax_type'] or ''}, {_enum_plain(v['transaction_class'], _CLASS_PLAIN)}, from {_plain(v['effective_from'])}".strip(),
+            a.proposed_by, a.created_at, f"{gov}/activations", routing_note(db, a))
+    for r in db.query(TaxRegimeChange).filter(TaxRegimeChange.organization_id == org, TaxRegimeChange.status == proposed):
+        add("regime_change", r, "Tax regime change", f"From {_words(r.from_regime)} to {_words(r.to_regime)}", r.proposed_by,
+            r.created_at, f"{gov}/regime")
+    for b in db.query(EntityTaxLegalBasis).filter(EntityTaxLegalBasis.organization_id == org, EntityTaxLegalBasis.status == proposed):
+        add("legal_basis", b, "Legal basis for charging tax without a registration", f"From {_plain(b.valid_from)}", b.recorded_by,
+            b.created_at, f"{gov}/registrations")
+    for o in db.query(EInvoiceObligation).filter(EInvoiceObligation.organization_id == org, EInvoiceObligation.status == proposed):
+        add("einvoice_obligation", o, "E-invoice obligation", f"From {_plain(o.effective_from)}", o.proposed_by, o.created_at,
+            f"{gov}/overview")
+    for m in db.query(TenantRegimeMigration).filter(TenantRegimeMigration.organization_id == org,
+                                                    TenantRegimeMigration.status == "APPROVED"):
+        add("regime_migration", m, "Move to governed tax", f"From {_plain(m.effective_date)}", m.requested_by, m.requested_at,
+            f"{gov}/country-setup")
+    names = _names(db, [i["created_by_id"] for i in out])
+    for i in out:
+        i["created_by"] = names.get(i["created_by_id"])
+    out.sort(key=lambda i: (i["created_at"] or "", i["key"]))
+    return {"count": len(out), "items": out, "link": f"{gov}/activations"}
+
+
+def _words(value) -> str:
+    return str(getattr(value, "name", value) or "").replace("_", " ").lower()
+
+
 def counts(items: list[dict]) -> dict:
     out = {t: 0 for t in TABS}
     for i in items:

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import useCapabilities from '../../../hooks/useCapabilities';
 import HRPage from '../../../components/HRPage';
 import { Button, DataTable, Modal, StickyFooter, useUnsavedChangesGuard } from '../../../components/billing-ui';
 import { customerApi, invoiceApi, paymentApi, contractApi, subscriptionApi, creditNoteApi, quoteApi, priceListApi } from '../../../service/billingService';
@@ -147,7 +148,7 @@ function nameErrorsFor(form, fields) {
   return errors;
 }
 
-function InlineEditField({ label, value, editing, onChange, type = 'text', required, error }) {
+function InlineEditField({ label, value, editing, onChange, type = 'text', required, error, autoFocus = false }) {
   if (!editing) {
     return (
       <div>
@@ -165,6 +166,7 @@ function InlineEditField({ label, value, editing, onChange, type = 'text', requi
         onChange={type === 'tel' ? phoneInput((e) => onChange(e.target.value)) : (e) => onChange(e.target.value)}
         required={required}
         aria-label={label}
+        autoFocus={autoFocus}
         aria-invalid={error ? true : undefined}
         className={`mt-1 block w-full rounded-lg border px-3 py-2 text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 ${error ? 'border-red-400' : 'border-slate-300'}`}
       />
@@ -256,6 +258,11 @@ export default function CustomerProfilePage() {
   const [noteFormError, setNoteFormError] = useState(null);
 
   const [editing, setEditing] = useState(false);
+  // ?edit=email ("Add email" on the customers list) opens the edit form at the email field, for whoever may edit.
+  const { can } = useCapabilities();
+  const wantsEmail = new URLSearchParams(useLocation().search).get('edit') === 'email' && can('billing_document.write');
+  const loadedId = customer?.id;
+  useEffect(() => { if (wantsEmail && loadedId) { setActiveTab('overview'); setEditing(true); } }, [wantsEmail, loadedId]);
   const [orgConfig, setOrgConfig] = useState(null);
   const [editForm, setEditForm] = useState({
     display_name: '', company_name: '', legal_name: '',
@@ -1369,7 +1376,7 @@ export default function CustomerProfilePage() {
             <div className="mb-8 pt-6 border-t border-slate-100">
               <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2 mb-4"><Mail size={16} className="text-brand-500" /> Contact Information</h4>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                <InlineEditField label="Email" value={editForm.email} editing={editing} onChange={(v) => setEditForm({ ...editForm, email: v })} type="email" />
+                <InlineEditField label="Email" autoFocus={wantsEmail} value={editForm.email} editing={editing} onChange={(v) => setEditForm({ ...editForm, email: v })} type="email" />
                 <InlineEditField label="Alternate Email" value={editing ? editForm.alternate_email : (customer?.alternate_email || '—')} editing={editing} onChange={(v) => setEditForm({ ...editForm, alternate_email: v })} type="email" />
                 <InlineEditField label="Phone" value={editForm.phone} editing={editing} onChange={(v) => setEditForm({ ...editForm, phone: v })} type="tel" error={profilePhoneError} />
                 <InlineEditField label="Mobile" value={editing ? editForm.mobile : (customer?.mobile || '—')} editing={editing} onChange={(v) => setEditForm({ ...editForm, mobile: v })} type="tel" error={profileMobileError} />

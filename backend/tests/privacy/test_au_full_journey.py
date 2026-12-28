@@ -66,7 +66,7 @@ def live(j, client_for):
     assert [i["result"] for i in items] == ["created"] * 4
     for i in items:
         ok(as_("checker").post(f"{T}/activations/{i['activation_id']}/check/approve", json={"reason": "ours"}))
-        ok(as_("tta").post(f"{T}/activations/{i['activation_id']}/approve", json={"reason": "checked"}))
+        ok(as_("tta").post(f"{T}/activations/{i['activation_id']}/approve", json={"reason": "checked and agreed"}))
     saas = _product(j, "SAASAU", "SaaS subscription")
     dig = next(c for c in ok(as_("maker").get(f"{CS}/tax-codes"))["items"] if c["code"] == "DIG")
     prop = ok(as_("maker").post(f"{CS}/products", json={"items": [{"product_id": saas.id, "tax_code_id": dig["tax_code_id"]}]}))

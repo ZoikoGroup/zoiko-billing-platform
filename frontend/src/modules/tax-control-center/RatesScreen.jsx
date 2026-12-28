@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Info, Plus } from "lucide-react";
@@ -9,7 +10,7 @@ import {
   listSourceRevisions, listStagedRates, stageRate, stagedRateAction,
 } from "./taxRegistryService";
 import {
-  ActionBar, CountryCell, CountryFilter, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL,
+  ActionBar, CountryCell, CountryFilter, CountryFlag, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL,
   ReasonModal, STRONG, ShowWithdrawn, WithdrawnNote, useWithdraw, StepLine, TaxStatusBadge, TaxTable, ValidationList, apiEnum, countryName, countryOfJurisdiction,
   dateInWords, errorNode, formatDateTime, formatRate, formatShortDateTime, humanize, personLabel, useApprovalVerdict, useCursorList,
   usePeopleNames, useReferenceList, useStepUp, useTaxPeople, withFieldLabels,
@@ -107,11 +108,24 @@ export function timelineEntries(cmp, staged) {
   ];
 }
 
+/** "United Kingdom VAT · STANDARD 20%", its status and number (28 Dec 2026, item 64). */
+export const rateLabel = (r) => `${r.component_code || countryName(r.country_code) || "Rate"} · ${r.tax_code} ${formatRate(r.rate_percent)} (staged rate #${r.id})`;
+export function RateTitle({ rate }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {rate.country_code && <CountryFlag code={rate.country_code} />}
+      <span>{rate.component_code || countryName(rate.country_code) || "Rate"} · {rate.tax_code} {formatRate(rate.rate_percent)}</span>
+      <TaxStatusBadge status={rate.status} />
+      <span className={`text-xs font-normal ${MUTED}`}>#{rate.id}</span>
+    </span>
+  );
+}
+
 function DateField({ id, label, value, onChange, required }) {
   const words = dateInWords(value);
   return (
     <Field label={label} htmlFor={id} required={required}>
-      <input id={id} type="date" className={FORM_CONTROL_CLASS} value={value} onChange={onChange} required={required}
+      <DateInput compact id={id} className={FORM_CONTROL_CLASS} value={value} onChange={onChange} required={required}
              aria-describedby={`${id}-words`} />
       <span id={`${id}-words`} className={`mt-1 block text-xs ${MUTED}`} data-testid="date-in-words">
         {words ? `${words} (year-month-day ${value})` : "Pick the date from the legal instrument."}
@@ -568,8 +582,8 @@ export default function RatesScreen({ user }) {
       <TaxTable caption="Staged rates" columns={columns} rows={rows} onOpen={setOpen}
                 empty={country || taxCode || status ? "No staged rates match these filters." : "No staged rates."} />
       <LoadMore list={list} noun="staged rates" />
-      <DetailModal open={Boolean(open)} onClose={() => setOpen(null)}
-                   title={open ? `Staged rate #${open.id}` : ""}
+      <DetailModal open={Boolean(open)} onClose={() => setOpen(null)} size="drawer" title={open && <RateTitle rate={open} />}
+                   label={open ? rateLabel(open) : ""}
                    description={open ? `${open.country_code ? `${countryName(open.country_code)} (${open.country_code}) · ` : ""}${open.component_code ? `${open.component_code} · ` : ""}${open.tax_code} · ${formatRate(open.rate_percent)}` : ""}>
         {open && <RateDetail staged={open} user={user} onChanged={refreshOpen}
                              onEdit={() => setForm({ existing: open })} onFill={() => setForm({ existing: open, fillEmpty: true })} />}

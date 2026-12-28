@@ -53,6 +53,7 @@ def list_approvals(tab: Optional[str] = Query(None), mine: bool = Query(False, d
     counts = {**approvals_inbox.counts(items), "mine": sum(1 for i in items if i["created_by_id"] == viewer.id)}
     return {"items": approvals_inbox.view_for(shown, viewer, db, organization_id), "counts": counts,
             "other_tax_approvals": approvals_inbox.other_tax_approvals(db, organization_id),
+            "waiting_for_zoiko": approvals_inbox.waiting_for_zoiko(db, organization_id),
             "fallback_banner": approval_fallback.banner_for(db, organization_id, viewer, items),
             "approver_situation": approval_fallback.situation_for(db, organization_id, viewer),
             "tabs": [{"key": t, "label": approvals_inbox.TAB_LABELS[t]} for t in approvals_inbox.TABS]}

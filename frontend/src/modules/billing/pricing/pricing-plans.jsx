@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { Tag, Search, Filter, X, ChevronDown, ArrowUpDown, RefreshCw, Download, Plus, AlertCircle, CheckCircle, Clock, Layers, Eye, Copy, Calendar } from "lucide-react";
@@ -740,12 +741,12 @@ export default function PricingPlansPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="pp-effective-from" className="block text-sm font-medium text-slate-700 mb-1">Effective From *</label>
-                  <input id="pp-effective-from" type="date" min={isEdit ? undefined : localToday()} value={data.effective_from || ""} onChange={(e) => onChange({ ...data, effective_from: e.target.value })}
+                  <DateInput id="pp-effective-from" min={isEdit ? undefined : localToday()} value={data.effective_from || ""} onChange={(e) => onChange({ ...data, effective_from: e.target.value })}
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 </div>
                 <div>
                   <label htmlFor="pp-effective-to" className="block text-sm font-medium text-slate-700 mb-1">Effective To</label>
-                  <input id="pp-effective-to" type="date" min={data.effective_from || undefined} value={data.effective_to || ""} onChange={(e) => onChange({ ...data, effective_to: e.target.value })}
+                  <DateInput id="pp-effective-to" min={data.effective_from || undefined} value={data.effective_to || ""} onChange={(e) => onChange({ ...data, effective_to: e.target.value })}
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
                 </div>
               </div>

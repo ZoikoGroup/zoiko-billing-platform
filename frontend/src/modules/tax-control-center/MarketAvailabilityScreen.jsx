@@ -5,7 +5,7 @@ import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal, Select } from "
 import { approveBlockedReason, canApproveTaxRegistry, canWriteTaxRegistry } from "./access";
 import {
   GATES, GATE_STATUSES, MODES, SUPPLY_LABELS, TRANSACTION_CLASSES, TRANSACTION_CLASS_LABELS, emptyGates, evidenceProblem, gateProblems,
-  mandatoryGates,
+  mandatoryGates, shortClassLabel,
 } from "./gates";
 import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
 import { RollbackControls } from "./RollbackControls";
@@ -14,7 +14,7 @@ import {
   listMarketAvailability, listRulePacks, listSourceRevisions, listTaxTypes,
 } from "./taxRegistryService";
 import {
-  ActionBar, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, DECISION_REASON_MIN, ReasonModal, STRONG, TaxStatusBadge,
+  ActionBar, CountryFlag, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL, DECISION_REASON_MIN, ReasonModal, STRONG, TaxStatusBadge,
   TaxTable, ValidationList, VersionTimeline, apiEnum, humanize, useApprovalVerdict, useCursorList, useReferenceList,
   ShowWithdrawn, WithdrawnNote, useStepUp, useWithdraw, errorNode, CountryCell, CountryFilter, countryOfJurisdiction } from "./shared";
 
@@ -30,6 +30,18 @@ const EDITABLE = ["PENDING_REVIEW", "VALIDATION_FAILED", "VALIDATED"];
 const opts = (values) => values.map((v) => ({ value: v, label: humanize(v) }));
 
 /** 28 Dec 2026, item 48: the tenant wizard's plain name, with the stored code small beside it. */
+/** "GB VAT · Digital services to businesses (#1)": what is open, not only its number (28 Dec 2026, item 64). */
+export const availabilityLabel = (v) => `${v.jurisdiction_code} ${v.tax_type} · ${shortClassLabel(v.transaction_class)} (#${v.id})`;
+export function AvailabilityTitle({ version }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <CountryFlag code={countryOfJurisdiction(version.jurisdiction_code)} />
+      <span>{availabilityLabel(version)}</span>
+      <TaxStatusBadge status={version.status} />
+    </span>
+  );
+}
+
 export function ClassLabel({ value }) {
   return (
     <span>
@@ -449,8 +461,8 @@ export default function MarketAvailabilityScreen({ user }) {
       <TaxTable caption="Market availability versions" columns={columns} rows={rows} onOpen={setOpen}
                 empty={country ? "No availability versions for this country (in the rows loaded)." : "No availability versions."} />
       <LoadMore list={list} noun="versions" />
-      <DetailModal open={Boolean(open)} onClose={() => setOpen(null)}
-                   title={open ? `Availability #${open.id}` : ""}>
+      <DetailModal open={Boolean(open)} onClose={() => setOpen(null)} size="drawer"
+                   title={open && <AvailabilityTitle version={open} />} label={open ? availabilityLabel(open) : ""}>
         {open && <AvailabilityDetail version={open} user={user} onEdit={() => setForm({ existing: open })}
                                      onChanged={(updated) => { setOpen(updated); list.reload(); }} />}
       </DetailModal>

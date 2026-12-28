@@ -167,31 +167,65 @@ export function Button({
  * OverflowMenu — "⋯" button + menu of secondary actions
  * ------------------------------------------------------------------ */
 
-// items: [{ key?, label, icon?, onClick, disabled?, danger? }]. direction="up"
-// opens the menu above the trigger (for bars pinned to the bottom). Esc and an
-// outside tap close it; arrow keys move between items; focus returns to the
-// trigger on Esc. Used by PageHeader on phones and available to pages.
+// Where a fixed menu goes: under its button, or above it when there is no room below, always inside the window.
+export function menuPlace(button, menu, view, { align = "right", direction = "down" } = {}) {
+  const gap = 8;
+  const below = view.height - button.bottom - gap;
+  const above = button.top - gap;
+  const up = direction === "up" ? above >= menu.height || above >= below : below < menu.height && above > below;
+  const top = up ? button.top - gap - menu.height : button.bottom + gap;
+  const left = align === "left" ? button.left : button.right - menu.width;
+  return { up, top: Math.max(gap, Math.min(top, Math.max(gap, view.height - menu.height - gap))),
+           left: Math.max(gap, Math.min(left, Math.max(gap, view.width - menu.width - gap))) };
+}
+
+// items: [{ key?, label, icon?, onClick, disabled?, danger? }]. The menu is drawn in a portal above the page, so a table's
+// scroll box or a card's rounded corners can never cut it off (28 Dec 2026, item 51); it opens upward when there is no room
+// below (direction="up" prefers that). Esc and an outside tap close it; arrow keys, Home and End move between items; focus
+// goes into the menu when it opens and back to the button when it closes. Used by PageHeader on phones and by pages.
 export function OverflowMenu({ items = [], label = "More actions", align = "right", direction = "down", className = "" }) {
   const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState(null);
   const rootRef = useRef(null);
   const buttonRef = useRef(null);
+  const menuRef = useRef(null);
   const menuId = useId();
+
+  const close = (refocus = true) => {
+    setOpen(false);
+    if (refocus) buttonRef.current?.focus();
+  };
+
+  useLayoutEffect(() => {
+    if (!open) { setPlace(null); return undefined; }
+    const put = () => {
+      const button = buttonRef.current?.getBoundingClientRect();
+      const menu = menuRef.current;
+      if (!button || !menu) return;
+      setPlace(menuPlace(button, { width: menu.offsetWidth, height: menu.offsetHeight },
+        { width: window.innerWidth, height: window.innerHeight }, { align, direction }));
+    };
+    put();
+    window.addEventListener("resize", put);
+    window.addEventListener("scroll", put, true);       // any scrolling box, not only the window
+    return () => {
+      window.removeEventListener("resize", put);
+      window.removeEventListener("scroll", put, true);
+    };
+  }, [open, align, direction]);
 
   useEffect(() => {
     if (!open) return undefined;
     const onPointer = (e) => {
-      if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
+      if (!rootRef.current?.contains(e.target) && !menuRef.current?.contains(e.target)) close(false);
     };
     const onKey = (e) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        buttonRef.current?.focus();
-      }
+      if (e.key === "Escape") { e.stopPropagation(); close(); }
     };
     document.addEventListener("mousedown", onPointer);
     document.addEventListener("touchstart", onPointer);
     document.addEventListener("keydown", onKey);
-    rootRef.current?.querySelector('[role="menuitem"]:not([disabled])')?.focus();
+    menuRef.current?.querySelector('[role="menuitem"]:not([disabled])')?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("touchstart", onPointer);
@@ -200,12 +234,14 @@ export function OverflowMenu({ items = [], label = "More actions", align = "righ
   }, [open]);
 
   const onMenuKeyDown = (e) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    if (e.key === "Tab") { e.preventDefault(); close(); return; }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
-    const entries = Array.from(rootRef.current?.querySelectorAll('[role="menuitem"]:not([disabled])') || []);
+    const entries = Array.from(menuRef.current?.querySelectorAll('[role="menuitem"]:not([disabled])') || []);
     if (!entries.length) return;
     const at = entries.indexOf(document.activeElement);
-    const next = e.key === "ArrowDown" ? (at + 1) % entries.length : (at - 1 + entries.length) % entries.length;
+    const next = { ArrowDown: (at + 1) % entries.length, ArrowUp: (at - 1 + entries.length) % entries.length, Home: 0,
+      End: entries.length - 1 }[e.key];
     entries[next].focus();
   };
 
@@ -224,13 +260,17 @@ export function OverflowMenu({ items = [], label = "More actions", align = "righ
       >
         <MoreHorizontal size={18} />
       </button>
-      {open && (
+      {open && createPortal(
         <div
           id={menuId}
+          ref={menuRef}
           role="menu"
           aria-label={label}
+          data-direction={place?.up ? "up" : "down"}
           onKeyDown={onMenuKeyDown}
-          className={`absolute ${align === "left" ? "left-0" : "right-0"} ${direction === "up" ? "bottom-full mb-2" : "mt-2"} z-50 w-56 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl`}
+          onClick={(e) => e.stopPropagation()}
+          style={{ top: place?.top ?? 0, left: place?.left ?? 0 }}
+          className="fixed z-[120] max-h-[calc(100vh-1rem)] w-64 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 text-left shadow-xl"
         >
           {items.map((item) => {
             const ItemIcon = item.icon;
@@ -241,7 +281,7 @@ export function OverflowMenu({ items = [], label = "More actions", align = "righ
                 role="menuitem"
                 disabled={item.disabled}
                 onClick={() => {
-                  setOpen(false);
+                  close();                 // focus is back on the button first, so a dialog it opens returns there too
                   item.onClick?.();
                 }}
                 className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:cursor-not-allowed disabled:opacity-50 ${
@@ -253,7 +293,8 @@ export function OverflowMenu({ items = [], label = "More actions", align = "righ
               </button>
             );
           })}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
@@ -1681,13 +1722,23 @@ export function Field({ label, htmlFor, required, error, hint, children, classNa
   );
 }
 
+// A chosen label longer than this may not fit one line of a narrow field, so it is wrapped (28 Dec 2026, item 65).
+const LONG_LABEL = 20;
+
 export function Select({ value, onChange, options = [], placeholder = "All", className = "", ...rest }) {
+  const chosen = options.find((o) => String(o.value) === String(value ?? ""))?.label ?? placeholder;
+  const label = typeof chosen === "string" ? chosen : "";
+  // A native select shows one cut-off line. For a long label the same text is drawn, wrapped, by the box behind it (as CSS
+  // content, so it is not read out twice) and the select lies over it with see-through text. The full text is also the title.
+  const long = label.length > LONG_LABEL;
   return (
-    <div className={`relative ${className}`}>
+    <div data-label={long ? label : undefined}
+      className={`relative ${className} ${long ? `rounded-xl bg-white before:block before:min-h-[2.625rem] before:whitespace-normal before:wrap-break-word before:py-2.5 before:pl-3.5 before:pr-9 before:text-sm before:content-[attr(data-label)] ${rest.disabled ? "before:text-slate-500" : "before:text-slate-700"}` : ""}`}>
       <select
+        title={label || undefined}
         value={value ?? ""}
         onChange={(e) => onChange?.(e.target.value)}
-        className="w-full cursor-pointer appearance-none rounded-xl border border-slate-200 bg-white py-2.5 pl-3.5 pr-9 text-sm text-slate-700 transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:cursor-not-allowed disabled:border-dashed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-500"
+        className={`${long ? "absolute inset-0 h-full !bg-transparent !text-transparent [&>option]:text-slate-800" : ""} w-full cursor-pointer appearance-none rounded-xl border border-slate-200 bg-white py-2.5 pl-3.5 pr-9 text-sm text-slate-700 transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:cursor-not-allowed disabled:border-dashed disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-500`}
         {...rest}
       >
         {placeholder && <option value="">{placeholder}</option>}

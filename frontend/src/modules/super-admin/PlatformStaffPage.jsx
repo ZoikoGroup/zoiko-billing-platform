@@ -1,17 +1,18 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { Ban, KeyRound, Link2, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { Ban, KeyRound, Link2, PencilLine, ShieldCheck, UserPlus, Users } from "lucide-react";
 
 import { getStoredUser } from "../../api/client";
 import { Button, HubTabs, OverflowMenu, PageHeader } from "../../components/billing-ui";
 import { EmptyState, Skeleton, StatusPill } from "../../components/saas-ui";
 import { ErrorState } from "../../components/billing-shared";
+import useMediaQuery from "../../hooks/useMediaQuery";
 import { useMfaSettings } from "../../service/mfaSettings";
-import { PLATFORM_ROLE_LABELS, platformRolesOf } from "../../config/roles";
+import { platformRolesOf } from "../../config/roles";
 import { listPlatformUsers, listRoleChanges } from "../../service/platformRoleService";
 import {
   approveStaffInvite, copyStaffInviteLink, createStaffSetupLink, getStaffInviteConfig, listStaffInvites, rejectStaffInvite, requestStaffInvite, resendStaffInvite,
-  setStaffActive, withdrawStaffInvite,
+  setStaffActive, setStaffDisplayName, withdrawStaffInvite,
 } from "../../service/staffInviteService";
 import { useStepUp } from "../tax-control-center/shared";
 import ApprovalReadinessPanel from "./ApprovalReadinessPanel";
@@ -19,11 +20,13 @@ import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
 import RoleChangeReviewDialog from "./RoleChangeReviewDialog";
 import { changeSummary } from "./roleChangeText";
 import SetupLinkDialog from "./SetupLinkDialog";
+import StaffDisplayNameDialog from "./StaffDisplayNameDialog";
 import StaffInvitePanel from "./StaffInvitePanel";
 import StaffReasonDialog from "./StaffReasonDialog";
+import StaffRoleChips from "./StaffRoleChips";
 import {
-  DEACTIVATE_MIN_REASON, INVITE_STATUS_LABEL, REJECT_MIN_REASON, accountStatus, adminShortfallWarning, displayName, exactTime, initialsOf, inviteTab,
-  lastSignIn,
+  DEACTIVATE_MIN_REASON, INVITE_STATUS_LABEL, REJECT_MIN_REASON, accountStatus, adminShortfallWarning, exactTime, initialsOf, inviteTab,
+  lastSignIn, passwordLinkLabel, staffIdentity,
 } from "./staffPageText";
 
 /* Zoiko staff (22 Dec 2026; redesigned 24 Dec 2026 as a team page). Staff accounts first, then invitations by state.
@@ -36,75 +39,91 @@ export const SUBTITLE = "People who can manage the Zoiko Billing platform.";
 const EMPTY_FORM = { first_name: "", last_name: "", email: "", roles: [], reason: "" };
 const holds = (u) => (Array.isArray(u.platform_roles) && u.platform_roles.length ? u.platform_roles : u.platform_role ? [u.platform_role] : []);
 
-function RoleChips({ roles }) {
-  if (!roles.length) return <span className="text-xs text-slate-500">No platform role</span>;
-  return (
-    <ul className="flex flex-wrap gap-1" aria-label="Platform roles">
-      {roles.map((r) => (
-        <li key={r} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">{PLATFORM_ROLE_LABELS[r] || r}</li>
-      ))}
-    </ul>
-  );
-}
-
 function Person({ user, isMe }) {
+  const { main, sub } = staffIdentity(user);        // the email leads when the name is generic ("Platform Admin")
   return (
     <div className="flex min-w-0 items-center gap-3">
       <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-semibold text-blue-800">{initialsOf(user)}</span>
       <div className="min-w-0">
         <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-slate-900">
-          <span className="break-words">{displayName(user)}</span>
+          <span className="min-w-0 wrap-anywhere">{main}</span>
           {isMe ? <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-200">You</span> : null}
         </p>
-        <p className="break-all text-xs text-slate-600">{user.email}</p>
+        {sub ? <p className="wrap-anywhere text-xs text-slate-600">{sub}</p> : null}
       </div>
     </div>
   );
 }
 
-function StaffRow({ user, me, busy, pendingFor, onSetupLink, onEditRoles, onDeactivate, onReview }) {
+function menuFor(user, { me, busy, pending, onSetupLink, onEditRoles, onDeactivate, onReview, onRename }) {
   const isMe = user.id === me.id;
-  const status = accountStatus(user);
-  const active = status.key !== "deactivated";
-  const pending = pendingFor ? pendingFor(user.id) : null;
-  const items = [
+  const active = accountStatus(user).key !== "deactivated";
+  const link = active && !isMe ? passwordLinkLabel(user) : null;
+  return [
     ...(pending ? [{ key: "review", label: "Review pending change", icon: ShieldCheck, onClick: () => onReview(pending) }] : []),
-    ...(active && !isMe ? [{ key: "link", label: "Copy password setup link", icon: Link2, onClick: () => onSetupLink(user), disabled: busy }] : []),
+    ...(link ? [{ key: "link", label: link, icon: Link2, onClick: () => onSetupLink(user), disabled: busy }] : []),
     { key: "roles", label: "Edit roles", icon: KeyRound, onClick: () => onEditRoles(user) },
+    { key: "name", label: "Set display name", icon: PencilLine, onClick: () => onRename(user), disabled: busy },
     ...(active && !isMe ? [{ key: "off", label: "Deactivate", icon: Ban, danger: true, onClick: () => onDeactivate(user), disabled: busy }] : []),
   ];
+}
+
+function StatusCell({ user, pending }) {
+  const status = accountStatus(user);
   return (
-    <tr className="border-t border-slate-100 align-middle" data-staff-row={user.id}>
-      <td className="px-4 py-3">
-        <Person user={user} isMe={isMe} />
-        <div className="mt-2 md:hidden"><RoleChips roles={holds(user)} /></div>
-        <p className="mt-1 text-xs text-slate-600 md:hidden" title={exactTime(user.last_login_at)}>Last sign-in: {lastSignIn(user.last_login_at)}</p>
-      </td>
-      <td className="hidden px-4 py-3 md:table-cell"><RoleChips roles={holds(user)} /></td>
-      <td className="px-4 py-3">
-        <span className="flex flex-col items-start gap-1">
-          <StatusPill tone={status.tone}>{status.label}</StatusPill>
-          {pending ? <StatusPill tone="amber" title={changeSummary(pending)} data-testid="staff-pending-approval">Pending approval</StatusPill> : null}
-        </span>
-      </td>
-      <td className="hidden whitespace-nowrap px-4 py-3 text-sm text-slate-700 md:table-cell" title={exactTime(user.last_login_at)}>{lastSignIn(user.last_login_at)}</td>
+    <span className="flex flex-col items-start gap-1">
+      <StatusPill tone={status.tone}>{status.label}</StatusPill>
+      {pending ? <StatusPill tone="amber" title={changeSummary(pending)} data-testid="staff-pending-approval">Pending approval</StatusPill> : null}
+    </span>
+  );
+}
+
+function StaffRow({ user, ...props }) {
+  const pending = props.pendingFor ? props.pendingFor(user.id) : null;
+  return (
+    <tr className="border-t border-slate-100 align-top" data-staff-row={user.id}>
+      <td className="px-4 py-3"><Person user={user} isMe={user.id === props.me.id} /></td>
+      <td className="px-4 py-3"><StaffRoleChips roles={holds(user)} who={user.email} /></td>
+      <td className="px-4 py-3"><StatusCell user={user} pending={pending} /></td>
+      <td className="px-4 py-3 text-sm text-slate-700" title={exactTime(user.last_login_at)}>{lastSignIn(user.last_login_at)}</td>
       <td className="px-2 py-3 text-right">
-        <OverflowMenu label={`Actions for ${user.email}`} items={items} className="inline-block" />
+        <OverflowMenu label={`Actions for ${user.email}`} items={menuFor(user, { ...props, pending })} className="inline-block" />
       </td>
     </tr>
   );
 }
 
-function StaffTable({ rows, caption, ...rowProps }) {
+/** Under 1024px: a card per person, with the status and last sign-in in plain sight (item 52). */
+function StaffCard({ user, ...props }) {
+  const pending = props.pendingFor ? props.pendingFor(user.id) : null;
   return (
-    <table className="w-full text-sm">
+    <li className="space-y-3 border-t border-slate-100 px-4 py-3" data-staff-row={user.id}>
+      <div className="flex items-start justify-between gap-2">
+        <Person user={user} isMe={user.id === props.me.id} />
+        <OverflowMenu label={`Actions for ${user.email}`} items={menuFor(user, { ...props, pending })} className="shrink-0" />
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <StatusCell user={user} pending={pending} />
+        <p className="text-xs text-slate-600" title={exactTime(user.last_login_at)}>Last sign-in: {lastSignIn(user.last_login_at)}</p>
+      </div>
+      <StaffRoleChips roles={holds(user)} who={user.email} />
+    </li>
+  );
+}
+
+function StaffTable({ rows, caption, ...rowProps }) {
+  const narrow = useMediaQuery("(max-width: 1023.98px)");
+  if (narrow) return <ul aria-label={caption} data-testid="staff-cards">{rows.map((u) => <StaffCard key={u.id} user={u} {...rowProps} />)}</ul>;
+  return (
+    <table className="w-full table-fixed text-sm" data-testid="staff-table">
       <caption className="sr-only">{caption}</caption>
+      <colgroup><col className="w-[32%]" /><col /><col className="w-36" /><col className="w-32" /><col className="w-16" /></colgroup>
       <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
         <tr>
           <th scope="col" className="px-4 py-2">Person</th>
-          <th scope="col" className="hidden px-4 py-2 md:table-cell">Roles</th>
+          <th scope="col" className="px-4 py-2">Roles</th>
           <th scope="col" className="px-4 py-2">Status</th>
-          <th scope="col" className="hidden px-4 py-2 md:table-cell">Last sign-in</th>
+          <th scope="col" className="px-4 py-2">Last sign-in</th>
           <th scope="col" className="px-2 py-2"><span className="sr-only">Actions</span></th>
         </tr>
       </thead>
@@ -122,7 +141,7 @@ function InviteRow({ invite, me, config, busy, onApprove, onReject, onWithdraw, 
       <div className="min-w-0 space-y-1">
         <p className="text-sm font-medium text-slate-900">{invite.first_name} {invite.last_name} <StatusPill tone={tone} className="ml-1 align-middle">{label}</StatusPill></p>
         <p className="break-all text-xs text-slate-600">{invite.email}</p>
-        <RoleChips roles={invite.roles || []} />
+        <StaffRoleChips roles={invite.roles || []} who={invite.email} />
         {invite.status === "pending" && mine && !config?.owner_bootstrap_available
           ? <p className="text-xs text-slate-600">Another administrator must approve.</p> : null}
       </div>
@@ -183,6 +202,7 @@ export default function PlatformStaffPage() {
   const [linkDialog, setLinkDialog] = useState(null);                  // { link, email, kind, emailed }: shown once, cleared on close
   const [tab, setTab] = useState("pending");
   const [deactivating, setDeactivating] = useState(null);
+  const [renaming, setRenaming] = useState(null);
   const [rejecting, setRejecting] = useState(null);
   const [dialogError, setDialogError] = useState(null);
   const [changes, setChanges] = useState([]);                          // held platform-role grants (24 Dec 2026)
@@ -250,7 +270,7 @@ export default function PlatformStaffPage() {
   };
 
   // You first, then by name: the row you most often look for is your own.
-  const sorted = [...staff].sort((x, y) => (y.id === me.id) - (x.id === me.id) || displayName(x).localeCompare(displayName(y)));
+  const sorted = [...staff].sort((x, y) => (y.id === me.id) - (x.id === me.id) || staffIdentity(x).main.localeCompare(staffIdentity(y).main));
   const activeStaff = sorted.filter((u) => accountStatus(u).key !== "deactivated");
   const deactivated = sorted.filter((u) => accountStatus(u).key === "deactivated");
   const byTab = { pending: [], approved: [], closed: [] };
@@ -261,6 +281,7 @@ export default function PlatformStaffPage() {
     onReview: (c) => setReviewing(c),
     onSetupLink: (u) => showLink(() => createStaffSetupLink(u.id), "setup", u.email),
     onEditRoles: (u) => navigate(`/super-admin/platform-roles?user=${u.id}`),
+    onRename: (u) => { setDialogError(null); setRenaming(u); },
     onDeactivate: (u) => { setDialogError(null); setDeactivating(u); },
   };
   const inviteProps = {
@@ -337,12 +358,14 @@ export default function PlatformStaffPage() {
       <StaffInvitePanel open={panelOpen} config={config} form={form} setForm={setForm} emailError={emailError} setEmailError={setEmailError}
         busy={busy} error={panelError} staffMfa={staffRequired} onSubmit={submitInvite} onClose={() => setPanelOpen(false)} />
       <StaffReasonDialog open={Boolean(deactivating)} busy={busy} error={dialogError} minLength={DEACTIVATE_MIN_REASON}
-        title={deactivating ? `Deactivate ${displayName(deactivating)}?` : ""}
-        description={deactivating ? `${deactivating.email} will no longer be able to sign in. Recorded in the audit log.` : ""}
+        title={deactivating ? `Deactivate ${deactivating.email}?` : ""}
+        description={deactivating ? `${staffIdentity(deactivating).sub && staffIdentity(deactivating).main !== deactivating.email ? staffIdentity(deactivating).main : "This person"} will no longer be able to sign in. Recorded in the audit log.` : ""}
         warning={deactivating ? adminShortfallWarning(deactivating, staff) : null}
         confirmLabel="Deactivate account"
         onCancel={() => setDeactivating(null)}
         onConfirm={(reason) => runInDialog(() => setStaffActive(deactivating.id, false, reason), "Account deactivated.", () => setDeactivating(null))} />
+      <StaffDisplayNameDialog user={renaming} busy={busy} error={dialogError} onCancel={() => setRenaming(null)}
+        onSave={(names) => runInDialog(() => setStaffDisplayName(renaming.id, names), "Display name saved.", () => setRenaming(null))} />
       <StaffReasonDialog open={Boolean(rejecting)} busy={busy} error={dialogError} minLength={REJECT_MIN_REASON}
         title={rejecting ? `Reject the invitation for ${rejecting.email}?` : ""}
         description="No account is created and no email is sent."

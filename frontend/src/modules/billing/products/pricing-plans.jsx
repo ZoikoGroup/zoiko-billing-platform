@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DollarSign, Search, Filter, X, RefreshCw, Plus, AlertCircle, CheckCircle, Clock, Layers, Trash2, Pencil, ChevronDown, LayoutGrid, List, Sparkles, Check, BadgeCheck, Gift, Zap, CalendarClock, PauseCircle } from "lucide-react";
@@ -660,13 +661,13 @@ export default function ProductPricingPlansPage() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Effective From *</label>
-                <input type="date" min={editPlan?.effective_from && editPlan.effective_from < localToday() ? editPlan.effective_from : localToday()} value={formData.effective_from} onChange={(e) => setFormData((p) => ({ ...p, effective_from: e.target.value }))}
+                <DateInput min={editPlan?.effective_from && editPlan.effective_from < localToday() ? editPlan.effective_from : localToday()} value={formData.effective_from} onChange={(e) => setFormData((p) => ({ ...p, effective_from: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Effective To</label>
-              <input type="date" min={formData.effective_from || undefined} value={formData.effective_to} onChange={(e) => setFormData((p) => ({ ...p, effective_to: e.target.value }))}
+              <DateInput min={formData.effective_from || undefined} value={formData.effective_to} onChange={(e) => setFormData((p) => ({ ...p, effective_to: e.target.value }))}
                 className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30" />
             </div>
           </div>

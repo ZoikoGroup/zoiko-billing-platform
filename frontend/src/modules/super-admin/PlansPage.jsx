@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -307,10 +308,10 @@ function PlanForm({ form, setForm, submitting, error, onCancel, onSubmit, editin
       </Field>
       <div className="hidden sm:block" aria-hidden="true" />
       <Field label="Effective from" htmlFor="pp-from">
-        <input id="pp-from" type="date" value={form.effective_from} onChange={set("effective_from")} className={FORM_CONTROL_CLASS} />
+        <DateInput id="pp-from" value={form.effective_from} onChange={set("effective_from")} className={FORM_CONTROL_CLASS} />
       </Field>
       <Field label="Effective to" htmlFor="pp-to">
-        <input id="pp-to" type="date" value={form.effective_to} min={form.effective_from || undefined} onChange={set("effective_to")} className={FORM_CONTROL_CLASS} />
+        <DateInput id="pp-to" value={form.effective_to} min={form.effective_from || undefined} onChange={set("effective_to")} className={FORM_CONTROL_CLASS} />
       </Field>
       <Field label="Features (JSON)" htmlFor="pp-features" hint={'Optional feature flags as a JSON object, e.g. {"api_access": true}'} className="sm:col-span-2">
         <textarea

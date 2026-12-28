@@ -20,6 +20,9 @@ vi.mock("../../../service/billingService", () => ({
   },
 }));
 
+const caps = vi.hoisted(() => ({ write: true }));
+vi.mock("../../../hooks/useCapabilities", () => ({ default: () => ({ can: (n) => (n === "billing_document.write" ? caps.write : true) }) }));
+
 import CustomerListPage from "./customer-list";
 import { customerApi } from "../../../service/billingService";
 
@@ -61,6 +64,21 @@ describe("CustomerListPage", () => {
     expect(customerApi.list).toHaveBeenCalledWith(
       expect.objectContaining({ page: 1, per_page: 15, sort_by: "company_name", sort_order: "asc" })
     );
+  });
+
+  it("item 63: a customer with no email has an Add email link to its edit form, for roles that may edit only", async () => {
+    customerApi.list.mockResolvedValue({ items: [CUSTOMERS[0], { ...CUSTOMERS[1], email: null }], total: 2 });
+    caps.write = true;
+    const first = renderWithRouter(<CustomerListPage />);
+    const link = await screen.findByRole("link", { name: "Add email for Globex" });
+    expect(link).toHaveAttribute("href", "/billing/customers/2?edit=email");
+    expect(screen.queryByRole("link", { name: "Add email for Acme Corp" })).toBeNull();
+    first.unmount();
+    caps.write = false;
+    renderWithRouter(<CustomerListPage />);
+    await screen.findByText("Globex");
+    expect(screen.queryByRole("link", { name: /Add email/ })).toBeNull();
+    caps.write = true;
   });
 
   it("has no accessibility violations once the list has loaded (axe-core)", async () => {

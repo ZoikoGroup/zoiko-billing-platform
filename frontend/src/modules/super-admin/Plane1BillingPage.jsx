@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -1865,7 +1866,7 @@ export default function Plane1BillingPage() {
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Valid until">
-            <input type="date" className={FORM_CONTROL_CLASS} value={createQuoteForm.valid_until} onChange={(e) => setCreateQuoteForm((f) => ({ ...f, valid_until: e.target.value }))} />
+            <DateInput className={FORM_CONTROL_CLASS} value={createQuoteForm.valid_until} onChange={(e) => setCreateQuoteForm((f) => ({ ...f, valid_until: e.target.value }))} />
           </Field>
           <Field label="Currency" required hint="3-letter code, e.g. USD">
             <input
@@ -2018,7 +2019,7 @@ export default function Plane1BillingPage() {
         submitLabel="Convert"
       >
         <Field label="Due date" hint="Optional">
-          <input type="date" className={FORM_CONTROL_CLASS} value={convertDueDate} onChange={(e) => setConvertDueDate(e.target.value)} />
+          <DateInput className={FORM_CONTROL_CLASS} value={convertDueDate} onChange={(e) => setConvertDueDate(e.target.value)} />
         </Field>
       </FormModal>
 
@@ -2044,10 +2045,10 @@ export default function Plane1BillingPage() {
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Issue date">
-            <input type="date" className={FORM_CONTROL_CLASS} value={createInvoiceForm.issue_date} onChange={(e) => setCreateInvoiceForm((f) => ({ ...f, issue_date: e.target.value }))} />
+            <DateInput className={FORM_CONTROL_CLASS} value={createInvoiceForm.issue_date} onChange={(e) => setCreateInvoiceForm((f) => ({ ...f, issue_date: e.target.value }))} />
           </Field>
           <Field label="Due date">
-            <input type="date" className={FORM_CONTROL_CLASS} value={createInvoiceForm.due_date} onChange={(e) => setCreateInvoiceForm((f) => ({ ...f, due_date: e.target.value }))} />
+            <DateInput className={FORM_CONTROL_CLASS} value={createInvoiceForm.due_date} onChange={(e) => setCreateInvoiceForm((f) => ({ ...f, due_date: e.target.value }))} />
           </Field>
         </div>
         <Field label="Currency" required hint="3-letter code, e.g. USD">

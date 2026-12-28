@@ -45,6 +45,11 @@ def _company(w, client, code="UK2", country="GB", **over):
     return r.json()["id"]
 
 
+def _rows(step):
+    """This company's rows and the rest of the organization's (item 58: they are listed apart)."""
+    return step["items"] + step["others"]["items"]
+
+
 def _status(client, country="GB"):
     return next(c for c in client.get(f"{BASE}/countries").json()["items"] if c["country"] == country)
 
@@ -213,7 +218,7 @@ def test_products_without_an_approved_code_are_listed_and_proposed_in_bulk_never
     db.add(p)
     db.commit()
     step = client.get(f"{BASE}/GB", params={"seller_entity_id": cs["uk"].id}).json()["steps"]["products"]
-    assert [i["product_id"] for i in step["items"]] == [p.id] and step["items"][0]["state"] == "missing"
+    assert [i["product_id"] for i in _rows(step)] == [p.id] and _rows(step)[0]["state"] == "missing"
     assert db.query(ProductTaxClassification).filter(ProductTaxClassification.product_id == p.id).count() == 0
     codes = client.get(f"{BASE}/tax-codes").json()["items"]
     dig = next(c for c in codes if c["code"] == "DIG")
@@ -224,7 +229,7 @@ def test_products_without_an_approved_code_are_listed_and_proposed_in_bulk_never
     row = db.query(ProductTaxClassification).filter(ProductTaxClassification.product_id == p.id).one()
     assert row.status == TenantApprovalStatus.PROPOSED                    # the Finance Approver still decides
     step = client.get(f"{BASE}/GB", params={"seller_entity_id": cs["uk"].id}).json()["steps"]["products"]
-    assert step["items"][0]["state"] == "waiting"
+    assert _rows(step)[0]["state"] == "waiting"
 
 
 def test_bulk_requests_are_limited_to_200_rows(cs, client_for):
@@ -240,7 +245,7 @@ def test_customers_without_a_confirmed_address_are_confirmed_by_a_person_and_a_m
     c.billing_country = "United Kingdom"
     db.commit()
     step = client.get(f"{BASE}/GB", params={"seller_entity_id": cs["uk"].id}).json()["steps"]["customers"]
-    item = next(i for i in step["items"] if i["customer_id"] == c.id)
+    item = next(i for i in _rows(step) if i["customer_id"] == c.id)
     assert item["suggested"]["country_code"] == "GB" and step["warning_only"] is True
     assert db.query(CustomerTaxAddress).filter(CustomerTaxAddress.customer_id == c.id).count() == 0   # not automatic
     res = client.post(f"{BASE}/customers", json={"items": [
@@ -251,4 +256,4 @@ def test_customers_without_a_confirmed_address_are_confirmed_by_a_person_and_a_m
     addr = db.query(CustomerTaxAddress).filter(CustomerTaxAddress.customer_id == c.id).one()
     assert (addr.country_code, addr.role.name) == ("GB", "BILLING")
     step = client.get(f"{BASE}/GB", params={"seller_entity_id": cs["uk"].id}).json()["steps"]["customers"]
-    assert c.id not in [i["customer_id"] for i in step["items"]]
+    assert c.id not in [i["customer_id"] for i in _rows(step)]

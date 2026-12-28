@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { User, FileText, Package, Calculator, Eye, Send,
@@ -765,7 +766,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Start Date *</label>
-          <input type="date" value={form.start_date}
+          <DateInput value={form.start_date}
             onChange={(e) => setForm((p) => ({ ...p, start_date: e.target.value }))}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </div>
@@ -785,7 +786,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">End Date</label>
-          <input type="date" value={form.end_date}
+          <DateInput value={form.end_date}
             onChange={(e) => setForm((p) => ({ ...p, end_date: e.target.value }))}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </div>
@@ -1067,7 +1068,7 @@ export default function ContractCreateWizardPage({ onClose, onCreated }) {
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Next Billing Date</label>
-          <input type="date" value={form.start_date}
+          <DateInput value={form.start_date}
             className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm bg-slate-50" readOnly />
         </div>
       </div>

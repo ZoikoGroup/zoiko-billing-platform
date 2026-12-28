@@ -174,13 +174,13 @@ def test_a_new_factor_cannot_approve_tenant_tax_changes_until_the_delay(db_sessi
     secret, _codes = enrol(db_session, user)
     change = TenantTaxService(db_session).request_regime(w["org"].id, w["maker"].id, w["entity"].id,
                                                          EntityTaxRegime.LEGACY_MANUAL, "pilot ended")
-    refused = client_for(user).post(f"{T}/regime-changes/{change.id}/approve", json={"code": code(secret)})
+    refused = client_for(user).post(f"{T}/regime-changes/{change.id}/approve", json={"reason": "checked and agreed", "code": code(secret)})
     assert refused.status_code == 400 and refused.json()["error"] == "TAX_MFA_FACTOR_COOLING_OFF"
     assert db_session.query(PlatformAuditLog).filter(
         PlatformAuditLog.action == PlatformAuditAction.MFA_STEP_UP_REFUSED_NEW_FACTOR,
         PlatformAuditLog.actor_id == user.id).count() == 1
     age(db_session, user, 25)
-    ok = client_for(user).post(f"{T}/regime-changes/{change.id}/approve", json={"code": code(secret)})
+    ok = client_for(user).post(f"{T}/regime-changes/{change.id}/approve", json={"reason": "checked and agreed", "code": code(secret)})
     assert ok.status_code == 200, ok.text
 
 

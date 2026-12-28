@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import { useCallback, useEffect, useId, useState } from "react";
 
 import { Field, FORM_CONTROL_CLASS, FormModal } from "../../components/billing-ui";
@@ -59,7 +60,7 @@ function SignModal({ target, onClose, onSubmit, busy, error }) {
       )}
       {(result === "PASS" || result === "NOT_APPLICABLE") && (
         <Field label="Approval expires on" htmlFor={`${id}-x`} hint="Default 90 days, at most 366.">
-          <input id={`${id}-x`} type="date" className={FORM_CONTROL_CLASS} value={expires} onChange={(e) => setExpires(e.target.value)} />
+          <DateInput id={`${id}-x`} className={FORM_CONTROL_CLASS} value={expires} onChange={(e) => setExpires(e.target.value)} />
         </Field>
       )}
     </FormModal>

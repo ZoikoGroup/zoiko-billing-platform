@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -94,7 +95,7 @@ export default function MigrationPanel({ entity, user }) {
           {isAdmin && !open && (
             <form className="mt-3 grid gap-2 sm:grid-cols-[10rem_1fr_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); act(() => requestMigration({ seller_entity_id: entity.id, effective_date: date, reason: reason.trim() }), "Request sent to your Finance Approver."); }}>
               <div><label htmlFor={`${id}-d`} className="block text-xs font-medium">Effective date</label>
-                <input id={`${id}-d`} type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" /></div>
+                <DateInput id={`${id}-d`} value={date} onChange={(e) => setDate(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" /></div>
               <div><label htmlFor={`${id}-r`} className="block text-xs font-medium">Reason</label>
                 <input id={`${id}-r`} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" /></div>
               <Button type="submit" size="sm" disabled={busy || !ready.ready || !date || reason.trim().length < 5}>Request the move</Button>

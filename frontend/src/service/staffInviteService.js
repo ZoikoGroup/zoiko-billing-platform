@@ -14,6 +14,8 @@ export const withdrawStaffInvite = (id) => api.post(`${B}/${id}/withdraw`);
 export const resendStaffInvite = (id) => api.post(`${B}/${id}/resend`);
 // One-time links to hand over privately (24 h, single use). The response carries the link ONCE; the server never shows it again.
 export const createStaffSetupLink = (userId) => api.post(`${B}/staff/${userId}/setup-link`);
+// The name shown for a staff member; the email never changes. Written to the audit log.
+export const setStaffDisplayName = (userId, body) => api.put(`${B}/staff/${userId}/display-name`, body);
 export const copyStaffInviteLink = (inviteId) => api.post(`${B}/${inviteId}/copy-link`);
 // The existing endpoint; a reason is required.
 export const setStaffActive = (userId, isActive, reason) =>

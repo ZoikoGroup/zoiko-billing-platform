@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useListUrlFilters } from "../utils/useListUrlFilters";
@@ -566,7 +567,7 @@ export default function CreditNotesPage() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Issue Date *</label>
-                <input type="date" value={createForm.issue_date} onChange={(e) => setCreateForm((p) => ({ ...p, issue_date: e.target.value }))} className={inputClass} />
+                <DateInput value={createForm.issue_date} onChange={(e) => setCreateForm((p) => ({ ...p, issue_date: e.target.value }))} className={inputClass} />
               </div>
             </div>
             <div>

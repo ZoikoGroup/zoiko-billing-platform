@@ -639,7 +639,9 @@ def list_activations(
     organization_id: int = Depends(get_organization_id),
 ):
     rows, next_cursor = paginate(TenantTaxService(db).list_activations(organization_id, seller_entity_id), page)
-    return {"items": [view_activation(a) for a in rows], "next_cursor": next_cursor}
+    from app.modules.tax.approval_fallback import routing_note
+
+    return {"items": [{**view_activation(a), "routing_note": routing_note(db, a)} for a in rows], "next_cursor": next_cursor}
 
 
 @router.post("/activations", status_code=status.HTTP_201_CREATED, summary="Propose a tax activation",

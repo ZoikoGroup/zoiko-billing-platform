@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { User, Package, FileText, Calculator, Eye, Send,
@@ -739,7 +740,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Valid Until</label>
-          <input type="date" value={form.valid_until}
+          <DateInput value={form.valid_until}
             onChange={(e) => setForm((p) => ({ ...p, valid_until: e.target.value }))}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         </div>

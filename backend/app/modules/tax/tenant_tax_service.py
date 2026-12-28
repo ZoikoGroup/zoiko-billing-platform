@@ -29,7 +29,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
-from app.core.role_alignment import must_hold
+from app.core.role_alignment import must_hold, tenant_has_finance_approver
 from app.modules.tax.registration_geo import REVIEW, geo_of
 from app.modules.billing.models import BillingAuditAction
 from app.modules.billing.services.audit_service import BillingAuditService
@@ -456,7 +456,8 @@ class TenantTaxService:
         self.db.add(row)
         self.db.flush()
         self._log(organization_id, actor_id, BillingAuditAction.CREATE, "EntityTaxActivation", row.id,
-                  new_values={"mode": mode.name, "transaction_class": transaction_class.name})
+                  new_values={"mode": mode.name, "transaction_class": transaction_class.name,
+                              "finance_approver_at_request": tenant_has_finance_approver(self.db, organization_id)})
         if row.tenant_check_state == "pending":
             self._notify_requested(organization_id, actor_id, "Tax activation request", "EntityTaxActivation", row.id)
         self.db.commit()

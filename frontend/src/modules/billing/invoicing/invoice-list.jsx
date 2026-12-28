@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -427,10 +428,10 @@ export default function InvoicingPage() {
                 />
                 <div className="flex items-center gap-2">
                   <Calendar size={14} className="text-slate-500" />
-                  <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setCurrentPage(1); }}
+                  <DateInput compact value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setCurrentPage(1); }}
                     className="px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand-300" aria-label="Date from" />
                   <span className="text-slate-500">to</span>
-                  <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setCurrentPage(1); }}
+                  <DateInput compact value={dateTo} onChange={(e) => { setDateTo(e.target.value); setCurrentPage(1); }}
                     className="px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand-300" aria-label="Date to" />
                 </div>
                 <div className="flex items-center gap-2">

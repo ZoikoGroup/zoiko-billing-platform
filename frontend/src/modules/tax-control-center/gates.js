@@ -36,6 +36,11 @@ export const TRANSACTION_CLASS_LABELS = {
   B2B_GOODS: "Goods to businesses",
   B2C_GOODS: "Goods to consumers",
 };
+/** "Digital services to businesses": the plain name without its example, for titles and one-line summaries. */
+export const shortClassLabel = (value) => {
+  const label = TRANSACTION_CLASS_LABELS[String(value || "").toUpperCase()];
+  return label ? label.replace(/ \(such as [^)]*\)/, "") : String(value || "").replace(/_/g, " ").toLowerCase();
+};
 /** The last part of a class is the supply type its tax codes must have. */
 export const SUPPLY_LABELS = { SERVICES: "Services", DIGITAL: "Digital services", GOODS: "Goods" };
 

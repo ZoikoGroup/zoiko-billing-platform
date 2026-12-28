@@ -152,6 +152,41 @@ describe("Set up a country", () => {
     await waitFor(() => expect(m.products).toHaveBeenCalledWith([{ product_id: 5, tax_code_id: 3 }]));
   });
 
+  it("item 58: counts only what this company sells and bills; the rest is shown on request, with the truth about it", async () => {
+    const product = (id, name, over = {}) => ({ product_id: id, name, code: null, state: "missing", ...over });
+    const customer = (id, name, over = {}) => ({ customer_id: id, name, suggested: {}, ...over });
+    m.detail.mockResolvedValue(detail({
+      products: { done: false, total: 3, missing: 1, items: [product(5, "UK app")],
+        others: { total: 9, missing: 2, items: [product(6, "India app", { billed_by: "other" }), product(7, "New app", { billed_by: "none" })] } },
+      customers: { done: true, total: 2, missing: 0, items: [], others: { total: 4, missing: 1, items: [customer(41, "Kochi Foods", { billed_by: "other" })] } },
+    }));
+    renderScreen();
+    await chooseUk();
+    const products = await screen.findByTestId("setup-step-5"), customers = screen.getByTestId("setup-step-6");
+    expect(products).toHaveTextContent("Products this company sells: 1 need a tax code");
+    expect(products).toHaveTextContent("Products this company sells: 1 of 3 need a tax code.");
+    expect(customers).toHaveTextContent("Customers of this company: 0 need a tax address");
+    expect(within(products).queryByText("India app")).toBeNull();
+    fireEvent.click(within(products).getByRole("button", { name: /Show all organization products/, hidden: true }));
+    expect(products).toHaveTextContent("These are billed by other companies and aren't affected by UK VAT.");
+    expect(products).toHaveTextContent("Not billed by any company yet: finish the ones this company will bill.");
+    expect(within(products).getByText("India app").closest("tr")).toHaveTextContent("Billed by another company");
+    expect(within(products).getByText("New app").closest("tr")).toHaveTextContent("Not billed yet");
+    fireEvent.click(within(customers).getByRole("button", { name: /Show all organization customers/, hidden: true }));
+    expect(within(customers).getByText("Kochi Foods")).toBeInTheDocument();
+    expect(customers).not.toHaveTextContent("Not billed by any company yet");
+  });
+
+  it("item 58: a company that has billed nothing yet says so and is not shown as finished", async () => {
+    const none = { done: false, total: 0, missing: 0, items: [], others: { total: 2, missing: 2, items: [] } };
+    m.detail.mockResolvedValue(detail({ products: none, customers: none }));
+    renderScreen();
+    await chooseUk();
+    expect(await screen.findByTestId("setup-step-5")).toHaveTextContent("This company has not billed a product yet");
+    expect(screen.getByTestId("setup-step-6")).toHaveTextContent("This company has not billed a customer yet");
+    expect(screen.getByTestId("setup-step-5")).not.toHaveTextContent("Done");
+  });
+
   it("says to ask Zoiko when the switch to governed tax is not open", async () => {
     m.detail.mockResolvedValue(detail({ migrationEnabled: false }));
     renderScreen();

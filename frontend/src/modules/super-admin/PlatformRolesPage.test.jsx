@@ -69,11 +69,11 @@ describe("PlatformRolesPage (R2-1)", () => {
 
   it("?user=<id> (Zoiko staff's Edit roles) opens that person's editor straight away; an unknown id opens nothing", async () => {
     render(<MemoryRouter initialEntries={["/super-admin/platform-roles?user=4"]}><PlatformRolesPage /></MemoryRouter>);
-    expect(await screen.findByRole("heading", { name: "Platform roles for multi@x.test" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Edit roles for multi@x.test" })).toBeInTheDocument();
     cleanup();
     render(<MemoryRouter initialEntries={["/super-admin/platform-roles?user=99"]}><PlatformRolesPage /></MemoryRouter>);
     await screen.findByText("sig@x.test");
-    expect(screen.queryByRole("heading", { name: /^Platform roles for / })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Edit roles for / })).toBeNull();
   });
 
   it("shows every role a user holds in the list and ticks them in the editor", async () => {
@@ -142,7 +142,7 @@ describe("PlatformRolesPage (R2-1)", () => {
     await open();
     fireEvent.click(screen.getByRole("checkbox", { name: /Auditor/ }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("heading", { name: /Platform roles for sig@x.test/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Edit roles for sig@x.test/ })).toBeNull();
     expect(svc.setPlatformRoles).not.toHaveBeenCalled();
     const rowButton = screen.getByRole("button", { name: "Change platform role for sig@x.test" });
     expect(rowButton).toBeEnabled();
@@ -157,12 +157,12 @@ describe("PlatformRolesPage (R2-1)", () => {
   it("the close button and Escape also close the editor", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Close role editor" }));
-    expect(screen.queryByRole("heading", { name: /Platform roles for/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Edit roles for/ })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Change platform role for sig@x.test" }));
     const radio = await screen.findByRole("checkbox", { name: /Auditor/ });
     fireEvent.keyDown(radio, { key: "Escape" });
-    expect(screen.queryByRole("heading", { name: /Platform roles for/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Edit roles for/ })).toBeNull();
   });
 
   it("after a save the editor closes, a toast confirms, the row shows the new roles at once and gets focus", async () => {
@@ -172,7 +172,7 @@ describe("PlatformRolesPage (R2-1)", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /Auditor/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
     expect(await screen.findByTestId("roles-toast")).toHaveTextContent("Roles saved for sig@x.test");
-    expect(screen.queryByRole("heading", { name: /Platform roles for/ })).toBeNull();            // editor closed
+    expect(screen.queryByRole("heading", { name: /Edit roles for/ })).toBeNull();            // editor closed
     expect(screen.queryByText("Editing")).toBeNull();
     const row = document.querySelector('[data-role-row="2"]');
     expect(row).toHaveTextContent("Support Operator, Auditor");                                  // refreshed before the re-read returns
@@ -216,7 +216,7 @@ describe("PlatformRolesPage (R2-1)", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /Auditor/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Only one save at a time.");
-    expect(screen.getByRole("heading", { name: "Platform roles for sig@x.test" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Edit roles for sig@x.test" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Auditor/ })).toBeChecked();                     // the choice is kept
     expect(screen.getByRole("checkbox", { name: /Auditor/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Save platform roles" })).toBeEnabled();          // can try again
@@ -234,7 +234,7 @@ describe("PlatformRolesPage (R2-1)", () => {
     const code = await screen.findByLabelText(/Authenticator code/);
     fireEvent.click(within(code.closest("[role=dialog]")).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Save platform roles" })).toBeEnabled());
-    expect(screen.getByRole("heading", { name: "Platform roles for sig@x.test" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Edit roles for sig@x.test" })).toBeInTheDocument();
     expect(screen.queryByTestId("roles-toast")).toBeNull();
   });
 
@@ -306,7 +306,7 @@ describe("held role changes (24 Dec 2026)", () => {
     svc.listRoleChanges.mockResolvedValue({ changes: [HELD] });                                   // what the quiet re-read returns after the save
     fireEvent.click(screen.getByRole("button", { name: "Save platform roles" }));
     expect(await screen.findByTestId("roles-toast")).toHaveTextContent("Change sent for approval — Ben Staff (ben@x.test) can approve");
-    expect(screen.queryByRole("heading", { name: /Platform roles for/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Edit roles for/ })).toBeNull();
     expect(row(2)).toHaveTextContent("Support Operator");
     expect(row(2)).not.toHaveTextContent("Tax Publisher,");
     expect(within(row(2)).getByTestId("pending-approval")).toHaveTextContent("Pending approval");
@@ -342,7 +342,7 @@ describe("held role changes (24 Dec 2026)", () => {
     svc.approveRoleChange.mockResolvedValueOnce({ message: "Approved: sig@x.test now holds support_operator, tax_publisher." });
     render(<MemoryRouter><PlatformRolesPage /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "Review pending change for sig@x.test" }));
-    let dialog = await screen.findByRole("dialog", { name: "Review pending change" });
+    let dialog = await screen.findByRole("dialog", { name: /^Review pending change for / });
     expect(within(dialog).getByText("Month-end cover")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Reject" }));
     const why = within(dialog).getByLabelText(/Why are you rejecting it/);
@@ -357,7 +357,7 @@ describe("held role changes (24 Dec 2026)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Approve change" }));
     await waitFor(() => expect(svc.approveRoleChange).toHaveBeenCalledWith(9, {}));
     expect(await screen.findByTestId("roles-toast")).toHaveTextContent("Approved: sig@x.test now holds support_operator, tax_publisher.");
-    expect(screen.queryByRole("dialog", { name: "Review pending change" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /^Review pending change for / })).toBeNull();
     await waitFor(() => expect(within(row(2)).queryByTestId("pending-approval")).toBeNull());
   });
 
@@ -366,7 +366,7 @@ describe("held role changes (24 Dec 2026)", () => {
     svc.withdrawRoleChange.mockResolvedValueOnce({ message: "Withdrew the role change for sig@x.test." });
     render(<MemoryRouter><PlatformRolesPage /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "Review pending change for sig@x.test" }));
-    let dialog = await screen.findByRole("dialog", { name: "Review pending change" });
+    let dialog = await screen.findByRole("dialog", { name: /^Review pending change for / });
     expect(within(dialog).queryByRole("button", { name: "Approve change" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Reject" })).toBeNull();
     expect(within(dialog).getByText(/You proposed this change/)).toBeInTheDocument();
@@ -378,7 +378,7 @@ describe("held role changes (24 Dec 2026)", () => {
     svc.listRoleChanges.mockResolvedValue({ changes: [{ ...HELD, for_you: true, you_can_decide: false }] });
     render(<MemoryRouter><PlatformRolesPage /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "Review pending change for sig@x.test" }));
-    dialog = await screen.findByRole("dialog", { name: "Review pending change" });
+    dialog = await screen.findByRole("dialog", { name: /^Review pending change for / });
     expect(within(dialog).getByText(/gives roles to you/)).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Approve change" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Withdraw change" })).toBeNull();
@@ -388,7 +388,7 @@ describe("held role changes (24 Dec 2026)", () => {
     svc.listRoleChanges.mockResolvedValue({ changes: [HELD] });
     render(<MemoryRouter><PlatformRolesPage /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "Review pending change for sig@x.test" }));
-    await screen.findByRole("dialog", { name: "Review pending change" });
+    await screen.findByRole("dialog", { name: /^Review pending change for / });
     expect(await axe(document.body)).toHaveNoViolations();
   });
 

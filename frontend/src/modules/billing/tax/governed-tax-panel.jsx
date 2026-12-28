@@ -1,3 +1,4 @@
+import DateInput from "../../../components/DateInput";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, FileMinus, FilePlus2, RefreshCw, ShieldAlert } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -54,7 +55,7 @@ export function TaxDateEditor({ invoiceId, taxDate, issueDate, onSaved, taxWord 
       )}
       <label htmlFor={inputId} className="block text-xs text-slate-500">Tax date (tax point)</label>
       <div className="flex flex-wrap items-center gap-2">
-        <input id={inputId} type="date" value={value} disabled={busy} onChange={(e) => setValue(e.target.value)}
+        <DateInput id={inputId} value={value} disabled={busy} onChange={(e) => setValue(e.target.value)}
           aria-describedby={`${inputId}-help`}
           className="rounded-lg border border-slate-200 px-2 py-1.5 text-sm focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
         <button type="button" disabled={busy || !value || value === (taxDate || "")} onClick={() => save(value)}
