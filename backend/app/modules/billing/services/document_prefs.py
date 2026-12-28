@@ -72,7 +72,7 @@ def prefs_from_config(config: Any) -> DocumentPrefs:
         rounding_precision=getattr(config, "rounding_precision", None),
         auto_tax=bool(getattr(config, "enable_auto_tax_calculation", False)),
         draft_behaviour=_val(getattr(config, "draft_behaviour", None), "save_as_draft"),
-        watermark=(getattr(config, "invoice_watermark", None) or None),
+        watermark=((getattr(config, "invoice_watermark", None) or "").strip() or None),
         template=_val(getattr(config, "invoice_template", None), "standard"),
         pdf_template=(getattr(config, "invoice_pdf_template", None) or "standard"),
         date_format=_val(getattr(config, "date_format", None)),

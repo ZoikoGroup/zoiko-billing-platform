@@ -21,6 +21,7 @@ from app.core.exceptions import BadRequestException, NotFoundException
 from app.modules.billing.debit_note_models import DebitNote, DebitNoteStatus, DebitNoteTaxLine
 from app.modules.billing.models import BillingAuditAction, Invoice, InvoiceItem, InvoiceStatus
 from app.modules.billing.services import document_numbering as numbering
+from app.modules.billing.services.issuing_company import issuer_branding, issuing_config
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.tax.determination_service import _round
 from app.modules.tax.enums import TaxQuoteStatus
@@ -186,12 +187,13 @@ class GovernedDebitService:
         delivered = False
         try:
             delivered = bool(send_debit_note_email(
+                issuer=issuer_branding(self.db, organization_id, note),
                 email=email, customer_name=customer.display_name or customer.company_name,
                 debit_note_number=note.debit_note_number, issue_date=str(note.issue_date) if note.issue_date else "",
                 total_amount=format_amount(note.total_amount or 0, note.currency), currency=note.currency or "USD",
                 reason=note.reason or "", organization_id=organization_id, db=self.db, pdf_bytes=pdf_bytes,
                 pdf_filename=f"{(note.debit_note_number or f'debit-note-{note.id}').replace('/', '-')}.pdf",
-                organization_name=getattr(org_config, "company_name", None) or ""))
+                organization_name=getattr(issuing_config(self.db, note, org_config), "company_name", None) or ""))
         except Exception as exc:                                                    # noqa: BLE001
             log.warning("Failed to send debit note email for debit note %d: %s", note.id, exc)
         result = {"email_sent_to": email, "email_delivered": delivered}

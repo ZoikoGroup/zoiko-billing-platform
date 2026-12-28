@@ -34,6 +34,7 @@ from app.modules.billing.repositories.sales import (
     QuotationItemRepository,
     QuotationRepository,
 )
+from app.modules.billing.services.issuing_company import issuer_branding
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.calculation_service import CalculationService
 from app.modules.billing.services.base import safe_commit_and_refresh, filter_allowed
@@ -197,8 +198,10 @@ class QuoteService:
         # for invoices: the tenant's own active entity, or its default.
         from app.modules.tax.legal_entity_service import LegalEntityService
 
-        data["seller_entity_id"] = LegalEntityService(self.db).resolve_issuing_entity(
-            organization_id, data.get("seller_entity_id"),
+        data["seller_entity_id"] = (
+            LegalEntityService(self.db).resolve_issuing_entity(organization_id, data["seller_entity_id"])
+            if data.get("seller_entity_id") is not None
+            else LegalEntityService(self.db).default_issuing_entity(organization_id, customer)
         ).id
         # Quotation Settings defaults for what the request left blank:
         # default terms and validity (quotation_extra_settings.default_validity_days,
@@ -763,6 +766,7 @@ class QuoteService:
         review_url = f"{settings.FRONTEND_URL.rstrip('/')}/estimate/{self._public_quote_token(quote.id)}"
         try:
             email_sent = send_quote_email(
+                issuer=issuer_branding(self.db, organization_id, quote),
                 email=email,
                 customer_name=customer.display_name or customer.company_name,
                 recipient_first_name=customer.first_name or "",
@@ -981,7 +985,7 @@ class QuoteService:
             quote = self.repo.get_by_id(quote.id, quote.organization_id)
 
         from app.services.email_service import _get_org_branding
-        branding = _get_org_branding(quote.organization_id, db=self.db)
+        branding = {**_get_org_branding(quote.organization_id, db=self.db), **issuer_branding(self.db, quote.organization_id, quote)}
         customer = quote.customer
         items = sorted(quote.items or [], key=lambda i: i.line_number or 0)
 

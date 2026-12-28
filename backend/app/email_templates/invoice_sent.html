@@ -105,9 +105,8 @@
             <tr>
               <td style="padding:0 32px;" class="fluid-padding">
                 <p style="margin:0 0 24px 0; font-family:'Inter','Segoe UI',Arial,sans-serif; font-size:15px; line-height:24px; color:#475569;" class="dark-muted">
-                  {{company_name}} has recorded a new billing document event: invoice issued to
-                  {{customer_name}}. The authoritative document details, breakdown, and
-                  balance are outlined below.
+                  {{#if sent_sentence}}{{company_name}} has sent you invoice {{invoice_number}} for {{amount_text}}{{/if}}{{#if reminder_sentence}}This is a reminder from {{company_name}}: please pay {{amount_text}} for invoice {{invoice_number}}{{/if}}{{#if due_text}}, due {{due_text}}{{/if}}.
+                  The details are below.
                 </p>
               </td>
             </tr>

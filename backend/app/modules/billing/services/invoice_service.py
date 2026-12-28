@@ -35,6 +35,7 @@ from app.modules.billing.models import (
     SequenceReset,
     TaxRate,
 )
+from app.modules.billing.services.issuing_company import issuer_branding, issuing_config
 from app.modules.billing.services.price_resolver import PriceResolver
 from app.modules.billing.services.document_sequence import DocumentSequenceService
 from app.modules.billing.repositories.invoice import (
@@ -627,8 +628,11 @@ class InvoiceService:
         # Every invoice is issued by a seller legal entity (ZB-TAX-ARCH-001
         # §02). Resolved after the idempotency hash so the hash reflects only
         # what the client actually sent.
-        data["seller_entity_id"] = self._legal_entities().resolve_issuing_entity(
-            organization_id, data.get("seller_entity_id"),
+        # Nobody picked a company: the customer's "Billed by", else the default.
+        data["seller_entity_id"] = (
+            self._legal_entities().resolve_issuing_entity(organization_id, data["seller_entity_id"])
+            if data.get("seller_entity_id") is not None
+            else self._legal_entities().default_issuing_entity(organization_id, customer)
         ).id
 
         # Use customer's currency if not explicitly provided, else org default
@@ -1741,7 +1745,9 @@ class InvoiceService:
         try:
             from app.modules.billing.services.pdf_service import generate_invoice_pdf
             org_config = self.config_service.get_configuration(organization_id)
-            pdf_bytes = generate_invoice_pdf(inv, customer, items, org_config, db=self.db)
+            # This email issues the invoice, so its copy is the issued one (never the DRAFT watermark). The stored
+            # status still changes only after delivery.
+            pdf_bytes = generate_invoice_pdf(inv, customer, items, org_config, db=self.db, status=InvoiceStatus.SENT)
         except Exception as e:
             logger.warning("Failed to generate PDF for invoice %d, invoice was not sent: %s", invoice_id, e)
             self.db.rollback()
@@ -1749,6 +1755,7 @@ class InvoiceService:
 
         try:
             email_sent = send_invoice_email(
+                issuer=issuer_branding(self.db, organization_id, inv),
                 email=email,
                 customer_name=customer.display_name or customer.company_name,
                 recipient_first_name=customer.first_name or "",
@@ -2038,7 +2045,7 @@ class InvoiceService:
         from app.modules.billing.services.stripe_service import StripeService
 
         inv = self._resolve_public_invoice(token)
-        branding = _get_org_branding(inv.organization_id, db=self.db)
+        branding = {**_get_org_branding(inv.organization_id, db=self.db), **issuer_branding(self.db, inv.organization_id, inv)}
         config = self.config_service.get_configuration(inv.organization_id)
         customer = inv.customer
         items = sorted(inv.items or [], key=lambda i: i.line_number or 0)
@@ -2186,6 +2193,7 @@ class InvoiceService:
         for any invoice that does not get the UK VAT layout, uk_vat_layout is False and the new values are empty."""
         from app.modules.billing.services import uk_vat_document as ukdoc
 
+        config = issuing_config(self.db, inv, config)
         uk = ukdoc.invoice_facts(self.db, inv, items, config)
         payload["uk_vat_layout"] = uk is not None
         payload["tax_point"] = fmt_date(uk.tax_point) if uk is not None and uk.tax_point else None
@@ -2434,6 +2442,7 @@ class InvoiceService:
             customer_name = getattr(inv.customer, "display_name", "Valued Customer") if inv.customer else "Valued Customer"
             if recipient_email:
                 send_invoice_voided_email(
+                    issuer=issuer_branding(self.db, organization_id, inv),
                     email=recipient_email,
                     customer_name=customer_name,
                     invoice_number=inv.invoice_number,

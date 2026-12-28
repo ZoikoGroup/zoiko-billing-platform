@@ -1503,6 +1503,25 @@ def _render_invoice_totals_html(subtotal, tax_amount, amount_paid, balance_due, 
     return "".join(rows)
 
 
+_MONEY_SIGNS = {"GBP": "£", "USD": "$", "EUR": "€", "INR": "₹"}
+
+
+def _plain_money(currency: str, amount) -> str:
+    """"£120.00", or "AED 120.00" for a currency with no sign everybody knows."""
+    code = (currency or "").upper()
+    return f"{_MONEY_SIGNS[code]}{amount}" if code in _MONEY_SIGNS else f"{code} {amount}".strip()
+
+
+def _plain_date(value) -> str:
+    """"2027-01-27" -> "27 Jan 2027"; a date that is already text for people is kept."""
+    from datetime import date as _date
+
+    try:
+        return _date.fromisoformat(str(value)[:10]).strftime("%d %b %Y").lstrip("0")
+    except ValueError:
+        return str(value or "")
+
+
 def send_invoice_email(
     email: str,
     customer_name: str,
@@ -1530,6 +1549,7 @@ def send_invoice_email(
     discount_amount: str = "",
     discount_percentage: str = "",
     shipping_amount: str = "",
+    issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
 ) -> bool:
     """event_id scopes the email engine's dedupe key. Without it the key falls
     back to template+recipient, which blocks every invoice email after the
@@ -1539,7 +1559,12 @@ def send_invoice_email(
     balance_due = balance_due or total_amount
     cta_url = review_url or f"{_settings.FRONTEND_URL.rstrip('/')}/login"
     return send_approval_email(email, "invoice_sent.html", {
+        **(issuer or {}),
         "subject": f"Invoice {invoice_number} — payment of {currency} {balance_due} due {due_date}",
+        # "Brightwater UK Ltd has sent you invoice INV/2026/00001 for £120.00, due 27 Jan 2027."
+        "sent_sentence": True,
+        "amount_text": _plain_money(currency, balance_due),
+        "due_text": "" if str(due_date or "") in ("", "N/A") else _plain_date(due_date),
         "customer_name": customer_name,
         "recipient_first_name": recipient_first_name or customer_name,
         "invoice_number": invoice_number,
@@ -1713,12 +1738,15 @@ def send_quote_email(
     pdf_filename: str = None,
     subject_prefix: str = "",
     discount_percentage: str = "",
+    issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
 ) -> bool:
     from app.config import settings as _settings
     attachments = [(pdf_filename or f"{quote_number}.pdf", pdf_bytes)] if pdf_bytes else None
     cta_url = review_url or f"{_settings.FRONTEND_URL.rstrip('/')}/login"
     return send_approval_email(email, "quote_sent.html", {
+        **(issuer or {}),
         "subject": f"{subject_prefix}Estimate {quote_number} from {{{{company_name}}}} — {currency} {total_amount}",
+        "amount_text": _plain_money(currency, total_amount),
         "customer_name": customer_name,
         "recipient_first_name": recipient_first_name or customer_name,
         "quote_number": quote_number,
@@ -1785,6 +1813,7 @@ def send_dunning_reminder_email(
     subject_override: str = None,
     smtp_connection=None,
     event_id: Optional[str] = None,   # the caller's own occurrence key (e.g. the dunning level)
+    issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
 ) -> bool:
     """smtp_connection (B4): pass a connection opened via
     open_bulk_smtp_connection() to reuse it across a batch (e.g. a dunning
@@ -1792,6 +1821,7 @@ def send_dunning_reminder_email(
     a new SMTP connection per recipient. Omit it (default) for a normal
     one-off send -- behavior is unchanged for every existing caller."""
     return send_approval_email(email, template_name, {
+        **(issuer or {}),
         "subject": subject_override or f"Payment reminder: Invoice {invoice_number} is {days_overdue} days overdue",
         "customer_name": customer_name,
         "invoice_number": invoice_number,
@@ -1944,11 +1974,13 @@ def send_collections_notice_email(
     organization_id=None,
     db=None,
     custom_body: str = None,
+    issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
 ) -> bool:
     """Final-stage notice used when a debt is escalated to collections. Uses
     the same layout as dunning (optionally overridden by
     BillingConfiguration.final_notice_template) under a 'collections' subject."""
     return send_approval_email(email, "dunning_reminder.html", {
+        **(issuer or {}),
         "subject": f"Collection workflow started for invoice {invoice_number}",
         "customer_name": customer_name,
         "invoice_number": invoice_number,
@@ -1973,11 +2005,13 @@ def send_payment_receipt_email(
     subject: str = None,
     payment_notes: str = "",
     event_id: str = None,
+    issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
 ) -> bool:
     """event_id scopes the dedupe key to this payment. Without one the key is
     template+recipient only, so a customer's second receipt was blocked as a
     "duplicate" of the first."""
     return send_approval_email(email, "payment_received.html", {
+        **(issuer or {}),
         # Payment Settings "Payment notes": printed on the receipt when set.
         "payment_notes": (payment_notes or "").strip(),
         # Payments Settings "Receipt Email Subject" when set.
@@ -2008,9 +2042,11 @@ def send_refund_email(
     pdf_bytes: bytes = None,
     pdf_filename: str = None,
     event_id: str = None,
+    issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
 ) -> bool:
     attachments = [(pdf_filename or f"{refund_number}.pdf", pdf_bytes)] if pdf_bytes else None
     return send_approval_email(email, "refund_processed.html", {
+        **(issuer or {}),
         "subject": f"Your refund from {{{{company_name}}}} is complete",
         "customer_name": customer_name,
         "refund_number": refund_number,
@@ -2038,9 +2074,11 @@ def send_write_off_email(
     pdf_filename: str = None,
     event_id: str = None,
     invoice_number: str = "",
+    issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
 ) -> bool:
     attachments = [(pdf_filename or f"{write_off_number}.pdf", pdf_bytes)] if pdf_bytes else None
     return send_approval_email(email, "write_off_executed.html", {
+        **(issuer or {}),
         "subject": f"Write-off decision recorded for {customer_name}",
         "customer_name": customer_name,
         "write_off_number": write_off_number,
@@ -2068,9 +2106,11 @@ def send_credit_note_email(
     pdf_bytes: bytes = None,
     pdf_filename: str = None,
     event_id: str = None,
+    issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
 ) -> bool:
     attachments = [(pdf_filename or f"{credit_note_number}.pdf", pdf_bytes)] if pdf_bytes else None
     return send_approval_email(email, "credit_note_issued.html", {
+        **(issuer or {}),
         "subject": f"Credit note {credit_note_number} from {{{{company_name}}}}",
         "customer_name": customer_name,
         "credit_note_number": credit_note_number,
@@ -2094,10 +2134,12 @@ def send_debit_note_email(
     pdf_bytes: bytes = None,
     pdf_filename: str = None,
     organization_name: str = "",
+    issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
 ) -> bool:
     """Same path as send_credit_note_email: ZB-INV-019, PDF attached when it could be rendered."""
     attachments = [(pdf_filename or f"{debit_note_number}.pdf", pdf_bytes)] if pdf_bytes else None
     return send_approval_email(email, "debit_note_issued.html", {
+        **(issuer or {}),
         "subject": f"Debit note {debit_note_number} from {{{{company_name}}}}",
         "customer_name": customer_name,
         "recipient_first_name": customer_name,
@@ -2124,6 +2166,7 @@ def send_invoice_reminder_email(
     organization_id=None,
     db=None,
     review_url: str = "",
+    issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
 ) -> bool:
     """ZB-INV-011: Pre-due invoice reminder.
 
@@ -2138,8 +2181,12 @@ def send_invoice_reminder_email(
     # notice about an already-issued invoice, so the itemised block is reduced to
     # a single summary row rather than repeating the whole document.
     return send_approval_email(email, "invoice_sent.html", {
+        **(issuer or {}),
         "subject": f"Reminder: Invoice {invoice_number} from {{{{company_name}}}} is due in {days_until_due} day{'s' if days_until_due != 1 else ''}",
         "preheader": f"Payment of {currency} {balance_due} is due on {due_date}.",
+        "reminder_sentence": True,
+        "amount_text": _plain_money(currency, balance_due),
+        "due_text": _plain_date(due_date) if due_date else "",
         "customer_name": customer_name,
         "recipient_first_name": customer_name,
         "invoice_number": invoice_number,
@@ -2585,6 +2632,7 @@ def send_invoice_voided_email(
     reason: str = "",
     organization_id=None,
     db=None,
+    issuer: dict = None,              # issuing_company.issuer_branding(): the company that bills this customer
 ) -> bool:
     """ZB-GAP-002: Customer invoice voided notification (T1)."""
     from app.config import settings as _settings
@@ -2594,6 +2642,7 @@ def send_invoice_voided_email(
     # reason block in a conditional, so a blank value drops the whole block
     # rather than rendering an empty "REASON" row.
     return send_approval_email(email, "invoice_voided.html", {
+        **(issuer or {}),
         "subject": f"Notice: Invoice {invoice_number} Has Been Voided",
         "preheader": f"Invoice {invoice_number} is void and no longer requires payment.",
         "customer_name": customer_name,

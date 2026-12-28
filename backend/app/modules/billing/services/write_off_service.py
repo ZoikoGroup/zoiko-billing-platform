@@ -32,6 +32,7 @@ from app.modules.billing.repositories.write_off import (
     WriteOffRepository,
     WriteOffStatusHistoryRepository,
 )
+from app.modules.billing.services.issuing_company import issuer_branding
 from app.modules.billing.services.audit_service import BillingAuditService
 from app.modules.billing.services.base import (
     filter_allowed, render_document_number, safe_commit_and_refresh, sequence_window_start,
@@ -503,6 +504,7 @@ class WriteOffService:
         email_delivered = False
         try:
             email_delivered = send_write_off_email(
+                issuer=issuer_branding(self.db, organization_id, write_off),
                 email=email,
                 customer_name=customer.display_name or customer.company_name,
                 write_off_number=write_off.write_off_number,
