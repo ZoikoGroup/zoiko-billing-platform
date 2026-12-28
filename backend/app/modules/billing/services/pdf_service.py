@@ -336,6 +336,7 @@ def _build_document(
     uk_table: Optional[tuple] = None,
     uk_totals: Optional[List[tuple]] = None,
     uk_statements: Optional[List[str]] = None,
+    reference_line: Optional[str] = None,
 ) -> bytes:
     """uk_table / uk_totals / uk_statements are given only for a UK VAT credit note (UK Part A); without them the
     document is exactly what it was."""
@@ -387,7 +388,11 @@ def _build_document(
         elements.extend(org_text_block)
 
     elements.append(Spacer(1, 10 * mm))
-    elements.append(Paragraph(f"{title} {document_number}", title_style))
+    if reference_line:           # Australian adjustment note: the title stands alone, our own number goes under it
+        elements.append(Paragraph(title, title_style))
+        elements.append(Paragraph(_xml(reference_line), ParagraphStyle("DocReference", parent=bold, alignment=1)))
+    else:
+        elements.append(Paragraph(f"{title} {document_number}", title_style))
     elements.append(Spacer(1, 6 * mm))
 
     bill_to = [Paragraph("Bill To:", bold), Paragraph(customer_name or "", normal)]
@@ -703,7 +708,7 @@ def _nonzero(value: Any) -> bool:
         return False
 
 
-def _uk_items_table(item_rows, currency, p, header_style, cell_style, panel, border, zebra):
+def _uk_items_table(item_rows, currency, p, header_style, cell_style, panel, border, zebra, tax_word="VAT"):
     """UK Part A, G1: Description, Qty, Unit price, VAT rate, Net amount, VAT, Total. Built on its own (never through
     the index-based _drop_tax_column / _compact_columns / _align_from); the header row repeats on every page."""
     from reportlab.lib import colors
@@ -717,14 +722,14 @@ def _uk_items_table(item_rows, currency, p, header_style, cell_style, panel, bor
     head_l = ParagraphStyle("UkHeadL", parent=header_style, fontSize=8.5, leading=10.5)
     widths = [41, 11, 25, 18, 24, 23, 25]                          # = 167 mm, the usable width
     data = [[p("Description", head_l)] + [p(h, head_r) for h in
-                                         ("Qty", "Unit price", "VAT rate", "Net amount", "VAT", "Total")]]
+                                         ("Qty", "Unit price", f"{tax_word} rate", "Net amount", tax_word, "Total")]]
     for row in item_rows:
         desc = _xml(row.get("description"))
         if row.get("code"):
             desc += f'<br/><font size="7" color="#9CA3AF">{_xml(row.get("code"))}</font>'
         unit = _xml(_fmt_inr(row.get("unit_price"), currency))
         if row.get("inclusive"):
-            unit += '<br/><font size="7" color="#6B7280">incl. VAT</font>'
+            unit += f'<br/><font size="7" color="#6B7280">incl. {tax_word}</font>'
         data.append([
             p(desc, cell_style),
             p(_xml(row.get("qty") or "1"), money),
@@ -799,6 +804,8 @@ def _uk_invoice_totals(uk, currency, subtotal, discount, discount_percentage, sh
                        p, row_style, bold_style):
     """UK Part A, G2: Subtotal, Discount, Shipping, Total excluding VAT, the separate no-VAT totals (para 16.5),
     VAT, Round off, Total. Every figure is stored; Total excluding VAT = total - VAT - round off."""
+    terms = uk.seller.terms                   # "VAT" for a UK seller, "GST" for an Australian one
+    word = terms.tax
     rows = [[p("Subtotal", row_style), p(_fmt_inr(subtotal, currency), row_style)]]
     if _nonzero(discount):
         label = "Discount"
@@ -809,19 +816,19 @@ def _uk_invoice_totals(uk, currency, subtotal, discount, discount_percentage, sh
         rows.append([p(label, row_style), p(_fmt_inr(discount, currency), row_style)])
     if _nonzero(shipping):
         rows.append([p("Shipping", row_style), p(_fmt_inr(shipping, currency), row_style)])
-    rows.append([p("Total excluding VAT", row_style), p(_fmt_inr(uk.total_excluding_vat, currency), row_style)])
+    rows.append([p(f"Total excluding {word}", row_style), p(_fmt_inr(uk.total_excluding_vat, currency), row_style)])
     if getattr(uk, "vat_not_worked_out", False):
         # D-UKD-14: a governed draft whose VAT is held. Unknown VAT is never printed as 0% or as "no VAT charged".
-        rows.append([p("VAT", row_style), p("Not worked out yet", row_style)])
-        rows.append([p("Total before VAT", bold_style), p(_fmt_inr(total, currency), bold_style)])
+        rows.append([p(word, row_style), p("Not worked out yet", row_style)])
+        rows.append([p(f"Total before {word}", bold_style), p(_fmt_inr(total, currency), bold_style)])
         return rows
     suffix = " before invoice discount" if uk.no_vat_before_invoice_discount else ""
-    for label, value in (("Zero-rated supplies (excluding VAT)", uk.zero_rated_total),
-                         ("Exempt supplies (excluding VAT)", uk.exempt_total),
-                         (f"Supplies with no VAT charged{suffix}", uk.no_vat_total)):
+    for label, value in ((terms.zero_total, uk.zero_rated_total),
+                         (terms.exempt_total, uk.exempt_total),
+                         (f"Supplies with no {word} charged{suffix}", uk.no_vat_total)):
         if value is not None:
             rows.append([p(label, row_style), p(_fmt_inr(value, currency), row_style)])
-    rows.append([p("VAT", row_style), p(_fmt_inr(tax or 0, currency), row_style)])
+    rows.append([p(word, row_style), p(_fmt_inr(tax or 0, currency), row_style)])
     if _nonzero(round_off):
         rows.append([p("Round off", row_style), p(_fmt_inr(round_off, currency), row_style)])
     rows.append([p("Total", bold_style), p(_fmt_inr(total, currency), bold_style)])
@@ -1060,7 +1067,8 @@ def _build_invoice_document(
 
     # ---- Items table ----
     if uk is not None:
-        elements.append(_uk_items_table(item_rows, currency, p, table_header_style, cell_style, PANEL, BORDER, ZEBRA))
+        elements.append(_uk_items_table(item_rows, currency, p, table_header_style, cell_style, PANEL, BORDER, ZEBRA,
+                                        uk.seller.terms.tax))
         elements.append(Spacer(1, 4 * mm))
     code_w, desc_w, hsn_w, qty_w, price_w, tax_w, total_w = 20, 44, 18, 12, 26, 20, 27
     item_col_widths = [code_w, desc_w, hsn_w, qty_w, price_w, tax_w, total_w]
@@ -1253,6 +1261,7 @@ def _build_quote_document(
     org_footer_lines: Optional[List[str]] = None,
     trial: bool = False,
     vat_held: bool = False,
+    tax_word: Optional[str] = None,
 ) -> bytes:
     """Render an estimate/quote PDF using the same blue design language as
     the invoice PDF (`_build_invoice_document`): gradient banner, highlight
@@ -1342,7 +1351,7 @@ def _build_quote_document(
 
     # ---- Highlight: mirrors the email's "Estimate Total" highlight box ----
     total_block = [
-        p("TOTAL BEFORE VAT" if vat_held else "ESTIMATE TOTAL", ParagraphStyle("QTotalLabel", parent=styles["Normal"], fontSize=8, leading=10, fontName="Helvetica-Bold", textColor=MUTED)),
+        p(f"TOTAL BEFORE {tax_word or 'VAT'}" if vat_held else "ESTIMATE TOTAL", ParagraphStyle("QTotalLabel", parent=styles["Normal"], fontSize=8, leading=10, fontName="Helvetica-Bold", textColor=MUTED)),
         Spacer(1, 1.5 * mm),
         p(_fmt_inr(total, currency), ParagraphStyle("QTotalValue", parent=styles["Normal"], fontSize=18, leading=21, fontName="Helvetica-Bold", textColor=INK)),
         Spacer(1, 1.5 * mm),
@@ -1418,7 +1427,7 @@ def _build_quote_document(
         meta_block("Issue Date", issue_date),
         meta_block("Valid Until", valid_until),
         meta_block("Status", status_label),
-        [p("Total before VAT" if vat_held else "Total", meta_label_style), p(_fmt_inr(total, currency), total_style)],
+        [p(f"Total before {tax_word or 'VAT'}" if vat_held else "Total", meta_label_style), p(_fmt_inr(total, currency), total_style)],
     ], colWidths=[36 * mm, 36 * mm])
     meta_grid.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -1447,7 +1456,7 @@ def _build_quote_document(
     item_col_widths = [code_w, desc_w, hsn_w, qty_w, price_w, tax_w, total_w]
     table_data = [
         [p("Code", table_header_style), p("Description", table_header_style), p("HSN/SAC", table_header_style),
-         p("Qty", table_header_style), p("Unit Price", table_header_style), p(_tax_label(), table_header_style), p("Total", table_header_style)],
+         p("Qty", table_header_style), p("Unit Price", table_header_style), p(tax_word or _tax_label(), table_header_style), p("Total", table_header_style)],
     ]
     for row in item_rows:
         table_data.append([
@@ -1461,6 +1470,11 @@ def _build_quote_document(
         ])
     table_data, item_col_widths = _drop_tax_column(table_data, item_col_widths)
     table_data, item_col_widths = _compact_columns(table_data, item_col_widths)
+    align_from = _align_from()
+    if tax_word and align_from == 3:            # Australia: HSN/SAC is an Indian code, so its column goes to Description
+        table_data = [row[:2] + row[3:] for row in table_data]
+        item_col_widths = [item_col_widths[0], item_col_widths[1] + item_col_widths[2]] + item_col_widths[3:]
+        align_from = 2
     items_table = Table(table_data, colWidths=[w * mm for w in item_col_widths], repeatRows=1, hAlign="LEFT")
     items_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), PANEL),
@@ -1468,7 +1482,7 @@ def _build_quote_document(
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, ZEBRA]),
         ("GRID", (0, 0), (-1, -1), 0.5, BORDER),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ALIGN", (_align_from(), 0), (-1, -1), "RIGHT"),
+        ("ALIGN", (align_from, 0), (-1, -1), "RIGHT"),
         ("TOPPADDING", (0, 0), (-1, -1), 4),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ("LEFTPADDING", (0, 0), (-1, -1), 4),
@@ -1496,12 +1510,12 @@ def _build_quote_document(
         totals_rows.append([p("Discount", total_row_style), p(_fmt_inr(discount, currency), total_row_style)])
     if vat_held:
         # D-UKD-15: governed VAT not worked out yet: never printed as 0%, and the total is the total before VAT.
-        totals_rows.append([p("VAT", total_row_style), p("Not worked out yet", total_row_style)])
-        totals_rows.append([p("Total before VAT", total_bold_style), p(_fmt_inr(total, currency), total_bold_style)])
+        totals_rows.append([p(tax_word or "VAT", total_row_style), p("Not worked out yet", total_row_style)])
+        totals_rows.append([p(f"Total before {tax_word or 'VAT'}", total_bold_style), p(_fmt_inr(total, currency), total_bold_style)])
     else:
         if show["show_tax_breakdown"]:
-            totals_rows.append([p(_tax_label(), total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
-        totals_rows.append([p("Total", total_bold_style), p(_fmt_inr(total, currency), total_bold_style)])
+            totals_rows.append([p(tax_word or _tax_label(), total_row_style), p(_fmt_inr(tax, currency), total_row_style)])
+        totals_rows.append([p(f"Total incl. {tax_word}" if tax_word else "Total", total_bold_style), p(_fmt_inr(total, currency), total_bold_style)])
     totals_table = Table(totals_rows, colWidths=[40 * mm, 55 * mm], hAlign="RIGHT")
     totals_table.setStyle(TableStyle([
         ("TOPPADDING", (0, 0), (-1, -1), 3),
@@ -1641,8 +1655,8 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
     registration = prefs_from_config(org_config).registration_line   # Tax tab: "GSTIN: ..."
     if registration:
         org_lines.append(registration)
-    elif org_gstin and uk_seller.is_gb:               # UK Part A, G4: a GB seller's number is never labelled GSTIN
-        org_lines.append(ukdoc.gb_seller_label(org_config, org_gstin))
+    elif org_gstin and uk_seller.local_labels:        # UK Part A, G4: a GB (or AU) seller's number is never labelled GSTIN
+        org_lines.append(ukdoc.seller_label(uk_seller, org_config, org_gstin))
     elif org_gstin:
         org_lines.append(f"GSTIN: {org_gstin}")
 
@@ -1660,8 +1674,8 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
     elif customer_email or customer_phone:
         customer_lines.append(customer_email or customer_phone)
     customer_contact_lines = list(customer_lines)
-    if customer_gstin and uk_seller.is_gb:
-        customer_lines.append(ukdoc.gb_buyer_line(customer))
+    if customer_gstin and uk_seller.local_labels:
+        customer_lines.append(ukdoc.buyer_line(uk_seller, customer))
     elif customer_gstin:
         customer_lines.append(f"GSTIN: {customer_gstin}")
     seller_ids, buyer_ids = _identifier_lines(db, invoice, customer, org_config)
@@ -1690,9 +1704,11 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
         except Exception:
             product_lookup = {}
 
-    uk = ukdoc.invoice_facts(db, invoice, items, org_config, uk_seller) if uk_seller.uk_layout else None
+    uk = ukdoc.invoice_facts(db, invoice, items, org_config, uk_seller) if uk_seller.tax_layout else None
     if uk is not None:
         uk.vat_not_worked_out = _governed_draft_without_tax(db, invoice)   # D-UKD-14: never shown as 0%
+        if not uk.vat_not_worked_out and _nonzero(getattr(invoice, "tax_amount", None)):
+            invoice_label = uk.seller.terms.invoice_title    # Australia: "Tax Invoice" (AU-03 p.3 item 1), only when GST is charged
     item_rows = []
     for item in items:
         prod = product_lookup.get(getattr(item, "product_id", None), {})
@@ -1754,7 +1770,7 @@ def generate_invoice_pdf(invoice, customer, items, org_config=None, db=None, sta
         org_lines = (ukdoc.seller_block_lines(uk.seller, org_config)
                      + ukdoc.without_number(seller_ids, uk.seller.vat_number))
         customer_lines = customer_contact_lines + ukdoc.buyer_lines(db, getattr(invoice, "organization_id", None),
-                                                                    customer)
+                                                                    customer, uk.seller.terms)
         org_footer_lines = ukdoc.footer_lines(uk.seller, org_config)
 
     # R2-12: India GST split from the governed snapshot and the IRP facts of this invoice (none for a legacy or
@@ -1891,24 +1907,29 @@ def _uk_credit_note_pdf(uk, credit_note, customer, org_config, db, seller_ids, d
         detail_rows = detail_rows + [("Original invoice date", _fmt_date(uk.original_date))]
     org_id = getattr(credit_note, "organization_id", None)
     customer_lines = [getattr(customer, "billing_address", None), getattr(customer, "billing_country", None),
-                      getattr(customer, "email", None)] + ukdoc.buyer_lines(db, org_id, customer)
+                      getattr(customer, "email", None)] + ukdoc.buyer_lines(db, org_id, customer,
+                                                                                    uk.seller.terms)
     rows = [(r.description, r.quantity, r.rate_label, _fmt_money(r.net, currency), _fmt_money(r.vat, currency),
              _fmt_money(r.total, currency)) for r in uk.rows]
-    table = (["Description", "Qty", "VAT rate", "Net amount", "VAT", "Total"], rows, [62, 14, 22, 24, 24, 24])
+    terms, word = uk.seller.terms, uk.seller.terms.tax
+    table = (["Description", "Qty", f"{word} rate", "Net amount", word, "Total"], rows, [62, 14, 22, 24, 24, 24])
     statements = []
     if uk.rate_note:
         statements.append(uk.rate_note)
     if uk.not_vat_credit:
-        statements.append("This is not a credit note for VAT")
-    totals = [("Total credited excluding VAT", _fmt_money(uk.total_excluding_vat, currency))]
-    for label, value in (("Zero-rated credits (no VAT credited)", uk.zero_rated_total),
-                         ("Exempt credits (no VAT credited)", uk.exempt_total)):
+        statements.append(terms.not_tax_credit)
+    totals = [(f"Total credited excluding {word}", _fmt_money(uk.total_excluding_vat, currency))]
+    for label, value in ((terms.zero_credits, uk.zero_rated_total),
+                         (terms.exempt_credits, uk.exempt_total)):
         if value is not None:
             totals.append((label, _fmt_money(value, currency)))
-    totals.append(("VAT credited", _fmt_money(credit_note.tax_amount or 0, currency)))
+    totals.append((f"{word} credited", _fmt_money(credit_note.tax_amount or 0, currency)))
     totals.append(("Total credited", _fmt_money(credit_note.total_amount, currency)))
+    # Australia: a credit note that adjusts GST must say it is an adjustment note (AU-19 s 4(1)(a); Tax Lead, C5).
+    adjusts = bool(terms.adjustment_title) and Decimal(str(credit_note.tax_amount or 0)) != 0
     return _build_document(
-        title="Credit Note",
+        title=terms.adjustment_title if adjusts else "Credit Note",
+        reference_line=f"Credit note {credit_note.credit_note_number or ''}".strip() if adjusts else None,
         document_number=credit_note.credit_note_number or "",
         accent_color="#DC2626",
         org_name=getattr(org_config, "company_name", None) or uk.seller.legal_name or "Zoiko Billing",
@@ -2157,11 +2178,11 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> byte
     # UK Part A, G4: a GB seller's quote only gets the wrong 'GSTIN' labels fixed; nothing else changes.
     from app.modules.billing.services import uk_vat_document as ukdoc
 
-    gb_seller = ukdoc.seller(db, getattr(quote, "organization_id", None), quote, org_config).is_gb
+    q_seller = ukdoc.seller(db, getattr(quote, "organization_id", None), quote, org_config)
     if registration:
         org_lines.append(registration)
-    elif org_gstin and gb_seller:
-        org_lines.append(ukdoc.gb_seller_label(org_config, org_gstin))
+    elif org_gstin and q_seller.local_labels:
+        org_lines.append(ukdoc.seller_label(q_seller, org_config, org_gstin))
     elif org_gstin:
         org_lines.append(f"GSTIN: {org_gstin}")
 
@@ -2178,8 +2199,9 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> byte
         customer_lines.append(f"{customer_email}, {customer_phone}")
     elif customer_email or customer_phone:
         customer_lines.append(customer_email or customer_phone)
-    if customer_gstin and gb_seller:
-        customer_lines.append(ukdoc.gb_buyer_line(customer))
+    quote_contact_lines = list(customer_lines)
+    if customer_gstin and q_seller.local_labels:
+        customer_lines.append(ukdoc.buyer_line(q_seller, customer))
     elif customer_gstin:
         customer_lines.append(f"GSTIN: {customer_gstin}")
 
@@ -2234,6 +2256,11 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> byte
         getattr(org_config, "billing_phone", None) or getattr(org_config, "phone", None),
     ]
 
+    if q_seller.au_layout:      # Australia: the company that sells (legal name, address, ABN), not the general settings
+        org_lines = ukdoc.seller_block_lines(q_seller, org_config)
+        customer_lines = quote_contact_lines + ukdoc.buyer_lines(db, getattr(quote, "organization_id", None), customer,
+                                                                 q_seller.terms)
+        org_footer_lines = ukdoc.footer_lines(q_seller, org_config)
     vat_held = _governed_quotation_without_tax(db, quote)
     total_shown = quote.total_amount
     if vat_held:
@@ -2245,6 +2272,7 @@ def generate_quote_pdf(quote, customer, items, org_config=None, db=None) -> byte
                 row["total"] = _D(str(row["total"])) - _D(str(row["tax"] or 0))
     return _build_quote_document(
         vat_held=vat_held,
+        tax_word=q_seller.terms.tax if q_seller.au_layout else None,
         org_name=org_name,
         org_lines=org_lines,
         customer_name=customer_name,

@@ -56,7 +56,7 @@ def _status(client, country="GB"):
 
 # ── D3: country status, worked out from real records ─────────────────────────────────────────────────────────────
 
-def test_country_status_comes_from_the_records_and_only_the_uk_is_offered(cs, client_for):
+def test_country_status_comes_from_the_records_and_a_listed_country_is_not_offered(cs, client_for):
     client = client_for(cs["admin"])
     gb = _status(client)
     assert gb["status"] == "preparing"
@@ -66,10 +66,10 @@ def test_country_status_comes_from_the_records_and_only_the_uk_is_offered(cs, cl
     open_market(cs, DIGITAL)
     gb = _status(client)
     assert gb["status"] == "ready" and gb["missing"] == []
-    au = _status(client, "AU")
-    assert au["status"] == "not_available"
-    assert client.get(f"{BASE}/AU").json()["steps"] is None
-    r = client.post(f"{BASE}/AU/activations", json={"seller_entity_id": cs["au"].id, "sale_types": ["B2B_SERVICES"],
+    assert _status(client, "AU")["status"] == "preparing"                 # offered since 28 Dec 2026, pack not switched on
+    assert _status(client, "IN")["status"] == "not_available"
+    assert client.get(f"{BASE}/IN").json()["steps"] is None
+    r = client.post(f"{BASE}/IN/activations", json={"seller_entity_id": cs["au"].id, "sale_types": ["B2B_SERVICES"],
                                                     "effective_from": "2026-01-01"})
     assert r.status_code == 400 and "can't be set up here yet" in r.json()["message"]
 

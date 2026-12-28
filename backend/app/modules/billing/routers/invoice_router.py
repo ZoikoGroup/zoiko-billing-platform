@@ -334,7 +334,9 @@ def get_invoice(
     current_user=Depends(get_current_user),
 ):
     svc = InvoiceService(db)
-    return svc.get_invoice(invoice_id=invoice_id, organization_id=current_user.organization_id)
+    inv = svc.get_invoice(invoice_id=invoice_id, organization_id=current_user.organization_id)
+    inv.tax_invoice_warning = svc.tax_invoice_warning(inv)      # plain attribute, not a column: nothing is saved
+    return inv
 
 
 @router.get("/{invoice_id}/public-link", response_model=dict)

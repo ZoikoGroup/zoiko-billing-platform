@@ -1,0 +1,166 @@
+"""Australian GST document facts (Australia pilot, 28 Dec 2026). DRAFT for the Tax Lead.
+
+The Australian side of ``uk_vat_document``: who the seller is (ABN, GST registration), how the buyer's number is labelled,
+and what must be present before an Australian tax invoice is issued. Read-only; every query is scoped by organization_id
+and a tax number is never logged. Sources (quotes and pages in docs/tax-implementation/AU_TAX_INVOICE_CHECK.md):
+GST Act s 29-70(1) (AU-10), ATO "What your tax invoice needs to include" (AU-03 pp.3-4), ABN check digits (AU-09).
+
+An Australian document gets the GST layout when the seller's country is AU, it has a valid ABN, and it is a GST seller:
+on governed tax, with an active AU GST registration, with a GST number in the billing configuration, or charging tax on
+this document. An AU business that does none of these keeps the normal layout.
+
+Issuing is refused only for a company on automatic Australian GST (``on_automatic_gst``). A company that types its tax by
+hand sees the same message as a warning and can still issue (Tax Lead decision C1, 28 Dec 2026).
+"""
+import re
+from decimal import Decimal
+from typing import Any, List, Optional
+
+from sqlalchemy.orm import Session
+
+#: "Tax invoices for sales of $1,000 or more also need to show the buyer's identity or ABN." (AU-03 p.4; s 29-70(1)(c)(ii)).
+BUYER_IDENTITY_FROM = Decimal("1000")
+
+MISSING_ABN = ("Add a valid ABN (11 digits) for the company that issues this invoice — an Australian tax invoice must "
+               "show the seller's ABN")
+MISSING_SELLER_NAME = "Add the seller's name — required on an Australian tax invoice"
+MISSING_BUYER = ("Add the customer's name or ABN — required on an Australian tax invoice of $1,000 or more")
+MISSING_DESCRIPTION = "Add a description to every line — required on an Australian tax invoice"
+
+
+def _clean(value: Any) -> str:
+    return str(value).strip() if value is not None else ""
+
+
+def valid_abn(value: Any) -> Optional[str]:
+    """The 11 digits when the value is an ABN with correct check digits (AU-09), else None. Never looked up."""
+    from app.modules.tax.verification_services import check_abn
+
+    digits = re.sub(r"[\s\-]", "", _clean(value))
+    return digits if check_abn(digits) else None
+
+
+def format_abn(digits: str) -> str:
+    """'51824753556' -> '51 824 753 556', the way the ABR page writes it (AU-09 p.1)."""
+    return f"{digits[:2]} {digits[2:5]} {digits[5:8]} {digits[8:]}"
+
+
+def _config_speaks_for(entity, org_config) -> bool:
+    """The billing configuration's numbers belong to this seller only when there is no separate seller entity, or it is
+    the default one, and the configuration itself is Australian: another company's ABN is never printed."""
+    from app.modules.billing.services.uk_vat_document import _config_country
+
+    return (entity is None or bool(getattr(entity, "is_default", False))) and _config_country(org_config) == "AU"
+
+
+def seller_abn(entity, org_config) -> Optional[str]:
+    values = [getattr(entity, "primary_tax_id", None)]
+    if _config_speaks_for(entity, org_config):
+        values += [getattr(org_config, f, None) for f in ("business_registration_number", "gst_number", "tax_number")]
+    found = next((a for a in map(valid_abn, values) if a), None)
+    return format_abn(found) if found else None
+
+
+def is_gst_seller(db: Optional[Session], organization_id: Optional[int], entity, org_config, document) -> bool:
+    if Decimal(str(getattr(document, "tax_amount", None) or 0)) != 0:
+        return True
+    if _config_speaks_for(entity, org_config) and _clean(getattr(org_config, "gst_number", None)):
+        return True
+    if entity is None:
+        return False
+    from app.modules.tax.enums import EntityTaxRegime, RegistrationStatus
+
+    if getattr(entity, "tax_regime", None) == EntityTaxRegime.GOVERNED:
+        return True
+    if db is None or not organization_id:
+        return False
+    from app.modules.tax.models import EntityTaxRegistration as Reg
+    from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
+
+    return (db.query(Reg.id).join(TaxJurisdiction, TaxJurisdiction.id == Reg.jurisdiction_id)
+            .join(TaxTypeDefinition, TaxTypeDefinition.id == Reg.tax_type_id)
+            .filter(Reg.organization_id == organization_id, Reg.seller_entity_id == entity.id,
+                    Reg.status == RegistrationStatus.ACTIVE, TaxJurisdiction.country_code == "AU",
+                    TaxTypeDefinition.code == "GST").first()) is not None
+
+
+def on_automatic_gst(db: Optional[Session], organization_id: Optional[int], entity) -> bool:
+    """The seller is on governed tax, or has an approved Australian GST activation."""
+    if entity is None or db is None or not organization_id:
+        return False
+    from app.modules.tax.enums import EntityTaxRegime, TenantApprovalStatus
+    from app.modules.tax.models import EntityTaxActivation as Act
+    from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
+
+    if getattr(entity, "tax_regime", None) == EntityTaxRegime.GOVERNED:
+        return True
+    return (db.query(Act.id).join(TaxJurisdiction, TaxJurisdiction.id == Act.jurisdiction_id)
+            .join(TaxTypeDefinition, TaxTypeDefinition.id == Act.tax_type_id)
+            .filter(Act.organization_id == organization_id, Act.seller_entity_id == entity.id,
+                    Act.status == TenantApprovalStatus.APPROVED, TaxJurisdiction.country_code == "AU",
+                    TaxTypeDefinition.code == "GST").first()) is not None
+
+
+def buyer_number_line(value: Any, fallback: str) -> str:
+    abn = valid_abn(value)
+    return f"ABN {format_abn(abn)}" if abn else f"{fallback} {_clean(value)}"
+
+
+def buyer_lines(db: Optional[Session], organization_id: Optional[int], customer) -> List[str]:
+    """Buyer tax-number lines on an AU seller's document. A valid ABN is 'ABN', whichever field holds it; anything else
+    keeps a neutral label (never 'GSTIN' unless it has the shape of an Indian GSTIN). Each number once."""
+    values = [(getattr(customer, "gst_number", None), "GST"), (getattr(customer, "vat_number", None), "VAT No."),
+              (getattr(customer, "tax_id", None), "Tax ID:")]
+    if not any(_clean(v) for v, _ in values) and db is not None and organization_id \
+            and getattr(customer, "id", None) is not None:
+        from app.modules.tax.models import CustomerTaxId
+
+        row = (db.query(CustomerTaxId)
+               .filter(CustomerTaxId.organization_id == organization_id, CustomerTaxId.customer_id == customer.id,
+                       CustomerTaxId.superseded_at.is_(None)).order_by(CustomerTaxId.id.desc()).first())
+        values = [(getattr(row, "value_raw", None), "Tax ID:")]
+    out, seen = [], set()
+    for value, label in values:
+        key = re.sub(r"[\s.\-]", "", _clean(value)).upper()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        if label == "GST":
+            label = "GSTIN:" if re.fullmatch(r"\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]{3}", key) else "GST No."
+        out.append(buyer_number_line(value, label))
+    return out
+
+
+def issue_check(db: Session, organization_id: int, invoice, customer, org_config) -> tuple:
+    """(message, blocks): the first missing tax-invoice item, and whether issuing is refused for it. (None, False) when
+    nothing is missing."""
+    message = missing_particular(db, organization_id, invoice, customer, org_config)
+    if message is None:
+        return None, False
+    from app.modules.billing.services.uk_vat_document import _entity
+
+    return message, on_automatic_gst(db, organization_id, _entity(db, organization_id, invoice))
+
+
+def missing_particular(db: Optional[Session], organization_id: Optional[int], invoice, customer,
+                       org_config) -> Optional[str]:
+    """Before issue: the message for the first required tax-invoice item that is missing, or None when nothing is
+    missing or the seller is not an Australian GST seller."""
+    from app.modules.billing.services import uk_vat_document as docs
+
+    s = docs.seller(db, organization_id, invoice, org_config)
+    if not s.is_au or not s.gst_seller:
+        return None
+    if not s.vat_number:
+        return MISSING_ABN
+    if not (s.legal_name or s.trading_name):
+        return MISSING_SELLER_NAME
+    if any(not _clean(getattr(i, "description", None)) for i in (getattr(invoice, "items", None) or [])):
+        return MISSING_DESCRIPTION
+    if Decimal(str(getattr(invoice, "total_amount", None) or 0)) >= BUYER_IDENTITY_FROM:
+        named = customer is not None and (_clean(getattr(customer, "display_name", None))
+                                          or _clean(getattr(customer, "company_name", None)))
+        if not named and not any(l.startswith("ABN ") for l in (buyer_lines(db, organization_id, customer)
+                                                                if customer is not None else [])):
+            return MISSING_BUYER
+    return None

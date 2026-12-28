@@ -11,6 +11,10 @@ The UK layout applies when BOTH hold:
   2. a seller VAT registration number exists: the entity's ``primary_tax_id`` (unless ``primary_tax_id_type`` says it
      is something other than VAT), else the configuration's ``vat_number``, else the Tax tab's ``tax_number`` when its
      label is VAT. ``business_registration_number``, ``gst_number`` and ``registration_number`` are never a VAT number.
+
+Australia (28 Dec 2026): an Australian GST seller uses the same facts and the same tables with Australian words
+(``DocumentTerms``) and its ABN in place of the VAT number; the Australian rules are in ``au_gst_document``. Nothing a UK
+document prints changes.
 """
 import logging
 import os
@@ -34,6 +38,30 @@ _OUTCOME_WORDS = {
     "NON_TAXABLE_BY_RULE": "Not taxable",
     "NOT_DETERMINED": "Not determined",
 }
+
+
+@dataclass(frozen=True)
+class DocumentTerms:
+    """The words a tax document prints, per seller country. The defaults are the UK ones."""
+    tax: str = "VAT"
+    number_label: str = "VAT No."
+    outcome_words: Any = field(default_factory=lambda: _OUTCOME_WORDS)
+    zero_total: str = "Zero-rated supplies (excluding VAT)"
+    exempt_total: str = "Exempt supplies (excluding VAT)"
+    zero_credits: str = "Zero-rated credits (no VAT credited)"
+    exempt_credits: str = "Exempt credits (no VAT credited)"
+    not_tax_credit: str = "This is not a credit note for VAT"
+    invoice_title: str = "Invoice"
+    adjustment_title: Optional[str] = None      # heading of a credit note that adjusts tax; None keeps "Credit Note"
+
+
+UK_TERMS = DocumentTerms()
+AU_TERMS = DocumentTerms(
+    tax="GST", number_label="ABN",
+    outcome_words={**_OUTCOME_WORDS, "ZERO_RATED": "GST-free", "EXEMPT": "Input taxed", "OUT_OF_SCOPE": "Outside the scope of GST"},
+    zero_total="GST-free sales", exempt_total="Input-taxed sales", zero_credits="GST-free credits (no GST credited)",
+    exempt_credits="Input-taxed credits (no GST credited)", not_tax_credit="No GST is adjusted by this credit note",
+    invoice_title="Tax Invoice", adjustment_title="Adjustment Note")
 
 
 class UkVatDocumentError(RuntimeError):
@@ -72,11 +100,11 @@ def outcome_name(outcome: Any) -> Optional[str]:
     return getattr(outcome, "name", None) or str(outcome).upper()
 
 
-def governed_rate_label(outcome: Any, effective_rate: Any) -> str:
+def governed_rate_label(outcome: Any, effective_rate: Any, terms: DocumentTerms = UK_TERMS) -> str:
     name = outcome_name(outcome)
     if name in ("STANDARD", "REDUCED"):
         return rate_text(effective_rate)
-    return _OUTCOME_WORDS.get(name, (name or "").replace("_", " ").capitalize() or "Not determined")
+    return terms.outcome_words.get(name, (name or "").replace("_", " ").capitalize() or "Not determined")
 
 
 def _under_test() -> bool:
@@ -94,6 +122,29 @@ class SellerVat:
     legal_name: str = ""
     address_lines: List[str] = field(default_factory=list)
     company_registration: Optional[str] = None
+    gst_seller: bool = False          # Australia only: see au_gst_document (vat_number then holds the ABN)
+
+    @property
+    def is_au(self) -> bool:
+        return self.country_code == "AU"
+
+    @property
+    def au_layout(self) -> bool:
+        return self.is_au and self.gst_seller and bool(self.vat_number)
+
+    @property
+    def tax_layout(self) -> bool:
+        """The document prints as a UK VAT or an Australian GST document."""
+        return self.uk_layout or self.au_layout
+
+    @property
+    def local_labels(self) -> bool:
+        """The seller's own number labels are known (never the legacy 'GSTIN')."""
+        return self.is_gb or self.is_au
+
+    @property
+    def terms(self) -> DocumentTerms:
+        return AU_TERMS if self.is_au else UK_TERMS
 
     @property
     def is_gb(self) -> bool:
@@ -164,6 +215,12 @@ def seller(db: Optional[Session], organization_id: Optional[int], document, org_
         label = _clean(getattr(org_config, "tax_id_label", None)) or _clean(getattr(org_config, "tax_label", None))
         if _says_vat(label):
             vat = _clean(org_config.tax_number)
+    gst_seller = False
+    if country == "AU":
+        from app.modules.billing.services import au_gst_document as au
+
+        vat = au.seller_abn(entity, org_config)
+        gst_seller = au.is_gst_seller(db, organization_id, entity, org_config, document)
 
     trading = _clean(getattr(org_config, "company_name", None))
     legal = _clean(getattr(entity, "legal_name", None)) if entity is not None else ""
@@ -171,7 +228,8 @@ def seller(db: Optional[Session], organization_id: Optional[int], document, org_
     if entity is not None:
         entity_lines = [
             _clean(entity.address_line1), _clean(entity.address_line2),
-            ", ".join(filter(None, [_clean(entity.city), _clean(entity.postal_code)])),
+            ", ".join(filter(None, [_clean(entity.city), _clean(getattr(entity, "subdivision_code", None))
+                                    if country == "AU" else "", _clean(entity.postal_code)])),
             _country_name(_clean(entity.country_code).upper()),
         ]
         if _clean(entity.address_line1):                        # an entity address needs at least its first line
@@ -183,7 +241,8 @@ def seller(db: Optional[Session], organization_id: Optional[int], document, org_
         address = _config_address_lines(org_config)
     return SellerVat(country_code=country or None, vat_number=vat or None, entity=entity, trading_name=trading,
                      legal_name=legal or trading, address_lines=address,
-                     company_registration=_clean(getattr(org_config, "business_registration_number", None)) or None)
+                     company_registration=_clean(getattr(org_config, "business_registration_number", None)) or None,
+                     gst_seller=gst_seller)
 
 
 def resolve_layout(db, organization_id, document, org_config) -> SellerVat:
@@ -211,7 +270,7 @@ def seller_block_lines(s: SellerVat, org_config) -> List[str]:
     website = _clean(getattr(org_config, "website", None))
     if website:
         lines.append(website)
-    lines.append(f"VAT No. {s.vat_number}")
+    lines.append(f"{s.terms.number_label} {s.vat_number}")
     return lines
 
 
@@ -238,10 +297,15 @@ def _label_for(id_type: Any, country_code: Any) -> str:
     return "Tax ID:"
 
 
-def buyer_lines(db: Optional[Session], organization_id: Optional[int], customer) -> List[str]:
+def buyer_lines(db: Optional[Session], organization_id: Optional[int], customer,
+                terms: DocumentTerms = UK_TERMS) -> List[str]:
     """Buyer tax-number lines on a GB seller's document: a VAT number is 'VAT No.', never 'GSTIN'; an Indian GSTIN
     keeps 'GSTIN:'; a number from the governed registry (or the generic tax_id when it is the same number) is
     labelled by the registry's id_type and country. Each number once."""
+    if terms is AU_TERMS:
+        from app.modules.billing.services import au_gst_document as au
+
+        return au.buyer_lines(db, organization_id, customer)
     out: List[str] = []
     seen = set()
     row = None
@@ -341,6 +405,22 @@ def gb_seller_label(org_config, default_value: Any) -> Optional[str]:
     return f"Company registration no. {value}"
 
 
+def seller_label(s: SellerVat, org_config, default_value: Any) -> Optional[str]:
+    """Normal layout, seller in a country whose labels are known: the seller's number line."""
+    if s.is_au:
+        from app.modules.billing.services import au_gst_document as au
+
+        return au.buyer_number_line(default_value, "Registration no.") if _clean(default_value) else None
+    return gb_seller_label(org_config, default_value)
+
+
+def buyer_line(s: SellerVat, customer) -> Optional[str]:
+    """Normal layout: the buyer's number line for a seller in a country whose labels are known."""
+    if s.is_au:
+        return next(iter(buyer_lines(None, None, customer, AU_TERMS)), None)
+    return gb_buyer_line(customer)
+
+
 # ── invoice ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 @dataclass
@@ -383,7 +463,7 @@ def _quote_lines(db: Session, organization_id: int, tax_quote_id: Optional[int])
     return {r.document_line_id: r for r in rows}
 
 
-def invoice_lines(db: Optional[Session], invoice, items) -> Dict[int, UkLine]:
+def invoice_lines(db: Optional[Session], invoice, items, terms: DocumentTerms = UK_TERMS) -> Dict[int, UkLine]:
     organization_id = getattr(invoice, "organization_id", None)
     qlines = _quote_lines(db, organization_id, getattr(invoice, "tax_quote_id", None)) if db is not None else {}
     out: Dict[int, UkLine] = {}
@@ -391,7 +471,7 @@ def invoice_lines(db: Optional[Session], invoice, items) -> Dict[int, UkLine]:
         net = _dec(getattr(item, "total", None)) - _dec(getattr(item, "tax_amount", None))
         q = qlines.get(getattr(item, "id", None))
         if q is not None:
-            out[item.id] = UkLine(governed_rate_label(q.outcome, q.effective_rate), net, outcome_name(q.outcome))
+            out[item.id] = UkLine(governed_rate_label(q.outcome, q.effective_rate, terms), net, outcome_name(q.outcome))
         else:
             out[item.id] = UkLine(rate_text(getattr(item, "tax_percentage", None) or 0), net, None)
     return out
@@ -402,9 +482,9 @@ def invoice_facts(db: Optional[Session], invoice, items, org_config,
     """The UK facts of an invoice, or None when the UK layout does not apply."""
     organization_id = getattr(invoice, "organization_id", None)
     s = seller_vat or resolve_layout(db, organization_id, invoice, org_config)
-    if not s.uk_layout:
+    if not s.tax_layout:
         return None
-    lines = invoice_lines(db, invoice, items)
+    lines = invoice_lines(db, invoice, items, s.terms)
     governed = any(l.outcome is not None for l in lines.values())
     zero = exempt = no_vat = None
     before_discount = False
@@ -430,7 +510,7 @@ def invoice_facts(db: Optional[Session], invoice, items, org_config,
         before_discount = bool(no_vat is not None and has_document_discount and not discount_in_lines)
     total_ex = (_dec(getattr(invoice, "total_amount", None)) - _dec(getattr(invoice, "tax_amount", None))
                 - _dec(getattr(invoice, "round_off", None)))
-    return UkInvoiceFacts(seller=s, tax_point=tax_point(invoice), lines=lines, total_excluding_vat=total_ex,
+    return UkInvoiceFacts(seller=s, tax_point=tax_point(invoice) if s.is_gb else None, lines=lines, total_excluding_vat=total_ex,
                           zero_rated_total=zero, exempt_total=exempt, no_vat_total=no_vat,
                           no_vat_before_invoice_discount=before_discount, governed=governed)
 
@@ -483,7 +563,8 @@ def _original_invoice(db: Optional[Session], organization_id: Optional[int], inv
     return db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id).first()
 
 
-def _governed_rows(db: Session, organization_id: int, credit_note, original) -> List[UkCreditRow]:
+def _governed_rows(db: Session, organization_id: int, credit_note, original,
+                   terms: DocumentTerms = UK_TERMS) -> List[UkCreditRow]:
     from app.modules.billing.models import InvoiceItem
     from app.modules.tax.quote_models import CreditNoteTaxLine, TaxQuoteLine
 
@@ -511,7 +592,7 @@ def _governed_rows(db: Session, organization_id: int, credit_note, original) -> 
         rows.append(UkCreditRow(
             description=_clean(getattr(item, "description", None)) or "Credited line",
             quantity="",
-            rate_label=governed_rate_label(q.outcome, q.effective_rate) if q is not None else "",
+            rate_label=governed_rate_label(q.outcome, q.effective_rate, terms) if q is not None else "",
             net=-_dec(parts[0].credited_base),                         # one credited base per line and note
             vat=-sum((_dec(p.credited_tax) for p in parts), ZERO),
             outcome=outcome_name(q.outcome) if q is not None else None,
@@ -526,10 +607,10 @@ def _governed_rows(db: Session, organization_id: int, credit_note, original) -> 
     return rows
 
 
-def _original_rate_labels(db: Session, organization_id: int, original) -> List[str]:
+def _original_rate_labels(db: Session, organization_id: int, original, terms: DocumentTerms = UK_TERMS) -> List[str]:
     qlines = _quote_lines(db, organization_id, getattr(original, "tax_quote_id", None))
     if qlines:
-        labels = {governed_rate_label(q.outcome, q.effective_rate) for q in qlines.values()}
+        labels = {governed_rate_label(q.outcome, q.effective_rate, terms) for q in qlines.values()}
     else:
         from app.modules.billing.models import InvoiceItem
 
@@ -544,7 +625,7 @@ def credit_note_facts(db: Optional[Session], credit_note, org_config,
     """The UK facts of a credit note, or None when the UK layout does not apply. Never looks up today's rate."""
     organization_id = getattr(credit_note, "organization_id", None)
     s = seller_vat or resolve_layout(db, organization_id, credit_note, org_config)
-    if not s.uk_layout:
+    if not s.tax_layout:
         return None
     original = _original_invoice(db, organization_id, getattr(credit_note, "invoice_id", None))
     if getattr(credit_note, "invoice_id", None) and original is None:
@@ -555,15 +636,15 @@ def credit_note_facts(db: Optional[Session], credit_note, org_config,
     rows: List[UkCreditRow] = []
     rate_note = None
     if db is not None and organization_id:
-        rows = _governed_rows(db, organization_id, credit_note, original)
+        rows = _governed_rows(db, organization_id, credit_note, original, s.terms)
     if not rows:
         label = ""
         if original is not None and db is not None:
-            labels = _original_rate_labels(db, organization_id, original)
+            labels = _original_rate_labels(db, organization_id, original, s.terms)
             if len(labels) == 1:
                 label = labels[0]
             elif len(labels) > 1:
-                rate_note = "VAT rate: see original invoice"
+                rate_note = f"{s.terms.tax} rate: see original invoice"
         rows = [UkCreditRow(description=_clean(getattr(credit_note, "reason", None)) or "Credit note", quantity="1",
                             rate_label=label, net=total - tax, vat=tax)]
     not_vat = bool(original is not None and tax == 0 and _dec(getattr(original, "tax_amount", None)) != 0)

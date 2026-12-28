@@ -1,0 +1,510 @@
+{
+  "name": "Australia pilot draft golden fixtures, AU-GST-DOMESTIC-SERVICES version 3",
+  "label": "DRAFT - engineering expectations for adviser review; not signed evidence; never read by golden_signed",
+  "fixtures": [
+    {
+      "id": "DRAFT-AUB5-001",
+      "title": "Australian consumer, taxable service",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "AU-10",
+        "AU-01"
+      ],
+      "source_lines": [
+        "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"",
+        "S16 p.3: \"Goods and services tax (GST) is a broad-based tax of 10% on most goods, services and other items sold or consumed in Australia.\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "10",
+          "valid_from": "2000-07-01",
+          "valid_to": null,
+          "origin": "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"; s 1-2 (Vol 1 p.31): \"This Act commences on 1 July 2000.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-AUB5-001",
+        "pack": "AU-GST-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "AU",
+        "buyer_country": "AU",
+        "buyer_postcode": null,
+        "business": false,
+        "currency": "AUD",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "10.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "10",
+            "tax": "10.00"
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-AUB5-002",
+      "title": "GST-registered Australian business, taxable service: charged the same way",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "AU-10",
+        "AU-03"
+      ],
+      "source_lines": [
+        "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"",
+        "AU-03 p.4: \"Tax invoices for sales of $1,000 or more also need to show the buyer's identity or ABN.\" No source sets a different rate for a GST-registered Australian buyer of an Australian supplier."
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "10",
+          "valid_from": "2000-07-01",
+          "valid_to": null,
+          "origin": "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"; s 1-2 (Vol 1 p.31): \"This Act commences on 1 July 2000.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-AUB5-002",
+        "pack": "AU-GST-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "AU",
+        "buyer_country": "AU",
+        "buyer_postcode": null,
+        "business": true,
+        "currency": "AUD",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2B_SERVICES",
+        "lines": [
+          {
+            "net": "1000.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "100.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "10",
+            "tax": "100.00"
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-AUB5-003",
+      "title": "SaaS subscription (digital) to an Australian consumer",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "AU-10",
+        "AU-01"
+      ],
+      "source_lines": [
+        "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"",
+        "S16 p.3: \"Goods and services tax (GST) is a broad-based tax of 10% on most goods, services and other items sold or consumed in Australia.\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "10",
+          "valid_from": "2000-07-01",
+          "valid_to": null,
+          "origin": "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"; s 1-2 (Vol 1 p.31): \"This Act commences on 1 July 2000.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-AUB5-003",
+        "pack": "AU-GST-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "AU",
+        "buyer_country": "AU",
+        "buyer_postcode": null,
+        "business": false,
+        "currency": "AUD",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2C_DIGITAL",
+        "lines": [
+          {
+            "net": "49.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "4.90",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "10",
+            "tax": "4.90"
+          }
+        ]
+      },
+      "note": "Tax Lead to confirm: no ATO statement names domestic SaaS; it is taxable under the general rule (s 9-5)."
+    },
+    {
+      "id": "DRAFT-AUB5-004",
+      "title": "SaaS subscription (digital) to a GST-registered Australian business",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "AU-10",
+        "AU-03"
+      ],
+      "source_lines": [
+        "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"",
+        "AU-03 p.4: \"Tax invoices for sales of $1,000 or more also need to show the buyer's identity or ABN.\" No source sets a different rate for a GST-registered Australian buyer of an Australian supplier."
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "10",
+          "valid_from": "2000-07-01",
+          "valid_to": null,
+          "origin": "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"; s 1-2 (Vol 1 p.31): \"This Act commences on 1 July 2000.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-AUB5-004",
+        "pack": "AU-GST-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "AU",
+        "buyer_country": "AU",
+        "buyer_postcode": null,
+        "business": true,
+        "currency": "AUD",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2B_DIGITAL",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "10.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "10",
+            "tax": "10.00"
+          }
+        ]
+      }
+    },
+    {
+      "id": "DRAFT-AUB5-005",
+      "title": "Rounding: three lines, added before rounding (total invoice rule)",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "AU-10",
+        "AU-06"
+      ],
+      "source_lines": [
+        "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"",
+        "AU-10 s 9-90(2)(a) (Vol 1 p.59): \"(i) working out the GST on each of the supplies (without rounding the amounts to the nearest cent); and (ii) adding the amounts together and, if the total is an amount that includes a fraction of a cent, rounding it to the nearest cent (rounding 0.5 cents upwards)\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "10",
+          "valid_from": "2000-07-01",
+          "valid_to": null,
+          "origin": "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"; s 1-2 (Vol 1 p.31): \"This Act commences on 1 July 2000.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-AUB5-005",
+        "pack": "AU-GST-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "AU",
+        "buyer_country": "AU",
+        "buyer_postcode": null,
+        "business": false,
+        "currency": "AUD",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "33.33",
+            "scope": "GENERAL"
+          },
+          {
+            "net": "33.33",
+            "scope": "GENERAL"
+          },
+          {
+            "net": "33.33",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "10.00",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "10",
+            "tax": "3.33"
+          },
+          {
+            "outcome": "STANDARD",
+            "rate": "10",
+            "tax": "3.33"
+          },
+          {
+            "outcome": "STANDARD",
+            "rate": "10",
+            "tax": "3.33"
+          }
+        ]
+      },
+      "note": "Unrounded GST is 3 x 3.333 = 9.999, rounded once to 10.00. Rounding each line first would give 9.99."
+    },
+    {
+      "id": "DRAFT-AUB5-006",
+      "title": "Rounding: exactly half a cent rounds up",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "AU-10",
+        "AU-06"
+      ],
+      "source_lines": [
+        "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"",
+        "AU-10 s 9-90(2)(a) (Vol 1 p.59): \"(i) working out the GST on each of the supplies (without rounding the amounts to the nearest cent); and (ii) adding the amounts together and, if the total is an amount that includes a fraction of a cent, rounding it to the nearest cent (rounding 0.5 cents upwards)\""
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "10",
+          "valid_from": "2000-07-01",
+          "valid_to": null,
+          "origin": "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"; s 1-2 (Vol 1 p.31): \"This Act commences on 1 July 2000.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-AUB5-006",
+        "pack": "AU-GST-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "AU",
+        "buyer_country": "AU",
+        "buyer_postcode": null,
+        "business": false,
+        "currency": "AUD",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2C_SERVICES",
+        "lines": [
+          {
+            "net": "10.05",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": "1.01",
+        "lines": [
+          {
+            "outcome": "STANDARD",
+            "rate": "10",
+            "tax": "1.01"
+          }
+        ]
+      },
+      "note": "Unrounded GST is 1.005."
+    },
+    {
+      "id": "DRAFT-AUB5-007",
+      "title": "Buyer outside Australia (New Zealand): held",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "AU-05",
+        "AU-10"
+      ],
+      "source_lines": [
+        "AU-05 p.10: \"A supply of a service is GST-free if the: recipient of the service is outside Australia, and use of the service is outside of Australia.\" The conditions (AU-10 s 38-190) are not checked by the pack, so the sale is held, never 0%."
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "10",
+          "valid_from": "2000-07-01",
+          "valid_to": null,
+          "origin": "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"; s 1-2 (Vol 1 p.31): \"This Act commences on 1 July 2000.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-AUB5-007",
+        "pack": "AU-GST-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "AU",
+        "buyer_country": "NZ",
+        "buyer_postcode": null,
+        "business": true,
+        "currency": "AUD",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2B_SERVICES",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    },
+    {
+      "id": "DRAFT-AUB5-008",
+      "title": "Norfolk Island address entered with country AU: held",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "AU-05",
+        "AU-10"
+      ],
+      "source_lines": [
+        "AU-05 p.9: \"Australia includes all land territory except external territories (such as Norfolk Island, Christmas Island and the Cocos (Keeling) Islands).\" AU-10 s 195-1 (Vol 2 p.210): the indirect tax zone \"does not include any of the following: (a) the external Territories\"."
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "10",
+          "valid_from": "2000-07-01",
+          "valid_to": null,
+          "origin": "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"; s 1-2 (Vol 1 p.31): \"This Act commences on 1 July 2000.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-AUB5-008",
+        "pack": "AU-GST-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "AU",
+        "buyer_country": "AU",
+        "buyer_postcode": "2899",
+        "business": false,
+        "currency": "AUD",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2C_DIGITAL",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      },
+      "note": "Tax Lead to confirm the full list of external territories and how to recognise them; the postcode is from the postal service, not from a tax source."
+    },
+    {
+      "id": "DRAFT-AUB5-009",
+      "title": "Priced in USD: held",
+      "kind": "pack",
+      "status": "DRAFT - expected values pending tax adviser review and Tax Lead signature",
+      "sources": [
+        "AU-10"
+      ],
+      "source_lines": [
+        "AU-10 s 9-85(1) (Vol 1 p.59): \"For the purposes of this Act, the *value of a *taxable supply is to be expressed in Australian currency.\" No conversion method is approved, so other currencies are held."
+      ],
+      "signed": {
+        "status": "UNSIGNED",
+        "role": "",
+        "signature_ref": "",
+        "signed_on": ""
+      },
+      "rates": [
+        {
+          "rate_percent": "10",
+          "valid_from": "2000-07-01",
+          "valid_to": null,
+          "origin": "AU-10 s 9-70 (Vol 1 p.56): \"The amount of GST on a *taxable supply is 10% of the *value of the taxable supply.\"; s 1-2 (Vol 1 p.31): \"This Act commences on 1 July 2000.\""
+        }
+      ],
+      "case": {
+        "id": "DRAFT-AUB5-009",
+        "pack": "AU-GST-DOMESTIC-SERVICES",
+        "pack_version": "3",
+        "seller_country": "AU",
+        "buyer_country": "AU",
+        "buyer_postcode": null,
+        "business": true,
+        "currency": "USD",
+        "tax_date": "2026-06-01",
+        "transaction_class": "B2B_DIGITAL",
+        "lines": [
+          {
+            "net": "100.00",
+            "scope": "GENERAL"
+          }
+        ]
+      },
+      "expected": {
+        "tax": null,
+        "outcome": "NOT_DETERMINED"
+      }
+    }
+  ]
+}

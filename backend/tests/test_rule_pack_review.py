@@ -263,3 +263,27 @@ def test_an_old_decision_made_on_v1_results_is_stale_on_v3_only(db_session, pack
             new_values={"decision": "signed", "fixture_id": "DRAFT-UK-001", "code_hash": row.code_hash})
     assert [d["stale"] for d in rpr.list_decisions(db_session, version_id=packs["1"].id)] == [False]
     assert [d["stale"] for d in rpr.list_decisions(db_session, version_id=packs["3"].id)] == [True]
+
+
+def test_an_au_v3_panel_runs_au_v3_code_on_its_own_fixtures(db_session, monkeypatch):
+    """Australia, 28 Dec 2026: the same promise as for the UK, on real rows."""
+    import json
+    import pathlib
+
+    from app.modules.tax.regression import runner
+    from app.modules.tax.rule_packs import AuGstDomesticServicesV3
+    from tests.test_tax_phase3b_packs import build_world
+
+    path = pathlib.Path(__file__).resolve().parent / "fixtures" / "golden_draft" / "au_b5_draft_v3.json"
+    own = {f["id"]: f for f in json.loads(path.read_text(encoding="utf-8"))["fixtures"]}
+    who = build_world(db_session, org_code="AUPANEL")["reviewer"]              # its AU market has the published 10% row
+    svc = RulePackService(db_session)
+    rows = {v: svc.register(actor_id=who.id, code="AU-GST-DOMESTIC-SERVICES", version=v) for v in ("1", "3")}
+    db_session.commit()
+    assert not set(own) & set(_fixtures(db_session, rows["1"], who))
+    ran, real = [], runner.run_case
+    monkeypatch.setattr(runner, "run_case", lambda db, case, cls, *a, **k: ran.append(cls) or real(db, case, cls, *a, **k))
+    v3 = _fixtures(db_session, rows["3"], who)
+    assert set(own) <= set(v3) and all(f.startswith("DRAFT-AU") for f in v3)
+    assert set(ran) == {AuGstDomesticServicesV3} and len(ran) == len(v3)
+    assert all(f["code_version"] == "3" and f["matches"] is True for f in v3.values()), v3

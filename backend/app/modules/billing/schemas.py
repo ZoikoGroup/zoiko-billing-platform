@@ -2540,6 +2540,7 @@ class InvoiceResponse(BaseModel):
     seller_entity_id: Optional[int] = None
     revision: Optional[int] = None           # R2-4: send it back as expected_revision on finalize
     operation_id: Optional[str] = None        # P3: the tax operation of a finalize (governed invoices), else null
+    tax_invoice_warning: Optional[str] = None  # Australia: what the tax invoice is missing; set only when one is opened
     invoice_number: str
     invoice_type: InvoiceType
     status: InvoiceStatus

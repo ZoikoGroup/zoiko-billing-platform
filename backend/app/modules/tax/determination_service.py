@@ -197,6 +197,20 @@ class _Line:
     component_rounded: list = None
 
 
+def round_once(exact: list, decimals: int, mode: RoundingMode) -> list:
+    """Round the sum of ``exact`` once and share the rounded total back by largest remainder, so the parts still add up
+    to it exactly (PER_DOCUMENT rounding, for invoices and for their credit notes)."""
+    quantum = Decimal(1).scaleb(-decimals)
+    target = _round(sum(exact, Decimal("0")), decimals, mode)
+    parts = [(e / quantum).to_integral_value(rounding=ROUND_DOWN) * quantum for e in exact]
+    units = int(((target - sum(parts, Decimal("0"))) / quantum).to_integral_value())
+    order = sorted(range(len(exact)), key=lambda i: (exact[i] - parts[i]), reverse=units > 0)
+    step = quantum if units > 0 else -quantum
+    for k in range(abs(units)):
+        parts[order[k % len(order)]] += step
+    return parts
+
+
 def _apply_rates(lines: list, decimals: int, rule: RoundingRule, mode: RoundingMode) -> None:
     for line in lines:
         rates = [Decimal(c.rate_percent) for c in line.result.components]
@@ -216,7 +230,6 @@ def _apply_rates(lines: list, decimals: int, rule: RoundingRule, mode: RoundingM
     # PER_DOCUMENT: round each component code's document total once, then
     # allocate the rounded total back to lines by largest remainder so the
     # lines still sum exactly to the document figure.
-    quantum = Decimal(1).scaleb(-decimals)
     by_code: dict = {}
     for li, line in enumerate(lines):
         line.component_rounded = [Decimal("0")] * len(line.component_tax)
@@ -224,14 +237,7 @@ def _apply_rates(lines: list, decimals: int, rule: RoundingRule, mode: RoundingM
             by_code.setdefault(comp.component_code, []).append((li, ci))
     for refs in by_code.values():
         exact = [lines[li].component_tax[ci] for li, ci in refs]
-        target = _round(sum(exact, Decimal("0")), decimals, mode)
-        floors = [(e / quantum).to_integral_value(rounding=ROUND_DOWN) * quantum for e in exact]
-        remainder_units = int(((target - sum(floors, Decimal("0"))) / quantum).to_integral_value())
-        order = sorted(range(len(refs)), key=lambda i: (exact[i] - floors[i]), reverse=remainder_units > 0)
-        step = quantum if remainder_units > 0 else -quantum
-        for k in range(abs(remainder_units)):
-            floors[order[k % len(order)]] += step
-        for (li, ci), value in zip(refs, floors):
+        for (li, ci), value in zip(refs, round_once(exact, decimals, mode)):
             lines[li].component_rounded[ci] = value
 
 

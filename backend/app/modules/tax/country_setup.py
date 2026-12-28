@@ -34,6 +34,7 @@ from app.modules.tax.enums import (
 COUNTRIES: Dict[str, dict] = {
     "GB": {
         "name": "United Kingdom",
+        "in_name": "the United Kingdom",
         "tax_type": "VAT",
         "tax_label": "VAT",
         "rule_pack": "GB-VAT-DOMESTIC-SERVICES",
@@ -47,10 +48,26 @@ COUNTRIES: Dict[str, dict] = {
             {"key": "B2C_DIGITAL", "label": "Digital services (such as software or SaaS) to UK consumers"},
         ],
     },
+    "AU": {
+        "name": "Australia",
+        "in_name": "Australia",
+        "tax_type": "GST",
+        "tax_label": "GST",
+        "rule_pack": "AU-GST-DOMESTIC-SERVICES",
+        "number_label": "Australian business number (ABN)",
+        "number_hint": "11 digits, for example 51 824 753 556. Spaces are fine.",
+        "checker": "the Australian Business Register",
+        "sale_types": [
+            {"key": "B2B_SERVICES", "label": "Services to Australian businesses"},
+            {"key": "B2C_SERVICES", "label": "Services to Australian consumers"},
+            {"key": "B2B_DIGITAL", "label": "Digital services (such as software or SaaS) to Australian businesses"},
+            {"key": "B2C_DIGITAL", "label": "Digital services (such as software or SaaS) to Australian consumers"},
+        ],
+    },
 }
 
 #: Shown in the country list as "Not available yet", so admins can see they are planned. Nothing can be set up for them.
-LISTED_ONLY = {"AU": "Australia", "IN": "India", "US": "United States", "CA": "Canada", "IE": "Ireland"}
+LISTED_ONLY = {"IN": "India", "US": "United States", "CA": "Canada", "IE": "Ireland"}
 
 READY, PREPARING, NOT_AVAILABLE = "ready", "preparing", "not_available"
 BULK_LIMIT = 200
@@ -377,7 +394,7 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
     if country not in COUNTRIES:
         return out
     cfg = COUNTRIES[country]
-    out["config"] = {k: cfg[k] for k in ("name", "tax_label", "number_label", "number_hint", "checker", "sale_types")}
+    out["config"] = {k: cfg[k] for k in ("name", "in_name", "tax_label", "number_label", "number_hint", "checker", "sale_types")}
     entities = LegalEntityService(db).list_entities(organization_id)
     out["companies"] = [{"id": e.id, "name": e.display_name or e.legal_name, "legal_name": e.legal_name,
                          "country_code": e.country_code, "tax_regime": e.tax_regime.name,
@@ -416,7 +433,7 @@ def detail(db: Session, organization_id: int, country: str, seller_entity_id: Op
                 "waiting_for": approver if reg.status == RegistrationStatus.PENDING else None,
                 "valid_from": reg.valid_from.isoformat()},
             "checked_with": None,   # never verified automatically
-            "checker_on": vs.is_enabled(vs.HMRC) if country == "GB" else False,
+            "checker_on": vs.is_enabled({"GB": vs.HMRC, "AU": vs.ABN}[country]),
         },
         "sale_types": {
             "done": any(a.status == TenantApprovalStatus.APPROVED for a in acts.values()),
@@ -470,6 +487,12 @@ def check_number(country: str, number: str) -> str:
             raise BadRequestException("A UK VAT registration number is 9 digits (or 12 for a group branch), "
                                       "optionally starting with GB. Check the number and try again.")
         return "GB" + v
+    if country == "AU":
+        digits = re.sub(r"[\s\-]", "", number or "")
+        if not vs.check_abn(digits):
+            raise BadRequestException("An ABN is 11 digits and this one does not pass the ABN's own check digits. "
+                                      "Check the number and try again.")
+        return digits
     return number.strip()
 
 
@@ -481,7 +504,7 @@ def record_registration(db: Session, organization_id: int, actor_id: int, countr
     country = _supported(country)
     e = _entity(db, organization_id, seller_entity_id)
     if (e.country_code or "").upper() != country:
-        raise BadRequestException(f"This company is not based in the {COUNTRIES[country]['name']}. Choose or add a "
+        raise BadRequestException(f"This company is not based in {COUNTRIES[country]['in_name']}. Choose or add a "
                                   "company in that country first.")
     number = check_number(country, registration_number)
     j, t = _refs(db, country)
@@ -516,7 +539,8 @@ def _fill_printed_number(db, organization_id: int, actor_id: int, e, country: st
     from app.modules.tax.legal_entity_service import LegalEntityService
 
     LegalEntityService(db).update_entity(e.id, organization_id, actor_id, primary_tax_id=number,
-                                         primary_tax_id_type=f"{COUNTRIES[country]['tax_label']} Registration Number")
+                                         primary_tax_id_type="ABN" if country == "AU"
+                                         else f"{COUNTRIES[country]['tax_label']} Registration Number")
 
 
 def request_sale_types(db: Session, organization_id: int, actor_id: int, country: str, *, seller_entity_id: int,
@@ -638,6 +662,12 @@ def bulk_confirm_addresses(db: Session, organization_id: int, actor_id: int, ite
             if country == "GB" and not row.subdivision_code:
                 warnings.append("No UK region (England, Scotland, Wales or Northern Ireland). VAT is still worked "
                                 "out; add it when you can.")
+            if country == "AU":
+                from app.modules.tax.rule_packs.au_gst_v3 import AuGstDomesticServicesV3 as Pack
+
+                if Pack.is_external_territory({"city": row.city, "postal_code": row.postal_code}):
+                    warnings.append("This address looks like an Australian external territory, which is outside the area "
+                                    "GST applies to. Invoices for this customer are held for review.")
             out.append({"customer_id": cid, "result": "created", "address_id": row.id, "warnings": warnings})
         except Exception as exc:
             db.rollback()
@@ -652,7 +682,8 @@ def _message(exc: Exception) -> str:
 # ── D5: Zoiko's side. A read-only checklist for the Super Admin before a country is switched on ───────────────────────
 
 LAUNCH = {
-    "GB": {"sources": ("S11", "UK-04", "UK-06"), "pack_version": "3", "pilot_country": "UK"},
+    "GB": {"sources": ("UK-01", "S11", "UK-04", "UK-06"), "pack_version": "3", "pilot_country": "UK"},
+    "AU": {"sources": ("S16", "AU-05", "AU-06", "AU-10"), "pack_version": "3", "pilot_country": "AU"},
 }
 
 

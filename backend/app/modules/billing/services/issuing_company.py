@@ -128,7 +128,7 @@ def issuer_branding(db: Optional[Session], organization_id: Optional[int], docum
     numbers = [f"company registration no. {entity.registration_number}"] if _clean(entity.registration_number) else []
     if _clean(entity.primary_tax_id):
         kind = _clean(entity.primary_tax_id_type).upper()
-        word = "GST" if "GST" in kind else "VAT" if "VAT" in kind or entity.country_code == "GB" else "Tax"
+        word = "ABN" if "ABN" in kind else "GST" if "GST" in kind else "VAT" if "VAT" in kind or entity.country_code == "GB" else "Tax"
         numbers.append(f"{word} no. {_clean(entity.primary_tax_id)}")
     out = {"company_name": d["company_name"], "legal_entity": legal + (f" — {', '.join(numbers)}" if numbers else "")}
     if "address_line1" in d:

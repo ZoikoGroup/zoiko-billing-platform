@@ -1,6 +1,7 @@
 import { formatDisplayCurrency, formatDisplayDate, formatDisplayDateTime, deductionSign } from "../../../utils/billing-helpers";
 import React from "react";
 import { countryName } from "../../../utils/geo";
+import { taxWordFor } from "../tax/tax-word";
 
 // Single source of truth for reading organization branding out of the
 // BillingConfiguration API response — the org's own address/contact fields
@@ -38,7 +39,7 @@ function withIssuer(org, seller, governed) {
   return own;
 }
 
-const VAT_LATER = "VAT is worked out when you save";
+const taxLater = (word) => `${word} is worked out when you save`;
 
 export default function InvoicePDFPreview({
   form,
@@ -206,8 +207,8 @@ export default function InvoicePDFPreview({
               )}
               {governed && (
                 <div className="flex justify-between gap-3 text-xs" data-testid="preview-vat-later">
-                  <span className="text-slate-500">VAT</span>
-                  <span className="text-right text-slate-700">{VAT_LATER}</span>
+                  <span className="text-slate-500">{taxWordFor(seller)}</span>
+                  <span className="text-right text-slate-700">{taxLater(taxWordFor(seller))}</span>
                 </div>
               )}
               {!governed && (totals.tax || 0) > 0 && showTaxBreakdown && (
@@ -229,7 +230,7 @@ export default function InvoicePDFPreview({
                 </div>
               )}
               <div className="border-t-2 border-slate-200 pt-2 flex justify-between">
-                <span className="font-bold text-slate-800">{governed ? "Total before VAT" : "Total"}</span>
+                <span className="font-bold text-slate-800">{governed ? `Total before ${taxWordFor(seller)}` : "Total"}</span>
                 <span className="font-bold text-lg text-brand-600">
                   {formatDisplayCurrency(totals.grandTotal || 0, "—", currency)}
                 </span>

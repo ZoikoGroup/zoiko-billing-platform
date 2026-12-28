@@ -120,6 +120,27 @@ def test_ukb5_fixture_runs_on_version_three_on_postgres(pg, fx):
     assert [l["outcome"] for l in got["lines"]] == [l["outcome"] for l in exp.get("lines") or [exp]], got
 
 
+def _aub5():
+    import json
+    import pathlib
+
+    path = pathlib.Path(__file__).resolve().parent / "fixtures" / "golden_draft" / "au_b5_draft_v3.json"
+    return json.loads(path.read_text(encoding="utf-8"))["fixtures"]
+
+
+@pytest.mark.parametrize("fx", _aub5(), ids=lambda f: f["id"])
+def test_aub5_fixture_runs_on_au_version_three_on_postgres(pg, fx):
+    """The Australian version 3 draft fixtures against version 3's code and the published 10% row, on PostgreSQL."""
+    from app.modules.tax.regression import runner
+    from app.modules.tax.rule_packs.au_gst_v3 import AuGstDomesticServicesV3
+
+    build_world(pg, org_code=f"AUB5PG{id(pg) % 100000}")
+    got, exp = runner.run_case(pg, fx["case"], AuGstDomesticServicesV3), fx["expected"]
+    assert got["tax"] == exp["tax"], got
+    want = [l["outcome"] for l in exp["lines"]] if exp.get("lines") else [exp["outcome"]] * len(got["lines"])
+    assert [l["outcome"] for l in got["lines"]] == want, got
+
+
 def test_quote_rounding_mode_is_frozen(pg, uk_issued):
     _rejects(pg, "UPDATE tax_quotes SET rounding_mode = 'HALF_EVEN' WHERE id = :id", {"id": uk_issued["quote"].id})
 

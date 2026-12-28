@@ -101,8 +101,11 @@ def contract_without_items_warning(db: Session, organization_id: int) -> Optiona
     except Exception:                                          # a warning must never stop billing
         logger.warning("C4: could not check the seller for organization %s", organization_id, exc_info=True)
         return None
-    if not seller.uk_layout:
+    if not seller.tax_layout:
         return None
+    if seller.is_au:
+        return ("This contract has no line items, so its subscription bills one line at the contract value with no GST "
+                "rate. You are an Australian GST seller: add the contract's line items so the right GST is charged.")
     return ("This contract has no line items, so its subscription bills one line at the contract value with no VAT "
             "rate. You are a UK VAT seller: add the contract's line items so the right VAT is charged.")
 

@@ -1305,7 +1305,8 @@ def ensure_quotation_tax_quote(
 ):
     """D-UKD-15: as /invoices/{id}/ensure-quote, for a quotation. Nothing happens for a manual-tax seller; a sent
     quotation is never worked out again (its latest result is returned for display)."""
-    from app.modules.tax.auto_quote import ensure_quotation_quote
+    from app.modules.billing.models import Quotation
+    from app.modules.tax.auto_quote import ensure_quotation_quote, tax_word
     from app.modules.tax.enums import COMMITTABLE_QUOTE_STATUSES
     from app.modules.tax.issuance_gate import plain_next_steps
 
@@ -1315,6 +1316,8 @@ def ensure_quotation_tax_quote(
     return {"action": result["action"], "quote": view_quote(quote) if quote is not None else None,
             "freshness": result["freshness"],
             "held": held and result["action"] != "not_governed",
+            "tax_word": tax_word(db, db.query(Quotation.seller_entity_id).filter(
+                Quotation.id == quotation_id, Quotation.organization_id == organization_id).scalar()),
             "next_steps": (plain_next_steps(quote).replace("this invoice", "this quotation") or None)
             if (held and quote is not None) else None}
 
