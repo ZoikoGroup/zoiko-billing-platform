@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
@@ -477,17 +478,17 @@ export default function UsageBillingPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Billing frequency</label>
-                <select value={createForm.meter_type} onChange={(e) => setCreateForm((p) => ({ ...p, meter_type: e.target.value }))}
+                <FullLabelSelect value={createForm.meter_type} onChange={(e) => setCreateForm((p) => ({ ...p, meter_type: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
                   {METER_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                </select>
+                </FullLabelSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Unit</label>
-                <select value={createForm.unit_label} onChange={(e) => setCreateForm((p) => ({ ...p, unit_label: e.target.value }))}
+                <FullLabelSelect value={createForm.unit_label} onChange={(e) => setCreateForm((p) => ({ ...p, unit_label: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
                   {UNIT_OPTIONS.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
-                </select>
+                </FullLabelSelect>
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -499,10 +500,10 @@ export default function UsageBillingPage() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Currency</label>
-                <select value={createForm.currency} onChange={(e) => setCreateForm((p) => ({ ...p, currency: e.target.value }))}
+                <FullLabelSelect value={createForm.currency} onChange={(e) => setCreateForm((p) => ({ ...p, currency: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
                   {["USD", "EUR", "GBP", "INR", "AUD", "CAD", "SGD", "JPY", "KWD"].map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
+                </FullLabelSelect>
               </div>
             </div>
             <div>

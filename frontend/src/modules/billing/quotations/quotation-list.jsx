@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -633,11 +634,11 @@ export default function QuotationListPage() {
             {showFilters && (
               <div className="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t border-slate-100">
                 <div className="relative">
-                  <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
+                  <FullLabelSelect value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
                     className="appearance-none px-4 py-2 pr-8 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30">
                     <option value="">All Statuses</option>
                     {STATUS_FILTER_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
+                  </FullLabelSelect>
                   <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
                 </div>
                 <DashboardDateRangeFilter range={dateRangeValue} onRangeChange={(v) => { urlFilters.setAllDates(false); setDateRangeValue(v); }} customStart={customStart} customEnd={customEnd} onApplyCustom={(a, b) => { urlFilters.setAllDates(false); applyCustomRange(a, b); }} onResetCustom={resetDateRange} options={LIST_DATE_RANGE_OPTIONS} />
@@ -661,7 +662,7 @@ export default function QuotationListPage() {
                 </label>
                 <label className="flex items-center gap-2 text-sm text-slate-500">
                   <span>Sort</span>
-                  <select
+                  <FullLabelSelect
                     value={`${sortField}:${sortDir}`}
                     onChange={(e) => { const [field, dir] = e.target.value.split(":"); setSortField(field); setSortDir(dir); setCurrentPage(1); }}
                     className="min-h-11 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
@@ -674,7 +675,7 @@ export default function QuotationListPage() {
                     <option value="created_at:asc">Oldest first</option>
                     <option value="amount:desc">Amount high–low</option>
                     <option value="amount:asc">Amount low–high</option>
-                  </select>
+                  </FullLabelSelect>
                 </label>
               </div>
               {quotes.length === 0 ? (
@@ -906,11 +907,11 @@ export default function QuotationListPage() {
               ) : (
                 <div className="relative mb-4">
                   <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-                  <select value="" onChange={(e) => { if (e.target.value) { addLineItem(e.target.value); e.target.value = ""; } }}
+                  <FullLabelSelect value="" onChange={(e) => { if (e.target.value) { addLineItem(e.target.value); e.target.value = ""; } }}
                     className="w-full pl-9 pr-4 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30 appearance-none">
                     <option value="">Add a product or service...</option>
                     {productList.map((p) => <option key={p.id} value={p.id}>{p.name} — {formatDisplayCurrency(p.default_price, wizardData.currency)}</option>)}
-                  </select>
+                  </FullLabelSelect>
                 </div>
               )}
 

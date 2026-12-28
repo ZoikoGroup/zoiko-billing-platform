@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../components/FullLabelSelect";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   AlertCircle, AlertTriangle, Archive, BadgeCheck, CheckCircle2, Circle, Clock, FileEdit, Info, KeyRound, Lock, MinusCircle, ShieldCheck, X, XCircle,
@@ -306,11 +307,11 @@ export function CountryFilter({ value, onChange, codes, id }) {
   return (
     <label className="w-56 text-sm" htmlFor={id}>
       <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Country</span>
-      <select id={id} className={FORM_CONTROL_CLASS} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Filter by country">
+      <FullLabelSelect id={id} className={FORM_CONTROL_CLASS} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Filter by country">
         <option value="">All countries</option>
         {/* A native <select> cannot show images: "United Kingdom (GB)", no emoji (Windows shows those as letters). */}
         {unique.map((c) => <option key={c} value={c}>{countryName(c) === c ? c : `${countryName(c)} (${c})`}</option>)}
-      </select>
+      </FullLabelSelect>
     </label>
   );
 }

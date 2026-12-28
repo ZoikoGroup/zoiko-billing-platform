@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../components/FullLabelSelect";
 import DateInput from "../../components/DateInput";
 import { useCallback, useEffect, useId, useState } from "react";
 
@@ -38,9 +39,9 @@ function SignModal({ target, onClose, onSubmit, busy, error }) {
                  notes: notes.trim() || undefined, expires_at: expires ? new Date(`${expires}T23:59:59Z`).toISOString() : undefined,
                })}>
       <Field label="Decision" htmlFor={`${id}-r`} required>
-        <select id={`${id}-r`} className={FORM_CONTROL_CLASS} value={result} onChange={(e) => setResult(e.target.value)}>
+        <FullLabelSelect id={`${id}-r`} className={FORM_CONTROL_CLASS} value={result} onChange={(e) => setResult(e.target.value)}>
           {["PASS", "NOT_APPLICABLE", "FAIL", "BLOCKED"].map((r) => <option key={r} value={r}>{humanize(r)}</option>)}
-        </select>
+        </FullLabelSelect>
       </Field>
       {result === "PASS" && (
         <Field label="Evidence reference" htmlFor={`${id}-e`} required>

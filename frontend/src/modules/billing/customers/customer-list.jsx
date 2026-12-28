@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import DateInput from "../../../components/DateInput";
 import useCapabilities from "../../../hooks/useCapabilities";
 import { useState, useEffect, useCallback, useRef } from "react";
@@ -1069,24 +1070,24 @@ export default function CustomerListPage() {
 
           {showFilters && (
             <div className="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t border-slate-100">
-              <select value={statusFilter} onChange={(e) => { chooseStatus(e.target.value); setCurrentPage(1); }} aria-label="Status"
+              <FullLabelSelect value={statusFilter} onChange={(e) => { chooseStatus(e.target.value); setCurrentPage(1); }} aria-label="Status"
                 className="px-3 py-2 pr-7 border border-slate-200 rounded-xl text-sm bg-white transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 <option value="">All Statuses</option>
                 {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-              <select value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setCurrentPage(1); }} aria-label="Type"
+              </FullLabelSelect>
+              <FullLabelSelect value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setCurrentPage(1); }} aria-label="Type"
                 className="px-3 py-2 pr-7 border border-slate-200 rounded-xl text-sm bg-white transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 {CUSTOMER_TYPES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-              <select value={currencyFilter} onChange={(e) => { setCurrencyFilter(e.target.value); setCurrentPage(1); }} aria-label="Currency"
+              </FullLabelSelect>
+              <FullLabelSelect value={currencyFilter} onChange={(e) => { setCurrencyFilter(e.target.value); setCurrentPage(1); }} aria-label="Currency"
                 className="px-3 py-2 pr-7 border border-slate-200 rounded-xl text-sm bg-white transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 <option value="">All Currencies</option>
                 {getCurrencySelectOptions().map((c) => <option key={c.value} value={c.value}>{c.value}</option>)}
-              </select>
-              <select value={paymentTermsFilter} onChange={(e) => { setPaymentTermsFilter(e.target.value); setCurrentPage(1); }} aria-label="Payment terms"
+              </FullLabelSelect>
+              <FullLabelSelect value={paymentTermsFilter} onChange={(e) => { setPaymentTermsFilter(e.target.value); setCurrentPage(1); }} aria-label="Payment terms"
                 className="px-3 py-2 pr-7 border border-slate-200 rounded-xl text-sm bg-white transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30">
                 {PAYMENT_TERMS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
+              </FullLabelSelect>
               <input type="number" min="0" placeholder="Min credit" aria-label="Minimum credit limit" value={creditLimitMin} onChange={(e) => { setCreditLimitMin(e.target.value); setCurrentPage(1); }}
                 className="w-32 px-3 py-2 border border-slate-200 rounded-xl text-sm transition-colors hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
               <input type="number" min="0" placeholder="Max credit" aria-label="Maximum credit limit" value={creditLimitMax} onChange={(e) => { setCreditLimitMax(e.target.value); setCurrentPage(1); }}
@@ -1138,7 +1139,7 @@ export default function CustomerListPage() {
               </label>
               <label className="flex items-center gap-2 text-sm text-slate-500">
                 <span>Sort</span>
-                <select
+                <FullLabelSelect
                   value={`${sortField}:${sortDir}`}
                   onChange={(e) => { const [field, dir] = e.target.value.split(":"); setSortField(field); setSortDir(dir); setCurrentPage(1); }}
                   className="min-h-11 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
@@ -1153,7 +1154,7 @@ export default function CustomerListPage() {
                   <option value="status:desc">Status Z–A</option>
                   <option value="created_at:desc">Newest first</option>
                   <option value="created_at:asc">Oldest first</option>
-                </select>
+                </FullLabelSelect>
               </label>
             </div>
             {customers.length === 0 ? (

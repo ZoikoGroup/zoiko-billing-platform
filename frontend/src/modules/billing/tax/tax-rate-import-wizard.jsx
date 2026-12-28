@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import { useState, useRef, useCallback } from "react";
 import {
   Upload, FileText, CheckCircle, AlertCircle, ArrowRight, ArrowLeft,
@@ -431,7 +432,7 @@ export default function TaxRateImportWizard({ onClose, onImported }) {
                     <td className="px-4 py-2 font-mono text-xs text-slate-700">{col}</td>
                     <td className="px-4 py-2">
                       <div className="relative">
-                        <select
+                        <FullLabelSelect
                           value={columnMap[col] || ""}
                           onChange={e => setColumnMap(prev => ({ ...prev, [col]: e.target.value }))}
                           className="w-full appearance-none bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand/30 pr-8"
@@ -440,7 +441,7 @@ export default function TaxRateImportWizard({ onClose, onImported }) {
                           {TAX_RATE_FIELDS.map(f => (
                             <option key={f.value} value={f.value}>{f.label}</option>
                           ))}
-                        </select>
+                        </FullLabelSelect>
                         <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
                       </div>
                     </td>
@@ -573,7 +574,7 @@ export default function TaxRateImportWizard({ onClose, onImported }) {
                     {duplicate > 0 && duplicateStrategy === "review" && (
                       <td className="px-3 py-2">
                         {row.status === "duplicate" ? (
-                          <select
+                          <FullLabelSelect
                             value={perRowActions[row.row_index] || "skip"}
                             onChange={e => setPerRowActions(prev => ({ ...prev, [row.row_index]: e.target.value }))}
                             className="border border-slate-200 rounded-lg px-2 py-1 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-brand-300"
@@ -581,7 +582,7 @@ export default function TaxRateImportWizard({ onClose, onImported }) {
                             <option value="skip">Skip</option>
                             <option value="overwrite">Update Existing</option>
                             <option value="create_copy">Create New</option>
-                          </select>
+                          </FullLabelSelect>
                         ) : <span className="text-slate-300">—</span>}
                       </td>
                     )}

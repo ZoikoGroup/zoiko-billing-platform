@@ -1,3 +1,4 @@
+import FullLabelSelect from "../../../components/FullLabelSelect";
 import DateInput from "../../../components/DateInput";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -336,10 +337,10 @@ export default function BillingHistoryPage() {
       {showFilters && (
         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
           {view !== "folders" && (
-            <select value={statusFilter} aria-label="Filter by status" onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }} className={inputCls}>
+            <FullLabelSelect value={statusFilter} aria-label="Filter by status" onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }} className={inputCls}>
               <option value="">All statuses</option>
               {(tab === "invoices" ? INVOICE_STATUS_OPTIONS : PAYMENT_STATUS_OPTIONS).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
-            </select>
+            </FullLabelSelect>
           )}
           <span className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-slate-500">{view === "folders" ? "Activity" : tab === "invoices" ? "Issued" : "Paid"}</span>
@@ -406,9 +407,9 @@ export default function BillingHistoryPage() {
         </p>
         <label className="flex items-center gap-2 text-sm text-slate-500">
           Sort
-          <select value={folderSort} onChange={(e) => setFolderSort(e.target.value)} aria-label="Sort folders" className={`${inputCls} py-1.5`}>
+          <FullLabelSelect value={folderSort} onChange={(e) => setFolderSort(e.target.value)} aria-label="Sort folders" className={`${inputCls} py-1.5`}>
             {Object.entries(FOLDER_SORTS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
-          </select>
+          </FullLabelSelect>
         </label>
       </div>
       {summaryState === "loading" && !summary ? (
