@@ -124,6 +124,18 @@ def test_a_debit_note_that_adds_gst_is_an_adjustment_note_with_every_required_it
     assert "Debit Note" not in t and "VAT" not in t
 
 
+def test_a_debit_adjustment_note_is_headed_by_the_companys_legal_name_not_the_organizations(v3, issued):  # noqa: F811
+    db, company = v3["db"], v3["au"]
+    company.legal_name, company.display_name = "Wattle Cloud Pty Ltd", "NA Group"
+    cfg = BillingConfigurationService(db).get_configuration(v3["org"].id)
+    cfg.company_name, cfg.document_prefs_applied = "NA", True
+    db.commit()
+    t = pdf_text(v3, debit(v3, issued))
+    lines = [line.strip() for line in t.splitlines()]
+    assert lines[0] == "Wattle Cloud Pty Ltd" and lines[1] == "1 George Street", lines[:8]
+    assert "NA Group" not in t and "NA via" not in t and "NA" not in lines        # heading, seller block and footer
+
+
 def test_a_debit_note_on_automatic_gst_needs_a_brief_reason_and_uses_no_number(v3, issued):  # noqa: F811
     with pytest.raises(BadRequestException, match="Give a short reason for the adjustment"):
         debit(v3, issued, reason="usage")
