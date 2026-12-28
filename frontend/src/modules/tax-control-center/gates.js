@@ -3,14 +3,22 @@
 // (policy_service.MarketAvailabilityService.errors / mandatory_gates).
 // Shown to the user as they edit; the backend remains the authority.
 
+// `example` is the placeholder of the gate's evidence reference (28 Dec 2026, item 49).
 export const GATES = [
-  { key: "LEGAL_AUTHORITY_AND_USAGE_RIGHTS", no: "01", label: "Legal authority and usage rights" },
-  { key: "SOURCE_PROVENANCE_AND_FRESHNESS", no: "02", label: "Source provenance and freshness" },
-  { key: "RESOLUTION_AND_DETERMINATION_TESTS", no: "03", label: "Resolution and determination tested" },
-  { key: "GOLDEN_TESTS_SIGNED_OFF", no: "04", label: "Golden tests signed off" },
-  { key: "PROVIDER_CONTRACTS_AND_RECOVERY", no: "05", label: "Provider contract, SLA, failure and recovery" },
-  { key: "UI_AND_AUDIT_EVIDENCE", no: "06", label: "UI explains states; audit evidence exportable" },
-  { key: "AVAILABILITY_REGISTRY_UPDATED", no: "07", label: "Availability registry updated and visible" },
+  { key: "LEGAL_AUTHORITY_AND_USAGE_RIGHTS", no: "01", label: "Legal authority and usage rights",
+    example: "e.g. GB-LEG: VATA 1994 s.2 (UK-11a)" },
+  { key: "SOURCE_PROVENANCE_AND_FRESHNESS", no: "02", label: "Source provenance and freshness",
+    example: "e.g. UK-01: VAT rates (rev 6), checked 20 Dec 2026" },
+  { key: "RESOLUTION_AND_DETERMINATION_TESTS", no: "03", label: "Resolution and determination tested",
+    example: "e.g. Regression run 14: 0 differences" },
+  { key: "GOLDEN_TESTS_SIGNED_OFF", no: "04", label: "Golden tests signed off",
+    example: "e.g. GB-VAT-DOMESTIC-SERVICES v3: 11 fixtures signed" },
+  { key: "PROVIDER_CONTRACTS_AND_RECOVERY", no: "05", label: "Provider contract, SLA, failure and recovery",
+    example: "e.g. Provider contract no. and the recovery test date" },
+  { key: "UI_AND_AUDIT_EVIDENCE", no: "06", label: "UI explains states; audit evidence exportable",
+    example: "e.g. Evidence export of rule pack #3, 28 Dec 2026" },
+  { key: "AVAILABILITY_REGISTRY_UPDATED", no: "07", label: "Availability registry updated and visible",
+    example: "e.g. Market availability #1, GB VAT" },
 ];
 
 export const GATE_STATUSES = ["NOT_STARTED", "PASSED", "FAILED", "NOT_APPLICABLE"];
@@ -18,6 +26,32 @@ export const MODES = ["REFERENCE_ONLY", "TENANT_CONFIG_APPROVED", "NATIVE_RULEPA
                       "UNSUPPORTED", "SUSPENDED"];
 export const CALCULATING_MODES = ["TENANT_CONFIG_APPROVED", "NATIVE_RULEPACK_APPROVED", "PROVIDER_APPROVED"];
 export const TRANSACTION_CLASSES = ["B2B_SERVICES", "B2C_SERVICES", "B2B_DIGITAL", "B2C_DIGITAL", "B2B_GOODS", "B2C_GOODS"];
+
+/** The plain names of the tenant wizard (backend country_setup.py, TRANSACTION_CLASS_LABELS). */
+export const TRANSACTION_CLASS_LABELS = {
+  B2B_SERVICES: "Services to businesses",
+  B2C_SERVICES: "Services to consumers",
+  B2B_DIGITAL: "Digital services (such as software or SaaS) to businesses",
+  B2C_DIGITAL: "Digital services (such as software or SaaS) to consumers",
+  B2B_GOODS: "Goods to businesses",
+  B2C_GOODS: "Goods to consumers",
+};
+/** The last part of a class is the supply type its tax codes must have. */
+export const SUPPLY_LABELS = { SERVICES: "Services", DIGITAL: "Digital services", GOODS: "Goods" };
+
+export const EVIDENCE_MIN = 6;
+const wordsOf = (text) => String(text).toLowerCase().match(/[a-z0-9]+/g) || [];
+
+/** Why this is not a reference, or null. The gate's own name, whole or in part, says nothing about where the evidence is.
+ *  The backend applies the same rule when the version is validated and submitted (draft_hygiene.evidence_problem). */
+export function evidenceProblem(gate, entry) {
+  const ref = String(entry?.evidence_ref || "").trim();
+  if (!ref) return entry?.status === "PASSED" ? "Passed needs an evidence reference." : null;
+  if (ref.length < EVIDENCE_MIN) return `The evidence reference must be at least ${EVIDENCE_MIN} characters.`;
+  const name = new Set([...wordsOf(gate.label), ...wordsOf(gate.key)]);
+  return wordsOf(ref).every((w) => name.has(w))
+    ? "This repeats the gate's name. Say where the evidence is: a source, a rule pack or a test report." : null;
+}
 
 const MANDATORY = ["LEGAL_AUTHORITY_AND_USAGE_RIGHTS", "SOURCE_PROVENANCE_AND_FRESHNESS", "GOLDEN_TESTS_SIGNED_OFF"];
 
@@ -34,8 +68,9 @@ export function emptyGates() {
 /**
  * Per gate, what the backend will say about it for this mode:
  * { [gateKey]: [problem, ...] }. Empty arrays mean the gate is fine.
+ * `checkText: false` leaves out what a reference says: that is checked only until a version is submitted.
  */
-export function gateProblems(mode, gates) {
+export function gateProblems(mode, gates, { checkText = true } = {}) {
   const required = mandatoryGates(mode);
   const calculating = CALCULATING_MODES.includes(mode);
   const out = {};
@@ -43,7 +78,8 @@ export function gateProblems(mode, gates) {
     const entry = gates?.[g.key] || {};
     const problems = [];
     const status = entry.status || "NOT_STARTED";
-    if (status === "PASSED" && !String(entry.evidence_ref || "").trim()) problems.push("Passed needs an evidence reference.");
+    const evidence = evidenceProblem(g, entry);
+    if (evidence && (checkText || !String(entry.evidence_ref || "").trim())) problems.push(evidence);
     if (status === "NOT_APPLICABLE" && !String(entry.notes || "").trim()) problems.push("Not applicable needs a note saying why.");
     if (required.includes(g.key) && status !== "PASSED") {
       problems.push(g.key === "PROVIDER_CONTRACTS_AND_RECOVERY"

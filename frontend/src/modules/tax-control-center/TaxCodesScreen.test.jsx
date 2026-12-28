@@ -54,6 +54,7 @@ describe("drafting a set and adding a code", () => {
     svc.upsertTaxCode.mockResolvedValue(setOf({ codes: [code(), DIG] }));
     show(REVIEWER, [LIVE]);
     await screen.findByText("ZB-TC v1");
+    expect(screen.queryByTestId("set-still-open")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Draft tax-code set" }));
     expect(await screen.findByText("v2 (given by the system)")).toBeInTheDocument();
     expect(screen.getByText("All countries")).toBeInTheDocument();

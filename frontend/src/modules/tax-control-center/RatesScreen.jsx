@@ -10,7 +10,7 @@ import {
 } from "./taxRegistryService";
 import {
   ActionBar, CountryCell, CountryFilter, DECISION_REASON_MIN, DefinitionList, DetailModal, EvidenceExport, InlineError, LoadMore, MUTED, PANEL,
-  ReasonModal, STRONG, StepLine, TaxStatusBadge, TaxTable, ValidationList, apiEnum, countryName, countryOfJurisdiction,
+  ReasonModal, STRONG, ShowWithdrawn, WithdrawnNote, useWithdraw, StepLine, TaxStatusBadge, TaxTable, ValidationList, apiEnum, countryName, countryOfJurisdiction,
   dateInWords, errorNode, formatDateTime, formatRate, formatShortDateTime, humanize, personLabel, useApprovalVerdict, useCursorList,
   usePeopleNames, useReferenceList, useStepUp, useTaxPeople, withFieldLabels,
 } from "./shared";
@@ -26,7 +26,7 @@ import { platformRolesOf } from "../../config/roles";
  * "Name (email)", superseded versions of the same key, and shows dates in words. */
 
 const STATUSES = ["PENDING_REVIEW", "VALIDATION_FAILED", "CONFLICT_ESCALATED", "VALIDATED", "IN_APPROVAL", "APPROVED",
-                  "REJECTED", "PUBLISHED"];
+                  "REJECTED", "PUBLISHED", "WITHDRAWN"];
 const KINDS = ["STANDARD", "REDUCED", "SUPER_REDUCED", "PARKING", "ZERO_RATED"];
 const TAX_CODES = ["STANDARD", "REDUCED", "SUPER_REDUCED", "PARKING", "ZERO", "ZERO_RATED", "EXEMPT"];
 const EDITABLE = ["PENDING_REVIEW", "VALIDATION_FAILED", "CONFLICT_ESCALATED", "VALIDATED"];
@@ -91,6 +91,7 @@ const NEXT = [
   { what: "Nothing: it is live.", who: null },
 ];
 function nextStepText(row) {
+  if (row.status === "WITHDRAWN") return { what: "Nothing: it was withdrawn. Stage a new rate if needed.", who: null };
   return row.status === "REJECTED" ? { what: "Nothing: it was rejected. Stage a new rate if needed.", who: null } : null;
 }
 
@@ -357,13 +358,16 @@ export function RateDetail({ staged, user, onChanged, onEdit, onFill }) {
   const step = currentStep(staged, regressionCurrent, retroReady);
   const stale = changedSinceValidation(staged);
   const next = nextStepText(staged) || NEXT[step];
+  const withdraw = useWithdraw({ version: staged, editable: EDITABLE, canWrite, user, noun: "staged rate",
+    onWithdraw: (reason) => act("withdraw", () => stagedRateAction(staged.id, "withdraw", { reason })) });
   const primary = (k) => (["edit", "validate", null, null, "submit", "approve", "publish"][step] === k ? "primary" : "secondary");
 
   return (
     <>
       <InlineError message={error} />
+      <WithdrawnNote version={staged} />
       <div className="sticky top-0 z-10 -mx-1 space-y-3 bg-white px-1 pb-3 dark:bg-slate-900" data-testid="rate-actions">
-        {s !== "REJECTED" && <StepLine steps={STEPS} current={step} label="Steps for this rate" />}
+        {!["REJECTED", "WITHDRAWN"].includes(s) && <StepLine steps={STEPS} current={step} label="Steps for this rate" />}
         {next && (
           <p className={`text-sm ${STRONG}`} data-testid="next-step">
             <span className="font-semibold">Next:</span> {next.what}{next.who ? ` ${next.who} can do this.` : ""}
@@ -384,6 +388,7 @@ export function RateDetail({ staged, user, onChanged, onEdit, onFill }) {
           { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => setReasonFor("reject") },
           { key: "publish", label: "Publish", variant: primary("publish"), hidden: !canApprove || s !== "APPROVED", reason: publishReason,
             onClick: () => setReasonFor("publish") },
+          withdraw.action,
         ]} />
       </div>
       {isEmptySeed(staged) && (
@@ -462,8 +467,9 @@ export function RateDetail({ staged, user, onChanged, onEdit, onFill }) {
             ? stepUp.run((body) => stagedRateAction(staged.id, action, { reason, ...body }))
             : stagedRateAction(staged.id, action, { reason }))); }}
       />
-      <RegressionPanel kind="rate" id={staged.id} user={user} onStatus={onRegression} />
-      {staged.status !== "PUBLISHED" && <RetroPreviewPanel kind="rate" id={staged.id} user={user} onStatus={onRetro} />}
+      {withdraw.modal}
+      {s !== "WITHDRAWN" && <RegressionPanel kind="rate" id={staged.id} user={user} onStatus={onRegression} />}
+      {!["PUBLISHED", "WITHDRAWN"].includes(s) && <RetroPreviewPanel kind="rate" id={staged.id} user={user} onStatus={onRetro} />}
       <EvidenceExport noun="rate" filename={`tax-evidence-rate-${staged.id}`}
                       fetchBundle={(format) => getEvidenceBundle("rate", staged.id, format)} />
       {stepUp.modal}
@@ -481,8 +487,9 @@ export default function RatesScreen({ user }) {
   const [status, setStatus] = useState("");
   const [country, setCountry] = useState("");
   const [taxCode, setTaxCode] = useState("");
-  const list = useCursorList(({ cursor }) => listStagedRates({ status: apiEnum(status) || undefined, country, taxCode, cursor }),
-                             [status, country, taxCode]);
+  const [showWithdrawn, setShowWithdrawn] = useState(false);
+  const list = useCursorList(({ cursor }) => listStagedRates({ status: apiEnum(status) || undefined, country, taxCode,
+    includeWithdrawn: showWithdrawn, cursor }), [status, country, taxCode, showWithdrawn]);
   const jurisdictions = useReferenceList(listJurisdictions, true);
   const [open, setOpen] = useState(null);
   const [form, setForm] = useState(null);
@@ -553,6 +560,7 @@ export default function RatesScreen({ user }) {
             <span className={`mb-1 block text-xs font-semibold uppercase tracking-wider ${MUTED}`}>Status</span>
             <Select value={status} onChange={setStatus} options={opts(STATUSES)} placeholder="All statuses" aria-label="Filter by status" />
           </label>
+          <ShowWithdrawn checked={showWithdrawn} onChange={setShowWithdrawn} />
           {canWrite && <Button variant="primary" size="sm" icon={Plus} onClick={() => setForm({ existing: null })}>Stage rate</Button>}
         </div>
       </div>

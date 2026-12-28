@@ -28,18 +28,20 @@ export const listApprovalsHistory = ({ kind, cursor } = {}) =>
 export const listSourceRevisions = ({ cursor } = {}) =>
   api.get(`${BASE}/source-revisions`, { params: { cursor } });
 
-export const listStagedRates = ({ status, country, taxCode, cursor } = {}) =>
-  api.get(`${BASE}/staged-rates`, { params: { status, country: country || undefined, tax_code: taxCode || undefined, cursor } });
+// 28 Dec 2026, item 47: the lists leave withdrawn drafts out unless `includeWithdrawn` is set.
+export const listStagedRates = ({ status, country, taxCode, includeWithdrawn, cursor } = {}) =>
+  api.get(`${BASE}/staged-rates`, { params: { status, country: country || undefined, tax_code: taxCode || undefined,
+                                              include_withdrawn: includeWithdrawn || undefined, cursor } });
 
 /** Published versions of one rate key (component + tax code + scope), newest first: the Supersedes picker. */
 export const listRateVersionsForKey = ({ componentId, taxCode, productScope }) =>
   api.get(`${BASE}/rate-versions/for-key`, { params: { component_id: componentId, tax_code: taxCode, product_scope: productScope || "GENERAL" } });
 
-export const listMarketAvailability = ({ status, cursor } = {}) =>
-  api.get(`${BASE}/market-availability`, { params: { status, cursor } });
+export const listMarketAvailability = ({ status, includeWithdrawn, cursor } = {}) =>
+  api.get(`${BASE}/market-availability`, { params: { status, include_withdrawn: includeWithdrawn || undefined, cursor } });
 
-export const listRulePacks = ({ cursor } = {}) =>
-  api.get(`${BASE}/rule-packs`, { params: { cursor } });
+export const listRulePacks = ({ includeWithdrawn, cursor } = {}) =>
+  api.get(`${BASE}/rule-packs`, { params: { include_withdrawn: includeWithdrawn || undefined, cursor } });
 
 export const getRulePackCatalogue = () => api.get(`${BASE}/rule-packs/catalogue`);
 
@@ -81,7 +83,7 @@ export const getStagedRateComparison = (id) => api.get(`${BASE}/staged-rates/${i
 export const stageRate = (body) => api.post(`${BASE}/staged-rates`, body);
 export const amendStagedRate = (id, body) => api.patch(`${BASE}/staged-rates/${id}`, body);
 
-/** action: adopt | validate | submit | approve | reject | publish */
+/** action: adopt | validate | withdraw | submit | approve | reject | publish */
 export function stagedRateAction(id, action, body = {}) {
   return api.post(`${BASE}/staged-rates/${id}/${action}`, body);
 }
@@ -90,7 +92,12 @@ export function stagedRateAction(id, action, body = {}) {
 export const draftAvailability = (body) => api.post(`${BASE}/market-availability`, body);
 export const amendAvailability = (id, body) => api.patch(`${BASE}/market-availability/${id}`, body);
 
-/** action: validate | submit | approve | reject | publish */
+/** What supports a transaction class in a market: { rule_packs, supply_category, has_published_code }. */
+export const getClassSupport = ({ jurisdictionId, taxTypeId, transactionClass }) =>
+  api.get(`${BASE}/market-availability/class-support`, { params: { jurisdiction_id: jurisdictionId, tax_type_id: taxTypeId,
+                                                                 transaction_class: transactionClass } });
+
+/** action: validate | withdraw | submit | approve | reject | publish */
 export function availabilityAction(id, action, body = {}) {
   return api.post(`${BASE}/market-availability/${id}/${action}`, body);
 }
@@ -99,7 +106,7 @@ export function availabilityAction(id, action, body = {}) {
 export const registerRulePack = (body) => api.post(`${BASE}/rule-packs`, body);
 export const amendRulePack = (id, body) => api.patch(`${BASE}/rule-packs/${id}`, body);
 
-/** action: validate | submit | approve | reject | publish */
+/** action: validate | withdraw | submit | approve | reject | publish */
 export function rulePackAction(id, action, body = {}) {
   return api.post(`${BASE}/rule-packs/${id}/${action}`, body);
 }
@@ -157,7 +164,8 @@ export const getPlatformDuplicates = () => api.get(`${BASE}/reports/duplicate-ta
 // ── Phase 5c PR 3: read-only P1 overview, P4 explorer, P5 catalogue ─────
 const REF = "/api/v1/tax";            // reference reads: published data, any signed-in user
 export const getReadiness = () => api.get(`${BASE}/readiness`);
-export const listTaxCodeSets = ({ cursor } = {}) => api.get(`${BASE}/tax-code-sets`, { params: { cursor } });
+export const listTaxCodeSets = ({ includeWithdrawn, cursor } = {}) =>
+  api.get(`${BASE}/tax-code-sets`, { params: { include_withdrawn: includeWithdrawn || undefined, cursor } });
 /** body: { code: "ZB-TC", notes }. The new version starts with the codes of the published one. */
 export const draftTaxCodeSet = (body) => api.post(`${BASE}/tax-code-sets`, body);
 /** Add a code, or replace the one with the same code: { code, name, supply_category, registry_product_scope, parent_code, description }. */
