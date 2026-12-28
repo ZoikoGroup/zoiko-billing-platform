@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { displayNameOf } from "../../utils/userIdentity";
 import { Check, Lock, X } from "lucide-react";
 import { Navigate, useSearchParams } from "react-router-dom";
 
@@ -14,6 +13,7 @@ import { getPlatformRole, listPlatformUsers, listRoleChanges, setPlatformRoles }
 import { useStepUp } from "../tax-control-center/shared";
 import ApprovalReadinessPanel from "./ApprovalReadinessPanel";
 import OwnerSelfApprovalDialog from "./OwnerSelfApprovalDialog";
+import { orderRoles, staffIdentity } from "./staffPageText";
 import RoleChangeReviewDialog from "./RoleChangeReviewDialog";
 import { APPROVAL_ROLES, changeSummary, roleLabel, saveToast, whoCanApprove } from "./roleChangeText";
 
@@ -126,7 +126,7 @@ function RoleEditor({ target, onSaved, onClose }) {
              className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex items-start justify-between gap-3">
         <h2 id="role-editor-title" ref={titleRef} tabIndex={-1} className="text-base font-semibold text-slate-900 focus:outline-none">
-          Platform roles for {target.email}
+          Edit roles for {target.email}
         </h2>
         <button type="button" onClick={onClose} disabled={busy} aria-label="Close role editor"
                 className="-m-1 rounded-lg p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-50">
@@ -340,18 +340,14 @@ export default function PlatformRolesPage() {
                 <tr key={u.id} data-role-row={u.id} data-just-saved={u.id === justSaved ? "true" : undefined}
                     className={`border-t border-slate-100 transition-colors ${u.id === selected ? "bg-blue-50/60" : u.id === justSaved ? "bg-emerald-50" : ""}`}
                     aria-current={u.id === selected ? "true" : undefined}>
-                  <td className="p-3">
-                    {/* Name with the email underneath: two accounts named alike stay distinguishable. */}
-                    {displayNameOf(u) ? (
-                      <>
-                        <span className="block font-medium text-slate-900">{displayNameOf(u)}</span>
-                        <span className="block break-all text-xs text-slate-600" data-testid="role-row-email">{u.email}</span>
-                      </>
-                    ) : <span className="break-all">{u.email}</span>}
+                  <td className="min-w-[9rem] sm:min-w-[12rem] p-3">
+                    {/* Name with the email underneath, or the email first when the name is generic: two accounts named alike stay distinguishable. */}
+                    <span className="block wrap-anywhere font-medium text-slate-900">{staffIdentity(u).main}</span>
+                    {staffIdentity(u).sub ? <span className="block wrap-anywhere text-xs text-slate-600" data-testid="role-row-email">{staffIdentity(u).sub}</span> : null}
                   </td>
                   <td className="p-3">
                     {(() => {
-                      const all = heldOf(u);
+                      const all = orderRoles(heldOf(u));
                       return all.length ? all.map((r) => PLATFORM_ROLE_LABELS[r] || r).join(", ") : "None (no access)";
                     })()}
                     {pendingFor(u.id) ? (

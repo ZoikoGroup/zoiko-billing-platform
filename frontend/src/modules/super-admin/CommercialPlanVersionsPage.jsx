@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, GitBranch, Plus, Send, Check, X, Archive, KeyRound, Pencil } from "lucide-react";
@@ -408,10 +409,10 @@ function DraftModal({ open, onClose, mode, source, sourceLabel, planName, onSubm
           <input id="cv-storage" type="number" {...PLAN_LIMIT_INPUT_PROPS.max_storage_gb} aria-invalid={limitErrors.max_storage_gb ? true : undefined} value={form.max_storage_gb} onChange={set("max_storage_gb")} className={FORM_CONTROL_CLASS} />
         </Field>
         <Field label="Effective from" htmlFor="cv-from">
-          <input id="cv-from" type="date" value={form.effective_from} onChange={set("effective_from")} className={FORM_CONTROL_CLASS} />
+          <DateInput id="cv-from" value={form.effective_from} onChange={set("effective_from")} className={FORM_CONTROL_CLASS} />
         </Field>
         <Field label="Effective to" htmlFor="cv-to">
-          <input id="cv-to" type="date" value={form.effective_to} min={form.effective_from || undefined} onChange={set("effective_to")} className={FORM_CONTROL_CLASS} />
+          <DateInput id="cv-to" value={form.effective_to} min={form.effective_from || undefined} onChange={set("effective_to")} className={FORM_CONTROL_CLASS} />
         </Field>
         {error && (
           <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 sm:col-span-2">{error}</p>

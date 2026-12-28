@@ -29,6 +29,34 @@ export function groupRoles(offered = []) {
   return other.length ? [...groups, { key: "other", title: "Other", roles: other }] : groups;
 }
 
+/** The same order on every row, whatever order the roles were given in (28 Dec 2026, item 52). */
+export function orderRoles(roles = []) {
+  return groupRoles(roles).flatMap((g) => g.roles);
+}
+
+// Names an account is created with, that say nothing about who it is (item 53).
+const GENERIC_NAMES = ["platform admin", "platform administrator", "super admin", "super administrator", "admin", "admin user", "administrator", "zoiko admin"];
+export function isGenericName(name) {
+  return GENERIC_NAMES.includes(String(name || "").trim().toLowerCase().replace(/\s+/g, " "));
+}
+
+/** What to show for a staff member: { main, sub }. The email leads when the name is missing or generic. */
+export function staffIdentity(user) {
+  const name = [user?.first_name, user?.last_name].filter(Boolean).join(" ").trim() || String(user?.name || "").trim();
+  const email = user?.email || "";
+  if (!name) return { main: email, sub: null };
+  return isGenericName(name) ? { main: email || name, sub: email ? name : null } : { main: name, sub: email };
+}
+
+/** The password link an administrator may copy for this account, or null. Only for an account that never set a password or
+ * whose reset is pending (item 54): an account that signs in is never offered one. */
+export function passwordLinkLabel(user) {
+  const state = user?.password_state || (accountStatus(user).key === "invited" ? "never_set" : "set");
+  if (state === "never_set") return "Copy password setup link";
+  if (state === "reset_pending") return "Copy a new password reset link";
+  return null;
+}
+
 export const PENDING = "pending";
 export const APPROVED = "approved";
 export const CLOSED_STATUSES = ["withdrawn", "rejected", "expired", "cancelled"];

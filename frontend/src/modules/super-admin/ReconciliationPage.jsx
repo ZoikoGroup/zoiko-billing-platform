@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ShieldCheck, PlayCircle, Check, X, ExternalLink, Calendar, CreditCard, Building2, AlertTriangle } from "lucide-react";
 import {
@@ -652,9 +653,9 @@ export default function ReconciliationPage({ embedded = false, refreshSignal = 0
               <label htmlFor="reconciliation-range-start" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-600">
                 Start date
               </label>
-              <input
+              <DateInput compact
                 id="reconciliation-range-start"
-                type="date"
+
                 value={rangeStart}
                 max={rangeEnd || todayIso()}
                 disabled={running}
@@ -667,9 +668,9 @@ export default function ReconciliationPage({ embedded = false, refreshSignal = 0
               <label htmlFor="reconciliation-range-end" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-600">
                 End date
               </label>
-              <input
+              <DateInput compact
                 id="reconciliation-range-end"
-                type="date"
+
                 value={rangeEnd}
                 min={rangeStart || undefined}
                 max={todayIso()}

@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -346,13 +347,12 @@ function DateBoundInput({ id, label, value, onDraftChange, onCommit, error }) {
     timerRef.current = setTimeout(() => onCommit(next), DATE_FILTER_DEBOUNCE_MS);
   };
 
-  const fieldError = error || (touched && incomplete ? "Enter a full date (DD-MM-YYYY)." : null);
+  const fieldError = error || null;              // a half-typed date is explained by the date field itself
 
   return (
     <Field label={label} htmlFor={id} error={fieldError}>
-      <input
+      <DateInput compact
         id={id}
-        type="date"
         min="1900-01-01"
         max="9999-12-31"
         value={draft}

@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Landmark, SearchX } from "lucide-react";
 import { getTaxSummary } from "../../service/commandCenterService";
@@ -148,11 +149,11 @@ export default function TaxEInvoicingPage({ embedded = false, refreshSignal = 0 
           <div className="mb-4 flex flex-wrap items-end gap-3">
             <div>
               <label htmlFor="tax-date-from" className="mb-1 block text-xs font-semibold text-slate-600">From</label>
-              <input id="tax-date-from" type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} className={FORM_CONTROL_CLASS} />
+              <DateInput compact id="tax-date-from" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} className={FORM_CONTROL_CLASS} />
             </div>
             <div>
               <label htmlFor="tax-date-to" className="mb-1 block text-xs font-semibold text-slate-600">To</label>
-              <input id="tax-date-to" type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} className={FORM_CONTROL_CLASS} />
+              <DateInput compact id="tax-date-to" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} className={FORM_CONTROL_CLASS} />
             </div>
             {(dateFrom || dateTo) && (
               <Button variant="secondary" size="sm" onClick={() => { setDateFrom(""); setDateTo(""); }}>

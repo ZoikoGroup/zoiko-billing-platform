@@ -1,3 +1,4 @@
+import DateInput from "../../components/DateInput";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ShieldAlert, Plus, Send, Check, X, Undo2, ShieldOff, CornerUpLeft, AlertTriangle, Clock, ShieldCheck, FileEdit } from "lucide-react";
 import {
@@ -266,7 +267,7 @@ function CreateDraftModal({ open, onClose, organizations, definitions, onCreated
           <ValueInput id="ov-value" definition={definition} value={rawValue} onChange={setRawValue} invalid={Boolean(fieldErrors.value)} />
         </Field>
         <Field label="Expires on" htmlFor="ov-expires" error={fieldErrors.expires} hint="Leave blank for a permanent override.">
-          <input id="ov-expires" type="date" min={localDateInput(1)} value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} className={FORM_CONTROL_CLASS} />
+          <DateInput id="ov-expires" min={localDateInput(1)} value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} className={FORM_CONTROL_CLASS} />
         </Field>
         <Field label="Reason" htmlFor="ov-reason" required error={fieldErrors.reason} hint="Why this organization needs a non-standard value.">
           <textarea id="ov-reason" rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} className={FORM_CONTROL_CLASS} />
