@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { ActionBar, InlineError, MUTED, ReasonModal, STRONG, formatDateTime, useStepUp } from "./shared";
+import { ActionBar, DECISION_REASON_MIN, InlineError, MUTED, ReasonModal, STRONG, formatDateTime, useStepUp } from "./shared";
 import { decideRegimeMigration, listRegimeMigrationCards } from "./migrationConfirmService";
 
 /* Tenant approvals: "Move to governed tax". Zoiko's Tenant Tax Approver sees the readiness checklist recorded at the request,
@@ -50,6 +50,7 @@ export default function MigrationConfirmationCard() {
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(null);
   const [declining, setDeclining] = useState(null);
+  const [confirming, setConfirming] = useState(null);
   const stepUp = useStepUp();
 
   const load = useCallback(async () => {
@@ -79,7 +80,7 @@ export default function MigrationConfirmationCard() {
       <InlineError message={error} />
       {notice && <p role="status" className="mb-2 text-sm font-medium text-emerald-800 dark:text-emerald-200">{notice}</p>}
       <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-        {items.map((item) => <Card key={item.id} item={item} busy={busy} onConfirm={(i) => decide(i, true)} onDecline={setDeclining} />)}
+        {items.map((item) => <Card key={item.id} item={item} busy={busy} onConfirm={setConfirming} onDecline={setDeclining} />)}
       </ul>
       {rolled?.length > 0 && (
         <div className="mt-3">
@@ -91,7 +92,12 @@ export default function MigrationConfirmationCard() {
           </ul>
         </div>
       )}
-      <ReasonModal open={Boolean(declining)} title="Decline this move" submitLabel="Decline" busy={false} error={null}
+      <ReasonModal open={Boolean(confirming)} title="Confirm this move" submitLabel="Confirm the move" busy={false} error={null}
+                   minLength={DECISION_REASON_MIN}
+                   description="The company switches to governed tax on the effective date. Issued invoices never change."
+                   onCancel={() => setConfirming(null)}
+                   onSubmit={(reason) => { const item = confirming; setConfirming(null); decide(item, true, reason); }} />
+      <ReasonModal open={Boolean(declining)} title="Decline this move" submitLabel="Decline" busy={false} error={null} minLength={DECISION_REASON_MIN}
                    description="The organization's admins see your reason."
                    onCancel={() => setDeclining(null)}
                    onSubmit={(reason) => { const item = declining; setDeclining(null); decide(item, false, reason); }} />

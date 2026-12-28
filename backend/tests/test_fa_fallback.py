@@ -73,7 +73,7 @@ def test_another_org_admin_decides_a_held_registration(nofa):
     reg = registration(nofa)
     nofa["approver"].is_active = False
     nofa["db"].commit()
-    out = inbox.decide(nofa["db"], nofa["org"].id, nofa["admin"], "registration", reg.id, approve=True, reason=None)
+    out = inbox.decide(nofa["db"], nofa["org"].id, nofa["admin"], "registration", reg.id, approve=True, reason="Checked and agreed")
     assert out["state"] == "approved"
 
 
@@ -247,12 +247,12 @@ def test_activation_review_shows_the_registrations_and_who_approved_each(nofa, m
     svc = TenantTaxService(db)
     r_fa = _held_registration(nofa)
     assert registration_approved_by(r_fa)["how"] == "waiting"
-    svc.decide_registration_check(org, nofa["approver"].id, r_fa.id, approve=True)                 # by a Finance Approver
+    svc.decide_registration_check(org, nofa["approver"].id, r_fa.id, approve=True, reason="checked by a second person")                 # by a Finance Approver
     assert registration_approved_by(r_fa)["how"] == "finance_approver"
     r_admin = _held_registration(nofa)
     nofa["approver"].is_active = False
     db.commit()
-    svc.decide_registration_check(org, nofa["admin"].id, r_admin.id, approve=True)                 # no FA now: another Org Admin
+    svc.decide_registration_check(org, nofa["admin"].id, r_admin.id, approve=True, reason="checked by a second person")                 # no FA now: another Org Admin
     assert registration_approved_by(r_admin)["how"] == "org_admin"
     assert "Another Org Admin" in registration_approved_by(r_admin)["label"]
     nofa["approver"].is_active = True
@@ -263,8 +263,8 @@ def test_activation_review_shows_the_registrations_and_who_approved_each(nofa, m
     nofa["approver"].is_active = False
     db.commit()
     with pytest.raises(ConflictException):
-        svc.decide_registration_check(org, nofa["admin"].id, r_self.id, approve=True)
-    svc.decide_registration_check(org, nofa["admin"].id, r_self.id, approve=True, confirm_self=True)
+        svc.decide_registration_check(org, nofa["admin"].id, r_self.id, approve=True, reason="checked by a second person")
+    svc.decide_registration_check(org, nofa["admin"].id, r_self.id, approve=True, confirm_self=True, reason="checked by a second person")
     assert registration_approved_by(r_self)["how"] == "single_user_self_approved"
     monkeypatch.setattr(settings, "ROLE_ALIGNMENT_MODES", {})
     r_none = registration(nofa)                                                                    # no check was applied

@@ -87,7 +87,7 @@ def test_r1_registration(world, setup, mode_, monkeypatch, counted):
     assert told == (ACTIVE_FAS[setup] if held else 0)                                  # each active FA, never the maker
     assert audit_rows(world, "EntityTaxRegistration", reg.id)                          # every step is audited
     if held:
-        done = TenantTaxService(world["db"]).decide_registration_check(world["org"].id, deciders(world, setup)[0].id, reg.id, approve=True)
+        done = TenantTaxService(world["db"]).decide_registration_check(world["org"].id, deciders(world, setup)[0].id, reg.id, approve=True, reason="checked by a second person")
         assert done.status == RegistrationStatus.ACTIVE
         assert audit_rows(world, "EntityTaxRegistration", reg.id, "approve")
         assert _notes(world, world["proposer"], "approval_decided")
@@ -118,7 +118,7 @@ def test_r2_activation(world, setup, mode_, monkeypatch, counted):
     if mode_ == "audit" and setup != "none":
         assert (world["org"].id, "tax_activation.checker", "hold") in counted
     if held:
-        done = TenantTaxService(world["db"]).decide_activation_check(world["org"].id, deciders(world, setup)[-1].id, act.id, approve=True)
+        done = TenantTaxService(world["db"]).decide_activation_check(world["org"].id, deciders(world, setup)[-1].id, act.id, approve=True, reason="checked by a second person")
         assert done.tenant_check_state == "approved" and done.status.name == "PROPOSED"     # still waits for Zoiko's approver
         assert audit_rows(world, "EntityTaxActivation", act.id, "approve")
 
@@ -175,7 +175,7 @@ def test_r9_pending_items_stay_pending_and_go_to_whoever_is_left(world, setup):
 
         assert approver_status(current_user=world["admin"], db=world["db"])["warn_no_finance_approver"] is True   # told to add one
     for kind in ALL_TYPES:                                                                   # whoever is left can decide them all
-        inbox.decide(world["db"], world["org"].id, deciders(world, setup)[-1], kind, ids[kind], approve=False, reason="Re-routed")
+        inbox.decide(world["db"], world["org"].id, deciders(world, setup)[-1], kind, ids[kind], approve=False, reason="Re-routed to another approver")
     assert inbox.collect(world["db"], world["org"].id) == []
 
 

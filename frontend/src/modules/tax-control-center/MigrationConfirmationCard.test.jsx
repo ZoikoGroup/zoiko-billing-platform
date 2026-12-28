@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -32,7 +32,17 @@ describe("Tenant approvals: move to governed tax", () => {
     svc.decideRegimeMigration.mockResolvedValue({ status: "CONFIRMED" });
     render(<MigrationConfirmationCard />);
     await userEvent.click(await screen.findByRole("button", { name: /Confirm the move/ }));
-    await waitFor(() => expect(svc.decideRegimeMigration).toHaveBeenCalledWith(5, true, {}));
+    // Item 78: a reason of at least 10 characters, as for every other approval.
+    const dialog = await screen.findByRole("dialog");
+    const box = within(dialog).getByRole("textbox");
+    const send = within(dialog).getAllByRole("button").at(-1);
+    await userEvent.type(box, "ok");
+    await userEvent.click(send);
+    expect(svc.decideRegimeMigration).not.toHaveBeenCalled();
+    await userEvent.clear(box);
+    await userEvent.type(box, "Checked the readiness list");
+    await userEvent.click(send);
+    await waitFor(() => expect(svc.decideRegimeMigration).toHaveBeenCalledWith(5, true, expect.objectContaining({ reason: "Checked the readiness list" })));
     expect(await screen.findByText(/Confirmed the move for Acme Ltd/)).toBeInTheDocument();
   });
 

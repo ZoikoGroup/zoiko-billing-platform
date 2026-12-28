@@ -159,7 +159,7 @@ def classify(w, prod, code="SVC-GEN"):
     tax_code = next(c for c in active_code_set(w["db"]).codes if c.code == code)
     svc = ClassificationService(w["db"])
     row = svc.propose(w["org"].id, w["proposer"].id, product_id=prod.id, tax_code_id=tax_code.id)
-    return svc.decide(w["org"].id, w["approver"].id, row.id, approve=True)
+    return svc.decide(w["org"].id, w["approver"].id, row.id, approve=True, reason="Checked and agreed")
 
 
 # ── Platform market availability (§05, §13.2) ───────────────────────────
@@ -285,7 +285,7 @@ def test_governed_regime_needs_an_activation_backed_by_a_published_pack(w):
     report = svc.regime_eligibility(w["org"].id, w["entity"].id, TAX_DATE)
     assert report["would_qualify"] is False and report["governed_available"] is True
     assert any("backed by a published rule pack" in u for u in report["unmet_conditions"])
-    with pytest.raises(BadRequestException, match="does not qualify"):
+    with pytest.raises(BadRequestException, match="switch to governed tax yet"):
         svc.request_regime(w["org"].id, w["proposer"].id, w["entity"].id, EntityTaxRegime.GOVERNED)
     assert w["entity"].tax_regime == EntityTaxRegime.LEGACY_MANUAL
 
@@ -728,7 +728,7 @@ def test_other_tenants_records_are_indistinguishable_from_missing(w):
         lambda: tenant.decide_activation(other, user, act.id, approve=True),
         lambda: tenant.decide_legal_basis(other, user, basis.id, approve=True),
         lambda: tenant.regime_eligibility(other, w["entity"].id),
-        lambda: ClassificationService(db).decide(other, user, cls.id, approve=True),
+        lambda: ClassificationService(db).decide(other, user, cls.id, approve=True, reason="Checked and agreed"),
         lambda: ClassificationService(db).impact_preview(other, [prod.id]),
         lambda: ev.evidence(other, customer.id),
         lambda: ev.record_verification(other, user, tid.id, status=VerificationStatus.INVALID, method="m", response={"x": 1}),

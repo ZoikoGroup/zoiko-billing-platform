@@ -22,6 +22,7 @@ Tenant-private obligations and activation (ZB-TAX-ARCH-001 Phase 2, §05,
 Every query is scoped by organization_id; another tenant's record is
 indistinguishable from a missing one. Methods commit (Phase 0 convention).
 """
+import re
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Optional
@@ -49,15 +50,25 @@ from app.modules.tax.models import (
     EntityTaxRegistration,
     SellerLegalEntity,
 )
+from app.modules.tax.decision_reason import require_decision_reason
 from app.modules.tax.identifier_crypto import last4, mask_from_last4
 from app.modules.tax.policy_service import current_availability
 from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
 
 TENANT_CONFIG_LABEL = "tenant-configured, not verified by Zoiko"
-GOVERNED_NOT_QUALIFIED = (
-    "This entity does not qualify for the governed tax regime yet: {reasons}. "
-    "GET /api/v1/tax/legal-entities/{id}/regime-eligibility shows the details."
-)
+#: Shown to the organization: plain words only, never an API path or an internal id (28 Dec 2026, item 69).
+GOVERNED_NOT_QUALIFIED = "{company} can't switch to governed tax yet. {reasons} Request an activation for this company in Set up a country."
+
+
+def _not_qualified(entity, eligibility: dict) -> str:
+    return (GOVERNED_NOT_QUALIFIED.replace("{company}", entity.legal_name or entity.display_name)
+            .replace("{reasons}", " ".join(eligibility["unmet_conditions"])))
+
+
+def _plain_reason(reason: str) -> str:
+    """A reason as the organization reads it: no record ids, no status codes in capitals."""
+    text = re.sub(r"\b(registration|legal basis|activation) \d+", r"the \1", str(reason).strip().rstrip("."))
+    return re.sub(r"\b[A-Z][A-Z_]{4,}\b", lambda m: m.group(0).replace("_", " ").lower(), text)
 
 
 def _now() -> datetime:
@@ -282,8 +293,7 @@ class TenantTaxService:
             self_gate(self.db, organization_id, approver_id, confirm=confirm_self, approve=approve,
                       entity_type="EntityTaxRegistration", entity_id=row.id,
                       refusal="You proposed this change; a different user must approve or reject it.")
-        if not approve and len((reason or "").strip()) < 3:
-            raise BadRequestException("Say why you are rejecting it.")
+        reason = require_decision_reason(reason, approve)
         changes = _restore(row.pending_changes or {})
         new_record = row.status == RegistrationStatus.PENDING and set(changes) == {"status"} and row.updated_at is None
         if approve:
@@ -298,11 +308,11 @@ class TenantTaxService:
         # A rejected new registration stays PENDING (never effective); a rejected change leaves the row as it was.
         row.check_state = "approved" if approve else "rejected"
         row.pending_changes = None
-        row.checked_by, row.checked_at, row.check_reason = approver_id, _now(), (reason or None)
+        row.checked_by, row.checked_at, row.check_reason = approver_id, _now(), reason
         self.db.flush()
         self._log(organization_id, approver_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
                   "EntityTaxRegistration", row.id, new_values={"check_state": row.check_state, "new": new_record,
-                                                              "approved_by_role": self._role_of(approver_id)})
+                                                              "approved_by_role": self._role_of(approver_id), "reason": reason})
         self._notify_decided(organization_id, row.check_proposed_by, "Tax registration", approve, reason,
                              "EntityTaxRegistration", row.id)
         self.db.commit()
@@ -315,15 +325,14 @@ class TenantTaxService:
         if row.status != TenantApprovalStatus.PROPOSED or row.tenant_check_state != "pending":
             raise BadRequestException("This activation is not waiting for the Finance Approver.")
         self._assert_checker(row.proposed_by, approver_id)
-        if not approve and len((reason or "").strip()) < 3:
-            raise BadRequestException("Say why you are rejecting it.")
+        reason = require_decision_reason(reason, approve)
         row.tenant_check_state = "approved" if approve else "rejected"
         row.tenant_checked_by, row.tenant_checked_at, row.tenant_check_reason = approver_id, _now(), (reason or None)
         if not approve:
             row.status, row.decision_reason = TenantApprovalStatus.REJECTED, f"Rejected by the Finance Approver: {reason.strip()}"
         self.db.flush()
         self._log(organization_id, approver_id, BillingAuditAction.APPROVE if approve else BillingAuditAction.REJECT,
-                  "EntityTaxActivation", row.id, new_values={"tenant_check_state": row.tenant_check_state})
+                  "EntityTaxActivation", row.id, new_values={"tenant_check_state": row.tenant_check_state, "reason": reason})
         self._notify_decided(organization_id, row.proposed_by, "Tax activation request", approve, reason,
                              "EntityTaxActivation", row.id)
         self.db.commit()
@@ -657,22 +666,28 @@ class TenantTaxService:
             EntityTaxActivation.status == TenantApprovalStatus.APPROVED,
         ).all()
         by_id = {a.id: a for a in activations}
+
+        def market(activation_id: int) -> str:
+            v = view_activation(by_id[activation_id])
+            kind = str(getattr(v["transaction_class"], "value", v["transaction_class"]) or "").replace("_", " ")
+            return " ".join(str(p) for p in (v["jurisdiction_code"], v["tax_type"], kind.lower().replace("b2b", "B2B").replace("b2c", "B2C")) if p)
+
         states = [self.effective_state(a, day) for a in activations if a.mode in CALCULATING_MODES]
         effective = [s for s in states if s["effective"]]
         problems = {s["activation_id"]: self.governed_backing_problem(by_id[s["activation_id"]]) for s in effective}
         backed = [i for i, p in problems.items() if p is None]
         unmet = []
         if not activations:
-            unmet.append("no approved tax activation for this entity")
+            unmet.append("This company has no approved tax activation yet.")
         elif not effective:
-            unmet.append("no approved activation in a calculating mode is in effect")
-            unmet += [f"activation {s['activation_id']}: {r}" for s in states for r in s["reasons"]]
+            unmet.append("None of this company's approved activations that work out tax is in effect today.")
+            unmet += [f"{market(s['activation_id'])}: {_plain_reason(r)}." for s in states for r in s["reasons"]]
         elif not backed:
-            unmet.append("no effective activation is backed by a published rule pack, an approved tenant "
-                         "configuration or a configured provider")
-            unmet += [f"activation {i}: {p}" for i, p in problems.items() if p]
+            unmet.append("None of this company's activations is backed by a published rule pack, an approved rate of your own "
+                         "or a connected tax provider.")
+            unmet += [f"{market(i)}: {_plain_reason(p)}." for i, p in problems.items() if p]
         if not entity.is_active:
-            unmet.append("the entity is inactive")
+            unmet.append("This company is inactive.")
         return {
             "entity_id": entity.id,
             "current_regime": entity.tax_regime.name,
@@ -703,12 +718,11 @@ class TenantTaxService:
             raise BadRequestException(f"The entity is already {regime.name}.")
         eligibility = self.regime_eligibility(organization_id, entity_id)
         if regime == EntityTaxRegime.GOVERNED and not eligibility["would_qualify"]:
-            raise BadRequestException(GOVERNED_NOT_QUALIFIED.replace("{id}", str(entity_id))
-                                      .replace("{reasons}", "; ".join(eligibility["unmet_conditions"])))
+            raise BadRequestException(_not_qualified(entity, eligibility))
         open_change = self.db.query(TaxRegimeChange).filter(
             TaxRegimeChange.seller_entity_id == entity.id, TaxRegimeChange.status == TenantApprovalStatus.PROPOSED).first()
         if open_change is not None:
-            raise BadRequestException(f"Regime change {open_change.id} is already awaiting a decision.")
+            raise BadRequestException("A switch for this company is already waiting for a decision.")
         row = TaxRegimeChange(
             organization_id=organization_id, seller_entity_id=entity.id, from_regime=entity.tax_regime.name,
             to_regime=regime.name, reason=reason, eligibility=_jsonable(eligibility),
@@ -741,8 +755,7 @@ class TenantTaxService:
             if target == EntityTaxRegime.GOVERNED:
                 eligibility = self.regime_eligibility(organization_id, entity.id)
                 if not eligibility["would_qualify"]:
-                    raise BadRequestException(GOVERNED_NOT_QUALIFIED.replace("{id}", str(entity.id))
-                                              .replace("{reasons}", "; ".join(eligibility["unmet_conditions"])))
+                    raise BadRequestException(_not_qualified(entity, eligibility))
             old = entity.tax_regime
             entity.tax_regime = target
             entity.version = (entity.version or 1) + 1          # open quotes go stale; issued records untouched

@@ -222,7 +222,7 @@ def product(w, code, tax_code):
     tc = next(c for c in active_code_set(db).codes if c.code == tax_code)
     cls = ClassificationService(db)
     row = cls.propose(w["org"].id, w["maker"].id, product_id=p.id, tax_code_id=tc.id)
-    cls.decide(w["org"].id, w["checker"].id, row.id, approve=True)
+    cls.decide(w["org"].id, w["checker"].id, row.id, approve=True, reason="Checked and agreed")
     return p
 
 
@@ -390,7 +390,7 @@ def test_draft_pack_is_never_used_and_never_backs_governed(w):
     act = next(a for a in TenantTaxService(w["db"]).list_activations(w["org"].id) if a.seller_entity_id == w["uk"].id)
     engine, reason = EngineResolver(w["db"]).engine_for(act)
     assert engine is None and "No approved native rule pack" in reason
-    with pytest.raises(BadRequestException, match="does not qualify"):
+    with pytest.raises(BadRequestException, match="switch to governed tax yet"):
         govern(w, w["uk"])
     assert w["uk"].tax_regime == EntityTaxRegime.LEGACY_MANUAL
 
@@ -414,7 +414,7 @@ def test_arch_t12_no_governed_via_toggle_currency_or_plan(w):
     writers = sorted(str(p.relative_to(app_dir)) for p in app_dir.rglob("*.py")
                      if re.search(r"\.tax_regime\s*=\s*(?!=)", p.read_text(encoding="utf-8")))
     assert writers == [str(pathlib.Path("modules/tax/tenant_tax_service.py"))]
-    with pytest.raises(BadRequestException, match="does not qualify"):
+    with pytest.raises(BadRequestException, match="switch to governed tax yet"):
         govern(w, entity)
 
 
@@ -429,7 +429,7 @@ def test_arch_t12_governed_accepted_once_a_published_pack_backs_an_activation(w)
                                            BillingAuditLog.entity_id == entity.id).order_by(BillingAuditLog.id.desc()).first()
     assert log.new_values["tax_regime"] == "GOVERNED" and log.actor_id == w["checker"].id    # the approver applies it
     # The AU entity is unaffected: its pack is still unpublished.
-    with pytest.raises(BadRequestException, match="does not qualify"):
+    with pytest.raises(BadRequestException, match="switch to governed tax yet"):
         govern(w, w["au"])
 
 

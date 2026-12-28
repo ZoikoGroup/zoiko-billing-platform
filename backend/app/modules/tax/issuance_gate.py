@@ -184,8 +184,8 @@ class GovernedIssuanceGate:
             self._auto_quote(invoice, actor_id)
         quote = self._latest_quote(invoice)
         if quote is None:
-            self._refuse(None, None, "Tax is NOT_DETERMINED for this invoice: request a governed tax quote "
-                                     "(POST /api/v1/tax/quotes) before issuing it.")
+            self._refuse(None, None, "Tax is NOT_DETERMINED for this invoice: work the tax out "
+                                     "on the invoice page before issuing it.")
         if quote.status not in COMMITTABLE_QUOTE_STATUSES:
             reason = quote.refusal_reason or quote.stale_reason or f"the latest tax quote is {quote.status.name}"
             steps = plain_next_steps(quote)
