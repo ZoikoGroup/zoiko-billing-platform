@@ -54,13 +54,24 @@ For each one:
 - [ ] **Maker:** click **Register source** (not for S16). Choose the authority and tier above. **Acquisition method**: "Manual
       verified extraction". **Language**: `en`. Copy the title and URL from the source register. **Citation**: the title and the
       section, for example "GST Act 1999, Compilation No. 96, s 1-2 and s 9-70". Click **Register**.
+      For AU-10, add the attribution to **Internal notes**: "Sourced from the Federal Register of Legislation at 23 December 2026.
+      For the latest information on Australian Government law please go to https://www.legislation.gov.au. Licence: CC BY 4.0,
+      https://creativecommons.org/licenses/by/4.0/"
 - [ ] **Maker:** open the source. Under **Capture evidence**, choose the file and the **Redistribution permission**.
-      - Read the publisher's terms of use before choosing. This page doesn't decide it.
-      - "Denied" blocks the source. "Unknown" blocks a rate that cites it.
-      - AU-10 must be **Permitted**, or step 2 won't offer it as the rate's source.
+      - Choose **Permitted** for all four. The publishers' own terms allow it: legislation.gov.au is CC BY 4.0, and each ATO file
+        prints a notice allowing copying and distribution. Both are quoted in the source register, "Licences".
+      - Don't choose "Denied" or "Unknown" here: "Denied" blocks the rule pack, and "Unknown" blocks the rate.
 - [ ] **Maker:** submit. Check the file twice first: evidence can't be changed. A mistake needs a new revision of the source.
 - [ ] **Checker:** open the source and compare "SHA-256 (computed by the server)" with the manifest. AU-06 uses the hash in the
-      manifest's AU-03 row, and AU-10 uses the row "AU-10a (check)".
+      manifest's AU-03 row, and AU-10 uses the row "AU-10a (check)". Then fill in the table. **Don't start step 2 until all four
+      rows are signed.**
+
+| Source | SHA-256 matches the manifest (yes / no) | Checker's name | Date |
+|---|---|---|---|
+| S16 | | | |
+| AU-05 | | | |
+| AU-06 | | | |
+| AU-10 | | | |
 
 **For the record only. Going live doesn't depend on these:**
 
@@ -68,7 +79,7 @@ For each one:
 |---|---|---|---|
 | AU-19 Adjustment Note determination | `AU-LEG` | Primary legal instrument | Ready to register: `AU-19_F2022L01272-Adjustment-Note-Determination_2026-12-28.pdf` |
 | AU-20 Australia's territories | `AU-LEG` | Official guidance | Ready to register: `AU-20_FRL-Territories_2026-12-28.pdf` |
-| AU-18 Australia Post postcodes | none | – | **Can't be registered yet**: the app has no authority for Australia Post, and authorities can't be added on screen. See "Decisions" |
+| AU-18 Australia Post postcodes | – | – | Kept in the repository's source register only (Tax Lead). Don't register it |
 | AU-21 LCR 2016/1, AU-22 GSTR 2013/1, AU-23 GSTR 2013/2 | `AU-ATO` | Official guidance | **Not captured yet**: the ATO site refuses automated downloads. Register them once the PDFs have been read |
 
 ## 2. Rate: 10%
@@ -87,7 +98,7 @@ click "Stage rate"**.
 | Valid to | Leave empty |
 | Owner | The Tax Lead |
 
-AU-10 is the right source because it states both facts. S16 states the 10% but not the date.
+AU-10 states both facts. S16 supports the 10% but doesn't give the date.
   - Rate, s 9-70 (Vol 1 p.56): "The amount of GST on a *taxable supply is 10% of the *value of the taxable supply."
   - Date, s 1-2 (Vol 1 p.31): "This Act commences on 1 July 2000."
 
@@ -244,12 +255,12 @@ belong to a real business: never use it outside the test organization.
 - **Wrong and submitted:** the Checker rejects it with a reason, and the Maker starts again.
 - **Wrong and published:** don't edit it. Stop, tell the Tax Lead, and don't issue Australian invoices until it is settled.
 
-## Decisions for the Tax Lead
+## Decided by the Tax Lead, 28 December 2026
 
-1. **Rate source.** This page cites AU-10 for the rate, because S16 doesn't give the start date. AU-10 is the 1 January 2026
-   compilation. That the rate has been 10% without a break since 2000: **NOT FOUND IN SOURCES**.
-2. **Redistribution permission** for the ATO and legislation.gov.au copies, from the publishers' terms.
-3. **AU-18.** Add Australia Post as an authority in the registry seed, the way AU-LEG was added, or keep AU-18 only in the
-   repository's source register. It never carries a tax value.
-4. **Source approval.** One person's upload counts as approval of a source. Is the Checker's SHA-256 comparison in step 1 enough,
-   or should the app require a second person?
+1. **Rate source:** AU-10 (GST Act) for 10% from 1 July 2000, with S16 as supporting. That the rate has been 10% without a break
+   since 2000 is **NOT FOUND IN SOURCES**; AU-10 is the 1 January 2026 compilation.
+2. **Redistribution permission:** from each publisher's own terms. They are quoted under "Licences: Australian sources" in
+   [SOURCE_REGISTER.md](../tax-implementation/sources/SOURCE_REGISTER.md).
+3. **AU-18:** kept in the repository's source register only. Not needed to go live.
+4. **Source approval:** for the pilot, the Checker compares the SHA-256 and signs the table in step 1. A proper second-person
+   approval in the app is logged in [GAP_MAP.md](../tax-implementation/GAP_MAP.md).
