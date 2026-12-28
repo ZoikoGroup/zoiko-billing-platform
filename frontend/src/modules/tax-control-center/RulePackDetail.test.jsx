@@ -104,8 +104,9 @@ describe("sections (items 24, 25, 28, 30, 32)", () => {
 
   it("shows the class, version and short hash it runs, and collapsed required facts", async () => {
     await show(REVIEWER);
-    expect(screen.getByText("UkVatDomesticServicesV3 v3")).toBeInTheDocument();
-    expect(screen.getByText("26f2276a0000…")).toBeInTheDocument();
+    expect(screen.getByText("UkVatDomesticServicesV3 · v3")).toBeInTheDocument();
+    expect(screen.getAllByText("26f2276a…")).toHaveLength(3);              // approved, running (short below lg) and runs code
+    screen.getAllByText(HASH).forEach((h) => expect(h.parentElement).toHaveClass("whitespace-nowrap"));
     expect(screen.getByText(/2 required facts/)).toBeInTheDocument();
     expect(screen.queryByText("Address is ambiguous")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show all required facts" }));
