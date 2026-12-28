@@ -14,6 +14,7 @@ import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, useConfirmationDialog } from "../../../components/billing-shared";
 import TaxReadinessWarning from "../tax/TaxReadinessWarning";
 import SellerEntityPicker, { useSellerEntities, hasChoice } from "../tax/seller-entity-picker";
+import { taxWordFor } from "../tax/tax-word";
 import { regimeIs } from "../../tax-governance/regime";
 import CreditLimitWarning from "../customers/CreditLimitWarning";
 import { PageHeader, Button, Stepper, FormPageBar, StickyFooter, RequiredNote, FORM_SECTION_DENSE, useUnsavedChangesGuard } from "../../../components/billing-ui";
@@ -84,7 +85,9 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
     }
   }, [sellerEntities.defaultId]);
   // D-UKD-15: a GOVERNED company's quotation gets its VAT worked out on save; nobody types a rate.
-  const quoteGoverned = regimeIs(sellerEntities.entities.find((e) => e.id === Number(form.seller_entity_id ?? sellerEntities.defaultId))?.tax_regime, "GOVERNED");
+  const quoteSeller = sellerEntities.entities.find((e) => e.id === Number(form.seller_entity_id ?? sellerEntities.defaultId));
+  const quoteGoverned = regimeIs(quoteSeller?.tax_regime, "GOVERNED");
+  const taxWord = taxWordFor(quoteSeller);       // "GST" for an Australian company, else "VAT"
   const [items, setItems] = useState([INITIAL_ITEM]);
   // Live price preview from the backend pricing engine, for this customer in
   // the quote currency (price list, currency pricing, rules, discounts) --
@@ -724,7 +727,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
         onChange={(id) => setForm((p) => ({ ...p, seller_entity_id: id }))} />
       {quoteGoverned && (
         <p role="note" data-testid="quote-governed-note" className="mt-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
-          VAT is worked out automatically when you save, from each product's tax code and the customer's tax address. The invoice checks it again.
+          {taxWord} is worked out automatically when you save, from each product's tax code and the customer's tax address. The invoice checks it again.
         </p>
       )}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -921,7 +924,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
                           className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm transition-colors focus:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand/30" />
                       </div>
                       <div>
-                        <label className="block text-xs text-slate-500 mb-1">{quoteGoverned ? "VAT" : "Tax %"}</label>
+                        <label className="block text-xs text-slate-500 mb-1">{quoteGoverned ? taxWord : "Tax %"}</label>
                         {quoteGoverned ? (
                           <p data-testid="quote-line-vat-auto" className="px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-600">Worked out on save</p>
                         ) : (
@@ -994,8 +997,8 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
           <div className="flex justify-between text-sm"><span className="text-slate-500">Quote Discount ({form.discount_percentage}%)</span><span className={`font-medium ${Number(totals.quoteDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.quoteDisc)}{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
           <div className="flex justify-between text-sm"><span className="text-slate-500">Total Discount</span><span className={`font-medium ${Number(totals.totalDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.totalDisc)}{formatDisplayCurrency(totals.totalDisc, form.currency)}</span></div>
           <div className="flex justify-between text-sm"><span className="text-slate-500">After Discount</span><span className="font-medium text-slate-800">{formatDisplayCurrency(totals.afterDisc, form.currency)}</span></div>
-          <div className="flex justify-between text-sm"><span className="text-slate-500">{quoteGoverned ? "VAT" : "Tax"}</span><span className="font-medium text-slate-800">{quoteGoverned ? "Worked out when you save" : formatDisplayCurrency(totals.itemTax, form.currency)}</span></div>
-          <div className="flex justify-between text-lg font-bold text-slate-800 border-t border-slate-200 pt-3"><span>{quoteGoverned ? "Total before VAT" : "Grand Total"}</span><span>{formatDisplayCurrency(shownTotal, form.currency)}</span></div>
+          <div className="flex justify-between text-sm"><span className="text-slate-500">{quoteGoverned ? taxWord : "Tax"}</span><span className="font-medium text-slate-800">{quoteGoverned ? "Worked out when you save" : formatDisplayCurrency(totals.itemTax, form.currency)}</span></div>
+          <div className="flex justify-between text-lg font-bold text-slate-800 border-t border-slate-200 pt-3"><span>{quoteGoverned ? `Total before ${taxWord}` : "Grand Total"}</span><span>{formatDisplayCurrency(shownTotal, form.currency)}</span></div>
         </div>
       </div>
       <div className="bg-slate-50 border border-slate-200 rounded-lg p-4">
@@ -1062,8 +1065,8 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
             <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal, form.currency)}</span></div>
             {totals.itemDisc > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Item Discounts</span><span className={`font-medium ${Number(totals.itemDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.itemDisc)}{formatDisplayCurrency(totals.itemDisc, form.currency)}</span></div>}
             <div className="flex justify-between text-sm"><span className="text-slate-500">Quote Discount ({form.discount_percentage}%)</span><span className={`font-medium ${Number(totals.quoteDisc) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(totals.quoteDisc)}{formatDisplayCurrency(totals.quoteDisc, form.currency)}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-slate-500">{quoteGoverned ? "VAT" : "Tax"}</span><span className="font-medium" data-testid="quote-preview-tax">{quoteGoverned ? "Worked out when you save" : formatDisplayCurrency(totals.itemTax, form.currency)}</span></div>
-            <div className="flex justify-between text-lg font-bold text-slate-800 border-t border-slate-200 pt-2"><span>{quoteGoverned ? "Total before VAT" : "Total"}</span><span>{formatDisplayCurrency(shownTotal, form.currency)}</span></div>
+            <div className="flex justify-between text-sm"><span className="text-slate-500">{quoteGoverned ? taxWord : "Tax"}</span><span className="font-medium" data-testid="quote-preview-tax">{quoteGoverned ? "Worked out when you save" : formatDisplayCurrency(totals.itemTax, form.currency)}</span></div>
+            <div className="flex justify-between text-lg font-bold text-slate-800 border-t border-slate-200 pt-2"><span>{quoteGoverned ? `Total before ${taxWord}` : "Total"}</span><span>{formatDisplayCurrency(shownTotal, form.currency)}</span></div>
           </div>
           {form.terms && (
             <div className="mt-6 p-4 bg-slate-50 rounded-lg">
@@ -1092,7 +1095,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
             <div className="flex justify-between"><span>{singular}</span><span className="font-medium">{form.customer_name}</span></div>
             <div className="flex justify-between"><span>Items</span><span className="font-medium">{items.length}</span></div>
             <div className="flex justify-between"><span>Currency</span><span className="font-medium">{form.currency}</span></div>
-            <div className="flex justify-between text-lg font-bold text-slate-800 border-t border-slate-200 pt-2"><span>{quoteGoverned ? "Total before VAT" : "Total"}</span><span>{formatDisplayCurrency(shownTotal, form.currency)}</span></div>
+            <div className="flex justify-between text-lg font-bold text-slate-800 border-t border-slate-200 pt-2"><span>{quoteGoverned ? `Total before ${taxWord}` : "Total"}</span><span>{formatDisplayCurrency(shownTotal, form.currency)}</span></div>
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-6 hover:border-brand-200 transition-colors cursor-pointer" onClick={() => submit(true)}>
@@ -1107,7 +1110,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
             <div className="flex justify-between"><span>{singular}</span><span className="font-medium">{form.customer_name}</span></div>
             <div className="flex justify-between"><span>Items</span><span className="font-medium">{items.length}</span></div>
             <div className="flex justify-between"><span>Currency</span><span className="font-medium">{form.currency}</span></div>
-            <div className="flex justify-between text-lg font-bold text-brand-600 border-t border-slate-200 pt-2"><span>{quoteGoverned ? "Total before VAT" : "Total"}</span><span>{formatDisplayCurrency(shownTotal, form.currency)}</span></div>
+            <div className="flex justify-between text-lg font-bold text-brand-600 border-t border-slate-200 pt-2"><span>{quoteGoverned ? `Total before ${taxWord}` : "Total"}</span><span>{formatDisplayCurrency(shownTotal, form.currency)}</span></div>
           </div>
         </div>
       </div>

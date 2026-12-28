@@ -104,3 +104,18 @@ describe("InvoiceDetailPage — Duplicate Invoice", () => {
     expect(invoiceApi.bulkSetItems).not.toHaveBeenCalled();
   });
 });
+
+describe("InvoiceDetailPage — Australian tax invoice warning", () => {
+  it("shows what the tax invoice is missing, and nothing when the server sends no warning", async () => {
+    const text = "Your company needs a valid ABN. You can still issue it.";
+    invoiceApi.get.mockResolvedValue({ ...INVOICE, status: "draft", tax_invoice_warning: text });
+    const { unmount } = renderDetail();
+    expect(await screen.findByTestId("tax-invoice-warning")).toHaveTextContent(text);
+    unmount();
+
+    invoiceApi.get.mockResolvedValue({ ...INVOICE, tax_invoice_warning: null });
+    renderDetail();
+    await waitFor(() => expect(screen.getByRole("heading", { name: /INV-0007/ })).toBeInTheDocument());
+    expect(screen.queryByTestId("tax-invoice-warning")).toBeNull();
+  });
+});

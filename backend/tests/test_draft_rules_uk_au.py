@@ -46,8 +46,12 @@ def test_cited_numbers_appear_in_the_quoted_source_text():
             assert any(token in src[s]["verified_facts"] for s in r["sources"]), (r["id"], token)
 
 
-def test_australia_cites_no_value_at_all():
-    assert all(r["cited_value"] is None for r in dr.rules_for("AU"))
+def test_australia_cites_only_values_quoted_in_the_captured_originals():
+    """The originals were captured on 28 Dec 2026; before that no Australian value was cited at all."""
+    src, cited = _src(), {r["id"]: r for r in dr.rules_for("AU") if r["cited_value"] is not None}
+    assert set(cited) == {"AU-R01", "AU-R05", "AU-R06", "AU-R07"} and cited["AU-R01"]["cited_value"] == "10%"
+    for r in cited.values():
+        assert all(r["cited_value"] in src[s]["verified_facts"] for s in r["sources"]), r["id"]
 
 
 # The review screen (Part 1, 18 Dec) lists these rules so a Tax Lead can comment on them. It is a review path, not a
@@ -91,7 +95,8 @@ from tests.test_tax_phase3b_packs import GOLDEN, w  # noqa: E402,F401
 
 
 @pytest.mark.parametrize("code,version", [("GB-VAT-DOMESTIC-SERVICES", "1"), ("GB-VAT-DOMESTIC-SERVICES", "2"),
-                                          ("AU-GST-DOMESTIC-SERVICES", "1"), ("AU-GST-DOMESTIC-SERVICES", "2")])
+                                          ("AU-GST-DOMESTIC-SERVICES", "1"), ("AU-GST-DOMESTIC-SERVICES", "2"),
+                                          ("AU-GST-DOMESTIC-SERVICES", "3")])
 def test_unpublished_pack_versions_resolve_to_no_engine(w, code, version):
     svc = RulePackService(w["db"])
     row = svc.register(actor_id=w["reviewer"].id, code=code, version=version)

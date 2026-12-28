@@ -426,7 +426,8 @@ when no known-good earlier state exists; see the runbook's decision tree.
   It started empty. A version is added, with its code hash, in a reviewed
   change **before** it is published; listing it publishes nothing (the
   in-app two-person approval still decides). First entry:
-  `GB-VAT-DOMESTIC-SERVICES` v3 (28 Dec 2026, UK pilot decision). From then
+  `GB-VAT-DOMESTIC-SERVICES` v3 (28 Dec 2026, UK pilot decision); then
+  `AU-GST-DOMESTIC-SERVICES` v3 (Australia pilot, 28 Dec 2026). From then
   on its pack modules are frozen: a change needs a new pack version.
 - **CI** (`tests/test_tax_rule_pack_retention.py`, its own step): every
   non-retired entry's module ships with that hash, and no entry on

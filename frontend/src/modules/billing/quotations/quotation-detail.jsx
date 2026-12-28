@@ -262,9 +262,10 @@ export default function QuotationDetailPage() {
   const isActing = (a) => actionLoading === a;
 
   const vatHeld = Boolean(vat?.held);
+  const taxWord = vat?.tax_word || "VAT";        // "GST" for an Australian company
   const netTotal = Number(quote.subtotal || 0) - Number(quote.discount_amount || 0);
   const shownTotal = vatHeld ? netTotal : quote.total_amount;
-  const totalLabel = vatHeld ? "Total before VAT" : "Total";
+  const totalLabel = vatHeld ? `Total before ${taxWord}` : "Total";
   const taxText = vatHeld ? "Not worked out yet" : formatDisplayCurrency(quote.tax_amount, quote.currency);
 
   const renderVatStatus = () => {
@@ -273,16 +274,16 @@ export default function QuotationDetailPage() {
       const reason = vat.quote?.refusal?.reason;
       return (
         <div role="status" data-testid="quote-vat-held" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <p className="font-medium">VAT not worked out yet</p>
+          <p className="font-medium">{taxWord} not worked out yet</p>
           {reason && <p className="mt-1">{reason}</p>}
           {vat.next_steps && <p className="mt-1 text-xs" data-testid="quote-vat-next-steps">Next: {vat.next_steps}</p>}
-          <p className="mt-1 text-xs">This quotation can't be sent until its VAT is worked out. It is never charged at 0% by default.</p>
+          <p className="mt-1 text-xs">This quotation can't be sent until its {taxWord} is worked out. It is never charged at 0% by default.</p>
         </div>
       );
     }
     return (
       <div role="note" data-testid="quote-vat-auto" className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-        VAT is worked out automatically from each product's tax code and the customer's tax address. The invoice checks it again.
+        {taxWord} is worked out automatically from each product's tax code and the customer's tax address. The invoice checks it again.
       </div>
     );
   };
@@ -296,7 +297,7 @@ export default function QuotationDetailPage() {
           <div className="mt-2"><StatusBadge status={quote.status} /></div>
         </div>
         <div className="kpi-card kpi-edge p-5">
-          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">{vatHeld ? "Total before VAT" : "Total Amount"}</p>
+          <p className="kpi-label text-xs font-semibold uppercase tracking-wider">{vatHeld ? `Total before ${taxWord}` : "Total Amount"}</p>
           <p className="text-2xl font-bold text-slate-900 mt-1 whitespace-nowrap">{formatDisplayCurrency(shownTotal, quote.currency)}</p>
         </div>
         <div className="kpi-card kpi-edge p-5">
@@ -329,7 +330,7 @@ export default function QuotationDetailPage() {
           <InfoRow label="Expires" value={formatDisplayDate(quote.valid_until)} />
           <InfoRow label="Subtotal" value={formatDisplayCurrency(quote.subtotal, quote.currency)} />
           <InfoRow label="Discount" value={parseFloat(quote.discount_percentage || 0) > 0 ? `${quote.discount_percentage}%` : "—"} />
-          <InfoRow label={vat ? "VAT" : "Tax"} value={taxText} />
+          <InfoRow label={vat ? taxWord : "Tax"} value={taxText} />
           <InfoRow label={totalLabel} value={formatDisplayCurrency(shownTotal, quote.currency)} />
           {quote.accepted_at && <InfoRow label="Accepted At" value={formatDisplayDate(quote.accepted_at)} />}
           {quote.converted_to_invoice_id && (
@@ -445,8 +446,8 @@ export default function QuotationDetailPage() {
             { key: "qty", label: "Qty", align: "right", render: (item, i) => <>{parseFloat(item.quantity).toFixed(2)}</> },
             { key: "unit_price", label: "Unit Price", align: "right", render: (item, i) => <>{formatDisplayCurrency(item.unit_price, quote.currency)}</> },
             { key: "disc", label: "Disc %", align: "right", render: (item, i) => <span className="text-slate-500">{parseFloat(item.discount_percentage || 0) > 0 ? `${item.discount_percentage}%` : "—"}</span> },
-            { key: "tax", label: vat ? "VAT %" : "Tax %", align: "right", render: (item, i) => <span className="text-slate-500">{vatHeld ? "Not worked out" : parseFloat(item.tax_percentage || 0) > 0 ? `${item.tax_percentage}%` : (vat ? "0%" : "—")}</span> },
-            { key: "total", label: vatHeld ? "Total before VAT" : "Total", align: "right", mobileRole: "amount", render: (item, i) => <span className="font-medium">{formatDisplayCurrency(vatHeld ? Number(item.total_amount || 0) - Number(item.tax_amount || 0) : item.total_amount, quote.currency)}</span> },
+            { key: "tax", label: vat ? `${taxWord} %` : "Tax %", align: "right", render: (item, i) => <span className="text-slate-500">{vatHeld ? "Not worked out" : parseFloat(item.tax_percentage || 0) > 0 ? `${item.tax_percentage}%` : (vat ? "0%" : "—")}</span> },
+            { key: "total", label: vatHeld ? `Total before ${taxWord}` : "Total", align: "right", mobileRole: "amount", render: (item, i) => <span className="font-medium">{formatDisplayCurrency(vatHeld ? Number(item.total_amount || 0) - Number(item.tax_amount || 0) : item.total_amount, quote.currency)}</span> },
           ]}
         />
       )}
@@ -470,7 +471,7 @@ export default function QuotationDetailPage() {
               <span className={`font-medium ${Number(discAmt) > 0 ? "text-red-500" : "text-slate-800"}`}>{deductionSign(discAmt)}{formatDisplayCurrency(discAmt, quote.currency)}</span>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-slate-500">{vat ? "VAT" : "Tax"}</span>
+              <span className="text-slate-500">{vat ? taxWord : "Tax"}</span>
               <span className="font-medium text-slate-800">{taxText}</span>
             </div>
             <div className="flex justify-between text-base font-bold text-slate-800 border-t border-slate-200 pt-3">
@@ -485,7 +486,7 @@ export default function QuotationDetailPage() {
           <InfoRow label="Currency" value={quote.currency || orgDefaultCurrency} />
             <InfoRow label="Discount %" value={discPct > 0 ? `${discPct}%` : "—"} />
             <InfoRow label="Discount Amount" value={discAmt > 0 ? formatDisplayCurrency(discAmt, quote.currency) : "—"} />
-            <InfoRow label={vat ? "VAT Amount" : "Tax Amount"} value={taxText} />
+            <InfoRow label={vat ? `${taxWord} Amount` : "Tax Amount"} value={taxText} />
             <InfoRow label="Valid Until" value={formatDisplayDate(quote.valid_until)} />
             <InfoRow label="Version" value={`v${quote.quote_version || 1}`} />
           </div>
@@ -744,7 +745,7 @@ export default function QuotationDetailPage() {
             <h2 className="text-sm font-semibold text-slate-900 mb-3">Quick Summary</h2>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-slate-500">Subtotal</span><span className="font-medium">{formatDisplayCurrency(quote.subtotal, quote.currency)}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">{vat ? "VAT" : "Tax"}</span><span className="font-medium">{taxText}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">{vat ? taxWord : "Tax"}</span><span className="font-medium">{taxText}</span></div>
               <div className="flex justify-between text-base font-bold text-slate-800 border-t border-slate-200 pt-2 mt-2">
                 <span>{totalLabel}</span><span>{formatDisplayCurrency(shownTotal, quote.currency)}</span>
               </div>

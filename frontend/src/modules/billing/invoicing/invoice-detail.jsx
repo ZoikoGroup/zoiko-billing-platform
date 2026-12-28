@@ -473,6 +473,14 @@ export default function InvoiceDetailPage() {
         />
         <MovedDateNote type="invoice" id={invoice.id} />
 
+        {invoice.tax_invoice_warning && (
+          <div role="status" data-testid="tax-invoice-warning"
+            className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{invoice.tax_invoice_warning}</span>
+          </div>
+        )}
+
         {flashMessage && (
           <div role={flashMessage.type === "warning" && !flashMessage.polite ? "alert" : "status"} className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-sm ${
             flashMessage.type === "warning"
@@ -1085,7 +1093,7 @@ export default function InvoiceDetailPage() {
 
       {taxChanged && (
         <ConfirmDialog
-          title="The VAT was worked out again"
+          title={`The ${govSummary?.tax_word || "VAT"} was worked out again`}
           message={`The total changed from ${taxChanged.currency || ""} ${taxChanged.oldTotal ?? "?"} to ${taxChanged.currency || ""} ${taxChanged.newTotal ?? "?"}. Nothing has been issued yet. Check the new figures on this page, then confirm to issue with the new total.`}
           confirmLabel="Issue with the new total"
           tone="primary"

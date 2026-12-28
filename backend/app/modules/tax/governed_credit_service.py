@@ -15,6 +15,10 @@ cumulative credited fraction per line never exceeds 1, and the credit that
 completes a line takes exactly what remains of each rounded amount, so the
 original plus all its credits reconcile to the cent (T09).
 
+Rounding follows the invoice's own rule. PER_LINE: each credited line is rounded. PER_DOCUMENT (Australia, GST Act
+s 9-90(2)(a)): the tax of the partly credited lines is added up unrounded and rounded once, then shared back to those
+lines. A line credited in full always takes exactly what is left of the tax charged on it.
+
 Legacy invoices are unaffected: their credit notes keep the existing
 free-amount flow. The generic flow refuses governed invoices.
 """
@@ -26,8 +30,8 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, NotFoundException
 from app.modules.billing.models import CreditNote, CreditNoteStatus, CreditNoteType, Invoice, InvoiceStatus
-from app.modules.tax.determination_service import _q6, _round
-from app.modules.tax.enums import RemoteCommitState, TaxQuoteStatus
+from app.modules.tax.determination_service import _q6, _round, round_once
+from app.modules.tax.enums import RemoteCommitState, RoundingRule, TaxQuoteStatus
 from app.modules.tax.quote_models import CreditNoteTaxLine, TaxQuote, TaxQuoteLine
 
 ONE = Decimal("1")
@@ -110,6 +114,16 @@ class GovernedCreditService:
             completes = credited_before + fraction >= ONE - Decimal("0.0000001")
             planned.append((qline, fraction, prior, completes))
 
+        shared = {}                                    # (quote line, component) -> tax, when the invoice rounds per document
+        if quote.rounding_rule == RoundingRule.PER_DOCUMENT:
+            by_code = {}
+            for qline, fraction, _prior, completes in planned:
+                for comp in () if completes else qline.components:
+                    by_code.setdefault(comp.component_code, []).append(
+                        ((qline.id, comp.id), -Decimal(comp.tax_unrounded) * fraction))
+            for parts in by_code.values():
+                shared.update(zip([k for k, _ in parts], round_once([t for _, t in parts], decimals, mode)))
+
         rows, subtotal, tax, per_line = [], Decimal("0"), Decimal("0"), []
         for qline, fraction, prior, completes in planned:
             base_u = -Decimal(qline.taxable_base_unrounded) * fraction
@@ -122,7 +136,10 @@ class GovernedCreditService:
                 tax_u = -Decimal(comp.tax_unrounded) * fraction
                 prior_tax_rounded = sum((Decimal(r.credited_tax) for r in prior if r.tax_quote_component_id == comp.id),
                                         Decimal("0"))
-                tax_r = (-Decimal(comp.tax_amount) - prior_tax_rounded) if completes else _round(tax_u, decimals, mode)
+                if completes:
+                    tax_r = -Decimal(comp.tax_amount) - prior_tax_rounded
+                else:
+                    tax_r = shared[(qline.id, comp.id)] if shared else _round(tax_u, decimals, mode)
                 tax += tax_r
                 line_view["components"].append((comp, tax_r))
                 rows.append(dict(invoice_id=inv.id, tax_quote_id=quote.id, tax_quote_line_id=qline.id,

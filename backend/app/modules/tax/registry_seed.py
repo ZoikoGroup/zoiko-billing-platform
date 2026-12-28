@@ -103,9 +103,11 @@ AUTHORITIES = [
     # VAT Regulations 1995), so those instruments can be registered as PRIMARY_LEGAL_INSTRUMENT sources. Content on
     # legislation.gov.uk is Crown copyright under the Open Government Licence v3.0.
     ("GB-LEG", "UK Parliament (legislation.gov.uk)", "GB"),
+    # 28 Dec 2026: the publisher of the GST Act 1999 and the GST Regulations 2019 (AU-10, AU-17), added the same way.
+    ("AU-LEG", "Australian Parliament (legislation.gov.au)", "AU"),
 ]
 #: Optional official website per authority code (stored on tax_authorities.website_url when the row is created).
-AUTHORITY_WEBSITES = {"GB-LEG": "https://www.legislation.gov.uk"}
+AUTHORITY_WEBSITES = {"GB-LEG": "https://www.legislation.gov.uk", "AU-LEG": "https://www.legislation.gov.au"}
 
 TAX_TYPES = [
     ("VAT", "Value added tax"),

@@ -221,7 +221,10 @@ export default function PublicInvoicePage() {
   // Tax tab: the org's tax label ("GST"), whether tax is shown, seller registration, watermark.
   const taxLabel = invoice?.display?.tax_label || "Tax";
   // UK Part A: a UK VAT invoice always shows its VAT rate, net amount and VAT, whatever the display switches say.
-  const ukVat = invoice?.uk_vat_layout === true;
+  // An Australian tax invoice uses the same table with its own words (GST, ABN).
+  const auGst = invoice?.tax_layout === "AU";
+  const ukVat = invoice?.uk_vat_layout === true || auGst;
+  const taxWord = (auGst && invoice.tax_word) || "VAT";
   const hideTaxColumn = !ukVat && invoice?.display?.hide_tax_column === true;
   const compact = invoice?.display?.template === "compact";   // Compact template: no Type column
   const watermarkText = invoice?.display?.watermark
@@ -327,7 +330,7 @@ export default function PublicInvoicePage() {
         {/* ─── invoice hero ─── */}
         <div className="pub-hero">
           <div className="pub-hero-left">
-            <p className="pub-hero-eyebrow">{taxLabel === "Tax" ? "Tax Invoice" : `${taxLabel} Invoice`}</p>
+            <p className="pub-hero-eyebrow">{auGst ? (invoice.document_title || "Invoice") : taxLabel === "Tax" ? "Tax Invoice" : `${taxLabel} Invoice`}</p>
             <h1 className="pub-hero-number">{invoice.invoice_number || "Invoice"}</h1>
             <p className="pub-hero-customer">
               {customer.name || "Customer"}
@@ -335,7 +338,9 @@ export default function PublicInvoicePage() {
             {customer.email && (
               <p className="pub-hero-email">{customer.email}</p>
             )}
-            {ukVat && invoice.seller_vat_number ? (
+            {auGst ? (
+              <p className="pub-hero-email" data-testid="seller-tax-number">{invoice.seller_tax_number}</p>
+            ) : ukVat && invoice.seller_vat_number ? (
               <p className="pub-hero-email" data-testid="seller-vat-number">VAT No. {invoice.seller_vat_number}</p>
             ) : invoice.seller_registration && (
               <p className="pub-hero-email" data-testid="seller-registration">{invoice.seller_registration}</p>
@@ -426,10 +431,11 @@ export default function PublicInvoicePage() {
               {customer.shipping_address && customer.shipping_address !== customer.billing_address && (
                 <p className="pub-billing-addr"><strong>Ship to:</strong> {customer.shipping_address}</p>
               )}
-              {customer.gst_number && (
+              {auGst && (invoice.buyer_tax_lines || []).map((line) => <p key={line} className="pub-billing-tax">{line}</p>)}
+              {!auGst && customer.gst_number && (
                 <p className="pub-billing-tax">GST: {customer.gst_number}</p>
               )}
-              {customer.vat_number && (
+              {!auGst && customer.vat_number && (
                 <p className="pub-billing-tax">VAT: {customer.vat_number}</p>
               )}
               {customer.pan && (
@@ -466,9 +472,9 @@ export default function PublicInvoicePage() {
                       <th className="pub-th pub-th--right">Qty</th>
                       <th className="pub-th pub-th--right">Unit Price</th>
                       <th className="pub-th pub-th--right">Discount</th>
-                      {!hideTaxColumn && <th className="pub-th pub-th--right">{ukVat ? "VAT rate" : taxLabel}</th>}
+                      {!hideTaxColumn && <th className="pub-th pub-th--right">{ukVat ? `${taxWord} rate` : taxLabel}</th>}
                       {ukVat && <th className="pub-th pub-th--right">Net amount</th>}
-                      {ukVat && <th className="pub-th pub-th--right">VAT</th>}
+                      {ukVat && <th className="pub-th pub-th--right">{taxWord}</th>}
                       <th className="pub-th pub-th--right">Total</th>
                     </tr>
                   </thead>
@@ -549,8 +555,8 @@ export default function PublicInvoicePage() {
                           )}
                         </dd></div>
                         {ukVat && <div><dt>Net amount</dt><dd className="pub-mono">{fmtCcy(parseMoney(item.net_amount), currency)}</dd></div>}
-                        {ukVat && <div><dt>VAT</dt><dd className="pub-mono">{fmtCcy(parseMoney(item.tax_amount), currency)}</dd></div>}
-                        {!hideTaxColumn && <div><dt>{ukVat ? "VAT rate" : taxLabel}</dt><dd>
+                        {ukVat && <div><dt>{taxWord}</dt><dd className="pub-mono">{fmtCcy(parseMoney(item.tax_amount), currency)}</dd></div>}
+                        {!hideTaxColumn && <div><dt>{ukVat ? `${taxWord} rate` : taxLabel}</dt><dd>
                           {ukVat ? (
                             <span className="pub-tax-pct">{item.tax_rate_label}</span>
                           ) : parseMoney(item.tax_percentage || 0) > 0 ? (
@@ -587,13 +593,13 @@ export default function PublicInvoicePage() {
                 )}
                 {ukVat && (
                   <div className="pub-fin-row" data-testid="uk-total-excluding-vat">
-                    <span>Total excluding VAT</span>
+                    <span>Total excluding {taxWord}</span>
                     <span className="pub-mono">{fmtCcy(parseMoney(invoice.total_excluding_tax || 0), currency)}</span>
                   </div>
                 )}
                 {ukVat ? (
                   <div className="pub-fin-row" data-testid="uk-vat-total">
-                    <span>VAT</span>
+                    <span>{taxWord}</span>
                     <span className="pub-mono">{fmtCcy(parseMoney(invoice.tax_amount || 0), currency)}</span>
                   </div>
                 ) : invoice.display?.show_tax_breakdown !== false && parseMoney(invoice.tax_amount || 0) > 0 && (

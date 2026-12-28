@@ -1,6 +1,7 @@
 {
   "_comment": "ZB-TAX-ARCH-001 Phase 8 PR 3: every published rule-pack version, with its code hash. Entries are never deleted; a version that may stop shipping is marked \"retired\": \"<reason, date>\" (only once it is SUPERSEDED and not the most recent of its pack). CI fails if a listed version's module is missing or its hash differs, or if an entry on main was removed. See TAX_PHASE8.md.",
   "versions": [
-    {"code": "GB-VAT-DOMESTIC-SERVICES", "version": "3", "code_hash": "26f2276a61553d458fb902ef5647e0ddf4a06098c86bd7fe8ad4a95e3f7c1c9d"}
+    {"code": "GB-VAT-DOMESTIC-SERVICES", "version": "3", "code_hash": "26f2276a61553d458fb902ef5647e0ddf4a06098c86bd7fe8ad4a95e3f7c1c9d"},
+    {"code": "AU-GST-DOMESTIC-SERVICES", "version": "3", "code_hash": "6268210730fa945de22c2f67ab77f5deb49c113ac538f26561bb22d13cecace8"}
   ]
 }

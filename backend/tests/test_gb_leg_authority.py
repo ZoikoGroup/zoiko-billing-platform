@@ -17,9 +17,9 @@ def test_the_seed_adds_gb_leg_for_the_uk_once(db_session):
     assert gb_leg.name == "UK Parliament (legislation.gov.uk)"
     assert gb_leg.jurisdiction.code == "GB" and gb_leg.jurisdiction.country_code == "GB"
     assert gb_leg.website_url == "https://www.legislation.gov.uk"
-    assert first["authorities"] == 5
+    assert first["authorities"] == 6
     assert seed_registry(db_session)["authorities"] == 0                     # idempotent
-    assert {a.code for a in db_session.query(TaxAuthority)} == {"GB-HMRC", "AU-ATO", "CA-CRA", "EU-EC", "GB-LEG"}
+    assert {a.code for a in db_session.query(TaxAuthority)} == {"GB-HMRC", "AU-ATO", "CA-CRA", "EU-EC", "GB-LEG", "AU-LEG"}
 
 
 def test_a_primary_legal_instrument_from_gb_leg_can_back_a_uk_rate_with_ogl_permission(db_session, people):  # noqa: F811

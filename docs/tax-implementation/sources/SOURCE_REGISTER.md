@@ -11,7 +11,7 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 | Market | ORIGINAL_PDF | VERIFIED | NOT_ACCESSIBLE | NOT_RETRIEVED |
 |---|---|---|---|---|
 | GB | 25 | 0 | 0 | 4 |
-| AU | 4 | 0 | 7 | 0 |
+| AU | 11 | 0 | 0 | 0 |
 | EU | 0 | 4 | 1 | 0 |
 | IN | 16 | 2 | 2 | 0 |
 | CA | 0 | 3 | 1 | 0 |
@@ -316,72 +316,72 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 ### AU-01 GST (rate and overview)
 - Authority: Australian Taxation Office
 - URL: https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst
-- Section: GST rate
-- Governs: rate
+- Section: How GST works; When to charge GST (and when not to); Taxable sales; GST-free sales; Input-taxed sales
+- Governs: rate; taxable / GST-free / input-taxed classification
 - Effective date: EMPTY
-- Retrieved: 2026-12-14 (NOT_ACCESSIBLE)
-- Facts / what to fetch: HTTP 403 for automated fetch (the same refusal recorded for the existing source S16). No value taken from memory: EMPTY, source to fetch manually.
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: S16 p.3 (How GST works): "Goods and services tax (GST) is a broad-based tax of 10% on most goods, services and other items sold or consumed in Australia." || S16 p.9 (When to charge GST (and when not to)): "If you are registered for GST – or required to be – the goods and services you sell in Australia are taxable sales unless they are GST-free or input taxed." || S16 p.11 (Taxable sales): "To be a taxable sale with GST in the price, a sale must be:" || S16 p.11 (Taxable sales (the three list items, as printed)): "for payment of some kind made in the course of operating your business connected with Australia." || S16 p.11 (Taxable sales): "issue a tax invoice to the buyer" || S16 p.15 (GST-free sales): "Most basic foods, some education courses and some medical, health and care products and services are GST-free." || S16 p.17 (GST-free sales: Other exports): "A supply of a service is usually GST-free if the recipient of the service is outside Australia." || S16 p.23 (Input-taxed sales): "The most common input-taxed sales are financial supplies (such as lending money or the provision of credit for a fee) and selling or renting out residential premises." || S16 p.3 (How GST works): "claim credits from us for the GST included in the price of goods and services they buy for their business." || File: S16_GST-topic_2026-12-28.pdf (kept in git-ignored specs/originals/, never committed) || Download: https://www.ato.gov.au/api/public/content/0-1e92db95-a75c-4f4e-a3d4-39f43b1a3b25 || Retrieved (UTC): 2026-12-28T04:11:48Z || Size: 2136285 bytes || SHA-256: 89d7ef477eac953a168d923d830ce3171c942056e2b821ba39493a792f3843e7 (matches MANIFEST_AU.csv) || Same file as the existing source S16 (ATO 'PDF whole topic' for GST): the S16 permanent URL in registry_seed.py serves these exact bytes.
 - Existing record: S16
 - Status: DRAFT; reviewer: (empty)
 
 ### AU-02 GST on imported services and digital products
 - Authority: Australian Taxation Office
-- URL: https://www.ato.gov.au/businesses-and-organisations/international-tax-agreements/in-detail/international-tax-for-business/gst-on-imported-services-and-digital-products
-- Section: non-resident / simplified GST; B2C vs B2B
+- URL: https://www.ato.gov.au/businesses-and-organisations/international-tax-for-business/gst-for-non-resident-businesses/gst-on-imported-services-and-digital-products
+- Section: How Australian GST works; Sales to a business or consumer in Australia; Our compliance approach (file AU-02); Reverse charge GST on offshore goods and services purchases (file AU-02b)
 - Governs: digital services, non-resident regime, reverse charge for GST-registered business customers
 - Effective date: EMPTY
-- Retrieved: 2026-12-14 (NOT_ACCESSIBLE)
-- Facts / what to fetch: HTTP 403 for automated fetch (the same refusal recorded for the existing source S16). No value taken from memory: EMPTY, source to fetch manually.
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: AU-02 p.3 (How Australian GST works): "The GST rate in Australia is 10%, meaning GST is 1/11th of the amount you charge for sales connected with Australia." || AU-02 p.3 (How Australian GST works): "digital products, such as software or eBooks, to Australian consumers" || AU-02 p.14 (Sales to a business or consumer in Australia): "GST doesn't apply to sales made to Australian GST-registered businesses that are buying for business use." || AU-02 p.5 (Identifying GST-registered business customers): "Ensure your customers are Australian GST-registered businesses by:" || AU-02 p.34 (Our compliance approach): "You don’t have to apply GST to these sales if the customer is a GST-registered Australian business and they have given you their Australian business number (ABN) and a statement that they are registered for Australian GST." || AU-02b p.32 (Reverse charge GST on offshore goods and services purchases): "The amount of the reverse-charged GST is 10% of the price of the purchase." || AU-02b p.33 (Reverse charge rules): "In these circumstances you are liable to pay the GST, even though you are the purchaser and even if the seller would not be required to pay GST on the sale." || AU-02b p.33 (Conditions of the purchase): "your purchase is partly of a private or domestic nature or relates partly or solely to making input taxed supplies" || File: AU-02_GST-for-non-resident-businesses-topic_2026-12-28.pdf (kept in git-ignored specs/originals/, never committed) || Download: https://www.ato.gov.au/api/public/content/0-f0676a52-df3e-4d50-a25e-940c2103c562 || Retrieved (UTC): 2026-12-28T04:11:40Z || Size: 1232101 bytes || SHA-256: 978be6353bcec20348a1b9469087a465fbd0d48153eff9eb286ffae01ba9e0de (matches MANIFEST_AU.csv) || File: AU-02b_International-transactions-topic_2026-12-28.pdf (kept in git-ignored specs/originals/, never committed) || Download: https://www.ato.gov.au/api/public/content/0-5cfa3e60-d95b-41aa-9be1-cea62009de33 || Retrieved (UTC): 2026-12-28T04:11:48Z || Size: 1534962 bytes || SHA-256: fa85a570214cf78de2a71c58e070f9b11c126e00454876e3bffb997c682a54dd (matches MANIFEST_AU.csv) || URL corrected 28 Dec 2026: the earlier register URL returned HTTP 404. The reverse-charge page for Australian business buyers is in the 'International transactions' topic (file AU-02b): https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/in-detail/rules-for-specific-transactions/international-transactions/australian-business-importing-goods-and-services
 - Status: DRAFT; reviewer: (empty)
 
 ### AU-03 Tax invoices
 - Authority: Australian Taxation Office
 - URL: https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/tax-invoices
-- Section: tax invoice requirements
+- Section: When and how to issue tax invoices; What your tax invoice needs to include
 - Governs: invoice fields
 - Effective date: EMPTY
-- Retrieved: 2026-12-14 (NOT_ACCESSIBLE)
-- Facts / what to fetch: HTTP 403 for automated fetch (the same refusal recorded for the existing source S16). No value taken from memory: EMPTY, source to fetch manually.
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: AU-03 p.2 (When and how to issue tax invoices): "If a customer asks for a tax invoice, you must provide one within 28 days, unless it is for a sale of $82.50 (including GST) or less." || AU-03 p.2 (When and how to issue tax invoices): "A tax invoice doesn't need to be issued in paper form." || AU-03 p.3 (What your tax invoice needs to include): "Tax invoices for taxable sales of less than $1,000 must include enough information to clearly determine the following 7 details:" || AU-03 p.3 (What your tax invoice needs to include): "1. Document is intended to be a tax invoice. 2. Seller's identity. 3. Seller's Australian business number (ABN). 4. Date the invoice was issued." || AU-03 p.4 (What your tax invoice needs to include): "5. Brief description of the items sold, including the quantity (if applicable) and the price. 6. GST amount (if any) payable – this can be shown separately or, if the GST amount is exactly one-eleventh of the total price, as a statement which says 'Total price includes GST'. 7. Extent to which each sale on the invoice is a taxable sale." || AU-03 p.4 (What your tax invoice needs to include): "Tax invoices for sales of $1,000 or more also need to show the buyer's identity or ABN." || File: AU-03_Tax-invoices-topic_2026-12-28.pdf (kept in git-ignored specs/originals/, never committed) || Download: https://www.ato.gov.au/api/public/content/0-7cb16aa7-b21a-49f0-9234-b5309e6ea1f4 || Retrieved (UTC): 2026-12-28T04:08:21Z || Size: 312130 bytes || SHA-256: b249bf71e810c2db36b3befe4057c99c73e69b5afd086487804e87337fb4f961 (matches MANIFEST_AU.csv)
 - Status: DRAFT; reviewer: (empty)
 
 ### AU-04 Registering for GST
 - Authority: Australian Taxation Office
 - URL: https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/registering-for-gst
-- Section: turnover threshold
+- Section: Registering for GST (in the GST whole-topic file, S16)
 - Governs: registration threshold
 - Effective date: EMPTY
-- Retrieved: 2026-12-14 (NOT_ACCESSIBLE)
-- Facts / what to fetch: HTTP 403 for automated fetch (the same refusal recorded for the existing source S16). No value taken from memory: EMPTY, source to fetch manually.
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: S16 p.5 (Registering for GST): "when your business or enterprise has a GST turnover (gross income from all businesses minus GST) of $75,000 or more (the GST threshold)." || S16 p.5 (Registering for GST): "if your non-profit organisation has a GST turnover of $150,000 per year or more" || S16 p.4 (Registering for GST): "Once you are required to register for GST, you need to do so within 21 days." || S16 p.4 (Registering for GST): "Before you register, you need to have an Australian business number (ABN)." || File: S16_GST-topic_2026-12-28.pdf (kept in git-ignored specs/originals/, never committed) || Download: https://www.ato.gov.au/api/public/content/0-1e92db95-a75c-4f4e-a3d4-39f43b1a3b25 || Retrieved (UTC): 2026-12-28T04:11:48Z || Size: 2136285 bytes || SHA-256: 89d7ef477eac953a168d923d830ce3171c942056e2b821ba39493a792f3843e7 (matches MANIFEST_AU.csv) || Quoted from the S16 file (the GST whole-topic PDF contains this page).
 - Status: DRAFT; reviewer: (empty)
 
 ### AU-05 GST-free exports and supplies for use outside Australia
 - Authority: Australian Taxation Office
-- URL: https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/gst-and-exports-and-other-supplies-for-use-outside-australia
-- Section: GST-free supplies
+- URL: https://www.ato.gov.au/businesses-and-organisations/international-tax-for-business/australians-doing-business-overseas/exports-and-gst
+- Section: Exports and GST: Exports of services and other exports; When services are used outside / in Australia
 - Governs: GST-free export of services
 - Effective date: EMPTY
-- Retrieved: 2026-12-14 (NOT_ACCESSIBLE)
-- Facts / what to fetch: HTTP 403 for automated fetch (the same refusal recorded for the existing source S16). No value taken from memory: EMPTY, source to fetch manually.
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: AU-05 p.9 (Exports and GST): "Exports of goods and services from Australia are generally GST-free." || AU-05 p.10 (Exports of services and other exports): "A supply of a service is GST-free if the: recipient of the service is outside Australia, and use of the service is outside of Australia." || AU-05 p.11 (When services are used outside Australia): "The supply of service is GST-free if the supply is used or enjoyed outside Australia or the supply is made to a non-resident who is not in Australia when the supply is made." || AU-05 p.11 (When services are used in Australia): "The supply of service is not GST-free if the service is provided in Australia even if the recipient is not in Australia." || AU-05 p.11 (Example: payments from overseas social media platforms): "If she can't obtain the location of each subscriber, all her sales will be taxable." || File: AU-05_Australians-doing-business-overseas-topic_2026-12-28.pdf (kept in git-ignored specs/originals/, never committed) || Download: https://www.ato.gov.au/api/public/content/0-3849cd8f-199f-491f-aa80-5550104dd938 || Retrieved (UTC): 2026-12-28T04:11:48Z || Size: 526675 bytes || SHA-256: 45ac7c1e2e940a3485156c64016742c27f33de1b5289394b0ffd00ec39a8b972 (matches MANIFEST_AU.csv) || URL corrected 28 Dec 2026 (earlier URL: HTTP 404). The page's two summaries differ ('and' on p.10, 'or' on p.11); the law is GST Act s 38-190 items 2 and 3 (AU-10a Vol 1 pp.160-162).
 - Status: DRAFT; reviewer: (empty)
 
 ### AU-06 GST rounding
 - Authority: Australian Taxation Office
-- URL: https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/rounding-gst
-- Section: rounding
+- URL: https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/tax-invoices/when-and-how-to-issue-tax-invoices
+- Section: When and how to issue tax invoices: Rounding of GST (in the Tax invoices whole-topic file, AU-03)
 - Governs: rounding
 - Effective date: EMPTY
-- Retrieved: 2026-12-14 (NOT_ACCESSIBLE)
-- Facts / what to fetch: HTTP 403 for automated fetch (the same refusal recorded for the existing source S16). No value taken from memory: EMPTY, source to fetch manually. The URL itself is a guess from the section layout and unconfirmed.
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: AU-03 p.2 (Rounding of GST): "Where an amount of GST includes a fraction of a cent, special rounding rules apply." || AU-03 p.2 (Rounding of GST): "Where there is only one taxable sale on a tax invoice, the amount of GST should be rounded to the nearest cent (rounding 0.5 cents upwards)." || AU-03 p.3 (Rounding of GST): "Where there is more than one taxable sale on a tax invoice, there are 2 rules known as the total invoice rule and the taxable supply rule." || AU-03 p.3 (Rounding of GST): "Total invoice rule – total and then round GST for each taxable sale to the nearest cent (rounding 0.5 cents upwards)." || AU-03 p.3 (Rounding of GST): "Or if all taxable sales on a tax invoice include an amount of GST exactly 1/11 of the price, add up the GST-exclusive value of each taxable sale, calculate GST on that amount and then round to the nearest cent (rounding 0.5 cents upwards)." || AU-03 p.3 (Rounding of GST): "Taxable sale rule – work out the amount of GST for each individual taxable sale. Where the unrounded amount of GST has more decimal places than your accounting system can record, round up or down as appropriate. Then add the individual amounts and round this total to the nearest cent (rounding 0.5 cents upwards)." || AU-03 p.3 (Rounding of GST): "You and your customers don't need to use the same rounding rules." || File: AU-03_Tax-invoices-topic_2026-12-28.pdf (kept in git-ignored specs/originals/, never committed) || Download: https://www.ato.gov.au/api/public/content/0-7cb16aa7-b21a-49f0-9234-b5309e6ea1f4 || Retrieved (UTC): 2026-12-28T04:08:21Z || Size: 312130 bytes || SHA-256: b249bf71e810c2db36b3befe4057c99c73e69b5afd086487804e87337fb4f961 (matches MANIFEST_AU.csv) || URL corrected 28 Dec 2026: there is no separate rounding page (earlier guessed URL: HTTP 404); the rules are a section of 'When and how to issue tax invoices'.
 - Status: DRAFT; reviewer: (empty)
 
-### AU-07 GST and foreign currency
+### AU-07 GSTR 2001/2 Goods and Services Tax: foreign exchange conversions
 - Authority: Australian Taxation Office
-- URL: https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/gst-foreign-currency
-- Section: foreign currency
+- URL: https://www.ato.gov.au/law/view/document?DocID=GST/GSTR20012/NAT/ATO/00001&PiT=99991231235958
+- Section: GSTR 2001/2 paras 11, 20-23, 29, 32, 41-43, 60
 - Governs: FX
 - Effective date: EMPTY
-- Retrieved: 2026-12-14 (NOT_ACCESSIBLE)
-- Facts / what to fetch: HTTP 403 for automated fetch (the same refusal recorded for the existing source S16). No value taken from memory: EMPTY, source to fetch manually. The URL itself is a guess and unconfirmed.
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: AU-07 p.1 (cover sheet): "This is a consolidated version of the ruling which was published on 4 October 2017" || AU-07 p.2 (ruling page 1): "Page status: legally binding" || AU-07 p.4 (para 11): "Subsection 9-85(1) provides that the value of a taxable supply is to be expressed in Australian currency for the purposes of the GST Act." || AU-07 p.5 (para 20): "The particular exchange rate that you choose may be an agreed rate or may come from one of the following sources:" || AU-07 p.5 (para 20): "a foreign exchange organisation (for example, a commercial bank); or" || AU-07 p.5 (para 20): "the Reserve Bank of Australia (RBA)." || AU-07 p.6 (para 22): "You can choose the RBA rate on your conversion day, or the RBA rate on the day prior to your conversion day." || AU-07 p.6 (para 23): "Whichever foreign exchange rate you choose you should use it consistently for GST purposes." || AU-07 p.7 (para 29): "When you account for GST on a basis other than cash, the conversion day is the first of:" || AU-07 p.7 (para 29): "the day on which any of the consideration is received for the supply (the receipt date); or" || AU-07 p.7 (para 29): "the transaction date / the invoice date (whichever you have chosen)." || AU-07 p.8 (para 32): "If you account for GST on a cash basis, you can choose one of the following as your conversion day:" || AU-07 p.10 (para 41): "includes the GST payable in Australian currency; or" || AU-07 p.10 (para 41): "includes the GST payable in foreign currency and provides sufficient information to the recipient to work out the GST payable on the supply in Australian currency." || AU-07 p.11 (para 43): "The GST is calculated in Australian currency at the exchange rate published by the RBA at 4.00pm Australian Eastern Time on the business day prior to the date of this tax invoice." || AU-07 p.14 (para 60): "The exchange rate you should use for this conversion is the rate (where available) you used when you worked out the GST payable for the supply (the original conversion day)." || File: AU-07_GSTR-2001-2-foreign-exchange-conversions_2026-12-28.pdf (kept in git-ignored specs/originals/, never committed) || Download: the ruling page's authorised PDF link (exact URL in MANIFEST_AU.csv) || Retrieved (UTC): 2026-12-28T04:10:06Z || Size: 592547 bytes || SHA-256: 47e364dc7bd6529760b748f20c2c8bf5506a57d7b8e019ccf32d40561ec70813 (matches MANIFEST_AU.csv) || Source changed 28 Dec 2026: the earlier guessed URL (HTTP 404) is replaced by the ATO public ruling on foreign currency, saved as the ATO's authorised consolidated PDF. PDF page numbers are used; ruling page = PDF page minus 1.
 - Status: DRAFT; reviewer: (empty)
 
 ### AU-08 ABN Lookup web services (GUID)
@@ -407,11 +407,11 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 ### AU-10 A New Tax System (Goods and Services Tax) Act 1999, Compilation No. 96 (two volumes)
 - Authority: Commonwealth of Australia (Federal Register of Legislation)
 - URL: https://www.legislation.gov.au/C2004A00446/2026-01-01/2026-01-01/text/original/pdf/1
-- Section: ss 1-2, 9-70, 9-85, 29-70, 38-190, 84-10
+- Section: ss 1-2, 9-70, 9-85, 9-90, 29-70, 38-190, 84-10, 195-1
 - Governs: rate, invoices, exports, FX, reverse charge
 - Effective date: Vol 1 p.25: "Compilation No. 96 Compilation date: 01/01/2026"
 - Retrieved: 2026-12-23 (ORIGINAL_PDF)
-- Facts / what to fetch: s 9-70 (Vol 1 p.56): "The amount of GST on a *taxable supply is 10% of the *value of the taxable supply." || s 1-2 (Vol 1 p.31): "This Act commences on 1 July 2000." || s 29-70(1)(c) (Vol 1 p.116): "(i) the supplier's identity and the supplier's *ABN; (ii) if the total *price of the supply or supplies is at least $1,000 or such higher amount as the regulations specify ... the recipient's identity or the recipient's A[BN]" || s 9-85(1) (Vol 1 p.59): "For the purposes of this Act, the *value of a *taxable supply is to be expressed in Australian currency." || s 38-190(1) (Vol 1 p.160): "The third column of this table sets out supplies that are GST-free (except to the extent that they are supplies of goods or *real property)" || s 84-10(1) (Vol 1 p.369): "The GST on a supply that is a *taxable supply because of section 84-5: (a) is payable by the *recipient of the supply; and (b) is not payable by the supplier." || Volume 2 (file AU-10b) holds the later Chapters and the Dictionary.
+- Facts / what to fetch: s 9-70 (Vol 1 p.56): "The amount of GST on a *taxable supply is 10% of the *value of the taxable supply." || s 1-2 (Vol 1 p.31): "This Act commences on 1 July 2000." || s 29-70(1)(c) (Vol 1 p.116): "(i) the supplier's identity and the supplier's *ABN; (ii) if the total *price of the supply or supplies is at least $1,000 or such higher amount as the regulations specify ... the recipient's identity or the recipient's A[BN]" || s 9-85(1) (Vol 1 p.59): "For the purposes of this Act, the *value of a *taxable supply is to be expressed in Australian currency." || s 38-190(1) (Vol 1 p.160): "The third column of this table sets out supplies that are GST-free (except to the extent that they are supplies of goods or *real property)" || s 84-10(1) (Vol 1 p.369): "The GST on a supply that is a *taxable supply because of section 84-5: (a) is payable by the *recipient of the supply; and (b) is not payable by the supplier." || s 9-90(1) (Vol 1 p.59): "(1) If the amount of GST on a *taxable supply that is the only taxable supply recorded on a particular *invoice would, apart from this section, be an amount that includes a fraction of a cent, the amount of GST is rounded to the nearest cent (rounding 0.5 cents upwards)." || s 9-90(2)(a) (Vol 1 p.59): "(i) working out the GST on each of the supplies (without rounding the amounts to the nearest cent); and (ii) adding the amounts together and, if the total is an amount that includes a fraction of a cent, rounding it to the nearest cent (rounding 0.5 cents upwards)" || s 195-1 (Vol 2 p.210): "indirect tax zone means Australia (within the meaning of the *ITAA 1997), but does not include any of the following:" || s 195-1 (Vol 2 p.210): "(a) the external Territories; (b) an offshore area for the purpose of the Offshore Petroleum and Greenhouse Gas Storage Act 2006; other than an installation (within the meaning of the Customs Act 1901) that is deemed by section 5C of the Customs Act 1901 to be part of Australia and that is located in an offshore area." || Volume 2 (file AU-10b) holds the later Chapters and the Dictionary.
 - Status: DRAFT; reviewer: (empty)
 
 ### AU-17 A New Tax System (Goods and Services Tax) Regulations 2019, Compilation No. 6
@@ -424,6 +424,66 @@ India rows IN-02, IN-03 and IN-04 (general web pages) were renamed IN-W01, IN-W0
 - Facts / what to fetch: s 23-15.01 (p.10): "For the purposes of paragraph 23-15(1)(b) of the Act, the amount of $75,000 is specified." || s 23-15.02 (p.10): "For the purposes of paragraph 23-15(2)(b) of the Act, the amount of $150,000 is [specified]" || s 29-80.01 (p.11): "For the purposes of subsection 29-80(1) of the Act, the amount of $75 is specified."
 - Status: DRAFT; reviewer: (empty)
 
+
+### AU-18 Postcode search: 2899, 6798, 6799
+- Authority: Australia Post
+- URL: https://auspost.com.au/postcode/2899
+- Section: postcode pages 2899, 6798 and 6799
+- Governs: recognising an external-territory address only; never a tax value
+- Effective date: EMPTY
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: AU-18a p.1: "2899 NORFOLK ISLAND, NSW" || AU-18b p.1: "6798 CHRISTMAS ISLAND, WA" || AU-18c p.1: "6799 HOME ISLAND COCOS (KEELING) ISLANDS, WA" || AU-18c p.1: "6799 WEST ISLAND COCOS (KEELING) ISLANDS, WA"
+- Status: DRAFT; reviewer: (empty)
+
+### AU-19 A New Tax System (Goods and Services Tax) Adjustment Note Information Requirements Determination 2022 (F2022L01272)
+- Authority: Commonwealth of Australia (Federal Register of Legislation)
+- URL: https://www.legislation.gov.au/F2022L01272/asmade/2022-09-29/text/original/pdf
+- Section: ss 3, 4(1), 4(3), 4(4), 6
+- Governs: what an adjustment note must contain (GST Act s 29-75(1)(c))
+- Effective date: p.1: "This determination commences on the day after it is registered on the Federal Register of Legislation." and "F2022L01272 registered 29/09/2022"
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: s 4(1)(a) (p.2): "an indication that the document is intended to be an adjustment note and the effect, whether positive or negative, of the adjustment" || s 4(1)(b) (p.2): "the identity, including the ABN, of the supplier or the supplier's agent" || s 4(1)(c)(i) (p.2): "relates to a tax invoice showing the total price for the supply or supplies is at least $1,000" || s 4(1)(d) (p.2): "the issue date of the adjustment note" || s 4(1)(e) (p.2): "a brief explanation of the reason for the adjustment" || s 4(1)(f) (p.2): "the amount of the adjustment to the GST payable" || s 4(1)(g) (p.2): "if there is a difference between the price of the supply before the adjustment event and the price of the supply after the adjustment event" || s 4(4)(b) (p.3): "all the required information can be clearly ascertained from other documents given by the entity to the other entity"
+- Status: DRAFT; reviewer: (empty)
+
+### AU-20 Australia's territories
+- Authority: Commonwealth of Australia (Federal Register of Legislation)
+- URL: https://www.legislation.gov.au/help-and-resources/understanding-legislation/territories
+- Section: whole page
+- Governs: which territories are external (GST Act s 195-1, indirect tax zone)
+- Effective date: EMPTY
+- Retrieved: 2026-12-28 (ORIGINAL_PDF)
+- Facts / what to fetch: p.1: "external territories - that is, all territories except the ACT, the NT and Jervis Bay Territory" || p.1 headings: "Ashmore and Cartier Islands", "Australian Antarctic Territory" || p.2 headings: "Christmas Island", "Cocos (Keeling) Islands", "Coral Sea Islands", "Heard Island and McDonald Islands" || p.3 heading: "Norfolk Island"
+- Status: DRAFT; reviewer: (empty)
+
+### AU-21 LCR 2016/1 GST and carrying on an enterprise in the indirect tax zone
+- Authority: Australian Taxation Office
+- URL: https://www.ato.gov.au/law/
+- Section: the ruling
+- Governs: external territories and the indirect tax zone (AU-05 p.9 points to it)
+- Effective date: EMPTY
+- Retrieved: (none) (NOT_ACCESSIBLE)
+- Facts / what to fetch: EMPTY. HTTP 403 for automated fetch on 28 Dec 2026; not read. Fetch manually from the ATO legal database. An ATO ruling is not published on the Federal Register of Legislation, so it has no link there.
+- Status: DRAFT; reviewer: (empty)
+
+### AU-22 GSTR 2013/1 (tax invoices; title to be confirmed when read)
+- Authority: Australian Taxation Office
+- URL: https://www.ato.gov.au/law/
+- Section: the ruling
+- Governs: the "approved form" of a tax invoice
+- Effective date: EMPTY
+- Retrieved: (none) (NOT_ACCESSIBLE)
+- Facts / what to fetch: EMPTY. HTTP 403 for automated fetch on 28 Dec 2026; not read. Fetch manually from the ATO legal database. An ATO ruling is not published on the Federal Register of Legislation, so it has no link there.
+- Status: DRAFT; reviewer: (empty)
+
+### AU-23 GSTR 2013/2 (adjustment notes; title to be confirmed when read)
+- Authority: Australian Taxation Office
+- URL: https://www.ato.gov.au/law/
+- Section: the ruling
+- Governs: the "approved form" of an adjustment note
+- Effective date: EMPTY
+- Retrieved: (none) (NOT_ACCESSIBLE)
+- Facts / what to fetch: EMPTY. HTTP 403 for automated fetch on 28 Dec 2026; not read. Fetch manually from the ATO legal database. An ATO ruling is not published on the Federal Register of Legislation, so it has no link there.
+- Status: DRAFT; reviewer: (empty)
 
 ## European Union
 

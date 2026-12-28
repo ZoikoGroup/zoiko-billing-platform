@@ -18,6 +18,7 @@ from app.modules.tax.engines import register_rule_pack
 from app.modules.tax.rule_packs.au_gst import AuGstDomesticServices
 from app.modules.tax.rule_packs.eu_vat import EuB2bReverseCharge, EuOssB2cDigitalServices
 from app.modules.tax.rule_packs.au_gst_v2 import AuGstDomesticServicesV2
+from app.modules.tax.rule_packs.au_gst_v3 import AuGstDomesticServicesV3
 from app.modules.tax.rule_packs.gb_vat import UkVatDomesticServices
 from app.modules.tax.rule_packs.gb_vat_v2 import UkVatDomesticServicesV2
 from app.modules.tax.rule_packs.gb_vat_v3 import UkVatDomesticServicesV3
@@ -38,3 +39,7 @@ for _pack in (UkVatDomesticServicesV2, AuGstDomesticServicesV2):
 # registered by exact version only. Not the catalogue default. The UK pilot uses it (team decision,
 # 28 Dec 2026), so retention.json lists it; it still decides nothing until the in-app two-person approval publishes it.
 register_rule_pack(UkVatDomesticServicesV3, catalogue_default=False)
+
+# Australia pilot (28 Dec 2026): version 3 (digital services within Australia, external territories held), registered the
+# same way. It decides nothing until the in-app two-person approval publishes it.
+register_rule_pack(AuGstDomesticServicesV3, catalogue_default=False)
