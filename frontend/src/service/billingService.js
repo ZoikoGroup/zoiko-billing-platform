@@ -646,6 +646,8 @@ export const governedTaxApi = {
   // UK Part D, D2: work governed tax out for a draft if the latest result is not current (after every save).
   // Answers { action: created | fresh | reused | provider | not_governed | not_draft, quote, freshness }.
   ensureQuote: (invoiceId) => api.post(`/api/v1/tax/invoices/${invoiceId}/ensure-quote`, {}),
+  // Items 85 and 86: the tax an unsaved invoice would get. Nothing is stored; the saved invoice is worked out again.
+  estimateInvoice: (body) => api.post("/api/v1/tax/invoices/estimate", body),
   // D-UKD-15: governed VAT for a quotation (worked out on save; a sent quotation is shown, never re-worked).
   ensureQuotationQuote: (quotationId) => api.post(`/api/v1/tax/quotations/${quotationId}/ensure-quote`, {}),
   requestQuote: (documentId, documentType = "invoice") =>

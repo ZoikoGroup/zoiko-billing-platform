@@ -610,14 +610,9 @@ class TaxDeterminationService:
                                              original_tax=g["tax"], mode=mode))
         return {"items": items}
 
-    def _persist(self, quote: TaxQuote, organization_id: int, engine, lines: list, decimals: int, warnings) -> None:
-        """Compute every rounded figure first, then insert the quote once —
-        its amounts are frozen columns and are never updated after insert."""
-        mode = engine.rounding_mode
-
-        def q6(value):
-            return _q6(value, mode)
-
+    @staticmethod
+    def _figures(lines: list, decimals: int, mode: RoundingMode) -> tuple:
+        """The document's totals and [(line, rounded tax, rounded taxable base)], from lines that already have their rates."""
         sub_u = disc_u = tax_u = tot_u = Decimal("0")
         sub = disc = tax = tot = Decimal("0")
         rounded = []
@@ -635,7 +630,18 @@ class TaxDeterminationService:
             disc += pre_rounded - base_rounded
             tax += line_tax
             tot += base_rounded + line_tax
+        return ({"subtotal": sub, "discount_amount": disc, "tax_amount": tax, "total_amount": tot, "subtotal_unrounded": sub_u,
+                 "discount_unrounded": disc_u, "tax_unrounded": tax_u, "total_unrounded": tot_u}, rounded)
 
+    def _persist(self, quote: TaxQuote, organization_id: int, engine, lines: list, decimals: int, warnings) -> None:
+        """Compute every rounded figure first, then insert the quote once —
+        its amounts are frozen columns and are never updated after insert."""
+        mode = engine.rounding_mode
+
+        def q6(value):
+            return _q6(value, mode)
+
+        totals, rounded = self._figures(lines, decimals, mode)
         quote.engine_kind = engine.kind
         quote.engine_name = engine.name
         quote.engine_version = engine.version
@@ -650,9 +656,8 @@ class TaxDeterminationService:
             # The tenant connection that computed it; issuing goes through the same one.
             quote.provider_connection_id = getattr(getattr(engine, "adapter", None), "connection_id", None)
             quote.remote_commit_state = RemoteCommitState.PENDING
-        quote.subtotal_unrounded, quote.discount_unrounded = q6(sub_u), q6(disc_u)
-        quote.tax_unrounded, quote.total_unrounded = q6(tax_u), q6(tot_u)
-        quote.subtotal, quote.discount_amount, quote.tax_amount, quote.total_amount = sub, disc, tax, tot
+        for name, value in totals.items():
+            setattr(quote, name, q6(value) if name.endswith("_unrounded") else value)
         self.db.add(quote)
         self.db.flush()
 

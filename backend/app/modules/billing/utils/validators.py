@@ -99,6 +99,24 @@ def validate_vat_format(v: Optional[str]) -> Optional[str]:
     return vat
 
 
+def validate_uk_vat_number(v: Optional[str], country_code: Optional[str]) -> Optional[str]:
+    """Format check of a customer's UK VAT number: 9 digits, or 12 for a branch, with or without GB (XI in Northern
+    Ireland); GD or HA and 3 digits for a government department or health authority. Checked when the number starts with
+    GB or XI, or has no country letters and the customer is in the UK. Any other number is returned unchanged. A number
+    that passes is not verified with HMRC."""
+    vat = validate_vat_format(v)
+    if vat is None:
+        return None
+    compact = re.sub(r"[\s.\-]", "", vat).upper()
+    prefixed = compact[:2] in ("GB", "XI")
+    if not prefixed and not (country_code == "GB" and compact[:1].isdigit()):
+        return vat
+    if not re.fullmatch(r"\d{9}(\d{3})?|(GD|HA)\d{3}", compact[2:] if prefixed else compact):
+        raise ValueError("A UK VAT registration number is 9 digits (or 12 for a group branch), optionally starting with GB. "
+                         "Check the customer's VAT number and try again.")
+    return vat
+
+
 def validate_pan_format(v: Optional[str]) -> Optional[str]:
     if v is None or v.strip() == "":
         return None

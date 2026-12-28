@@ -2,6 +2,7 @@ import { formatDisplayCurrency, formatDisplayDate, formatDisplayDateTime, deduct
 import React from "react";
 import { countryName } from "../../../utils/geo";
 import { taxWordFor } from "../tax/tax-word";
+import { EstimateTotals, estimateMessage, rateText } from "../tax/tax-estimate";
 
 // Single source of truth for reading organization branding out of the
 // BillingConfiguration API response — the org's own address/contact fields
@@ -24,22 +25,30 @@ function getOrgBranding(orgSettings = {}) {
   return { name, address, email, phone, website, taxRegistration, logo };
 }
 
+// "VAT Registration Number" -> "VAT": the same short word the emails use (issuing_company.py).
+const taxNumberWord = (seller) => ["ABN", "GST", "VAT"].find((w) => String(seller.primary_tax_id_type || "").toUpperCase().includes(w))
+  || (seller.country_code === "GB" ? "VAT" : "Tax");
+
 /* Item 77: the company that issues the invoice, by the same rule as the final PDF (issuing_company.py on the server): a further
  * company, or any company on governed tax, prints its own details; the default company on manual tax prints Billing Settings. */
 function withIssuer(org, seller, governed) {
   if (!seller || (seller.is_default && !governed)) return org;
   const ownName = seller.display_name && ![org.organization_name, org.company_name].includes(seller.display_name) ? seller.display_name : null;
-  const taxId = seller.primary_tax_id ? `${seller.primary_tax_id_type || (seller.country_code === "GB" ? "VAT" : "Tax")} no. ${seller.primary_tax_id}` : "";
+  const taxId = seller.primary_tax_id ? `${taxNumberWord(seller)} no. ${seller.primary_tax_id}` : "";
   const own = { ...org, company_name: ownName || seller.legal_name };
   if (seller.address_line1 || !seller.is_default) {
     Object.assign(own, { address_line1: seller.address_line1, address_line2: seller.address_line2, city: seller.city, state: null,
       postal_code: seller.postal_code, country: countryName(seller.country_code) || seller.country_code });
   }
   if (taxId || !seller.is_default) Object.assign(own, { gst_number: taxId, vat_number: "", business_registration_number: "" });
+  // Item 87: the company's own contact details. A further company without them prints none, never the organization's.
+  if (!seller.is_default) Object.assign(own, { billing_email: "", billing_phone: "", website: "" });
+  if (seller.contact_email) own.billing_email = seller.contact_email;
+  if (seller.contact_phone) own.billing_phone = seller.contact_phone;
   return own;
 }
 
-const taxLater = (word) => `${word} is worked out when you save`;
+const NO_ESTIMATE = { status: "later", totals: null, lineAt: () => null };
 
 export default function InvoicePDFPreview({
   form,
@@ -48,6 +57,7 @@ export default function InvoicePDFPreview({
   orgSettings = {},
   seller = null,
   governed = false,
+  estimate = NO_ESTIMATE,
   customerName = "",
   billingAddress = "",
   shippingAddress = "",
@@ -151,7 +161,7 @@ export default function InvoicePDFPreview({
                   <th className="text-left py-2 text-xs font-semibold text-slate-500 uppercase">Description</th>
                   <th className="text-right py-2 text-xs font-semibold text-slate-500 uppercase">Qty</th>
                   <th className="text-right py-2 text-xs font-semibold text-slate-500 uppercase">Rate</th>
-                  <th className="text-right py-2 text-xs font-semibold text-slate-500 uppercase">Tax %</th>
+                  <th className="text-right py-2 text-xs font-semibold text-slate-500 uppercase">{governed ? taxWordFor(seller) : "Tax"} %</th>
                   <th className="text-right py-2 text-xs font-semibold text-slate-500 uppercase">Amount</th>
                 </tr>
               </thead>
@@ -180,7 +190,7 @@ export default function InvoicePDFPreview({
                           {formatDisplayCurrency(rate, "—", currency)}
                         </td>
                         <td className="py-2.5 text-right text-xs text-slate-600">
-                          {governed ? "When you save" : taxPct > 0 ? `${taxPct}%` : "—"}
+                          {governed ? (estimate.lineAt(idx) ? rateText(estimate.lineAt(idx).rate) : estimateMessage(estimate)) : taxPct > 0 ? `${taxPct}%` : "—"}
                         </td>
                         <td className="py-2.5 text-right text-xs font-medium text-slate-800">
                           {formatDisplayCurrency(lineTotal, "—", currency)}
@@ -205,12 +215,6 @@ export default function InvoicePDFPreview({
                   <span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount, "—", currency)}</span>
                 </div>
               )}
-              {governed && (
-                <div className="flex justify-between gap-3 text-xs" data-testid="preview-vat-later">
-                  <span className="text-slate-500">{taxWordFor(seller)}</span>
-                  <span className="text-right text-slate-700">{taxLater(taxWordFor(seller))}</span>
-                </div>
-              )}
               {!governed && (totals.tax || 0) > 0 && showTaxBreakdown && (
                 <div className="flex justify-between text-xs">
                   <span className="text-slate-500">Tax</span>
@@ -229,12 +233,17 @@ export default function InvoicePDFPreview({
                   <span className="font-medium text-slate-700">{formatDisplayCurrency(totals.roundOff, "—", currency)}</span>
                 </div>
               )}
+              {governed ? (
+                <EstimateTotals estimate={estimate} taxWord={taxWordFor(seller)} rowClass="text-xs" totalClass="text-lg"
+                  format={(v) => formatDisplayCurrency(v, "—", currency)} />
+              ) : (
               <div className="border-t-2 border-slate-200 pt-2 flex justify-between">
-                <span className="font-bold text-slate-800">{governed ? `Total before ${taxWordFor(seller)}` : "Total"}</span>
+                <span className="font-bold text-slate-800">Total</span>
                 <span className="font-bold text-lg text-brand-600">
                   {formatDisplayCurrency(totals.grandTotal || 0, "—", currency)}
                 </span>
               </div>
+              )}
               <div className="text-right text-xs text-slate-500 mt-1">
                 {currency}
               </div>
