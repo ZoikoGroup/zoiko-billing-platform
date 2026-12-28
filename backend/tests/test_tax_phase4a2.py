@@ -349,11 +349,11 @@ def test_switch_back_needs_two_people_and_never_touches_issued_records(w):
                                 "pilot ended")
     assert change.status == TenantApprovalStatus.PROPOSED and w["entity"].tax_regime == EntityTaxRegime.GOVERNED
     with pytest.raises(ForbiddenException):
-        svc.decide_regime_change(w["org"].id, w["maker"].id, change.id, approve=True)
-    with pytest.raises(BadRequestException, match="already awaiting"):
+        svc.decide_regime_change(w["org"].id, w["maker"].id, change.id, approve=True, reason="checked and agreed")
+    with pytest.raises(BadRequestException, match="already waiting"):
         svc.request_regime(w["org"].id, w["maker"].id, w["entity"].id, EntityTaxRegime.LEGACY_MANUAL)
     version = w["entity"].version
-    svc.decide_regime_change(w["org"].id, w["checker"].id, change.id, approve=True)
+    svc.decide_regime_change(w["org"].id, w["checker"].id, change.id, approve=True, reason="checked and agreed")
     assert w["entity"].tax_regime == EntityTaxRegime.LEGACY_MANUAL and w["entity"].version == version + 1
     w["db"].refresh(issued)
     w["db"].refresh(issued_quote)
@@ -369,10 +369,10 @@ def test_settings_toggle_cannot_leave_governed(w):
 def test_enabling_governed_is_also_two_person(w):
     svc = TenantTaxService(w["db"])
     change = svc.request_regime(w["org"].id, w["maker"].id, w["entity"].id, EntityTaxRegime.LEGACY_MANUAL)
-    svc.decide_regime_change(w["org"].id, w["checker"].id, change.id, approve=True)
+    svc.decide_regime_change(w["org"].id, w["checker"].id, change.id, approve=True, reason="checked and agreed")
     back = svc.request_regime(w["org"].id, w["maker"].id, w["entity"].id, EntityTaxRegime.GOVERNED)
     assert w["entity"].tax_regime == EntityTaxRegime.LEGACY_MANUAL and back.status == TenantApprovalStatus.PROPOSED
-    svc.decide_regime_change(w["org"].id, w["checker"].id, back.id, approve=True)
+    svc.decide_regime_change(w["org"].id, w["checker"].id, back.id, approve=True, reason="checked and agreed")
     assert w["entity"].tax_regime == EntityTaxRegime.GOVERNED
 
 
