@@ -250,6 +250,14 @@ def ensure_quotation_quote(db: Session, organization_id: int, actor_id: Optional
                                               document_type="quote")}
 
 
+def tax_word(db: Session, entity_id: Optional[int]) -> str:
+    """The tax's name in messages and on screens: GST for an Australian seller, else VAT."""
+    from app.modules.tax.models import SellerLegalEntity
+
+    entity = db.get(SellerLegalEntity, entity_id) if entity_id else None
+    return "GST" if entity is not None and (entity.country_code or "").upper() == "AU" else "VAT"
+
+
 def quotation_vat_held(db: Session, organization_id: int, actor_id: Optional[int], quotation_id: int) -> Optional[str]:
     """Before a governed quotation is sent: None when its VAT is worked out, else a plain reason with the next steps.
     A manual-tax seller always gets None (unchanged)."""
@@ -261,8 +269,9 @@ def quotation_vat_held(db: Session, organization_id: int, actor_id: Optional[int
         return None
     if action in (FRESH, CREATED) and quote is not None and quote.status in COMMITTABLE_QUOTE_STATUSES:
         return None
+    word = tax_word(db, _quotation(db, organization_id, quotation_id).seller_entity_id)
     if action == PROVIDER:
-        return "This quotation's VAT comes from a tax provider: work it out with Re-quote before sending."
-    reason = (quote.refusal_reason if quote is not None else None) or "VAT has not been worked out yet."
+        return f"This quotation's {word} comes from a tax provider: work it out with Re-quote before sending."
+    reason = (quote.refusal_reason if quote is not None else None) or f"{word} has not been worked out yet."
     steps = plain_next_steps(quote).replace("this invoice", "this quotation") if quote is not None else ""
-    return "This quotation can't be sent until its VAT is worked out. " + reason + ((" Next: " + steps) if steps else "")
+    return f"This quotation can't be sent until its {word} is worked out. " + reason + ((" Next: " + steps) if steps else "")

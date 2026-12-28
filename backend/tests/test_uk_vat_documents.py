@@ -54,11 +54,7 @@ NON_UK = {
                                  show_tax_breakdown=False),
                      customer=dict(billing_address="9 Lake Road", billing_country="India", vat_number="07AAAPL1234C1ZV"),
                      currency="INR", rate="18"),
-    "AU": dict(config=dict(company_name="Kangaroo Apps Pty Ltd", country="Australia", address_line1="1 George St",
-                           city="Sydney", postal_code="2000", document_prefs_applied=True, tax_label="GST",
-                           tax_id_label="ABN", tax_number="51824753556"),
-               customer=dict(billing_address="2 Collins St, Melbourne", billing_country="Australia", tax_id="53004085616"),
-               currency="AUD", rate="10"),
+    # Australia left this list on 28 Dec 2026: its documents have their own layout (test_au_tax_invoice.py).
     "US": dict(config=dict(company_name="Liberty Cloud Inc", country="United States", address_line1="1 Main St",
                            city="Austin", state="TX", postal_code="73301"),
                customer=dict(billing_address="5 Broadway, New York", billing_country="United States",

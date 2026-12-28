@@ -212,6 +212,7 @@ class TaxExceptionService:
                           **_owner(i.get("code") or "")} for i in (quote.issues or [])]
         view = view_quote(quote) if quote is not None and quote.engine_kind is not None else None
         sources = self._sources(quote) if view else {}
+        from app.modules.tax.auto_quote import tax_word
         if view:
             for line in view["lines"]:
                 for comp in line["components"]:
@@ -219,6 +220,7 @@ class TaxExceptionService:
         return {
             "invoice_id": invoice.id, "governed": True, "tax_regime": EntityTaxRegime.GOVERNED.name,
             "status": invoice.status.name, "tax_date": invoice.tax_date, "currency": invoice.currency,
+            "tax_word": tax_word(self.db, invoice.seller_entity_id),
             "quote_id": quote.id if quote else None,
             "quote_status": quote.status.name if quote else None,
             "freshness": {"status": fresh["status"], "expires_at": quote.expires_at if quote else None,

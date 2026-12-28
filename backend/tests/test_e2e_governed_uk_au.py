@@ -103,6 +103,8 @@ def test_uk_flow_ties_out(uk):
 
 
 def test_au_flow_ties_out(au):
+    au["au"].primary_tax_id = "51824753556"          # an Australian tax invoice needs the seller's ABN (28 Dec 2026)
+    au["db"].commit()
     r = _run_market(au, entity=au["au"], buyer=au["au_buyer"], currency="AUD", pack="AU-GST-DOMESTIC-SERVICES", code="AU",
                     net_lines=["33.33", "33.33", "33.33"], expect_tax=D("10.00"), expect_total=D("109.99"),
                     boxes=None, tax_box_key="1A")

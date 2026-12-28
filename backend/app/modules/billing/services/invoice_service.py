@@ -1427,6 +1427,11 @@ class InvoiceService:
 
         message = ukdoc.missing_buyer_particular(self.db, organization_id, inv, inv.customer,
                                                  self.config_service.get_configuration(organization_id))
+        if message is None:                    # Australia: the ABN and the other tax-invoice items (GST Act s 29-70)
+            from app.modules.billing.services import au_gst_document as au
+
+            message = au.missing_particular(self.db, organization_id, inv, inv.customer,
+                                            self.config_service.get_configuration(organization_id))
         if message:
             raise BadRequestException(message)
 
@@ -2187,10 +2192,18 @@ class InvoiceService:
         from app.modules.billing.services import uk_vat_document as ukdoc
 
         uk = ukdoc.invoice_facts(self.db, inv, items, config)
-        payload["uk_vat_layout"] = uk is not None
+        payload["uk_vat_layout"] = uk is not None and uk.seller.uk_layout
+        # Australia (28 Dec 2026): the same fields with Australian words; tax_layout says which country's layout it is.
+        payload["tax_layout"] = uk.seller.country_code if uk is not None else None
+        payload["tax_word"] = uk.seller.terms.tax if uk is not None else None
+        payload["seller_tax_number"] = f"{uk.seller.terms.number_label} {uk.seller.vat_number}" if uk is not None else None
+        payload["document_title"] = (uk.seller.terms.invoice_title if uk is not None and uk.seller.au_layout
+                                     and (inv.tax_amount or 0) != 0 else None)
+        payload["buyer_tax_lines"] = (ukdoc.buyer_lines(self.db, inv.organization_id, inv.customer, uk.seller.terms)
+                                      if uk is not None and uk.seller.au_layout and inv.customer is not None else [])
         payload["tax_point"] = fmt_date(uk.tax_point) if uk is not None and uk.tax_point else None
         payload["total_excluding_tax"] = money(uk.total_excluding_vat) if uk is not None else None
-        payload["seller_vat_number"] = uk.seller.vat_number if uk is not None else None
+        payload["seller_vat_number"] = uk.seller.vat_number if payload["uk_vat_layout"] else None
         for item, row in zip(items, payload["items"]):
             line = uk.lines.get(item.id) if uk is not None else None
             row["net_amount"] = money(line.net) if line is not None else None
