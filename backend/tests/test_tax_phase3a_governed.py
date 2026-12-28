@@ -166,6 +166,8 @@ def build_world(db, org_code="P3A"):
     org = make_organization(db, code=org_code, name="Phase 3a Org")
     entity = LegalEntityService(db).ensure_default_entity(org.id)
     entity.country_code = "GB"
+    entity.address_line1, entity.city, entity.postal_code = "1 Fixture Street", "London", "EC1A 1AA"
+    entity.primary_tax_id = "GB123456789"                 # what a governed UK company must print (T08)
     entity.tax_regime = EntityTaxRegime.GOVERNED          # API still refuses this in 3a
     gb = TaxJurisdiction(code="GB", name="United Kingdom", level="country", country_code="GB", timezone="Europe/London")
     vat = TaxTypeDefinition(code="VAT", name="VAT")

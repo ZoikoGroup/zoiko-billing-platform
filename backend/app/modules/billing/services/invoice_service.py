@@ -195,6 +195,23 @@ class InvoiceService:
                .with_for_update().first())
         return row[0] if row else None
 
+    def _lock_for_issue(self, invoice_id: int, organization_id: int) -> None:
+        """Before a DRAFT is issued or emailed: hold the invoice row and check the draft was not issued meanwhile. The
+        second of two identical requests waits here for the first, then is told it was issued; nothing is sent twice."""
+        stored = self._lock_invoice(invoice_id, organization_id)
+        if stored == InvoiceStatus.DRAFT:
+            return
+        self.db.rollback()
+        if stored == InvoiceStatus.SENT:
+            from app.core.exceptions import ConflictException
+
+            raise ConflictException("This invoice was finalized by another request.", error_code="ALREADY_FINALIZED",
+                                    extra={"retryable": False})
+        raise self._state_changed()
+
+    def _stored_status(self, invoice_id: int):
+        return self.db.query(Invoice.status).filter(Invoice.id == invoice_id).scalar()
+
     def _lock_draft(self, invoice_id: int, organization_id: int) -> None:
         """An edit needs the invoice to be a DRAFT at WRITE time, not only when the request first read it."""
         if self._lock_invoice(invoice_id, organization_id) != InvoiceStatus.DRAFT:
@@ -1318,8 +1335,9 @@ class InvoiceService:
         except BillingBlockedError as exc:
             raise BadRequestException(str(exc))
 
-        self._lock_invoice(invoice_id, organization_id)           # P6: the invoice row first, as every edit does
         inv = self.repo.get_by_id(invoice_id, organization_id)
+        if inv.status == InvoiceStatus.DRAFT:
+            self._lock_for_issue(invoice_id, organization_id)     # P6: the invoice row first, as every edit does
         # R2-17: the counter is bumped by database triggers, which an object already loaded in this session
         # cannot see, so it is read from the row itself.
         stored_revision = self.db.query(Invoice.revision).filter(Invoice.id == inv.id).scalar() or 1
@@ -1358,6 +1376,8 @@ class InvoiceService:
                 return self.complete_governed_issue(inv, quote, updated_by)
             except BadRequestException as exc:
                 self.db.rollback()
+                if self._stored_status(invoice_id) == InvoiceStatus.SENT:      # another request issued it meanwhile
+                    self._lock_for_issue(invoice_id, organization_id)          # answers 409 ALREADY_FINALIZED
                 from app.modules.tax.einvoice_service import StatutoryPending
 
                 if not isinstance(exc, StatutoryPending):
@@ -1450,6 +1470,9 @@ class InvoiceService:
 
         message = ukdoc.missing_buyer_particular(self.db, organization_id, inv, inv.customer,
                                                  self.config_service.get_configuration(organization_id))
+        if message is None:                    # reg 14(1)(d): the seller's own name, address and VAT number (governed VAT)
+            message = ukdoc.missing_seller_particular(self.db, organization_id, inv,
+                                                      self.config_service.get_configuration(organization_id))
         if message is None:                    # Australia: the ABN and the other tax-invoice items (GST Act s 29-70)
             from app.modules.billing.services import au_gst_document as au
 
@@ -1676,6 +1699,8 @@ class InvoiceService:
         """
         from app.services.email_service import send_invoice_email
 
+        started = utc_now_naive()
+
         # ZB-SA-CMD-003 §9.2 — "Pause customer billing communications":
         # stops outbound customer billing emails while preserving generated
         # artifacts (the invoice itself is untouched).
@@ -1691,6 +1716,8 @@ class InvoiceService:
             raise BadRequestException(str(exc))
 
         inv = self.repo.get_by_id(invoice_id, organization_id)
+        if inv.status == InvoiceStatus.SENT and inv.sent_at is not None and inv.sent_at >= started:
+            self._lock_for_issue(invoice_id, organization_id)      # sent while this request was starting: a double click
 
         if inv.status == InvoiceStatus.DRAFT:
             # Emailing a draft issues it, so it obeys the same "pause invoice
@@ -1714,15 +1741,23 @@ class InvoiceService:
             )
 
         self._require_line_items(invoice_id, organization_id)
-        if inv.status == InvoiceStatus.DRAFT:
+        issuing = inv.status == InvoiceStatus.DRAFT
+        if issuing:
+            self._lock_for_issue(invoice_id, organization_id)
             self._require_uk_buyer_name_and_address(inv, organization_id)
             self._refuse_missing_seller(inv, organization_id, sent_by)
             self._enforce_credit_limit(inv)  # emailing a draft issues it
         governed_quote = None
         if inv.status == InvoiceStatus.DRAFT and self._is_governed(inv):
             gate = self._governed_gate()
-            governed_quote = gate.prepare(inv, sent_by)
+            try:
+                governed_quote = gate.prepare(inv, sent_by)
+            except BadRequestException:
+                if self._stored_status(invoice_id) == InvoiceStatus.SENT:      # another request issued it meanwhile
+                    self._lock_for_issue(invoice_id, organization_id)          # answers 409 ALREADY_FINALIZED
+                raise
             if gate.is_remote(governed_quote):
+                issuing = False                      # the outbox has its own claim
                 # Provider tax: issue through the outbox first; no PDF or email
                 # until the invoice is SENT (Phase 4a-1).
                 issuance = gate.provider_issuance()
@@ -1746,6 +1781,8 @@ class InvoiceService:
             # Rolled back together with the status change if delivery fails.
             self._stamp_issue_tax_context(inv, organization_id)
 
+        if issuing:                    # again: working out the tax may have committed, which ends the first lock
+            self._lock_for_issue(invoice_id, organization_id)
         old_status = inv.status.value
 
         review_url = f"{settings.FRONTEND_URL.rstrip('/')}/invoice/{self._public_invoice_token(invoice_id)}"
@@ -1805,7 +1842,9 @@ class InvoiceService:
                 notes=inv.notes or "",
                 line_items=line_items,
                 organization_id=organization_id,
-                db=self.db,
+                # The email pipeline commits its own log rows. In this session that would end the lock on the draft
+                # before it is marked SENT, and a second request would email it again.
+                db=None if issuing else self.db,
                 pdf_bytes=pdf_bytes,
                 pdf_filename=f"{inv.invoice_number or f'invoice-{inv.id}'}.pdf",
                 review_url=review_url,
