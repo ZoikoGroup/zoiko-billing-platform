@@ -7,7 +7,10 @@ GST Act s 29-70(1) (AU-10), ATO "What your tax invoice needs to include" (AU-03 
 
 An Australian document gets the GST layout when the seller's country is AU, it has a valid ABN, and it is a GST seller:
 on governed tax, with an active AU GST registration, with a GST number in the billing configuration, or charging tax on
-this document. An AU business that does none of these keeps the normal layout and is never blocked here.
+this document. An AU business that does none of these keeps the normal layout.
+
+Issuing is refused only for a company on automatic Australian GST (``on_automatic_gst``). A company that types its tax by
+hand sees the same message as a warning and can still issue (Tax Lead decision C1, 28 Dec 2026).
 """
 import re
 from decimal import Decimal
@@ -81,6 +84,23 @@ def is_gst_seller(db: Optional[Session], organization_id: Optional[int], entity,
                     TaxTypeDefinition.code == "GST").first()) is not None
 
 
+def on_automatic_gst(db: Optional[Session], organization_id: Optional[int], entity) -> bool:
+    """The seller is on governed tax, or has an approved Australian GST activation."""
+    if entity is None or db is None or not organization_id:
+        return False
+    from app.modules.tax.enums import EntityTaxRegime, TenantApprovalStatus
+    from app.modules.tax.models import EntityTaxActivation as Act
+    from app.modules.tax.registry_models import TaxJurisdiction, TaxTypeDefinition
+
+    if getattr(entity, "tax_regime", None) == EntityTaxRegime.GOVERNED:
+        return True
+    return (db.query(Act.id).join(TaxJurisdiction, TaxJurisdiction.id == Act.jurisdiction_id)
+            .join(TaxTypeDefinition, TaxTypeDefinition.id == Act.tax_type_id)
+            .filter(Act.organization_id == organization_id, Act.seller_entity_id == entity.id,
+                    Act.status == TenantApprovalStatus.APPROVED, TaxJurisdiction.country_code == "AU",
+                    TaxTypeDefinition.code == "GST").first()) is not None
+
+
 def buyer_number_line(value: Any, fallback: str) -> str:
     abn = valid_abn(value)
     return f"ABN {format_abn(abn)}" if abn else f"{fallback} {_clean(value)}"
@@ -109,6 +129,17 @@ def buyer_lines(db: Optional[Session], organization_id: Optional[int], customer)
             label = "GSTIN:" if re.fullmatch(r"\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]{3}", key) else "GST No."
         out.append(buyer_number_line(value, label))
     return out
+
+
+def issue_check(db: Session, organization_id: int, invoice, customer, org_config) -> tuple:
+    """(message, blocks): the first missing tax-invoice item, and whether issuing is refused for it. (None, False) when
+    nothing is missing."""
+    message = missing_particular(db, organization_id, invoice, customer, org_config)
+    if message is None:
+        return None, False
+    from app.modules.billing.services.uk_vat_document import _entity
+
+    return message, on_automatic_gst(db, organization_id, _entity(db, organization_id, invoice))
 
 
 def missing_particular(db: Optional[Session], organization_id: Optional[int], invoice, customer,

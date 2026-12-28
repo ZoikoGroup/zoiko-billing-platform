@@ -797,6 +797,21 @@ class InvoiceService:
             return self.repo.get_by_id(invoice_id, organization_id)
         return inv
 
+    def tax_invoice_warning(self, inv: Invoice) -> Optional[str]:
+        """What an Australian tax invoice is missing, for the invoice page. None for every other seller, and once the
+        invoice is paid or cancelled."""
+        from app.modules.billing.services import au_gst_document as au
+
+        if inv.status in (InvoiceStatus.PAID, InvoiceStatus.CANCELLED):
+            return None
+        message, blocks = au.issue_check(self.db, inv.organization_id, inv, inv.customer,
+                                         self.config_service.get_configuration(inv.organization_id))
+        if message is None:
+            return None
+        if inv.status != InvoiceStatus.DRAFT:
+            return message + "."
+        return message + (". It can't be issued until this is fixed." if blocks else ". You can still issue it.")
+
     def get_by_number(self, organization_id: int, number: str) -> Optional[Invoice]:
         return self.repo.get_by_number(organization_id, number)
 
@@ -1430,8 +1445,10 @@ class InvoiceService:
         if message is None:                    # Australia: the ABN and the other tax-invoice items (GST Act s 29-70)
             from app.modules.billing.services import au_gst_document as au
 
-            message = au.missing_particular(self.db, organization_id, inv, inv.customer,
-                                            self.config_service.get_configuration(organization_id))
+            message, blocks = au.issue_check(self.db, organization_id, inv, inv.customer,
+                                             self.config_service.get_configuration(organization_id))
+            if not blocks:                     # tax typed by hand: a warning on the invoice page, never a refusal
+                message = None
         if message:
             raise BadRequestException(message)
 

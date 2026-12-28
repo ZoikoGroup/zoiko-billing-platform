@@ -39,6 +39,22 @@ def world(db, code, *, abn=ABN, gst=10, net="100", buyer=None, description="Soft
     return SimpleNamespace(org=org, cfg=cfg, cust=cust, inv=inv)
 
 
+def automatic(db, s, *, abn=None):
+    """Put the seller on automatic (governed) Australian GST. Set directly: the switch-on itself is tested elsewhere."""
+    from app.modules.tax.enums import EntityTaxRegime
+    from app.modules.tax.legal_entity_service import LegalEntityService
+
+    e = LegalEntityService(db).ensure_default_entity(s.org.id)
+    e.country_code, e.primary_tax_id, e.tax_regime = "AU", abn, EntityTaxRegime.GOVERNED
+    s.inv.seller_entity_id = e.id
+    db.commit()
+    return s
+
+
+def warning(db, s):
+    return InvoiceService(db).tax_invoice_warning(s.inv)
+
+
 def refused(db, s):
     with pytest.raises(BadRequestException) as err:
         InvoiceService(db).finalize_invoice(s.inv.id, s.org.id, 1)
@@ -55,23 +71,46 @@ def issue(db, s):
 # ── before issue ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("abn", [None, "12345678901", "5182475355"])
-def test_gst_is_not_invoiced_without_a_valid_abn(db_session, abn):
-    s = world(db_session, "AUI1", abn=abn)
+def test_automatic_gst_is_not_invoiced_without_a_valid_abn(db_session, abn):
+    s = automatic(db_session, world(db_session, "AUI1", abn=abn))
     assert refused(db_session, s) == au.MISSING_ABN
+    assert warning(db_session, s) == au.MISSING_ABN + ". It can't be issued until this is fixed."
     s.cfg.business_registration_number = "51 824 753 556"
     db_session.commit()
+    assert warning(db_session, s) is None
+
+
+@pytest.mark.parametrize("missing", ["abn", "description"])
+def test_a_company_that_types_its_tax_is_warned_and_can_still_issue(db_session, missing):
+    """Tax Lead decision C1: deploying never stops an existing customer from invoicing."""
+    s = world(db_session, f"AUM{missing[:1].upper()}", **({"abn": None} if missing == "abn" else {"description": " "}))
+    message = au.MISSING_ABN if missing == "abn" else au.MISSING_DESCRIPTION
+    assert warning(db_session, s) == message + ". You can still issue it."
     assert issue(db_session, s).status == InvoiceStatus.SENT
+    db_session.refresh(s.inv)
+    assert warning(db_session, s) == message + "."
+    s.inv.status = InvoiceStatus.PAID
+    assert warning(db_session, s) is None
+
+
+def test_the_invoice_page_carries_the_warning_and_lists_do_not(db_session):
+    from app.modules.billing.schemas import InvoiceResponse
+
+    s = world(db_session, "AUW2", abn=None)
+    assert InvoiceResponse.model_validate(s.inv).tax_invoice_warning is None
+    s.inv.tax_invoice_warning = warning(db_session, s)
+    assert "ABN" in InvoiceResponse.model_validate(s.inv).tax_invoice_warning
 
 
 def test_emailing_a_draft_is_refused_the_same_way(db_session):
-    s = world(db_session, "AUI2", abn=None, buyer={"email": "buyer@example.test"})
+    s = automatic(db_session, world(db_session, "AUI2", abn=None, buyer={"email": "buyer@example.test"}))
     with pytest.raises(BadRequestException) as err:
         InvoiceService(db_session).send_invoice_via_email(s.inv.id, s.org.id, 1)
     assert err.value.message == au.MISSING_ABN
 
 
 def test_a_line_without_a_description_is_refused(db_session):
-    assert refused(db_session, world(db_session, "AUI3", description=" ")) == au.MISSING_DESCRIPTION
+    assert refused(db_session, automatic(db_session, world(db_session, "AUI3", description=" "))) == au.MISSING_DESCRIPTION
 
 
 def test_a_buyer_must_be_named_or_have_an_abn_from_one_thousand_dollars(db_session):
@@ -90,6 +129,7 @@ def test_a_buyer_must_be_named_or_have_an_abn_from_one_thousand_dollars(db_sessi
 def test_other_sellers_are_not_blocked(db_session, kind):
     s = world(db_session, f"AUO{kind[:1].upper()}", abn=None, gst=0 if kind == "not_a_gst_seller" else 10,
               **({} if kind == "not_a_gst_seller" else {"country": "India"}))
+    assert warning(db_session, s) is None
     assert issue(db_session, s).status == InvoiceStatus.SENT
 
 
@@ -152,6 +192,9 @@ def test_another_companys_abn_is_never_printed(db_session):
     s = world(db_session, "AUN1")
     second = LegalEntityService(db_session).create_entity(s.org.id, 1, entity_code="AU2", legal_name="Second Pty Ltd",
                                                           country_code="AU")
+    from app.modules.tax.enums import EntityTaxRegime
+
+    second.tax_regime = EntityTaxRegime.GOVERNED
     s.inv.seller_entity_id = second.id
     db_session.commit()
     seller = docs.seller(db_session, s.org.id, s.inv, s.cfg)
