@@ -405,7 +405,7 @@ function SaleTypesStep({ id, data, country, entityId, editable, onDone }) {
               return (
                 <li key={s.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3">
                   <label className="flex items-center gap-2">
-                    <input type="checkbox" disabled={!can} checked={picked.includes(s.key)}
+                    <input type="checkbox" disabled={!can} checked={["approved", "waiting"].includes(s.state) || picked.includes(s.key)}
                       onChange={(e) => setPicked((p) => e.target.checked ? [...p, s.key] : p.filter((k) => k !== s.key))} />
                     <span>{s.label}</span>
                   </label>

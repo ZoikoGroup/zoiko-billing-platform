@@ -32,7 +32,7 @@ from app.modules.billing.services.settings_service import BillingConfigurationSe
 from app.modules.billing.services.issuing_company import check_own_company
 from app.modules.billing.services.base import safe_commit_and_refresh, filter_allowed
 from app.modules.billing.utils.currency_utils import money_json
-from app.modules.billing.utils.validators import contains_emoji, validate_gst_format, validate_pan_format
+from app.modules.billing.utils.validators import contains_emoji, validate_gst_format, validate_pan_format, validate_uk_vat_number
 
 logger = logging.getLogger("zoiko_billing")
 
@@ -221,6 +221,7 @@ class CustomerService:
         check_own_company(self.db, organization_id, data.get("billed_by_entity_id"))
         config = BillingConfigurationService(self.db).get_configuration(organization_id)
         self._enforce_required_fields(organization_id, data)
+        self._check_uk_vat_number(data.get("vat_number"), data.get("billing_country"))
         # Resolve empty/missing currency to organization base currency
         raw_currency = (data.get("currency") or "").strip()
         if not raw_currency:
@@ -292,6 +293,15 @@ class CustomerService:
             if days not in (None, ""):
                 data["credit_days"] = int(days)
 
+    @staticmethod
+    def _check_uk_vat_number(number: Optional[str], billing_country: Optional[str]) -> None:
+        from app.modules.auth.country_currency import resolve_country_code
+
+        try:
+            validate_uk_vat_number(number, resolve_country_code(billing_country) if billing_country else None)
+        except ValueError as exc:
+            raise BadRequestException(str(exc))
+
     def update_customer(
         self, customer_id: int, organization_id: int, updated_by: int, **data: Any,
     ) -> BillingCustomer:
@@ -333,6 +343,8 @@ class CustomerService:
                     data[field_name] = validator_fn(data[field_name])
                 except ValueError as exc:
                     raise BadRequestException(str(exc))
+        if (data.get("vat_number") or "").strip() != (customer.vat_number or "").strip():       # only a changed number, as above
+            self._check_uk_vat_number(data.get("vat_number"), data.get("billing_country", customer.billing_country))
         updated = self.repo.update(customer_id, organization_id, **data)
         self.audit.log(
             organization_id, updated_by, BillingAuditAction.UPDATE,

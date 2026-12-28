@@ -753,7 +753,8 @@ class QuoteService:
         try:
             from app.modules.billing.services.pdf_service import generate_quote_pdf
             org_config = self.config_service.get_configuration(organization_id)
-            pdf_bytes = generate_quote_pdf(quote, customer, items, org_config, db=self.db)
+            # This email sends the quotation, so its copy says Sent. The stored status still changes only after delivery.
+            pdf_bytes = generate_quote_pdf(quote, customer, items, org_config, db=self.db, status=QuoteStatus.SENT)
         except Exception as e:
             logger.warning("Failed to generate PDF for quote %d, quote was not sent: %s", quote_id, e)
             self.db.rollback()

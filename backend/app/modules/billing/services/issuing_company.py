@@ -93,6 +93,8 @@ def _details(entity) -> dict:
                    tax_id_label=label or None)
     if _clean(entity.registration_number) or not entity.is_default:
         out["business_registration_number"] = _clean(entity.registration_number) or None
+    if not entity.is_default:      # the organization's phone, email and website; a company record has none of its own yet
+        out.update(dict.fromkeys(("billing_phone", "phone", "billing_email", "support_email", "email", "website")))
     return out
 
 
@@ -134,4 +136,31 @@ def issuer_branding(db: Optional[Session], organization_id: Optional[int], docum
     if "address_line1" in d:
         out["billing_address"] = ", ".join(_clean(d[k]) for k in ("address_line1", "address_line2", "city", "postal_code", "country")
                                            if _clean(d[k]))
+    # the short emails (credit note, receipt, reminder...) have no company block: they print this one line
+    out["issuer_line"] = ", ".join(_clean(v) for v in (out["legal_entity"], out.get("billing_address")) if _clean(v))
+    if not entity.is_default:      # not printed; the reply address of the email stays the organization's (email_service)
+        out.update(support_email="", billing_phone="", website="")
     return out
+
+
+def payment_issuer_branding(db: Optional[Session], organization_id: int, payment) -> dict:
+    """issuer_branding() for a payment receipt. A payment is recorded before it is put against an invoice, so the company is
+    the one that issued every open invoice of this customer (in the payment's currency), else the customer's "Billed by"
+    company. When neither says, {} = Billing Settings, as before: a company is never guessed between two."""
+    from types import SimpleNamespace
+
+    from app.modules.billing.models import BillingCustomer, Invoice, InvoiceStatus
+    from app.modules.tax.models import SellerLegalEntity
+
+    default_id = (db.query(SellerLegalEntity.id).filter(SellerLegalEntity.organization_id == organization_id,
+                                                        SellerLegalEntity.is_default.is_(True)).scalar())
+    sellers = {seller or default_id for (seller,) in db.query(Invoice.seller_entity_id).filter(
+        Invoice.organization_id == organization_id, Invoice.customer_id == payment.customer_id,
+        Invoice.currency == payment.currency, Invoice.deleted_at.is_(None),
+        Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE])).distinct()}
+    if len(sellers) == 1:
+        entity_id = sellers.pop()
+    else:
+        entity_id = db.query(BillingCustomer.billed_by_entity_id).filter(
+            BillingCustomer.id == payment.customer_id, BillingCustomer.organization_id == organization_id).scalar()
+    return issuer_branding(db, organization_id, SimpleNamespace(seller_entity_id=entity_id)) if entity_id else {}

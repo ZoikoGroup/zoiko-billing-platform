@@ -862,7 +862,8 @@ def _deliver_smtp_standalone(
             reply_to = branding.get("support_email") or None
         else:
             sender_name = from_display_name_override or full_context.get("company_name") or PLATFORM_SENDER_NAME
-            reply_to = full_context.get("support_email")
+            # an issuing company without an address of its own prints none; replies still reach the organization
+            reply_to = full_context.get("support_email") or branding.get("support_email")
 
         msg = _build_email_message(subject, header_from, sender_name, email, reply_to, body, attachments)
 
