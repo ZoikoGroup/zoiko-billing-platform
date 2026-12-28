@@ -65,6 +65,7 @@ from app.modules.tax.registry_models import (
 from app.modules.tax.registry_service import MakerCheckerError, RegistryStateError, TaxRegistryPipeline
 from app.modules.tax.rule_packs import AuGstDomesticServices, UkVatDomesticServices
 from app.modules.tax.tenant_tax_service import TenantTaxService
+from tests.pack_signatures import sign_all_fixtures
 from tests.conftest import make_customer, make_invoice, make_invoice_item, make_organization
 
 GATES = {g.name: {"status": "PASSED", "evidence_ref": f"EV-{g.name}"} for g in MarketGate}
@@ -260,6 +261,7 @@ def publish_pack(w, code, golden=GOLDEN):
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
     assert row.validation_errors is None, row.validation_errors
     svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="pilot")
+    sign_all_fixtures(w["db"], row, w["publisher"])
     svc.approve(actor_id=w["publisher"].id, version_id=row.id)
     svc.publish(actor_id=w["publisher"].id, version_id=row.id)
     w["db"].commit()
@@ -351,6 +353,7 @@ def test_rule_pack_review_is_two_person_and_audited(w):
 
     with pytest.raises(MakerCheckerError):
         svc.approve(actor_id=w["reviewer"].id, version_id=row.id)                # the author can't approve
+    sign_all_fixtures(w["db"], row, w["publisher"])
     svc.approve(actor_id=w["publisher"].id, version_id=row.id)
     with pytest.raises(MakerCheckerError):
         svc.publish(actor_id=w["reviewer"].id, version_id=row.id)
@@ -381,6 +384,7 @@ def test_draft_pack_is_never_used_and_never_backs_governed(w):
     svc.amend(actor_id=w["reviewer"].id, version_id=row.id, changes={"golden_test_report": GOLDEN})
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
     svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="pilot")
+    sign_all_fixtures(w["db"], row, w["publisher"])
     svc.approve(actor_id=w["publisher"].id, version_id=row.id)                  # approved, not yet published
     w["db"].commit()
     act = next(a for a in TenantTaxService(w["db"]).list_activations(w["org"].id) if a.seller_entity_id == w["uk"].id)

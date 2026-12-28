@@ -11,6 +11,7 @@ from app.modules.tax.policy_service import RulePackService
 from app.modules.tax.registry_service import RegistryStateError
 from app.modules.tax.regression import runner
 from app.modules.tax.regression_models import TaxRegressionReport
+from tests.pack_signatures import sign_all_fixtures
 from tests.test_tax_phase1_registry import _publish, _stage, people, registry  # noqa: F401 (fixtures)
 
 
@@ -106,7 +107,10 @@ def test_rule_pack_reports_compare_with_the_active_version_and_gate_approval(db_
     assert results["GB-B2C-THREE-LINES"]["tax"] == "20.01"                       # PER_LINE: 6.67 + 6.67 + 6.67
     assert results["GB-EXPORT-OUTSIDE"]["lines"][0]["outcome"] == "NOT_DETERMINED"
     assert results["GB-WRONG-CURRENCY"]["tax"] is None and results["GB-GOODS-OUTSIDE"]["tax"] is None
-    RulePackService(db_session)._before_approve(pack)                            # current: passes
+    with pytest.raises(RegistryStateError, match="fixtures signed"):              # current, but nothing is signed yet
+        RulePackService(db_session)._before_approve(pack)
+    sign_all_fixtures(db_session, pack, people["checker"])
+    RulePackService(db_session)._before_approve(pack)                            # current and signed: passes
 
 
 def test_au_per_document_rounding_differs_from_per_line(db_session, registry, people):  # noqa: F811

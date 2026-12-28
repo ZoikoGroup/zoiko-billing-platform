@@ -568,6 +568,7 @@ describe("rule packs", () => {
       source_dependencies: [{ handoff_ref: "S16", title: null, approved: false, reason: "not in the source register" }] }] });
     svc.registerRulePack.mockResolvedValue({ ...pack, id: 13, code: "AU-GST-DOMESTIC-SERVICES", status: "PENDING_REVIEW" });
     renderAt("/super-admin/tax/rule-packs");
+    fireEvent.click(await screen.findByRole("button", { name: /^Australia/ }));       // a country's packs open on click
     expect((await screen.findAllByText(/not in the source register/)).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Register draft" }));
     await waitFor(() => expect(svc.registerRulePack).toHaveBeenCalledWith({ code: "AU-GST-DOMESTIC-SERVICES" }));
@@ -581,7 +582,7 @@ describe("rule packs", () => {
     svc.rulePackAction.mockRejectedValueOnce(STEP_UP).mockResolvedValueOnce({ ...pack, status: "APPROVED" });
     renderAt("/super-admin/tax/rule-packs");
     fireEvent.click(await screen.findByRole("button", { name: "Open #12" }));
-    const dialog = await screen.findByRole("dialog", { name: "Rule pack #12" });
+    const dialog = await screen.findByRole("dialog", { name: /rule pack #12\)$/ });
     fireEvent.click(await within(dialog).findByRole("button", { name: /^Checklist/ }));
     expect(await within(dialog).findByRole("list", { name: "Sign-off checklist" })).toHaveTextContent("Source S16 approved");
     const approve = within(dialog).getByRole("button", { name: "Approve" });
@@ -595,7 +596,7 @@ describe("rule packs", () => {
     await waitFor(() => expect(svc.rulePackAction).toHaveBeenCalledTimes(2));
     expect(svc.rulePackAction.mock.calls[0]).toEqual([12, "approve", { reason: WHY }]);
     expect(svc.rulePackAction.mock.calls[1]).toEqual([12, "approve", { reason: WHY, recovery_code: "abcd-efgh" }]);
-    expect(await within(dialog).findByText("Approved")).toBeInTheDocument();
+    expect(await within(dialog).findAllByText("Approved")).toHaveLength(2);        // the title and the Overview
   });
 
   // Phase 8 PR 1: code hash and integrity
@@ -604,9 +605,9 @@ describe("rule packs", () => {
   it("shows a matching code hash without a warning", async () => {
     svc.listRulePacks.mockImplementation(() => page([{ ...active, running_code_hash: "a".repeat(64), integrity: "MATCH" }]));
     const { container } = renderAt("/super-admin/tax/rule-packs");
-    expect(await screen.findByText("Code matches approved hash")).toBeInTheDocument();
+    expect(await screen.findByText("Code matches")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open #12" }));
-    const dialog = await screen.findByRole("dialog", { name: "Rule pack #12" });
+    const dialog = await screen.findByRole("dialog", { name: /rule pack #12\)$/ });
     expect(within(dialog).getAllByText("a".repeat(64))).toHaveLength(2);
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
@@ -617,7 +618,7 @@ describe("rule packs", () => {
     renderAt("/super-admin/tax/rule-packs");
     expect(await screen.findByText("Code differs from approved hash")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open #12" }));
-    const dialog = await screen.findByRole("dialog", { name: "Rule pack #12" });
+    const dialog = await screen.findByRole("dialog", { name: /rule pack #12\)$/ });
     expect(within(dialog).getByRole("alert")).toHaveTextContent(/RULE_PACK_INTEGRITY_FAILED.*differs from the approved code hash/);
   });
 
@@ -625,7 +626,7 @@ describe("rule packs", () => {
     svc.listRulePacks.mockImplementation(() => page([{ ...active, running_code_hash: null, integrity: "CODE_MISSING" }]));
     renderAt("/super-admin/tax/rule-packs");
     fireEvent.click(await screen.findByRole("button", { name: "Open #12" }));
-    const dialog = await screen.findByRole("dialog", { name: "Rule pack #12" });
+    const dialog = await screen.findByRole("dialog", { name: /rule pack #12\)$/ });
     expect(within(dialog).getByRole("alert")).toHaveTextContent(/approved version's code is not running/);
     expect(within(dialog).getByText("Not running")).toBeInTheDocument();
   });
@@ -802,9 +803,9 @@ describe("scheduled activation", () => {
     svc.rulePackAction.mockResolvedValue({ ...base, status: "SCHEDULED", activate_at: "2030-06-01T08:00:00Z",
       activate_at_local: "2030-06-01T09:00", activate_tz: "Europe/London" });
     const { container } = renderAt("/super-admin/tax/rule-packs");
-    expect(await screen.findByText("From 2031-01-01 → open-ended")).toBeInTheDocument();
+    expect(await screen.findByText("From 1 Jan 2031 · open-ended")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open #21" }));
-    const detail = await screen.findByRole("dialog", { name: "Rule pack #21" });
+    const detail = await screen.findByRole("dialog", { name: /rule pack #21\)$/ });
     fireEvent.click(within(detail).getByRole("button", { name: "Publish" }));
     const modal = await screen.findByRole("dialog", { name: "Publish this rule pack" });
     fireEvent.click(within(modal).getByLabelText("Schedule at a local date and time"));
@@ -824,7 +825,7 @@ describe("scheduled activation", () => {
     svc.rulePackAction.mockResolvedValue({ ...base, status: "ACTIVE" });
     renderAt("/super-admin/tax/rule-packs");
     fireEvent.click(await screen.findByRole("button", { name: "Open #21" }));
-    const detail = await screen.findByRole("dialog", { name: "Rule pack #21" });
+    const detail = await screen.findByRole("dialog", { name: /rule pack #21\)$/ });
     fireEvent.click(within(detail).getByRole("button", { name: "Publish" }));
     const modal = await screen.findByRole("dialog", { name: "Publish this rule pack" });
     fireEvent.change(within(modal).getByLabelText(/^Reason/), { target: { value: "too short" } });
@@ -843,7 +844,7 @@ describe("scheduled activation", () => {
     svc.cancelScheduledActivation.mockResolvedValue({ id: 4, status: "PROPOSED", proposed_by: 7, reason: "law postponed" });
     renderAt("/super-admin/tax/rule-packs");
     fireEvent.click(await screen.findByRole("button", { name: "Open #21" }));
-    const detail = await screen.findByRole("dialog", { name: "Rule pack #21" });
+    const detail = await screen.findByRole("dialog", { name: /rule pack #21\)$/ });
     expect(within(detail).getByRole("alert")).toHaveTextContent(/activation checks failed.*code changed/);
     fireEvent.click(within(detail).getByRole("button", { name: "Cancel scheduled activation" }));
     const ask = await screen.findByRole("dialog", { name: "Propose cancelling this activation" });
@@ -862,7 +863,7 @@ describe("scheduled activation", () => {
       .mockResolvedValueOnce({ id: 4, status: "APPROVED", decided_by: 7 });
     renderAt("/super-admin/tax/rule-packs");
     fireEvent.click(await screen.findByRole("button", { name: "Open #21" }));
-    const detail = await screen.findByRole("dialog", { name: "Rule pack #21" });
+    const detail = await screen.findByRole("dialog", { name: /rule pack #21\)$/ });
     expect(await within(detail).findByText(/by Mara Maker.*: law postponed/)).toBeInTheDocument();
     fireEvent.click(within(detail).getByRole("button", { name: "Approve cancellation" }));
     const stepUp = await screen.findByRole("dialog", { name: "Confirm with MFA" });
@@ -870,7 +871,7 @@ describe("scheduled activation", () => {
     fireEvent.change(await within(stepUp).findByLabelText(/Recovery code/, {}, { timeout: 5000 }), { target: { value: "abcd-efgh" } });
     fireEvent.click(within(stepUp).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(svc.decideActivationCancellation).toHaveBeenLastCalledWith(4, true, { recovery_code: "abcd-efgh" }));
-    expect(await within(detail).findByText("Approved")).toBeInTheDocument();
+    expect(await within(detail).findAllByText("Approved")).toHaveLength(2);
   });
 
   it("schedules a market availability version", async () => {
@@ -924,7 +925,7 @@ describe("emergency rollback", () => {
     svc.listRulePacks.mockImplementation(() => page([pack]));
     const view = renderAt("/super-admin/tax/rule-packs");
     fireEvent.click(await screen.findByRole("button", { name: "Open #21" }));
-    return { ...view, detail: await screen.findByRole("dialog", { name: "Rule pack #21" }) };
+    return { ...view, detail: await screen.findByRole("dialog", { name: /rule pack #21\)$/ }) };
   }
 
   it("a publisher proposes a rollback to an earlier version whose code ships", async () => {
@@ -1039,7 +1040,7 @@ describe("retroactive analysis", () => {
     svc.runRetroPreview.mockResolvedValue({ id: 7 });
     const { container } = renderAt("/super-admin/tax/rule-packs");
     fireEvent.click(await screen.findByRole("button", { name: "Open #12" }));
-    const dialog = await screen.findByRole("dialog", { name: "Rule pack #12" });
+    const dialog = await screen.findByRole("dialog", { name: /rule pack #12\)$/ });
     const panel = await within(dialog).findByRole("group", { name: "Retroactive analysis preview" });
     expect(within(panel).getByText("This version changes tax for past dates.")).toBeInTheDocument();
     expect(within(panel).getByText(/refused until it is current: no retroactive analysis preview/)).toBeInTheDocument();
@@ -1151,7 +1152,7 @@ describe("optional reason on emergency approvals", () => {
     svc.decideRollback.mockResolvedValue({ ...pack.rollback, status: "APPROVED", result: {} });
     renderAt("/super-admin/tax/rule-packs");
     fireEvent.click(await screen.findByRole("button", { name: "Open #21" }));
-    const detail = await screen.findByRole("dialog", { name: "Rule pack #21" });
+    const detail = await screen.findByRole("dialog", { name: /rule pack #21\)$/ });
     fireEvent.change(within(detail).getByLabelText("Reason (optional)"), { target: { value: "urgent" } });
     fireEvent.click(within(detail).getByRole("button", { name: "Approve rollback" }));
     expect(await within(detail).findByText(/at least 10 characters \(or leave it empty\)/)).toBeInTheDocument();

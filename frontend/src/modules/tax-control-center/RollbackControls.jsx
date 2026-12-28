@@ -98,7 +98,7 @@ function ProposeModal({ open, kind, version, onCancel, onDone }) {
 }
 
 export function RollbackControls({ kind, version, user, stepUp, onChanged }) {
-  const nameOf = usePeopleNames();
+  const nameOf = usePeopleNames(version.people);
   const [proposing, setProposing] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [why, setWhy] = useState("");

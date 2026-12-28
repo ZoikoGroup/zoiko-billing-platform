@@ -62,6 +62,11 @@ def _versions(db: Session, user, model, kind: str, title) -> list:
     items = []
     for row in db.query(model).filter(model.status == PlatformVersionStatus.IN_APPROVAL).all():
         can, why = _verdict(user, {row.maker_user_id, row.created_by_user_id} - {None})
+        if can and kind == "rule_pack":                      # item 36: every fixture signed first
+            from app.modules.tax.rule_pack_signoff import signoff_problem
+
+            why = signoff_problem(db, row, "Approve")
+            can = why is None
         items.append({
             "kind": kind, "id": row.id, "title": title(row),
             "submitted_by": row.maker_user_id, "submitted_at": _iso(row.submitted_at),

@@ -21,7 +21,7 @@ import { useStepUp } from "./shared";
 function RulePackReviewPanel({ pack: p, user }) {
   const stepUp = useStepUp();
   const review = useRulePackReview(p, user, stepUp);
-  return <><RulesSection review={review} /><FixturesSection pack={p} user={user} review={review} />{stepUp.modal}</>;
+  return <><RulesSection pack={p} review={review} /><FixturesSection pack={p} user={user} review={review} />{stepUp.modal}</>;
 }
 
 const pack = { id: 5, code: "GB-VAT-DOMESTIC-SERVICES", status: "PENDING_REVIEW", maker_user_id: 9, created_by_user_id: 9 };
@@ -42,8 +42,7 @@ afterEach(cleanup);
 const show = async (user, p = pack) => {
   const view = render(<RulePackReviewPanel pack={p} user={user} />);
   if (user?.platform_role) {
-    await screen.findByText(/Review status/);
-    await screen.findAllByRole("button", { name: /^Sign / });   // the fixtures load after the status line; wait for them
+    await screen.findByRole("list", { name: "Fixtures" });
   }
   return view;
 };
@@ -77,11 +76,15 @@ describe("comments", () => {
     expect(svc.getRuleComments).not.toHaveBeenCalled();
   });
 
-  it.each(["ACTIVE", "APPROVED", "SCHEDULED", "SUPERSEDED", "REJECTED"])("is closed, with no action, when the pack is %s", (status) => {
-    render(<RulePackReviewPanel pack={{ ...pack, status }} user={publisher} />);
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getAllByText(/review is closed/)).toHaveLength(2);
-    expect(svc.getRuleComments).not.toHaveBeenCalled();
+  it.each(["ACTIVE", "APPROVED", "SCHEDULED", "SUPERSEDED", "REJECTED"])("is read-only when the pack is %s: signatures and comments stay, with nothing to press (items 34, 45)", async (status) => {
+    // `commentable` true on purpose: the status alone must be enough to take the boxes away.
+    setup({ comments: [{ id: 1, rule_id: "UK-R01", text: "Which source?", actor_id: 8, actor_label: "Rae Reviewer (rae@zoiko.example)", actor_role: "tax_reviewer", at: "2026-12-18T10:00:00Z", parent_id: null }],
+            decisions: [{ fixture_id: "DRAFT-UK-001", decision: "signed", actor_id: 7, actor_label: "Chen (chen@zoiko.example)", at: "2026-12-18T10:00:00Z" }] });
+    await show(publisher, { ...pack, status });
+    expect(screen.getByText("Which source?")).toBeInTheDocument();
+    expect(screen.getByText(/^Chen \(chen@zoiko.example\) · 18 Dec 2026/)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Sign|Reject|Reply|Add comment)\b/ })).toBeNull();
   });
 
   it("shows a read-only thread when the backend says comments are closed", async () => {
@@ -97,9 +100,10 @@ describe("fixtures", () => {
             decisions: [{ fixture_id: "DRAFT-UK-001", decision: "signed", actor_id: 7, at: "2026-12-18T10:00:00Z" },
                         { fixture_id: "DRAFT-UK-003", decision: "rejected", actor_id: 7, at: "2026-12-18T10:05:00Z", reason: "wrong" }] });
     await show(publisher);
-    expect(screen.getByRole("status")).toHaveTextContent("1 signed, 1 rejected, 1 pending");
+    expect(screen.getByRole("status")).toHaveTextContent("1 signed · 1 rejected · 1 pending");
     for (const b of screen.getAllByRole("button", { name: /^Show values/ })) fireEvent.click(b);
-    expect(screen.getAllByText("Expected (pending signature)").length).toBe(2);
+    expect(screen.getAllByText("Expected (pending signature)").length).toBe(1);
+    expect(screen.getAllByText("Expected (rejected)").length).toBe(1);
     expect(screen.getAllByText("Expected (signed)").length).toBe(1);
     expect(screen.getAllByText("Actual (code today)").length).toBe(3);
   });
@@ -163,8 +167,41 @@ describe("fixtures", () => {
   it("a decision made on another version's results does not count as signed", async () => {
     setup({ decisions: [{ fixture_id: "DRAFT-UK-001", decision: "signed", actor_id: 7, at: "2026-12-18T10:00:00Z", stale: true }] });
     await show(publisher);
-    expect(screen.getByRole("status")).toHaveTextContent("0 signed, 0 rejected, 1 pending");
+    expect(screen.getByRole("status")).toHaveTextContent("0 signed · 0 rejected · 1 pending");
     expect(screen.getByText(/do not count here/)).toBeInTheDocument();
+  });
+
+  it("a signature shows on the card at once, before the reload answers (item 34)", async () => {
+    await show(publisher);
+    fireEvent.click(btn("Show values of DRAFT-UK-001"));
+    svc.getPackFixtures.mockReturnValue(new Promise(() => {}));          // the reload never answers
+    svc.decideFixture.mockResolvedValue({ fixture_id: "DRAFT-UK-001", decision: "signed", actor_id: 7, actor_label: "Chen (chen@zoiko.example)", at: "2026-12-18T10:00:00Z" });
+    fireEvent.click(btn("Sign DRAFT-UK-001"));
+    expect(await screen.findByText("Expected (signed)")).toBeInTheDocument();
+    expect(screen.queryByText("Expected (pending signature)")).toBeNull();
+    expect(screen.getByText("Signed")).toBeInTheDocument();
+    expect(screen.getByText(/^Chen \(chen@zoiko.example\) · 18 Dec 2026/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign DRAFT-UK-001" })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("1 signed · 0 rejected · 0 pending");
+  });
+
+  it("never shows a raw user id when a name is missing (item 35)", async () => {
+    setup({ decisions: [{ fixture_id: "DRAFT-UK-001", decision: "signed", actor_id: 7341, at: "2026-12-18T10:00:00Z" }] });
+    const { container } = await show(publisher);
+    expect(screen.getByText(/^An unknown account · /)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/7341/);
+  });
+
+  it("puts the result chip right of every title, whatever its decision (item 37)", async () => {
+    setup({ fixtures: [fx(), fx({ fixture_id: "DRAFT-UK-003" }), fx({ fixture_id: "DRAFT-UK-009", matches: false })],
+            decisions: [{ fixture_id: "DRAFT-UK-001", decision: "signed", actor_label: "Chen (c@z.example)", at: "2026-12-18T10:00:00Z" }] });
+    await show(publisher);
+    for (const [id, text] of [["DRAFT-UK-001", "Passed"], ["DRAFT-UK-003", "Passed"], ["DRAFT-UK-009", "Failed"]]) {
+      const chip = screen.getByTestId(`result-${id}`);
+      expect(chip).toHaveTextContent(text);
+      expect(chip.previousElementSibling).toBe(screen.getByRole("heading", { name: new RegExp(id) }));
+      expect(chip.parentElement).toHaveClass("justify-between");
+    }
   });
 
   it("a failed decision shows the error and records nothing locally", async () => {
@@ -189,7 +226,7 @@ describe("filters and rules", () => {
     fireEvent.click(btn("Signed (1)"));
     expect(ids()).toEqual(["DRAFT-UK-001"]);
     expect(screen.queryByRole("button", { name: "Sign DRAFT-UK-001" })).toBeNull();   // signed: only Reject is left
-    expect(screen.getByText(/^Signed by Chen \(chen@zoiko.example\)/)).toBeInTheDocument();
+    expect(screen.getByText(/^Chen \(chen@zoiko.example\) · 18 Dec 2026, .* · ok$/)).toBeInTheDocument();
     fireEvent.click(btn("Pending (2)"));
     expect(ids()).toEqual(["DRAFT-UK-003", "DRAFT-UK-009"]);
     fireEvent.click(btn("Disagree (1)"));

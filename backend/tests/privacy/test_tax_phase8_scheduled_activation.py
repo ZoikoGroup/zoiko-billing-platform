@@ -24,6 +24,7 @@ from app.modules.tax.policy_service import (
 )
 from app.modules.tax.registry_service import MakerCheckerError, RegistryStateError
 from app.modules.tax.rule_packs import UkVatDomesticServices
+from tests.pack_signatures import sign_all_fixtures
 from tests.test_tax_phase3b_packs import GATES, GOLDEN, _user, build_world, draft, govern, issue, quote
 
 UTC = timezone.utc
@@ -64,6 +65,7 @@ def approved_pack(w, valid_from=None, version=None):
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
     assert row.validation_errors is None, row.validation_errors
     svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="pilot")
+    sign_all_fixtures(w["db"], row, w["publisher"])
     svc.approve(actor_id=w["publisher"].id, version_id=row.id)
     return row
 

@@ -21,6 +21,7 @@ from app.modules.tax.rule_pack_integrity import compute_hash, pack_sources
 from app.modules.tax.rule_packs import UkVatDomesticServicesV2
 from app.modules.tax.rule_packs.gb_vat_v3 import UkVatDomesticServicesV3
 from app.modules.tax.tenant_tax_service import TenantTaxService
+from tests.pack_signatures import sign_all_fixtures
 from tests.conftest import make_customer
 from tests.test_tax_phase1_registry import people, registry  # noqa: F401
 from tests.test_tax_phase3b_packs import GATES, GOLDEN, NATIVE, _source, build_world, draft, govern, issue, product, quote
@@ -60,6 +61,7 @@ def _publish(w, version):
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
     assert row.validation_errors is None, row.validation_errors
     svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="fixture")
+    sign_all_fixtures(w["db"], row, w["publisher"])
     svc.approve(actor_id=w["publisher"].id, version_id=row.id)
     svc.publish(actor_id=w["publisher"].id, version_id=row.id)
     w["db"].commit()
@@ -190,6 +192,7 @@ def test_with_the_retention_gate_on_v3_publishes_after_two_people_and_v1_is_refu
         svc.amend(actor_id=rev, version_id=row.id, changes={"golden_test_report": GOLDEN})
         svc.validate(actor_id=rev, version_id=row.id)
         svc.submit(actor_id=rev, version_id=row.id, reason="pilot")
+        sign_all_fixtures(w["db"], row, w["publisher"])
         return row
 
     v1 = submitted("1")

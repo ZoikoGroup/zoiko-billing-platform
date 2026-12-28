@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { Check, ChevronDown, Minus, X } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, Copy, Minus, X } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS, FormGrid, FormModal } from "../../components/billing-ui";
 import { platformRolesOf } from "../../config/roles";
@@ -7,22 +7,69 @@ import { approveBlockedReason, canApproveTaxRegistry, canReadTaxRegistry, canWri
 import { amendRulePack, getEvidenceBundle, rulePackAction, runRegression } from "./taxRegistryService";
 import { getRulePackChecklist } from "./rulePackReviewService";
 import {
-  ActionBar, DECISION_REASON_MIN, DefinitionList, EvidenceExport, InlineError, MUTED, ReasonModal, STRONG, StepLine,
-  TaxStatusBadge, ValidationList, VersionTimeline, errorNode, humanize, useApprovalVerdict, useStepUp,
+  ActionBar, CountryCell, CountryFlag, DECISION_REASON_MIN, DefinitionList, EvidenceExport, InlineError, MUTED, ReasonModal,
+  STRONG, StepLine, TaxStatusBadge, ValidationList, VersionTimeline, errorNode, formatShortDateTime, humanize,
+  useApprovalVerdict, useStepUp, useSuccessToast,
 } from "./shared";
 import { RegressionPanel } from "./RegressionPanel";
 import { CancelSchedule, PublishModal, ScheduleInfo } from "./ScheduleControls";
 import { RollbackControls } from "./RollbackControls";
 import { RetroPreviewPanel } from "./RetroScreens";
-import { FixturesSection, REVIEWABLE, RulesSection, SignAllModal, pendingToSign, rejectBlockedReason, useRulePackReview } from "./RulePackReviewPanel";
-import { MarketList, RequiredFacts, inForceText } from "./rulePackLabels";
+import {
+  FixturesSection, REVIEWABLE, RulesSection, SignAllModal, countsText, pendingToSign, rejectBlockedReason, reviewSummary, signoffReason,
+  useRulePackReview,
+} from "./RulePackReviewPanel";
+import { MarketList, RequiredFacts, inForceText, packCountry } from "./rulePackLabels";
 
 /* One rule-pack version (28 Dec 2026, items 24 to 33): a progress line at the top, collapsible sections, and the actions
  * the signed-in role may take in a bar that stays at the bottom. Sources, code, checklist and fixtures all belong to this
- * version (the backend reads them from the version's own code); the backend also enforces every rule. */
+ * version (the backend reads them from the version's own code); the backend also enforces every rule. A published or closed
+ * version is read-only: a banner says since when and by whom, and only the evidence export is left (item 45). */
 
 const EDITABLE = ["PENDING_REVIEW", "VALIDATION_FAILED", "VALIDATED"];
 const OPEN = [...REVIEWABLE, "APPROVED"];
+const CLOSED = ["ACTIVE", "SUPERSEDED", "ROLLED_BACK", "REJECTED"];
+
+/** The status chip; a draft beside a published version reads "Draft · not in use", so nobody takes it for the one in force. */
+export function PackStatus({ pack }) {
+  const used = pack.versions_in_use || [];
+  const idle = used.length > 0 && OPEN.includes(pack.status);
+  return <TaxStatusBadge status={pack.status} note={idle ? "not in use" : null} title={idle ? `In use now: v${used.join(", v")}` : undefined} />;
+}
+
+/** [flag] GB-VAT-DOMESTIC-SERVICES v3 [Active] #2 */
+export function PackTitle({ pack }) {
+  const country = packCountry(pack.markets);
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {country && <CountryFlag code={country} />}
+      <span>{pack.code} v{pack.version}</span>
+      <PackStatus pack={pack} />
+      <span className={`text-xs font-normal ${MUTED}`}>#{pack.id}</span>
+    </span>
+  );
+}
+export const packLabel = (pack) => `${pack.code} v${pack.version} (rule pack #${pack.id})`;
+
+function ClosedBanner({ pack }) {
+  const by = (id) => (id == null ? "the system" : pack.people?.[id] || "an unknown account");
+  const published = pack.published_at ? `published by ${by(pack.publisher_user_id)}` : null;
+  const text = {
+    ACTIVE: `Active since ${formatShortDateTime(pack.published_at)} · ${published || "published"}`,
+    SUPERSEDED: `Superseded${pack.superseded_at ? ` since ${formatShortDateTime(pack.superseded_at)}` : ""}${published ? ` · ${published} on ${formatShortDateTime(pack.published_at)}` : ""}`,
+    ROLLED_BACK: `Rolled back${published ? ` · ${published} on ${formatShortDateTime(pack.published_at)}` : ""}`,
+    REJECTED: `Rejected${pack.checker_user_id ? ` by ${by(pack.checker_user_id)}` : ""}`,
+  }[pack.status];
+  const active = pack.status === "ACTIVE";
+  return (
+    <div data-testid="closed-banner" className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${active
+      ? "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
+      : "border-slate-200 bg-slate-50 text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"}`}>
+      {active && <CheckCircle2 size={18} className="mt-0.5 shrink-0" aria-hidden="true" />}
+      <p><strong className="font-semibold">{text}</strong><span className="block text-xs">This version is read-only.</span></p>
+    </div>
+  );
+}
 
 /* Phase 8 PR 1: the approved code hash against the code running now. A
  * mismatch on an ACTIVE pack means quotes for its markets are refused. */
@@ -39,7 +86,30 @@ function IntegrityBanner({ pack }) {
   );
 }
 
-export const shortHash = (h) => (h ? `${h.slice(0, 12)}…` : "none");
+export const shortHash = (h) => (h ? `${h.slice(0, 8)}…` : "none");
+
+/** The first 8 characters (the whole hash on hover) and a copy button; `full` shows it whole, on one line, from lg. */
+export function CodeHash({ hash, label = "code hash", empty = "Not recorded", full = false }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const t = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
+  if (!hash) return <span className={MUTED}>{empty}</span>;
+  const copy = () => navigator.clipboard?.writeText(hash).then(() => setCopied(true), () => {});
+  return (
+    <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+      {full && <code className="text-[11px] max-lg:hidden">{hash}</code>}
+      <code title={hash} className={`text-xs ${full ? "lg:hidden" : ""}`}>{shortHash(hash)}</code>
+      <button type="button" onClick={copy} aria-label={`Copy the ${label}`}
+        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 dark:hover:bg-white/10">
+        {copied ? <Check size={14} className="text-emerald-700" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+      </button>
+      <span role="status" className="sr-only">{copied ? "Copied" : ""}</span>
+    </span>
+  );
+}
 
 /* Item 23 (24 Dec 2026): which coded pack a registry version runs, and a newer coded version nobody registered yet.
  * Read-only: registering a draft stays an explicit click on "Register draft". */
@@ -49,8 +119,8 @@ export function RunsCode({ pack, compact = false }) {
   return (
     <span className="text-xs">
       {runs.class_name
-        ? <>Runs <span className="font-medium">{runs.class_name} v{runs.code_version}</span>{" "}
-            <code className={MUTED} title={runs.running_code_hash || ""}>{shortHash(runs.running_code_hash)}</code></>
+        ? <><span className="font-medium">{runs.class_name} · v{runs.code_version}</span>
+            {!compact && <>{" "}<code className={MUTED} title={runs.running_code_hash || ""}>{shortHash(runs.running_code_hash)}</code></>}</>
         : <span className="text-red-700 dark:text-red-300">Code v{runs.code_version} is not in the running code</span>}
       {!compact && <NewerCode pack={pack} />}
     </span>
@@ -184,11 +254,18 @@ export function skippedSteps(pack, live, step) {
   ].filter((i) => i !== null);
 }
 
+const DONE_TEXT = {
+  approve: (p) => `${p.code} v${p.version} approved · ready to publish`,
+  reject: (p) => `${p.code} v${p.version} rejected`,
+  submit: (p) => `${p.code} v${p.version} submitted for approval`,
+  publish: (p) => (p.status === "SCHEDULED" ? `${p.code} v${p.version} scheduled · goes live ${p.activate_at_local} (${p.activate_tz})`
+    : `${p.code} v${p.version} published · now Active`),
+};
+
 const REVIEWER = "A Tax Reviewer";
 const OTHER_PUBLISHER = "A Tax Publisher who did not draft or submit it";
 export function nextStep(pack, live, step) {
-  if (pack.status === "REJECTED") return { what: "Nothing: this version was rejected." };
-  if (step === DONE) return { what: pack.status === "SCHEDULED" ? "Nothing: it goes live at the scheduled time." : "Nothing: publishing is done." };
+  if (step === DONE) return { what: "Nothing: it goes live at the scheduled time." };
   const f = live?.fixtures;
   return {
     [REPORT]: { what: "Attach the golden-test report.", who: REVIEWER },
@@ -268,6 +345,7 @@ export function PackDetail({ pack, user, onChanged }) {
   const [liveError, setLiveError] = useState(null);
   const [regressionRuns, setRegressionRuns] = useState(0);
   const stepUp = useStepUp();
+  const toast = useSuccessToast();
   const review = useRulePackReview(pack, user, stepUp);
   const fallback = approveBlockedReason(user, pack);
   const verdict = useApprovalVerdict("rule_pack", pack, fallback);
@@ -289,7 +367,10 @@ export function PackDetail({ pack, user, onChanged }) {
     setError(null);
     try {
       const result = await fn();
-      if (result) onChanged(result);
+      if (result) {
+        onChanged(result);
+        if (DONE_TEXT[key]) toast.show(DONE_TEXT[key](result));
+      }
     } catch (err) {
       setError(err?.message || "The action failed.");
     } finally {
@@ -304,8 +385,16 @@ export function PackDetail({ pack, user, onChanged }) {
     } finally { setBusy(null); }
   };
 
-  const step = packStep(pack, live);
-  const next = nextStep(pack, live, step);
+  const closed = CLOSED.includes(s);
+  // The decisions on screen count at once; the checklist's own counts arrive a moment later.
+  const counts = review.loaded && review.data.fixtures.length ? reviewSummary(review.data.fixtures, review.data.decisions) : live?.fixtures;
+  const now = live && counts ? { ...live, fixtures: { ...counts, total: counts.signed + counts.rejected + counts.pending } } : live;
+  const unsigned = (action) => signoffReason(counts, action);
+  // The inbox's answer about signatures may be older than the last click here: ours replaces it.
+  const verdictReason = verdict.reason?.startsWith("Approve needs all fixtures") ? null : verdict.reason;
+  const country = packCountry(pack.markets);
+  const step = packStep(pack, now);
+  const next = nextStep(pack, now, step);
   const primary = (n) => (step === n ? "primary" : "secondary");
   const toggle = (k) => () => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const section = (k) => ({ open: Boolean(open[k]), onToggle: toggle(k) });
@@ -317,15 +406,18 @@ export function PackDetail({ pack, user, onChanged }) {
     <>
       <InlineError message={error} />
       <IntegrityBanner pack={pack} />
-      <div className="space-y-2" data-testid="pack-progress">
-        {s !== "REJECTED" && <StepLine steps={STEPS} current={step} skipped={skippedSteps(pack, live, step)} label="Steps for this rule pack" />}
-        {next && (
-          <p className={`text-sm ${STRONG}`} data-testid="next-step">
-            <span className="font-semibold">Next:</span> {next.what}{next.who ? ` ${next.who} can do this.` : ""}
-          </p>
-        )}
-        <InlineError message={liveError} />
-      </div>
+      {closed ? <><ClosedBanner pack={pack} /><InlineError message={liveError} /></> : (
+        <div className="space-y-2" data-testid="pack-progress">
+          <StepLine steps={STEPS} current={step} skipped={skippedSteps(pack, now, step)} label="Steps for this rule pack" />
+          {next && (
+            <p className={`text-sm ${STRONG}`} data-testid="next-step">
+              <span className="font-semibold">Next:</span> {next.what}{next.who ? ` ${next.who} can do this.` : ""}
+            </p>
+          )}
+          {now?.fixtures.total > 0 && <p className={`text-sm ${MUTED}`} data-testid="fixture-counts">Fixtures: {countsText(now.fixtures)}</p>}
+          <InlineError message={liveError} />
+        </div>
+      )}
       <ValidationList title="Validation errors" items={pack.validation_errors} />
       <ScheduleInfo version={pack} />
       <CancelSchedule version={pack} kind="rule_pack" user={user} stepUp={stepUp} onChanged={onChanged} />
@@ -333,18 +425,24 @@ export function PackDetail({ pack, user, onChanged }) {
 
       <div className="space-y-3">
         <Section title="Overview" summary={`${pack.code} v${pack.version}`} {...section("overview")}>
-          <DefinitionList rows={[
-            ["Pack", `${pack.code} v${pack.version}`], ["Status", <TaxStatusBadge key="s" status={s} />],
-            ["Code hash (approved)", <code key="h" className="break-all" title={pack.code_hash || ""}>{pack.code_hash || "Not recorded"}</code>],
-            ["Code hash (running)", <code key="r" className="break-all">{pack.running_code_hash || "Not running"}</code>],
-            ["Integrity", pack.integrity ? <TaxStatusBadge key="i" status={`INTEGRITY_${pack.integrity}`} /> : null],
-            ["Runs code", pack.runs ? <RunsCode key="rc" pack={pack} /> : null],
-            ["Markets", <MarketList key="m" markets={pack.markets} />],
-            ["In force for tax dates", inForceText(pack)],
-            ["Rounding", `${humanize(pack.rounding_rule)} · ${humanize(pack.rounding_mode)}`],
-            ["Required facts", <RequiredFacts key="f" facts={pack.required_facts} />],
-            ["Notes", pack.notes],
-          ]} />
+          <div className="grid gap-x-8 gap-y-2 lg:grid-cols-[auto_minmax(0,1fr)]">
+            <DefinitionList columns={1} rows={[
+              ["Pack", `${pack.code} v${pack.version}`],
+              country && ["Country", <CountryCell key="c" code={country} />],
+              ["Code hash (approved)", <CodeHash key="h" full hash={pack.code_hash} label="approved code hash" />],
+              ["Code hash (running)", <CodeHash key="r" full hash={pack.running_code_hash} label="running code hash" empty="Not running" />],
+              ["Integrity", pack.integrity ? <TaxStatusBadge key="i" status={`INTEGRITY_${pack.integrity}`} /> : null],
+              ["Markets", <MarketList key="m" markets={pack.markets} />],
+              ["In force for tax dates", inForceText(pack)],
+            ]} />
+            <DefinitionList columns={1} rows={[
+              ["Status", <PackStatus key="s" pack={pack} />],
+              ["Runs code", pack.runs ? <RunsCode key="rc" pack={pack} /> : null],
+              ["Rounding", `${humanize(pack.rounding_rule)} · ${humanize(pack.rounding_mode)}`],
+              ["Required facts", <RequiredFacts key="f" facts={pack.required_facts} />],
+              ["Notes", pack.notes],
+            ]} />
+          </div>
           {editable && (
             <div className="flex flex-wrap gap-2">
               {step !== REPORT && <Button size="sm" onClick={() => setReporting(true)}>{reportLabel}</Button>}
@@ -354,7 +452,7 @@ export function PackDetail({ pack, user, onChanged }) {
         </Section>
 
         <Section title="Sources" summary={sources.length ? `${sources.filter((d) => d.approved).length} of ${sources.length} passed` : "None declared"} {...section("sources")}>
-          <p className={`text-xs ${MUTED}`}>What version {pack.runs?.code_version || pack.version} declares, checked now. All must pass before it can be submitted, approved or published.</p>
+          <p className={`text-xs ${MUTED}`}>What version {pack.runs?.code_version || pack.version} declares, checked now.{closed ? "" : " All must pass before it can be submitted, approved or published."}</p>
           <SourceDependencies deps={sources} />
         </Section>
 
@@ -369,15 +467,15 @@ export function PackDetail({ pack, user, onChanged }) {
               </p>
             ) : <p className={`text-sm ${MUTED}`}>Not attached yet.</p>}
           </div>
-          <RegressionPanel kind="rule_pack" id={pack.id} user={user} reloadKey={regressionRuns} hideRun />
+          <RegressionPanel kind="rule_pack" id={pack.id} user={user} reloadKey={regressionRuns} hideRun closed={closed} />
         </Section>
 
-        <Section title="Fixtures" summary={live ? `${live.fixtures.signed} signed, ${live.fixtures.rejected ? `${live.fixtures.rejected} rejected, ` : ""}${live.fixtures.pending} pending` : ""} {...section("fixtures")}>
+        <Section title="Fixtures" summary={counts ? countsText(counts) : ""} {...section("fixtures")}>
           <FixturesSection pack={pack} user={user} review={review} />
         </Section>
 
         <Section title="Rules" summary={review.loaded ? `${review.data.rules.length} draft rules, ${review.data.comments.length} comment${review.data.comments.length === 1 ? "" : "s"}` : ""} {...section("rules")}>
-          <RulesSection review={review} />
+          <RulesSection pack={pack} review={review} />
         </Section>
 
         <Section title="History" {...section("history")}><VersionTimeline version={pack} /></Section>
@@ -404,10 +502,10 @@ export function PackDetail({ pack, user, onChanged }) {
             { key: "sign-all", label: `Sign all pending (${pending.length})`, variant: primary(SIGN),
               hidden: !REVIEWABLE.includes(s) || Boolean(rejectBlockedReason(user, pack)) || !pending.length, onClick: () => setSigningAll(true) },
             { key: "approve", label: "Approve", variant: primary(APPROVE), hidden: !canApprove || s !== "IN_APPROVAL",
-              reason: verdict.loading ? null : verdict.reason, disabled: verdict.loading,
+              reason: verdictReason || unsigned("Approve"), disabled: verdict.loading,
               onClick: () => setReasonFor("approve") },
             { key: "reject", label: "Reject", hidden: !canApprove || s !== "IN_APPROVAL", onClick: () => setReasonFor("reject") },
-            { key: "publish", label: "Publish", variant: primary(PUBLISH), hidden: !canApprove || s !== "APPROVED", reason: fallback,
+            { key: "publish", label: "Publish", variant: primary(PUBLISH), hidden: !canApprove || s !== "APPROVED", reason: fallback || unsigned("Publish"),
               onClick: () => setPublishing(true) },
           ]} />
         </div>
@@ -429,16 +527,11 @@ export function PackDetail({ pack, user, onChanged }) {
                    onSubmit={(reason) => { const action = reasonFor; setReasonFor(null);
                      act(action, () => (action === "approve"
                        ? stepUp.run((body) => rulePackAction(pack.id, "approve", { reason, ...body }))
-                       : rulePackAction(pack.id, action, { reason }))); }}>
-        {reasonFor === "approve" && live && live.fixtures.signed < live.fixtures.total && (
-          <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            {live.fixtures.signed} of {live.fixtures.total} fixtures are signed.
-          </p>
-        )}
-      </ReasonModal>
+                       : rulePackAction(pack.id, action, { reason }))); }} />
       <GoldenReportModal open={reporting} pack={pack} onClose={() => setReporting(false)}
                          onDone={(updated) => { setReporting(false); onChanged(updated); }} />
       {stepUp.modal}
+      {toast.element}
     </>
   );
 }

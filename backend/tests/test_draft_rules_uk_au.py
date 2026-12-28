@@ -7,6 +7,7 @@ import pytest
 
 from app.modules.tax import draft_rules_uk_au as dr
 from app.modules.tax.rule_packs import AuGstDomesticServices, UkVatDomesticServices  # noqa: F401
+from tests.pack_signatures import sign_all_fixtures
 from tests.test_source_register_draft import REG
 
 APP = pathlib.Path(__file__).resolve().parent.parent / "app"
@@ -64,10 +65,14 @@ def test_the_engine_never_imports_the_draft_rules():
 def test_only_the_review_routes_import_the_review_module():
     importers = {p.name for p in APP.rglob("*.py")
                  if p.name != "rule_pack_review.py" and "rule_pack_review" in p.read_text(encoding="utf-8", errors="ignore")}
-    assert importers == {"registry_router.py", "rule_pack_panel.py"}, importers
+    assert importers == {"registry_router.py", "rule_pack_signoff.py"}, importers
     # The panel's read-only view (28 Dec 2026) is itself used by the staff routes only.
     assert {p.name for p in APP.rglob("*.py") if p.name != "rule_pack_panel.py"
             and "rule_pack_panel" in p.read_text(encoding="utf-8", errors="ignore")} == {"registry_router.py"}
+    # The signature gate (item 36) is reached by the approval workflow and its inbox, never by a calculation.
+    assert {p.name for p in APP.rglob("*.py") if p.name != "rule_pack_signoff.py"
+            and "rule_pack_signoff" in p.read_text(encoding="utf-8", errors="ignore")} == {
+                "rule_pack_panel.py", "policy_service.py", "approvals_inbox.py"}
 
 
 @pytest.mark.parametrize("pack", ["GB-VAT-DOMESTIC-SERVICES", "AU-GST-DOMESTIC-SERVICES"])
@@ -103,6 +108,7 @@ def test_a_pack_approved_but_not_published_still_resolves_to_no_engine(w):
     svc.amend(actor_id=w["reviewer"].id, version_id=row.id, changes={"golden_test_report": GOLDEN})
     svc.validate(actor_id=w["reviewer"].id, version_id=row.id)
     svc.submit(actor_id=w["reviewer"].id, version_id=row.id, reason="draft review")
+    sign_all_fixtures(w["db"], row, w["publisher"])
     svc.approve(actor_id=w["publisher"].id, version_id=row.id)
     w["db"].commit()
     for act in TenantTaxService(w["db"]).list_activations(w["org"].id):

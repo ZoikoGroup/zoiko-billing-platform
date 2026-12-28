@@ -605,6 +605,13 @@ class RulePackService(_VersionWorkflow):
         from app.modules.tax.regression.runner import require_current
 
         require_current(self.db, "rule_pack", row.id)       # Phase 7 PR 2: current regression report
+        self._require_signed_fixtures(row, "Approve")
+
+    def _require_signed_fixtures(self, row, action: str) -> None:
+        """28 Dec 2026, item 36: no approval and no publishing while a fixture is pending or rejected."""
+        from app.modules.tax.rule_pack_signoff import require_signed
+
+        require_signed(self.db, row, action)
 
     def _key_filter(self, row):
         return TaxRulePackVersion.code == row.code
@@ -739,6 +746,7 @@ class RulePackService(_VersionWorkflow):
         from app.modules.tax.activation import local_midnight_utc
 
         self._retention_check(row)
+        self._require_signed_fixtures(row, "Publish")        # publish now, schedule, and the scheduled activation
         pred = self.current_for(row)
         replacing = pred is not None and pred.valid_from == row.valid_from
         if pred is not None and not replacing and pred.valid_from is not None and (

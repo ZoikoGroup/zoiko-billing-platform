@@ -123,7 +123,7 @@ export function ScheduleInfo({ version }) {
 }
 
 export function CancelSchedule({ version, kind, user, stepUp, onChanged }) {
-  const nameOf = usePeopleNames();
+  const nameOf = usePeopleNames(version.people);
   const [asking, setAsking] = useState(null);
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
