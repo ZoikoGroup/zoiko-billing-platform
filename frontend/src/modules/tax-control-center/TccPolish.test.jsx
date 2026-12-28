@@ -22,6 +22,13 @@ vi.mock("./taxRegistryService", async (importOriginal) => ({
   ...Object.fromEntries(Object.keys(svc).map((k) => [k, (...args) => svc[k](...args)])),
 }));
 
+vi.mock("./rulePackReviewService", () => ({
+  getRuleComments: () => Promise.resolve({ items: [], rules: [], commentable: false }), addRuleComment: vi.fn(),
+  getPackFixtures: () => Promise.resolve({ fixtures: [], decisions: [] }), decideFixture: vi.fn(), signAllFixtures: vi.fn(),
+  getRulePackChecklist: () => Promise.resolve({ code_version: "1", fixtures: { total: 0, signed: 0, rejected: 0, pending: 0 },
+    regression_current: true, regression_problem: null, items: [{ key: "source:S16", label: "Source S16 approved", state: "FAILED", detail: "not in the source register" }] }),
+}));
+
 import TaxControlCenterPage from "./TaxControlCenterPage";
 import { CountryCell, CountryFilter, formatShortDateTime, resetPeopleCache } from "./shared";
 import { flagUrl } from "./flags";
@@ -229,6 +236,7 @@ describe("rule packs (items 22 and 23)", () => {
     fireEvent.click(within(table).getByRole("button", { name: /^Open .*#1$/ }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Newer code available: v3 — register a draft (also in code: v2)")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show all required facts" }));
     expect(within(dialog).getByText("Address is ambiguous")).toBeInTheDocument();
     expect(within(dialog).getByText("ADDRESS_AMBIGUOUS")).toBeInTheDocument();
     expect(within(dialog).getByText("From the beginning → open-ended")).toBeInTheDocument();

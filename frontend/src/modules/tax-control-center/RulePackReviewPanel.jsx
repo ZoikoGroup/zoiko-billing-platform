@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
-import { MessageSquare, PenLine } from "lucide-react";
+import { Lock, MessageSquare } from "lucide-react";
 
 import { Button, Field, FORM_CONTROL_CLASS } from "../../components/billing-ui";
 import { canApproveTaxRegistry, canReadTaxRegistry } from "./access";
-import { decideFixture, getPackFixtures, getRuleComments, addRuleComment } from "./rulePackReviewService";
-import { ActionBar, InlineError, MUTED, ReasonModal, STRONG, TaxStatusBadge, formatDateTime, useStepUp } from "./shared";
+import { decideFixture, getPackFixtures, getRuleComments, addRuleComment, signAllFixtures } from "./rulePackReviewService";
+import { ActionBar, DECISION_REASON_MIN, InlineError, MUTED, ReasonModal, STRONG, TaxStatusBadge, formatDateTime } from "./shared";
 
 import { platformRolesOf } from "../../config/roles";
-/* Part 1b: review of a draft rule pack inside the app. Comment threads per rule (tax_reviewer and tax_publisher),
- * and per fixture the expected and actual values side by side with Sign / Reject (tax_publisher only, MFA).
- * Shown only while the pack is not yet decided; the backend enforces every rule here and a signature never
+/* Review of a draft rule pack inside the app: comment threads per rule (tax_reviewer and tax_publisher), and per fixture the
+ * expected and actual values with Sign / Reject (tax_publisher only, MFA). Two sections of the panel (RulePackDetail.jsx)
+ * over one loader. Loaded only while the pack is not yet decided; the backend enforces every rule here and a signature never
  * publishes or activates a pack. */
 
 export const REVIEWABLE = ["PENDING_REVIEW", "VALIDATION_FAILED", "VALIDATED", "IN_APPROVAL"];
@@ -64,6 +64,20 @@ function ValueBox({ title, value, tone }) {
   );
 }
 
+const RULE_TONE = {
+  IMPLEMENTED: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  OTHER_VERSION: "border-amber-200 bg-amber-50 text-amber-900",
+};
+/** Whether THIS version implements the rule (item 31). */
+function RuleState({ rule }) {
+  if (!rule.implementation) return null;
+  return (
+    <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${RULE_TONE[rule.implementation.state] || "border-slate-200 bg-slate-50 text-slate-700"}`}>
+      {rule.implementation.label}
+    </span>
+  );
+}
+
 function CommentThread({ rule, comments, canComment, onAdd }) {
   const id = useId();
   const [text, setText] = useState("");
@@ -83,13 +97,17 @@ function CommentThread({ rule, comments, canComment, onAdd }) {
   };
   return (
     <li className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-      <h4 className={`text-sm font-semibold ${STRONG}`}>{rule.id} · {rule.topic}</h4>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className={`text-sm font-semibold ${STRONG}`}>{rule.id} · {rule.topic}</h4>
+        <RuleState rule={rule} />
+      </div>
       <p className={`text-xs ${MUTED}`}>{rule.statement}{rule.cited_value ? ` (source value: ${rule.cited_value})` : ""}</p>
+      {rule.implemented_by && <p className={`text-xs ${MUTED}`}>In code: {rule.implemented_by}</p>}
       {mine.length ? (
         <ul className="mt-2 space-y-1" aria-label={`Comments on ${rule.id}`}>
           {mine.map((c) => (
             <li key={c.id} className={`text-sm ${STRONG} ${c.parent_id ? "ml-5 border-l-2 border-slate-200 pl-2 dark:border-slate-700" : ""}`}>
-              <span className={`text-xs ${MUTED}`}>{c.actor_role === "tax_publisher" ? "Tax publisher" : "Tax reviewer"} #{c.actor_id}, {formatDateTime(c.at)}</span>
+              <span className={`text-xs ${MUTED}`}>{c.actor_label || "An unknown account"} · {c.actor_role === "tax_publisher" ? "Tax publisher" : "Tax reviewer"} · {formatDateTime(c.at)}</span>
               <br />{c.text}
               {canComment && !c.parent_id && (
                 <button type="button" className="ml-2 text-xs font-medium text-brand-700 underline dark:text-brand-300"
@@ -116,46 +134,71 @@ function CommentThread({ rule, comments, canComment, onAdd }) {
   );
 }
 
-function FixtureRow({ fixture, decision, user, pack, onDecide, busyKey }) {
-  const signReason = signBlockedReason(user, pack, fixture);
-  const rejectReason = rejectBlockedReason(user, pack);
+const FILTERS = [
+  { key: "all", label: "All", test: () => true },
+  { key: "pending", label: "Pending", test: (_f, d) => !d },
+  { key: "signed", label: "Signed", test: (_f, d) => d?.decision === "signed" },
+  { key: "rejected", label: "Rejected", test: (_f, d) => d?.decision === "rejected", optional: true },
+  { key: "disagree", label: "Disagree", test: (f) => !f.matches },
+];
+
+/** Fixtures "Sign all pending" may sign: no decision yet, and the code agrees with the expected values. */
+export function pendingToSign({ fixtures, decisions }) {
+  const latest = latestDecisions(decisions);
+  return fixtures.filter((f) => !latest[f.fixture_id] && f.matches);
+}
+
+const taxText = (v) => (v?.tax == null ? "no tax worked out" : `tax ${v.tax}`);
+
+function FixtureRow({ fixture, decision, blocked, onDecide, busyKey }) {
+  const [shown, setShown] = useState(!fixture.matches);
   const key = (a) => `${a}-${fixture.fixture_id}`;
+  const signReason = fixture.matches === false ? MISMATCH : null;
   return (
     <li className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className={`text-sm font-semibold ${STRONG}`}>{fixture.fixture_id} · {fixture.title}</h4>
-        {decision && <TaxStatusBadge status={decision.decision === "signed" ? "PASSED" : "FAILED"} />}
-      </div>
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
-        <ValueBox title="Expected (pending signature)" value={fixture.expected} tone="border-slate-200 dark:border-slate-700" />
-        <ValueBox title={fixture.code_version ? `Actual (version ${fixture.code_version} code today)` : "Actual (code today)"} value={fixture.actual}
-                  tone={fixture.matches ? "border-emerald-300 dark:border-emerald-700" : "border-red-300 dark:border-red-700"} />
+        {decision && <TaxStatusBadge status={decision.decision === "signed" ? "SIGNED" : "REJECTED"} />}
       </div>
       <p className={`mt-1 text-xs ${MUTED}`}>
-        {fixture.matches ? "Expected and actual agree." : "Expected and actual differ."}
-        {decision && ` Last decision: ${decision.decision} by #${decision.actor_id}, ${formatDateTime(decision.at)}${decision.reason ? ` (${decision.reason})` : ""}.`}
+        {fixture.matches ? `Expected and actual agree: ${taxText(fixture.expected)}.` : "Expected and actual differ."}
+        <button type="button" onClick={() => setShown((v) => !v)} aria-expanded={shown} aria-label={`${shown ? "Hide" : "Show"} values of ${fixture.fixture_id}`}
+          className="ml-2 font-semibold text-brand-700 underline dark:text-brand-300">{shown ? "Hide values" : "Show values"}</button>
       </p>
-      <div className="mt-2">
-        <ActionBar busyKey={busyKey} actions={[
-          { key: key("sign"), label: `Sign ${fixture.fixture_id}`, variant: "primary", reason: signReason,
-            onClick: () => onDecide(fixture, "sign") },
-          { key: key("reject"), label: `Reject ${fixture.fixture_id}`, reason: rejectReason,
-            onClick: () => onDecide(fixture, "reject") },
-        ]} />
-      </div>
+      {shown && (
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <ValueBox title={decision?.decision === "signed" ? "Expected (signed)" : "Expected (pending signature)"} value={fixture.expected} tone="border-slate-200 dark:border-slate-700" />
+          <ValueBox title={fixture.code_version ? `Actual (version ${fixture.code_version} code today)` : "Actual (code today)"} value={fixture.actual}
+                    tone={fixture.matches ? "border-emerald-300 dark:border-emerald-700" : "border-red-300 dark:border-red-700"} />
+        </div>
+      )}
+      {decision && (
+        <p className={`mt-1 text-xs ${MUTED}`}>
+          {decision.decision === "signed" ? "Signed" : "Rejected"} by {decision.actor_label || "an unknown account"}, {formatDateTime(decision.at)}{decision.reason ? `: ${decision.reason}` : ""}
+        </p>
+      )}
+      {!blocked && (
+        <div className="mt-2">
+          <ActionBar busyKey={busyKey} actions={[
+            { key: key("sign"), label: `Sign ${fixture.fixture_id}`, reason: signReason, hidden: decision?.decision === "signed", onClick: () => onDecide(fixture, "sign") },
+            { key: key("reject"), label: `Reject ${fixture.fixture_id}`, onClick: () => onDecide(fixture, "reject") },
+          ]} />
+        </div>
+      )}
     </li>
   );
 }
 
-export function RulePackReviewPanel({ pack, user }) {
-  const [data, setData] = useState({ comments: [], rules: [], commentable: false, fixtures: [], decisions: [] });
+const EMPTY = { comments: [], rules: [], commentable: false, fixtures: [], decisions: [] };
+
+/** The review of one version: its data, and the calls that change it. `version` goes up after each change. */
+export function useRulePackReview(pack, user, stepUp) {
+  const [data, setData] = useState(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
-  const [rejecting, setRejecting] = useState(null);
-  const stepUp = useStepUp();
-  const reviewable = REVIEWABLE.includes(pack.status);
-  const canRead = canReadTaxRegistry(platformRolesOf(user));
+  const [version, setVersion] = useState(0);
+  const available = REVIEWABLE.includes(pack.status) && canReadTaxRegistry(platformRolesOf(user));
 
   const load = useCallback(async () => {
     try {
@@ -167,59 +210,128 @@ export function RulePackReviewPanel({ pack, user }) {
       setError(err?.message || "Couldn't load the review.");
     } finally { setLoaded(true); }
   }, [pack.id]);
-  useEffect(() => { if (reviewable && canRead) load(); }, [reviewable, canRead, load]);
+  useEffect(() => { if (available) load(); else setData(EMPTY); }, [available, load]);
 
-  const summary = useMemo(() => reviewSummary(data.fixtures, data.decisions), [data]);
-  if (!reviewable || !canRead) return null;
-
-  const add = async (body) => { await addRuleComment(pack.id, body); await load(); };
-  const decide = async (fixture, decision, reason) => {
-    setBusy(`${decision}-${fixture.fixture_id}`); setError(null);
+  const record = async (key, fn) => {
+    setBusy(key); setError(null);
     try {
-      const done = await stepUp.run((body) => decideFixture(pack.id, fixture.fixture_id, { decision, ...(reason ? { reason } : {}), ...body }));
-      if (done) await load();
+      const done = await stepUp.run(fn);
+      if (done) { await load(); setVersion((n) => n + 1); }
     } catch (err) {
       setError(err?.message || "The decision was not recorded.");
     } finally { setBusy(null); }
   };
+  return {
+    data, loaded, error, busy, version, available,
+    addComment: async (body) => { await addRuleComment(pack.id, body); await load(); },
+    decide: (fixture, decision, reason) => record(`${decision}-${fixture.fixture_id}`,
+      (body) => decideFixture(pack.id, fixture.fixture_id, { decision, ...(reason ? { reason } : {}), ...body })),
+    signAll: (ids, reason) => record("sign-all", (body) => signAllFixtures(pack.id, { fixture_ids: ids, reason, ...body })),
+  };
+}
 
+const CLOSED = "The in-app review is closed for this version. Its signatures and comments are in the evidence export.";
+
+export function RulesSection({ review }) {
+  const [showEmpty, setShowEmpty] = useState(false);
+  const { data, loaded, available } = review;
+  if (!available) return <p className={`text-sm ${MUTED}`}>{CLOSED}</p>;
+  if (!loaded) return <p className={`text-sm ${MUTED}`}>Loading the review…</p>;
+  if (!data.rules.length) return <p className={`text-sm ${MUTED}`}>No draft rules are recorded for this pack&apos;s market.</p>;
+  const stated = data.rules.filter((r) => r.cited_value);
+  const empty = data.rules.filter((r) => !r.cited_value);
+  const threads = (rules) => (
+    <ul className="space-y-2">
+      {rules.map((r) => <CommentThread key={r.id} rule={r} comments={data.comments} canComment={data.commentable} onAdd={review.addComment} />)}
+    </ul>
+  );
+  const notes = empty.filter((r) => data.comments.some((c) => c.rule_id === r.id)).length;
   return (
-    <section aria-labelledby={`review-${pack.id}`} className="space-y-3">
-      <h3 id={`review-${pack.id}`} className={`flex items-center gap-1.5 text-sm font-bold ${STRONG}`}>
-        <PenLine size={15} aria-hidden="true" /> Review in the app
-      </h3>
-      <p className={`text-xs ${MUTED}`}>Comments and fixture signatures are recorded in the audit log as gate-04 evidence. A signature never approves or publishes the pack.</p>
+    <div className="space-y-3">
+      {threads(stated)}
+      {empty.length > 0 && (
+        <div>
+          <button type="button" onClick={() => setShowEmpty((v) => !v)} aria-expanded={showEmpty}
+            className="min-h-11 text-sm font-semibold text-brand-700 underline dark:text-brand-300">
+            {showEmpty ? "Hide" : "Show"} {empty.length} EMPTY rules (no value read from a source yet{notes ? `; ${notes} with comments` : ""})
+          </button>
+          {showEmpty && threads(empty)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function FixturesSection({ pack, user, review }) {
+  const [filter, setFilter] = useState("all");
+  const [rejecting, setRejecting] = useState(null);
+  const { data, loaded, error, busy, available } = review;
+  const latest = useMemo(() => latestDecisions(data.decisions), [data.decisions]);
+  const summary = useMemo(() => reviewSummary(data.fixtures, data.decisions), [data]);
+  if (!available) return <p className={`text-sm ${MUTED}`}>{CLOSED}</p>;
+  const blocked = rejectBlockedReason(user, pack);
+  const count = (f) => data.fixtures.filter((x) => f.test(x, latest[x.fixture_id])).length;
+  const current = FILTERS.find((f) => f.key === filter);
+  const rows = data.fixtures.filter((x) => current.test(x, latest[x.fixture_id]));
+  return (
+    <div className="space-y-3">
+      <p className={`text-xs ${MUTED}`}>Signatures are recorded in the audit log as gate-04 evidence. A signature never approves or publishes the pack.</p>
       <InlineError message={error} />
-      <p role="status" className={`text-sm font-medium ${STRONG}`}>
-        Review status: {summary.signed} signed, {summary.rejected} rejected, {summary.pending} pending
-      </p>
-      {!loaded && <p className={`text-sm ${MUTED}`}>Loading the review…</p>}
-      {loaded && (
+      {!loaded ? <p className={`text-sm ${MUTED}`}>Loading the review…</p> : (
         <>
-          <h4 className={`text-sm font-semibold ${STRONG}`}>Rules</h4>
-          {data.rules.length === 0 ? <p className={`text-sm ${MUTED}`}>No draft rules are recorded for this pack's market.</p> : (
-            <ul className="space-y-2">
-              {data.rules.map((r) => <CommentThread key={r.id} rule={r} comments={data.comments} canComment={data.commentable} onAdd={add} />)}
-            </ul>
+          <p role="status" className={`text-sm font-medium ${STRONG}`}>
+            Review status: {summary.signed} signed, {summary.rejected} rejected, {summary.pending} pending
+          </p>
+          {blocked && data.fixtures.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" disabled aria-describedby={`sign-blocked-${pack.id}`}>Sign or reject fixtures</Button>
+              <p id={`sign-blocked-${pack.id}`} className={`flex items-center gap-1.5 text-xs ${MUTED}`}><Lock size={13} aria-hidden="true" />{blocked}</p>
+            </div>
           )}
-          <h4 className={`text-sm font-semibold ${STRONG}`}>Fixtures</h4>
           {data.decisions.some((d) => d.stale) && (
-            <p className={`text-xs ${MUTED}`}>Earlier decisions made on another version's results are kept in the audit log and do not count here. Decide those fixtures again.</p>
+            <p className={`text-xs ${MUTED}`}>Earlier decisions made on another version&apos;s results are kept in the audit log and do not count here. Decide those fixtures again.</p>
           )}
           {data.fixtures.length === 0 ? <p className={`text-sm ${MUTED}`}>No signable fixture exists for this pack.</p> : (
-            <ul className="space-y-2">
-              {data.fixtures.map((f) => (
-                <FixtureRow key={f.fixture_id} fixture={f} decision={latestDecisions(data.decisions)[f.fixture_id]} user={user} pack={pack}
-                            busyKey={busy} onDecide={(fx, d) => (d === "reject" ? setRejecting(fx) : decide(fx, "sign"))} />
-              ))}
-            </ul>
+            <>
+              <div role="group" aria-label="Filter fixtures" className="flex flex-wrap gap-1.5">
+                {FILTERS.filter((f) => !f.optional || count(f) || filter === f.key).map((f) => (
+                  <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold max-sm:min-h-11 ${filter === f.key ? "border-brand-600 bg-brand-600 text-white" : `border-slate-200 dark:border-slate-700 ${STRONG}`}`}>
+                    {f.label} ({count(f)})
+                  </button>
+                ))}
+              </div>
+              {rows.length === 0 ? <p className={`text-sm ${MUTED}`}>No fixture matches this filter.</p> : (
+                <ul className="space-y-2" aria-label="Fixtures">
+                  {rows.map((f) => (
+                    <FixtureRow key={f.fixture_id} fixture={f} decision={latest[f.fixture_id]} blocked={blocked} busyKey={busy}
+                                onDecide={(fx, d) => (d === "reject" ? setRejecting(fx) : review.decide(fx, "sign"))} />
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </>
       )}
       <ReasonModal open={Boolean(rejecting)} busy={false} error={null} title={rejecting ? `Reject ${rejecting.fixture_id}` : ""}
                    submitLabel="Reject fixture" onCancel={() => setRejecting(null)}
-                   onSubmit={(reason) => { const f = rejecting; setRejecting(null); decide(f, "reject", reason); }} />
-      {stepUp.modal}
-    </section>
+                   onSubmit={(reason) => { const f = rejecting; setRejecting(null); review.decide(f, "reject", reason); }} />
+    </div>
+  );
+}
+
+/** One confirmation that lists every fixture, one reason, one audit entry each (item 33). */
+export function SignAllModal({ open, fixtures, onCancel, onSubmit }) {
+  return (
+    <ReasonModal open={open} busy={false} error={null} minLength={DECISION_REASON_MIN}
+                 title={`Sign ${fixtures.length} pending fixture${fixtures.length === 1 ? "" : "s"}`} submitLabel="Sign all listed"
+                 description="You sign every fixture listed here. Each gets its own audit entry with this reason. Signing needs MFA."
+                 onCancel={onCancel} onSubmit={(reason) => onSubmit(reason, fixtures.map((f) => f.fixture_id))}>
+      <ul className={`max-h-64 space-y-1 overflow-y-auto text-sm ${STRONG}`} aria-label="Fixtures to sign" tabIndex={0}>
+        {fixtures.map((f) => (
+          <li key={f.fixture_id}><strong>{f.fixture_id}</strong> · {f.title} <span className={`text-xs ${MUTED}`}>({taxText(f.expected)})</span></li>
+        ))}
+      </ul>
+    </ReasonModal>
   );
 }

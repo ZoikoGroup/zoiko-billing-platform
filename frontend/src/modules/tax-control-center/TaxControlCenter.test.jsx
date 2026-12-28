@@ -33,6 +33,13 @@ vi.mock("./taxRegistryService", async (importOriginal) => ({
 }));
 
 
+vi.mock("./rulePackReviewService", () => ({
+  getRuleComments: () => Promise.resolve({ items: [], rules: [], commentable: false }), addRuleComment: vi.fn(),
+  getPackFixtures: () => Promise.resolve({ fixtures: [], decisions: [] }), decideFixture: vi.fn(), signAllFixtures: vi.fn(),
+  getRulePackChecklist: () => Promise.resolve({ code_version: "1", fixtures: { total: 0, signed: 0, rejected: 0, pending: 0 },
+    regression_current: true, regression_problem: null, items: [{ key: "source:S16", label: "Source S16 approved", state: "FAILED", detail: "not in the source register" }] }),
+}));
+
 import TaxControlCenterPage from "./TaxControlCenterPage";
 import { gateProblems, mandatoryGates } from "./gates";
 import { previewUtc } from "./ScheduleControls";
@@ -564,7 +571,8 @@ describe("rule packs", () => {
     expect((await screen.findAllByText(/not in the source register/)).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Register draft" }));
     await waitFor(() => expect(svc.registerRulePack).toHaveBeenCalledWith({ code: "AU-GST-DOMESTIC-SERVICES" }));
-    expect(await screen.findByText(/Source S16 approved/)).toBeInTheDocument();     // checklist beside the pack
+    fireEvent.click(await screen.findByRole("button", { name: /^Checklist/ }));
+    expect(await screen.findByText("Source S16 approved")).toBeVisible();           // the version's own live checklist
   });
 
   it("shows the sign-off checklist and approves with step-up", async () => {
@@ -574,8 +582,8 @@ describe("rule packs", () => {
     renderAt("/super-admin/tax/rule-packs");
     fireEvent.click(await screen.findByRole("button", { name: "Open #12" }));
     const dialog = await screen.findByRole("dialog", { name: "Rule pack #12" });
-    expect(within(dialog).getByText(/Tax lead sign-off checklist/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/ARCH-T05 \(£100 net → £20 VAT → £120 gross/)).toBeInTheDocument();
+    fireEvent.click(await within(dialog).findByRole("button", { name: /^Checklist/ }));
+    expect(await within(dialog).findByRole("list", { name: "Sign-off checklist" })).toHaveTextContent("Source S16 approved");
     const approve = within(dialog).getByRole("button", { name: "Approve" });
     await waitFor(() => expect(approve).toBeEnabled());
     fireEvent.click(approve);

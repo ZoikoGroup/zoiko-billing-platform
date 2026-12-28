@@ -17,10 +17,10 @@ Where a source could not be read by engineering the value is **EMPTY**: it was n
 
 | Rule | Topic | Draft value | Cited source | In code today | Fixtures that depend on it |
 |---|---|---|---|---|---|
-| UK-R01 | standard rate | 20% | UK-01 (VERIFIED); UK-02 (VERIFIED) | GB-VAT-DOMESTIC-SERVICES v1, v2 (GENERAL -> STANDARD; the rate is a published registry row, never in code) | DRAFT-UK-001, DRAFT-UK-002, DRAFT-UK-005, DRAFT-UK-006, DRAFT-UK-007, DRAFT-UK-008 |
-| UK-R02 | reduced rate | 5% | UK-01 (VERIFIED); UK-02 (VERIFIED) | GB-VAT-DOMESTIC-SERVICES v2 (REDUCED) | DRAFT-UK-001, DRAFT-UK-002, DRAFT-UK-005, DRAFT-UK-006, DRAFT-UK-007, DRAFT-UK-008 |
-| UK-R03 | zero rate | 0% | UK-01 (VERIFIED); UK-02 (VERIFIED) | GB-VAT-DOMESTIC-SERVICES v2 (ZERO_RATED, needs a published row that states 0) | DRAFT-UK-001, DRAFT-UK-002, DRAFT-UK-005, DRAFT-UK-006, DRAFT-UK-007, DRAFT-UK-008 |
-| UK-R04 | exempt | **EMPTY** | UK-02 (VERIFIED) | GB-VAT-DOMESTIC-SERVICES v2 (EXEMPT, needs a published row that states 0) | DRAFT-UK-001 |
+| UK-R01 | standard rate | 20% | UK-01 (VERIFIED); UK-02 (VERIFIED) | GB-VAT-DOMESTIC-SERVICES v1, v2, v3 (GENERAL -> STANDARD; the rate is a published registry row, never in code) | DRAFT-UK-001, DRAFT-UK-002, DRAFT-UK-005, DRAFT-UK-006, DRAFT-UK-007, DRAFT-UK-008 |
+| UK-R02 | reduced rate | 5% | UK-01 (VERIFIED); UK-02 (VERIFIED) | GB-VAT-DOMESTIC-SERVICES v2, v3 (REDUCED) | DRAFT-UK-001, DRAFT-UK-002, DRAFT-UK-005, DRAFT-UK-006, DRAFT-UK-007, DRAFT-UK-008 |
+| UK-R03 | zero rate | 0% | UK-01 (VERIFIED); UK-02 (VERIFIED) | GB-VAT-DOMESTIC-SERVICES v2, v3 (ZERO_RATED, needs a published row that states 0) | DRAFT-UK-001, DRAFT-UK-002, DRAFT-UK-005, DRAFT-UK-006, DRAFT-UK-007, DRAFT-UK-008 |
+| UK-R04 | exempt | **EMPTY** | UK-02 (VERIFIED) | GB-VAT-DOMESTIC-SERVICES v2, v3 (EXEMPT, needs a published row that states 0) | DRAFT-UK-001 |
 | UK-R05 | place of supply, B2B | where the customer belongs | UK-06 (VERIFIED) | NOT_IMPLEMENTED | DRAFT-UK-003 |
 | UK-R06 | place of supply, B2C | where the supplier belongs | UK-06 (VERIFIED) | GB-VAT-DOMESTIC-SERVICES (UK seller, UK buyer only) | DRAFT-UK-003 |
 | UK-R07 | reverse charge, B2B | almost all B2B services except exempt | UK-08 (VERIFIED) | NOT_IMPLEMENTED | DRAFT-UK-003 |

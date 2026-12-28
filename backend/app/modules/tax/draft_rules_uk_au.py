@@ -4,7 +4,7 @@ Draft prepared by engineering - not tax advice - pending Tax Lead review.
 
 This is a REVIEW artifact, not an engine input. Nothing in the determination path imports it, so it can never change a
 calculation (a test proves that). The native packs it describes (``GB-VAT-DOMESTIC-SERVICES`` and
-``AU-GST-DOMESTIC-SERVICES``, versions 1 and 2) already exist in ``rule_packs/``; they hold no rates, and they are
+``AU-GST-DOMESTIC-SERVICES``, GB versions 1 to 3, AU versions 1 and 2) already exist in ``rule_packs/``; they hold no rates, and they are
 unusable until the Tax Lead publishes them through the maker-checker flow (RulePackService).
 
 Every rule cites rows of ``docs/tax-implementation/sources/SOURCE_REGISTER.csv``. ``cited_value`` is copied only from a
@@ -28,14 +28,14 @@ NI = "NOT_IMPLEMENTED"
 DRAFT_RULES: List[dict] = [
     # ── United Kingdom ──
     _r("UK-R01", "GB", "standard rate", "Services in the standard-rated category are charged at the standard rate.", "20%",
-       ["UK-01", "UK-02"], f"{UK_PACK} v1, v2 (GENERAL -> STANDARD; the rate is a published registry row, never in code)",
+       ["UK-01", "UK-02"], f"{UK_PACK} v1, v2, v3 (GENERAL -> STANDARD; the rate is a published registry row, never in code)",
        "Source quote: 'Standard rate | 20% | Most goods and services'; 20% since 4 January 2011."),
     _r("UK-R02", "GB", "reduced rate", "Services in the reduced-rated category are charged at the reduced rate.", "5%",
-       ["UK-01", "UK-02"], f"{UK_PACK} v2 (REDUCED)", "Which services qualify comes from UK-02; the Tax Lead assigns tax codes."),
+       ["UK-01", "UK-02"], f"{UK_PACK} v2, v3 (REDUCED)", "Which services qualify comes from UK-02; the Tax Lead assigns tax codes."),
     _r("UK-R03", "GB", "zero rate", "Services in the zero-rated category are zero-rated: 0% with a legal reason, not 'no tax'.", "0%",
-       ["UK-01", "UK-02"], f"{UK_PACK} v2 (ZERO_RATED, needs a published row that states 0)"),
+       ["UK-01", "UK-02"], f"{UK_PACK} v2, v3 (ZERO_RATED, needs a published row that states 0)"),
     _r("UK-R04", "GB", "exempt", "Exempt services are exempt: a distinct outcome from zero-rated.", None,
-       ["UK-02"], f"{UK_PACK} v2 (EXEMPT, needs a published row that states 0)", "No rate; the category list is on UK-02."),
+       ["UK-02"], f"{UK_PACK} v2, v3 (EXEMPT, needs a published row that states 0)", "No rate; the category list is on UK-02."),
     _r("UK-R05", "GB", "place of supply, B2B", "B2B services: the place of supply is where the customer belongs.",
        "where the customer belongs", ["UK-06"], NI, "A UK seller to a non-UK business is outside this pack (NOT_DETERMINED). The Tax Lead decides the out-of-scope treatment and evidence."),
     _r("UK-R06", "GB", "place of supply, B2C", "B2C services: the place of supply is where the supplier belongs (general rule).",
