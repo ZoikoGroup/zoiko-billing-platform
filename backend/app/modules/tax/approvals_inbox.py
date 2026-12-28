@@ -53,14 +53,18 @@ def _staged_rates(db: Session, user) -> list:
             "kind": "staged_rate", "id": row.id,
             "title": f"{component} {row.tax_code}/{row.product_scope} {rate} from {row.valid_from or '?'}",
             "submitted_by": maker, "submitted_at": _iso(change.submitted_at if change else None),
-            "can_approve": can, "reason_if_not": why,
+            "can_approve": can, "reason_if_not": why, "summary": None,             # the title already says all of it
+            "reason": change.approval_request.reason if change and change.approval_request else None,
         })
     return items
 
 
 def _versions(db: Session, user, model, kind: str, title) -> list:
+    from app.modules.super_admin.models import ApprovalRequest
+
     items = []
     for row in db.query(model).filter(model.status == PlatformVersionStatus.IN_APPROVAL).all():
+        request = db.get(ApprovalRequest, row.approval_request_id) if row.approval_request_id else None
         can, why = _verdict(user, {row.maker_user_id, row.created_by_user_id} - {None})
         if can and kind == "rule_pack":                      # item 36: every fixture signed first
             from app.modules.tax.rule_pack_signoff import signoff_problem
@@ -70,9 +74,44 @@ def _versions(db: Session, user, model, kind: str, title) -> list:
         items.append({
             "kind": kind, "id": row.id, "title": title(row),
             "submitted_by": row.maker_user_id, "submitted_at": _iso(row.submitted_at),
-            "can_approve": can, "reason_if_not": why,
+            "can_approve": can, "reason_if_not": why, "reason": request.reason if request is not None else None,
+            **_contents(db, kind, row),
         })
     return items
+
+
+def _short(codes: list, most: int = 6) -> str:
+    return ", ".join(codes[:most]) + (f" and {len(codes) - most} more" if len(codes) > most else "")
+
+
+def _contents(db: Session, kind: str, row) -> dict:
+    """28 Dec 2026, item 50: what is inside, so two similar rows are never confused. ``summary`` is the row's text."""
+    if kind == "tax_code_set":
+        from app.modules.tax.draft_hygiene import code_set_changes
+
+        c = code_set_changes(db, row)
+        n = len(c["codes"])
+        # Removed codes are never shortened: they are what an approver must not miss.
+        parts = [f"Removes: {', '.join(c['removed']) or 'none'}", f"Adds: {_short(c['added']) or 'none'}"]
+        if c["changed"]:
+            parts.append(f"Changes: {_short(c['changed'])}")
+        return {"changes": c, "summary": f"{row.code} v{row.version} · {n} code{'' if n == 1 else 's'}: {_short(c['codes'])}"
+                                         f" · {' / '.join(parts)}"}
+    if kind == "market_availability":
+        from app.modules.tax.enums import TRANSACTION_CLASS_LABELS
+
+        market = " ".join(str(v) for v in (row.jurisdiction.code if row.jurisdiction else row.jurisdiction_id,
+                                           row.tax_type.code if row.tax_type else row.tax_type_id))
+        what = TRANSACTION_CLASS_LABELS[row.transaction_class].replace(" (such as software or SaaS)", "")
+        return {"summary": f"Market availability #{row.id} · {market} · {what}"}
+    if kind == "rule_pack":
+        from app.modules.tax.rule_pack_signoff import fixture_counts
+
+        c = fixture_counts(db, row)
+        markets = [f"{m.get('jurisdiction_code')} {m.get('tax_type')}" for m in row.markets or []]
+        signed = f"{c['signed']} of {c['total']} fixtures signed" if c["total"] else "no fixtures to sign"
+        return {"summary": f"{row.code} v{row.version} · {_short(markets, 3)} · {signed}"}
+    return {"summary": None}
 
 
 def _availability_title(row) -> str:
