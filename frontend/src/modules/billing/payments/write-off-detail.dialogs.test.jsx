@@ -7,11 +7,13 @@ import { AuthProvider } from "../../../context/AuthContext";
 // (rebuilt on the shared billing-ui Modal).
 
 const mockGet = vi.fn();
+const mockDownloadPdf = vi.fn();
 const mockReverse = vi.fn();
 const mockCancel = vi.fn();
 
 vi.mock("../../../service/billingService", () => ({
   writeOffApi: {
+    downloadPdf: (...args) => mockDownloadPdf(...args),
     get: (...args) => mockGet(...args),
     getTimeline: () => Promise.resolve({ entries: [] }),
     getCustomerSummary: () => Promise.resolve(null),
@@ -95,5 +97,18 @@ describe("WriteOffDetailPage dialogs", () => {
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(mockCancel).not.toHaveBeenCalled();
+  });
+});
+
+describe("WriteOffDetailPage — Download", () => {
+  it("saves the server's PDF, the one the email attaches, and says so when it fails", async () => {
+    await loadPage();
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(mockDownloadPdf).toHaveBeenCalledWith(7, "WO-0007.pdf"));
+
+    mockDownloadPdf.mockRejectedValueOnce(new Error("The PDF could not be downloaded."));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    expect(await screen.findByText("The PDF could not be downloaded.")).toBeInTheDocument();
   });
 });

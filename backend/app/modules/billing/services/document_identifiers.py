@@ -23,11 +23,47 @@ def _invoice_seller_entity_id(db: Session, organization_id: int, document) -> Op
         return entity_id
     invoice_id = getattr(document, "invoice_id", None)
     if not invoice_id:
-        return None
+        return _money_entity_id(db, organization_id, document)
     from app.modules.billing.models import Invoice
 
     return (db.query(Invoice.seller_entity_id)
             .filter(Invoice.id == invoice_id, Invoice.organization_id == organization_id).scalar())
+
+
+def _money_entity_id(db: Session, organization_id: int, document) -> Optional[int]:
+    """The company behind a refund or a write-off that names no invoice (item 102): the one of its credit note, else of the
+    invoices its payment was put against, else of this customer's issued invoices in the same currency (a completed refund
+    removes the payment's allocations). Two companies there: the customer's "Billed by", else None (Billing Settings); a
+    company is never guessed between two. No invoice at all: "Billed by", else the organization's default company."""
+    from app.modules.billing.models import (BillingCustomer, CreditNote, Invoice, InvoiceStatus, PaymentAllocation, Refund,
+                                            WriteOff)
+    from app.modules.tax.models import SellerLegalEntity
+
+    if not isinstance(document, (Refund, WriteOff)):
+        return None
+    default_id = db.query(SellerLegalEntity.id).filter(SellerLegalEntity.organization_id == organization_id,
+                                                       SellerLegalEntity.is_default.is_(True)).scalar()
+    if getattr(document, "credit_note_id", None):
+        note = db.query(CreditNote).filter(CreditNote.id == document.credit_note_id,
+                                           CreditNote.organization_id == organization_id).first()
+        found = _invoice_seller_entity_id(db, organization_id, note) if note is not None else None
+        if found or (note is not None and note.invoice_id):
+            return found or default_id
+    sellers = set()
+    if getattr(document, "payment_id", None):
+        sellers = {s or default_id for (s,) in db.query(Invoice.seller_entity_id).join(
+            PaymentAllocation, PaymentAllocation.invoice_id == Invoice.id).filter(
+            Invoice.organization_id == organization_id, PaymentAllocation.payment_id == document.payment_id).distinct()}
+    if not sellers:
+        sellers = {s or default_id for (s,) in db.query(Invoice.seller_entity_id).filter(
+            Invoice.organization_id == organization_id, Invoice.customer_id == document.customer_id,
+            Invoice.currency == document.currency, Invoice.deleted_at.is_(None),
+            Invoice.status.notin_([InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED])).distinct()}
+    if len(sellers) == 1:
+        return sellers.pop()
+    billed_by = db.query(BillingCustomer.billed_by_entity_id).filter(
+        BillingCustomer.id == document.customer_id, BillingCustomer.organization_id == organization_id).scalar()
+    return billed_by or (None if sellers else default_id)
 
 
 def seller_tax_lines(db: Optional[Session], organization_id: Optional[int], document, already_printed=()) -> List[str]:

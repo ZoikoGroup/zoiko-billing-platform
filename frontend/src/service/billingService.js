@@ -718,6 +718,7 @@ export const creditNoteApi = {
 };
 
 export const refundApi = {
+  downloadPdf: (id, filename) => downloadPdf(`${ENDPOINTS.REFUND(id)}/pdf`, filename || `refund-${id}.pdf`),
   list: (params) => api.get(buildUrl(ENDPOINTS.REFUNDS, params)),
   get: (id) => api.get(ENDPOINTS.REFUND(id)),
   create: (data) => api.post(ENDPOINTS.REFUNDS, data),
@@ -752,6 +753,7 @@ export const refundApi = {
 };
 
 export const writeOffApi = {
+  downloadPdf: (id, filename) => downloadPdf(`${ENDPOINTS.WRITE_OFF(id)}/pdf`, filename || `write-off-${id}.pdf`),
   list: (params) => api.get(buildUrl(ENDPOINTS.WRITE_OFFS, params)),
   get: (id) => api.get(ENDPOINTS.WRITE_OFF(id)),
   create: (data) => api.post(ENDPOINTS.WRITE_OFFS, data),

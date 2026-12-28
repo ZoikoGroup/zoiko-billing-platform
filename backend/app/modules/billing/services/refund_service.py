@@ -621,6 +621,23 @@ class RefundService:
             **result,
         }
 
+    def _render_pdf(self, refund, customer, organization_id: int) -> bytes:
+        """The one PDF of this record: the email attachment and the Download button (item 102)."""
+        from app.modules.billing.services.pdf_service import generate_refund_pdf
+        from app.modules.billing.services.settings_service import BillingConfigurationService
+        org_config = BillingConfigurationService(self.db).get_configuration(organization_id)
+        return generate_refund_pdf(refund, customer, org_config, db=self.db)
+
+    @staticmethod
+    def _pdf_filename(refund) -> str:
+        return f"{refund.refund_number or f'refund-{refund.id}'}.pdf"
+
+    def get_pdf(self, refund_id: int, organization_id: int) -> tuple:
+        """(content, filename) for the Download button."""
+        refund = self.repo.get_by_id(refund_id, organization_id)
+        customer = self.customer_service.get_customer(refund.customer_id, organization_id)
+        return self._render_pdf(refund, customer, organization_id), self._pdf_filename(refund)
+
     def _send_email_best_effort(
         self, refund: Refund, organization_id: int, actor_id: int, trigger: str,
         raise_on_missing_email: bool = False,
@@ -637,10 +654,7 @@ class RefundService:
 
         pdf_bytes = None
         try:
-            from app.modules.billing.services.pdf_service import generate_refund_pdf
-            from app.modules.billing.services.settings_service import BillingConfigurationService
-            org_config = BillingConfigurationService(self.db).get_configuration(organization_id)
-            pdf_bytes = generate_refund_pdf(refund, customer, org_config)
+            pdf_bytes = self._render_pdf(refund, customer, organization_id)
         except Exception as e:
             logger.warning("Failed to generate PDF for refund %d, sending without attachment: %s", refund.id, e)
 
@@ -658,7 +672,7 @@ class RefundService:
                 organization_id=organization_id,
                 db=self.db,
                 pdf_bytes=pdf_bytes,
-                pdf_filename=f"{refund.refund_number or f'refund-{refund.id}'}.pdf",
+                pdf_filename=self._pdf_filename(refund),
                 # BUG-15: one dedupe key per refund send. Without it the email engine keyed on
                 # template+recipient, so every refund email after the first to a customer
                 # was dropped as a duplicate. The automatic send is idempotent per record;

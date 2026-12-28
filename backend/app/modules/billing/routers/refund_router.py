@@ -28,6 +28,7 @@ from app.modules.billing.schemas import (
     RefundTimelineResponse,
     RefundUpdate,
 )
+from app.modules.billing.utils.pdf_response import pdf_response
 
 router = APIRouter(prefix="/refunds", tags=["🧾 Refunds"])
 
@@ -361,6 +362,16 @@ def send_refund_email_endpoint(
     return svc.send_refund_via_email(
         refund_id=refund_id, organization_id=current_user.organization_id, sent_by=current_user.id,
     )
+
+
+@router.get("/{refund_id}/pdf", summary="The refund as a PDF, the same one its email attaches")
+def download_refund_pdf(
+    refund_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    content, filename = RefundService(db).get_pdf(refund_id, current_user.organization_id)
+    return pdf_response(content, filename)
 
 
 @router.get("/{refund_id}/status-history", response_model=list[RefundStatusHistoryResponse])
