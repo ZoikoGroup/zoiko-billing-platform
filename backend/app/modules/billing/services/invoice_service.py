@@ -2151,7 +2151,7 @@ class InvoiceService:
                 "currency_position": prefs["position"],
                 # Tax tab: label printed beside tax ("GST"), and the Invoicing
                 # watermark / template the page renders.
-                "tax_label": prefs["tax_label"],
+                "tax_label": branding.get("tax_name") or prefs["tax_label"],
                 "hide_tax_column": prefs["hide_tax_column"],
                 "watermark": prefs["watermark"],
                 "template": prefs["template"],

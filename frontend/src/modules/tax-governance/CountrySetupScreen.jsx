@@ -256,7 +256,7 @@ export function CountrySetupScreen({ user }) {
 
 function CompanyStep({ id, data, companies, entityId, setEntityId, editable, country, onDone }) {
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ legal_name: "", entity_code: "", address_line1: "", city: "", postal_code: "" });
+  const [form, setForm] = useState({ legal_name: "", entity_code: "", address_line1: "", city: "", postal_code: "", contact_email: "", contact_phone: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const company = data.company;
@@ -266,7 +266,7 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
   const save = async () => {
     setBusy(true); setError(null);
     try {
-      const row = await createLegalEntity({ ...form, country_code: country });
+      const row = await createLegalEntity({ ...Object.fromEntries(Object.entries(form).filter(([, v]) => v !== "")), country_code: country });
       setAdding(false); onDone(row.id);
     } catch (e) { setError(describeError(e, "The company could not be added.")); }
     finally { setBusy(false); }
@@ -303,6 +303,12 @@ function CompanyStep({ id, data, companies, entityId, setEntityId, editable, cou
               </FullLabelSelect>
             </Field>
           )}
+          {[["contact_email", "Contact email (optional)"], ["contact_phone", "Contact phone (optional)"]].map(([k, label]) => (
+            <Field key={k} label={label} htmlFor={`${id}-${k}`}>
+              <input id={`${id}-${k}`} className={FORM_CONTROL_CLASS} type={k === "contact_email" ? "email" : "tel"} value={form[k]}
+                onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} />
+            </Field>
+          ))}
           <div className="flex items-end gap-2 sm:col-span-2">
             <Button type="submit" variant="primary" loading={busy}>Add company</Button>
             <Button onClick={() => setAdding(false)}>Cancel</Button>

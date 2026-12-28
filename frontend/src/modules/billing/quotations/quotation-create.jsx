@@ -796,7 +796,7 @@ export default function QuotationCreateWizardPage({ onClose, onCreated }) {
         </button>
       </div>
       {quoteGoverned && <GovernedTaxNote lines={items} documentLabel="quotation" taxWord={taxWord} />}
-      {!quoteGoverned && <TaxReadinessWarning currency={form.currency} lines={items.filter((i) => i.description || i.product_id)}
+      {!quoteGoverned && !sellerEntities.loading && !sellerEntities.error && <TaxReadinessWarning currency={form.currency} lines={items.filter((i) => i.description || i.product_id)}
         onReadiness={(r) => { defaultTaxRef.current = r?.configured ? Number(r.default_rate) || 0 : 0; }} />}
       <CreditLimitWarning customerId={form.customer_id} amount={totals.total} currency={form.currency} documentLabel="quote" />
       <ProductSelector

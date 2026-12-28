@@ -695,3 +695,116 @@ def test_10b_the_indian_companys_own_invoice_still_prints_the_organizations_deta
     for part in ("Zoiko Test India Pvt Ltd", "12 MG Road", "29ABCDE1234F1Z5", "+91 80 5550 0100", "accounts@india.example.com"):
         assert part in s, (part, s)
     assert "Zoiko Test UK Ltd" not in s
+
+
+# ── items 83 to 90: the wizard's estimate, contact details, tax name ─────────────────────────────────────────────
+
+def estimate(w, cust, rows, *, who="maker", seller=None, currency="GBP", code=200, **over):
+    items = [{k: i.get(k) for k in ("product_id", "quantity", "unit_price", "discount_percentage", "is_tax_inclusive") if k in i}
+             for i in lines(w, *rows)]
+    return ok(w.as_(who).post(f"{T}/invoices/estimate", json={
+        "customer_id": cust["id"], "seller_entity_id": seller or w.uk1.id, "currency": currency, "tax_date": TODAY.isoformat(),
+        "items": items, **over}), code)
+
+
+def _row_counts(w):
+    from app.modules.billing.models import InvoiceItem
+    from app.modules.tax.quote_models import TaxQuote
+
+    w.db.expire_all()
+    return tuple(w.db.query(m).count() for m in (Invoice, InvoiceItem, TaxQuote))
+
+
+def test_11_the_estimate_equals_the_saved_invoice_and_stores_nothing(uk):
+    cust = customer(uk)
+    rows = [("SaaS", "33.33", "3", {"discount_percentage": "10"}), ("Setup fee", "50.55", "1"), ("SaaS", "0.03", "1")]
+    before = _row_counts(uk)
+    e = estimate(uk, cust, rows, discount_percentage="5")
+    assert (e["action"], e["tax_word"], e["reason"]) == ("estimated", "VAT", None)
+    assert _row_counts(uk) == before
+    inv_id, q = draft(uk, cust, rows, discount_percentage="5")
+    assert {k: D(v) for k, v in e["totals"].items()} == {k: D(v) for k, v in q["totals"].items()}
+    assert [(D(a["rate"]), D(a["tax_amount"]), D(a["line_total"])) for a in e["lines"]] == [
+        (D(b["effective_rate"]), D(b["tax_amount"]), D(b["line_total"])) for b in q["lines"]]
+    plain = estimate(uk, cust, [("SaaS", "100.00", "1")])
+    assert (D(plain["totals"]["tax_amount"]), D(plain["totals"]["total_amount"])) == (D("20"), D("120"))
+
+
+def test_11b_an_estimate_that_cannot_be_worked_out_says_why_and_is_never_zero(x):
+    cust = customer(x)
+    e = estimate(x, cust, [("Setup fee", "50.00", "1")])                    # no approved tax code yet
+    assert (e["action"], e["totals"], e["lines"]) == ("held", None, []) and e["reason"] and e["next_steps"]
+    assert estimate(x, cust, [("SaaS", "10.00", "1")], currency="USD")["action"] == "held"
+    primary = LegalEntityService(x.db).get_default_entity(x.org_id)
+    manual = estimate(x, cust, [("SaaS", "10.00", "1")], seller=primary.id)
+    assert (manual["action"], manual["totals"], manual["tax_word"]) == ("not_governed", None, None)
+
+
+def test_11c_an_estimate_needs_the_same_permission_as_a_quote_and_stays_inside_the_organization(uk):
+    cust = customer(uk)
+    other = make_organization(uk.db, code="OTHER", name="Other Org")
+    _user(uk.db, "other@example.com", UserRole.BILLING_ADMIN, other.id)
+    _user(uk.db, "viewer@example.com", UserRole.AUDITOR, uk.org_id)
+    uk.db.commit()
+    assert estimate(uk, cust, [("SaaS", "10.00", "1")], who="other")["action"] == "not_governed"
+    body = {"customer_id": cust["id"], "seller_entity_id": uk.uk1.id, "currency": "GBP", "tax_date": TODAY.isoformat(),
+            "items": [{"quantity": "1", "unit_price": "10"}]}
+    assert uk.as_("viewer").post(f"{T}/invoices/estimate", json=body).status_code == 403
+
+
+def test_12_the_companys_own_contact_details_are_printed_and_can_be_removed(uk):
+    uid, c = uk.uk1.id, uk.as_("admin")
+    out = ok(c.patch(f"{T}/legal-entities/{uid}", json={"contact_email": " billing@uk.example.com ", "contact_phone": "+44 20 7946 0000"}))
+    assert (out["contact_email"], out["contact_phone"]) == ("billing@uk.example.com", "+44 20 7946 0000")
+    inv_id = sent(uk, customer(uk), [("SaaS", "100.00", "1")])
+    mail = uk.mails[-1]
+    for content in (mail.pdf, download(uk, "invoices", inv_id)):
+        seller_is_uk1(content)
+        assert "billing@uk.example.com" in content and "+44 20 7946 0000" in content
+    seller_is_uk1(mail.text)
+    assert "mailto:billing@uk.example.com" in mail.html and "+44 20 7946 0000" in mail.text and mail.reply_to == "billing@uk.example.com"
+
+    c = uk.as_("admin")
+    out = ok(c.patch(f"{T}/legal-entities/{uid}", json={"contact_email": None, "contact_phone": ""}))
+    assert (out["contact_email"], out["contact_phone"]) == (None, None)
+    pdf = download(uk, "invoices", inv_id)
+    seller_is_uk1(pdf)                                                      # none, not the organization's
+    assert "uk.example.com" not in pdf and "7946" not in pdf
+
+
+@pytest.mark.parametrize("body", [{"contact_email": "not an email"}, {"contact_email": "a@example.com, b@example.com"},
+                                  {"contact_phone": "call us"}, {"contact_phone": "<b>1</b>"}])
+def test_12b_a_contact_detail_that_is_not_one_is_refused(uk, body):
+    assert uk.as_("admin").patch(f"{T}/legal-entities/{uk.uk1.id}", json=body).status_code == 422
+
+
+def test_13_the_emails_and_the_public_page_use_the_companys_tax_name(uk):
+    from app.modules.billing.services.invoice_service import InvoiceService
+
+    inv_id = sent(uk, customer(uk), [("SaaS", "100.00", "1")])
+    text = uk.mails[-1].text
+    assert re.search(r"RATE DISC VAT AMOUNT", text) and re.search(r"VAT £?20\.00", text), text
+    assert not re.search(r"\bTax\b|\bTAX\b|\bGST\b", text), text
+    link = ok(uk.as_("maker").get(f"{INV}/{inv_id}/public-link"))
+    token = re.search(r"/invoice/([^/?\s\"']+)", str(link)).group(1)
+    assert InvoiceService(uk.db).get_public_invoice(token)["display"]["tax_label"] == "VAT"
+
+
+def test_13b_the_tax_name_follows_the_companys_country_and_manual_organizations_keep_theirs():
+    from app.services.email_service import _render_invoice_totals_html, _render_quote_items_html, _render_quote_totals_html
+
+    for word in ("VAT", "GST"):
+        assert f">{word}<" in _render_invoice_totals_html("1", "2", "", "3", "GBP", tax_label=word)
+        assert f">{word}<" in _render_quote_totals_html("1", "", "2", "3", "GBP", tax_label=word)
+        assert f">{word}<" in _render_quote_items_html([], "GBP", word)
+    assert ">Tax<" in _render_invoice_totals_html("1", "2", "", "3", "INR") and ">TAX<" in _render_quote_items_html([], "INR")
+
+
+def test_14_the_contact_columns_are_optional_and_the_migration_is_the_only_head(uk):
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import inspect
+
+    cols = {c["name"]: c for c in inspect(uk.db.get_bind()).get_columns("seller_legal_entities")}
+    assert cols["contact_email"]["nullable"] and cols["contact_phone"]["nullable"]
+    assert len(ScriptDirectory.from_config(Config("alembic.ini")).get_heads()) == 1

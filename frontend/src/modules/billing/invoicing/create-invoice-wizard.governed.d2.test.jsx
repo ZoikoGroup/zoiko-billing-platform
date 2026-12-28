@@ -22,6 +22,8 @@ const mockPricingListByProduct = vi.fn();
 
 const mockListLegalEntities = vi.fn();
 const mockEnsureQuote = vi.fn();
+const mockEstimate = vi.fn();
+const mockReadiness = vi.fn();
 vi.mock("../../tax-governance/governanceService", () => ({
   listLegalEntities: (...args) => mockListLegalEntities(...args),
 }));
@@ -49,12 +51,14 @@ vi.mock("../../../service/billingService", () => ({
   },
   taxApi: {
     list: (...args) => mockTaxList(...args),
+    getReadiness: (...args) => mockReadiness(...args),
   },
   pricingApi: {
     listByProduct: (...args) => mockPricingListByProduct(...args),
   },
   governedTaxApi: {
     ensureQuote: (...args) => mockEnsureQuote(...args),
+    estimateInvoice: (...args) => mockEstimate(...args),
   },
 }));
 
@@ -180,6 +184,8 @@ beforeEach(() => {
   mockInvoiceGet.mockResolvedValue({ id: 501, invoice_number: "INV-000501", status: "draft" });
   mockInvoiceSendEmail.mockResolvedValue({ email_delivered: true });
   mockEnsureQuote.mockResolvedValue({ action: "created" });
+  mockEstimate.mockRejectedValue(new Error("no estimate"));
+  mockReadiness.mockResolvedValue({ configured: false });
 });
 
 const E = (id, over = {}) => ({ id, entity_code: `E${id}`, legal_name: `Entity ${id} Ltd`, country_code: "GB", is_active: true, is_default: false, ...over });
@@ -253,8 +259,9 @@ describe("CreateInvoiceWizard: governed tax (UK Part D)", () => {
     expect(screen.queryByText(/No default tax rate configured/)).toBeNull();
     expect(screen.queryByText(/tax rates available/)).toBeNull();
     clickNext();
-    expect(await screen.findByTestId("preview-vat-later")).toHaveTextContent("VAT is worked out when you save");
-    expect(screen.getByText("Total before VAT")).toBeInTheDocument();
+    expect(await screen.findByTestId("governed-vat-note")).toHaveTextContent("VATWorked out when you save");
+    expect(screen.getByTestId("governed-total")).toHaveTextContent("Known once VAT is worked out");
+    expect(screen.getByTestId("governed-total")).not.toHaveTextContent("100");
     expect(screen.getByText("Albion Cloud Ltd")).toBeInTheDocument();
     expect(screen.getByText(/1 Test Street/)).toBeInTheDocument();
     expect(screen.queryByText(/Parent Org India|9 Parent Road/)).toBeNull();
@@ -321,5 +328,104 @@ describe("CreateInvoiceWizard: governed tax (UK Part D)", () => {
     await toTotals(MANUAL);
     expect(screen.getByLabelText("Tax rate")).toBeInTheDocument();
     expect(screen.queryByTestId("governed-tax-rate-note")).not.toBeInTheDocument();
+  });
+
+  // ── items 83 to 87 ──
+  const UK1 = E(2, { legal_name: "Zoiko Test UK Ltd", tax_regime: "governed", address_line1: "10 Example Street", city: "London",
+    postal_code: "EC1A 1AA", primary_tax_id: "••••6789", primary_tax_id_type: "VAT" });
+  const INDIA = E(1, { is_default: true, legal_name: "NA", country_code: "IN", tax_regime: "legacy_manual" });
+  const ORG = { ...ORG_SETTINGS, company_name: "NA", address_line1: "9 Parent Road", state: "Telangana", country: "India",
+    billing_email: "org@example.com", billing_phone: "+91 80 5550 0100", website: "https://org.example.com" };
+  const ESTIMATE = { action: "estimated", tax_word: "VAT", totals: { subtotal: "100.00", discount_amount: "0.00", tax_amount: "20.00", total_amount: "120.00" },
+    lines: [{ line_number: 1, rate: "20.000000", taxable: "100.00", tax_amount: "20.00", line_total: "120.00" }] };
+  const noManualHints = () => {
+    expect(screen.queryByText(/No tax applied|Default Tax Rate|No default tax rate|tax rates available|tax rates found/i)).toBeNull();
+    expect(screen.queryByText(/Total before/)).toBeNull();
+  };
+
+  async function uk1ToLines(uk1 = UK1) {
+    mockListLegalEntities.mockResolvedValue({ items: [INDIA, uk1] });
+    mockSettingsGetConfig.mockResolvedValue(ORG);
+    mockCustomerGet.mockResolvedValue({ ...CUSTOMER_FULL, currency: "GBP", billed_by_entity_id: 2 });
+    renderWizard();
+    await goToDetailsStep();
+    await waitFor(() => expect(screen.getByLabelText("Issuing company")).toHaveValue("2"));
+    noManualHints();
+    clickNext();
+    await addLineItem({ description: "Test SaaS Plan", quantity: "1", unitPrice: "100" });
+  }
+
+  it("shows the VAT the saved invoice will have, marked as an estimate, on every step from the lines on (83 to 86)", async () => {
+    mockEstimate.mockResolvedValue(ESTIMATE);
+    await uk1ToLines();
+    const totals = async () => {
+      await waitFor(() => expect(screen.getByTestId("governed-vat-note")).toHaveTextContent(/VAT \(estimate, confirmed when you save\).*20\.00/));
+      expect(screen.getByTestId("governed-total")).toHaveTextContent(/Total \(estimate\).*120\.00/);
+      noManualHints();
+    };
+    await totals();
+    expect(screen.getByTestId("governed-line-vat-0")).toHaveTextContent(/20% · .*20\.00 \(estimate\)/);
+    expect(mockEstimate).toHaveBeenLastCalledWith(expect.objectContaining({ customer_id: 1, seller_entity_id: 2, currency: "GBP",
+      items: [expect.objectContaining({ quantity: 1, unit_price: 100 })] }));
+    clickNext(); await screen.findByLabelText(/global discount/i); await totals();
+    clickNext(); await screen.findByText(/Line Items \(1\)/i); await totals();
+    expect(screen.getByTestId("review-line-vat-0")).toHaveTextContent(/VAT 20%: .*20\.00 \(estimate\)/);
+    clickNext(); await screen.findByText("Invoice Preview"); await totals();
+    expect(screen.getByText("20%")).toBeInTheDocument();
+    for (const own of ["Zoiko Test UK Ltd", /10 Example Street/, /6789/]) expect(screen.getAllByText(own).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/Telangana|India|org@example\.com|\+91|org\.example\.com|Generated by NA/);
+  });
+
+  it("the preview prints the company's own contact email and phone (87)", async () => {
+    mockEstimate.mockResolvedValue(ESTIMATE);
+    await uk1ToLines({ ...UK1, contact_email: "billing@uk.example.com", contact_phone: "+44 20 7946 0000" });
+    clickNext(); await screen.findByLabelText(/global discount/i);
+    clickNext(); await screen.findByText(/Line Items \(1\)/i);
+    clickNext(); await screen.findByText("Invoice Preview");
+    expect(screen.getByText("billing@uk.example.com")).toBeInTheDocument();
+    expect(screen.getByText("+44 20 7946 0000")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/org@example\.com|\+91/);
+  });
+
+  it("says why VAT can't be worked out, and never shows an old estimate for new figures (85)", async () => {
+    mockEstimate.mockResolvedValue(ESTIMATE);
+    await uk1ToLines();
+    await waitFor(() => expect(screen.getByTestId("governed-total")).toHaveTextContent("120.00"));
+    mockEstimate.mockResolvedValue({ action: "held", totals: null, lines: [], reason: "The product has no approved tax code.", next_steps: "Set one." });
+    fireEvent.change(screen.getByLabelText(/unit price for item 1/i), { target: { value: "200" } });
+    expect(screen.getByTestId("governed-total")).not.toHaveTextContent("120.00");
+    expect(await screen.findByTestId("estimate-held")).toHaveTextContent("VAT can't be worked out yet: The product has no approved tax code. Set one.");
+    expect(screen.getByTestId("governed-vat-note")).not.toHaveTextContent("0.00");
+  });
+
+  it("an Australian company's estimate says GST", async () => {
+    mockEstimate.mockResolvedValue({ ...ESTIMATE, tax_word: "GST" });
+    await uk1ToLines({ ...UK1, country_code: "AU", legal_name: "Harbour Pty Ltd" });
+    await waitFor(() => expect(screen.getByTestId("governed-vat-note")).toHaveTextContent(/^GST \(estimate/));
+  });
+
+  it("a manual-tax company keeps its warnings, and asks for no estimate (83, 84)", async () => {
+    mockListLegalEntities.mockResolvedValue({ items: [MANUAL] });
+    renderWizard();
+    await goToDetailsStep();
+    clickNext();
+    await addLineItem({ description: "Consulting", quantity: "1", unitPrice: "100" });
+    expect(await screen.findByText("No tax applied")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Set a Default Tax Rate" })).toBeInTheDocument();
+    clickNext(); await screen.findByLabelText(/global discount/i);
+    clickNext(); await screen.findByText(/Line Items \(1\)/i);
+    expect(screen.getByText(/No default tax rate configured/)).toBeInTheDocument();
+    expect(screen.getByText(/tax rates available/)).toBeInTheDocument();
+    expect(screen.getByText("Grand Total")).toBeInTheDocument();
+    expect(mockEstimate).not.toHaveBeenCalled();
+  });
+
+  it("suggests no manual rate when the companies can't be loaded, because the company may be governed (83, 84)", async () => {
+    mockListLegalEntities.mockRejectedValue(new Error("offline"));
+    renderWizard();
+    await goToDetailsStep();
+    clickNext();
+    await addLineItem({ description: "Consulting", quantity: "1", unitPrice: "100" });
+    noManualHints();
   });
 });

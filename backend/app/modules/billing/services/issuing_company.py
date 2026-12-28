@@ -16,6 +16,9 @@ from sqlalchemy.orm import Session, object_session
 from app.core.exceptions import BadRequestException
 
 
+TAX_NAMES = {"GB": "VAT", "AU": "GST"}
+
+
 def _clean(value: Any) -> str:
     return str(value).strip() if value is not None else ""
 
@@ -93,8 +96,12 @@ def _details(entity) -> dict:
                    tax_id_label=label or None)
     if _clean(entity.registration_number) or not entity.is_default:
         out["business_registration_number"] = _clean(entity.registration_number) or None
-    if not entity.is_default:      # the organization's phone, email and website; a company record has none of its own yet
+    if not entity.is_default:      # never the organization's phone, email and website
         out.update(dict.fromkeys(("billing_phone", "phone", "billing_email", "support_email", "email", "website")))
+    if _clean(entity.contact_email):
+        out.update(dict.fromkeys(("billing_email", "support_email", "email"), _clean(entity.contact_email)))
+    if _clean(entity.contact_phone):
+        out.update(dict.fromkeys(("billing_phone", "phone"), _clean(entity.contact_phone)))
     return out
 
 
@@ -138,8 +145,11 @@ def issuer_branding(db: Optional[Session], organization_id: Optional[int], docum
                                            if _clean(d[k]))
     # the short emails (credit note, receipt, reminder...) have no company block: they print this one line
     out["issuer_line"] = ", ".join(_clean(v) for v in (out["legal_entity"], out.get("billing_address")) if _clean(v))
-    if not entity.is_default:      # not printed; the reply address of the email stays the organization's (email_service)
-        out.update(support_email="", billing_phone="", website="")
+    # Its own contact details, or none. With no email of its own nothing is printed, and a reply still goes to the
+    # organization's address (email_service).
+    out.update({k: _clean(d[k]) for k in ("support_email", "billing_phone", "website") if k in d})
+    # What the tax is called in this company's emails and public page (item 88); other countries keep the Billing Settings label
+    out["tax_name"] = TAX_NAMES.get(_clean(entity.country_code).upper(), "")
     return out
 
 

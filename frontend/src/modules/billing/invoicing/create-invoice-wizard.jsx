@@ -18,6 +18,7 @@ import InvoicePDFPreview from "./invoice-pdf-preview";
 import { useTerminology } from "../utils/TerminologyContext";
 import { ProductSelector, BulkProductPickerModal, SubscriptionLimitReached } from "../../../components/billing-shared";
 import TaxReadinessWarning from "../tax/TaxReadinessWarning";
+import { useTaxEstimate, EstimateTotals, EstimateHeld, estimateMessage, rateText } from "../tax/tax-estimate";
 import GovernedTaxNote from "../tax/GovernedTaxNote";
 import SellerEntityPicker, { useSellerEntities, hasChoice, useSuggestedSeller } from "../tax/seller-entity-picker";
 import { taxWordFor } from "../tax/tax-word";
@@ -242,6 +243,8 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
   // UK Part D, D1/D2: a GOVERNED issuing company gets its VAT from the approved rules, never from a typed rate.
   const sellerEntity = (sellerEntities.entities || []).find((e) => e.id === (form.seller_entity_id ?? sellerEntities.defaultId));
   const governed = regimeIs(sellerEntity?.tax_regime, "GOVERNED");
+  // Items 83 and 84: until the company is known, nothing suggests a manual tax rate (a governed company must not need one).
+  const manualTax = !governed && !sellerEntities.loading && !sellerEntities.error;
   const taxWord = taxWordFor(sellerEntity);      // "GST" for an Australian company, else "VAT"
   // The tax date follows the invoice date until the user changes it (null = follows).
   const [taxDateOverride, setTaxDateOverride] = useState(null);
@@ -1067,6 +1070,22 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
         resolved_price_type: item.resolved_price_type || undefined,
       }));
 
+  // Items 85 and 86: the tax this invoice will get, asked with exactly the lines that will be saved.
+  const estimateItems = governed && step >= 3 ? buildItemsPayload() : [];
+  const taxEstimate = useTaxEstimate(
+    estimateItems.length > 0 && form.customer_id && effectiveTaxDate && invoiceCurrency ? {
+      customer_id: Number(form.customer_id), seller_entity_id: sellerEntity.id, currency: invoiceCurrency, tax_date: effectiveTaxDate,
+      discount_percentage: Number(form.discount_percentage) || 0, shipping_amount: Number(shippingAmount) || 0, round_off: Number(roundOff) || 0,
+      items: estimateItems.map((i) => ({
+        product_id: i.product_id, quantity: i.quantity, unit_price: i.unit_price, original_amount: i.original_amount,
+        exchange_rate: i.exchange_rate, discount_percentage: i.discount_percentage, is_tax_inclusive: i.is_tax_inclusive,
+        resolved_price_type: i.resolved_price_type,
+      })),
+    } : null,
+    lineItems.flatMap((item, idx) => (item.description && item.quantity > 0 ? [idx] : [])),
+  );
+  const estimateTotals = (props) => <EstimateTotals estimate={taxEstimate} taxWord={taxWord} format={formatDisplayCurrency} {...props} />;
+
   // The draft this wizard session has already persisted. The wizard saves in
   // two requests (invoice header, then line items); when the second fails the
   // header is already stored, so a retry must reuse it (line items are a
@@ -1674,7 +1693,9 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                   {governed ? (
                   <div>
                     <span className="block text-xs font-medium text-slate-600 mb-1">{taxWord}</span>
-                    <p className="py-2 text-sm text-slate-600" data-testid={`governed-line-vat-${idx}`}>{taxWord} is worked out automatically</p>
+                    <p className="py-2 text-sm text-slate-600" data-testid={`governed-line-vat-${idx}`}>{taxEstimate.lineAt(idx)
+                      ? `${rateText(taxEstimate.lineAt(idx).rate)} · ${formatDisplayCurrency(taxEstimate.lineAt(idx).tax_amount)} (estimate)`
+                      : `${taxWord} is worked out automatically`}</p>
                   </div>
                   ) : (
                   <div>
@@ -1738,21 +1759,22 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
             </button>
           </div>
           {governed
-            ? <GovernedTaxNote lines={lineItems} taxWord={taxWord} />
-            : <TaxReadinessWarning currency={form.currency} lines={lineItems.filter((i) => i.description || i.product_id)} />}
-          <CreditLimitWarning customerId={form.customer_id} amount={totals.grandTotal} currency={form.currency} documentLabel="invoice" />
+            ? <GovernedTaxNote lines={lineItems} taxWord={taxWord} estimated={taxEstimate.status === "estimated"} />
+            : manualTax && <TaxReadinessWarning currency={form.currency} lines={lineItems.filter((i) => i.description || i.product_id)} />}
+          <EstimateHeld estimate={taxEstimate} taxWord={taxWord} />
+          <CreditLimitWarning customerId={form.customer_id} amount={taxEstimate.totals ? Number(taxEstimate.totals.total_amount) : totals.grandTotal} currency={form.currency} documentLabel="invoice" />
           {lineItems.length > 0 && (
             <div className="bg-brand-50/40 border border-brand-100 rounded-xl p-4 space-y-1.5" aria-live="polite" aria-label="Invoice running totals">
               <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal)}</span></div>
               {Number(totals.discount) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Discount</span><span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>}
-              {governed
-                ? <div className="flex justify-between text-sm" data-testid="governed-vat-note"><span className="text-slate-500">{taxWord}</span><span className="text-slate-600">Worked out automatically when you save</span></div>
-                : Number(totals.tax) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span className="font-medium">{formatDisplayCurrency(totals.tax)}</span></div>}
+              {!governed && Number(totals.tax) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span className="font-medium">{formatDisplayCurrency(totals.tax)}</span></div>}
               {Number(totals.shipping) > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Shipping</span><span className="font-medium">{formatDisplayCurrency(totals.shipping)}</span></div>}
+              {governed ? estimateTotals() : (
               <div className="flex justify-between text-base font-bold border-t border-brand-200 pt-1.5">
-                <span className="text-slate-700">{governed ? `Total before ${taxWord}` : "Total"}</span>
+                <span className="text-slate-700">Total</span>
                 <span className="text-brand-600">{formatDisplayCurrency(totals.grandTotal)}</span>
               </div>
+              )}
             </div>
           )}
         </div>
@@ -1834,13 +1856,13 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
           <div className="bg-slate-50 rounded-xl p-4 border border-slate-100 space-y-2">
             <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal</span><span className="font-medium">{formatDisplayCurrency(totals.subtotal)}</span></div>
             <div className="flex justify-between text-sm"><span className="text-slate-500">Discount</span><span className={`font-medium ${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>
-            {governed
-                ? <div className="flex justify-between text-sm" data-testid="governed-vat-note"><span className="text-slate-500">{taxWord}</span><span className="text-slate-600">Worked out automatically when you save</span></div>
-                : <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span className="font-medium">{formatDisplayCurrency(totals.tax)}</span></div>}
+            {!governed && <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span className="font-medium">{formatDisplayCurrency(totals.tax)}</span></div>}
             <div className="flex justify-between text-sm"><span className="text-slate-500">Shipping</span><span className="font-medium">{formatDisplayCurrency(totals.shipping)}</span></div>
             <div className="flex justify-between text-sm"><span className="text-slate-500">Round Off</span><span className="font-medium">{formatDisplayCurrency(totals.roundOff)}</span></div>
-            <div className="border-t border-slate-300 pt-2 flex justify-between"><span className="font-bold text-slate-800">{governed ? `Total before ${taxWord}` : "Grand Total"}</span><span className="font-bold text-lg text-brand-600">{formatDisplayCurrency(totals.grandTotal)}</span></div>
+            {governed ? estimateTotals({ totalClass: "text-lg" })
+              : <div className="border-t border-slate-300 pt-2 flex justify-between"><span className="font-bold text-slate-800">Grand Total</span><span className="font-bold text-lg text-brand-600">{formatDisplayCurrency(totals.grandTotal)}</span></div>}
           </div>
+          <EstimateHeld estimate={taxEstimate} taxWord={taxWord} />
         </div>
       );
       }
@@ -1852,14 +1874,15 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
               <span>Exchange rates are not configured. Currency conversion is disabled. Configure rates in Billing Settings &gt; General &gt; Exchange Rates.</span>
             </div>
           )}
-          {governed && <GovernedTaxNote lines={lineItems} taxWord={taxWord} />}
-          {!governed && orgSettings && !orgSettings.default_tax_rate_id && !selectedTaxRate.id && (
+          {governed && <GovernedTaxNote lines={lineItems} taxWord={taxWord} estimated={taxEstimate.status === "estimated"} />}
+          <EstimateHeld estimate={taxEstimate} taxWord={taxWord} />
+          {manualTax && orgSettings && !orgSettings.default_tax_rate_id && !selectedTaxRate.id && (
             <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-700 flex items-center gap-2">
               <AlertCircle size={14} className="shrink-0" />
               <span>No default tax rate configured. Set one in Billing Settings &gt; Tax.</span>
             </div>
           )}
-          {!governed && taxRates.length === 0 && (
+          {manualTax && taxRates.length === 0 && (
             <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-700 flex items-center gap-2">
               <AlertCircle size={14} className="shrink-0" />
               <span>No {form.currency || ""} tax rates available. Create one in Billing &gt; Tax Settings.</span>
@@ -1917,6 +1940,13 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
                       {Number(itemTax) > 0 && (
                         <span className="block text-xs text-slate-500">tax: {formatDisplayCurrency(itemTax)}</span>
                       )}
+                      {governed && (
+                        <span className="block text-xs text-slate-500" data-testid={`review-line-vat-${idx}`}>
+                          {taxEstimate.lineAt(idx)
+                            ? `${taxWord} ${rateText(taxEstimate.lineAt(idx).rate)}: ${formatDisplayCurrency(taxEstimate.lineAt(idx).tax_amount)} (estimate)`
+                            : `${taxWord}: ${estimateMessage(taxEstimate).toLowerCase()}`}
+                        </span>
+                      )}
                     </div>
                   </div>
                 );
@@ -1948,11 +1978,10 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
             <div className="border-t border-slate-300 mt-3 pt-3 space-y-1">
               <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal</span><span>{formatDisplayCurrency(totals.subtotal)}</span></div>
               <div className="flex justify-between text-sm"><span className="text-slate-500">Discount</span><span className={`${Number(totals.discount) > 0 ? "text-red-600" : "text-slate-800"}`}>{deductionSign(totals.discount)}{formatDisplayCurrency(totals.discount)}</span></div>
-              {governed
-                ? <div className="flex justify-between text-sm" data-testid="governed-vat-note"><span className="text-slate-500">{taxWord}</span><span className="text-slate-600">Worked out automatically when you save</span></div>
-                : <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span>{formatDisplayCurrency(totals.tax)}</span></div>}
+              {!governed && <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span>{formatDisplayCurrency(totals.tax)}</span></div>}
               <div className="flex justify-between text-sm"><span className="text-slate-500">Shipping</span><span>{formatDisplayCurrency(totals.shipping)}</span></div>
-              <div className="flex justify-between font-bold text-lg"><span>{governed ? `Total before ${taxWord}` : "Grand Total"}</span><span className="text-brand-600">{formatDisplayCurrency(totals.grandTotal)}</span></div>
+              {governed ? estimateTotals({ totalClass: "text-lg" })
+                : <div className="flex justify-between font-bold text-lg"><span>Grand Total</span><span className="text-brand-600">{formatDisplayCurrency(totals.grandTotal)}</span></div>}
             </div>
           </div>
         </div>
@@ -1965,6 +1994,7 @@ export default function CreateInvoiceWizard({ onClose, onCreated }) {
           orgSettings={orgSettings}
           seller={sellerEntity}
           governed={governed}
+          estimate={taxEstimate}
           customerName={form.customer_name}
           billingAddress={form.billing_address}
           shippingAddress={form.shipping_address}
